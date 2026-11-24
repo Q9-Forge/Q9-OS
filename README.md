@@ -19,6 +19,9 @@ German version: [README_de.md](README_de.md)
 - `ioman/` — I/O manager (module `ioman`), prototype
   - `ioman_common/` — CPU-independent part
   - `ioman_68k/` — 68k part
+- `manager/` — file managers (to follow)
+- `driver/` — device drivers, ordered by file manager (`rbf/qata`: ATA/CF)
+- `tools/` — helper programs (`mkdesc.py`: device descriptors)
 
 CPU-independent code goes to `kernel_common/`, `ioman_common/` and so on;
 CPU-specific code, in C or assembler, stays in the CPU directories
