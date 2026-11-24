@@ -9,6 +9,8 @@ C-Code.
 | `kernel_68k/` | Q9-Kernel für 68k | folgt |
 | `kernel_common/` | gemeinsamer, CPU-unabhängiger Teil | folgt |
 | `ioman/` | I/O-Manager (Modul `ioman`) | Prototyp, siehe [`ioman/README.md`](ioman/README.md) |
+| `driver/` | Gerätetreiber, nach Dateimanager geordnet | `rbf/qata` (ATA/CF), siehe [`driver/rbf/qata/README.md`](driver/rbf/qata/README.md) |
+| `tools/` | Hilfsprogramme | `mkdesc.py` (Gerätedeskriptoren) |
 
 Das alte Verzeichnis `Q9-KERNEL/` wird gelöscht, wenn alles hierher
 umgezogen ist.
