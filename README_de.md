@@ -16,9 +16,13 @@ English version: [README.md](README.md)
   - `kernel_x86/` — Kernel für 32-Bit-x86
   - `kernel_68k/` — Kernel für 68k (folgt)
   - `kernel_common/` — CPU-unabhängiger Teil für alle Kernel (folgt)
+- `ioman/` — I/O-Manager (Modul `ioman`), Prototyp
+  - `ioman_common/` — CPU-unabhängiger Teil
+  - `ioman_68k/` — 68k-Teil
 
-CPU-unabhängiger Code kommt nach `kernel_common/`; CPU-Abhängiges, in C
-oder Assembler, bleibt in den CPU-Verzeichnissen.
+CPU-unabhängiger Code kommt nach `kernel_common/`, `ioman_common/` usw.;
+CPU-Abhängiges, in C oder Assembler, bleibt in den CPU-Verzeichnissen
+(`kernel_68k/`, `ioman_68k/`, ...).
 
 ## Stand
 

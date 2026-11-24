@@ -29,13 +29,13 @@ Q9_QR68K     ?= $(Q9_TOOLS_DIR)/qr68k
 Q9_QL68K     ?= $(Q9_TOOLS_DIR)/ql68k
 Q9_RFLAGS    ?=
 
-INCLUDES   := -Icommon -I68k
-HEADERS    := common/q9ioman.h common/q9ioman_system.h 68k/q9ioman_68k.h
-HOST_SRC   := common/q9ioman.c common/q9ioman_system.c 68k/q9ioman_68k.c
-TARGET_SRC := $(HOST_SRC) 68k/q9ioman_68k_target.c
+INCLUDES   := -Iioman_common -Iioman_68k
+HEADERS    := ioman_common/q9ioman.h ioman_common/q9ioman_system.h ioman_68k/q9ioman_68k.h
+HOST_SRC   := ioman_common/q9ioman.c ioman_common/q9ioman_system.c ioman_68k/q9ioman_68k.c
+TARGET_SRC := $(HOST_SRC) ioman_68k/q9ioman_68k_target.c
 TARGET_ROF := build/q9ioman_68k_entry.r $(patsubst %.c,build/%.r,$(notdir $(TARGET_SRC)))
 
-vpath %.c common 68k
+vpath %.c ioman_common ioman_68k
 
 .PHONY: all test module check-q9-tools clean
 .SECONDARY:
@@ -69,7 +69,7 @@ build/%.s68k: build/%.ir
 build/%.r: build/%.s68k
 	$(Q9_QR68K) $(Q9_RFLAGS) $< $@
 
-build/q9ioman_68k_entry.r: 68k/q9ioman_68k_entry.a | check-q9-tools
+build/q9ioman_68k_entry.r: ioman_68k/q9ioman_68k_entry.a | check-q9-tools
 	mkdir -p build
 	$(Q9_QR68K) $(Q9_RFLAGS) $< $@
 
