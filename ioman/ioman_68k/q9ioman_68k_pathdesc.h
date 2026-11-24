@@ -1,0 +1,83 @@
+//-------------------------------------------------------------------------------------------------
+// File:         q9ioman_68k_pathdesc.h
+//
+// Description:  Paths served by a 68k file manager module. Each such path owns a 256-byte path
+//               descriptor that the file manager and the driver read and write; the I/O
+//               manager fills its common part, chains it into the device's path list and
+//               forwards the path services to the file manager entries.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
+
+#ifndef Q9IOMAN_68K_PATHDESC_H
+#define Q9IOMAN_68K_PATHDESC_H
+
+#include "q9ioman_68k_devtab.h"
+
+// System path numbers of these paths: 33 .. 62. Numbers 1 .. 32 belong to the CPU-neutral
+// manager. (No U suffix: the Q9 C front end rejects it in array sizes.)
+#define Q9IOMAN_DEVPATH_FIRST 33
+#define Q9IOMAN_DEVPATH_COUNT 30
+
+// Path descriptor layout (big endian).
+#define Q9IOMAN_PD_SIZE    256UL
+#define Q9IOMAN_PD_NUMBER  0x00UL   // word: system path number
+#define Q9IOMAN_PD_MODE    0x02UL   // byte: access mode
+#define Q9IOMAN_PD_DEVICE  0x04UL   // long: device table entry
+#define Q9IOMAN_PD_CPROC   0x08UL   // word: current process id
+#define Q9IOMAN_PD_FRAME   0x0aUL   // long: caller's register frame
+#define Q9IOMAN_PD_BUFFER  0x0eUL   // long: buffer (file manager)
+#define Q9IOMAN_PD_USER    0x12UL   // long: group/user of the opener
+#define Q9IOMAN_PD_NEXT    0x16UL   // long: next path on the same device
+#define Q9IOMAN_PD_COUNT   0x1aUL   // word: number of users of this path
+#define Q9IOMAN_PD_LPROC   0x1cUL   // word: last process
+#define Q9IOMAN_PD_OPTIONS 0x80UL   // device options copied from the descriptor
+
+// File manager table index = service number - $83.
+#define Q9IOMAN_FM_CREATE 0U
+#define Q9IOMAN_FM_OPEN   1U
+#define Q9IOMAN_FM_CLOSE  12U
+
+// One slot; pd = 0 while no descriptor is allocated.
+typedef struct {
+    Q9IOMAN_Addr pd;
+    Q9IOMAN_DevEntry *device;
+    Q9IOMAN_u16 state;              // Q9IOMAN_DEV_FREE / PREPARING / READY
+} Q9IOMAN_DevPath;
+
+// Slots and device table the path functions work on.
+typedef struct {
+    Q9IOMAN_DevPath *slots;
+    Q9IOMAN_u16 slot_count;
+    Q9IOMAN_DevEntry *devices;
+    Q9IOMAN_u16 device_count;
+} Q9IOMAN_DevPathTable;
+
+// Process that issued the service.
+typedef struct {
+    Q9IOMAN_u16 id;
+    Q9IOMAN_u32 user;
+} Q9IOMAN_Caller;
+
+int q9ioman_68k_is_devpath(Q9IOMAN_u16 path);
+void q9ioman_68k_devpath_init(Q9IOMAN_DevPathTable *table);
+Q9IOMAN_Status q9ioman_68k_devpath_open(Q9IOMAN_DevPathTable *table, const char *device,
+                                        Q9IOMAN_u16 mode, int create, Q9IOMAN_Addr frame,
+                                        const Q9IOMAN_Caller *caller, Q9IOMAN_u16 *path,
+                                        Q9IOMAN_u16 *error);
+Q9IOMAN_Status q9ioman_68k_devpath_call(Q9IOMAN_DevPathTable *table, Q9IOMAN_u16 path,
+                                        Q9IOMAN_u16 callcode, Q9IOMAN_Addr frame,
+                                        const Q9IOMAN_Caller *caller, Q9IOMAN_u16 *error);
+Q9IOMAN_Status q9ioman_68k_devpath_close(Q9IOMAN_DevPathTable *table, Q9IOMAN_u16 path,
+                                         Q9IOMAN_Addr frame, const Q9IOMAN_Caller *caller,
+                                         Q9IOMAN_u16 *error);
+
+#endif

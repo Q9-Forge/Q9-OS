@@ -1,0 +1,60 @@
+*--------------------------------------------------------------------------------------------------
+* File:         q9ioman_68k_runtime.a
+*
+* Description:  Runtime helpers the C compiler calls in the 68k module (the module links no
+*               runtime library). The file is linked in the middle of the module, so 16-bit
+*               branches reach it from the first and the last file.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+
+        psect   q9ioman_68k_runtime,0,0,1,0,0
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_mul_i32
+* Description:  Signed 32-bit multiplication. The magnitudes are multiplied 16 x 16 bit in
+*               three partial products (the high x high part only affects bits above 31),
+*               the sign is applied afterwards.
+* Parameter:    D0                               first factor
+*               D1                               second factor
+* Return:       D0 = product (low 32 bits); D1 is changed
+*--------------------------------------------------------------------------------------------------
+tc_mul_i32:
+        movem.l d2-d4,-(sp)
+        move.l  d0,d4
+        eor.l   d1,d4                   bit 31 = sign of the result
+        tst.l   d0
+        bpl.s   Q9IOMAN_RtAPos
+        neg.l   d0
+Q9IOMAN_RtAPos:
+        tst.l   d1
+        bpl.s   Q9IOMAN_RtBPos
+        neg.l   d1
+Q9IOMAN_RtBPos:
+        move.l  d0,d2
+        swap    d2
+        mulu    d1,d2                   high(a) * low(b)
+        move.l  d1,d3
+        swap    d3
+        mulu    d0,d3                   low(a) * high(b)
+        add.w   d3,d2
+        swap    d2
+        clr.w   d2                      cross terms shifted into the upper word
+        mulu    d1,d0                   low(a) * low(b)
+        add.l   d2,d0
+        tst.l   d4
+        bpl.s   Q9IOMAN_RtDone
+        neg.l   d0
+Q9IOMAN_RtDone:
+        movem.l (sp)+,d2-d4
+        rts
+
+        endsect

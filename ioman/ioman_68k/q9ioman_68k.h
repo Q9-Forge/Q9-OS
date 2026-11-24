@@ -5,7 +5,7 @@
 //               register frame and the decoder/dispatcher that connects a service call of the
 //               68k kernel with the CPU-neutral manager.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-24| 0.11| Q$Attach/Q$Detach numbers, more register frame offsets                   | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9IOMAN_68K_H
@@ -22,6 +23,8 @@
 #include "q9ioman.h"
 
 // I/O service numbers of the 68k Q9 interface (register ABI, TRAP #0).
+#define Q9_IO_ATTACH  0x80U    // Q$Attach
+#define Q9_IO_DETACH  0x81U    // Q$Detach
 #define Q9_IO_CREATE  0x83U    // Q$Create
 #define Q9_IO_OPEN    0x84U    // Q$Open
 #define Q9_IO_MAKDIR  0x85U    // Q$MakDir
@@ -39,7 +42,13 @@
 // Byte offsets in the 72-byte service register frame of the 68k kernel (big endian).
 #define Q9IOMAN_R_D0   0x00
 #define Q9IOMAN_R_D1   0x04
+#define Q9IOMAN_R_D2   0x08
+#define Q9IOMAN_R_D3   0x0c
+#define Q9IOMAN_R_D4   0x10
+#define Q9IOMAN_R_D5   0x14
 #define Q9IOMAN_R_A0   0x20
+#define Q9IOMAN_R_A1   0x24
+#define Q9IOMAN_R_A2   0x28
 #define Q9IOMAN_R_A3   0x2c
 #define Q9IOMAN_R_A4   0x30
 #define Q9IOMAN_R_A5   0x34
