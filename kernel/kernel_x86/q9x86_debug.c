@@ -104,7 +104,7 @@ uint32_t Q9X_DebugMayDebug(const Q9X_ModDirEntry *entry,
 // Function:     save_regs
 // Description:  Copy the child's registers into the debugger's buffer.
 // Parameter:    Q9X_Process *p                   process
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void save_regs(Q9X_Process *p)
 {
@@ -147,7 +147,7 @@ static void load_regs(Q9X_Process *p)
 // Function:     bp_write
 // Description:  Put INT3 at every hard breakpoint (while the child runs).
 // Parameter:    Q9X_Process *p                   process
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void bp_write(Q9X_Process *p)
 {
@@ -169,7 +169,7 @@ static void bp_write(Q9X_Process *p)
 // Description:  Restore the code bytes under the hard breakpoints (reverse order, so that an
 //               address given twice gets its first byte back).
 // Parameter:    Q9X_Process *p                   process
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void bp_remove(Q9X_Process *p)
 {
@@ -256,9 +256,9 @@ static void stop(Q9X_Process *child, uint32_t status, uint32_t except,
 //               returns to its own code (it must not stop in the middle of a service, where it may
 //               hold locks of the I/O system).
 // Parameter:    Q9X_Process *child               debugged process
-//               uint32_t status                  as for stop
-//               uint32_t except                  as for stop
-//               uint32_t exit                    as for stop
+//               uint32_t status                  reason (Q9X_DBG_S_*), as for stop
+//               uint32_t except                  exception or signal, as for stop
+//               uint32_t exit                    exit status, as for stop
 // Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void request_stop(Q9X_Process *child, uint32_t status, uint32_t except,
@@ -278,7 +278,7 @@ static void request_stop(Q9X_Process *child, uint32_t status, uint32_t except,
 // Description:  Release a debugged process from its debugger (no tracing, no breakpoints, no
 //               pending stop).
 // Parameter:    Q9X_Process *p                   process
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void release(Q9X_Process *p)
 {
@@ -300,7 +300,7 @@ static void release(Q9X_Process *p)
 // Description:  The next fork creates a debugged child of the caller (Q$Dfork).
 // Parameter:    uint32_t regs                    register buffer of the debugger
 //               uint32_t fregs                   floating point buffer
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_DebugForkRequest(uint32_t regs, uint32_t fregs)
 {
@@ -313,7 +313,7 @@ void Q9X_DebugForkRequest(uint32_t regs, uint32_t fregs)
 // Function:     Q9X_DebugForkDone
 // Description:  End of that fork (successful or not).
 // Parameter:    void                             no parameter
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_DebugForkDone(void)
 {
@@ -359,7 +359,7 @@ int Q9X_DebugForkHook(Q9X_Process *child)
 //               runs; a debugger resumed by a signal stops its child.
 // Parameter:    Q9X_Process *previous            process that leaves the CPU
 //               Q9X_Process *next                process that gets the CPU
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_DebugSwitch(Q9X_Process *previous, Q9X_Process *next)
 {
@@ -477,7 +477,7 @@ int Q9X_DebugSignal(Q9X_Process *target, uint32_t signal, int kill)
 // Description:  Q$Chain of a debugged process succeeded: it stops at the new start.
 // Parameter:    Q9X_Process *p                   process
 //               Q9X_TrapFrame *frame             register frame
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_DebugChained(Q9X_Process *p, Q9X_TrapFrame *frame)
 {
@@ -491,7 +491,7 @@ void Q9X_DebugChained(Q9X_Process *p, Q9X_TrapFrame *frame)
 // Description:  A process ends: its debugged children end too, attached processes run on; a
 //               debugger waiting for it is told.
 // Parameter:    Q9X_Process *p                   process
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_DebugProcessEnd(Q9X_Process *p)
 {
@@ -765,7 +765,7 @@ static uint32_t svc_dattach(uint8_t *block, void *context)
 // Description:  Install one service for callers in user state.
 // Parameter:    uint32_t code                    service code
 //               Q9X_SvcHandler handler           handler routine
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void install(uint32_t code, Q9X_SvcHandler handler)
 {
@@ -777,7 +777,7 @@ static void install(uint32_t code, Q9X_SvcHandler handler)
 // Function:     Q9X_DebugInstall
 // Description:  Install Q$Dexec, Q$Dexit, Q$Dattach and the vectors 1 and 3.
 // Parameter:    void                             no parameter
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_DebugInstall(void)
 {

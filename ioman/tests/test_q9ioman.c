@@ -79,7 +79,7 @@ static Q9IOMAN_Status resolve_test_path(void *context,
 // Description:  Prints the result of one test and counts failures.
 // Parameter:    const char *name                 test description
 //               int condition                    non-zero if the test passed
-// Return:       void                             
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void check(const char *name, int condition)
 {

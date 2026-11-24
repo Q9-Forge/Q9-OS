@@ -75,7 +75,7 @@ static uint8_t *ring_head(uint8_t *sem)
 // Function:     dequeue
 // Description:  Take a descriptor out of the waiter ring it is in (if any).
 // Parameter:    uint8_t *desc                    process descriptor
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void dequeue(uint8_t *desc)
 {
@@ -236,7 +236,7 @@ static uint32_t svc_sema(uint8_t *block, void *context)
 // Description:  End the semaphore wait of a process (signal, kill or end): out of the queue, use
 //               count back; its block keeps the "no V" result. Nothing when it does not wait.
 // Parameter:    Q9X_Process *process             process
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_SemaAbort(Q9X_Process *process)
 {
@@ -256,7 +256,7 @@ void Q9X_SemaAbort(Q9X_Process *process)
 // Function:     Q9X_SemaInstall
 // Description:  Install Q$Sema in both service tables.
 // Parameter:    void                             no parameter
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_SemaInstall(void)
 {

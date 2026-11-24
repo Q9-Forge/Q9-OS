@@ -77,7 +77,7 @@ static uint8_t *list_head(uint32_t vector)
 // Parameter:    uint32_t vector                  interrupt vector
 //               uint8_t *prev                    node before, NULL = list head
 //               uint8_t *node                    directory node
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void link_after(uint32_t vector, uint8_t *prev, uint8_t *node)
 {
@@ -115,10 +115,10 @@ uint32_t Q9X_IrqTableInit(void)
 //-------------------------------------------------------------------------------------------------
 // Function:     irq_install
 // Description:  Insert a routine into a vector's list according to its priority.
-// Parameter:    uint32_t vector                  from the Q$Irq block
-//               uint16_t priority                from the Q$Irq block
-//               uint32_t entry                   from the Q$Irq block
-//               uint32_t statics                 from the Q$Irq block
+// Parameter:    uint32_t vector                  vector number (from the Q$Irq block)
+//               uint16_t priority                priority of the routine (from the Q$Irq block)
+//               uint32_t entry                   address of the routine
+//               uint32_t statics                 static storage, passed in EBX
 // Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_VCTBSY or Q9_ERR_MEMFUL.
 //-------------------------------------------------------------------------------------------------
 static uint32_t irq_install(uint32_t vector, uint16_t priority,

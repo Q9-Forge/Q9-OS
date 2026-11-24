@@ -57,8 +57,8 @@ void *memcpy(void *destination, const void *source, size_t count)
 //-------------------------------------------------------------------------------------------------
 // Function:     memcmp
 // Description:  Compare two memory ranges byte by byte.
-// Parameter:    const void *left                 ranges to compare
-//               const void *right                ranges to compare
+// Parameter:    const void *left                 first range
+//               const void *right                second range
 //               size_t count                     number of bytes
 // Return:       int                              <0, 0 or >0 like the C library function.
 //-------------------------------------------------------------------------------------------------

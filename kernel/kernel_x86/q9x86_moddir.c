@@ -171,7 +171,7 @@ static int group_in_use(const Q9X_ModDir *dir, const uint8_t *group)
 // Parameter:    Q9X_ModDir *dir                  module directory
 //               uint8_t *group                   memory block
 //               uint32_t size                    size in bytes
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void drop_group(Q9X_ModDir *dir, uint8_t *group, uint32_t size)
 {
@@ -335,9 +335,9 @@ uint32_t Q9X_ModDirFind(const Q9X_ModDir *dir, const char *name,
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9X_ModDirFindIn
 // Description:  Look up a module in one given directory only.
-// Parameter:    const Q9X_ModDir *dir            see Q9X_ModDirFind
-//               const char *name                 see Q9X_ModDirFind
-//               uint16_t type                    see Q9X_ModDirFind
+// Parameter:    const Q9X_ModDir *dir            module directory
+//               const char *name                 module name (case-insensitive)
+//               uint16_t type                    module type or Q9X_MT_ANY
 //               uint16_t in_dir                  directory number
 //               Q9X_ModDirEntry **entry          receives the entry
 // Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_BNAM (empty name) or
@@ -381,9 +381,9 @@ uint32_t Q9X_ModDirCountIn(const Q9X_ModDir *dir, uint16_t in_dir)
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9X_ModDirLink
 // Description:  Look up a module and count one more user (Q$Link).
-// Parameter:    Q9X_ModDir *dir                  see Q9X_ModDirFind
-//               const char *name                 see Q9X_ModDirFind
-//               uint16_t type                    see Q9X_ModDirFind
+// Parameter:    Q9X_ModDir *dir                  module directory
+//               const char *name                 module name (case-insensitive)
+//               uint16_t type                    module type or Q9X_MT_ANY
 //               Q9X_ModDirEntry **entry          receives the entry
 // Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_BNAM, Q9_ERR_MNF or
 //                                                Q9_ERR_MODBSY (count saturated).

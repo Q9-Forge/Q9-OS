@@ -38,17 +38,14 @@ Q9X_BootStackTop:
 
     .text
 
-/*
- * _start
- * Kernel entry from a Multiboot loader (32-bit protected mode, flat
- * segments, paging off, interrupts off).
- *
- * Parameters:
- *   EAX - Multiboot magic 0x2BADB002
- *   EBX - address of the Multiboot information structure
- * Returns:
- *   Never.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     _start
+// Description:  Kernel entry from a Multiboot loader (32-bit protected mode, flat
+//               segments, paging off, interrupts off).
+// Parameter:    EAX                              Multiboot magic 0x2BADB002
+//               EBX                              address of the Multiboot information structure
+// Return:       Never.
+//-------------------------------------------------------------------------------------------------
     .globl _start
 _start:
     cli
@@ -74,17 +71,14 @@ halt:                                   /* Q9X_KernelMain never returns */
     hlt
     jmp halt
 
-/*
- * Q9X_GdtLoad
- * Load GDTR, reload CS via a far jump, reload the data segment
- * registers and load the task register.
- *
- * Parameters:
- *   4(%esp) - address of the 6-byte GDT pointer
- *   8(%esp) - TSS selector
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_GdtLoad
+// Description:  Load GDTR, reload CS via a far jump, reload the data segment
+//               registers and load the task register.
+// Parameter:    4(%esp)                          address of the 6-byte GDT pointer
+//               8(%esp)                          TSS selector
+// Return:       Nothing.
+//-------------------------------------------------------------------------------------------------
     .globl Q9X_GdtLoad
 Q9X_GdtLoad:
     movl 4(%esp), %eax

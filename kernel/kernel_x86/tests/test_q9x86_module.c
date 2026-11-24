@@ -24,7 +24,7 @@
 // Description:  Store a little-endian 16-bit value.
 // Parameter:    uint8_t *p                       process
 //               uint16_t value                   value
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void put_u16(uint8_t *p, uint16_t value)
 {
@@ -37,7 +37,7 @@ static void put_u16(uint8_t *p, uint16_t value)
 // Description:  Store a little-endian 32-bit value.
 // Parameter:    uint8_t *p                       process
 //               uint32_t value                   value
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void put_u32(uint8_t *p, uint32_t value)
 {
@@ -51,7 +51,7 @@ static void put_u32(uint8_t *p, uint32_t value)
 // Function:     refresh_header_parity
 // Description:  Recompute the header parity word after a header field was changed.
 // Parameter:    uint8_t *module                  module header
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void refresh_header_parity(uint8_t *module)
 {
@@ -68,7 +68,7 @@ static void refresh_header_parity(uint8_t *module)
 // Function:     make_module
 // Description:  Build a minimal valid 144-byte system module named "kernel".
 // Parameter:    uint8_t *module                  module header
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void make_module(uint8_t *module)
 {

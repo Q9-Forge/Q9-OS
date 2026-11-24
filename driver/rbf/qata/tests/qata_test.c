@@ -73,7 +73,7 @@ static uint32_t cur_lba(void)
 // Function:     ata_command
 // Description:  Executes a command written to the command register of the simulated device.
 // Parameter:    uint8_t cmd                      ATA command
-// Return:       void
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void ata_command(uint8_t cmd)
 {
@@ -130,7 +130,7 @@ static void ata_command(uint8_t cmd)
 // Function:     data_done
 // Description:  Ends a data phase; a write stores the buffer on the disk.
 // Parameter:    none
-// Return:       void
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void data_done(void)
 {
@@ -185,7 +185,7 @@ static uint32_t ata_read(uint32_t off, int size)
 // Parameter:    uint32_t off                     offset from ATA_BASE
 //               uint32_t v                       value
 //               int size                         access size in bytes (1 or 2)
-// Return:       void
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void ata_write(uint32_t off, uint32_t v, int size)
 {
@@ -265,7 +265,7 @@ unsigned int m68k_read_memory_32(unsigned int a)
 // Description:  Musashi memory writes (big endian).
 // Parameter:    unsigned int a                   address
 //               unsigned int v                   value
-// Return:       void
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void m68k_write_memory_8(unsigned int a, unsigned int v)
 {
@@ -377,7 +377,7 @@ static int failures;
 // Description:  Prints the result of one check and counts failures.
 // Parameter:    int ok                           non-zero if the check passed
 //               const char *what                 description
-// Return:       void
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void check(int ok, const char *what)
 {
@@ -396,7 +396,7 @@ static void check(int ok, const char *what)
 //               int flags                        driver flags
 //               int pio                          PIO mode field
 //               uint32_t lsn_off                 LSN offset
-// Return:       void
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void make_desc(int bus16, int stride, int drive, int part, int flags, int pio, uint32_t lsn_off)
 {
@@ -418,7 +418,7 @@ static void make_desc(int bus16, int stride, int drive, int part, int flags, int
 // Description:  Builds a path descriptor in RAM (register frame, buffer, drive table, sector
 //               size).
 // Parameter:    uint32_t sctsiz                  logical sector size
-// Return:       void
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void make_pd(uint32_t sctsiz)
 {
@@ -434,7 +434,7 @@ static void make_pd(uint32_t sctsiz)
 // Description:  Fills the disk with a pattern, optionally with an MBR holding partition 1, and
 //               resets the device.
 // Parameter:    int with_mbr                     1 = write an MBR
-// Return:       void
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void fresh_disk(int with_mbr)
 {
@@ -496,7 +496,7 @@ static int do_rw(int slot, uint32_t lsn, uint32_t count, int *carry)
 //               int swap                         1 = set FLG_SWAP
 //               int part                         partition (0 = whole disk)
 //               uint32_t sct                     logical sector size (512 or 256)
-// Return:       void
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void scenario(const char *name, int bus16, int stride, int wire, int swap, int part, uint32_t sct)
 {
@@ -575,7 +575,7 @@ static void scenario(const char *name, int bus16, int stride, int wire, int swap
 // Function:     module_scenario
 // Description:  Loads a descriptor module built by mkdesc.py and checks INIT and READ with it.
 // Parameter:    const char *path                 descriptor module file
-// Return:       void
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void module_scenario(const char *path)
 {

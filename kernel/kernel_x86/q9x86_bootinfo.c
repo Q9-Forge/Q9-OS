@@ -64,7 +64,7 @@ extern uint8_t __kernel_end[];
 // Parameter:    uint32_t *top                    highest used address so far
 //               uint32_t address                 address
 //               uint32_t length                  length in bytes
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void reserve(uint32_t *top, uint32_t address, uint32_t length)
 {
@@ -75,8 +75,8 @@ static void reserve(uint32_t *top, uint32_t address, uint32_t length)
 //-------------------------------------------------------------------------------------------------
 // Function:     add_ram
 // Description:  Give the part of a RAM region that lies above the reserved boot area to the arena.
-// Parameter:    uint32_t start                   region [start, end)
-//               uint32_t end                     region [start, end)
+// Parameter:    uint32_t start                   first address of the region
+//               uint32_t end                     first address after the region
 //               uint32_t reserved_top            first address not used by kernel image or boot
 //                                                data
 // Return:       void                             Nothing.

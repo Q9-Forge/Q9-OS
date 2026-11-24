@@ -286,7 +286,7 @@ static uint32_t svc_unload(uint8_t *block, void *context)
 // Description:  Release library slot of the caller (an empty name or module 0).
 // Parameter:    Q9X_Process *cur                 calling process
 //               int16_t slot                     slot number
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void slink_release(Q9X_Process *cur, int16_t slot)
 {
@@ -1368,30 +1368,18 @@ static uint32_t svc_sigmask(uint8_t *block, void *context)
     return Q9X_TaskSignalMask(Q9X_PbGet32(block, Q9X_SIGMASK_MODE));
 }
 
-/*
- * svc_sleep
- * Q$Sleep: suspend the caller. 0 = until a signal arrives; with bit 31
- * set the time is given in 1/256 seconds, otherwise in ticks; one tick
- * from user state only gives up the time slice. When
- * the caller runs
- * again the block holds the remaining ticks and the signal that ended
- * the sleep (0 for the wake-up signal), written by Q9X_TaskSwitch. The
- * system process does not sleep (result 0).
- *
- * Parameters:
- *   block   - parameter block (Q9X_SLEEP_*)
- *   context - register frame of the caller
- * Returns:
- *   Q9_ERR_OK.
- */
 static int from_user_state(const void *context);
 
 //-------------------------------------------------------------------------------------------------
 // Function:     svc_sleep
-// Description:  Q$Sleep: suspend the caller for a time or until a signal; see the comment above.
-// Parameter:    uint8_t *block                   parameter block of the call
+// Description:  Q$Sleep: suspend the caller. 0 = until a signal arrives; with bit 31 set the time
+//               is given in 1/256 seconds, otherwise in ticks; one tick from user state only
+//               gives up the time slice. When the caller runs again the block holds the
+//               remaining ticks and the signal that ended the sleep (0 for the wake-up signal),
+//               written by Q9X_TaskSwitch. The system process does not sleep (result 0).
+// Parameter:    uint8_t *block                   parameter block (Q9X_SLEEP_*)
 //               void *context                    register frame of the caller
-// Return:       uint32_t                         Q9_ERR_OK or an error code
+// Return:       uint32_t                         Q9_ERR_OK
 //-------------------------------------------------------------------------------------------------
 static uint32_t svc_sleep(uint8_t *block, void *context)
 {
@@ -1581,7 +1569,7 @@ static uint32_t svc_chkmem(uint8_t *block, void *context)
 // Parameter:    uint8_t *to                      destination
 //               const uint8_t *from              source
 //               uint32_t count                   number of entries
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void move_bytes(uint8_t *to, const uint8_t *from, uint32_t count)
 {
@@ -2141,7 +2129,7 @@ static void svc_trap(Q9X_TrapFrame *frame)
 // Description:  Handler of the reschedule vector: nothing to do, the dispatcher performs the
 //               pending process switch on the way out.
 // Parameter:    Q9X_TrapFrame *frame             register frame
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void resched_trap(Q9X_TrapFrame *frame)
 {
@@ -2210,7 +2198,7 @@ uint32_t Q9X_SvcFromSystem(uint8_t *block)
 // Parameter:    uint32_t flags                   Q9X_SVC_USER and/or Q9X_SVC_SYSTEM
 //               uint32_t code                    service code
 //               Q9X_SvcHandler handler           handler routine
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void install_for(uint32_t flags, uint32_t code, Q9X_SvcHandler handler)
 {
@@ -2223,7 +2211,7 @@ static void install_for(uint32_t flags, uint32_t code, Q9X_SvcHandler handler)
 // Description:  Install one kernel service for user-state and system-state callers.
 // Parameter:    uint32_t code                    service code
 //               Q9X_SvcHandler handler           handler routine
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void install(uint32_t code, Q9X_SvcHandler handler)
 {
@@ -2249,6 +2237,8 @@ uint32_t Q9X_SvcInstall(void)
     Q9X_OsGlobalsPut32(Q9X_OG_SVC_SYSTEM, (uint32_t)system);
     Q9X_OsGlobalsPut32(Q9X_OG_SYSCALL, (uint32_t)Q9X_SysCallEntry);
 
+    // Services of this file. install() serves both states, install_for() only the given
+    // one (system state only, or the debugger calls only for user state).
     install_for(Q9X_SVC_SYSTEM, Q9_SVC_SSVC, svc_ssvc);
     install_for(Q9X_SVC_SYSTEM, Q9_SVC_FINDPD, svc_findpd);
     install_for(Q9X_SVC_SYSTEM, Q9_SVC_ALLPRC, svc_allprc);
@@ -2282,6 +2272,7 @@ uint32_t Q9X_SvcInstall(void)
     install_for(Q9X_SVC_SYSTEM, Q9_SVC_FMOD, svc_fmod);
     install_for(Q9X_SVC_USER, Q9_SVC_DFORK, svc_dfork);
     install_for(Q9X_SVC_USER, Q9_SVC_DFORKM, svc_dforkm);
+    // The other kernel parts install their own services.
     Q9X_DebugInstall();                 /* Q$Dexec, Q$Dexit, Q$Dattach */
     Q9X_TrapSetHandler(Q9X_TRAP_VECTOR, tcall_trap);
     Q9X_LockInstall();
@@ -2303,6 +2294,7 @@ uint32_t Q9X_SvcInstall(void)
     install(Q9_SVC_CHAIN, svc_chain);
     install(Q9_SVC_WAIT, svc_wait);
     install(Q9_SVC_EXIT, svc_exit);
+    // Q$ThCreate accepts parameter blocks of edition 1 and 2.
     (void)Q9X_SvcSet(&Q9X_g.svc, Q9X_SVC_USER | Q9X_SVC_SYSTEM, Q9_SVC_THCREATE,
                      (uint32_t)svc_thcreate, 0U, KERNEL_SERVICE_TAG, 1U, 2U);
     install(Q9_SVC_THEXIT, svc_thexit);
@@ -2317,6 +2309,7 @@ uint32_t Q9X_SvcInstall(void)
     install(Q9_SVC_SRTMEM, svc_srtmem);
     install(Q9_SVC_Q9_CONWRITE, svc_conwrite);
     install(Q9_SVC_Q9_TICKS, svc_ticks);
+    // Hook the service vector last, when the tables are complete.
     Q9X_TrapSetHandler(Q9X_SVC_VECTOR, svc_trap);
     return Q9_ERR_OK;
 }

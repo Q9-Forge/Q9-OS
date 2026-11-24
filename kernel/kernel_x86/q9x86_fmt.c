@@ -24,13 +24,13 @@
 // Function:     emit_number
 // Description:  Print an unsigned number with optional sign, padding and field width.
 // Parameter:    Q9X_PutcFn putc                  output callback
-//               void *context                    output callback
+//               void *context                    passed unchanged to the callback
 //               uintptr_t value                  magnitude
 //               unsigned base                    10 or 16
 //               int upper                        non-zero: upper-case hex digits
 //               int negative                     non-zero: prefix a minus sign
-//               int width                        minimum field width and pad character
-//               char pad                         minimum field width and pad character
+//               int width                        minimum field width
+//               char pad                         pad character (' ' or '0')
 // Return:       int                              Number of characters emitted.
 //-------------------------------------------------------------------------------------------------
 static int emit_number(Q9X_PutcFn putc, void *context, uintptr_t value,
@@ -73,7 +73,7 @@ static int emit_number(Q9X_PutcFn putc, void *context, uintptr_t value,
 // Function:     Q9X_VFormat
 // Description:  Expand a format string through the output callback.
 // Parameter:    Q9X_PutcFn putc                  output callback
-//               void *context                    output callback
+//               void *context                    passed unchanged to the callback
 //               const char *format               format string (see q9x86_fmt.h for the subset)
 //               va_list args                     argument list
 // Return:       int                              Number of characters emitted.
@@ -116,7 +116,7 @@ int Q9X_VFormat(Q9X_PutcFn putc, void *context, const char *format, va_list args
                 text = "(null)";
             while (text[length] != '\0')
                 ++length;
-            for (; width > length; --width) {
+            for (; width > length; --width) {   /* right-aligned in the field */
                 putc(context, ' ');
                 ++count;
             }
@@ -128,6 +128,7 @@ int Q9X_VFormat(Q9X_PutcFn putc, void *context, const char *format, va_list args
         }
         case 'd': {
             int value = va_arg(args, int);
+            /* Negate in unsigned arithmetic, so INT_MIN does not overflow. */
             uintptr_t magnitude = value < 0
                 ? (uintptr_t)0 - (uintptr_t)value : (uintptr_t)value;
 

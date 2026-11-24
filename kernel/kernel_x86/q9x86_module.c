@@ -51,7 +51,7 @@ static uint32_t read_u32_le(const uint8_t *p)
 // Description:  Write an unaligned little-endian 32-bit value.
 // Parameter:    uint8_t *p                       process
 //               uint32_t value                   value
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void write_u32_le(uint8_t *p, uint32_t value)
 {
@@ -79,9 +79,9 @@ static int range_is_inside(uint32_t offset, uint32_t length, uint32_t size)
 // Description:  Walk one terminated list of {high_word, count, offsets...} blocks and add base to
 //               every referenced 32-bit value in the data area.
 // Parameter:    const uint8_t *module            module image holding the list
-//               uint32_t module_size             module image holding the list
+//               uint32_t module_size             size of the module image
 //               uint8_t *data                    static data area that is patched
-//               uint32_t data_size               static data area that is patched
+//               uint32_t data_size               size of the data area
 //               uint32_t *cursor                 in: list start offset, out: offset after the list
 //               uint32_t base                    value added to each referenced location
 // Return:       int                              1 on success, 0 when the list leaves the module
@@ -123,18 +123,15 @@ static int apply_relocation_list(const uint8_t *module,
     }
 }
 
-/*
- * Q9X_ValidateModule
- * Check sync word, size, name, entry offset, table offsets and the header
- * parity of a module and decode the header fields.
- *
- * Parameters:
- *   module         - raw module bytes (may be unaligned)
- *   available_size - number of readable bytes at module
- *   info           - receives the decoded header on success
- * Returns:
- *   Q9X_MODULE_OK or the first failing check.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_ValidateModule
+// Description:  Check sync word, size, name, entry offset, table offsets and the header parity of
+//               a module and decode the header fields.
+// Parameter:    const uint8_t *module            raw module bytes (may be unaligned)
+//               uint32_t available_size          number of readable bytes at module
+//               Q9X_ModuleInfo *info             receives the decoded header on success
+// Return:       enum Q9X_ModuleError             Q9X_MODULE_OK or the first failing check.
+//-------------------------------------------------------------------------------------------------
 enum Q9X_ModuleError Q9X_ValidateModule(const uint8_t *module,
                                         uint32_t available_size,
                                         Q9X_ModuleInfo *info)
@@ -240,20 +237,20 @@ int Q9X_ModuleRequiresRelocation(const Q9X_ModuleInfo *info)
     return info != NULL && (info->idata_offset != 0U || info->idref_offset != 0U);
 }
 
-/*
- * Q9X_ApplyRelocations
- * Build the static data area of a module: zero-fill, copy initialized
- * data, then relocate code pointers (load_address) and data pointers
- * (data_address).
- *
- * Parameters:
- *   module, module_size - validated module image
- *   data, data_size     - destination data area (>= header field data bytes)
- *   load_address        - run address of the module
- *   data_address        - run address of the data area
- * Returns:
- *   Q9X_MODULE_OK, Q9X_MODULE_BAD_ARGUMENT or Q9X_MODULE_BAD_RELOCATION.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_ApplyRelocations
+// Description:  Build the static data area of a module: zero-fill, copy initialized data, then
+//               relocate code pointers (load_address) and data pointers (data_address).
+// Parameter:    const uint8_t *module            validated module image
+//               uint32_t module_size             size of the module image
+//               uint8_t *data                    destination data area
+//               uint32_t data_size               size of the data area (at least the data size
+//                                                in the module header)
+//               uint32_t load_address            run address of the module
+//               uint32_t data_address            run address of the data area
+// Return:       enum Q9X_ModuleError             Q9X_MODULE_OK, Q9X_MODULE_BAD_ARGUMENT or
+//                                                Q9X_MODULE_BAD_RELOCATION.
+//-------------------------------------------------------------------------------------------------
 enum Q9X_ModuleError Q9X_ApplyRelocations(const uint8_t *module,
                                           uint32_t module_size,
                                           uint8_t *data,
@@ -280,9 +277,9 @@ enum Q9X_ModuleError Q9X_ApplyRelocations(const uint8_t *module,
         info.idata_offset >= info.idref_offset)
         return Q9X_MODULE_BAD_RELOCATION;
 
-    /* The initialized-data table holds one zero-fill size, one
-     * initialized-data size and one contiguous initialized-data payload.  Bit 1 denotes a
-     * two-byte tail which is handled before the four-byte cursor advance. */
+    /* The initialized-data table holds one zero-fill size, one initialized-data
+     * size and one contiguous initialized-data payload. Bit 1 of a size marks a
+     * two-byte part, which is handled before the four-byte cursor advance. */
     cursor = info.idata_offset;
     if (!range_is_inside(cursor, 8U, info.idref_offset))
         return Q9X_MODULE_BAD_RELOCATION;
@@ -349,17 +346,17 @@ enum Q9X_ModuleError Q9X_ApplyRelocations(const uint8_t *module,
     return Q9X_MODULE_OK;
 }
 
-/*
- * Q9X_ModuleName
- * Copy the module name into caller storage.
- *
- * Parameters:
- *   module, available_size        - raw module bytes
- *   destination, destination_size - output buffer
- * Returns:
- *   Q9X_MODULE_OK, a validation error, or Q9X_MODULE_BAD_NAME when the
- *   name was truncated (the buffer is still NUL-terminated).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_ModuleName
+// Description:  Copy the module name into caller storage.
+// Parameter:    const uint8_t *module            raw module bytes
+//               uint32_t available_size          number of readable bytes at module
+//               char *destination                output buffer
+//               uint32_t destination_size        size of the output buffer
+// Return:       enum Q9X_ModuleError             Q9X_MODULE_OK, a validation error, or
+//                                                Q9X_MODULE_BAD_NAME when the name was truncated
+//                                                (the buffer is still NUL-terminated).
+//-------------------------------------------------------------------------------------------------
 enum Q9X_ModuleError Q9X_ModuleName(const uint8_t *module,
                                     uint32_t available_size,
                                     char *destination,
