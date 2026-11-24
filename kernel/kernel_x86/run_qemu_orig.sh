@@ -39,7 +39,7 @@ work=${Q9X_WORK:-/tmp/q9x86-orig}
 rm -rf "$work"; mkdir -p "$work/src"
 cp -R "$srcdir/." "$work/src/"
 rm -rf "$work/src/build"
-init="$work/src/modules/init.S"
+init="$work/src/tests/modules/init.S"
 
 # Step 1: I/O manager, first process and parameters in the init module.
 sed -e 's|^    .long 0  *\/\* 0x30 I/O manager \*\/|    .long str_ioman - mod_start /* 0x30 */|' \

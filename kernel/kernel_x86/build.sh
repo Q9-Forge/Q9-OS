@@ -86,7 +86,7 @@ done
 : > "$outdir/bootfile"
 for name in $modules; do
     # shellcheck disable=SC2086
-    "$cc" $asflags -I"$srcdir/modules" -c "modules/$name.S" \
+    "$cc" $asflags -I"$srcdir/tests/modules" -c "tests/modules/$name.S" \
         -o "$outdir/mod/$name.o"
     # Flat binary at offset 0: the module is position independent.
     "$ld" -m elf_i386 --oformat=binary --image-base=0 -Ttext=0 -e mod_start \
