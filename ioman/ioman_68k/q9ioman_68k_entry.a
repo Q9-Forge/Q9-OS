@@ -1,0 +1,261 @@
+*--------------------------------------------------------------------------------------------------
+* File:         q9ioman_68k_entry.a
+*
+* Description:  68k module entry of the Q9 I/O manager (module name "ioman"). Initializes the
+*               resident manager, installs the service entries for Q$Open, Q$Read and Q$Close
+*               with Q$SSvc and passes each call with its register frame to the C dispatcher.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+
+Q9_MT_SYSTEM    equ     12              module type: system module
+Q9_ML_OBJECT    equ     1               language: object code
+Q9_MA_REENT     equ     $80             attribute: re-entrant
+Q9_MA_SUPER     equ     $20             attribute: system state
+Q9_SVC_SSVC     equ     $32             Q$SSvc: install service entries
+Q9_IO_OPEN      equ     $84             Q$Open
+Q9_IO_READ      equ     $89             Q$Read
+Q9_IO_CLOSE     equ     $8f             Q$Close
+Q9_R_D0         equ     $00             register frame: D0
+Q9_R_D1         equ     $04             register frame: D1
+Q9_R_A0         equ     $20             register frame: A0
+Q9_SG_CURPROC   equ     $004c           system globals: current process descriptor
+Q9_PD_PATHS     equ     $0168           process descriptor: path table (32 words)
+Q9_PD_NPATHS    equ     32
+
+        psect   q9ioman,(Q9_MT_SYSTEM<<8)!Q9_ML_OBJECT,((Q9_MA_REENT!Q9_MA_SUPER)<<8)!0,1,0,Q9IOMAN_Entry
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9IOMAN_Entry
+* Description:  Module entry, called by the kernel after it has linked "ioman". Initializes the
+*               resident manager and installs the service entries.
+* Parameter:    none
+* Return:       carry clear on success; carry set and D1.w = error number on failure
+*--------------------------------------------------------------------------------------------------
+Q9IOMAN_Entry:
+        move.l  a4,-(sp)
+        move.l  a6,-(sp)
+        bsr     tc_q9ioman_system_init
+        tst.l   d0
+        bne     Q9IOMAN_InitFailed
+
+        lea     Q9IOMAN_SvcTable(pc),a1
+        lea     Q9IOMAN_SvcData(pc),a3
+        trap    #0
+        dc.w    Q9_SVC_SSVC
+        bcs     Q9IOMAN_Failed          D1.w already holds the error of Q$SSvc
+
+        movea.l (sp)+,a6
+        movea.l (sp)+,a4
+        moveq   #0,d1
+        andi    #$fe,ccr
+        rts
+
+Q9IOMAN_InitFailed:
+        move.w  d0,d1
+Q9IOMAN_Failed:
+        movea.l (sp)+,a6
+        movea.l (sp)+,a4
+        ori     #1,ccr
+        rts
+
+* Service table for Q$SSvc: service number, offset of the entry relative to the service
+* number word plus four; $ffff ends the table.
+Q9IOMAN_SvcTable:
+Q9IOMAN_OpenSvc:
+        dc.w    Q9_IO_OPEN
+        dc.w    Q9IOMAN_OpenEntry-Q9IOMAN_OpenSvc-4
+Q9IOMAN_ReadSvc:
+        dc.w    Q9_IO_READ
+        dc.w    Q9IOMAN_ReadEntry-Q9IOMAN_ReadSvc-4
+Q9IOMAN_CloseSvc:
+        dc.w    Q9_IO_CLOSE
+        dc.w    Q9IOMAN_CloseEntry-Q9IOMAN_CloseSvc-4
+        dc.w    $ffff
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9IOMAN_OpenEntry
+* Description:  Service entry for Q$Open. On success the new path number is also entered in
+*               the path table of the current process, so the kernel routes later calls on
+*               this path to the manager.
+* Parameter:    A5                               register frame of the caller
+* Return:       D0/D1/A0 from the frame; carry clear on success, set on failure
+*--------------------------------------------------------------------------------------------------
+Q9IOMAN_OpenEntry:
+        movem.l d2-d7/a3-a5,-(sp)
+        move.l  #Q9_IO_OPEN,-(sp)
+        move.l  a5,-(sp)
+        bsr     tc_q9ioman_68k_call
+        addq.l  #8,sp
+        tst.l   d0
+        bne     Q9IOMAN_ReturnError
+        move.l  Q9_R_D0(a5),d0
+        movea.l Q9_SG_CURPROC.w,a1
+        cmpa.l  #0,a1
+        beq.s   Q9IOMAN_ReturnOk
+        move.w  d0,d1
+        cmpi.w  #Q9_PD_NPATHS,d1
+        bcc.s   Q9IOMAN_ReturnOk
+        add.w   d1,d1
+        adda.w  #Q9_PD_PATHS,a1
+        move.w  d0,0(a1,d1.w)
+        bra.s   Q9IOMAN_ReturnOk
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9IOMAN_ReadEntry
+* Description:  Service entry for Q$Read.
+* Parameter:    A5                               register frame of the caller
+* Return:       D0/D1/A0 from the frame; carry clear on success, set on failure
+*--------------------------------------------------------------------------------------------------
+Q9IOMAN_ReadEntry:
+        movem.l d2-d7/a3-a5,-(sp)
+        move.l  #Q9_IO_READ,-(sp)
+        move.l  a5,-(sp)
+        bsr     tc_q9ioman_68k_call
+        addq.l  #8,sp
+        tst.l   d0
+        bne     Q9IOMAN_ReturnError
+        bra.s   Q9IOMAN_ReturnOk
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9IOMAN_CloseEntry
+* Description:  Service entry for Q$Close. On success the path number is removed from the path
+*               table of the current process.
+* Parameter:    A5                               register frame of the caller
+* Return:       D0/D1/A0 from the frame; carry clear on success, set on failure
+*--------------------------------------------------------------------------------------------------
+Q9IOMAN_CloseEntry:
+        movem.l d2-d7/a3-a5,-(sp)
+        move.l  #Q9_IO_CLOSE,-(sp)
+        move.l  a5,-(sp)
+        bsr     tc_q9ioman_68k_call
+        addq.l  #8,sp
+        tst.l   d0
+        bne     Q9IOMAN_ReturnError
+        move.l  Q9_R_D0(a5),d0
+        movea.l Q9_SG_CURPROC.w,a1
+        cmpa.l  #0,a1
+        beq.s   Q9IOMAN_ReturnOk
+        move.w  d0,d1
+        cmpi.w  #Q9_PD_NPATHS,d1
+        bcc.s   Q9IOMAN_ReturnOk
+        add.w   d1,d1
+        adda.w  #Q9_PD_PATHS,a1
+        clr.w   0(a1,d1.w)
+
+* Common exits of the service entries: load D0/D1/A0 from the frame and set the carry.
+Q9IOMAN_ReturnOk:
+        move.l  Q9_R_D0(a5),d0
+        move.l  Q9_R_D1(a5),d1
+        move.l  Q9_R_A0(a5),a0
+        movem.l (sp)+,d2-d7/a3-a5
+        andi    #$fe,ccr
+        rts
+Q9IOMAN_ReturnError:
+        move.l  Q9_R_D0(a5),d0
+        move.l  Q9_R_D1(a5),d1
+        move.l  Q9_R_A0(a5),a0
+        movem.l (sp)+,d2-d7/a3-a5
+        ori     #1,ccr
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9ioman_68k_resolve_path
+* Description:  C callable: maps a name address to a string. The address space is flat, so the
+*               address is used directly; the name must end within 256 bytes. Unmapped memory
+*               cannot be detected here.
+* Parameter:    void *context                    must be 0                (20(a5))
+*               u32 address                      name address, not 0      (16(a5))
+*               const char **path                receives the name        (12(a5))
+*               u32 *bytes_including_nul         receives the name size   (8(a5))
+* Return:       D0 = 0 (Q9IOMAN_OK) or 1 (Q9IOMAN_E_INVALID_ARGUMENT)
+*--------------------------------------------------------------------------------------------------
+tc_q9ioman_68k_resolve_path:
+        link    a5,#0
+        move.l  20(a5),d0
+        bne     Q9IOMAN_NameBad
+        move.l  16(a5),d1
+        beq     Q9IOMAN_NameBad
+        cmpi.l  #$ffffff00,d1
+        bhi     Q9IOMAN_NameBad
+        move.l  12(a5),d0
+        beq     Q9IOMAN_NameBad
+        move.l  8(a5),d0
+        beq     Q9IOMAN_NameBad
+        movea.l d1,a0
+        moveq   #0,d0
+Q9IOMAN_NameScan:
+        cmpi.l  #256,d0
+        bhs     Q9IOMAN_NameBad
+        tst.b   0(a0,d0.w)
+        beq     Q9IOMAN_NameFound
+        addq.l  #1,d0
+        bra     Q9IOMAN_NameScan
+Q9IOMAN_NameFound:
+        movea.l 12(a5),a1
+        move.l  d1,(a1)
+        addq.l  #1,d0
+        movea.l 8(a5),a1
+        move.l  d0,(a1)
+        moveq   #0,d0
+        bra     Q9IOMAN_NameDone
+Q9IOMAN_NameBad:
+        moveq   #1,d0
+Q9IOMAN_NameDone:
+        unlk    a5
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_mul_i32
+* Description:  Runtime helper of the C compiler: signed 32-bit multiplication by shift and add
+*               (the module needs no runtime library).
+* Parameter:    D0                               first factor
+*               D1                               second factor
+* Return:       D0 = product (low 32 bits)
+*--------------------------------------------------------------------------------------------------
+tc_mul_i32:
+        move.l  d2,-(sp)
+        move.l  d3,-(sp)
+        move.l  d4,-(sp)
+        moveq   #0,d2
+        moveq   #0,d4
+        tst.l   d0
+        bpl.s   Q9IOMAN_MulAPos
+        neg.l   d0
+        addq.l  #1,d4
+Q9IOMAN_MulAPos:
+        tst.l   d1
+        bpl.s   Q9IOMAN_MulBPos
+        neg.l   d1
+        eori.l  #1,d4
+Q9IOMAN_MulBPos:
+        moveq   #31,d3
+Q9IOMAN_MulLoop:
+        lsr.l   #1,d1
+        bcc.s   Q9IOMAN_MulSkip
+        add.l   d0,d2
+Q9IOMAN_MulSkip:
+        add.l   d0,d0
+        dbra    d3,Q9IOMAN_MulLoop
+        tst.l   d4
+        beq.s   Q9IOMAN_MulDone
+        neg.l   d2
+Q9IOMAN_MulDone:
+        move.l  d2,d0
+        move.l  (sp)+,d4
+        move.l  (sp)+,d3
+        move.l  (sp)+,d2
+        rts
+
+Q9IOMAN_SvcData:
+        dc.l    0                       per-service data pointer (A3)
+
+        endsect
