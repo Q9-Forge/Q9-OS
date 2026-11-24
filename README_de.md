@@ -19,6 +19,7 @@ English version: [README.md](README.md)
 - `ioman/` — I/O-Manager (Modul `ioman`), Prototyp
   - `ioman_common/` — CPU-unabhängiger Teil
   - `ioman_68k/` — 68k-Teil
+- `manager/` — Dateimanager (folgt)
 - `driver/` — Gerätetreiber, nach Dateimanager geordnet (`rbf/qata`: ATA/CF)
 - `tools/` — Hilfsprogramme (`mkdesc.py`: Gerätedeskriptoren)
 

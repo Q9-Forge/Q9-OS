@@ -19,6 +19,7 @@ German version: [README_de.md](README_de.md)
 - `ioman/` — I/O manager (module `ioman`), prototype
   - `ioman_common/` — CPU-independent part
   - `ioman_68k/` — 68k part
+- `manager/` — file managers (to follow)
 - `driver/` — device drivers, ordered by file manager (`rbf/qata`: ATA/CF)
 - `tools/` — helper programs (`mkdesc.py`: device descriptors)
 
