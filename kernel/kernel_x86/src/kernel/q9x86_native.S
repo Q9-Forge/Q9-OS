@@ -1,0 +1,249 @@
+/*
+ * File:        q9x86_native.S
+ * Description: Calls between the C kernel and code that follows the
+ *              Q9/x86 register conventions: service routines of
+ *              system modules, module entry points and the service
+ *              entry that system modules call through the system
+ *              globals.
+ * Owner:       afoe
+ * Version:     0.1.0
+ * Date:        2026-11-15
+ *
+ * Edition history:
+ *   Ed.  Date        Who   Description
+ *   1    2026-11-15  fbl   Initial version.
+ *   2    2026-11-15  fbl   Q9X_NativeIrq for Q$Irq routines.
+ *   3    2026-11-17  fbl   Q9X_NativeTrap, Q9X_NativeTrapSetup (Q$Tlink).
+ */
+
+    .text
+
+/*
+ * Q9X_NativeService
+ * Call a service routine registered by a system module. The routine
+ * gets EAX = parameter block, EBX = its data pointer and, on the stack,
+ * the process descriptor and the caller's register frame. It may
+ * destroy every register except ESP and EBP.
+ *
+ * Parameters (cdecl):
+ *   8(%ebp)  - routine address
+ *   12(%ebp) - data pointer for EBX
+ *   16(%ebp) - parameter block
+ *   20(%ebp) - process descriptor
+ *   24(%ebp) - register frame of the caller
+ * Returns:
+ *   EAX - error code of the routine
+ */
+    .globl Q9X_NativeService
+Q9X_NativeService:
+    pushl %ebp
+    movl %esp, %ebp
+    pushl %ebx
+    pushl %esi
+    pushl %edi
+    movl 12(%ebp), %ebx
+    movl 16(%ebp), %eax
+    pushl 24(%ebp)
+    pushl 20(%ebp)
+    call *8(%ebp)
+    addl $8, %esp
+    popl %edi
+    popl %esi
+    popl %ebx
+    popl %ebp
+    ret
+
+/*
+ * Q9X_NativeModuleEntry
+ * Call the entry point of a system module: EAX = system globals, EBX =
+ * the module's static storage, which is also passed on the stack.
+ *
+ * Parameters (cdecl):
+ *   8(%ebp)  - entry address
+ *   12(%ebp) - static storage of the module
+ *   16(%ebp) - system globals
+ * Returns:
+ *   EAX - error code of the module (0 = started)
+ */
+    .globl Q9X_NativeModuleEntry
+Q9X_NativeModuleEntry:
+    pushl %ebp
+    movl %esp, %ebp
+    pushl %ebx
+    pushl %esi
+    pushl %edi
+    movl 12(%ebp), %ebx
+    movl 16(%ebp), %eax
+    pushl %ebx
+    call *8(%ebp)
+    addl $4, %esp
+    popl %edi
+    popl %esi
+    popl %ebx
+    popl %ebp
+    ret
+
+/*
+ * Q9X_NativeIrq
+ * Call an interrupt routine installed with Q$Irq, in the convention of
+ * the Q9 interrupt dispatch: EAX = value given, EBX = the routine's
+ * statics, on the stack the register frame and the vector number. The
+ * routine may destroy every register except ESP and EBP.
+ *
+ * Parameters (cdecl):
+ *   8(%ebp)  - routine address
+ *   12(%ebp) - statics for EBX
+ *   16(%ebp) - value for EAX
+ *   20(%ebp) - register frame
+ *   24(%ebp) - vector number
+ * Returns:
+ *   EAX - result of the routine (0xB0 = interrupt not handled)
+ */
+    .globl Q9X_NativeIrq
+Q9X_NativeIrq:
+    pushl %ebp
+    movl %esp, %ebp
+    pushl %ebx
+    pushl %esi
+    pushl %edi
+    movl 12(%ebp), %ebx
+    movl 16(%ebp), %eax
+    pushl 24(%ebp)
+    pushl 20(%ebp)
+    cld
+    call *8(%ebp)
+    addl $8, %esp
+    popl %edi
+    popl %esi
+    popl %ebx
+    popl %ebp
+    ret
+
+/*
+ * Q9X_NativeTrap
+ * Call a trap handler (linked with Q$Tlink) for a trap call, the way the
+ * Q9 dispatcher does: the handler runs in system state with the
+ * caller's EDI, ESI, EBP, EDX, ECX and EAX and with EBX = its own
+ * statics. On its stack it finds the caller's EBX, then the trap/function
+ * word pair, then the return address; it removes the two values itself
+ * before it returns. Its EAX becomes the caller's EAX.
+ *
+ * Parameters (cdecl):
+ *   8(%ebp)  - handler entry
+ *   12(%ebp) - statics for EBX
+ *   16(%ebp) - register frame of the caller
+ *   20(%ebp) - trap number (low word) and function number (high word)
+ * Returns:
+ *   Nothing (the result is stored in the frame).
+ */
+    .globl Q9X_NativeTrap
+Q9X_NativeTrap:
+    pushl %ebp
+    movl %esp, %ebp
+    pushl %ebx
+    pushl %esi
+    pushl %edi
+    pushl %ebp                          /* survives a handler changing EBP */
+    movl 16(%ebp), %eax
+    pushl %eax                          /* frame, popped after the return */
+    call 1f
+1:  addl $(2f - 1b), (%esp)             /* return address of the handler */
+    pushl 20(%ebp)
+    pushl 0x18(%eax)                    /* caller's EBX */
+    pushl 8(%ebp)
+    movl 12(%ebp), %ebx
+    movl 0x08(%eax), %edi
+    movl 0x0C(%eax), %esi
+    movl 0x1C(%eax), %edx
+    movl 0x20(%eax), %ecx
+    movl 0x10(%eax), %ebp
+    movl 0x24(%eax), %eax
+    cld
+    ret                                 /* enter the handler */
+2:  popl %esi                           /* frame */
+    movl %eax, 0x24(%esi)
+    popl %ebp
+    popl %edi
+    popl %esi
+    popl %ebx
+    popl %ebp
+    ret
+
+/*
+ * Q9X_NativeTrapSetup
+ * Call the initialisation or termination routine of a trap handler
+ * module: EAX = trap number, EBX = the handler's statics, two values on
+ * the stack.
+ *
+ * Parameters (cdecl):
+ *   8(%ebp)  - routine address
+ *   12(%ebp) - statics for EBX
+ *   16(%ebp) - trap number for EAX
+ *   20(%ebp) - first stack value
+ *   24(%ebp) - second stack value
+ * Returns:
+ *   Nothing.
+ */
+    .globl Q9X_NativeTrapSetup
+Q9X_NativeTrapSetup:
+    pushl %ebp
+    movl %esp, %ebp
+    pushl %ebx
+    pushl %esi
+    pushl %edi
+    movl 12(%ebp), %ebx
+    movl 16(%ebp), %eax
+    pushl 24(%ebp)
+    pushl 20(%ebp)
+    cld
+    call *8(%ebp)
+    leal -12(%ebp), %esp                /* whatever the routine left */
+    popl %edi
+    popl %esi
+    popl %ebx
+    popl %ebp
+    ret
+
+/*
+ * Q9X_SysCallEntry
+ * Service entry for callers in system state. Its address is published
+ * in the system globals; a system module loads the globals pointer from
+ * FS:[0] into EBX and calls it. Interrupts are held off for the call,
+ * like on the INT 0xFF path.
+ *
+ * Parameters:
+ *   EAX - parameter block
+ *   EBX - system globals (not used)
+ * Returns:
+ *   EAX - error code; all other registers are preserved.
+ */
+    .globl Q9X_SysCallEntry
+Q9X_SysCallEntry:
+    pushfl
+    cli
+    pushl %ecx
+    pushl %edx
+    pushl %eax                          /* arg: parameter block */
+    call Q9X_SvcFromSystem
+    addl $4, %esp
+    popl %edx
+    popl %ecx
+    popfl
+    ret
+
+/*
+ * Q9X_HookNop / Q9X_HookUnknown
+ * Default targets of the hook pointers in the system globals.
+ *
+ * Returns:
+ *   EAX - 0 (no operation) or 0xD0 (service not available)
+ */
+    .globl Q9X_HookNop
+Q9X_HookNop:
+    xorl %eax, %eax
+    ret
+
+    .globl Q9X_HookUnknown
+Q9X_HookUnknown:
+    movl $0xD0, %eax
+    ret

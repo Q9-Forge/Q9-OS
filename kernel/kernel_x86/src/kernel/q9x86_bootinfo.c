@@ -1,0 +1,162 @@
+/*
+ * File:        q9x86_bootinfo.c
+ * Description: Multiboot 1 information parser: feeds usable RAM above
+ *              the kernel image into the arena and records the boot
+ *              module ranges for the module scan.
+ * Owner:       afoe
+ * Version:     0.1.0
+ * Date:        2026-11-14
+ *
+ * Edition history:
+ *   Ed.  Date        Who   Description
+ *   1    2026-11-14  fbl   Initial version.
+ */
+
+#include "q9x86_errno.h"
+#include "q9x86_string.h"
+#include "q9x86_sysglob.h"
+
+#define MB_BOOT_MAGIC    0x2BADB002U
+#define MB_INFO_MEMORY   0x00000001U    /* mem_lower/mem_upper valid */
+#define MB_INFO_CMDLINE  0x00000004U
+#define MB_INFO_MODS     0x00000008U
+#define MB_INFO_MMAP     0x00000040U
+#define MB_MMAP_RAM      1U             /* usable RAM entry type */
+
+#define LOW_LIMIT        0x00100000U    /* RAM below 1 MiB is not used */
+#define HIGH_LIMIT       0xFFFFF000U    /* clip regions below 4 GiB */
+#define PAGE_SIZE        4096U
+
+/* Multiboot information structure (fields used by the kernel). */
+typedef struct {
+    uint32_t flags;
+    uint32_t mem_lower, mem_upper;      /* KiB */
+    uint32_t boot_device;
+    uint32_t cmdline;
+    uint32_t mods_count, mods_addr;
+    uint32_t syms[4];
+    uint32_t mmap_length, mmap_addr;
+} MbInfo;
+
+/* Boot module descriptor. */
+typedef struct {
+    uint32_t start, end;
+    uint32_t string;
+    uint32_t reserved;
+} MbModule;
+
+/* Memory map entry; "size" does not include itself. */
+typedef struct __attribute__((packed)) {
+    uint32_t size;
+    uint64_t base;
+    uint64_t length;
+    uint32_t type;
+} MbMmapEntry;
+
+extern uint8_t __kernel_end[];
+
+/* Raise *top to the end of [address, address+length) if that is higher. */
+static void reserve(uint32_t *top, uint32_t address, uint32_t length)
+{
+    if (address + length > *top && address + length >= address)
+        *top = address + length;
+}
+
+/*
+ * add_ram
+ * Give the part of a RAM region that lies above the reserved boot area
+ * to the arena.
+ *
+ * Parameters:
+ *   start, end   - region [start, end)
+ *   reserved_top - first address not used by kernel image or boot data
+ * Returns:
+ *   Nothing.
+ */
+static void add_ram(uint32_t start, uint32_t end, uint32_t reserved_top)
+{
+    if (start < reserved_top)
+        start = reserved_top;
+    if (end > start)
+        (void)Q9X_ArenaAddRegion(&Q9X_g.arena, (void *)start, end - start);
+}
+
+/*
+ * Q9X_BootInfoInit
+ * Evaluate the Multiboot information. Everything the loader placed above
+ * 1 MiB (kernel, modules, info structures) is treated as one reserved
+ * area; RAM above it goes to the arena.
+ *
+ * Parameters:
+ *   magic        - value of EAX at kernel entry
+ *   info_address - value of EBX at kernel entry
+ * Returns:
+ *   Q9_ERR_OK, Q9_ERR_PARAM (not a Multiboot boot) or Q9_ERR_NORAM.
+ */
+uint32_t Q9X_BootInfoInit(uint32_t magic, uint32_t info_address)
+{
+    const MbInfo *info = (const MbInfo *)info_address;
+    uint32_t reserved_top = (uint32_t)__kernel_end;
+    uint32_t i;
+
+    if (magic != MB_BOOT_MAGIC || info == NULL)
+        return Q9_ERR_PARAM;
+
+    /* Step 1: find the end of everything the loader put into RAM. */
+    reserve(&reserved_top, info_address, sizeof(*info));
+    if ((info->flags & MB_INFO_CMDLINE) != 0U)
+        reserve(&reserved_top, info->cmdline,
+                (uint32_t)strlen((const char *)info->cmdline) + 1U);
+    if ((info->flags & MB_INFO_MMAP) != 0U)
+        reserve(&reserved_top, info->mmap_addr, info->mmap_length);
+    if ((info->flags & MB_INFO_MODS) != 0U) {
+        const MbModule *module = (const MbModule *)info->mods_addr;
+
+        reserve(&reserved_top, info->mods_addr,
+                info->mods_count * (uint32_t)sizeof(*module));
+        for (i = 0U; i < info->mods_count; ++i) {
+            reserve(&reserved_top, module[i].start,
+                    module[i].end - module[i].start);
+            if (module[i].string != 0U)
+                reserve(&reserved_top, module[i].string,
+                        (uint32_t)strlen((const char *)module[i].string) + 1U);
+            /* Remember the range for the module directory scan. */
+            if (Q9X_g.boot_range_count < Q9X_CFG_BOOT_RANGES) {
+                Q9X_BootRange *range =
+                    &Q9X_g.boot_ranges[Q9X_g.boot_range_count++];
+
+                range->base = (const uint8_t *)module[i].start;
+                range->size = module[i].end - module[i].start;
+            }
+        }
+    }
+    reserved_top = (reserved_top + (PAGE_SIZE - 1U)) & ~(PAGE_SIZE - 1U);
+
+    /* Step 2: hand usable RAM to the arena. */
+    if ((info->flags & MB_INFO_MMAP) != 0U) {
+        uint32_t offset = 0U;
+
+        while (offset + sizeof(MbMmapEntry) <= info->mmap_length) {
+            const MbMmapEntry *entry =
+                (const MbMmapEntry *)(info->mmap_addr + offset);
+            uint64_t end = entry->base + entry->length;
+
+            offset += entry->size + 4U;
+            if (entry->type != MB_MMAP_RAM || entry->base >= HIGH_LIMIT)
+                continue;
+            if (end > HIGH_LIMIT || end < entry->base)
+                end = HIGH_LIMIT;
+            Q9X_g.total_ram += (uint32_t)(end - entry->base);
+            if (end > LOW_LIMIT)
+                add_ram(entry->base < LOW_LIMIT ? LOW_LIMIT
+                            : (uint32_t)entry->base,
+                        (uint32_t)end, reserved_top);
+        }
+    } else if ((info->flags & MB_INFO_MEMORY) != 0U) {
+        /* Fallback: one block of extended memory starting at 1 MiB. */
+        Q9X_g.total_ram = (info->mem_lower + info->mem_upper) * 1024U;
+        add_ram(LOW_LIMIT, LOW_LIMIT + info->mem_upper * 1024U, reserved_top);
+    }
+
+    return Q9X_g.arena.free_size != 0U ? Q9_ERR_OK : Q9_ERR_NORAM;
+}
