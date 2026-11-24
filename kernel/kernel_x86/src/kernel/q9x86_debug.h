@@ -1,17 +1,20 @@
-/*
- * File:        q9x86_debug.h
- * Description: Debugger interface of the kernel as in Q9: processes
- *              under debugger control (Q$Dfork, Q$Dforkm, Q$Dattach), run
- *              by the debugger with Q$Dexec (trace or hard breakpoints)
- *              and ended with Q$Dexit.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-24
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-24  fbl   Initial version.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_debug.h
+//
+// Description:  Debugger interface of the kernel as in Q9: processes under debugger control
+//               (Q$Dfork, Q$Dforkm, Q$Dattach), run by the debugger with Q$Dexec (trace or hard
+//               breakpoints) and ended with Q$Dexit.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_DEBUG_H
 #define Q9X86_DEBUG_H

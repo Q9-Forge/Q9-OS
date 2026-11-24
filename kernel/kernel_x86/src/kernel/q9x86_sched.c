@@ -1,20 +1,19 @@
-/*
- * File:        q9x86_sched.c
- * Description: Scheduler queues. Active queue with Q9 style aging
- *              (age = priority on insert, all others age by one), sleep
- *              queue as a delta list, tick-driven time slicing.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-14  fbl   Q9X_SchedRemove for killing queued processes.
- *   3    2026-11-24  fbl   Minimum priority: processes below it stay in
- *                          the active queue but are not chosen, unless
- *                          they are inside a service.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_sched.c
+//
+// Description:  Scheduler queues. Active queue with Q9 style aging (age = priority on insert, all
+//               others age by one), sleep queue as a delta list, tick-driven time slicing.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_proc.h"
 #include "q9x86_errno.h"
@@ -24,20 +23,35 @@
 
 /* ---- queue primitives ---------------------------------------------------- */
 
-/* Make a link an empty queue / an unqueued node. */
+//-------------------------------------------------------------------------------------------------
+// Function:     q_init
+// Description:  Make a link an empty queue / an unqueued node.
+// Parameter:    Q9X_QLink *link                  queue head or node
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void q_init(Q9X_QLink *link)
 {
     link->next = link;
     link->prev = link;
 }
 
-/* Non-zero when the queue has no members. */
+//-------------------------------------------------------------------------------------------------
+// Function:     q_empty
+// Description:  Non-zero when the queue has no members.
+// Parameter:    const Q9X_QLink *queue           queue head
+// Return:       int                              non-zero when empty
+//-------------------------------------------------------------------------------------------------
 static int q_empty(const Q9X_QLink *queue)
 {
     return queue->next == queue;
 }
 
-/* Unlink a node; the node points to itself afterwards. */
+//-------------------------------------------------------------------------------------------------
+// Function:     q_remove
+// Description:  Unlink a node; the node points to itself afterwards.
+// Parameter:    Q9X_QLink *node                  directory node
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void q_remove(Q9X_QLink *node)
 {
     node->prev->next = node->next;
@@ -45,7 +59,13 @@ static void q_remove(Q9X_QLink *node)
     q_init(node);
 }
 
-/* Insert node directly in front of position. */
+//-------------------------------------------------------------------------------------------------
+// Function:     q_insert_before
+// Description:  Insert node directly in front of position.
+// Parameter:    Q9X_QLink *position              node to insert before
+//               Q9X_QLink *node                  directory node
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void q_insert_before(Q9X_QLink *position, Q9X_QLink *node)
 {
     node->prev = position->prev;
@@ -54,15 +74,26 @@ static void q_insert_before(Q9X_QLink *position, Q9X_QLink *node)
     position->prev = node;
 }
 
-/* Whether a queued process may get the CPU: at or above the minimum
- * priority, or inside a service (system state is exempt). */
+//-------------------------------------------------------------------------------------------------
+// Function:     may_run
+// Description:  Whether a queued process may get the CPU: at or above the minimum priority, or
+//               inside a service (system state is exempt).
+// Parameter:    const Q9X_Sched *sched           scheduler state
+//               const Q9X_Process *process       process
+// Return:       int                              non-zero when it may run
+//-------------------------------------------------------------------------------------------------
 static int may_run(const Q9X_Sched *sched, const Q9X_Process *process)
 {
     return process->priority >= sched->min_priority ||
            process->isr_depth > IN_SERVICE_DEPTH;
 }
 
-/* First process of the active queue that may run, or NULL. */
+//-------------------------------------------------------------------------------------------------
+// Function:     first_runnable
+// Description:  First process of the active queue that may run, or NULL.
+// Parameter:    const Q9X_Sched *sched           scheduler state
+// Return:       Q9X_Process *                    process or NULL
+//-------------------------------------------------------------------------------------------------
 static Q9X_Process *first_runnable(const Q9X_Sched *sched)
 {
     const Q9X_QLink *link;
@@ -74,18 +105,15 @@ static Q9X_Process *first_runnable(const Q9X_Sched *sched)
     return NULL;
 }
 
-/*
- * Q9X_SchedInit
- * Reset the scheduler. The idle (system) process is the running process
- * and is never placed in a queue.
- *
- * Parameters:
- *   sched       - scheduler state
- *   idle        - descriptor of the system process
- *   slice_ticks - clock ticks per time slice
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_SchedInit
+// Description:  Reset the scheduler. The idle (system) process is the running process and is never
+//               placed in a queue.
+// Parameter:    Q9X_Sched *sched                 scheduler state
+//               Q9X_Process *idle                descriptor of the system process
+//               uint16_t slice_ticks             clock ticks per time slice
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 void Q9X_SchedInit(Q9X_Sched *sched, Q9X_Process *idle, uint16_t slice_ticks)
 {
     q_init(&sched->active);
@@ -102,19 +130,16 @@ void Q9X_SchedInit(Q9X_Sched *sched, Q9X_Process *idle, uint16_t slice_ticks)
         idle->state = Q9X_PROC_RUNNING;
 }
 
-/*
- * Q9X_SchedActivate
- * Insert a process into the active queue. Its age becomes its priority,
- * every process already waiting ages by one, and the queue stays sorted
- * by descending age (FIFO among equal ages). Requests a switch when the
- * newcomer outranks the running process.
- *
- * Parameters:
- *   sched   - scheduler state
- *   process - process that is not in any queue
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_SchedActivate
+// Description:  Insert a process into the active queue. Its age becomes its priority, every
+//               process already waiting ages by one, and the queue stays sorted by descending age
+//               (FIFO among equal ages). Requests a switch when the newcomer outranks the running
+//               process.
+// Parameter:    Q9X_Sched *sched                 scheduler state
+//               Q9X_Process *process             process that is not in any queue
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 void Q9X_SchedActivate(Q9X_Sched *sched, Q9X_Process *process)
 {
     Q9X_QLink *link;
@@ -144,19 +169,16 @@ void Q9X_SchedActivate(Q9X_Sched *sched, Q9X_Process *process)
         sched->resched = 1U;
 }
 
-/*
- * Q9X_SchedSleep
- * Take a running or unqueued process off the CPU. With ticks > 0 it is
- * entered into the delta-encoded sleep queue; with ticks == 0 it sleeps
- * until Q9X_SchedWake is called.
- *
- * Parameters:
- *   sched   - scheduler state
- *   process - process that is not in any queue
- *   ticks   - sleep time in clock ticks, 0 = indefinitely
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_SchedSleep
+// Description:  Take a running or unqueued process off the CPU. With ticks > 0 it is entered into
+//               the delta-encoded sleep queue; with ticks == 0 it sleeps until Q9X_SchedWake is
+//               called.
+// Parameter:    Q9X_Sched *sched                 scheduler state
+//               Q9X_Process *process             process that is not in any queue
+//               uint32_t ticks                   sleep time in clock ticks, 0 = indefinitely
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 void Q9X_SchedSleep(Q9X_Sched *sched, Q9X_Process *process, uint32_t ticks)
 {
     Q9X_QLink *link;
@@ -183,17 +205,15 @@ void Q9X_SchedSleep(Q9X_Sched *sched, Q9X_Process *process, uint32_t ticks)
     q_insert_before(link, &process->link);
 }
 
-/*
- * Q9X_SchedWake
- * Wake a sleeping process before its time is up (or from an indefinite
- * sleep) and activate it.
- *
- * Parameters:
- *   sched   - scheduler state
- *   process - sleeping process
- * Returns:
- *   Q9_ERR_OK or Q9_ERR_IPRCID when the process is not sleeping.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_SchedWake
+// Description:  Wake a sleeping process before its time is up (or from an indefinite sleep) and
+//               activate it.
+// Parameter:    Q9X_Sched *sched                 scheduler state
+//               Q9X_Process *process             sleeping process
+// Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_IPRCID when the process is
+//                                                not sleeping.
+//-------------------------------------------------------------------------------------------------
 uint32_t Q9X_SchedWake(Q9X_Sched *sched, Q9X_Process *process)
 {
     if (process == NULL || process->state != Q9X_PROC_SLEEPING)
@@ -203,18 +223,15 @@ uint32_t Q9X_SchedWake(Q9X_Sched *sched, Q9X_Process *process)
     return Q9_ERR_OK;
 }
 
-/*
- * Q9X_SchedRemove
- * Unlink a process from the active or the sleep queue, e.g. before it
- * is killed. A timed sleeper hands its remaining delta to its successor.
- * The process state is left to the caller.
- *
- * Parameters:
- *   sched   - scheduler state
- *   process - any process; unqueued ones are left alone
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_SchedRemove
+// Description:  Unlink a process from the active or the sleep queue, e.g. before it is killed. A
+//               timed sleeper hands its remaining delta to its successor. The process state is
+//               left to the caller.
+// Parameter:    Q9X_Sched *sched                 scheduler state
+//               Q9X_Process *process             any process; unqueued ones are left alone
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 void Q9X_SchedRemove(Q9X_Sched *sched, Q9X_Process *process)
 {
     if (process->link.next == &process->link)
@@ -227,17 +244,14 @@ void Q9X_SchedRemove(Q9X_Sched *sched, Q9X_Process *process)
     q_remove(&process->link);
 }
 
-/*
- * Q9X_SchedTick
- * Clock tick: advance time, wake due sleepers and charge the running
- * process. A switch is requested when the slice is used up and somebody
- * is waiting, or when the idle process runs although work is queued.
- *
- * Parameters:
- *   sched - scheduler state
- * Returns:
- *   Non-zero when a process switch should happen.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_SchedTick
+// Description:  Clock tick: advance time, wake due sleepers and charge the running process. A
+//               switch is requested when the slice is used up and somebody is waiting, or when the
+//               idle process runs although work is queued.
+// Parameter:    Q9X_Sched *sched                 scheduler state
+// Return:       int                              Non-zero when a process switch should happen.
+//-------------------------------------------------------------------------------------------------
 int Q9X_SchedTick(Q9X_Sched *sched)
 {
     ++sched->ticks;
@@ -269,18 +283,14 @@ int Q9X_SchedTick(Q9X_Sched *sched)
     return sched->resched != 0U;
 }
 
-/*
- * Q9X_SchedSetMinPriority
- * Change the minimum priority (Q$Setsys of the system variable). When it
- * drops, waiting processes that may run now get the CPU at the next
- * opportunity.
- *
- * Parameters:
- *   sched    - scheduler state
- *   priority - new minimum priority, 0 = none
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_SchedSetMinPriority
+// Description:  Change the minimum priority (Q$Setsys of the system variable). When it drops,
+//               waiting processes that may run now get the CPU at the next opportunity.
+// Parameter:    Q9X_Sched *sched                 scheduler state
+//               uint16_t priority                new minimum priority, 0 = none
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 void Q9X_SchedSetMinPriority(Q9X_Sched *sched, uint16_t priority)
 {
     sched->min_priority = priority;
@@ -288,17 +298,15 @@ void Q9X_SchedSetMinPriority(Q9X_Sched *sched, uint16_t priority)
         sched->resched = 1U;
 }
 
-/*
- * Q9X_SchedSwitch
- * Pick the next process. A still-running current process goes back into
- * the active queue first; the first process of the queue (highest age)
- * that may run wins, the idle process runs when there is none.
- *
- * Parameters:
- *   sched - scheduler state
- * Returns:
- *   The new current process (may be the same as before).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_SchedSwitch
+// Description:  Pick the next process. A still-running current process goes back into the active
+//               queue first; the first process of the queue (highest age) that may run wins, the
+//               idle process runs when there is none.
+// Parameter:    Q9X_Sched *sched                 scheduler state
+// Return:       Q9X_Process *                    The new current process (may be the same as
+//                                                before).
+//-------------------------------------------------------------------------------------------------
 Q9X_Process *Q9X_SchedSwitch(Q9X_Sched *sched)
 {
     Q9X_Process *previous = sched->current;

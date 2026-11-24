@@ -1,20 +1,20 @@
-/*
- * File:        q9x86_native.S
- * Description: Calls between the C kernel and code that follows the
- *              Q9/x86 register conventions: service routines of
- *              system modules, module entry points and the service
- *              entry that system modules call through the system
- *              globals.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-15  fbl   Initial version.
- *   2    2026-11-15  fbl   Q9X_NativeIrq for Q$Irq routines.
- *   3    2026-11-17  fbl   Q9X_NativeTrap, Q9X_NativeTrapSetup (Q$Tlink).
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_native.S
+//
+// Description:  Calls between the C kernel and code that follows the Q9/x86 register conventions:
+//               service routines of system modules, module entry points and the service entry that
+//               system modules call through the system globals.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
     .text
 

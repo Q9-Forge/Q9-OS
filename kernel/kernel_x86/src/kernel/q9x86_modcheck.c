@@ -1,16 +1,19 @@
-/*
- * File:        q9x86_modcheck.c
- * Description: Host tool: run the kernel's module validator and the
- *              initialized-data relocation over module files and print
- *              one line per file (an "ident" for loader testing).
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_modcheck.c
+//
+// Description:  Host tool: run the kernel's module validator and the initialized-data relocation
+//               over module files and print one line per file (an "ident" for loader testing).
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_module.h"
 
@@ -21,7 +24,12 @@
 #define TEST_LOAD     0x00100000U             /* pretended module address */
 #define TEST_DATA     0x00200000U             /* pretended data address */
 
-/* Text for a validator result. */
+//-------------------------------------------------------------------------------------------------
+// Function:     error_text
+// Description:  Text for a validator result.
+// Parameter:    enum Q9X_ModuleError error       validator result
+// Return:       const char *                     text
+//-------------------------------------------------------------------------------------------------
 static const char *error_text(enum Q9X_ModuleError error)
 {
     static const char *const names[] = {
@@ -32,15 +40,13 @@ static const char *error_text(enum Q9X_ModuleError error)
     return names[error];
 }
 
-/*
- * check_file
- * Validate one module file and try to build its data area.
- *
- * Parameters:
- *   path - module file
- * Returns:
- *   0 when header and relocation are accepted, 1 otherwise.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     check_file
+// Description:  Validate one module file and try to build its data area.
+// Parameter:    const char *path                 module file
+// Return:       int                              0 when header and relocation are accepted, 1
+//                                                otherwise.
+//-------------------------------------------------------------------------------------------------
 static int check_file(const char *path)
 {
     Q9X_ModuleInfo info;
@@ -107,16 +113,14 @@ static int check_file(const char *path)
     return error == Q9X_MODULE_OK ? 0 : 1;
 }
 
-/*
- * main
- * Usage: q9x86_modcheck <module-file>...
- * A '*' after the size marks files longer than their first module.
- *
- * Parameters:
- *   argc, argv - command line
- * Returns:
- *   0 when every file passed, 1 otherwise.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     main
+// Description:  Usage: q9x86_modcheck <module-file>... A '*' after the size marks files longer
+//               than their first module.
+// Parameter:    int argc                         command line
+//               char **argv                      command line
+// Return:       int                              0 when every file passed, 1 otherwise.
+//-------------------------------------------------------------------------------------------------
 int main(int argc, char **argv)
 {
     int failed = 0;

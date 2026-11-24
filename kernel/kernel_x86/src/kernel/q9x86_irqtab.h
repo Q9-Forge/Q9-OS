@@ -1,15 +1,19 @@
-/*
- * File:        q9x86_irqtab.h
- * Description: Interrupt routine lists of Q$Irq in the Q9/x86
- *              layout (system globals +0xB18) and their dispatch.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-15  fbl   Initial version.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_irqtab.h
+//
+// Description:  Interrupt routine lists of Q$Irq in the Q9/x86 layout (system globals +0xB18) and
+//               their dispatch.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_IRQTAB_H
 #define Q9X86_IRQTAB_H

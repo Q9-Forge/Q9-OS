@@ -1,18 +1,19 @@
-/*
- * File:        q9x86_sel.h
- * Description: Segment selectors of the kernel's GDT. Plain #defines
- *              only: included from C and from assembler sources.
- * Owner:       afoe
- * Version:     0.2.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-15  fbl   Initial version: selector values as used by
- *                          Q9/x86 for new processes.
- *   2    2026-11-15  fbl   Selector 0x08 is the system-globals segment
- *                          (FS in system state); TSS moved to 0x18.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_sel.h
+//
+// Description:  Segment selectors of the kernel's GDT. Plain #defines only: included from C and
+//               from assembler sources.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_SEL_H
 #define Q9X86_SEL_H

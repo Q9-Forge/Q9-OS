@@ -1,22 +1,23 @@
-/*
- * File:        q9x86_alarm.c
- * Description: Alarms (Q$Alarm). An alarm is a record in system memory
- *              whose address is the alarm ID (the record starts with a check
- *              word and the owner). Timed
- *              alarms wait in a list sorted by tick, alarms at an absolute
- *              time in a list sorted by second. The clock tick runs every
- *              alarm that is due: a user-state alarm sends its signal to
- *              the owner, a system-state alarm calls its routine with
- *              EAX = data and EBX = system globals. Cyclic alarms are put
- *              back, all others are freed.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-15  fbl   Initial version.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_alarm.c
+//
+// Description:  Alarms (Q$Alarm). An alarm is a record in system memory whose address is the alarm
+//               ID (the record starts with a check word and the owner). Timed alarms wait in a
+//               list sorted by tick, alarms at an absolute time in a list sorted by second. The
+//               clock tick runs every alarm that is due: a user-state alarm sends its signal to
+//               the owner, a system-state alarm calls its routine with EAX = data and EBX = system
+//               globals. Cyclic alarms are put back, all others are freed.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_alarm.h"
 #include "q9x86_errno.h"
@@ -58,20 +59,36 @@
 static uint8_t *tick_list;      /* timed alarms, sorted by due tick */
 static uint8_t *second_list;    /* absolute alarms, sorted by second */
 
-/* Current second and tick counters. */
+//-------------------------------------------------------------------------------------------------
+// Function:     now_seconds
+// Description:  Current second and tick counters.
+// Parameter:    void                             no parameter
+// Return:       uint32_t                         system time in seconds
+//-------------------------------------------------------------------------------------------------
 static uint32_t now_seconds(void)
 {
     return Q9X_g.os_globals != NULL
         ? Q9X_PbGet32(Q9X_g.os_globals, Q9X_OG_SECONDS) : 0U;
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:     ticks_per_second
+// Description:  Clock ticks per second of the running system.
+// Parameter:    void                             no parameter
+// Return:       uint32_t                         ticks per second
+//-------------------------------------------------------------------------------------------------
 static uint32_t ticks_per_second(void)
 {
     return Q9X_g.os_globals != NULL
         ? Q9X_PbGet16(Q9X_g.os_globals, Q9X_OG_TICKS_SEC) : 0U;
 }
 
-/* Time of the block in ticks (bit 31: 1/256 seconds). */
+//-------------------------------------------------------------------------------------------------
+// Function:     to_ticks
+// Description:  Time of the block in ticks (bit 31: 1/256 seconds).
+// Parameter:    uint32_t time                    time of the block
+// Return:       uint32_t                         time in clock ticks
+//-------------------------------------------------------------------------------------------------
 static uint32_t to_ticks(uint32_t time)
 {
     uint32_t rate = ticks_per_second();
@@ -82,7 +99,13 @@ static uint32_t to_ticks(uint32_t time)
     return (time >> 8) * rate + (((time & 0xFFU) * rate) >> 8);
 }
 
-/* Insert a record into a list sorted by AL_DUE (after equal ones). */
+//-------------------------------------------------------------------------------------------------
+// Function:     list_insert
+// Description:  Insert a record into a list sorted by AL_DUE (after equal ones).
+// Parameter:    uint8_t **list                   head of the list
+//               uint8_t *alarm                   alarm record
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void list_insert(uint8_t **list, uint8_t *alarm)
 {
     uint32_t due = Q9X_PbGet32(alarm, AL_DUE);
@@ -93,7 +116,13 @@ static void list_insert(uint8_t **list, uint8_t *alarm)
     *list = alarm;
 }
 
-/* Remove a record from a list; 1 when it was found there. */
+//-------------------------------------------------------------------------------------------------
+// Function:     list_remove
+// Description:  Remove a record from a list; 1 when it was found there.
+// Parameter:    uint8_t **list                   head of the list
+//               const uint8_t *alarm             alarm record
+// Return:       int                              1 when found and removed, else 0
+//-------------------------------------------------------------------------------------------------
 static int list_remove(uint8_t **list, const uint8_t *alarm)
 {
     while (*list != NULL) {
@@ -106,7 +135,12 @@ static int list_remove(uint8_t **list, const uint8_t *alarm)
     return 0;
 }
 
-/* Put an alarm into the list its kind belongs to. */
+//-------------------------------------------------------------------------------------------------
+// Function:     schedule
+// Description:  Put an alarm into the list its kind belongs to.
+// Parameter:    uint8_t *alarm                   alarm record
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void schedule(uint8_t *alarm)
 {
     if ((Q9X_PbGet32(alarm, AL_KIND) & AK_ABSOLUTE) != 0U)
@@ -115,7 +149,12 @@ static void schedule(uint8_t *alarm)
         list_insert(&tick_list, alarm);
 }
 
-/* Take an alarm out of its list and free it. */
+//-------------------------------------------------------------------------------------------------
+// Function:     destroy
+// Description:  Take an alarm out of its list and free it.
+// Parameter:    uint8_t *alarm                   alarm record
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void destroy(uint8_t *alarm)
 {
     if (!list_remove(&tick_list, alarm))
@@ -124,8 +163,13 @@ static void destroy(uint8_t *alarm)
     (void)Q9X_ArenaFree(&Q9X_g.arena, alarm, AL_SIZE);
 }
 
-/* The record behind an alarm ID when it exists and the caller may use
- * it (its owner, or the system process); NULL otherwise. */
+//-------------------------------------------------------------------------------------------------
+// Function:     lookup
+// Description:  The record behind an alarm ID when it exists and the caller may use it (its owner,
+//               or the system process); NULL otherwise.
+// Parameter:    uint32_t id                      process ID
+// Return:       uint8_t *                        alarm record or NULL
+//-------------------------------------------------------------------------------------------------
 static uint8_t *lookup(uint32_t id)
 {
     uint8_t *alarm = (uint8_t *)id;
@@ -139,7 +183,12 @@ static uint8_t *lookup(uint32_t id)
     return alarm;
 }
 
-/* See q9x86_alarm.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_AlarmForget
+// Description:  Delete every alarm of a process that ends.
+// Parameter:    uint16_t process_id              process ID
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_AlarmForget(uint16_t process_id)
 {
     uint8_t **lists[2] = { &tick_list, &second_list };
@@ -158,17 +207,14 @@ void Q9X_AlarmForget(uint16_t process_id)
     }
 }
 
-/*
- * fire
- * Run one alarm that is due: signal or routine. A cyclic alarm is put
- * back one cycle later, any other is freed.
- *
- * Parameters:
- *   alarm - record, already taken out of its list
- *   frame - interrupted register frame
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     fire
+// Description:  Run one alarm that is due: signal or routine. A cyclic alarm is put back one cycle
+//               later, any other is freed.
+// Parameter:    uint8_t *alarm                   record, already taken out of its list
+//               Q9X_TrapFrame *frame             interrupted register frame
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 static void fire(uint8_t *alarm, Q9X_TrapFrame *frame)
 {
     uint32_t kind = Q9X_PbGet32(alarm, AL_KIND);
@@ -191,7 +237,12 @@ static void fire(uint8_t *alarm, Q9X_TrapFrame *frame)
     }
 }
 
-/* See q9x86_alarm.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_AlarmTick
+// Description:  Clock tick: run the alarms that are due (interrupt level).
+// Parameter:    Q9X_TrapFrame *frame             register frame
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_AlarmTick(Q9X_TrapFrame *frame)
 {
     uint32_t ticks = Q9X_g.sched.ticks;
@@ -213,17 +264,15 @@ void Q9X_AlarmTick(Q9X_TrapFrame *frame)
     }
 }
 
-/*
- * alarm_service
- * Common part of Q$Alarm for both caller states.
- *
- * Parameters:
- *   block  - parameter block (Q9X_ALARM_*)
- *   kind   - AK_USER (signal) or AK_SYSTEM (routine)
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_PARAM (bad ID or time), Q9_ERR_MEMFUL, Q9_ERR_UNKSVC
- *   (unknown operation), Q9_ERR_NOCLK (no clock).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     alarm_service
+// Description:  Common part of Q$Alarm for both caller states.
+// Parameter:    uint8_t *block                   parameter block (Q9X_ALARM_*)
+//               uint32_t kind                    AK_USER (signal) or AK_SYSTEM (routine)
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_PARAM (bad ID or time),
+//                                                Q9_ERR_MEMFUL, Q9_ERR_UNKSVC (unknown operation),
+//                                                Q9_ERR_NOCLK (no clock).
+//-------------------------------------------------------------------------------------------------
 static uint32_t alarm_service(uint8_t *block, uint32_t kind)
 {
     uint16_t op = Q9X_PbGet16(block, Q9X_ALARM_CODE);
@@ -303,21 +352,38 @@ static uint32_t alarm_service(uint8_t *block, uint32_t kind)
     return Q9_ERR_OK;
 }
 
-/* Q$Alarm from user state: the alarm sends a signal. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_alarm_user
+// Description:  Q$Alarm from user state: the alarm sends a signal.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_alarm_user(uint8_t *block, void *context)
 {
     (void)context;
     return alarm_service(block, AK_USER);
 }
 
-/* Q$Alarm from system state: the alarm calls a routine. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_alarm_system
+// Description:  Q$Alarm from system state: the alarm calls a routine.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_alarm_system(uint8_t *block, void *context)
 {
     (void)context;
     return alarm_service(block, AK_SYSTEM);
 }
 
-/* See q9x86_alarm.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_AlarmInstall
+// Description:  Install Q$Alarm in both dispatch tables.
+// Parameter:    void                             no parameter
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_AlarmInstall(void)
 {
     (void)Q9X_SvcSet(&Q9X_g.svc, Q9X_SVC_USER, Q9_SVC_ALARM,

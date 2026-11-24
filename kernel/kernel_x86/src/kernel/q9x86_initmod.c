@@ -1,17 +1,20 @@
-/*
- * File:        q9x86_initmod.c
- * Description: Reader for the Q9 "init" configuration module. The
- *              configuration record starts at the module's execution
- *              offset; its name fields are offsets from the module
- *              start (layout checked with an external init module).
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-15  fbl   Initial version.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_initmod.c
+//
+// Description:  Reader for the Q9 "init" configuration module. The configuration record starts at
+//               the module's execution offset; its name fields are offsets from the module start
+//               (layout checked with an external init module).
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_initmod.h"
 #include "q9x86_errno.h"
@@ -44,32 +47,39 @@
 #define IC_PREIO     0x5AU      /* u32 offset of the pre-I/O module list */
 #define IC_SIZE      0x62U      /* bytes of the record that are decoded */
 
-/* Read an unaligned little-endian 16-bit value. */
+//-------------------------------------------------------------------------------------------------
+// Function:     get16
+// Description:  Read an unaligned little-endian 16-bit value.
+// Parameter:    const uint8_t *p                 process
+// Return:       uint16_t                         value
+//-------------------------------------------------------------------------------------------------
 static uint16_t get16(const uint8_t *p)
 {
     return (uint16_t)(p[0] | ((uint16_t)p[1] << 8));
 }
 
-/* Read an unaligned little-endian 32-bit value. */
+//-------------------------------------------------------------------------------------------------
+// Function:     get32
+// Description:  Read an unaligned little-endian 32-bit value.
+// Parameter:    const uint8_t *p                 process
+// Return:       uint32_t                         value
+//-------------------------------------------------------------------------------------------------
 static uint32_t get32(const uint8_t *p)
 {
     return (uint32_t)get16(p) | ((uint32_t)get16(p + 2) << 16);
 }
 
-/*
- * get_string
- * Resolve one name field. Offset 0 means "not set" and gives an empty
- * string; any other offset must point to text that ends inside the
- * module.
- *
- * Parameters:
- *   module - init module image
- *   size   - module size
- *   offset - offset of the text from the module start
- *   text   - receives the string
- * Returns:
- *   1 when the field is usable, 0 when it leaves the module.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     get_string
+// Description:  Resolve one name field. Offset 0 means "not set" and gives an empty string; any
+//               other offset must point to text that ends inside the module.
+// Parameter:    const uint8_t *module            init module image
+//               uint32_t size                    module size
+//               uint32_t offset                  offset of the text from the module start
+//               const char **text                receives the string
+// Return:       int                              1 when the field is usable, 0 when it leaves the
+//                                                module.
+//-------------------------------------------------------------------------------------------------
 static int get_string(const uint8_t *module, uint32_t size, uint32_t offset,
                       const char **text)
 {
@@ -88,18 +98,15 @@ static int get_string(const uint8_t *module, uint32_t size, uint32_t offset,
     return 0;
 }
 
-/*
- * Q9X_InitParse
- * Decode the configuration record of an init module.
- *
- * Parameters:
- *   module - validated init module
- *   info   - its decoded header
- *   config - receives the configuration
- * Returns:
- *   Q9_ERR_OK, or Q9_ERR_BMID when the record or a name field does not
- *   lie inside the module.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_InitParse
+// Description:  Decode the configuration record of an init module.
+// Parameter:    const uint8_t *module            validated init module
+//               const Q9X_ModuleInfo *info       its decoded header
+//               Q9X_InitConfig *config           receives the configuration
+// Return:       uint32_t                         Q9_ERR_OK, or Q9_ERR_BMID when the record or a
+//                                                name field does not lie inside the module.
+//-------------------------------------------------------------------------------------------------
 uint32_t Q9X_InitParse(const uint8_t *module, const Q9X_ModuleInfo *info,
                        Q9X_InitConfig *config)
 {

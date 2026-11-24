@@ -1,22 +1,22 @@
-/*
- * File:        q9io.S
- * Description: Test module "q9io" (user state): opens the device "/t1"
- *              for writing through the I/O manager, writes one line,
- *              closes the path and exits with status 0. Any failing
- *              step ends the process with that step's error code (0xD0
- *              when no I/O manager is installed) after reporting the
- *              step on the kernel console. With parameters "program
- *              args" it then runs that program with stdin, stdout and
- *              stderr on "/t1".
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-15  fbl   Initial version.
- *   2    2026-11-15  fbl   Block pointer in EAX (and ECX).
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9io.S
+//
+// Description:  Test module "q9io" (user state): opens the device "/t1" for writing through the
+//               I/O manager, writes one line, closes the path and exits with status 0. Any failing
+//               step ends the process with that step's error code (0xD0 when no I/O manager is
+//               installed) after reporting the step on the kernel console. With parameters
+//               "program args" it then runs that program with stdin, stdout and stderr on "/t1".
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
 #include "modmac.inc"
@@ -59,15 +59,14 @@ msg_close:
     .equ MSG_CLOSE_LEN, . - msg_close
 
     .balign 4
-/*
- * iocall
- * Issue an I/O call with the block at EDI.
- *
- * Parameters:
- *   EAX - function code, EDX - block size, EDI - parameter block
- * Returns:
- *   EAX - error code; ECX destroyed
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     iocall
+// Description:  Issue an I/O call with the block at EDI.
+// Parameter:    EAX                              function code
+//               EDX                              block size
+//               EDI                              parameter block
+// Return:       EAX - error code; ECX destroyed
+//-------------------------------------------------------------------------------------------------
 iocall:
     movw %ax, Q9X_PB_CODE(%edi)
     movw $Q9X_SVC_EDITION, Q9X_PB_EDITION(%edi)
@@ -79,15 +78,13 @@ iocall:
     movl Q9X_PB_ERROR(%edi), %eax
     ret
 
-/*
- * open_t1
- * Open "/t1" for writing (and reading, for a program's stdin).
- *
- * Parameters:
- *   EDI - block area, ESI - run address of "base"
- * Returns:
- *   EAX - error code; the path number is at OPEN_PATH(%edi)
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     open_t1
+// Description:  Open "/t1" for writing (and reading, for a program's stdin).
+// Parameter:    EDI                              block area
+//               ESI                              run address of "base"
+// Return:       EAX - error code; the path number is at OPEN_PATH(%edi)
+//-------------------------------------------------------------------------------------------------
 open_t1:
     leal (dev_name - base)(%esi), %edx
     movl %edx, OPEN_NAME(%edi)
@@ -97,16 +94,13 @@ open_t1:
     movl $OPEN_SIZE, %edx
     jmp iocall
 
-/*
- * run_program
- * Fork the program named by the first word of our parameters with the
- * rest of them and three inherited paths, then wait for it.
- *
- * Parameters:
- *   EBX - fork parameter record of q9io
- * Returns:
- *   EAX - exit status of the program, or the fork error | 0x10000
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     run_program
+// Description:  Fork the program named by the first word of our parameters with the rest of them
+//               and three inherited paths, then wait for it.
+// Parameter:    EBX                              fork parameter record of q9io
+// Return:       EAX - exit status of the program, or the fork error | 0x10000
+//-------------------------------------------------------------------------------------------------
 run_program:
     pushl %esi
     pushl %ebp
@@ -160,18 +154,16 @@ rp_done:
     popl %esi
     ret
 
-/*
- * mod_entry
- * Process entry (position independent, ESI = run address of "base").
- * Without parameters it writes one line to "/t1"; with "program args"
- * it also runs the program on three paths to "/t1".
- *
- * Parameters:
- *   EAX - fork parameter record, EBX - static data
- * Returns:
- *   Never; ends with Q$Exit (0, the program's status or the error of
- *   the failing step).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     mod_entry
+// Description:  Process entry (position independent, ESI = run address of "base"). Without
+//               parameters it writes one line to "/t1"; with "program args" it also runs the
+//               program on three paths to "/t1".
+// Parameter:    EAX                              fork parameter record
+//               EBX                              static data
+// Return:       Never; ends with Q$Exit (0, the program's status or the error of the failing
+//               step).
+//-------------------------------------------------------------------------------------------------
 mod_entry:
     movl %eax, %ebx                     /* fork parameter record */
     call base

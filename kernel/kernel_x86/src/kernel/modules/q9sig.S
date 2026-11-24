@@ -1,19 +1,20 @@
-/*
- * File:        q9sig.S
- * Description: Test module "q9sig" (user state): installs a signal
- *              intercept routine and sleeps until a signal arrives.
- *              The routine reports the signal and returns with Q$RTE;
- *              the main line then exits with status 7.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-15  fbl   Q9 parameter blocks.
- *   3    2026-11-15  fbl   Ends with Q$Exit instead of RET.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9sig.S
+//
+// Description:  Test module "q9sig" (user state): installs a signal intercept routine and sleeps
+//               until a signal arrives. The routine reports the signal and returns with Q$RTE; the
+//               main line then exits with status 7.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
 #include "modmac.inc"
@@ -36,15 +37,13 @@ msg_bad:
     .equ MSG_BAD_LEN, . - msg_bad
 
     .balign 4
-/*
- * mod_entry
- * Process entry (position independent, ESI = run address of "base").
- *
- * Parameters:
- *   EAX - process parameter, EBX - static data base
- * Returns:
- *   EAX - exit status 7 after the sleep was ended by a signal
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     mod_entry
+// Description:  Process entry (position independent, ESI = run address of "base").
+// Parameter:    EAX                              process parameter
+//               EBX                              static data base
+// Return:       EAX - exit status 7 after the sleep was ended by a signal
+//-------------------------------------------------------------------------------------------------
 mod_entry:
     call base
 base:
@@ -56,16 +55,14 @@ base:
     Q9X_PRINT msg_woke, MSG_WOKE_LEN
     Q9X_EXIT $7
 
-/*
- * intercept
- * Signal intercept routine; runs on the process stack below the
- * interrupted context and must end with Q$RTE.
- *
- * Parameters:
- *   EAX - signal code, EBX - intercept data value given to Q$Icpt
- * Returns:
- *   Never (Q$RTE resumes the interrupted context).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     intercept
+// Description:  Signal intercept routine; runs on the process stack below the interrupted context
+//               and must end with Q$RTE.
+// Parameter:    EAX                              signal code
+//               EBX                              intercept data value given to Q$Icpt
+// Return:       Never (Q$RTE resumes the interrupted context).
+//-------------------------------------------------------------------------------------------------
 intercept:
     call ibase
 ibase:

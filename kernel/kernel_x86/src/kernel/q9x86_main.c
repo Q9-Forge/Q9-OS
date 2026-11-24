@@ -1,34 +1,20 @@
-/*
- * File:        q9x86_main.c
- * Description: Kernel cold start of the Q9-OS x86 kernel: hardware
- *              setup, module scan, init module configuration, system
- *              tables, first process and the idle loop of the system
- *              process.
- * Owner:       afoe
- * Version:     0.2.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-14  fbl   Release build: leak-check variable is unused.
- *   3    2026-11-15  fbl   Q9X_TaskFork call with type and extra memory.
- *   4    2026-11-15  fbl   Configuration from the init module (first
- *                          process and its parameters, table sizes, tick
- *                          rate, time slice); modules are scanned before
- *                          the tables are allocated.
- *   5    2026-11-15  fbl   Globals block in the Q9 layout; system
- *                          modules of the init module lists are started.
- *   6    2026-11-15  fbl   Q9 process table; process pointers in the
- *                          globals refer to Q9 descriptors.
- *   7    2026-11-15  fbl   Maximum age published in the globals (+0x2C);
- *                          Q$Irq table.
- *   8    2026-11-15  fbl   Second and tick-in-second counters, event table.
- *   9    2026-11-15  fbl   Module directory nodes in the Q9 layout;
- *                          CPU time per process, alarms on the tick;
- *                          diagnostic build: PIC masks and heartbeat;
- *                          first process inherits three paths.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_main.c
+//
+// Description:  Kernel cold start of the Q9-OS x86 kernel: hardware setup, module scan, init
+//               module configuration, system tables, first process and the idle loop of the system
+//               process.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_alarm.h"
 #include "q9x86_console.h"
@@ -51,15 +37,12 @@
 /* The system globals. */
 Q9X_SysGlobals Q9X_g;
 
-/*
- * Q9X_KAlloc
- * Allocate zero-filled system memory from the arena.
- *
- * Parameters:
- *   size - number of bytes
- * Returns:
- *   The block, or NULL when no memory is available.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_KAlloc
+// Description:  Allocate zero-filled system memory from the arena.
+// Parameter:    size_t size                      number of bytes
+// Return:       void *                           The block, or NULL when no memory is available.
+//-------------------------------------------------------------------------------------------------
 void *Q9X_KAlloc(size_t size)
 {
     void *memory = NULL;
@@ -70,10 +53,15 @@ void *Q9X_KAlloc(size_t size)
     return memory;
 }
 
-/* Clock tick (IRQ0): drive sleep queue and time slicing; keep the tick
- * and second counters of the globals (Q$Time reads them), count the CPU
- * time of the running process (user or system state, kept in the
- * descriptor) and run the alarms that are due. */
+//-------------------------------------------------------------------------------------------------
+// Function:     tick_handler
+// Description:  Clock tick (IRQ0): drive sleep queue and time slicing; keep the tick and second
+//               counters of the globals (Q$Time reads them), count the CPU time of the running
+//               process (user or system state, kept in the descriptor) and run the alarms that are
+//               due.
+// Parameter:    Q9X_TrapFrame *frame             register frame
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void tick_handler(Q9X_TrapFrame *frame)
 {
     uint8_t *og = Q9X_g.os_globals;
@@ -139,16 +127,13 @@ static void tick_handler(Q9X_TrapFrame *frame)
 #endif
 }
 
-/*
- * init_os_globals
- * Allocate the globals block in the Q9 layout, make FS:[0] report
- * its address and give the hook pointers harmless default targets.
- *
- * Parameters:
- *   None.
- * Returns:
- *   Q9_ERR_OK or Q9_ERR_MEMFUL.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     init_os_globals
+// Description:  Allocate the globals block in the Q9 layout, make FS:[0] report its address and
+//               give the hook pointers harmless default targets.
+// Parameter:    void                             no parameter
+// Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_MEMFUL.
+//-------------------------------------------------------------------------------------------------
 static uint32_t init_os_globals(void)
 {
     Q9X_g.os_globals = Q9X_KAlloc(Q9X_OG_SIZE);
@@ -170,16 +155,13 @@ static uint32_t init_os_globals(void)
     return Q9_ERR_OK;
 }
 
-/*
- * scan_modules
- * Allocate the module directory, search all boot ranges for modules and
- * list what was found.
- *
- * Parameters:
- *   None.
- * Returns:
- *   Q9_ERR_OK or Q9_ERR_MEMFUL.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     scan_modules
+// Description:  Allocate the module directory, search all boot ranges for modules and list what
+//               was found.
+// Parameter:    void                             no parameter
+// Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_MEMFUL.
+//-------------------------------------------------------------------------------------------------
 static uint32_t scan_modules(void)
 {
     Q9X_ModDirEntry *modules =
@@ -210,18 +192,14 @@ static uint32_t scan_modules(void)
     return Q9_ERR_OK;
 }
 
-/*
- * load_configuration
- * Take the system configuration from the init module. Without a usable
- * init module the built-in defaults of q9x86_config.h apply (the
- * Q9 system needs one). Values the kernel
- * cannot work with are clamped.
- *
- * Parameters:
- *   None.
- * Returns:
- *   Nothing; Q9X_g.init and Q9X_g.init_found are set.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     load_configuration
+// Description:  Take the system configuration from the init module. Without a usable init module
+//               the built-in defaults of q9x86_config.h apply (the Q9 system needs one). Values
+//               the kernel cannot work with are clamped.
+// Parameter:    void                             no parameter
+// Return:       void                             Nothing; Q9X_g.init and Q9X_g.init_found are set.
+//-------------------------------------------------------------------------------------------------
 static void load_configuration(void)
 {
     Q9X_InitConfig *config = &Q9X_g.init;
@@ -282,17 +260,13 @@ static void load_configuration(void)
                 config->services, config->sysgo);
 }
 
-/*
- * report_services
- * Log how many service codes are installed for user-state and for
- * system-state callers (kernel services plus those registered by system
- * modules with Q$Ssvc).
- *
- * Parameters:
- *   None.
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     report_services
+// Description:  Log how many service codes are installed for user-state and for system-state
+//               callers (kernel services plus those registered by system modules with Q$Ssvc).
+// Parameter:    void                             no parameter
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 static void report_services(void)
 {
     uint32_t user = 0U;
@@ -309,15 +283,12 @@ static void report_services(void)
                 user, system);
 }
 
-/*
- * init_processes
- * Allocate the process table and create the system process.
- *
- * Parameters:
- *   None.
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_MEMFUL or Q9_ERR_PRCFUL.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     init_processes
+// Description:  Allocate the process table and create the system process.
+// Parameter:    void                             no parameter
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_MEMFUL or Q9_ERR_PRCFUL.
+//-------------------------------------------------------------------------------------------------
 static uint32_t init_processes(void)
 {
     uint32_t count = Q9X_g.init.procs;
@@ -344,17 +315,14 @@ static uint32_t init_processes(void)
     return error;
 }
 
-/*
- * Q9X_KernelMain
- * Kernel cold start, called from _start on the boot stack with
- * interrupts disabled. Ends in the idle loop of the system process.
- *
- * Parameters:
- *   magic        - Multiboot magic (EAX at entry)
- *   info_address - Multiboot information address (EBX at entry)
- * Returns:
- *   Never.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_KernelMain
+// Description:  Kernel cold start, called from _start on the boot stack with interrupts disabled.
+//               Ends in the idle loop of the system process.
+// Parameter:    uint32_t magic                   Multiboot magic (EAX at entry)
+//               uint32_t info_address            Multiboot information address (EBX at entry)
+// Return:       void                             Never.
+//-------------------------------------------------------------------------------------------------
 void Q9X_KernelMain(uint32_t magic, uint32_t info_address)
 {
     const Q9X_InitConfig *config = &Q9X_g.init;

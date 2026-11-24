@@ -1,35 +1,38 @@
-/*
- * File:        q9x86_fmt.c
- * Description: Minimal printf-style formatter for kernel diagnostics.
- *              Uses only native-width arithmetic (no 64-bit division).
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_fmt.c
+//
+// Description:  Minimal printf-style formatter for kernel diagnostics. Uses only native-width
+//               arithmetic (no 64-bit division).
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_fmt.h"
 
 #include <stddef.h>
 #include <stdint.h>
 
-/*
- * emit_number
- * Print an unsigned number with optional sign, padding and field width.
- *
- * Parameters:
- *   putc, context - output callback
- *   value         - magnitude
- *   base          - 10 or 16
- *   upper         - non-zero: upper-case hex digits
- *   negative      - non-zero: prefix a minus sign
- *   width, pad    - minimum field width and pad character
- * Returns:
- *   Number of characters emitted.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     emit_number
+// Description:  Print an unsigned number with optional sign, padding and field width.
+// Parameter:    Q9X_PutcFn putc                  output callback
+//               void *context                    output callback
+//               uintptr_t value                  magnitude
+//               unsigned base                    10 or 16
+//               int upper                        non-zero: upper-case hex digits
+//               int negative                     non-zero: prefix a minus sign
+//               int width                        minimum field width and pad character
+//               char pad                         minimum field width and pad character
+// Return:       int                              Number of characters emitted.
+//-------------------------------------------------------------------------------------------------
 static int emit_number(Q9X_PutcFn putc, void *context, uintptr_t value,
                        unsigned base, int upper, int negative,
                        int width, char pad)
@@ -66,17 +69,15 @@ static int emit_number(Q9X_PutcFn putc, void *context, uintptr_t value,
     return count;
 }
 
-/*
- * Q9X_VFormat
- * Expand a format string through the output callback.
- *
- * Parameters:
- *   putc, context - output callback
- *   format        - format string (see q9x86_fmt.h for the subset)
- *   args          - argument list
- * Returns:
- *   Number of characters emitted.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_VFormat
+// Description:  Expand a format string through the output callback.
+// Parameter:    Q9X_PutcFn putc                  output callback
+//               void *context                    output callback
+//               const char *format               format string (see q9x86_fmt.h for the subset)
+//               va_list args                     argument list
+// Return:       int                              Number of characters emitted.
+//-------------------------------------------------------------------------------------------------
 int Q9X_VFormat(Q9X_PutcFn putc, void *context, const char *format, va_list args)
 {
     int count = 0;

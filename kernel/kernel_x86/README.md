@@ -116,6 +116,7 @@ Umgebungsvariablen:
 | `Q9X_MONITOR_SCRIPT` | zeitgesteuerte QEMU-Monitor-Befehle (`wait N`, `mouse_move`, `screendump`) |
 | `Q9X_QEMU_DEBUG` | QEMU-Protokoll nach `$Q9X_WORK/qemu.log` |
 | `Q9X_TRACE_PROC` | jeden Dienstaufruf eines Prozesses protokollieren |
+| `Q9X_WORK` | Arbeitsverzeichnis (Standard `/tmp/q9x86-orig`) |
 
 Beendet der Watchdog QEMU, stehen Register und Stack in
 `registers.txt` und der Bildschirm in `screen.ppm` im Arbeitsverzeichnis.

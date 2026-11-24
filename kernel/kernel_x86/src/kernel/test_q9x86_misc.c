@@ -1,20 +1,19 @@
-/*
- * File:        test_q9x86_misc.c
- * Description: Host tests for the formatter (q9x86_fmt.c) and the system
- *              call dispatcher (q9x86_syscall.c).
- * Owner:       afoe
- * Version:     0.4.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-14  fbl   Test for Q9X_SVC_NO_STATUS.
- *   3    2026-11-15  fbl   Dispatcher tests for the Q9 rules: user/
- *                          system tables, edition range, error at 4.
- *   4    2026-11-15  fbl   16-byte slots, invoke callback, registration
- *                          from 14-byte service records.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         test_q9x86_misc.c
+//
+// Description:  Host tests for the formatter (q9x86_fmt.c) and the system call dispatcher
+//               (q9x86_syscall.c).
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_fmt.h"
 #include "q9x86_syscall.h"
@@ -28,7 +27,13 @@
 static char out[128];
 static int out_length;
 
-/* Output callback: append to the capture buffer. */
+//-------------------------------------------------------------------------------------------------
+// Function:     capture
+// Description:  Output callback: append to the capture buffer.
+// Parameter:    void *context                    register frame of the caller
+//               char c                           character
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void capture(void *context, char c)
 {
     (void)context;
@@ -36,7 +41,12 @@ static void capture(void *context, char c)
     out[out_length] = '\0';
 }
 
-/* Format into the capture buffer and return the emitted length. */
+//-------------------------------------------------------------------------------------------------
+// Function:     format
+// Description:  Format into the capture buffer and return the emitted length.
+// Parameter:    const char *text                 text
+// Return:       int                              emitted length
+//-------------------------------------------------------------------------------------------------
 static int format(const char *text, ...)
 {
     va_list args;
@@ -56,19 +66,16 @@ static int format(const char *text, ...)
 #define ROUTINE_DOUBLE 1U       /* routine id: double parameter 0 */
 #define ROUTINE_ADD    2U       /* routine id: add the slot's data value */
 
-/*
- * invoke
- * Test stand-in for the kernel's routine call: the slot's routine field
- * is an id here, not an address. Counts the calls in *context.
- *
- * Parameters:
- *   slot    - dispatch slot
- *   block   - parameter block
- *   context - int counter
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_BNAM (parameter 0 is 0) or Q9X_SVC_NO_STATUS
- *   (parameter 0 is 99).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     invoke
+// Description:  Test stand-in for the kernel's routine call: the slot's routine field is an id
+//               here, not an address. Counts the calls in *context.
+// Parameter:    const Q9X_SvcSlot *slot          dispatch slot
+//               uint8_t *block                   parameter block
+//               void *context                    int counter
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_BNAM (parameter 0 is 0) or
+//                                                Q9X_SVC_NO_STATUS (parameter 0 is 99).
+//-------------------------------------------------------------------------------------------------
 static uint32_t invoke(const Q9X_SvcSlot *slot, uint8_t *block, void *context)
 {
     uint32_t value = Q9X_PbGet32(block, Q9X_PB_P0);
@@ -86,7 +93,15 @@ static uint32_t invoke(const Q9X_SvcSlot *slot, uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Prepare a parameter block header; the error field starts as garbage. */
+//-------------------------------------------------------------------------------------------------
+// Function:     make_block
+// Description:  Prepare a parameter block header; the error field starts as garbage.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               uint16_t code                    service code
+//               uint16_t edition                 block edition
+//               uint32_t value                   value
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void make_block(uint8_t *block, uint16_t code, uint16_t edition,
                        uint32_t value)
 {
@@ -98,7 +113,16 @@ static void make_block(uint8_t *block, uint16_t code, uint16_t edition,
     Q9X_PbPut32(block, Q9X_PB_P0, value);
 }
 
-/* Fill one 14-byte service record. */
+//-------------------------------------------------------------------------------------------------
+// Function:     make_record
+// Description:  Fill one 14-byte service record.
+// Parameter:    uint8_t *record                  record to fill
+//               uint16_t code                    service code
+//               uint32_t routine                 routine address
+//               uint16_t edition_min             lowest edition
+//               uint16_t edition_max             highest edition
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void make_record(uint8_t *record, uint16_t code, uint32_t routine,
                         uint16_t edition_min, uint16_t edition_max)
 {
@@ -109,6 +133,12 @@ static void make_record(uint8_t *record, uint16_t code, uint32_t routine,
     Q9X_PbPut16(record, 12U, edition_max);
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:     main
+// Description:  Host test of q9x86_misc.c.
+// Parameter:    void                             no parameter
+// Return:       int                              0 when all checks passed
+//-------------------------------------------------------------------------------------------------
 int main(void)
 {
     static Q9X_SvcSlot user[SLOTS];

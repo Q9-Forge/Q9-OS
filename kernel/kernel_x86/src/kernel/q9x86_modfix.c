@@ -1,32 +1,33 @@
-/*
- * File:        q9x86_modfix.c
- * Description: Host tool: finalize a raw Q9/x86 module file by
- *              setting header field size to the file size and computing the
- *              header parity, then verify it with the kernel validator.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-14  fbl   Parity word is the complement of the XOR.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_modfix.c
+//
+// Description:  Host tool: finalize a raw Q9/x86 module file by setting header field size to the
+//               file size and computing the header parity, then verify it with the kernel
+//               validator.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_module.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 
-/*
- * main
- * Usage: q9x86_modfix <module-file>
- *
- * Parameters:
- *   argc, argv - command line
- * Returns:
- *   0 on success, 1 on any error.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     main
+// Description:  Usage: q9x86_modfix <module-file>
+// Parameter:    int argc                         command line
+//               char **argv                      command line
+// Return:       int                              0 on success, 1 on any error.
+//-------------------------------------------------------------------------------------------------
 int main(int argc, char **argv)
 {
     Q9X_ModuleInfo info;

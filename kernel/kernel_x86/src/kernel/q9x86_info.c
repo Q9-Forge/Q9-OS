@@ -1,22 +1,22 @@
-/*
- * File:        q9x86_info.c
- * Description: Information and cache services. Utilities read kernel
- *              tables through them: the process table (Q$Gprdbt), a
- *              process descriptor or process data record (Q$Gprdsc) and
- *              the free memory list (Q$Gblkmp), the module behind an
- *              address (Q$Modaddr) and the system identification
- *              (Q$Sysid); Q$Suser changes the user ID. Q$Cctl is
- *              accepted; the x86 caches need no software maintenance.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-15  fbl   Initial version.
- *   2    2026-11-15  fbl   Q$Crc, Q$Strap.
- *   3    2026-11-16  fbl   Q$Setcrc, Q$Vmodul.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_info.c
+//
+// Description:  Information and cache services. Utilities read kernel tables through them: the
+//               process table (Q$Gprdbt), a process descriptor or process data record (Q$Gprdsc)
+//               and the free memory list (Q$Gblkmp), the module behind an address (Q$Modaddr) and
+//               the system identification (Q$Sysid); Q$Suser changes the user ID. Q$Cctl is
+//               accepted; the x86 caches need no software maintenance.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_info.h"
 #include "q9x86_config.h"
@@ -80,18 +80,18 @@ static const OldPart old_data_parts[] = {
     { 0x310U, 0x278U, 0x01C8U },
 };
 
-/*
- * copy_parts
- * Copy parts of one of our records into the edition 1 record, clipped
- * to the caller's count; bytes beyond our record are returned as zero.
- *
- * Parameters:
- *   to, count  - edition 1 record of the caller and its size
- *   from, have - our record and its size
- *   parts, n   - part table
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     copy_parts
+// Description:  Copy parts of one of our records into the edition 1 record, clipped to the
+//               caller's count; bytes beyond our record are returned as zero.
+// Parameter:    uint8_t *to                      edition 1 record of the caller and its size
+//               uint32_t count                   edition 1 record of the caller and its size
+//               const uint8_t *from              our record and its size
+//               uint32_t have                    our record and its size
+//               const OldPart *parts             part table
+//               uint32_t n                       part table
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 static void copy_parts(uint8_t *to, uint32_t count, const uint8_t *from,
                        uint32_t have, const OldPart *parts, uint32_t n)
 {
@@ -107,19 +107,16 @@ static void copy_parts(uint8_t *to, uint32_t count, const uint8_t *from,
     }
 }
 
-/*
- * copy_record
- * Copy the first count bytes of a record we keep in a shorter form; the
- * part beyond our record is returned as zero.
- *
- * Parameters:
- *   to     - destination
- *   from   - our record
- *   have   - size of our record
- *   count  - bytes requested
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     copy_record
+// Description:  Copy the first count bytes of a record we keep in a shorter form; the part beyond
+//               our record is returned as zero.
+// Parameter:    uint8_t *to                      destination
+//               const uint8_t *from              our record
+//               uint32_t have                    size of our record
+//               uint32_t count                   bytes requested
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 static void copy_record(uint8_t *to, const uint8_t *from, uint32_t have,
                         uint32_t count)
 {
@@ -130,18 +127,14 @@ static void copy_record(uint8_t *to, const uint8_t *from, uint32_t have,
         memset(to + part, 0, count - part);
 }
 
-/*
- * svc_gprdbt
- * Q$Gprdbt: copy the process table (count, then one descriptor address
- * per process ID) into the caller's buffer; the count is clipped to the
- * table size and returned.
- *
- * Parameters:
- *   block   - parameter block (Q9X_GPRDBT_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_gprdbt
+// Description:  Q$Gprdbt: copy the process table (count, then one descriptor address per process
+//               ID) into the caller's buffer; the count is clipped to the table size and returned.
+// Parameter:    uint8_t *block                   parameter block (Q9X_GPRDBT_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_gprdbt(uint8_t *block, void *context)
 {
     uint8_t *buffer = (uint8_t *)Q9X_PbGet32(block, Q9X_GPRDBT_BUFFER);
@@ -159,18 +152,16 @@ static uint32_t svc_gprdbt(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/*
- * svc_gprdsc
- * Q$Gprdsc: copy the descriptor (type 1) or the process data record
- * (type 2) of a process. Edition 1 callers get the older combined
- * record instead (see old_desc_parts/old_data_parts).
- *
- * Parameters:
- *   block   - parameter block (Q9X_GPRDSC_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_IPRCID (no such process), Q9_ERR_PARAM (bad type).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_gprdsc
+// Description:  Q$Gprdsc: copy the descriptor (type 1) or the process data record (type 2) of a
+//               process. Edition 1 callers get the older combined record instead (see
+//               old_desc_parts/old_data_parts).
+// Parameter:    uint8_t *block                   parameter block (Q9X_GPRDSC_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_IPRCID (no such process),
+//                                                Q9_ERR_PARAM (bad type).
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_gprdsc(uint8_t *block, void *context)
 {
     uint32_t id = Q9X_PbGet32(block, Q9X_GPRDSC_PROCID);
@@ -216,18 +207,15 @@ static uint32_t svc_gprdsc(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/*
- * svc_gblkmp
- * Q$Gblkmp: report the free memory blocks at or above a start address as
- * (address, size) pairs, ended by a zero pair when room is left, plus
- * the allocation granule, the number of free blocks and the totals.
- *
- * Parameters:
- *   block   - parameter block (Q9X_GBLKMP_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_gblkmp
+// Description:  Q$Gblkmp: report the free memory blocks at or above a start address as (address,
+//               size) pairs, ended by a zero pair when room is left, plus the allocation granule,
+//               the number of free blocks and the totals.
+// Parameter:    uint8_t *block                   parameter block (Q9X_GBLKMP_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_gblkmp(uint8_t *block, void *context)
 {
     uint32_t start = Q9X_PbGet32(block, Q9X_GBLKMP_START);
@@ -260,17 +248,14 @@ static uint32_t svc_gblkmp(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/*
- * svc_modaddr
- * Q$Modaddr: find the module that contains an address (utilities use it
- * to name the driver behind an interrupt routine).
- *
- * Parameters:
- *   block   - parameter block (Q9X_MODADDR_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK or Q9_ERR_MNF.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_modaddr
+// Description:  Q$Modaddr: find the module that contains an address (utilities use it to name the
+//               driver behind an interrupt routine).
+// Parameter:    uint8_t *block                   parameter block (Q9X_MODADDR_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_MNF.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_modaddr(uint8_t *block, void *context)
 {
     uint32_t address = Q9X_PbGet32(block, Q9X_MODADDR_ADDRESS);
@@ -290,18 +275,15 @@ static uint32_t svc_modaddr(uint8_t *block, void *context)
     return Q9_ERR_MNF;
 }
 
-/*
- * svc_suser
- * Q$Suser: change the group.user ID of the caller. The superuser may
- * take any ID; others only the owner of their primary module, unless
- * that module belongs to the superuser.
- *
- * Parameters:
- *   block   - parameter block (Q9X_SUSER_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK or Q9_ERR_PERMIT.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_suser
+// Description:  Q$Suser: change the group.user ID of the caller. The superuser may take any ID;
+//               others only the owner of their primary module, unless that module belongs to the
+//               superuser.
+// Parameter:    uint8_t *block                   parameter block (Q9X_SUSER_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_PERMIT.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_suser(uint8_t *block, void *context)
 {
     Q9X_Process *current = Q9X_g.sched.current;
@@ -324,17 +306,14 @@ static uint32_t svc_suser(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/*
- * copy_text
- * Copy a NUL-terminated text into a caller buffer of Q9X_SYSID_TEXT_MAX
- * bytes (clipped, always terminated).
- *
- * Parameters:
- *   to   - caller buffer
- *   text - text to copy
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     copy_text
+// Description:  Copy a NUL-terminated text into a caller buffer of Q9X_SYSID_TEXT_MAX bytes
+//               (clipped, always terminated).
+// Parameter:    char *to                         caller buffer
+//               const char *text                 text to copy
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 static void copy_text(char *to, const char *text)
 {
     uint32_t i;
@@ -344,18 +323,15 @@ static void copy_text(char *to, const char *text)
     to[i] = '\0';
 }
 
-/*
- * svc_sysid
- * Q$Sysid: identify the system: numbers in the block, the system name
- * and the copyright line in caller buffers (the third text, when asked
- * for, is empty). The texts are our own.
- *
- * Parameters:
- *   block   - parameter block (Q9X_SYSID_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK or Q9_ERR_BPADDR.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_sysid
+// Description:  Q$Sysid: identify the system: numbers in the block, the system name and the
+//               copyright line in caller buffers (the third text, when asked for, is empty). The
+//               texts are our own.
+// Parameter:    uint8_t *block                   parameter block (Q9X_SYSID_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_BPADDR.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_sysid(uint8_t *block, void *context)
 {
     char *ident = (char *)Q9X_PbGet32(block, Q9X_SYSID_IDENT);
@@ -380,17 +356,14 @@ static uint32_t svc_sysid(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/*
- * crc24
- * Run the 24-bit module CRC (polynomial 0x800063) over a memory range.
- *
- * Parameters:
- *   data  - first byte
- *   count - number of bytes
- *   crc   - accumulator to continue from (low 24 bits used)
- * Returns:
- *   The new accumulator (24 bits).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     crc24
+// Description:  Run the 24-bit module CRC (polynomial 0x800063) over a memory range.
+// Parameter:    const uint8_t *data              first byte
+//               uint32_t count                   number of bytes
+//               uint32_t crc                     accumulator to continue from (low 24 bits used)
+// Return:       uint32_t                         The new accumulator (24 bits).
+//-------------------------------------------------------------------------------------------------
 static uint32_t crc24(const uint8_t *data, uint32_t count, uint32_t crc)
 {
     uint32_t i;
@@ -409,19 +382,16 @@ static uint32_t crc24(const uint8_t *data, uint32_t count, uint32_t crc)
     return crc;
 }
 
-/*
- * svc_crc
- * Q$Crc: run the 24-bit module CRC (polynomial 0x800063) over a memory
- * range, continuing from the accumulator in the block. Started with
- * 0xFFFFFF over a whole module including its stored CRC, the result is
- * the constant 0x800FE3 (ident checks modules this way).
- *
- * Parameters:
- *   block   - parameter block (Q9X_CRC_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_crc
+// Description:  Q$Crc: run the 24-bit module CRC (polynomial 0x800063) over a memory range,
+//               continuing from the accumulator in the block. Started with 0xFFFFFF over a whole
+//               module including its stored CRC, the result is the constant 0x800FE3 (ident checks
+//               modules this way).
+// Parameter:    uint8_t *block                   parameter block (Q9X_CRC_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_crc(uint8_t *block, void *context)
 {
     const uint8_t *data = (const uint8_t *)Q9X_PbGet32(block, Q9X_CRC_START);
@@ -433,19 +403,16 @@ static uint32_t svc_crc(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/*
- * svc_setcrc
- * Q$Setcrc: renew header parity and CRC of a module in memory: the CRC
- * runs over all bytes but the last four, then
- * over one zero byte; the last four bytes become 0 and the complemented
- * CRC (high byte first).
- *
- * Parameters:
- *   block   - parameter block (Q9X_SETCRC_HEAD)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK, or Q9_ERR_BMID when there is no module header.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_setcrc
+// Description:  Q$Setcrc: renew header parity and CRC of a module in memory: the CRC runs over all
+//               bytes but the last four, then over one zero byte; the last four bytes become 0 and
+//               the complemented CRC (high byte first).
+// Parameter:    uint8_t *block                   parameter block (Q9X_SETCRC_HEAD)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK, or Q9_ERR_BMID when there is no module
+//                                                header.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_setcrc(uint8_t *block, void *context)
 {
     uint8_t *mod = (uint8_t *)Q9X_PbGet32(block, Q9X_SETCRC_HEAD);
@@ -473,21 +440,17 @@ static uint32_t svc_setcrc(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/*
- * svc_vmodul
- * Q$Vmodul (system state): validate a module that the caller built or
- * read into its own memory (sync word, header parity, size inside the
- * block, CRC) and enter it in the module directory with link count 0.
- * The memory stays the caller's. pkman registers its device modules
- * this way.
- *
- * Parameters:
- *   block   - parameter block (Q9X_VMODUL_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_BMID, Q9_ERR_BMHP, Q9_ERR_BMCRC, Q9_ERR_KWNMOD or
- *   Q9_ERR_DIRFUL.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_vmodul
+// Description:  Q$Vmodul (system state): validate a module that the caller built or read into its
+//               own memory (sync word, header parity, size inside the block, CRC) and enter it in
+//               the module directory with link count 0. The memory stays the caller's. pkman
+//               registers its device modules this way.
+// Parameter:    uint8_t *block                   parameter block (Q9X_VMODUL_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_BMID, Q9_ERR_BMHP,
+//                                                Q9_ERR_BMCRC, Q9_ERR_KWNMOD or Q9_ERR_DIRFUL.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_vmodul(uint8_t *block, void *context)
 {
     const uint8_t *mod = (const uint8_t *)Q9X_PbGet32(block, Q9X_VMODUL_HEAD);
@@ -506,19 +469,15 @@ static uint32_t svc_vmodul(uint8_t *block, void *context)
     return Q9X_ModDirInsert(&Q9X_g.moddir, mod, size, NULL);
 }
 
-/*
- * svc_strap
- * Q$Strap: record exception routines of the caller. The table holds
- * (vector, routine) pairs up to vector -1; each routine and the given
- * exception stack go into the process data. A
- * vector beyond 15 stops the table with error 0x85.
- *
- * Parameters:
- *   block   - parameter block (Q9X_STRAP_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_BADVEC or Q9_ERR_BPADDR.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_strap
+// Description:  Q$Strap: record exception routines of the caller. The table holds (vector,
+//               routine) pairs up to vector -1; each routine and the given exception stack go into
+//               the process data. A vector beyond 15 stops the table with error 0x85.
+// Parameter:    uint8_t *block                   parameter block (Q9X_STRAP_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_BADVEC or Q9_ERR_BPADDR.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_strap(uint8_t *block, void *context)
 {
     const uint8_t *table = (const uint8_t *)Q9X_PbGet32(block, Q9X_STRAP_TABLE);
@@ -542,32 +501,26 @@ static uint32_t svc_strap(uint8_t *block, void *context)
     }
 }
 
-/*
- * flush_cache
- * Cache flush routine handed out by Q$Cctl to system-state callers.
- * Nothing to do: the caches of the PC are coherent for DMA and code.
- *
- * Parameters:
- *   None used.
- * Returns:
- *   0 (no error).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     flush_cache
+// Description:  Cache flush routine handed out by Q$Cctl to system-state callers. Nothing to do:
+//               the caches of the PC are coherent for DMA and code.
+// Parameter:    void                             no parameter
+// Return:       uint32_t                         0 (no error).
+//-------------------------------------------------------------------------------------------------
 static uint32_t flush_cache(void)
 {
     return Q9_ERR_OK;
 }
 
-/*
- * svc_cctl_user
- * Q$Cctl from user state: the block has 0x18 bytes, and only the
- * superuser may use flags beyond the plain flush flags.
- *
- * Parameters:
- *   block   - parameter block (Q9X_CCTL_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK or Q9_ERR_PARAM.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_cctl_user
+// Description:  Q$Cctl from user state: the block has 0x18 bytes, and only the superuser may use
+//               flags beyond the plain flush flags.
+// Parameter:    uint8_t *block                   parameter block (Q9X_CCTL_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_PARAM.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_cctl_user(uint8_t *block, void *context)
 {
     const Q9X_Process *current = Q9X_g.sched.current;
@@ -582,18 +535,14 @@ static uint32_t svc_cctl_user(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/*
- * svc_cctl_system
- * Q$Cctl from system state: the block has 0x20 bytes; with the
- * "get routine" flag the caller receives the flush routine and its
- * globals to call it directly later.
- *
- * Parameters:
- *   block   - parameter block (Q9X_CCTL_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK or Q9_ERR_PARAM.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_cctl_system
+// Description:  Q$Cctl from system state: the block has 0x20 bytes; with the "get routine" flag
+//               the caller receives the flush routine and its globals to call it directly later.
+// Parameter:    uint8_t *block                   parameter block (Q9X_CCTL_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_PARAM.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_cctl_system(uint8_t *block, void *context)
 {
     (void)context;
@@ -606,14 +555,26 @@ static uint32_t svc_cctl_system(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Install one service (block edition 1) in the given dispatch tables. */
+//-------------------------------------------------------------------------------------------------
+// Function:     install
+// Description:  Install one service (block edition 1) in the given dispatch tables.
+// Parameter:    uint32_t tables                  Q9X_SVC_USER and/or Q9X_SVC_SYSTEM
+//               uint32_t code                    service code
+//               Q9X_SvcHandler handler           handler routine
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void install(uint32_t tables, uint32_t code, Q9X_SvcHandler handler)
 {
     (void)Q9X_SvcSet(&Q9X_g.svc, tables, code, (uint32_t)handler, 0U,
                      KERNEL_SERVICE_TAG, Q9X_SVC_EDITION, Q9X_SVC_EDITION);
 }
 
-/* See q9x86_info.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_InfoInstall
+// Description:  Install the information services in both dispatch tables.
+// Parameter:    void                             no parameter
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_InfoInstall(void)
 {
     install(Q9X_SVC_USER | Q9X_SVC_SYSTEM, Q9_SVC_GPRDBT, svc_gprdbt);

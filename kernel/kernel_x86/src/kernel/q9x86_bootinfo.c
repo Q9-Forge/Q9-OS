@@ -1,16 +1,19 @@
-/*
- * File:        q9x86_bootinfo.c
- * Description: Multiboot 1 information parser: feeds usable RAM above
- *              the kernel image into the arena and records the boot
- *              module ranges for the module scan.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_bootinfo.c
+//
+// Description:  Multiboot 1 information parser: feeds usable RAM above the kernel image into the
+//               arena and records the boot module ranges for the module scan.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_errno.h"
 #include "q9x86_string.h"
@@ -55,24 +58,29 @@ typedef struct __attribute__((packed)) {
 
 extern uint8_t __kernel_end[];
 
-/* Raise *top to the end of [address, address+length) if that is higher. */
+//-------------------------------------------------------------------------------------------------
+// Function:     reserve
+// Description:  Raise *top to the end of [address, address+length) if that is higher.
+// Parameter:    uint32_t *top                    highest used address so far
+//               uint32_t address                 address
+//               uint32_t length                  length in bytes
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void reserve(uint32_t *top, uint32_t address, uint32_t length)
 {
     if (address + length > *top && address + length >= address)
         *top = address + length;
 }
 
-/*
- * add_ram
- * Give the part of a RAM region that lies above the reserved boot area
- * to the arena.
- *
- * Parameters:
- *   start, end   - region [start, end)
- *   reserved_top - first address not used by kernel image or boot data
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     add_ram
+// Description:  Give the part of a RAM region that lies above the reserved boot area to the arena.
+// Parameter:    uint32_t start                   region [start, end)
+//               uint32_t end                     region [start, end)
+//               uint32_t reserved_top            first address not used by kernel image or boot
+//                                                data
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 static void add_ram(uint32_t start, uint32_t end, uint32_t reserved_top)
 {
     if (start < reserved_top)
@@ -81,18 +89,16 @@ static void add_ram(uint32_t start, uint32_t end, uint32_t reserved_top)
         (void)Q9X_ArenaAddRegion(&Q9X_g.arena, (void *)start, end - start);
 }
 
-/*
- * Q9X_BootInfoInit
- * Evaluate the Multiboot information. Everything the loader placed above
- * 1 MiB (kernel, modules, info structures) is treated as one reserved
- * area; RAM above it goes to the arena.
- *
- * Parameters:
- *   magic        - value of EAX at kernel entry
- *   info_address - value of EBX at kernel entry
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_PARAM (not a Multiboot boot) or Q9_ERR_NORAM.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_BootInfoInit
+// Description:  Evaluate the Multiboot information. Everything the loader placed above 1 MiB
+//               (kernel, modules, info structures) is treated as one reserved area; RAM above it
+//               goes to the arena.
+// Parameter:    uint32_t magic                   value of EAX at kernel entry
+//               uint32_t info_address            value of EBX at kernel entry
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_PARAM (not a Multiboot boot) or
+//                                                Q9_ERR_NORAM.
+//-------------------------------------------------------------------------------------------------
 uint32_t Q9X_BootInfoInit(uint32_t magic, uint32_t info_address)
 {
     const MbInfo *info = (const MbInfo *)info_address;

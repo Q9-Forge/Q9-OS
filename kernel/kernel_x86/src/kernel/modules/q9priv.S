@@ -1,17 +1,19 @@
-/*
- * File:        q9priv.S
- * Description: Test module "q9priv" (user state): executes a privileged
- *              instruction, so the kernel has to terminate the process
- *              with a general protection fault (trap 13).
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-15  fbl   Ends with Q$Exit instead of RET.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9priv.S
+//
+// Description:  Test module "q9priv" (user state): executes a privileged instruction, so the
+//               kernel has to terminate the process with a general protection fault (trap 13).
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
 #include "modmac.inc"
@@ -25,15 +27,13 @@ msg_priv:
     .equ MSG_PRIV_LEN, . - msg_priv
 
     .balign 4
-/*
- * mod_entry
- * Process entry: announce, then try to disable interrupts from ring 3.
- *
- * Parameters:
- *   EAX - process parameter, EBX - static data base
- * Returns:
- *   EAX - 9 if the instruction was not trapped (must not happen)
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     mod_entry
+// Description:  Process entry: announce, then try to disable interrupts from ring 3.
+// Parameter:    EAX                              process parameter
+//               EBX                              static data base
+// Return:       EAX - 9 if the instruction was not trapped (must not happen)
+//-------------------------------------------------------------------------------------------------
 mod_entry:
     call base
 base:

@@ -1,31 +1,20 @@
-/*
- * File:        q9x86_trap.c
- * Description: Interrupt descriptor table and the kernel's software
- *              dispatch table: every vector enters Q9X_IsrDispatch,
- *              which calls the registered handler and performs a
- *              pending process switch.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-14  fbl   Frame override after a handler (Q$RTE).
- *   3    2026-11-15  fbl   Error code kept in Q9X_TrapErrorCode (the
- *                          Q9 frame has no slot for it).
- *   4    2026-11-15  fbl   Interrupt nesting depth in Q9X_g.isr_depth.
- *   5    2026-11-15  fbl   No preemption in system state; pending kill/
- *                          signal handled before the process resumes its
- *                          own code; IRQ depth; Q$Irq routines are
- *                          called after the kernel's own handler.
- *   6    2026-11-15  fbl   Diagnostic build: first interrupts per device.
- *   7    2026-11-17  fbl   Trap call vector callable from ring 3;
- *                          diagnostic build reports a changed outcome of
- *                          a device interrupt.
- *   8    2026-11-24  fbl   INT3 (vector 3) callable from ring 3, for the
- *                          breakpoints of the debugger interface.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_trap.c
+//
+// Description:  Interrupt descriptor table and the kernel's software dispatch table: every vector
+//               enters Q9X_IsrDispatch, which calls the registered handler and performs a pending
+//               process switch.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_cpu.h"
 #include "q9x86_console.h"
@@ -63,19 +52,14 @@ static Q9X_TrapHandler trap_table[IDT_ENTRIES];
 /* Error code of the last exception that pushed one (written by the stubs). */
 uint32_t Q9X_TrapErrorCode;
 
-/*
- * Q9X_TrapInit
- * Point all 256 IDT gates at their stubs and load the IDT. Interrupt
- * gates are used throughout, so handlers run with interrupts disabled.
- * Only the system call vector, the trap call vector and INT3 may be
- * raised from
- * ring 3.
- *
- * Parameters:
- *   None.
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_TrapInit
+// Description:  Point all 256 IDT gates at their stubs and load the IDT. Interrupt gates are used
+//               throughout, so handlers run with interrupts disabled. Only the system call vector,
+//               the trap call vector and INT3 may be raised from ring 3.
+// Parameter:    void                             no parameter
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 void Q9X_TrapInit(void)
 {
     uint32_t vector;
@@ -98,46 +82,42 @@ void Q9X_TrapInit(void)
     __asm__ volatile("lidt %0" : : "m"(idt_pointer));
 }
 
-/*
- * Q9X_TrapSetHandler
- * Install or remove the handler of one vector.
- *
- * Parameters:
- *   vector  - vector number
- *   handler - handler, NULL restores the default treatment
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_TrapSetHandler
+// Description:  Install or remove the handler of one vector.
+// Parameter:    uint8_t vector                   vector number
+//               Q9X_TrapHandler handler          handler, NULL restores the default treatment
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 void Q9X_TrapSetHandler(uint8_t vector, Q9X_TrapHandler handler)
 {
     trap_table[vector] = handler;
 }
 
-/* See q9x86_cpu.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_TrapGetHandler
+// Description:  Handler of one vector (NULL = default treatment).
+// Parameter:    uint8_t vector                   interrupt vector
+// Return:       Q9X_TrapHandler                  handler or NULL
+//-------------------------------------------------------------------------------------------------
 Q9X_TrapHandler Q9X_TrapGetHandler(uint8_t vector)
 {
     return trap_table[vector];
 }
 
-/*
- * Q9X_IsrDispatch
- * C entry of every interrupt and exception. Unhandled exceptions and
- * software interrupts terminate the running process (or panic when the
- * kernel itself faulted); unhandled IRQs are counted.
- *
- * Process switches: a process in system state (nested dispatch, depth
- * > 1) is not preempted; it only leaves the
- * CPU when it blocks, which the service entry signals through the
- * reschedule vector. Everything else switches when the outermost
- * dispatch returns. Before the current process resumes its own code, a
- * pending kill or signal is carried out on its own stack.
- *
- * Parameters:
- *   frame - saved context of the interrupted code
- * Returns:
- *   The frame to resume: the same one, or that of another process when
- *   a switch was requested.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_IsrDispatch
+// Description:  C entry of every interrupt and exception. Unhandled exceptions and software
+//               interrupts terminate the running process (or panic when the kernel itself
+//               faulted); unhandled IRQs are counted. Process switches: a process in system state
+//               (nested dispatch, depth > 1) is not preempted; it only leaves the CPU when it
+//               blocks, which the service entry signals through the reschedule vector. Everything
+//               else switches when the outermost dispatch returns. Before the current process
+//               resumes its own code, a pending kill or signal is carried out on its own stack.
+// Parameter:    Q9X_TrapFrame *frame             saved context of the interrupted code
+// Return:       Q9X_TrapFrame *                  The frame to resume: the same one, or that of
+//                                                another process when a switch was requested.
+//-------------------------------------------------------------------------------------------------
 Q9X_TrapFrame *Q9X_IsrDispatch(Q9X_TrapFrame *frame)
 {
     uint32_t vector = frame->vector & 0xFFU;
@@ -200,17 +180,14 @@ Q9X_TrapFrame *Q9X_IsrDispatch(Q9X_TrapFrame *frame)
     return frame;
 }
 
-/*
- * Q9X_Panic
- * Fatal kernel error: print the message and (if given) the register
- * image, then stop the system.
- *
- * Parameters:
- *   message - reason
- *   frame   - trap frame or NULL
- * Returns:
- *   Never.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_Panic
+// Description:  Fatal kernel error: print the message and (if given) the register image, then stop
+//               the system.
+// Parameter:    const char *message              reason
+//               const Q9X_TrapFrame *frame       trap frame or NULL
+// Return:       void                             Never.
+//-------------------------------------------------------------------------------------------------
 void Q9X_Panic(const char *message, const Q9X_TrapFrame *frame)
 {
     Q9X_IrqDisable();

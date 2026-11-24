@@ -1,42 +1,20 @@
 #!/bin/sh
+#-------------------------------------------------------------------------------------------------
+# File:         run_qemu_test.sh
 #
-# File:        run_qemu_test.sh
-# Description: Build the test kernel, boot it in QEMU with the test boot
-#              file and check exit status and serial log.
-# Owner:       afoe
-# Version:     0.1.0
-# Date:        2026-11-14
+# Description:  Build the test kernel, boot it in QEMU with the test boot file and check exit
+#               status and serial log.
+# Owner:        cla / afoe
+# Version:      0.10
 #
-# Edition history:
-#   Ed.  Date        Who   Description
-#   1    2026-11-14  fbl   Initial version.
-#   2    2026-11-14  fbl   Checks for user state, Q$Wait and signals.
-#   3    2026-11-15  fbl   Checks for the init module configuration.
-#   4    2026-11-15  fbl   Checks for the system module start.
-#   5    2026-11-15  fbl   Service count with Q$Findpd/Q$Chkmem and the
-#                          I/O fork/exit stand-ins.
-#   6    2026-11-15  fbl   q9lock (blocking in system state), new services.
-#   7    2026-11-15  fbl   q9klock (kernel locks), q9event (events).
-#   8    2026-11-15  fbl   Names, Q$Slink, q9io without I/O manager.
-#   9    2026-11-15  fbl   Step 13 (shell and utility services, module
-#                          directory services); step 14 (alarms, chain);
-#                          q9ilock (blocking INT 0xFF from system state).
-#   10   2026-11-15  fbl   Service count with Q$Datmod.
-#   11   2026-11-16  fbl   Service count with Q$Setcrc, Q$Sema, Q$Sprior
-#                          and Q$Vmodul.
-#   12   2026-11-17  fbl   Module q9trap; service count with Q$Tlink,
-#                          Q$Tlinkm, Q$Permit, Q$Protect, Q$Aproc and
-#                          service 93; a third q9io run (wait for one
-#                          child).
-#   13   2026-11-17  fbl   Service count with Q$Chainm and Q$Mem.
-#   14   2026-11-17  fbl   Service count with the module directory
-#                          services and the thread services; module
-#                          q9thread.
-#   15   2026-11-17  fbl   Service count with Q$Allprc and Q$Retpd.
-#   16   2026-11-24  fbl   Service count with Q$Sspd, Q$Nproc, Q$Sysdbg,
-#                          Q$Clrsigs, Q$Sigrs, Q$Linkm, Q$Slinkm, Q$Fmod;
-#                          two more q9sig runs (step 16); module q9dbgt,
-#                          debugger services (step 17).
+# This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+#
+# Edition History
+#---------+-----+--------------------------------------------------------------------------+------
+# Date    | Ver.| Description                                                              | By
+#---------+-----+--------------------------------------------------------------------------+------
+# 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+#---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh run_qemu_test.sh [output-directory]    (default: ./build)
 # Environment:

@@ -1,26 +1,22 @@
-/*
- * File:        q9x86_mdnode.c
- * Description: Module directory nodes in the Q9 layout. Node i
- *              belongs to slot i of the kernel's module directory; the
- *              directory nodes (root first) follow the module nodes. When
- *              the set of modules or directories changes, all nodes and
- *              trees are rebuilt (balanced from sorted order); a link
- *              count change only updates that node. Also the services
- *              that work on module directories.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-15  fbl   Initial version.
- *   2    2026-11-17  fbl   Module sub-directories: directory nodes with
- *                          their module and sub-directory trees, the
- *                          process's current and alternate directory,
- *                          Q$Mkmdir, Q$Chmdir, Q$Delmdir, Q$Cmdperm,
- *                          Q$Altmdir; Q$Getmdp gives real paths, Q$Gmoddr
- *                          copies the current directory.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_mdnode.c
+//
+// Description:  Module directory nodes in the Q9 layout. Node i belongs to slot i of the kernel's
+//               module directory; the directory nodes (root first) follow the module nodes. When
+//               the set of modules or directories changes, all nodes and trees are rebuilt
+//               (balanced from sorted order); a link count change only updates that node. Also the
+//               services that work on module directories.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_mdnode.h"
 #include "q9x86_config.h"
@@ -53,19 +49,34 @@ static uint8_t *nodes;                  /* module nodes, then directories */
 static uint8_t *root;                   /* root directory node */
 static uint16_t order[ORDER_SIZE];      /* node numbers to sort */
 
-/* Node number i (module slot, or capacity + directory number). */
+//-------------------------------------------------------------------------------------------------
+// Function:     node_of
+// Description:  Node number i (module slot, or capacity + directory number).
+// Parameter:    uint32_t index                   node number
+// Return:       uint8_t *                        node
+//-------------------------------------------------------------------------------------------------
 static uint8_t *node_of(uint32_t index)
 {
     return nodes + index * Q9X_MD_NODE_SIZE;
 }
 
-/* See q9x86_mdnode.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_MdNodeDir
+// Description:  Node of module directory number (0 = root).
+// Parameter:    uint16_t number                  directory number
+// Return:       uint8_t *                        directory node
+//-------------------------------------------------------------------------------------------------
 uint8_t *Q9X_MdNodeDir(uint16_t number)
 {
     return node_of(Q9X_g.moddir.capacity + number);
 }
 
-/* See q9x86_mdnode.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_MdNodeOf
+// Description:  Node of a module in the directory (NULL when there is none).
+// Parameter:    const Q9X_ModDirEntry *entry     module directory entry
+// Return:       uint8_t *                        node or NULL
+//-------------------------------------------------------------------------------------------------
 uint8_t *Q9X_MdNodeOf(const Q9X_ModDirEntry *entry)
 {
     if (nodes == NULL || entry == NULL || entry < Q9X_g.moddir.entries ||
@@ -74,7 +85,12 @@ uint8_t *Q9X_MdNodeOf(const Q9X_ModDirEntry *entry)
     return node_of((uint32_t)(entry - Q9X_g.moddir.entries));
 }
 
-/* See q9x86_mdnode.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_MdNodeDirNumber
+// Description:  Directory number of a directory node (0 for anything else).
+// Parameter:    const uint8_t *node              directory node
+// Return:       uint16_t                         directory number
+//-------------------------------------------------------------------------------------------------
 uint16_t Q9X_MdNodeDirNumber(const uint8_t *node)
 {
     uint32_t offset;
@@ -88,13 +104,24 @@ uint16_t Q9X_MdNodeDirNumber(const uint8_t *node)
     return (uint16_t)(offset / Q9X_MD_NODE_SIZE);
 }
 
-/* Fold an ASCII letter to lower case (module names ignore case). */
+//-------------------------------------------------------------------------------------------------
+// Function:     fold_case
+// Description:  Fold an ASCII letter to lower case (module names ignore case).
+// Parameter:    char c                           character
+// Return:       char                             lower-case character
+//-------------------------------------------------------------------------------------------------
 static char fold_case(char c)
 {
     return (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
 }
 
-/* Compare two names without regard to case: <0, 0 or >0. */
+//-------------------------------------------------------------------------------------------------
+// Function:     name_compare
+// Description:  Compare two names without regard to case: <0, 0 or >0.
+// Parameter:    const char *left                 first name
+//               const char *right                second name
+// Return:       int                              <0, 0 or >0
+//-------------------------------------------------------------------------------------------------
 static int name_compare(const char *left, const char *right)
 {
     while (*left != '\0' && fold_case(*left) == fold_case(*right)) {
@@ -105,17 +132,15 @@ static int name_compare(const char *left, const char *right)
            (int)(unsigned char)fold_case(*right);
 }
 
-/*
- * before
- * Order of two nodes in a tree: by name (then by module address) or by
- * module address only.
- *
- * Parameters:
- *   a, b    - node numbers
- *   by_name - non-zero: name order
- * Returns:
- *   Non-zero when node a comes before node b.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     before
+// Description:  Order of two nodes in a tree: by name (then by module address) or by module
+//               address only.
+// Parameter:    uint16_t a                       node numbers
+//               uint16_t b                       node numbers
+//               int by_name                      non-zero: name order
+// Return:       int                              Non-zero when node a comes before node b.
+//-------------------------------------------------------------------------------------------------
 static int before(uint16_t a, uint16_t b, int by_name)
 {
     const uint8_t *na = node_of(a);
@@ -131,7 +156,14 @@ static int before(uint16_t a, uint16_t b, int by_name)
     return Q9X_PbGet32(na, Q9X_MD_MODULE) < Q9X_PbGet32(nb, Q9X_MD_MODULE);
 }
 
-/* Insertion sort of order[first..first+n). */
+//-------------------------------------------------------------------------------------------------
+// Function:     sort_order
+// Description:  Insertion sort of order[first..first+n).
+// Parameter:    uint32_t first                   first index
+//               uint32_t n                       number of entries
+//               int by_name                      non-zero: by name, else by address
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void sort_order(uint32_t first, uint32_t n, int by_name)
 {
     uint32_t i;
@@ -148,18 +180,16 @@ static void sort_order(uint32_t first, uint32_t n, int by_name)
     }
 }
 
-/*
- * build_tree
- * Link the sorted nodes order[first..first+n) into a balanced tree.
- *
- * Parameters:
- *   first, n - range in order[]
- *   parent   - value of the parent field of the subtree root
- *   links    - which node fields to use
- *   height   - receives the height of the subtree
- * Returns:
- *   Root node of the subtree, NULL when n is 0.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     build_tree
+// Description:  Link the sorted nodes order[first..first+n) into a balanced tree.
+// Parameter:    uint32_t first                   range in order[]
+//               uint32_t n                       range in order[]
+//               const uint8_t *parent            value of the parent field of the subtree root
+//               const TreeLinks *links           which node fields to use
+//               uint32_t *height                 receives the height of the subtree
+// Return:       uint8_t *                        Root node of the subtree, NULL when n is 0.
+//-------------------------------------------------------------------------------------------------
 static uint8_t *build_tree(uint32_t first, uint32_t n, const uint8_t *parent,
                            const TreeLinks *links, uint32_t *height)
 {
@@ -187,7 +217,12 @@ static uint8_t *build_tree(uint32_t first, uint32_t n, const uint8_t *parent,
     return node;
 }
 
-/* Fill the node of a used slot from its module header. */
+//-------------------------------------------------------------------------------------------------
+// Function:     fill_node
+// Description:  Fill the node of a used slot from its module header.
+// Parameter:    uint32_t slot                    slot number
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void fill_node(uint32_t slot)
 {
     const Q9X_ModDirEntry *entry = &Q9X_g.moddir.entries[slot];
@@ -205,7 +240,12 @@ static void fill_node(uint32_t slot)
     Q9X_PbPut32(node, Q9X_MD_PARDIR, (uint32_t)Q9X_MdNodeDir(entry->dir));
 }
 
-/* Fill the node of a directory; its link count (processes) stays. */
+//-------------------------------------------------------------------------------------------------
+// Function:     fill_dir
+// Description:  Fill the node of a directory; its link count (processes) stays.
+// Parameter:    uint16_t number                  directory number
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void fill_dir(uint16_t number)
 {
     const Q9X_ModSubDir *sub = &Q9X_g.moddir.dirs[number];
@@ -226,18 +266,16 @@ static void fill_dir(uint16_t number)
         Q9X_PbPut32(node, Q9X_MD_PARENT, (uint32_t)node);
 }
 
-/*
- * collect
- * Put the modules and then the sub-directories of one directory into
- * order[], each part sorted by name.
- *
- * Parameters:
- *   number - directory number
- *   mods   - receives the number of modules (order[0..mods))
- *   dirs   - receives the number of sub-directories (after the modules)
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     collect
+// Description:  Put the modules and then the sub-directories of one directory into order[], each
+//               part sorted by name.
+// Parameter:    uint16_t number                  directory number
+//               uint32_t *mods                   receives the number of modules (order[0..mods))
+//               uint32_t *dirs                   receives the number of sub-directories (after the
+//                                                modules)
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 static void collect(uint16_t number, uint32_t *mods, uint32_t *dirs)
 {
     const Q9X_ModDir *md = &Q9X_g.moddir;
@@ -259,16 +297,13 @@ static void collect(uint16_t number, uint32_t *mods, uint32_t *dirs)
     *dirs = m;
 }
 
-/*
- * rebuild
- * Refill every node, relink the module and sub-directory trees of each
- * directory and the address tree of all modules (globals +0x78).
- *
- * Parameters:
- *   None.
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     rebuild
+// Description:  Refill every node, relink the module and sub-directory trees of each directory and
+//               the address tree of all modules (globals +0x78).
+// Parameter:    void                             no parameter
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 static void rebuild(void)
 {
     uint32_t n = 0U;
@@ -306,7 +341,13 @@ static void rebuild(void)
                        (uint32_t)build_tree(0U, n, NULL, &addr_links, &height));
 }
 
-/* Directory hook: rebuild after a change of the set, else one count. */
+//-------------------------------------------------------------------------------------------------
+// Function:     directory_changed
+// Description:  Directory hook: rebuild after a change of the set, else one count.
+// Parameter:    Q9X_ModDir *dir                  module directory
+//               Q9X_ModDirEntry *entry           module directory entry
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void directory_changed(Q9X_ModDir *dir, Q9X_ModDirEntry *entry)
 {
     if (entry == NULL) {
@@ -317,7 +358,12 @@ static void directory_changed(Q9X_ModDir *dir, Q9X_ModDirEntry *entry)
                 entry->link_count);
 }
 
-/* See q9x86_mdnode.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_MdNodeInit
+// Description:  Allocate the nodes, publish the root and follow the directory.
+// Parameter:    void                             no parameter
+// Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_MEMFUL
+//-------------------------------------------------------------------------------------------------
 uint32_t Q9X_MdNodeInit(void)
 {
     uint32_t capacity = Q9X_g.moddir.capacity;
@@ -336,13 +382,24 @@ uint32_t Q9X_MdNodeInit(void)
     return Q9_ERR_OK;
 }
 
-/* See q9x86_mdnode.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_MdNodeRoot
+// Description:  Root directory node.
+// Parameter:    void                             no parameter
+// Return:       uint8_t *                        root node
+//-------------------------------------------------------------------------------------------------
 uint8_t *Q9X_MdNodeRoot(void)
 {
     return root;
 }
 
-/* See q9x86_mdnode.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_MdNodeUseDir
+// Description:  Count one process more (+1) or less (-1) using a directory node.
+// Parameter:    uint8_t *node                    directory node
+//               int delta                        +1 or -1
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_MdNodeUseDir(uint8_t *node, int delta)
 {
     if (node != NULL)
@@ -350,7 +407,13 @@ void Q9X_MdNodeUseDir(uint8_t *node, int delta)
                     (uint16_t)(Q9X_PbGet16(node, Q9X_MD_LINKS) + delta));
 }
 
-/* See q9x86_mdnode.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_MdNodeSelect
+// Description:  Make the current and alternate directory of a process (its process data, NULL =
+//               root) the search and insert directories.
+// Parameter:    const uint8_t *os_data           process data record
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_MdNodeSelect(const uint8_t *os_data)
 {
     uint16_t current = 0U;
@@ -367,22 +430,24 @@ void Q9X_MdNodeSelect(const uint8_t *os_data)
     Q9X_g.moddir.insert_dir = current;
 }
 
-/* os_data of the calling process (NULL at boot). */
+//-------------------------------------------------------------------------------------------------
+// Function:     caller_data
+// Description:  os_data of the calling process (NULL at boot).
+// Parameter:    void                             no parameter
+// Return:       uint8_t *                        process data record or NULL
+//-------------------------------------------------------------------------------------------------
 static uint8_t *caller_data(void)
 {
     return Q9X_g.sched.current != NULL ? Q9X_g.sched.current->os_data : NULL;
 }
 
-/*
- * dir_path
- * Write the path of a directory ("/", "/a/b") into a buffer.
- *
- * Parameters:
- *   number - directory number
- *   buffer - receives the NUL-terminated path
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     dir_path
+// Description:  Write the path of a directory ("/", "/a/b") into a buffer.
+// Parameter:    uint16_t number                  directory number
+//               char *buffer                     receives the NUL-terminated path
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 static void dir_path(uint16_t number, char *buffer)
 {
     uint16_t chain[Q9X_MODDIR_DIRS];
@@ -405,17 +470,14 @@ static void dir_path(uint16_t number, char *buffer)
     buffer[length] = '\0';
 }
 
-/*
- * svc_getmdp
- * Q$Getmdp: write the paths of the caller's current (execution) and
- * alternate (data) module directory into the two buffers.
- *
- * Parameters:
- *   block   - parameter block (Q9X_GETMDP_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK or Q9_ERR_BPADDR.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_getmdp
+// Description:  Q$Getmdp: write the paths of the caller's current (execution) and alternate (data)
+//               module directory into the two buffers.
+// Parameter:    uint8_t *block                   parameter block (Q9X_GETMDP_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_BPADDR.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_getmdp(uint8_t *block, void *context)
 {
     char *exec_path = (char *)Q9X_PbGet32(block, Q9X_GETMDP_EXEC);
@@ -429,19 +491,15 @@ static uint32_t svc_getmdp(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/*
- * svc_gmoddr
- * Q$Gmoddr: copy the nodes of the caller's current directory (first its
- * sub-directories, then its modules, each in name order) into the
- * buffer, as many whole nodes as fit into the byte count; the count is
- * replaced by the bytes copied.
- *
- * Parameters:
- *   block   - parameter block (Q9X_GMODDR_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK or Q9_ERR_BPADDR.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_gmoddr
+// Description:  Q$Gmoddr: copy the nodes of the caller's current directory (first its
+//               sub-directories, then its modules, each in name order) into the buffer, as many
+//               whole nodes as fit into the byte count; the count is replaced by the bytes copied.
+// Parameter:    uint8_t *block                   parameter block (Q9X_GMODDR_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_BPADDR.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_gmoddr(uint8_t *block, void *context)
 {
     uint8_t *buffer = (uint8_t *)Q9X_PbGet32(block, Q9X_GMODDR_BUFFER);
@@ -466,8 +524,12 @@ static uint32_t svc_gmoddr(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Non-zero when the caller may change directory number (owner or
- * superuser). */
+//-------------------------------------------------------------------------------------------------
+// Function:     may_change
+// Description:  Non-zero when the caller may change directory number (owner or superuser).
+// Parameter:    uint16_t number                  directory number
+// Return:       int                              non-zero when allowed
+//-------------------------------------------------------------------------------------------------
 static int may_change(uint16_t number)
 {
     const uint8_t *data = caller_data();
@@ -476,18 +538,15 @@ static int may_change(uint16_t number)
     return user == 0U || user == Q9X_g.moddir.dirs[number].owner;
 }
 
-/*
- * svc_mkmdir
- * Q$Mkmdir: create a module directory; the path is relative to the
- * current directory unless it starts with '/'.
- *
- * Parameters:
- *   block   - parameter block (Q9X_MDIR_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_BPADDR, Q9_ERR_BNAM, Q9_ERR_MNF, Q9_ERR_KWNMOD or
- *   Q9_ERR_DIRFUL.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_mkmdir
+// Description:  Q$Mkmdir: create a module directory; the path is relative to the current directory
+//               unless it starts with '/'.
+// Parameter:    uint8_t *block                   parameter block (Q9X_MDIR_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_BPADDR, Q9_ERR_BNAM,
+//                                                Q9_ERR_MNF, Q9_ERR_KWNMOD or Q9_ERR_DIRFUL.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_mkmdir(uint8_t *block, void *context)
 {
     const char *path = (const char *)Q9X_PbGet32(block, Q9X_MDIR_NAME);
@@ -503,17 +562,15 @@ static uint32_t svc_mkmdir(uint8_t *block, void *context)
                              NULL);
 }
 
-/*
- * change_dir
- * Q$Chmdir / Q$Altmdir: make a directory the caller's current or
- * alternate directory (field of the process data), counting its use.
- *
- * Parameters:
- *   block - parameter block (Q9X_MDIR_*)
- *   field - Q9X_PDA_EXEC_DIR or Q9X_PDA_DATA_DIR
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_BPADDR, Q9_ERR_BNAM or Q9_ERR_MNF.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     change_dir
+// Description:  Q$Chmdir / Q$Altmdir: make a directory the caller's current or alternate directory
+//               (field of the process data), counting its use.
+// Parameter:    uint8_t *block                   parameter block (Q9X_MDIR_*)
+//               uint32_t field                   Q9X_PDA_EXEC_DIR or Q9X_PDA_DATA_DIR
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_BPADDR, Q9_ERR_BNAM or
+//                                                Q9_ERR_MNF.
+//-------------------------------------------------------------------------------------------------
 static uint32_t change_dir(uint8_t *block, uint32_t field)
 {
     const char *path = (const char *)Q9X_PbGet32(block, Q9X_MDIR_NAME);
@@ -533,32 +590,42 @@ static uint32_t change_dir(uint8_t *block, uint32_t field)
     return Q9_ERR_OK;
 }
 
-/* Q$Chmdir: change the current module directory. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_chmdir
+// Description:  Q$Chmdir: change the current module directory.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_chmdir(uint8_t *block, void *context)
 {
     (void)context;
     return change_dir(block, Q9X_PDA_EXEC_DIR);
 }
 
-/* Q$Altmdir: change the alternate module directory. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_altmdir
+// Description:  Q$Altmdir: change the alternate module directory.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_altmdir(uint8_t *block, void *context)
 {
     (void)context;
     return change_dir(block, Q9X_PDA_DATA_DIR);
 }
 
-/*
- * svc_delmdir
- * Q$Delmdir: delete a module directory. It must be empty (QErr$DNE) and
- * no process may use it as current or alternate directory (QErr$ModBsy).
- *
- * Parameters:
- *   block   - parameter block (Q9X_MDIR_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_BPADDR, Q9_ERR_BNAM, Q9_ERR_MNF, Q9_ERR_PARAM (root),
- *   Q9_ERR_PERMIT, Q9_ERR_MODBSY or Q9_ERR_DNE.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_delmdir
+// Description:  Q$Delmdir: delete a module directory. It must be empty (QErr$DNE) and no process
+//               may use it as current or alternate directory (QErr$ModBsy).
+// Parameter:    uint8_t *block                   parameter block (Q9X_MDIR_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_BPADDR, Q9_ERR_BNAM,
+//                                                Q9_ERR_MNF, Q9_ERR_PARAM (root), Q9_ERR_PERMIT,
+//                                                Q9_ERR_MODBSY or Q9_ERR_DNE.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_delmdir(uint8_t *block, void *context)
 {
     const char *path = (const char *)Q9X_PbGet32(block, Q9X_MDIR_NAME);
@@ -580,16 +647,14 @@ static uint32_t svc_delmdir(uint8_t *block, void *context)
     return Q9X_ModDirDeleteDir(&Q9X_g.moddir, number);
 }
 
-/*
- * svc_cmdperm
- * Q$Cmdperm: change the access permissions of a module directory.
- *
- * Parameters:
- *   block   - parameter block (Q9X_MDIR_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_BPADDR, Q9_ERR_BNAM, Q9_ERR_MNF or Q9_ERR_PERMIT.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_cmdperm
+// Description:  Q$Cmdperm: change the access permissions of a module directory.
+// Parameter:    uint8_t *block                   parameter block (Q9X_MDIR_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_BPADDR, Q9_ERR_BNAM, Q9_ERR_MNF
+//                                                or Q9_ERR_PERMIT.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_cmdperm(uint8_t *block, void *context)
 {
     const char *path = (const char *)Q9X_PbGet32(block, Q9X_MDIR_NAME);
@@ -610,7 +675,13 @@ static uint32_t svc_cmdperm(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Install one service for user-state and system-state callers. */
+//-------------------------------------------------------------------------------------------------
+// Function:     install
+// Description:  Install one service for user-state and system-state callers.
+// Parameter:    uint32_t code                    service code
+//               Q9X_SvcHandler handler           handler routine
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void install(uint32_t code, Q9X_SvcHandler handler)
 {
     (void)Q9X_SvcSet(&Q9X_g.svc, Q9X_SVC_USER | Q9X_SVC_SYSTEM, code,
@@ -618,7 +689,12 @@ static void install(uint32_t code, Q9X_SvcHandler handler)
                      Q9X_SVC_EDITION, Q9X_SVC_EDITION);
 }
 
-/* See q9x86_mdnode.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_MdNodeInstall
+// Description:  Install Q$Getmdp, Q$Gmoddr and the module directory services.
+// Parameter:    void                             no parameter
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_MdNodeInstall(void)
 {
     install(Q9_SVC_GETMDP, svc_getmdp);

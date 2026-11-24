@@ -1,22 +1,19 @@
-/*
- * File:        q9x86_cpu.h
- * Description: x86 CPU interface: port I/O, interrupt flag control,
- *              segment selectors, trap frame, GDT/IDT/PIC/PIT services.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-15  fbl   Selectors moved to q9x86_sel.h (Q9
- *                          values); Q9X_EFLAGS_ID.
- *   3    2026-11-15  fbl   Trap frame in the Q9 layout (0x40 bytes),
- *                          native call thunks, system-globals segment.
- *   4    2026-11-15  fbl   IRQs on vectors 0x40-0x4F; Q9X_NativeIrq.
- *   5    2026-11-17  fbl   Q9X_NativeTrap, Q9X_NativeTrapSetup.
- *   6    2026-11-24  fbl   Q9X_TrapGetHandler.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_cpu.h
+//
+// Description:  x86 CPU interface: port I/O, interrupt flag control, segment selectors, trap
+//               frame, GDT/IDT/PIC/PIT services.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_CPU_H
 #define Q9X86_CPU_H
@@ -74,13 +71,24 @@ typedef void (*Q9X_TrapHandler)(Q9X_TrapFrame *frame);
 
 /* ---- inline CPU primitives ---------------------------------------------- */
 
-/* Write one byte to an I/O port. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_Out8
+// Description:  Write one byte to an I/O port.
+// Parameter:    uint16_t port                    I/O port
+//               uint8_t value                    value
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static inline void Q9X_Out8(uint16_t port, uint8_t value)
 {
     __asm__ volatile("outb %0, %1" : : "a"(value), "Nd"(port));
 }
 
-/* Read one byte from an I/O port. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_In8
+// Description:  Read one byte from an I/O port.
+// Parameter:    uint16_t port                    I/O port
+// Return:       uint8_t                          byte read from the port
+//-------------------------------------------------------------------------------------------------
 static inline uint8_t Q9X_In8(uint16_t port)
 {
     uint8_t value;
@@ -89,7 +97,12 @@ static inline uint8_t Q9X_In8(uint16_t port)
     return value;
 }
 
-/* Disable maskable interrupts and return the previous EFLAGS. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_IrqSave
+// Description:  Disable maskable interrupts and return the previous EFLAGS.
+// Parameter:    void                             no parameter
+// Return:       uint32_t                         previous EFLAGS
+//-------------------------------------------------------------------------------------------------
 static inline uint32_t Q9X_IrqSave(void)
 {
     uint32_t flags;
@@ -98,20 +111,35 @@ static inline uint32_t Q9X_IrqSave(void)
     return flags;
 }
 
-/* Restore the interrupt flag saved by Q9X_IrqSave. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_IrqRestore
+// Description:  Restore the interrupt flag saved by Q9X_IrqSave.
+// Parameter:    uint32_t flags                   EFLAGS from Q9X_IrqSave
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static inline void Q9X_IrqRestore(uint32_t flags)
 {
     if ((flags & Q9X_EFLAGS_IF) != 0U)
         __asm__ volatile("sti");
 }
 
-/* Disable maskable interrupts. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_IrqDisable
+// Description:  Disable maskable interrupts.
+// Parameter:    void                             no parameter
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static inline void Q9X_IrqDisable(void)
 {
     __asm__ volatile("cli");
 }
 
-/* Enable interrupts and halt until the next one (atomic sti; hlt). */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_IrqWait
+// Description:  Enable interrupts and halt until the next one (atomic sti; hlt).
+// Parameter:    void                             no parameter
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static inline void Q9X_IrqWait(void)
 {
     __asm__ volatile("sti; hlt");

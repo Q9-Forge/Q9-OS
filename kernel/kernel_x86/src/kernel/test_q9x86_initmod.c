@@ -1,14 +1,18 @@
-/*
- * File:        test_q9x86_initmod.c
- * Description: Host tests for the init module reader (q9x86_initmod.c).
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-15  fbl   Initial version.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         test_q9x86_initmod.c
+//
+// Description:  Host tests for the init module reader (q9x86_initmod.c).
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_initmod.h"
 #include "q9x86_errno.h"
@@ -20,21 +24,38 @@
 #define STRINGS  0xC0U          /* start of the string area */
 #define SIZE     0x100U         /* module size */
 
-/* Store a little-endian 16-bit value. */
+//-------------------------------------------------------------------------------------------------
+// Function:     put_u16
+// Description:  Store a little-endian 16-bit value.
+// Parameter:    uint8_t *p                       process
+//               uint16_t value                   value
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void put_u16(uint8_t *p, uint16_t value)
 {
     p[0] = (uint8_t)value;
     p[1] = (uint8_t)(value >> 8);
 }
 
-/* Store a little-endian 32-bit value. */
+//-------------------------------------------------------------------------------------------------
+// Function:     put_u32
+// Description:  Store a little-endian 32-bit value.
+// Parameter:    uint8_t *p                       process
+//               uint32_t value                   value
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void put_u32(uint8_t *p, uint32_t value)
 {
     put_u16(p, (uint16_t)value);
     put_u16(p + 2, (uint16_t)(value >> 16));
 }
 
-/* Recompute the header parity (complement of the XOR of the header). */
+//-------------------------------------------------------------------------------------------------
+// Function:     fix_parity
+// Description:  Recompute the header parity (complement of the XOR of the header).
+// Parameter:    uint8_t *module                  module header
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void fix_parity(uint8_t *module)
 {
     uint16_t checksum = 0;
@@ -46,16 +67,13 @@ static void fix_parity(uint8_t *module)
     put_u16(module + Q9X_MH_PARITY, (uint16_t)~checksum);
 }
 
-/*
- * make_init
- * Build an init module: header, configuration record at 0x58, strings
- * "init", "sysgo", "-x 1" and "/term" in the string area.
- *
- * Parameters:
- *   module - destination, SIZE bytes
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     make_init
+// Description:  Build an init module: header, configuration record at 0x58, strings "init",
+//               "sysgo", "-x 1" and "/term" in the string area.
+// Parameter:    uint8_t *module                  destination, SIZE bytes
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 static void make_init(uint8_t *module)
 {
     uint8_t *record = module + RECORD;
@@ -88,6 +106,12 @@ static void make_init(uint8_t *module)
     fix_parity(module);
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:     main
+// Description:  Host test of q9x86_initmod.c.
+// Parameter:    void                             no parameter
+// Return:       int                              0 when all checks passed
+//-------------------------------------------------------------------------------------------------
 int main(void)
 {
     static uint8_t module[SIZE];

@@ -1,32 +1,22 @@
-/*
- * File:        q9sysmod.S
- * Description: Test system module "q9sysmod": started by the kernel at
- *              coldstart like a Q9 system module. Checks the
- *              entry conventions, finds the system globals through
- *              FS:[0], calls the kernel through the service entry in
- *              the globals and registers services with Q$Ssvc: 0xE0
- *              (test service) and stand-ins for Q$Iofork/Q$Ioexit that
- *              check the process descriptors the kernel hands over.
- * Owner:       afoe
- * Version:     0.3.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-15  fbl   Initial version.
- *   2    2026-11-15  fbl   Q$Iofork/Q$Ioexit stand-ins with descriptor
- *                          checks through Q$Findpd; counters reported by
- *                          service 0xE0 (parameter 0 = 1).
- *   3    2026-11-15  fbl   Test lock like the I/O manager's (waiters
- *                          sleep in system state, Q$Send wakes them);
- *                          Q$Initdata and Q$Irq checks at start.
- *   4    2026-11-15  fbl   Kernel lock checks at start; operations 5-7
- *                          of service 0xE0 on a kernel lock.
- *   5    2026-11-15  fbl   Waiter query for the Q9 lock layout;
- *                          operations 8-10: the test lock with kernel
- *                          calls by INT 0xFF from system state.
- *   6    2026-11-17  fbl   Q$Allprc/Q$Retpd check at start.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9sysmod.S
+//
+// Description:  Test system module "q9sysmod": started by the kernel at coldstart like a Q9 system
+//               module. Checks the entry conventions, finds the system globals through FS:[0],
+//               calls the kernel through the service entry in the globals and registers services
+//               with Q$Ssvc: 0xE0 (test service) and stand-ins for Q$Iofork/Q$Ioexit that check
+//               the process descriptors the kernel hands over.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
 #include "modmac.inc"
@@ -78,16 +68,15 @@ msg_ready:
     .equ MSG_READY_LEN, . - msg_ready
 
     .balign 4
-/*
- * kcall
- * Call a kernel service from system state the way system modules do: load the globals pointer from FS:[0], swap it into EBX
- * and call the service entry stored in the globals.
- *
- * Parameters:
- *   EAX - parameter block, EBX - static storage of this module
- * Returns:
- *   EAX - error code; all other registers are preserved.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     kcall
+// Description:  Call a kernel service from system state the way system modules do: load the
+//               globals pointer from FS:[0], swap it into EBX and call the service entry stored in
+//               the globals.
+// Parameter:    EAX                              parameter block
+//               EBX                              static storage of this module
+// Return:       EAX - error code; all other registers are preserved.
+//-------------------------------------------------------------------------------------------------
 kcall:
     pushl %ecx
     pushl %edx
@@ -105,18 +94,15 @@ kcall:
     popl %ecx
     ret
 
-/*
- * check_process
- * Check the Q9 view of a process: Q$Findpd must return a
- * descriptor whose ID and process data match, and the process table in
- * the globals must hold the same descriptor. Counts a failure in
- * ST_BAD.
- *
- * Parameters:
- *   EDX - process ID, EBX - static storage
- * Returns:
- *   Nothing; EAX, ECX, EDX are destroyed.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     check_process
+// Description:  Check the Q9 view of a process: Q$Findpd must return a descriptor whose ID and
+//               process data match, and the process table in the globals must hold the same
+//               descriptor. Counts a failure in ST_BAD.
+// Parameter:    EDX                              process ID
+//               EBX                              static storage
+// Return:       Nothing; EAX, ECX, EDX are destroyed.
+//-------------------------------------------------------------------------------------------------
 check_process:
     movw $Q9_SVC_FINDPD, ST_FINDPD + Q9X_PB_CODE(%ebx)
     movw $Q9X_SVC_EDITION, ST_FINDPD + Q9X_PB_EDITION(%ebx)
@@ -145,18 +131,16 @@ check_bad:
     incl ST_BAD(%ebx)
     ret
 
-/*
- * iofork / ioexit
- * Stand-ins for the I/O manager's Q$Iofork and Q$Ioexit, called by the
- * kernel in the Q9 service convention. Both check the descriptors
- * of the processes named in the block and count their calls.
- *
- * Parameters:
- *   EAX - parameter block, EBX - static storage,
- *   4(%esp) - process descriptor of the caller, 8(%esp) - register frame
- * Returns:
- *   EAX - 0
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     iofork
+// Description:  iofork / ioexit Stand-ins for the I/O manager's Q$Iofork and Q$Ioexit, called by
+//               the kernel in the Q9 service convention. Both check the descriptors of the
+//               processes named in the block and count their calls.
+// Parameter:    EAX                              parameter block
+//               EBX                              static storage, 4(%esp) - process descriptor of
+//                                                the caller, 8(%esp) - register frame
+// Return:       EAX - 0
+//-------------------------------------------------------------------------------------------------
 iofork:
     incl ST_IOFORK(%ebx)
     pushl %eax
@@ -176,19 +160,17 @@ ioexit:
     xorl %eax, %eax
     ret
 
-/*
- * kernel_block
- * Build a two-word parameter block on the caller's stack area and call
- * the kernel from system state: through the service entry of the system
- * globals, or (ST_USEINT set) with INT 0xFF and EAX = block, the way RBF
- * and the disk drivers call it.
- *
- * Parameters:
- *   ECX - function code, EDX - parameter word 0, ESI - parameter word 1,
- *   EBX - static storage
- * Returns:
- *   EAX - error code; ECX, EDX, ESI preserved.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     kernel_block
+// Description:  Build a two-word parameter block on the caller's stack area and call the kernel
+//               from system state: through the service entry of the system globals, or (ST_USEINT
+//               set) with INT 0xFF and EAX = block, the way RBF and the disk drivers call it.
+// Parameter:    ECX                              function code
+//               EDX                              parameter word 0
+//               ESI                              parameter word 1,
+//               EBX                              static storage
+// Return:       EAX - error code; ECX, EDX, ESI preserved.
+//-------------------------------------------------------------------------------------------------
 kernel_block:
     subl $20, %esp
     movw %cx, Q9X_PB_CODE(%esp)
@@ -211,16 +193,14 @@ kb_done:
     addl $20, %esp
     ret
 
-/*
- * klock_call
- * Call a kernel lock service with a 20-byte block (lock ID in word 0).
- *
- * Parameters:
- *   ECX - function code, EDX - lock ID (or process ID for Q$Ddlk),
- *   EBX - static storage
- * Returns:
- *   EAX - error code, EDX - word 0 after the call (Q$Crlk: new ID)
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     klock_call
+// Description:  Call a kernel lock service with a 20-byte block (lock ID in word 0).
+// Parameter:    ECX                              function code
+//               EDX                              lock ID (or process ID for Q$Ddlk),
+//               EBX                              static storage
+// Return:       EAX - error code, EDX - word 0 after the call (Q$Crlk: new ID)
+//-------------------------------------------------------------------------------------------------
 klock_call:
     subl $20, %esp
     movw %cx, Q9X_PB_CODE(%esp)
@@ -235,16 +215,15 @@ klock_call:
     addl $20, %esp
     ret
 
-/*
- * klock_op / klock_query
- * Service 0xE0 operations 5 (Q$Acqlk) and 6 (Q$Rellk) on the kernel
- * lock, and 7: word 0 = 1 when a process waits, word 1 = owner.
- *
- * Parameters:
- *   EAX - parameter block, ECX - operation, EBX - statics
- * Returns:
- *   EAX - error code of the lock service (0 for the query)
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     klock_op
+// Description:  klock_op / klock_query Service 0xE0 operations 5 (Q$Acqlk) and 6 (Q$Rellk) on the
+//               kernel lock, and 7: word 0 = 1 when a process waits, word 1 = owner.
+// Parameter:    EAX                              parameter block
+//               ECX                              operation
+//               EBX                              statics
+// Return:       EAX - error code of the lock service (0 for the query)
+//-------------------------------------------------------------------------------------------------
 klock_op:
     cmpl $7, %ecx
     je klock_query
@@ -264,16 +243,15 @@ klock_query:
     xorl %eax, %eax
     ret
 
-/*
- * irq_block
- * Install or remove an interrupt routine with Q$Irq.
- *
- * Parameters:
- *   ECX - vector (low word) and priority (high word), EDX - routine
- *   (0 = remove), EDI - statics, EBX - static storage
- * Returns:
- *   EAX - error code; other registers preserved.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     irq_block
+// Description:  Install or remove an interrupt routine with Q$Irq.
+// Parameter:    ECX                              vector (low word) and priority (high word)
+//               EDX                              routine
+//               EDI                              statics
+//               EBX                              static storage
+// Return:       EAX - error code; other registers preserved.
+//-------------------------------------------------------------------------------------------------
 irq_block:
     subl $Q9X_IRQ_SIZE, %esp
     movw $Q9_SVC_IRQ, Q9X_PB_CODE(%esp)
@@ -288,18 +266,16 @@ irq_block:
     addl $Q9X_IRQ_SIZE, %esp
     ret
 
-/*
- * irq_first / irq_second
- * Q$Irq test routines on TEST_VECTOR. irq_first (priority 5) only marks
- * that it ran and declines with QErr$NotMe; irq_second (priority 10) then
- * takes the interrupt after checking its arguments.
- *
- * Parameters:
- *   EAX - EAX of the interrupted context, EBX - statics of the routine,
- *   4(%esp) - register frame, 8(%esp) - vector number
- * Returns:
- *   EAX - 0xB0 (irq_first), 0 (irq_second)
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     irq_first
+// Description:  irq_first / irq_second Q$Irq test routines on TEST_VECTOR. irq_first (priority 5)
+//               only marks that it ran and declines with QErr$NotMe; irq_second (priority 10) then
+//               takes the interrupt after checking its arguments.
+// Parameter:    EAX                              EAX of the interrupted context
+//               EBX                              statics of the routine, 4(%esp) - register frame,
+//                                                8(%esp) - vector number
+// Return:       EAX - 0xB0 (irq_first), 0 (irq_second)
+//-------------------------------------------------------------------------------------------------
 irq_first:
     movl $1, (%ebx)                     /* statics = &ST_IRQMARK */
     movl $0xB0, %eax
@@ -320,15 +296,13 @@ irq_second_done:
     xorl %eax, %eax
     ret
 
-/*
- * remove_waiter
- * Take a process ID out of the waiter list of the test lock.
- *
- * Parameters:
- *   EDX - process ID, EBX - static storage
- * Returns:
- *   Nothing; ECX and ESI are destroyed.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     remove_waiter
+// Description:  Take a process ID out of the waiter list of the test lock.
+// Parameter:    EDX                              process ID
+//               EBX                              static storage
+// Return:       Nothing; ECX and ESI are destroyed.
+//-------------------------------------------------------------------------------------------------
 remove_waiter:
     xorl %ecx, %ecx
 rw_find:
@@ -350,20 +324,19 @@ rw_shift:
 rw_done:
     ret
 
-/*
- * lock_acquire / lock_release / lock_query
- * A lock that works like the path and device locks of the I/O manager:
- * a waiter queues itself and sleeps with Q$Sleep(0) in system state;
- * the owner hands the lock to the first waiter and wakes it with signal
- * 1 (Q$Send). A waiter woken without the lock (signal, kill) leaves the
- * queue and fails with E_LOCKLOST.
- *
- * Parameters:
- *   EDX - caller's process ID, EAX - parameter block, EBX - statics
- * Returns:
- *   EAX - 0, E_NOTOWNER or E_LOCKLOST; query: word 0 = number of
- *   waiters, word 1 = owner.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     lock_acquire
+// Description:  lock_acquire / lock_release / lock_query A lock that works like the path and
+//               device locks of the I/O manager: a waiter queues itself and sleeps with Q$Sleep(0)
+//               in system state; the owner hands the lock to the first waiter and wakes it with
+//               signal 1 (Q$Send). A waiter woken without the lock (signal, kill) leaves the queue
+//               and fails with E_LOCKLOST.
+// Parameter:    EDX                              caller's process ID
+//               EAX                              parameter block
+//               EBX                              statics
+// Return:       EAX - 0, E_NOTOWNER or E_LOCKLOST; query: word 0 = number of waiters, word 1 =
+//               owner.
+//-------------------------------------------------------------------------------------------------
 lock_acquire:
     movl ST_OWNER(%ebx), %ecx
     testl %ecx, %ecx
@@ -425,21 +398,19 @@ lock_query:
     xorl %eax, %eax
     ret
 
-/*
- * service
- * Service 0xE0, selected by parameter word 0:
- *   1 - report the counters of the I/O stand-ins (word 0: Q$Iofork
- *       calls, word 1: failed descriptor checks << 16 | Q$Ioexit calls)
- *   2, 3, 4 - acquire, release, query the test lock
- *   other - count the call and report the counter, the caller's code
- *       segment and the caller's process ID from its descriptor.
- *
- * Parameters:
- *   EAX - parameter block, EBX - static storage of this module,
- *   4(%esp) - process descriptor, 8(%esp) - register frame of the caller
- * Returns:
- *   EAX - error code
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     service
+// Description:  Service 0xE0, selected by parameter word 0: 1 - report the counters of the I/O
+//               stand-ins (word 0: Q$Iofork calls, word 1: failed descriptor checks << 16 |
+//               Q$Ioexit calls) 2, 3, 4 - acquire, release, query the test lock other - count the
+//               call and report the counter, the caller's code segment and the caller's process ID
+//               from its descriptor.
+// Parameter:    EAX                              parameter block
+//               EBX                              static storage of this module, 4(%esp) - process
+//                                                descriptor, 8(%esp) - register frame of the
+//                                                caller
+// Return:       EAX - error code
+//-------------------------------------------------------------------------------------------------
 service:
     movl Q9X_PB_P0(%eax), %ecx
     cmpl $1, %ecx
@@ -486,15 +457,14 @@ report:
     xorl %eax, %eax
     ret
 
-/*
- * set_record
- * Fill one 14-byte service record (editions 1-2).
- *
- * Parameters:
- *   EDI - record address, CX - function code, EDX - routine address
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     set_record
+// Description:  Fill one 14-byte service record (editions 1-2).
+// Parameter:    EDI                              record address
+//               CX                               function code
+//               EDX                              routine address
+// Return:       Nothing.
+//-------------------------------------------------------------------------------------------------
 set_record:
     movw %cx, 0(%edi)
     movl %edx, 2(%edi)
@@ -503,16 +473,15 @@ set_record:
     movw $2, 12(%edi)
     ret
 
-/*
- * register_services
- * Register service records with Q$Ssvc through the kernel entry.
- *
- * Parameters:
- *   EAX - number of records, ECX - flags (1 user, 2 system),
- *   EDX - address of the records, EBX - static storage
- * Returns:
- *   EAX - error code
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     register_services
+// Description:  Register service records with Q$Ssvc through the kernel entry.
+// Parameter:    EAX                              number of records
+//               ECX                              flags (1 user, 2 system),
+//               EDX                              address of the records
+//               EBX                              static storage
+// Return:       EAX - error code
+//-------------------------------------------------------------------------------------------------
 register_services:
     subl $28, %esp
     movw $Q9_SVC_SSVC, Q9X_PB_CODE(%esp)
@@ -528,15 +497,13 @@ register_services:
     addl $28, %esp
     ret
 
-/*
- * mod_entry
- * Module entry, called once at coldstart.
- *
- * Parameters:
- *   EAX - system globals, EBX - static storage, 4(%esp) - static storage
- * Returns:
- *   EAX - 0 when the module is ready, an error number otherwise
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     mod_entry
+// Description:  Module entry, called once at coldstart.
+// Parameter:    EAX                              system globals
+//               EBX                              static storage, 4(%esp) - static storage
+// Return:       EAX - 0 when the module is ready, an error number otherwise
+//-------------------------------------------------------------------------------------------------
 mod_entry:
     pushl %esi
     pushl %edi

@@ -1,22 +1,22 @@
-/*
- * File:        q9x86_lock.c
- * Description: Kernel locks (system state only), as used by disk
- *              drivers and file managers. A lock has an owner process
- *              and a queue of waiters ordered by scheduling priority;
- *              waiting means sleeping inside the service until the owner
- *              hands the lock over or a signal arrives. The record and the
- *              queue have the Q9 layout, because RBF queues
- *              itself on a lock without calling the kernel.
- * Owner:       afoe
- * Version:     0.2.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-15  fbl   Initial version.
- *   2    2026-11-15  fbl   Record and waiter queue in the Q9 layout:
- *                          ring of Q9 descriptors (+0x54/+0x58).
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_lock.c
+//
+// Description:  Kernel locks (system state only), as used by disk drivers and file managers. A
+//               lock has an owner process and a queue of waiters ordered by scheduling priority;
+//               waiting means sleeping inside the service until the owner hands the lock over or a
+//               signal arrives. The record and the queue have the Q9 layout, because RBF queues
+//               itself on a lock without calling the kernel.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_lock.h"
 #include "q9x86_errno.h"
@@ -49,7 +49,12 @@
 
 #define KERNEL_SERVICE_TAG 0x51395356U  /* same tag as in q9x86_svc.c */
 
-/* Lock ID from the block -> record, NULL when invalid. */
+//-------------------------------------------------------------------------------------------------
+// Function:     lock_record
+// Description:  Lock ID from the block -> record, NULL when invalid.
+// Parameter:    const uint8_t *block             parameter block of the call
+// Return:       uint8_t *                        lock record or NULL
+//-------------------------------------------------------------------------------------------------
 static uint8_t *lock_record(const uint8_t *block)
 {
     uint8_t *lock = (uint8_t *)Q9X_PbGet32(block, Q9X_LK_ID);
@@ -59,24 +64,46 @@ static uint8_t *lock_record(const uint8_t *block)
     return lock;
 }
 
-/* Head of the waiter ring of a lock, seen as a descriptor. */
+//-------------------------------------------------------------------------------------------------
+// Function:     ring_head
+// Description:  Head of the waiter ring of a lock, seen as a descriptor.
+// Parameter:    uint8_t *lock                    lock record
+// Return:       uint8_t *                        head of the ring
+//-------------------------------------------------------------------------------------------------
 static uint8_t *ring_head(uint8_t *lock)
 {
     return lock - LK_HEAD_BIAS;
 }
 
-/* Next and previous descriptor in a waiter ring. */
+//-------------------------------------------------------------------------------------------------
+// Function:     ring_next
+// Description:  Next descriptor in a waiter ring.
+// Parameter:    const uint8_t *desc              process descriptor
+// Return:       uint8_t *                        next descriptor
+//-------------------------------------------------------------------------------------------------
 static uint8_t *ring_next(const uint8_t *desc)
 {
     return (uint8_t *)Q9X_PbGet32(desc, Q9X_OD_LOCK_NEXT);
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:     ring_prev
+// Description:  Previous descriptor in a waiter ring.
+// Parameter:    const uint8_t *desc              process descriptor
+// Return:       uint8_t *                        previous descriptor
+//-------------------------------------------------------------------------------------------------
 static uint8_t *ring_prev(const uint8_t *desc)
 {
     return (uint8_t *)Q9X_PbGet32(desc, Q9X_OD_LOCK_PREV);
 }
 
-/* Queue a descriptor behind all waiters of equal or higher priority. */
+//-------------------------------------------------------------------------------------------------
+// Function:     enqueue
+// Description:  Queue a descriptor behind all waiters of equal or higher priority.
+// Parameter:    uint8_t *lock                    lock record
+//               uint8_t *desc                    process descriptor
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void enqueue(uint8_t *lock, uint8_t *desc)
 {
     uint8_t *head = ring_head(lock);
@@ -93,7 +120,12 @@ static void enqueue(uint8_t *lock, uint8_t *desc)
     Q9X_PbPut32(pos, Q9X_OD_LOCK_PREV, (uint32_t)desc);
 }
 
-/* See q9x86_lock.h: take a descriptor out of whatever ring holds it. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_LockDequeue
+// Description:  See q9x86_lock.h: take a descriptor out of whatever ring holds it.
+// Parameter:    uint8_t *desc                    process descriptor
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_LockDequeue(uint8_t *desc)
 {
     uint8_t *next = ring_next(desc);
@@ -107,15 +139,12 @@ void Q9X_LockDequeue(uint8_t *desc)
     Q9X_PbPut32(desc, Q9X_OD_LOCK_PREV, 0U);
 }
 
-/*
- * hand_over
- * Give the lock to its first waiter (or free it) and wake that waiter.
- *
- * Parameters:
- *   lock - lock record
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     hand_over
+// Description:  Give the lock to its first waiter (or free it) and wake that waiter.
+// Parameter:    uint8_t *lock                    lock record
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 static void hand_over(uint8_t *lock)
 {
     uint8_t *first = ring_next(ring_head(lock));
@@ -134,7 +163,12 @@ static void hand_over(uint8_t *lock)
         (void)Q9X_SchedWake(&Q9X_g.sched, next);
 }
 
-/* Signal that ended a wait (0 for a kill), for the signal field. */
+//-------------------------------------------------------------------------------------------------
+// Function:     wake_signal
+// Description:  Signal that ended a wait (0 for a kill), for the signal field.
+// Parameter:    const Q9X_Process *p             process
+// Return:       uint32_t                         signal code, 0 for a kill
+//-------------------------------------------------------------------------------------------------
 static uint32_t wake_signal(const Q9X_Process *p)
 {
     if (p->kill_pending || p->signal_count == 0U)
@@ -142,18 +176,16 @@ static uint32_t wake_signal(const Q9X_Process *p)
     return p->signals[p->signal_count - 1U];
 }
 
-/*
- * wait_for_lock
- * Queue the caller on a lock and sleep right here until it is woken;
- * then report whether it owns the lock.
- *
- * Parameters:
- *   lock  - lock record
- *   block - caller's parameter block (signal field)
- * Returns:
- *   Q9_ERR_OK (owner now), Q9_ERR_USIGP (woken without the lock) or
- *   Q9_ERR_NOLOCK when the caller cannot sleep (system process, IRQ).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     wait_for_lock
+// Description:  Queue the caller on a lock and sleep right here until it is woken; then report
+//               whether it owns the lock.
+// Parameter:    uint8_t *lock                    lock record
+//               uint8_t *block                   caller's parameter block (signal field)
+// Return:       uint32_t                         Q9_ERR_OK (owner now), Q9_ERR_USIGP (woken
+//                                                without the lock) or Q9_ERR_NOLOCK when the
+//                                                caller cannot sleep (system process, IRQ).
+//-------------------------------------------------------------------------------------------------
 static uint32_t wait_for_lock(uint8_t *lock, uint8_t *block)
 {
     Q9X_Process *cur = Q9X_g.sched.current;
@@ -171,7 +203,13 @@ static uint32_t wait_for_lock(uint8_t *lock, uint8_t *block)
     return Q9_ERR_USIGP;
 }
 
-/* Q$Crlk: create a free lock with an empty waiter ring. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_crlk
+// Description:  Q$Crlk: create a free lock with an empty waiter ring.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_crlk(uint8_t *block, void *context)
 {
     uint8_t *lock = Q9X_KAlloc(LK_SIZE);
@@ -187,7 +225,13 @@ static uint32_t svc_crlk(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Q$Dellk: invalidate and release a lock. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_dellk
+// Description:  Q$Dellk: invalidate and release a lock.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_dellk(uint8_t *block, void *context)
 {
     uint8_t *lock = lock_record(block);
@@ -199,7 +243,13 @@ static uint32_t svc_dellk(uint8_t *block, void *context)
     return Q9X_ArenaFree(&Q9X_g.arena, lock, LK_SIZE);
 }
 
-/* Q$Acqlk: take the lock, waiting while another process owns it. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_acqlk
+// Description:  Q$Acqlk: take the lock, waiting while another process owns it.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_acqlk(uint8_t *block, void *context)
 {
     uint8_t *lock = lock_record(block);
@@ -219,7 +269,13 @@ static uint32_t svc_acqlk(uint8_t *block, void *context)
     return wait_for_lock(lock, block);
 }
 
-/* Q$Caqlk: take the lock only when that needs no waiting. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_caqlk
+// Description:  Q$Caqlk: take the lock only when that needs no waiting.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_caqlk(uint8_t *block, void *context)
 {
     uint8_t *lock = lock_record(block);
@@ -236,8 +292,14 @@ static uint32_t svc_caqlk(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Q$Rellk: pass the lock to the first waiter (or free it). The caller
- * need not be the owner. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_rellk
+// Description:  Q$Rellk: pass the lock to the first waiter (or free it). The caller need not be
+//               the owner.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_rellk(uint8_t *block, void *context)
 {
     uint8_t *lock = lock_record(block);
@@ -249,9 +311,15 @@ static uint32_t svc_rellk(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Q$Waitlk: pass the lock on and wait until it comes back. When nobody
- * waited, the lock is free and the caller gets it after the next
- * process that takes it releases it. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_waitlk
+// Description:  Q$Waitlk: pass the lock on and wait until it comes back. When nobody waited, the
+//               lock is free and the caller gets it after the next process that takes it releases
+//               it.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_waitlk(uint8_t *block, void *context)
 {
     uint8_t *lock = lock_record(block);
@@ -264,17 +332,14 @@ static uint32_t svc_waitlk(uint8_t *block, void *context)
     return wait_for_lock(lock, block);
 }
 
-/*
- * svc_ddlk
- * Q$Ddlk: record which process the caller is about to wait for, unless
- * that would close a cycle of waiting processes.
- *
- * Parameters:
- *   block   - parameter block (Q9X_LK_PROCID, 0 = clear)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_DEADLK or Q9_ERR_IPRCID.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_ddlk
+// Description:  Q$Ddlk: record which process the caller is about to wait for, unless that would
+//               close a cycle of waiting processes.
+// Parameter:    uint8_t *block                   parameter block (Q9X_LK_PROCID, 0 = clear)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_DEADLK or Q9_ERR_IPRCID.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_ddlk(uint8_t *block, void *context)
 {
     uint32_t target = Q9X_PbGet32(block, Q9X_LK_PROCID);
@@ -299,7 +364,13 @@ static uint32_t svc_ddlk(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Enter one lock service in the system-state table. */
+//-------------------------------------------------------------------------------------------------
+// Function:     install
+// Description:  Enter one lock service in the system-state table.
+// Parameter:    uint32_t code                    service code
+//               Q9X_SvcHandler handler           handler routine
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void install(uint32_t code, Q9X_SvcHandler handler)
 {
     (void)Q9X_SvcSet(&Q9X_g.svc, Q9X_SVC_SYSTEM, code, (uint32_t)handler,
@@ -307,7 +378,12 @@ static void install(uint32_t code, Q9X_SvcHandler handler)
                      Q9X_SVC_EDITION);
 }
 
-/* See q9x86_lock.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_LockInstall
+// Description:  Install the lock services in the system-state table.
+// Parameter:    void                             no parameter
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_LockInstall(void)
 {
     install(Q9_SVC_CRLK, svc_crlk);

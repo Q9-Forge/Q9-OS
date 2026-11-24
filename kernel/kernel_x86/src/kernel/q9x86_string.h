@@ -1,15 +1,19 @@
-/*
- * File:        q9x86_string.h
- * Description: Memory/string primitives. Uses the host C library when
- *              built with Q9X_HOSTED, the kernel's own versions otherwise.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_string.h
+//
+// Description:  Memory/string primitives. Uses the host C library when built with Q9X_HOSTED, the
+//               kernel's own versions otherwise.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_STRING_H
 #define Q9X86_STRING_H

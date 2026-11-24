@@ -1,31 +1,32 @@
-/*
- * File:        q9x86_string.c
- * Description: Freestanding memset/memcpy/memcmp/strlen for the kernel
- *              build (the compiler may also emit calls to them).
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_string.c
+//
+// Description:  Freestanding memset/memcpy/memcmp/strlen for the kernel build (the compiler may
+//               also emit calls to them).
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_string.h"
 
 #ifndef Q9X_HOSTED
 
-/*
- * memset
- * Fill a memory range with one byte value.
- *
- * Parameters:
- *   destination - start of the range
- *   value       - fill value (low byte is used)
- *   count       - number of bytes
- * Returns:
- *   destination
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     memset
+// Description:  Fill a memory range with one byte value.
+// Parameter:    void *destination                start of the range
+//               int value                        fill value (low byte is used)
+//               size_t count                     number of bytes
+// Return:       void *                           destination
+//-------------------------------------------------------------------------------------------------
 void *memset(void *destination, int value, size_t count)
 {
     unsigned char *d = (unsigned char *)destination;
@@ -35,17 +36,14 @@ void *memset(void *destination, int value, size_t count)
     return destination;
 }
 
-/*
- * memcpy
- * Copy a non-overlapping memory range.
- *
- * Parameters:
- *   destination - target range
- *   source      - source range
- *   count       - number of bytes
- * Returns:
- *   destination
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     memcpy
+// Description:  Copy a non-overlapping memory range.
+// Parameter:    void *destination                target range
+//               const void *source               source range
+//               size_t count                     number of bytes
+// Return:       void *                           destination
+//-------------------------------------------------------------------------------------------------
 void *memcpy(void *destination, const void *source, size_t count)
 {
     unsigned char *d = (unsigned char *)destination;
@@ -56,16 +54,14 @@ void *memcpy(void *destination, const void *source, size_t count)
     return destination;
 }
 
-/*
- * memcmp
- * Compare two memory ranges byte by byte.
- *
- * Parameters:
- *   left, right - ranges to compare
- *   count       - number of bytes
- * Returns:
- *   <0, 0 or >0 like the C library function.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     memcmp
+// Description:  Compare two memory ranges byte by byte.
+// Parameter:    const void *left                 ranges to compare
+//               const void *right                ranges to compare
+//               size_t count                     number of bytes
+// Return:       int                              <0, 0 or >0 like the C library function.
+//-------------------------------------------------------------------------------------------------
 int memcmp(const void *left, const void *right, size_t count)
 {
     const unsigned char *l = (const unsigned char *)left;
@@ -78,15 +74,12 @@ int memcmp(const void *left, const void *right, size_t count)
     return 0;
 }
 
-/*
- * strlen
- * Length of a NUL-terminated string.
- *
- * Parameters:
- *   text - string
- * Returns:
- *   Number of characters before the terminator.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     strlen
+// Description:  Length of a NUL-terminated string.
+// Parameter:    const char *text                 string
+// Return:       size_t                           Number of characters before the terminator.
+//-------------------------------------------------------------------------------------------------
 size_t strlen(const char *text)
 {
     size_t length = 0U;

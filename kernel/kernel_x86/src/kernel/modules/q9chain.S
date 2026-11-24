@@ -1,23 +1,23 @@
-/*
- * File:        q9chain.S
- * Description: Test module "q9chain" (user state) for Q$Chain, Q$Chainm
- *              and Q$Mem. Started without parameters it chains to
- *              "nosuchmod" (must fail with QErr$MNF and return), checks
- *              Q$Mem, refuses a Q$Chainm to an address without a module,
- *              and then chains to itself by its module address with the
- *              parameter "x". Started with parameters it reports and
- *              ends with the first parameter byte as exit status, so the
- *              parent sees 0x78 from the same process ID it forked.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-15  fbl   Initial version.
- *   2    2026-11-17  fbl   Q$Mem checks; the chain to itself uses
- *                          Q$Chainm with the module address.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9chain.S
+//
+// Description:  Test module "q9chain" (user state) for Q$Chain, Q$Chainm and Q$Mem. Started
+//               without parameters it chains to "nosuchmod" (must fail with QErr$MNF and return),
+//               checks Q$Mem, refuses a Q$Chainm to an address without a module, and then chains
+//               to itself by its module address with the parameter "x". Started with parameters it
+//               reports and ends with the first parameter byte as exit status, so the parent sees
+//               0x78 from the same process ID it forked.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
 #include "modmac.inc"
@@ -41,19 +41,23 @@ msg_error:
     .equ MSG_ERROR_LEN, . - msg_error
 
     .balign 4
-/*
- * chain
- * Q$Chain with inherited priority and no paths given.
- *
- * Parameters:
- *   EDX - module name, EDI - parameters, EBP - parameter size
- * Returns:
- *   EAX - error code (only when the chain failed); ECX destroyed
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     chain
+// Description:  Q$Chain with inherited priority and no paths given.
+// Parameter:    EDX                              module name
+//               EDI                              parameters
+//               EBP                              parameter size
+// Return:       EAX - error code (only when the chain failed); ECX destroyed
+//-------------------------------------------------------------------------------------------------
 chain:
     movw $Q9_SVC_CHAIN, %ax
-/* chain_code: the same with the function code in AX (Q$Chain or
- * Q$Chainm; for Q$Chainm EDX is the module header). */
+//-------------------------------------------------------------------------------------------------
+// Function:     chain_code
+// Description:  Same as chain with the function code in AX (Q$Chain or Q$Chainm).
+//               Q$Chainm EDX is the module header).
+// Parameter:    void                             no parameter
+// Return:       EAX = error code (only on an error)
+//-------------------------------------------------------------------------------------------------
 chain_code:
     subl $CHAIN_AREA, %esp
     movw %ax, Q9X_PB_CODE(%esp)
@@ -73,15 +77,12 @@ chain_code:
     addl $CHAIN_AREA, %esp
     ret
 
-/*
- * mod_entry
- * Process entry (position independent, ESI = run address of "base").
- *
- * Parameters:
- *   EAX - fork parameter record
- * Returns:
- *   Never; ends with Q$Exit (first parameter byte, or 1 on an error).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     mod_entry
+// Description:  Process entry (position independent, ESI = run address of "base").
+// Parameter:    EAX                              fork parameter record
+// Return:       Never; ends with Q$Exit (first parameter byte, or 1 on an error).
+//-------------------------------------------------------------------------------------------------
 mod_entry:
     movl %eax, %ebx                     /* fork parameter record */
     call base

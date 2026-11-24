@@ -1,16 +1,19 @@
-/*
- * File:        q9x86_sysmod.c
- * Description: Start of system modules (I/O manager, extension modules)
- *              the way the Q9/x86 kernel does it at coldstart:
- *              link, build the static storage, call the entry point.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-15  fbl   Initial version.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_sysmod.c
+//
+// Description:  Start of system modules (I/O manager, extension modules) the way the Q9/x86 kernel
+//               does it at coldstart: link, build the static storage, call the entry point.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_console.h"
 #include "q9x86_cpu.h"
@@ -20,19 +23,16 @@
 #define NAME_MAX_LENGTH  32U    /* longest module name in a list */
 #define MIN_STATICS      16U    /* static storage of a module without data */
 
-/*
- * start_module
- * Start one system module: link it, allocate and initialize its static
- * storage (initialized data, relocation) and call its entry point with
- * EAX = system globals and EBX = static storage. The storage stays
- * allocated for the life of the system.
- *
- * Parameters:
- *   name - module name
- * Returns:
- *   Q9_ERR_OK, the link/memory error, Q9_ERR_BMID for a bad data image,
- *   or the non-zero result of the module's entry point.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     start_module
+// Description:  Start one system module: link it, allocate and initialize its static storage
+//               (initialized data, relocation) and call its entry point with EAX = system globals
+//               and EBX = static storage. The storage stays allocated for the life of the system.
+// Parameter:    const char *name                 module name
+// Return:       uint32_t                         Q9_ERR_OK, the link/memory error, Q9_ERR_BMID for
+//                                                a bad data image, or the non-zero result of the
+//                                                module's entry point.
+//-------------------------------------------------------------------------------------------------
 static uint32_t start_module(const char *name)
 {
     Q9X_ModDirEntry *entry = NULL;
@@ -63,17 +63,14 @@ static uint32_t start_module(const char *name)
         statics + entry->info.data_bias, Q9X_g.os_globals);
 }
 
-/*
- * Q9X_ModuleStartList
- * Start every module named in a blank-separated list (the format of the
- * module lists in the init module). A missing module is skipped; a
- * module that reports an error is logged and left linked.
- *
- * Parameters:
- *   names - list of module names, may be empty
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_ModuleStartList
+// Description:  Start every module named in a blank-separated list (the format of the module lists
+//               in the init module). A missing module is skipped; a module that reports an error
+//               is logged and left linked.
+// Parameter:    const char *names                list of module names, may be empty
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 void Q9X_ModuleStartList(const char *names)
 {
     char name[NAME_MAX_LENGTH + 1U];

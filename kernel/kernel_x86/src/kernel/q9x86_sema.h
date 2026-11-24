@@ -1,16 +1,19 @@
-/*
- * File:        q9x86_sema.h
- * Description: Semaphores (Q$Sema) for user and system state. The
- *              semaphore record lives in the caller's memory; waiting
- *              processes are queued through their Q9 descriptors.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-16
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-16  fbl   Initial version.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_sema.h
+//
+// Description:  Semaphores (Q$Sema) for user and system state. The semaphore record lives in the
+//               caller's memory; waiting processes are queued through their Q9 descriptors.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_SEMA_H
 #define Q9X86_SEMA_H

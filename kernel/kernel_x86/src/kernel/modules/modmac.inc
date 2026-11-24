@@ -1,24 +1,19 @@
-/*
- * File:        modmac.inc
- * Description: Assembler macros for hand-written Q9/x86 test
- *              modules: module header, system call, console output.
- * Owner:       afoe
- * Version:     0.3.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-14  fbl   Q9X_PRINT.
- *   3    2026-11-15  fbl   Q9 parameter block: header with edition,
- *                          error at 4, parameter size at 8, four
- *                          parameter words from 12; Q9X_SVCE.
- *   4    2026-11-15  fbl   Q9X_EXIT (module processes end with Q$Exit).
- *   5    2026-11-15  fbl   The size field counts the whole block.
- *   6    2026-11-15  fbl   Block pointer in EAX (and ECX).
- *   7    2026-11-17  fbl   Header: optional trap entry, init and term
- *                          routine offsets.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         modmac.inc
+//
+// Description:  Assembler macros for hand-written Q9/x86 test modules: module header, system call,
+//               console output.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 /*
  * Q9X_MODHDR
@@ -48,7 +43,7 @@ mod_start:
     .word (\type << 8) | \lang          /* 0x12 header field tylan */
     .word (\attr << 8) | \rev           /* 0x14 header field attrev */
     .word \edition                      /* 0x16 header field edit */
-    .long 0, 0, 0                       /* 0x18 header field needs, header field share, header field symbol */
+    .long 0, 0, 0                       /* 0x18 needs, share, symbol */
     .long mod_entry - mod_start         /* 0x24 header field exec */
     .long \excpt                        /* 0x28 header field excpt */
     .long \data                         /* 0x2C header field data */

@@ -1,28 +1,23 @@
-/*
- * File:        q9lock.S
- * Description: Test module "q9lock" (user state): asks for the test
- *              lock of q9sysmod, which makes it sleep inside the service
- *              (system state) while sysgo holds the lock. The exit status
- *              tells how the wait ended:
- *                0x10        - got the lock (and released it again)
- *                0x20 | sig  - woken by a signal; the intercept routine
- *                              ran after the service had returned
- *                0x7F        - unexpected error
- *              A kill signal ends it with QErr$PrcAbt once the service
- *              returned.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-15  fbl   Initial version.
- *   2    2026-11-15  fbl   Also built as q9klock (Q9_KERNEL_LOCK): the
- *                          same test with q9sysmod's kernel lock.
- *   3    2026-11-15  fbl   Also built as q9ilock (Q9_INT_LOCK): the test
- *                          lock with kernel calls by INT 0xFF from system
- *                          state.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9lock.S
+//
+// Description:  Test module "q9lock" (user state): asks for the test lock of q9sysmod, which makes
+//               it sleep inside the service (system state) while sysgo holds the lock. The exit
+//               status tells how the wait ended: 0x10 - got the lock (and released it again) 0x20
+//               | sig - woken by a signal; the intercept routine ran after the service had
+//               returned 0x7F - unexpected error A kill signal ends it with QErr$PrcAbt once the
+//               service returned.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
 #include "modmac.inc"
@@ -59,15 +54,13 @@ msg_got:
     .equ MSG_GOT_LEN, . - msg_got
 
     .balign 4
-/*
- * mod_entry
- * Process entry (position independent, ESI = run address of "base").
- *
- * Parameters:
- *   EAX - fork parameter record, EBX - static data
- * Returns:
- *   Never; ends with Q$Exit (status see file header).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     mod_entry
+// Description:  Process entry (position independent, ESI = run address of "base").
+// Parameter:    EAX                              fork parameter record
+//               EBX                              static data
+// Return:       Never; ends with Q$Exit (status see file header).
+//-------------------------------------------------------------------------------------------------
 mod_entry:
     call base
 base:
@@ -97,15 +90,13 @@ not_granted:
 failed:
     Q9X_EXIT $0x7F
 
-/*
- * intercept
- * Signal intercept routine: remember the signal, then Q$Rte.
- *
- * Parameters:
- *   EAX - signal code, EBX - static data (intercept data)
- * Returns:
- *   Never (Q$Rte resumes the interrupted context).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     intercept
+// Description:  Signal intercept routine: remember the signal, then Q$Rte.
+// Parameter:    EAX                              signal code
+//               EBX                              static data (intercept data)
+// Return:       Never (Q$Rte resumes the interrupted context).
+//-------------------------------------------------------------------------------------------------
 intercept:
     movl %eax, ST_SIGNAL(%ebx)
     Q9X_SVC Q9_SVC_RTE, $0, $0, $0, $0

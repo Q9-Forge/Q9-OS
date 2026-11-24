@@ -1,17 +1,20 @@
 #!/bin/sh
+#-------------------------------------------------------------------------------------------------
+# File:         build_host_tests.sh
 #
-# File:        build_host_tests.sh
-# Description: Build and run the host unit tests of the portable x86
-#              kernel parts with the native compiler.
-# Owner:       afoe
-# Version:     0.2.0
-# Date:        2026-11-14
+# Description:  Build and run the host unit tests of the portable x86 kernel parts with the native
+#               compiler.
+# Owner:        cla / afoe
+# Version:      0.10
 #
-# Edition history:
-#   Ed.  Date        Who   Description
-#   1    2026-11-10  afoe  Initial version (module loader test only).
-#   2    2026-11-14  fbl   Header; runs all test_q9x86_*.c suites.
-#   3    2026-11-15  fbl   Init module reader suite.
+# This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+#
+# Edition History
+#---------+-----+--------------------------------------------------------------------------+------
+# Date    | Ver.| Description                                                              | By
+#---------+-----+--------------------------------------------------------------------------+------
+# 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+#---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh build_host_tests.sh [output-directory]   (default: ./build/host)
 

@@ -1,18 +1,20 @@
-/*
- * File:        init.S
- * Description: Test configuration module "init" in the Q9 layout:
- *              a system module whose execution offset points to the
- *              configuration record. Name fields are offsets from the
- *              module start.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-15  fbl   Initial version.
- *   2    2026-11-15  fbl   Pre-I/O module list with the test system module.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         init.S
+//
+// Description:  Test configuration module "init" in the Q9 layout: a system module whose execution
+//               offset points to the configuration record. Name fields are offsets from the module
+//               start.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
 #include "modmac.inc"
@@ -20,7 +22,12 @@
     /* Type 0x0C (system), language 0, attributes 0x80. */
     Q9X_MODHDR 0x0C, 0, 0x80, 0, 1, 0, 0
 
-/* Configuration record (packed; see q9x86_initmod.c for the fields). */
+//-------------------------------------------------------------------------------------------------
+// Function:     mod_entry
+// Description:  Configuration record (packed; see q9x86_initmod.c for the fields).
+// Parameter:    void                             no parameter
+// Return:       not code: the configuration record
+//-------------------------------------------------------------------------------------------------
 mod_entry:
     .long 0                             /* 0x00 top limit of free RAM */
     .long 0                             /* 0x04 installation site code */

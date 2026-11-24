@@ -1,19 +1,19 @@
-/*
- * File:        q9x86_selftest.c
- * Description: In-kernel power-on self test (test build only): vector
- *              stubs, arena, clock tick, process switch, system calls.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-15  fbl   Q$Id test call uses the Q9 block layout.
- *   3    2026-11-15  fbl   Block pointer in EAX (and ECX).
- *   4    2026-11-24  fbl   The handler of vector 3 is restored after the
- *                          stub test (breakpoints of the debugger).
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_selftest.c
+//
+// Description:  In-kernel power-on self test (test build only): vector stubs, arena, clock tick,
+//               process switch, system calls.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_console.h"
 #include "q9x86_cpu.h"
@@ -29,14 +29,24 @@ static volatile uint32_t seen_vector;
 static volatile uint32_t seen_count;
 static volatile uint32_t task_result;
 
-/* Trap handler used by the vector test: record the vector number. */
+//-------------------------------------------------------------------------------------------------
+// Function:     record_vector
+// Description:  Trap handler used by the vector test: record the vector number.
+// Parameter:    Q9X_TrapFrame *frame             register frame
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void record_vector(Q9X_TrapFrame *frame)
 {
     seen_vector = frame->vector;
     ++seen_count;
 }
 
-/* Body of the test process: issue Q$ID and report the process ID. */
+//-------------------------------------------------------------------------------------------------
+// Function:     test_task
+// Description:  Body of the test process: issue Q$ID and report the process ID.
+// Parameter:    void *argument                   unused
+// Return:       uint32_t                         exit status 0
+//-------------------------------------------------------------------------------------------------
 static uint32_t test_task(void *argument)
 {
     uint8_t block[Q9X_PB_MAXSIZE] = { 0 };
@@ -51,23 +61,25 @@ static uint32_t test_task(void *argument)
     return 0U;
 }
 
-/* Report a failed check. */
+//-------------------------------------------------------------------------------------------------
+// Function:     fail
+// Description:  Report a failed check.
+// Parameter:    const char *what                 name of the check
+// Return:       int                              always 1
+//-------------------------------------------------------------------------------------------------
 static int fail(const char *what)
 {
     Q9X_KPrintf("Q9X: selftest FAILED: %s\n", what);
     return 1;
 }
 
-/*
- * Q9X_SelfTest
- * Run the self test in the context of the system process. Interrupts
- * are enabled temporarily and disabled again before returning.
- *
- * Parameters:
- *   None.
- * Returns:
- *   0 when all checks passed, 1 otherwise.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_SelfTest
+// Description:  Run the self test in the context of the system process. Interrupts are enabled
+//               temporarily and disabled again before returning.
+// Parameter:    void                             no parameter
+// Return:       int                              0 when all checks passed, 1 otherwise.
+//-------------------------------------------------------------------------------------------------
 int Q9X_SelfTest(void)
 {
     size_t free_before = Q9X_g.arena.free_size;
@@ -134,7 +146,12 @@ int Q9X_SelfTest(void)
 
 #else
 
-/* Release build: nothing to test. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_SelfTest
+// Description:  Release build: nothing to test.
+// Parameter:    void                             no parameter
+// Return:       int                              0 when all checks passed, 1 otherwise
+//-------------------------------------------------------------------------------------------------
 int Q9X_SelfTest(void)
 {
     return 0;

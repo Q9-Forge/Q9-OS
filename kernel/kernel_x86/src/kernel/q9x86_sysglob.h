@@ -1,24 +1,19 @@
-/*
- * File:        q9x86_sysglob.h
- * Description: Kernel system globals of the Q9-OS x86 kernel: one
- *              structure that anchors arena, module directory, process
- *              table, scheduler and system call table.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-14  fbl   frame_override for Q$RTE.
- *   3    2026-11-15  fbl   Init module configuration.
- *   4    2026-11-15  fbl   Globals block in the Q9 layout, service
- *                          entry for system state, system module start.
- *   5    2026-11-15  fbl   Q9 process table, interrupt nesting depth,
- *                          Q9X_SvcCallSystem.
- *   6    2026-11-15  fbl   isr_depth follows the current process;
- *                          irq_depth.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_sysglob.h
+//
+// Description:  Kernel system globals of the Q9-OS x86 kernel: one structure that anchors arena,
+//               module directory, process table, scheduler and system call table.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_SYSGLOB_H
 #define Q9X86_SYSGLOB_H
@@ -70,15 +65,27 @@ typedef struct {
 /* The one instance (q9x86_main.c). */
 extern Q9X_SysGlobals Q9X_g;
 
-/* Store a 32-bit field of the Q9 layout globals (no-op before the
- * block exists). All 32-bit fields lie at aligned offsets. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_OsGlobalsPut32
+// Description:  Store a 32-bit field of the Q9 layout globals (no-op before the block exists). All
+//               32-bit fields lie at aligned offsets.
+// Parameter:    uint32_t offset                  offset
+//               uint32_t value                   value
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static inline void Q9X_OsGlobalsPut32(uint32_t offset, uint32_t value)
 {
     if (Q9X_g.os_globals != NULL)
         *(uint32_t *)(void *)(Q9X_g.os_globals + offset) = value;
 }
 
-/* Store a 16-bit field of the Q9 layout globals. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_OsGlobalsPut16
+// Description:  Store a 16-bit field of the Q9 layout globals.
+// Parameter:    uint32_t offset                  offset
+//               uint16_t value                   value
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static inline void Q9X_OsGlobalsPut16(uint32_t offset, uint16_t value)
 {
     if (Q9X_g.os_globals != NULL)

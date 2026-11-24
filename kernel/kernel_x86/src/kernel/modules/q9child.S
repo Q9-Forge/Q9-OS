@@ -1,20 +1,19 @@
-/*
- * File:        q9child.S
- * Description: Test module "q9child" (user state): checks that it runs
- *              in ring 3, prints three ticks with a short sleep in
- *              between, then returns (exit through the stub).
- * Owner:       afoe
- * Version:     0.2.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-14  fbl   Ring 3 check, Q9X_PRINT.
- *   3    2026-11-14  fbl   Leaves a Q$SRqMem block behind on purpose.
- *   4    2026-11-15  fbl   Q9 parameter blocks.
- *   5    2026-11-15  fbl   Ends with Q$Exit instead of RET.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9child.S
+//
+// Description:  Test module "q9child" (user state): checks that it runs in ring 3, prints three
+//               ticks with a short sleep in between, then returns (exit through the stub).
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
 #include "modmac.inc"
@@ -28,15 +27,13 @@ msg_tick:
     .equ MSG_TICK_LEN, . - msg_tick
 
     .balign 4
-/*
- * mod_entry
- * Process entry (position independent, ESI = run address of "base").
- *
- * Parameters:
- *   EAX - process parameter, EBX - static data base
- * Returns:
- *   EAX - exit status: 0, or 9 when not running in ring 3
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     mod_entry
+// Description:  Process entry (position independent, ESI = run address of "base").
+// Parameter:    EAX                              process parameter
+//               EBX                              static data base
+// Return:       EAX - exit status: 0, or 9 when not running in ring 3
+//-------------------------------------------------------------------------------------------------
 mod_entry:
     call base
 base:

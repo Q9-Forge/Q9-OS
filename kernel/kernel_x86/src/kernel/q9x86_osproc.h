@@ -1,23 +1,19 @@
-/*
- * File:        q9x86_osproc.h
- * Description: Field offsets of the process descriptor and the process
- *              data record in the layout of Q9/x86. Every process
- *              owns one of each; system modules see only these.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-15  fbl   Initial version.
- *   2    2026-11-15  fbl   Start time, table of owned memory; module
- *                          directories of the process; CPU time; lock
- *                          waiter links; exception routines (Q$Strap).
- *   3    2026-11-16  fbl   Wait queue links (semaphores).
- *   4    2026-11-17  fbl   Trap handler tables (Q$Tlink), static storage.
- *   5    2026-11-24  fbl   Queue character of a suspended process; tables
- *                          of the subroutine libraries.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_osproc.h
+//
+// Description:  Field offsets of the process descriptor and the process data record in the layout
+//               of Q9/x86. Every process owns one of each; system modules see only these.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_OSPROC_H
 #define Q9X86_OSPROC_H

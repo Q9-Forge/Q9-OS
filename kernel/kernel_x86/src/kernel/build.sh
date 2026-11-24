@@ -1,27 +1,20 @@
 #!/bin/sh
+#-------------------------------------------------------------------------------------------------
+# File:         build.sh
 #
-# File:        build.sh
-# Description: Build the Q9-OS x86 kernel image (ELF32, Multiboot) and
-#              the test boot file with clang and ld.lld.
-# Owner:       afoe
-# Version:     0.1.0
-# Date:        2026-11-14
+# Description:  Build the Q9-OS x86 kernel image (ELF32, Multiboot) and the test boot file with
+#               clang and ld.lld.
+# Owner:        cla / afoe
+# Version:      0.10
 #
-# Edition history:
-#   Ed.  Date        Who   Description
-#   1    2026-11-14  fbl   Initial version.
-#   2    2026-11-14  fbl   Test modules q9priv, q9super, q9sig.
-#   3    2026-11-15  fbl   Init module reader and the test init module.
-#   4    2026-11-15  fbl   Native call thunks, system module start, q9sysmod.
-#   5    2026-11-15  fbl   Test module q9lock; q9x86_irqtab.
-#   6    2026-11-15  fbl   q9x86_event, q9x86_lock; modules q9klock, q9event.
-#   7    2026-11-15  fbl   Modules q9io, q9sub; Q9X_TRACE.
-#   8    2026-11-15  fbl   q9x86_info, q9x86_mdnode, q9x86_load,
-#                          q9x86_alarm; modules q9chain, q9ilock.
-#   9    2026-11-16  fbl   q9x86_sema; Q9X_TRACE_PROC.
-#   10   2026-11-17  fbl   Module q9trap.
-#   11   2026-11-17  fbl   Module q9thread.
-#   12   2026-11-24  fbl   q9x86_debug (debugger interface).
+# This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+#
+# Edition History
+#---------+-----+--------------------------------------------------------------------------+------
+# Date    | Ver.| Description                                                              | By
+#---------+-----+--------------------------------------------------------------------------+------
+# 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+#---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh build.sh [output-directory]            (default: ./build)
 # Environment:

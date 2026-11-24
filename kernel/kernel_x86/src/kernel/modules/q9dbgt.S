@@ -1,19 +1,21 @@
-/*
- * File:        q9dbgt.S
- * Description: Test module "q9dbgt" (user state): the program sysgo runs
- *              under debugger control. The offsets of its instructions
- *              from the entry are fixed (sysgo relies on them):
- *                +0  movl $1, %eax      +5  movl $2, %ebx
- *                +10 addl %ebx, %eax    +12 nop   +13 nop
- *                +14 jmp +18            +16 ud2   +18 Q$Exit with EAX
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-24
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-24  fbl   Initial version.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9dbgt.S
+//
+// Description:  Test module "q9dbgt" (user state): the program sysgo runs under debugger control.
+//               The offsets of its instructions from the entry are fixed (sysgo relies on them):
+//               +0 movl $1, %eax +5 movl $2, %ebx +10 addl %ebx, %eax +12 nop +13 nop +14 jmp +18
+//               +16 ud2 +18 Q$Exit with EAX
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
 #include "modmac.inc"
@@ -24,15 +26,13 @@ mod_name:
     .asciz "q9dbgt"
 
     .balign 4
-/*
- * mod_entry
- * Process entry.
- *
- * Parameters:
- *   EAX - fork parameter record, EBX - static data
- * Returns:
- *   Never; ends with Q$Exit and the status in EAX (3 when run freely).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     mod_entry
+// Description:  Process entry.
+// Parameter:    EAX                              fork parameter record
+//               EBX                              static data
+// Return:       Never; ends with Q$Exit and the status in EAX (3 when run freely).
+//-------------------------------------------------------------------------------------------------
 mod_entry:
     .byte 0xB8                          /* +0  movl $1, %eax */
     .long 1

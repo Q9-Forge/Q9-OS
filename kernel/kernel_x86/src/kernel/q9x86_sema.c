@@ -1,18 +1,21 @@
-/*
- * File:        q9x86_sema.c
- * Description: Semaphores (Q$Sema) with the record layout and the rules
- *              of the Q9 interface. User code takes a free semaphore itself
- *              and calls the kernel only to wait (P) or to wake the next
- *              waiter (V); with the counting flag the kernel keeps value
- *              and use count itself.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-16
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-16  fbl   Initial version.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_sema.c
+//
+// Description:  Semaphores (Q$Sema) with the record layout and the rules of the Q9 interface. User
+//               code takes a free semaphore itself and calls the kernel only to wait (P) or to
+//               wake the next waiter (V); with the counting flag the kernel keeps value and use
+//               count itself.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_sema.h"
 #include "q9x86_errno.h"
@@ -57,13 +60,23 @@
 #define QUEUE_CHAR     0x70U        /* 'p': waiting in a semaphore queue */
 #define KERNEL_SERVICE_TAG 0x51395356U  /* same tag as in q9x86_svc.c */
 
-/* Head of the waiter ring, seen as a descriptor. */
+//-------------------------------------------------------------------------------------------------
+// Function:     ring_head
+// Description:  Head of the waiter ring, seen as a descriptor.
+// Parameter:    uint8_t *sem                     semaphore record
+// Return:       uint8_t *                        head of the ring
+//-------------------------------------------------------------------------------------------------
 static uint8_t *ring_head(uint8_t *sem)
 {
     return sem - SEM_HEAD_BIAS;
 }
 
-/* Take a descriptor out of the waiter ring it is in (if any). */
+//-------------------------------------------------------------------------------------------------
+// Function:     dequeue
+// Description:  Take a descriptor out of the waiter ring it is in (if any).
+// Parameter:    uint8_t *desc                    process descriptor
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void dequeue(uint8_t *desc)
 {
     uint8_t *next = (uint8_t *)Q9X_PbGet32(desc, Q9X_OD_QUEUE_NEXT);
@@ -77,19 +90,16 @@ static void dequeue(uint8_t *desc)
     Q9X_PbPut32(desc, Q9X_OD_QUEUE_PREV, 0U);
 }
 
-/*
- * op_p
- * P operation: return at once when the semaphore is free, otherwise
- * queue the caller at the end of the ring and let it sleep. The result
- * arrives in its block: V writes 0; a signal leaves SEM_E_WAITING.
- *
- * Parameters:
- *   sem   - semaphore record
- *   block - caller's parameter block
- * Returns:
- *   Q9_ERR_OK, Q9X_SVC_NO_STATUS (caller sleeps) or Q9_ERR_NOLOCK when the
- *   caller cannot sleep.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     op_p
+// Description:  P operation: return at once when the semaphore is free, otherwise queue the caller
+//               at the end of the ring and let it sleep. The result arrives in its block: V writes
+//               0; a signal leaves SEM_E_WAITING.
+// Parameter:    uint8_t *sem                     semaphore record
+//               uint8_t *block                   caller's parameter block
+// Return:       uint32_t                         Q9_ERR_OK, Q9X_SVC_NO_STATUS (caller sleeps) or
+//                                                Q9_ERR_NOLOCK when the caller cannot sleep.
+//-------------------------------------------------------------------------------------------------
 static uint32_t op_p(uint8_t *sem, uint8_t *block)
 {
     Q9X_Process *cur = Q9X_g.sched.current;
@@ -123,16 +133,14 @@ static uint32_t op_p(uint8_t *sem, uint8_t *block)
     return Q9X_SVC_NO_STATUS;
 }
 
-/*
- * op_v
- * V operation: release the semaphore (counting mode) and wake the first
- * waiter, which then owns it.
- *
- * Parameters:
- *   sem - semaphore record
- * Returns:
- *   Q9_ERR_OK, or Q9_ERR_PARAM when the use count would go below 0.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     op_v
+// Description:  V operation: release the semaphore (counting mode) and wake the first waiter,
+//               which then owns it.
+// Parameter:    uint8_t *sem                     semaphore record
+// Return:       uint32_t                         Q9_ERR_OK, or Q9_ERR_PARAM when the use count
+//                                                would go below 0.
+//-------------------------------------------------------------------------------------------------
 static uint32_t op_v(uint8_t *sem)
 {
     int counting = (Q9X_PbGet32(sem, SEM_FLAGS) & SEM_F_COUNTING) != 0U;
@@ -166,18 +174,16 @@ static uint32_t op_v(uint8_t *sem)
     return error;
 }
 
-/*
- * svc_sema
- * Q$Sema: operation in the block on the semaphore record in the block.
- *
- * Parameters:
- *   block   - parameter block (Q9X_SEMA_*)
- *   context - unused
- * Returns:
- *   Operation result (see the operations), Q9_ERR_PARAM for an unknown
- *   operation or an odd record address, SEM_E_BADREC for a record that
- *   was not initialised.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_sema
+// Description:  Q$Sema: operation in the block on the semaphore record in the block.
+// Parameter:    uint8_t *block                   parameter block (Q9X_SEMA_*)
+//               void *context                    unused
+// Return:       uint32_t                         Operation result (see the operations),
+//                                                Q9_ERR_PARAM for an unknown operation or an odd
+//                                                record address, SEM_E_BADREC for a record that
+//                                                was not initialised.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_sema(uint8_t *block, void *context)
 {
     uint8_t *sem = (uint8_t *)Q9X_PbGet32(block, Q9X_SEMA_ADDR);
@@ -225,7 +231,13 @@ static uint32_t svc_sema(uint8_t *block, void *context)
     }
 }
 
-/* See q9x86_sema.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_SemaAbort
+// Description:  End the semaphore wait of a process (signal, kill or end): out of the queue, use
+//               count back; its block keeps the "no V" result. Nothing when it does not wait.
+// Parameter:    Q9X_Process *process             process
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_SemaAbort(Q9X_Process *process)
 {
     uint8_t *sem;
@@ -240,7 +252,12 @@ void Q9X_SemaAbort(Q9X_Process *process)
     process->sema_block = NULL;
 }
 
-/* See q9x86_sema.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_SemaInstall
+// Description:  Install Q$Sema in both service tables.
+// Parameter:    void                             no parameter
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_SemaInstall(void)
 {
     (void)Q9X_SvcSet(&Q9X_g.svc, Q9X_SVC_USER | Q9X_SVC_SYSTEM, Q9_SVC_SEMA,

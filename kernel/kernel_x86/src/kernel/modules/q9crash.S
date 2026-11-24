@@ -1,16 +1,19 @@
-/*
- * File:        q9crash.S
- * Description: Test module "q9crash": executes an invalid opcode so the
- *              kernel has to terminate the process (trap 6).
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-15  fbl   Uses Q9X_PRINT (Q9 parameter block).
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9crash.S
+//
+// Description:  Test module "q9crash": executes an invalid opcode so the kernel has to terminate
+//               the process (trap 6).
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
 #include "modmac.inc"
@@ -24,15 +27,13 @@ msg_crash:
     .equ MSG_CRASH_LEN, . - msg_crash
 
     .balign 4
-/*
- * mod_entry
- * Process entry: announce, then raise an invalid-opcode exception.
- *
- * Parameters:
- *   EAX - process parameter, EBX - static data base
- * Returns:
- *   Never (the kernel kills the process).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     mod_entry
+// Description:  Process entry: announce, then raise an invalid-opcode exception.
+// Parameter:    EAX                              process parameter
+//               EBX                              static data base
+// Return:       Never (the kernel kills the process).
+//-------------------------------------------------------------------------------------------------
 mod_entry:
     call base
 base:

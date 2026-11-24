@@ -1,24 +1,23 @@
-/*
- * File:        q9x86_load.c
- * Description: Loading module files. The kernel opens
- *              the file through the I/O manager (system-state I/O calls on
- *              behalf of the current process), asks for its size
- *              (Q$Getstat QStat$Size; devices without a size give it by the
- *              first module header), reads the whole file into one memory
- *              block, enters every valid module into the directory and
- *              links the first one. The block is returned when the last
- *              of its modules is unlinked.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-15  fbl   Initial version.
- *   2    2026-11-15  fbl   Open mode: a mode without
- *                          read/exec bit means the execution directory;
- *                          Q$Datmod.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_load.c
+//
+// Description:  Loading module files. The kernel opens the file through the I/O manager
+//               (system-state I/O calls on behalf of the current process), asks for its size
+//               (Q$Getstat QStat$Size; devices without a size give it by the first module header),
+//               reads the whole file into one memory block, enters every valid module into the
+//               directory and links the first one. The block is returned when the last of its
+//               modules is unlinked.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_load.h"
 #include "q9x86_console.h"
@@ -56,17 +55,15 @@
 #define DATMOD_EXTRA       0x6DU    /* size = name + data + this */
 #define DATMOD_TYLAN       0x0400U  /* type 4 (data), language 0 */
 
-/*
- * io_call
- * Issue an I/O call from system state with a block of the given size.
- *
- * Parameters:
- *   block - block with the parameters filled in
- *   code  - function code
- *   size  - block size
- * Returns:
- *   Error code of the I/O manager (QErr$UnkSvc without one).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     io_call
+// Description:  Issue an I/O call from system state with a block of the given size.
+// Parameter:    uint8_t *block                   block with the parameters filled in
+//               uint16_t code                    function code
+//               uint32_t size                    block size
+// Return:       uint32_t                         Error code of the I/O manager (QErr$UnkSvc
+//                                                without one).
+//-------------------------------------------------------------------------------------------------
 static uint32_t io_call(uint8_t *block, uint16_t code, uint32_t size)
 {
     Q9X_PbPut16(block, Q9X_PB_CODE, code);
@@ -76,7 +73,14 @@ static uint32_t io_call(uint8_t *block, uint16_t code, uint32_t size)
     return Q9X_SvcCallSystem(block);
 }
 
-/* Read count bytes from a path into buffer; short reads are errors. */
+//-------------------------------------------------------------------------------------------------
+// Function:     read_exact
+// Description:  Read count bytes from a path into buffer; short reads are errors.
+// Parameter:    uint32_t path                    name or path name
+//               uint8_t *buffer                  buffer
+//               uint32_t count                   number of entries
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t read_exact(uint32_t path, uint8_t *buffer, uint32_t count)
 {
     uint8_t block[READ_SIZE];
@@ -92,20 +96,17 @@ static uint32_t read_exact(uint32_t path, uint8_t *buffer, uint32_t count)
     return error;
 }
 
-/*
- * file_size
- * Size of an open file by Q$Getstat QStat$Size; for devices without a file
- * size the size field of the first module header is used (that header is
- * then already read into *header).
- *
- * Parameters:
- *   path   - open path
- *   header - buffer of Q9X_MODULE_HEADER_SIZE bytes
- *   size   - receives the size
- *   used   - receives 1 when the header was read from the path
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_BMID or an I/O error.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     file_size
+// Description:  Size of an open file by Q$Getstat QStat$Size; for devices without a file size the
+//               size field of the first module header is used (that header is then already read
+//               into *header).
+// Parameter:    uint32_t path                    open path
+//               uint8_t *header                  buffer of Q9X_MODULE_HEADER_SIZE bytes
+//               uint32_t *size                   receives the size
+//               int *used                        receives 1 when the header was read from the path
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_BMID or an I/O error.
+//-------------------------------------------------------------------------------------------------
 static uint32_t file_size(uint32_t path, uint8_t *header, uint32_t *size,
                           int *used)
 {
@@ -136,17 +137,16 @@ static uint32_t file_size(uint32_t path, uint8_t *header, uint32_t *size,
     return Q9_ERR_OK;
 }
 
-/*
- * enter_modules
- * Enter the modules of a loaded block into the directory: valid modules
- * one after another from the start; a module already known is skipped.
- *
- * Parameters:
- *   data, size - loaded block
- *   first      - receives the entry of the first module (new or known)
- * Returns:
- *   Number of modules entered, or 0.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     enter_modules
+// Description:  Enter the modules of a loaded block into the directory: valid modules one after
+//               another from the start; a module already known is skipped.
+// Parameter:    uint8_t *data                    loaded block
+//               uint32_t size                    loaded block
+//               Q9X_ModDirEntry **first          receives the entry of the first module (new or
+//                                                known)
+// Return:       uint32_t                         Number of modules entered, or 0.
+//-------------------------------------------------------------------------------------------------
 static uint32_t enter_modules(uint8_t *data, uint32_t size,
                               Q9X_ModDirEntry **first)
 {
@@ -182,7 +182,16 @@ static uint32_t enter_modules(uint8_t *data, uint32_t size,
     return entered;
 }
 
-/* See q9x86_load.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_LoadModuleFile
+// Description:  Load all modules of a file into one memory block, enter them into the module
+//               directory and link the first one (*first). A module that is already known is
+//               linked instead of the copy from the file.
+// Parameter:    const char *path                 name or path name
+//               uint16_t mode                    mode
+//               Q9X_ModDirEntry **first          receives the first module, linked
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 uint32_t Q9X_LoadModuleFile(const char *path, uint16_t mode,
                             Q9X_ModDirEntry **first)
 {
@@ -245,17 +254,15 @@ uint32_t Q9X_LoadModuleFile(const char *path, uint16_t mode,
     return Q9X_ModDirLinkEntry(&Q9X_g.moddir, *first);
 }
 
-/*
- * svc_load
- * Q$Load: load a module file and report the first module (header,
- * execution entry, type/language, attributes/revision).
- *
- * Parameters:
- *   block   - parameter block (Q9X_LOAD_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_BPADDR or the error of the loader.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_load
+// Description:  Q$Load: load a module file and report the first module (header, execution entry,
+//               type/language, attributes/revision).
+// Parameter:    uint8_t *block                   parameter block (Q9X_LOAD_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_BPADDR or the error of the
+//                                                loader.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_load(uint8_t *block, void *context)
 {
     const char *path = (const char *)Q9X_PbGet32(block, Q9X_LOAD_NAME);
@@ -285,20 +292,17 @@ static uint32_t svc_load(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/*
- * svc_datmod
- * Q$Datmod: create a data module (type 4) in memory: header with name at 0x58, data area after the name (4-byte
- * aligned), size = name length + data size + 0x6D, zeroed data; it is
- * entered into the module directory and linked once. Its memory is
- * returned when the last link goes.
- *
- * Parameters:
- *   block   - parameter block (Q9X_DATMOD_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_BNAM (no name, or a path), Q9_ERR_KWNMOD, memory or
- *   header errors.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_datmod
+// Description:  Q$Datmod: create a data module (type 4) in memory: header with name at 0x58, data
+//               area after the name (4-byte aligned), size = name length + data size + 0x6D,
+//               zeroed data; it is entered into the module directory and linked once. Its memory
+//               is returned when the last link goes.
+// Parameter:    uint8_t *block                   parameter block (Q9X_DATMOD_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_BNAM (no name, or a path),
+//                                                Q9_ERR_KWNMOD, memory or header errors.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_datmod(uint8_t *block, void *context)
 {
     const char *name = (const char *)Q9X_PbGet32(block, Q9X_DATMOD_NAME);
@@ -362,13 +366,24 @@ static uint32_t svc_datmod(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Directory release hook: give a loaded block back to the arena. */
+//-------------------------------------------------------------------------------------------------
+// Function:     release_group
+// Description:  Directory release hook: give a loaded block back to the arena.
+// Parameter:    uint8_t *group                   memory block of the file
+//               uint32_t size                    size in bytes
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void release_group(uint8_t *group, uint32_t size)
 {
     (void)Q9X_ArenaFree(&Q9X_g.arena, group, size);
 }
 
-/* See q9x86_load.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_LoadInstall
+// Description:  Install Q$Load and the release hook of the module directory.
+// Parameter:    void                             no parameter
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_LoadInstall(void)
 {
     Q9X_g.moddir.release = release_group;

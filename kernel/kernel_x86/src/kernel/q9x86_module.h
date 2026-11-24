@@ -1,20 +1,19 @@
-/*
- * File:        q9x86_module.h
- * Description: Q9/x86 module header validation and initialized-data
- *              relocation primitives (raw byte access, host-testable).
- * Owner:       afoe
- * Version:     0.2.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-10  afoe  Initial version: header validation, relocation.
- *   2    2026-11-14  fbl   File/function headers, header offset constants,
- *                          revision/edition in Q9X_ModuleInfo.
- *   3    2026-11-14  fbl   Q9X_MODULE_PARITY_OK ($FFFF).
- *   4    2026-11-15  fbl   Data bias field (header offset 0x44).
- *   5    2026-11-15  fbl   Module type subroutine library.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_module.h
+//
+// Description:  Q9/x86 module header validation and initialized-data relocation primitives (raw
+//               byte access, host-testable).
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_MODULE_H
 #define Q9X86_MODULE_H

@@ -1,18 +1,19 @@
-/*
- * File:        q9x86_gdt.c
- * Description: Flat global descriptor table (ring 0 and ring 3 segments)
- *              and the single task state segment.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-15  fbl   GDT layout with the Q9 selector values.
- *   3    2026-11-15  fbl   System-globals segment (selector 0x08).
- *   4    2026-11-17  fbl   256 entries: room for descriptors of modules.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_gdt.c
+//
+// Description:  Flat global descriptor table (ring 0 and ring 3 segments) and the single task
+//               state segment.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_cpu.h"
 #include "q9x86_string.h"
@@ -62,7 +63,16 @@ static uint32_t sysglob_cell;
 
 extern uint8_t Q9X_BootStackTop[];
 
-/* Encode one descriptor. */
+//-------------------------------------------------------------------------------------------------
+// Function:     gdt_set
+// Description:  Encode one descriptor.
+// Parameter:    int index                        descriptor number
+//               uint32_t base                    segment base
+//               uint32_t limit                   segment limit
+//               uint8_t access                   access byte
+//               uint8_t flags                    granularity and size flags
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void gdt_set(int index, uint32_t base, uint32_t limit,
                     uint8_t access, uint8_t flags)
 {
@@ -74,16 +84,13 @@ static void gdt_set(int index, uint32_t base, uint32_t limit,
     gdt[index].base_high = (uint8_t)(base >> 24);
 }
 
-/*
- * Q9X_GdtInit
- * Build the GDT (TSS, system and user code/data at the selector values
- * of q9x86_sel.h), load it and load the task register.
- *
- * Parameters:
- *   None.
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_GdtInit
+// Description:  Build the GDT (TSS, system and user code/data at the selector values of
+//               q9x86_sel.h), load it and load the task register.
+// Parameter:    void                             no parameter
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 void Q9X_GdtInit(void)
 {
     memset(&tss, 0, sizeof(tss));
@@ -106,30 +113,24 @@ void Q9X_GdtInit(void)
     Q9X_GdtLoad(&gdt_pointer, Q9X_SEL_TSS);
 }
 
-/*
- * Q9X_TssSetKernelStack
- * Set the stack the CPU switches to on a ring 3 -> ring 0 transition.
- *
- * Parameters:
- *   esp0 - top of the kernel stack of the running process
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_TssSetKernelStack
+// Description:  Set the stack the CPU switches to on a ring 3 -> ring 0 transition.
+// Parameter:    uint32_t esp0                    top of the kernel stack of the running process
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 void Q9X_TssSetKernelStack(uint32_t esp0)
 {
     tss.esp0 = esp0;
 }
 
-/*
- * Q9X_GdtSetSysGlobals
- * Publish the address of the system globals: system modules find it by
- * reading FS:[0] in system state.
- *
- * Parameters:
- *   address - address of the system globals block
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_GdtSetSysGlobals
+// Description:  Publish the address of the system globals: system modules find it by reading
+//               FS:[0] in system state.
+// Parameter:    uint32_t address                 address of the system globals block
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 void Q9X_GdtSetSysGlobals(uint32_t address)
 {
     sysglob_cell = address;

@@ -1,14 +1,18 @@
-/*
- * File:        test_q9x86_arena.c
- * Description: Host tests for the system memory arena (q9x86_arena.c).
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         test_q9x86_arena.c
+//
+// Description:  Host tests for the system memory arena (q9x86_arena.c).
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_arena.h"
 #include "q9x86_errno.h"
@@ -16,6 +20,12 @@
 #include <assert.h>
 #include <stdlib.h>
 
+//-------------------------------------------------------------------------------------------------
+// Function:     main
+// Description:  Host test of q9x86_arena.c.
+// Parameter:    void                             no parameter
+// Return:       int                              0 when all checks passed
+//-------------------------------------------------------------------------------------------------
 int main(void)
 {
     Q9X_Arena arena;

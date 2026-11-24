@@ -1,74 +1,31 @@
 #!/bin/sh
+#-------------------------------------------------------------------------------------------------
+# File:         run_qemu_orig.sh
 #
-# File:        run_qemu_orig.sh
-# Description: Boot the test kernel together with existing x86
-#              modules (not part of this repository) to check that they
-#              run on this kernel. The test init module is changed in a
-#              temporary copy: I/O manager "ioman", the first process and
-#              optionally its parameter string.
-# Owner:       afoe
-# Version:     0.1.0
-# Date:        2026-11-15
+# Description:  Boot the test kernel together with existing x86 modules (not part of this
+#               repository) to check that they run on this kernel. The test init module is changed
+#               in a temporary copy: I/O manager "ioman", the first process and optionally its
+#               parameter string.
+# Owner:        cla / afoe
+# Version:      0.10
 #
-# Edition history:
-#   Ed.  Date        Who   Description
-#   1    2026-11-15  fbl   Initial version.
-#   2    2026-11-15  fbl   Serial input (Q9X_INPUT, Q9X_INPUT_DELAY);
-#                          modules may be given with a path; RAM size
-#                          (Q9X_QEMU_MEM); input from a file
-#                          (Q9X_INPUT_FILE); disk image (Q9X_DISK);
-#                          external boot (Q9X_BOOT=orig).
-#   3    2026-11-15  fbl   PC keyboard input (Q9X_KEYS); the watchdog
-#                          saves the VGA screen.
-#   4    2026-11-16  fbl   Network card (Q9X_NIC); port forwarding
-#                          (Q9X_HOSTFWD).
-#   5    2026-11-17  fbl   QEMU debug log (Q9X_QEMU_DEBUG); timed monitor
-#                          commands (Q9X_MONITOR_SCRIPT).
+# This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+#
+# Edition History
+#---------+-----+--------------------------------------------------------------------------+------
+# Date    | Ver.| Description                                                              | By
+#---------+-----+--------------------------------------------------------------------------+------
+# 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+#---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh run_qemu_orig.sh <first-process> <module>...
-#   A module without '/' is taken from Q9X_ORIG_DIR.
-# Environment:
-#   Q9X_ORIG_DIR      directory holding the existing x86 modules (required)
-#   Q9X_PARAMS        parameter string of the first process (optional)
-#   Q9X_INPUT         text sent to COM1, printf escapes allowed (optional)
-#   Q9X_INPUT_FILE    text file sent after Q9X_INPUT, line by line with
-#                     CR line ends and Q9X_INPUT_PACE seconds (default
-#                     0.05) between the lines (optional)
-#   Q9X_INPUT_DELAY   seconds before the input is sent (default 3)
-#   Q9X_QEMU_TIMEOUT  watchdog in seconds (default 20)
-#   Q9X_QEMU_MEM      RAM in MiB (default 64; the RAM disk r0 takes 16)
-#   Q9X_DISK          raw disk image attached as the first IDE disk; it
-#                     is never changed (snapshot mode)
-#   Q9X_BOOT=orig     boot file of the given existing x86 modules only (no
-#                     test modules; the external init is one of them;
-#                     <first-process> is then ignored)
-#   Q9X_CONSOLE       console device for an external init module, e.g.
-#                     /t1 instead of /term (changed in the work copy)
-#   Q9X_INIT_PARAMS   parameter line of the first process for an external
-#                     init module (not longer than its own)
-#   Q9X_KEYS          text typed on the PC keyboard (QEMU monitor sendkey),
-#                     printf escapes allowed; for a VGA/keyboard console
-#   Q9X_NIC           QEMU network card on the user-mode network, e.g.
-#                     ne2k_isa,iobase=0x340,irq=9 (as descriptor spne0)
-#   Q9X_HOSTFWD       with Q9X_NIC: TCP ports of the local host forwarded
-#                     into the system, e.g. 2323:23,2121:21
-#   Q9X_MONITOR_SCRIPT  file with timed QEMU monitor commands: "wait N"
-#                     sleeps N seconds, other lines are sent to the monitor
-#                     (sendkey, mouse_move dx dy, mouse_button 1,
-#                     screendump $work/name.ppm); for a graphical system
-#   Q9X_QEMU_DEBUG    QEMU log items (-d), written to $Q9X_WORK/qemu.log,
-#                     e.g. int,cpu_reset to find the cause of a reset
-#   Q9X_GUEST_ADDR    IP address of the system for Q9X_HOSTFWD (default
-#                     10.0.2.14, as the external test disk configures enet0)
-# When the watchdog ends QEMU, the CPU registers at that moment are saved
-# in $Q9X_WORK/registers.txt (QEMU monitor), to locate a hang, and the
-# VGA screen in $Q9X_WORK/screen.ppm.
-#   Q9X_WORK          work directory (default /tmp/q9x86-orig)
-#
-# Example (external echo through IOMan, SCF and the 16550 driver):
-#   Q9X_ORIG_DIR=/path/to/modules Q9X_PARAMS='echo hello\n' \
-#       sh run_qemu_orig.sh q9io ioman scf sc16550 t1 picsub echo csl
-# The kernel is built with Q9X_TRACE, so failing services are logged.
+#   Builds the kernel with Q9X_TRACE (failing services are logged), appends
+#   the given existing x86 modules to the boot file and boots it in QEMU.
+#   A module without '/' is taken from Q9X_ORIG_DIR (required). All other
+#   environment variables (input, disk, network, monitor script, ...) are
+#   described in kernel/kernel_x86/README.md. Q9X_WORK is the work
+#   directory (default /tmp/q9x86-orig); when the watchdog ends QEMU, the
+#   registers and the screen are saved there.
 
 set -u
 

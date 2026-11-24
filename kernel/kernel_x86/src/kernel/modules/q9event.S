@@ -1,24 +1,23 @@
-/*
- * File:        q9event.S
- * Description: Test module "q9event" (user state): links the event
- *              "q9evt" created by sysgo and waits until its value is 1.
- *              The exit status tells how the wait ended:
- *                0x40 | value  - the wait was satisfied (value seen)
- *                0x50 | signal - a signal ended it (intercept ran)
- *                0x7D          - signal reported, intercept missing
- *                0x7E          - link failed, 0x7F other error
- *              Started with parameters it takes the usemaphore "q9usem"
- *              instead (see usema_mode).
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-15  fbl   Initial version.
- *   2    2026-11-15  fbl   Block pointer in EAX (and ECX).
- *   3    2026-11-17  fbl   Usemaphore mode (started with parameters).
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9event.S
+//
+// Description:  Test module "q9event" (user state): links the event "q9evt" created by sysgo and
+//               waits until its value is 1. The exit status tells how the wait ended: 0x40 | value
+//               - the wait was satisfied (value seen) 0x50 | signal - a signal ended it (intercept
+//               ran) 0x7D - signal reported, intercept missing 0x7E - link failed, 0x7F other
+//               error Started with parameters it takes the usemaphore "q9usem" instead (see
+//               usema_mode).
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
 #include "modmac.inc"
@@ -40,15 +39,13 @@ msg_wait:
     .equ MSG_WAIT_LEN, . - msg_wait
 
     .balign 4
-/*
- * evcall
- * Issue Q$Event with the block at EDI (fields filled by the caller).
- *
- * Parameters:
- *   EAX - operation, EDI - parameter block
- * Returns:
- *   EAX - error code; ECX destroyed
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     evcall
+// Description:  Issue Q$Event with the block at EDI (fields filled by the caller).
+// Parameter:    EAX                              operation
+//               EDI                              parameter block
+// Return:       EAX - error code; ECX destroyed
+//-------------------------------------------------------------------------------------------------
 evcall:
     movw $Q9_SVC_EVENT, Q9X_PB_CODE(%edi)
     movw $Q9X_SVC_EDITION, Q9X_PB_EDITION(%edi)
@@ -61,15 +58,13 @@ evcall:
     movl Q9X_PB_ERROR(%edi), %eax
     ret
 
-/*
- * mod_entry
- * Process entry (position independent, ESI = run address of "base").
- *
- * Parameters:
- *   EAX - fork parameter record, EBX - static data
- * Returns:
- *   Never; ends with Q$Exit (status see file header).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     mod_entry
+// Description:  Process entry (position independent, ESI = run address of "base").
+// Parameter:    EAX                              fork parameter record
+//               EBX                              static data
+// Return:       Never; ends with Q$Exit (status see file header).
+//-------------------------------------------------------------------------------------------------
 mod_entry:
     call base
 base:
@@ -129,12 +124,14 @@ link_failed:
 failed:
     Q9X_EXIT $0x7F
 
-/*
- * usema_mode
- * Started with parameters: link the usemaphore "q9usem", wait for it
- * (P) and end while owning it, without V. Exit status 0x60 when P
- * succeeded, 0x61 when the link failed, 0x62 when P failed.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     usema_mode
+// Description:  Started with parameters: link the usemaphore "q9usem", wait for it (P) and end
+//               while owning it, without V. Exit status 0x60 when P succeeded, 0x61 when the link
+//               failed, 0x62 when P failed.
+// Parameter:    void                             no parameter
+// Return:       never; ends with Q$Exit
+//-------------------------------------------------------------------------------------------------
 usema_mode:
     subl $BLOCK, %esp
     movl %esp, %edi
@@ -156,15 +153,13 @@ usema_link_failed:
 usema_p_failed:
     Q9X_EXIT $0x62
 
-/*
- * intercept
- * Signal intercept routine: remember the signal, then Q$Rte.
- *
- * Parameters:
- *   EAX - signal code, EBX - static data (intercept data)
- * Returns:
- *   Never (Q$Rte resumes the interrupted context).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     intercept
+// Description:  Signal intercept routine: remember the signal, then Q$Rte.
+// Parameter:    EAX                              signal code
+//               EBX                              static data (intercept data)
+// Return:       Never (Q$Rte resumes the interrupted context).
+//-------------------------------------------------------------------------------------------------
 intercept:
     movl %eax, ST_SIGNAL(%ebx)
     Q9X_SVC Q9_SVC_RTE, $0, $0, $0, $0

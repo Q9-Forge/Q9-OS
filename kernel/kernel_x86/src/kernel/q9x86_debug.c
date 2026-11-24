@@ -1,26 +1,26 @@
-/*
- * File:        q9x86_debug.c
- * Description: Debugger interface as in Q9. A debugger starts a
- *              child under its control (Q$Dfork, Q$Dforkm) or takes over
- *              a running process (Q$Dattach). The child then waits in the
- *              state DEBUG (queue character 'd') until the debugger runs
- *              it with Q$Dexec: traced instruction by instruction (trap
- *              flag; modes SOFT and COUNT) or at full speed with INT3
- *              breakpoints in its code (mode HARD). The debugger sleeps
- *              meanwhile; it runs again when the child stops (instruction
- *              count used up, breakpoint, exception, signal, Q$Exit,
- *              Q$Fork, Q$Chain). The child's registers are exchanged
- *              through the debugger's register buffer, which has the
- *              layout of the register frame (0x40 bytes). Q$Dexit ends a
- *              forked child, or lets an attached process run on.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-24
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-24  fbl   Initial version.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_debug.c
+//
+// Description:  Debugger interface as in Q9. A debugger starts a child under its control (Q$Dfork,
+//               Q$Dforkm) or takes over a running process (Q$Dattach). The child then waits in the
+//               state DEBUG (queue character 'd') until the debugger runs it with Q$Dexec: traced
+//               instruction by instruction (trap flag; modes SOFT and COUNT) or at full speed with
+//               INT3 breakpoints in its code (mode HARD). The debugger sleeps meanwhile; it runs
+//               again when the child stops (instruction count used up, breakpoint, exception,
+//               signal, Q$Exit, Q$Fork, Q$Chain). The child's registers are exchanged through the
+//               debugger's register buffer, which has the layout of the register frame (0x40
+//               bytes). Q$Dexit ends a forked child, or lets an attached process run on.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_debug.h"
 #include "q9x86_console.h"
@@ -54,32 +54,39 @@ static struct {
     uint32_t fregs;
 } fork_request;
 
-/* Process with the given ID, or NULL. */
+//-------------------------------------------------------------------------------------------------
+// Function:     process_of
+// Description:  Process with the given ID, or NULL.
+// Parameter:    uint32_t id                      process ID
+// Return:       Q9X_Process *                    process or NULL
+//-------------------------------------------------------------------------------------------------
 static Q9X_Process *process_of(uint32_t id)
 {
     return id == 0U || id > 0xFFFFU
         ? NULL : Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)id);
 }
 
-/* User number of a process (low half of group.user), 0 = superuser. */
+//-------------------------------------------------------------------------------------------------
+// Function:     user_of
+// Description:  User number of a process (low half of group.user), 0 = superuser.
+// Parameter:    const Q9X_Process *p             process
+// Return:       uint32_t                         user number, 0 = superuser
+//-------------------------------------------------------------------------------------------------
 static uint32_t user_of(const Q9X_Process *p)
 {
     return p->os_data != NULL
         ? (Q9X_PbGet32(p->os_data, Q9X_PDA_USER) & 0xFFFFU) : 0U;
 }
 
-/*
- * may_debug
- * Q9 rule for Q$Dfork and Q$Dattach: a system-state program
- * cannot be debugged, a program of the superuser (module owner with user
- * number 0) only by the superuser.
- *
- * Parameters:
- *   entry  - primary module
- *   caller - debugger
- * Returns:
- *   Q9_ERR_OK or Q9_ERR_PERMIT.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_DebugMayDebug
+// Description:  may_debug Q9 rule for Q$Dfork and Q$Dattach: a system-state program cannot be
+//               debugged, a program of the superuser (module owner with user number 0) only by the
+//               superuser.
+// Parameter:    const Q9X_ModDirEntry *entry     primary module
+//               const Q9X_Process *caller        debugger
+// Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_PERMIT.
+//-------------------------------------------------------------------------------------------------
 uint32_t Q9X_DebugMayDebug(const Q9X_ModDirEntry *entry,
                            const Q9X_Process *caller)
 {
@@ -93,25 +100,27 @@ uint32_t Q9X_DebugMayDebug(const Q9X_ModDirEntry *entry,
 
 /* ---- registers and breakpoints ------------------------------------------- */
 
-/* Copy the child's registers into the debugger's buffer. */
+//-------------------------------------------------------------------------------------------------
+// Function:     save_regs
+// Description:  Copy the child's registers into the debugger's buffer.
+// Parameter:    Q9X_Process *p                   process
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void save_regs(Q9X_Process *p)
 {
     if (p->debug_regs != 0U)
         memcpy((void *)p->debug_regs, Q9X_TaskUserFrame(p), REGS_SIZE);
 }
 
-/*
- * load_regs
- * Take the registers from the debugger's buffer before the child runs:
- * the general registers, EIP and ESP, and the arithmetic flags.
- * The segment selectors are not taken from the buffer, so a debugger cannot give its child the
- * selectors of the system state.
- *
- * Parameters:
- *   p - debugged child
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     load_regs
+// Description:  Take the registers from the debugger's buffer before the child runs: the general
+//               registers, EIP and ESP, and the arithmetic flags. The segment selectors are not
+//               taken from the buffer, so a debugger cannot give its child the selectors of the
+//               system state.
+// Parameter:    Q9X_Process *p                   debugged child
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 static void load_regs(Q9X_Process *p)
 {
     Q9X_TrapFrame *frame = Q9X_TaskUserFrame(p);
@@ -134,7 +143,12 @@ static void load_regs(Q9X_Process *p)
         frame->user_esp = buffer.user_esp;
 }
 
-/* Put INT3 at every hard breakpoint (while the child runs). */
+//-------------------------------------------------------------------------------------------------
+// Function:     bp_write
+// Description:  Put INT3 at every hard breakpoint (while the child runs).
+// Parameter:    Q9X_Process *p                   process
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void bp_write(Q9X_Process *p)
 {
     uint32_t i;
@@ -150,8 +164,13 @@ static void bp_write(Q9X_Process *p)
     p->bp_written = 1U;
 }
 
-/* Restore the code bytes under the hard breakpoints (reverse order, so
- * that an address given twice gets its first byte back). */
+//-------------------------------------------------------------------------------------------------
+// Function:     bp_remove
+// Description:  Restore the code bytes under the hard breakpoints (reverse order, so that an
+//               address given twice gets its first byte back).
+// Parameter:    Q9X_Process *p                   process
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void bp_remove(Q9X_Process *p)
 {
     uint32_t i;
@@ -163,7 +182,13 @@ static void bp_remove(Q9X_Process *p)
     p->bp_written = 0U;
 }
 
-/* Whether an address is in the breakpoint list of a Q$Dexec block. */
+//-------------------------------------------------------------------------------------------------
+// Function:     bp_listed
+// Description:  Whether an address is in the breakpoint list of a Q$Dexec block.
+// Parameter:    const uint8_t *block             parameter block of the call
+//               uint32_t address                 address
+// Return:       int                              non-zero when listed
+//-------------------------------------------------------------------------------------------------
 static int bp_listed(const uint8_t *block, uint32_t address)
 {
     uint32_t count = Q9X_PbGet16(block, Q9X_DEXEC_NBPTS);
@@ -181,21 +206,17 @@ static int bp_listed(const uint8_t *block, uint32_t address)
 
 /* ---- stopping a child ------------------------------------------------------ */
 
-/*
- * stop
- * The child returns control to its debugger: its registers go into the
- * register buffer, the reason into the Q$Dexec block, it waits in the
- * state DEBUG (any wait it was in ends as with Q$Sspd), and the debugger
- * runs again.
- *
- * Parameters:
- *   child  - debugged process
- *   status - reason (Q9X_DBG_S_*)
- *   except - exception or signal (EXCEPT, CHILDSIG)
- *   exit   - exit status (EXIT, CHILDSIG)
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     stop
+// Description:  The child returns control to its debugger: its registers go into the register
+//               buffer, the reason into the Q$Dexec block, it waits in the state DEBUG (any wait
+//               it was in ends as with Q$Sspd), and the debugger runs again.
+// Parameter:    Q9X_Process *child               debugged process
+//               uint32_t status                  reason (Q9X_DBG_S_*)
+//               uint32_t except                  exception or signal (EXCEPT, CHILDSIG)
+//               uint32_t exit                    exit status (EXIT, CHILDSIG)
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 static void stop(Q9X_Process *child, uint32_t status, uint32_t except,
                  uint32_t exit)
 {
@@ -229,18 +250,17 @@ static void stop(Q9X_Process *child, uint32_t status, uint32_t except,
     }
 }
 
-/*
- * request_stop
- * Stop a child now, or, when it is running or inside a service, as soon
- * as it returns to its own code (it must not stop in the middle of a
- * service, where it may hold locks of the I/O system).
- *
- * Parameters:
- *   child  - debugged process
- *   status, except, exit - as for stop
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     request_stop
+// Description:  Stop a child now, or, when it is running or inside a service, as soon as it
+//               returns to its own code (it must not stop in the middle of a service, where it may
+//               hold locks of the I/O system).
+// Parameter:    Q9X_Process *child               debugged process
+//               uint32_t status                  as for stop
+//               uint32_t except                  as for stop
+//               uint32_t exit                    as for stop
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 static void request_stop(Q9X_Process *child, uint32_t status, uint32_t except,
                          uint32_t exit)
 {
@@ -253,8 +273,13 @@ static void request_stop(Q9X_Process *child, uint32_t status, uint32_t except,
     stop(child, status, except, exit);
 }
 
-/* Release a debugged process from its debugger (no tracing, no
- * breakpoints, no pending stop). */
+//-------------------------------------------------------------------------------------------------
+// Function:     release
+// Description:  Release a debugged process from its debugger (no tracing, no breakpoints, no
+//               pending stop).
+// Parameter:    Q9X_Process *p                   process
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void release(Q9X_Process *p)
 {
     bp_remove(p);
@@ -270,7 +295,13 @@ static void release(Q9X_Process *p)
 
 /* ---- hooks called by the rest of the kernel ------------------------------ */
 
-/* See q9x86_debug.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_DebugForkRequest
+// Description:  The next fork creates a debugged child of the caller (Q$Dfork).
+// Parameter:    uint32_t regs                    register buffer of the debugger
+//               uint32_t fregs                   floating point buffer
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_DebugForkRequest(uint32_t regs, uint32_t fregs)
 {
     fork_request.debugger = Q9X_g.sched.current;
@@ -278,13 +309,24 @@ void Q9X_DebugForkRequest(uint32_t regs, uint32_t fregs)
     fork_request.fregs = fregs;
 }
 
-/* See q9x86_debug.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_DebugForkDone
+// Description:  End of that fork (successful or not).
+// Parameter:    void                             no parameter
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_DebugForkDone(void)
 {
     fork_request.debugger = NULL;
 }
 
-/* See q9x86_debug.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_DebugForkHook
+// Description:  Called by every fork before the child is activated; non-zero when the child must
+//               not be activated (debugged child, or fork of a debugged process during Q$Dexec).
+// Parameter:    Q9X_Process *child               child process
+// Return:       int                              non-zero: do not activate the child
+//-------------------------------------------------------------------------------------------------
 int Q9X_DebugForkHook(Q9X_Process *child)
 {
     Q9X_Process *cur = Q9X_g.sched.current;
@@ -311,7 +353,14 @@ int Q9X_DebugForkHook(Q9X_Process *child)
     return 0;
 }
 
-/* See q9x86_debug.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_DebugSwitch
+// Description:  Process switch: hard breakpoints of a debugged child are in the code only while it
+//               runs; a debugger resumed by a signal stops its child.
+// Parameter:    Q9X_Process *previous            process that leaves the CPU
+//               Q9X_Process *next                process that gets the CPU
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_DebugSwitch(Q9X_Process *previous, Q9X_Process *next)
 {
     if (previous != next && previous->bp_written)
@@ -337,7 +386,13 @@ void Q9X_DebugSwitch(Q9X_Process *previous, Q9X_Process *next)
     }
 }
 
-/* See q9x86_debug.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_DebugUserReturn
+// Description:  Before the current process resumes its own code: a pending stop is carried out.
+//               Non-zero when the process stopped.
+// Parameter:    void                             no parameter
+// Return:       int                              non-zero when the process stopped
+//-------------------------------------------------------------------------------------------------
 int Q9X_DebugUserReturn(void)
 {
     Q9X_Process *cur = Q9X_g.sched.current;
@@ -353,7 +408,15 @@ int Q9X_DebugUserReturn(void)
     return 1;
 }
 
-/* See q9x86_debug.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_DebugFault
+// Description:  Exception of a debugged process without a routine for it: it stops for its
+//               debugger instead of ending. Non-zero when handled.
+// Parameter:    Q9X_Process *p                   process
+//               Q9X_TrapFrame *frame             register frame
+//               uint32_t status                  exit status
+// Return:       int                              non-zero when handled
+//-------------------------------------------------------------------------------------------------
 int Q9X_DebugFault(Q9X_Process *p, Q9X_TrapFrame *frame, uint32_t status)
 {
     (void)frame;
@@ -363,7 +426,14 @@ int Q9X_DebugFault(Q9X_Process *p, Q9X_TrapFrame *frame, uint32_t status)
     return 1;
 }
 
-/* See q9x86_debug.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_DebugExit
+// Description:  Q$Exit of a debugged process: it stops with its status kept. Non-zero when
+//               handled.
+// Parameter:    Q9X_Process *p                   process
+//               uint32_t status                  exit status
+// Return:       int                              non-zero when handled
+//-------------------------------------------------------------------------------------------------
 int Q9X_DebugExit(Q9X_Process *p, uint32_t status)
 {
     if (p->debugger_id == 0U)
@@ -374,7 +444,14 @@ int Q9X_DebugExit(Q9X_Process *p, uint32_t status)
     return 1;
 }
 
-/* See q9x86_debug.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_DebugSignal
+// Description:  Signal to a debugged process. Non-zero when handled here.
+// Parameter:    Q9X_Process *target              target process
+//               uint32_t signal                  signal code
+//               int kill                         non-zero: the signal ends the process
+// Return:       int                              non-zero when handled here
+//-------------------------------------------------------------------------------------------------
 int Q9X_DebugSignal(Q9X_Process *target, uint32_t signal, int kill)
 {
     if (signal == Q9X_SIG_WAKE)
@@ -395,7 +472,13 @@ int Q9X_DebugSignal(Q9X_Process *target, uint32_t signal, int kill)
     return 1;
 }
 
-/* See q9x86_debug.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_DebugChained
+// Description:  Q$Chain of a debugged process succeeded: it stops at the new start.
+// Parameter:    Q9X_Process *p                   process
+//               Q9X_TrapFrame *frame             register frame
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_DebugChained(Q9X_Process *p, Q9X_TrapFrame *frame)
 {
     (void)frame;
@@ -403,7 +486,13 @@ void Q9X_DebugChained(Q9X_Process *p, Q9X_TrapFrame *frame)
         p->debug_pending = (uint8_t)(Q9X_DBG_S_CHAIN + 1U);
 }
 
-/* See q9x86_debug.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_DebugProcessEnd
+// Description:  A process ends: its debugged children end too, attached processes run on; a
+//               debugger waiting for it is told.
+// Parameter:    Q9X_Process *p                   process
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_DebugProcessEnd(Q9X_Process *p)
 {
     uint32_t i;
@@ -446,20 +535,16 @@ void Q9X_DebugProcessEnd(Q9X_Process *p)
 
 /* ---- traps ------------------------------------------------------------------ */
 
-/*
- * debug_trap
- * Vector 1 (single step). For a child traced by Q$Dexec the trace
- * counter goes up; a pending signal stops it (status PARENTSIG), so does an address in
- * the breakpoint list (BRKPNT) and, in the modes SOFT and COUNT, the end
- * of the instruction count (FINISH; count 0 = no limit). A traced process
- * nobody waits for just loses the trap flag; any other single-step trap
- * goes to the process like other exceptions.
- *
- * Parameters:
- *   frame - register frame (user state for a traced child)
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     debug_trap
+// Description:  Vector 1 (single step). For a child traced by Q$Dexec the trace counter goes up; a
+//               pending signal stops it (status PARENTSIG), so does an address in the breakpoint
+//               list (BRKPNT) and, in the modes SOFT and COUNT, the end of the instruction count
+//               (FINISH; count 0 = no limit). A traced process nobody waits for just loses the
+//               trap flag; any other single-step trap goes to the process like other exceptions.
+// Parameter:    Q9X_TrapFrame *frame             register frame (user state for a traced child)
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 static void debug_trap(Q9X_TrapFrame *frame)
 {
     Q9X_Process *cur = Q9X_g.sched.current;
@@ -495,17 +580,14 @@ static void debug_trap(Q9X_TrapFrame *frame)
     }
 }
 
-/*
- * breakpoint_trap
- * Vector 3 (INT3). A hard breakpoint of the running Q$Dexec stops the
- * child at the breakpoint address (status BRKPNT); any other INT3 goes
- * to the process like other exceptions.
- *
- * Parameters:
- *   frame - register frame
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     breakpoint_trap
+// Description:  Vector 3 (INT3). A hard breakpoint of the running Q$Dexec stops the child at the
+//               breakpoint address (status BRKPNT); any other INT3 goes to the process like other
+//               exceptions.
+// Parameter:    Q9X_TrapFrame *frame             register frame
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 static void breakpoint_trap(Q9X_TrapFrame *frame)
 {
     Q9X_Process *cur = Q9X_g.sched.current;
@@ -525,22 +607,19 @@ static void breakpoint_trap(Q9X_TrapFrame *frame)
 
 /* ---- services ------------------------------------------------------------- */
 
-/*
- * svc_dexec
- * Q$Dexec: run a child waiting for the caller. The registers come from
- * the register buffer; mode HARD writes INT3 at up to 16 breakpoints
- * (more: QErr$Param) and runs at full speed, SOFT and COUNT trace every
- * instruction (instruction count in the block, 0 = no limit, plus the
- * breakpoint list in SOFT), INACTV runs without tracing. The caller
- * sleeps until the child stops; the block then holds the reason.
- *
- * Parameters:
- *   block   - parameter block (Q9X_DEXEC_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_IPRCID (no child of the caller waiting),
- *   Q9_ERR_PRCABT (the child has ended), Q9_ERR_PARAM or Q9_ERR_BPADDR.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_dexec
+// Description:  Q$Dexec: run a child waiting for the caller. The registers come from the register
+//               buffer; mode HARD writes INT3 at up to 16 breakpoints (more: QErr$Param) and runs
+//               at full speed, SOFT and COUNT trace every instruction (instruction count in the
+//               block, 0 = no limit, plus the breakpoint list in SOFT), INACTV runs without
+//               tracing. The caller sleeps until the child stops; the block then holds the reason.
+// Parameter:    uint8_t *block                   parameter block (Q9X_DEXEC_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_IPRCID (no child of the caller
+//                                                waiting), Q9_ERR_PRCABT (the child has ended),
+//                                                Q9_ERR_PARAM or Q9_ERR_BPADDR.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_dexec(uint8_t *block, void *context)
 {
     Q9X_Process *cur = Q9X_g.sched.current;
@@ -585,19 +664,15 @@ static uint32_t svc_dexec(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/*
- * svc_dexit
- * Q$Dexit: a child started with Q$Dfork ends (with the status of its
- * Q$Exit, or QErr$PrcAbt) and is collected at once when the caller is its
- * parent; an attached process runs on normally (or ends now, if it
- * called Q$Exit meanwhile).
- *
- * Parameters:
- *   block   - parameter block (Q9X_PROCID_ID)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK or Q9_ERR_IPRCID.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_dexit
+// Description:  Q$Dexit: a child started with Q$Dfork ends (with the status of its Q$Exit, or
+//               QErr$PrcAbt) and is collected at once when the caller is its parent; an attached
+//               process runs on normally (or ends now, if it called Q$Exit meanwhile).
+// Parameter:    uint8_t *block                   parameter block (Q9X_PROCID_ID)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_IPRCID.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_dexit(uint8_t *block, void *context)
 {
     Q9X_Process *cur = Q9X_g.sched.current;
@@ -623,22 +698,18 @@ static uint32_t svc_dexit(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/*
- * svc_dattach
- * Q$Dattach: take over a running user-state process. Q9 rules: same
- * user or superuser, and the rules of Q$Dfork for its
- * program (0xA4). A process at its own code stops at once; one inside a
- * service runs on under trace until its first own instruction, the caller
- * sleeps meanwhile (an internal Q$Dexec for one instruction). Its registers are then in the buffer.
- * [PROVISIONAL] Processes with threads and processes already debugged
- * are refused (0xA4).
- *
- * Parameters:
- *   block   - parameter block (Q9X_DATTACH_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_IPRCID or Q9_ERR_PERMIT.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_dattach
+// Description:  Q$Dattach: take over a running user-state process. Q9 rules: same user or
+//               superuser, and the rules of Q$Dfork for its program (0xA4). A process at its own
+//               code stops at once; one inside a service runs on under trace until its first own
+//               instruction, the caller sleeps meanwhile (an internal Q$Dexec for one
+//               instruction). Its registers are then in the buffer. [PROVISIONAL] Processes with
+//               threads and processes already debugged are refused (0xA4).
+// Parameter:    uint8_t *block                   parameter block (Q9X_DATTACH_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_IPRCID or Q9_ERR_PERMIT.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_dattach(uint8_t *block, void *context)
 {
     Q9X_Process *cur = Q9X_g.sched.current;
@@ -689,14 +760,25 @@ static uint32_t svc_dattach(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Install one service for callers in user state. */
+//-------------------------------------------------------------------------------------------------
+// Function:     install
+// Description:  Install one service for callers in user state.
+// Parameter:    uint32_t code                    service code
+//               Q9X_SvcHandler handler           handler routine
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void install(uint32_t code, Q9X_SvcHandler handler)
 {
     (void)Q9X_SvcSet(&Q9X_g.svc, Q9X_SVC_USER, code, (uint32_t)handler, 0U,
                      KERNEL_SERVICE_TAG, Q9X_SVC_EDITION, Q9X_SVC_EDITION);
 }
 
-/* See q9x86_debug.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_DebugInstall
+// Description:  Install Q$Dexec, Q$Dexit, Q$Dattach and the vectors 1 and 3.
+// Parameter:    void                             no parameter
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_DebugInstall(void)
 {
     install(Q9_SVC_DEXEC, svc_dexec);

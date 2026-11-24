@@ -1,28 +1,19 @@
-/*
- * File:        q9x86_task.h
- * Description: x86 process glue: creating processes from modules or
- *              kernel functions, switching, faults, exit/wait, signals.
- * Owner:       afoe
- * Version:     0.2.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-14  fbl   Q$Wait, signals with intercept, user state.
- *   3    2026-11-15  fbl   Q9X_TaskFork: module type and extra memory.
- *   4    2026-11-15  fbl   Q9X_TaskFork: parameter area and path count.
- *   5    2026-11-15  fbl   Q9X_TaskUserReturn.
- *   6    2026-11-15  fbl   Q9X_TaskForkModule (Q$Forkm), Q9X_TaskChain,
- *                          Q9X_TaskSignalMask.
- *   7    2026-11-17  fbl   Q9X_TaskWait for one given child.
- *   8    2026-11-17  fbl   Threads (create, exit, control), Q9X_TaskOwner.
- *   9    2026-11-17  fbl   Q9X_TaskChildNotify, Q9X_TaskAllocDesc,
- *                          Q9X_TaskReturnDesc.
- *   10   2026-11-24  fbl   Q9X_TaskActivate, Q9X_TaskSuspend, signal
- *                          queue size and clearing; helpers for the
- *                          debugger interface.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_task.h
+//
+// Description:  x86 process glue: creating processes from modules or kernel functions, switching,
+//               faults, exit/wait, signals.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_TASK_H
 #define Q9X86_TASK_H

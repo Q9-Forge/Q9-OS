@@ -1,25 +1,25 @@
-/*
- * File:        q9thread.S
- * Description: Test module "q9thread" (user state) for the thread
- *              services 25 (create), 30 (thread exit) and 42 (control):
- *                - without threads, thread exit and control give QErr$Permit;
- *                - thread 1 (own stack in our statics) gets the argument in
- *                  EAX and our statics in EBX, sees the exchanged word with
- *                  the value it had at creation, keeps its own value across
- *                  a switch and ends with thread exit;
- *                - thread 2 (stack allocated by the kernel, edition 2)
- *                  sleeps; detach works once (then 0xB0001), unknown
- *                  operation 0xD0, unknown thread 0xE0;
- *                - Q$Exit 0x44 ends the process with thread 2.
- *              Failures end the process with 0x70 + step.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-17
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-17  fbl   Initial version.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9thread.S
+//
+// Description:  Test module "q9thread" (user state) for the thread services 25 (create), 30
+//               (thread exit) and 42 (control): - without threads, thread exit and control give
+//               QErr$Permit; - thread 1 (own stack in our statics) gets the argument in EAX and
+//               our statics in EBX, sees the exchanged word with the value it had at creation,
+//               keeps its own value across a switch and ends with thread exit; - thread 2 (stack
+//               allocated by the kernel, edition 2) sleeps; detach works once (then 0xB0001),
+//               unknown operation 0xD0, unknown thread 0xE0; - Q$Exit 0x44 ends the process with
+//               thread 2. Failures end the process with 0x70 + step.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
 #include "modmac.inc"
@@ -41,16 +41,15 @@ mod_name:
     .asciz "q9thread"
 
     .balign 4
-/*
- * thcreate
- * Service 25 with argument ARGUMENT and the caller's priority.
- *
- * Parameters:
- *   EDX - entry, ECX - stack top, EDI - exchanged word (0 = none),
- *   EBP - stack size to allocate (0: edition 1 block)
- * Returns:
- *   EAX - error code, EDX - thread ID, ECX - stack top
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     thcreate
+// Description:  Service 25 with argument ARGUMENT and the caller's priority.
+// Parameter:    EDX                              entry
+//               ECX                              stack top
+//               EDI                              exchanged word (0 = none),
+//               EBP                              stack size to allocate (0: edition 1 block)
+// Return:       EAX - error code, EDX - thread ID, ECX - stack top
+//-------------------------------------------------------------------------------------------------
 thcreate:
     subl $TH_AREA, %esp
     movw $Q9_SVC_THCREATE, Q9X_PB_CODE(%esp)
@@ -79,15 +78,12 @@ thcreate:
     addl $TH_AREA, %esp
     ret
 
-/*
- * mod_entry
- * Process entry (position independent, ESI = run address of "base").
- *
- * Parameters:
- *   EBX - static data
- * Returns:
- *   Never; ends with Q$Exit (0x44, or 0x70 + failing step).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     mod_entry
+// Description:  Process entry (position independent, ESI = run address of "base").
+// Parameter:    EBX                              static data
+// Return:       Never; ends with Q$Exit (0x44, or 0x70 + failing step).
+//-------------------------------------------------------------------------------------------------
 mod_entry:
     call base
 base:
@@ -174,12 +170,14 @@ fail7:
 fail8:
     Q9X_EXIT $0x78
 
-/*
- * thread1
- * EAX = argument, EBX = statics of the process. Checks the start
- * values, adds the argument, keeps its own word value across a switch
- * and ends with thread exit (status 7).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     thread1
+// Description:  EAX = argument, EBX = statics of the process. Checks the start values, adds the
+//               argument, keeps its own word value across a switch and ends with thread exit
+//               (status 7).
+// Parameter:    void                             no parameter
+// Return:       never; ends with service 30
+//-------------------------------------------------------------------------------------------------
 thread1:
     cmpl ST_MAINEBX(%ebx), %ebx
     jne t_bad1
@@ -204,7 +202,12 @@ t_end:
     Q9X_SVC Q9_SVC_THEXIT, $7, $0, $0, $0
     ud2                                         /* not reached */
 
-/* thread2: sleep until the process ends. */
+//-------------------------------------------------------------------------------------------------
+// Function:     thread2
+// Description:  Second thread: sleep until the process ends.
+// Parameter:    void                             no parameter
+// Return:       never
+//-------------------------------------------------------------------------------------------------
 thread2:
     Q9X_SVC Q9_SVC_SLEEP, $0, $0, $0, $0
     jmp thread2

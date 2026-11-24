@@ -1,18 +1,18 @@
-/*
- * File:        test_q9x86_moddir.c
- * Description: Host tests for the module directory (q9x86_moddir.c).
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-14  fbl   Odd-address scan test; parity word is ~XOR.
- *   3    2026-11-15  fbl   Change hook, Q9X_ModDirLinkEntry, Q9X_ModDirAt;
- *                          loaded module groups.
- *   4    2026-11-17  fbl   Module sub-directories and paths.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         test_q9x86_moddir.c
+//
+// Description:  Host tests for the module directory (q9x86_moddir.c).
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_moddir.h"
 #include "q9x86_errno.h"
@@ -22,32 +22,41 @@
 
 #define TEST_MODULE_SIZE 0x70U
 
-/* Store a little-endian 16-bit value. */
+//-------------------------------------------------------------------------------------------------
+// Function:     put_u16
+// Description:  Store a little-endian 16-bit value.
+// Parameter:    uint8_t *p                       process
+//               uint16_t value                   value
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void put_u16(uint8_t *p, uint16_t value)
 {
     p[0] = (uint8_t)value;
     p[1] = (uint8_t)(value >> 8);
 }
 
-/* Store a little-endian 32-bit value. */
+//-------------------------------------------------------------------------------------------------
+// Function:     put_u32
+// Description:  Store a little-endian 32-bit value.
+// Parameter:    uint8_t *p                       process
+//               uint32_t value                   value
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void put_u32(uint8_t *p, uint32_t value)
 {
     put_u16(p, (uint16_t)value);
     put_u16(p + 2, (uint16_t)(value >> 16));
 }
 
-/*
- * make_module
- * Build a valid 0x70-byte module at p.
- *
- * Parameters:
- *   p        - destination (TEST_MODULE_SIZE bytes)
- *   name     - module name (at most 15 characters)
- *   type     - module type code
- *   revision - module revision
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     make_module
+// Description:  Build a valid 0x70-byte module at p.
+// Parameter:    uint8_t *p                       destination (TEST_MODULE_SIZE bytes)
+//               const char *name                 module name (at most 15 characters)
+//               uint8_t type                     module type code
+//               uint8_t revision                 module revision
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 static void make_module(uint8_t *p, const char *name, uint8_t type,
                         uint8_t revision)
 {
@@ -70,7 +79,13 @@ static void make_module(uint8_t *p, const char *name, uint8_t type,
 static unsigned hook_calls;
 static Q9X_ModDirEntry *hook_entry;
 
-/* Change hook used by the test: remember the last notification. */
+//-------------------------------------------------------------------------------------------------
+// Function:     record_change
+// Description:  Change hook used by the test: remember the last notification.
+// Parameter:    struct Q9X_ModDir *dir           module directory
+//               Q9X_ModDirEntry *entry           module directory entry
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void record_change(struct Q9X_ModDir *dir, Q9X_ModDirEntry *entry)
 {
     (void)dir;
@@ -82,7 +97,13 @@ static unsigned release_calls;
 static uint8_t *released_group;
 static uint32_t released_size;
 
-/* Release hook used by the test: remember the released block. */
+//-------------------------------------------------------------------------------------------------
+// Function:     record_release
+// Description:  Release hook used by the test: remember the released block.
+// Parameter:    uint8_t *group                   released memory block
+//               uint32_t size                    size in bytes
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void record_release(uint8_t *group, uint32_t size)
 {
     ++release_calls;
@@ -90,6 +111,12 @@ static void record_release(uint8_t *group, uint32_t size)
     released_size = size;
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:     main
+// Description:  Host test of q9x86_moddir.c.
+// Parameter:    void                             no parameter
+// Return:       int                              0 when all checks passed
+//-------------------------------------------------------------------------------------------------
 int main(void)
 {
     static uint8_t image[1024];

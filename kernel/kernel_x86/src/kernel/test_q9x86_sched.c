@@ -1,25 +1,32 @@
-/*
- * File:        test_q9x86_sched.c
- * Description: Host tests for the process table and the scheduler queues
- *              (q9x86_proc.c, q9x86_sched.c).
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-14  fbl   Tests for Q9X_SchedRemove.
- *   3    2026-11-14  fbl   Tests for the per-process memory block list.
- *   4    2026-11-24  fbl   Tests for the minimum priority.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         test_q9x86_sched.c
+//
+// Description:  Host tests for the process table and the scheduler queues (q9x86_proc.c,
+//               q9x86_sched.c).
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_proc.h"
 #include "q9x86_errno.h"
 
 #include <assert.h>
 
-/* Allocate a descriptor with the given priority. */
+//-------------------------------------------------------------------------------------------------
+// Function:     make_process
+// Description:  Allocate a descriptor with the given priority.
+// Parameter:    Q9X_ProcTable *table             table
+//               uint16_t priority                priority
+// Return:       Q9X_Process *                    process
+//-------------------------------------------------------------------------------------------------
 static Q9X_Process *make_process(Q9X_ProcTable *table, uint16_t priority)
 {
     Q9X_Process *p = NULL;
@@ -29,6 +36,12 @@ static Q9X_Process *make_process(Q9X_ProcTable *table, uint16_t priority)
     return p;
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:     main
+// Description:  Host test of q9x86_sched.c.
+// Parameter:    void                             no parameter
+// Return:       int                              0 when all checks passed
+//-------------------------------------------------------------------------------------------------
 int main(void)
 {
     Q9X_Process storage[5];

@@ -1,71 +1,20 @@
-/*
- * File:        q9x86_svc.c
- * Description: System call services behind the INT 0xFF gate. Every
- *              service runs with interrupts disabled, so a call is
- *              atomic with respect to the scheduler. Function codes and
- *              parameter blocks follow Q9/x86 (q9x86_svcnum.h).
- * Owner:       afoe
- * Version:     0.5.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-14  fbl   Q$Wait, Q$Send, Q$Icpt, Q$RTE.
- *   3    2026-11-14  fbl   Q$SRqMem/Q$SRtMem tracked per process.
- *   4    2026-11-15  fbl   Q9 compatibility: parameter block
- *                          layouts, user/system dispatch tables.
- *   5    2026-11-15  fbl   Q$Fork passes parameter area, size and path
- *                          count to the task layer.
- *   6    2026-11-15  fbl   Q$Ssvc, service entry for system state,
- *                          dispatch tables in the Q9 slot format,
- *                          routines of system modules called natively.
- *   7    2026-11-15  fbl   Q$Findpd, Q$Chkmem; system modules see Q9
- *                          descriptors; user calls counted in the
- *                          descriptor; Q$Srqmem tracks only user-state
- *                          callers; Q9X_SvcCallSystem.
- *   8    2026-11-15  fbl   Blocking services called from system state
- *                          switch at once; Q$Move, Q$Cpymem, Q$Initdata,
- *                          Q$Getsys, Q$Setsys, Q$Irq.
- *   9    2026-11-15  fbl   Q$Event, Q$Time, Q$Stime, service 24, kernel
- *                          locks; result of an aborted wait in system
- *                          state is taken from the block.
- *   10   2026-11-15  fbl   Q$Prsnam, Q$Cmpnam, Q$Slink, path names in
- *                          Q$Link/Q$Fork, Q$Forkm; Q$Cpymem ignores the
- *                          process ID; information services installed;
- *                          Q$Unload; Q$Id reports the user ID; module
- *                          directory services installed; INT 0xFF takes
- *                          the block from EAX; Q$Load,
- *                          Q$Fork loads from the execution directory;
- *                          Q$Alarm installed; Q$Chain; a nested INT 0xFF
- *                          from system state that blocked switches at once;
- *                          Q$Sigmask; Q$Sleep from user state unmasks
- *                          signals and does not sleep with one waiting;
- *                          trace shows path and mode of a failed Q$Open.
- *   11   2026-11-16  fbl   Q$Sema installed; Q9X_TRACE_PROC lists all
- *                          calls of one process; Q$Srtmem of size 0;
- *                          Q$Sprior.
- *   12   2026-11-17  fbl   Trap handlers: Q$Tlink, Q$Tlinkm, trap calls
- *                          on INT 0xFE; Q$Permit, Q$Protect; Q$Wait from
- *                          user state unmasks signals; Q$Aproc; service 93
- *                          (wait for one child).
- *   13   2026-11-17  fbl   Q$Chainm, Q$Mem.
- *   14   2026-11-17  fbl   Module names may be paths through module
- *                          directories ("/a/x", "a/x"); thread services
- *                          25, 30, 42; memory of a thread belongs to its
- *                          process.
- *   15   2026-11-17  fbl   Service 93 operations 1/2; Q$Allprc, Q$Retpd.
- *   16   2026-11-24  fbl   Q$Aproc ends any wait (also of suspended
- *                          processes); Q$Sspd, Q$Nproc, Q$Sysdbg,
- *                          Q$Clrsigs, Q$Sigrs, Q$Linkm, Q$Slinkm, Q$Fmod;
- *                          Q$Setsys follows the minimum priority.
- *   17   2026-11-24  fbl   Q$Sleep reports time left and signal; Q$Slink
- *                          loads a missing library from the execution
- *                          directory, a released slot returns its data
- *                          area; library tables in the process data.
- *   18   2026-11-24  fbl   Q$Dfork, Q$Dforkm; Q$Exit and Q$Chain of a
- *                          debugged process stop it for its debugger.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_svc.c
+//
+// Description:  System call services behind the INT 0xFF gate. Every service runs with interrupts
+//               disabled, so a call is atomic with respect to the scheduler. Function codes and
+//               parameter blocks follow Q9/x86 (q9x86_svcnum.h).
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_alarm.h"
 #include "q9x86_console.h"
@@ -96,28 +45,31 @@
  * are. Address validation has to come with paging/memory protection.
  */
 
-/* Character allowed in a Q9 name (letters, digits, '_', '.', '$'). */
+//-------------------------------------------------------------------------------------------------
+// Function:     name_char
+// Description:  Character allowed in a Q9 name (letters, digits, '_', '.', '$').
+// Parameter:    char c                           character
+// Return:       int                              non-zero when allowed
+//-------------------------------------------------------------------------------------------------
 static int name_char(char c)
 {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
            (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '$';
 }
 
-/*
- * parse_name
- * Take a module name or module path: name characters and '/', up to the
- * first other character ("echo x" -> "echo"). The module directory walks
- * the path; its first element that is no directory is the module name,
- * so IOMan links the descriptor of "/r0/CMDS/x" this way ("r0"). A path
- * longer than the buffer is cut: the walk stops before its end anyway.
- *
- * Parameters:
- *   path   - name or path name
- *   buffer - receives the name, NUL-terminated
- *   size   - size of the buffer
- * Returns:
- *   Q9_ERR_OK or Q9_ERR_BNAM (empty, or a plain name that is too long).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     parse_name
+// Description:  Take a module name or module path: name characters and '/', up to the first other
+//               character ("echo x" -> "echo"). The module directory walks the path; its first
+//               element that is no directory is the module name, so IOMan links the descriptor of
+//               "/r0/CMDS/x" this way ("r0"). A path longer than the buffer is cut: the walk stops
+//               before its end anyway.
+// Parameter:    const char *path                 name or path name
+//               char *buffer                     receives the name, NUL-terminated
+//               uint32_t size                    size of the buffer
+// Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_BNAM (empty, or a plain name
+//                                                that is too long).
+//-------------------------------------------------------------------------------------------------
 static uint32_t parse_name(const char *path, char *buffer, uint32_t size)
 {
     uint32_t length = 0U;
@@ -138,19 +90,15 @@ static uint32_t parse_name(const char *path, char *buffer, uint32_t size)
     return length == 0U ? Q9_ERR_BNAM : Q9_ERR_OK;
 }
 
-/*
- * svc_prsnam
- * Q$Prsnam: parse the first element of a path name. A leading '/' is
- * skipped; the element consists of name characters and must contain
- * at least one letter or digit. Reports the length, the delimiter
- * after it and the start of the element.
- *
- * Parameters:
- *   block   - parameter block (Q9X_PRSNAM_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK or Q9_ERR_BNAM.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_prsnam
+// Description:  Q$Prsnam: parse the first element of a path name. A leading '/' is skipped; the
+//               element consists of name characters and must contain at least one letter or digit.
+//               Reports the length, the delimiter after it and the start of the element.
+// Parameter:    uint8_t *block                   parameter block (Q9X_PRSNAM_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_BNAM.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_prsnam(uint8_t *block, void *context)
 {
     const char *name = (const char *)Q9X_PbGet32(block, Q9X_PRSNAM_NAME);
@@ -173,14 +121,26 @@ static uint32_t svc_prsnam(uint8_t *block, void *context)
     return letter ? Q9_ERR_OK : Q9_ERR_BNAM;
 }
 
-/* Lower-case ASCII letter. */
+//-------------------------------------------------------------------------------------------------
+// Function:     lower
+// Description:  Lower-case ASCII letter.
+// Parameter:    char c                           character
+// Return:       char                             lower-case character
+//-------------------------------------------------------------------------------------------------
 static char lower(char c)
 {
     return (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
 }
 
-/* Match count pattern characters ('*', '?' wildcards, any case) against
- * a NUL-terminated string. */
+//-------------------------------------------------------------------------------------------------
+// Function:     wildcard_match
+// Description:  Match count pattern characters ('*', '?' wildcards, any case) against a
+//               NUL-terminated string.
+// Parameter:    const char *pattern              pattern
+//               uint32_t count                   number of entries
+//               const char *s                    name
+// Return:       int                              non-zero on a match
+//-------------------------------------------------------------------------------------------------
 static int wildcard_match(const char *pattern, uint32_t count, const char *s)
 {
     while (count != 0U) {
@@ -205,9 +165,15 @@ static int wildcard_match(const char *pattern, uint32_t count, const char *s)
     return *s == '\0';
 }
 
-/* Q$Cmpnam: compare a name with a pattern; QErr$Differ (0xA5) when they do
- * not match. [PROVISIONAL] The result field only tells the direction
- * of the first difference without wildcards, and 1 otherwise. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_cmpnam
+// Description:  Q$Cmpnam: compare a name with a pattern; QErr$Differ (0xA5) when they do not
+//               match. [PROVISIONAL] The result field only tells the direction of the first
+//               difference without wildcards, and 1 otherwise.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_cmpnam(uint8_t *block, void *context)
 {
     const char *string = (const char *)Q9X_PbGet32(block, Q9X_CMPNAM_STRING);
@@ -233,8 +199,14 @@ static uint32_t svc_cmpnam(uint8_t *block, void *context)
     return Q9_ERR_DIFFER;
 }
 
-/* Q$Link: find a module by name and type and count one more user. The
- * name may be given as a path ("/t1"), as I/O managers do. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_link
+// Description:  Q$Link: find a module by name and type and count one more user. The name may be
+//               given as a path ("/t1"), as I/O managers do.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_link(uint8_t *block, void *context)
 {
     const char *path = (const char *)Q9X_PbGet32(block, Q9X_LINK_NAME);
@@ -262,7 +234,13 @@ static uint32_t svc_link(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Q$Unlink: drop one link of the module at the given address. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_unlink
+// Description:  Q$Unlink: drop one link of the module at the given address.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_unlink(uint8_t *block, void *context)
 {
     const uint8_t *module = (const uint8_t *)Q9X_PbGet32(block, Q9X_UNLINK_HEAD);
@@ -274,17 +252,15 @@ static uint32_t svc_unlink(uint8_t *block, void *context)
     return Q9X_ModDirUnlink(&Q9X_g.moddir, entry);
 }
 
-/*
- * svc_unload
- * Q$Unload: drop one link of a module given by name (and optionally by
- * type), as the unlink utility does. Boot modules stay in the directory.
- *
- * Parameters:
- *   block   - parameter block (Q9X_UNLOAD_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_BPADDR, Q9_ERR_BNAM or Q9_ERR_MNF.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_unload
+// Description:  Q$Unload: drop one link of a module given by name (and optionally by type), as the
+//               unlink utility does. Boot modules stay in the directory.
+// Parameter:    uint8_t *block                   parameter block (Q9X_UNLOAD_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_BPADDR, Q9_ERR_BNAM or
+//                                                Q9_ERR_MNF.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_unload(uint8_t *block, void *context)
 {
     const char *path = (const char *)Q9X_PbGet32(block, Q9X_UNLOAD_NAME);
@@ -305,7 +281,13 @@ static uint32_t svc_unload(uint8_t *block, void *context)
     return Q9X_ModDirUnlink(&Q9X_g.moddir, entry);
 }
 
-/* Release library slot of the caller (an empty name or module 0). */
+//-------------------------------------------------------------------------------------------------
+// Function:     slink_release
+// Description:  Release library slot of the caller (an empty name or module 0).
+// Parameter:    Q9X_Process *cur                 calling process
+//               int16_t slot                     slot number
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void slink_release(Q9X_Process *cur, int16_t slot)
 {
     /* The data area goes back and the tables in the
@@ -327,21 +309,19 @@ static void slink_release(Q9X_Process *cur, int16_t slot)
     }
 }
 
-/*
- * slink_install
- * Common part of Q$Slink and Q$Slinkm: install a linked library in a
- * slot of the caller, with its data and stack area as process memory,
- * initialised like Q$Initdata. On failure the link is dropped again.
- *
- * Parameters:
- *   cur   - calling process
- *   slot  - free library slot
- *   entry - linked library module
- *   exec  - receives the execution entry
- *   data  - receives the data pointer (with bias)
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_PERMIT, Q9_ERR_BMID or a memory error.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     slink_install
+// Description:  Common part of Q$Slink and Q$Slinkm: install a linked library in a slot of the
+//               caller, with its data and stack area as process memory, initialised like
+//               Q$Initdata. On failure the link is dropped again.
+// Parameter:    Q9X_Process *cur                 calling process
+//               int16_t slot                     free library slot
+//               Q9X_ModDirEntry *entry           linked library module
+//               uint32_t *exec                   receives the execution entry
+//               uint32_t *data                   receives the data pointer (with bias)
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_PERMIT, Q9_ERR_BMID or a memory
+//                                                error.
+//-------------------------------------------------------------------------------------------------
 static uint32_t slink_install(Q9X_Process *cur, int16_t slot,
                               Q9X_ModDirEntry *entry, uint32_t *exec,
                               uint32_t *data)
@@ -398,22 +378,17 @@ static uint32_t slink_install(Q9X_Process *cur, int16_t slot,
     return Q9_ERR_OK;
 }
 
-/*
- * svc_slink
- * Q$Slink: link a subroutine library (module type 2) to library slot
- * 0..15 of the caller. Its data and stack area becomes memory of the
- * process and is initialized like Q$Initdata; the caller gets the
- * execution entry, the data pointer (with bias) and the module. An
- * empty name releases the slot. Q9 rules: slot out of
- * range or in use 0xB3; a supervisor-state library must belong to the
- * superuser (0xA4).
- *
- * Parameters:
- *   block   - parameter block (Q9X_SLINK_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK or an error code.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_slink
+// Description:  Q$Slink: link a subroutine library (module type 2) to library slot 0..15 of the
+//               caller. Its data and stack area becomes memory of the process and is initialized
+//               like Q$Initdata; the caller gets the execution entry, the data pointer (with bias)
+//               and the module. An empty name releases the slot. Q9 rules: slot out of range or in
+//               use 0xB3; a supervisor-state library must belong to the superuser (0xA4).
+// Parameter:    uint8_t *block                   parameter block (Q9X_SLINK_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK or an error code.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_slink(uint8_t *block, void *context)
 {
     int16_t slot = (int16_t)Q9X_PbGet16(block, Q9X_SLINK_NUMBER);
@@ -458,17 +433,14 @@ static uint32_t svc_slink(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/*
- * module_at
- * The module whose header is at the given address, as Q$Linkm, Q$Slinkm
- * and Q$Chainm need it: exactly a module start in the directory, with a
- * valid sync word and header parity at that address.
- *
- * Parameters:
- *   module - address of the module header
- * Returns:
- *   Directory entry or NULL.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     module_at
+// Description:  The module whose header is at the given address, as Q$Linkm, Q$Slinkm and Q$Chainm
+//               need it: exactly a module start in the directory, with a valid sync word and
+//               header parity at that address.
+// Parameter:    const uint8_t *module            address of the module header
+// Return:       Q9X_ModDirEntry *                Directory entry or NULL.
+//-------------------------------------------------------------------------------------------------
 static Q9X_ModDirEntry *module_at(const uint8_t *module)
 {
     Q9X_ModDirEntry *entry;
@@ -484,18 +456,15 @@ static Q9X_ModDirEntry *module_at(const uint8_t *module)
     return entry;
 }
 
-/*
- * svc_slinkm
- * Q$Slinkm: like Q$Slink with the library given by the address of its
- * module header (packed block: slot, module, entry, data pointer).
- * Module 0 releases the slot.
- *
- * Parameters:
- *   block   - parameter block (Q9X_SLINKM_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_SLOT, Q9_ERR_MNF or the error of the installation.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_slinkm
+// Description:  Q$Slinkm: like Q$Slink with the library given by the address of its module header
+//               (packed block: slot, module, entry, data pointer). Module 0 releases the slot.
+// Parameter:    uint8_t *block                   parameter block (Q9X_SLINKM_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_SLOT, Q9_ERR_MNF or the error
+//                                                of the installation.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_slinkm(uint8_t *block, void *context)
 {
     int16_t slot = (int16_t)Q9X_PbGet16(block, Q9X_SLINKM_NUMBER);
@@ -528,19 +497,15 @@ static uint32_t svc_slinkm(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/*
- * svc_linkm
- * Q$Linkm: link the module whose header is at the given address (one
- * more link) and report its entry, type/language and attributes/revision.
- * The header must be intact and a module of the
- * directory start there; a type other than 0 must match.
- *
- * Parameters:
- *   block   - parameter block (Q9X_LINKM_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_MNF or the error of the link.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_linkm
+// Description:  Q$Linkm: link the module whose header is at the given address (one more link) and
+//               report its entry, type/language and attributes/revision. The header must be intact
+//               and a module of the directory start there; a type other than 0 must match.
+// Parameter:    uint8_t *block                   parameter block (Q9X_LINKM_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_MNF or the error of the link.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_linkm(uint8_t *block, void *context)
 {
     Q9X_ModDirEntry *entry =
@@ -563,18 +528,15 @@ static uint32_t svc_linkm(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/*
- * svc_fmod
- * Q$Fmod (system state): find a module by name (or module path) and
- * type without linking it; the result is its node in the module
- * directory of the Q9 layout.
- *
- * Parameters:
- *   block   - parameter block (Q9X_FMOD_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_BPADDR, Q9_ERR_BNAM or Q9_ERR_MNF.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_fmod
+// Description:  Q$Fmod (system state): find a module by name (or module path) and type without
+//               linking it; the result is its node in the module directory of the Q9 layout.
+// Parameter:    uint8_t *block                   parameter block (Q9X_FMOD_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_BPADDR, Q9_ERR_BNAM or
+//                                                Q9_ERR_MNF.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_fmod(uint8_t *block, void *context)
 {
     const char *path = (const char *)Q9X_PbGet32(block, Q9X_FMOD_NAME);
@@ -597,25 +559,28 @@ static uint32_t svc_fmod(uint8_t *block, void *context)
 
 /* ---- trap handlers (Q$Tlink, Q$Tlinkm, trap calls) ------------------------ */
 
-/* Slot of a trap in one of the three tables of the process data. */
+//-------------------------------------------------------------------------------------------------
+// Function:     trap_slot
+// Description:  Slot of a trap in one of the three tables of the process data.
+// Parameter:    uint32_t table                   table
+//               uint32_t trap                    trap number 0..15
+// Return:       uint32_t                         offset in the process data
+//-------------------------------------------------------------------------------------------------
 static uint32_t trap_slot(uint32_t table, uint32_t trap)
 {
     return table + 4U * trap;
 }
 
-/*
- * Q9X_SvcTrapRelease
- * Release the trap handler of one trap of a process: memory back, module
- * unlinked, tables cleared. With call_term the handler's term routine is
- * called first (explicit unlink by the process itself).
- *
- * Parameters:
- *   p         - process
- *   trap      - trap number 0..15
- *   call_term - non-zero: call the term routine of the module
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_SvcTrapRelease
+// Description:  Release the trap handler of one trap of a process: memory back, module unlinked,
+//               tables cleared. With call_term the handler's term routine is called first
+//               (explicit unlink by the process itself).
+// Parameter:    Q9X_Process *p                   process
+//               uint32_t trap                    trap number 0..15
+//               int call_term                    non-zero: call the term routine of the module
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 void Q9X_SvcTrapRelease(Q9X_Process *p, uint32_t trap, int call_term)
 {
     Q9X_ModDirEntry *entry = (Q9X_ModDirEntry *)p->traps[trap];
@@ -645,21 +610,19 @@ void Q9X_SvcTrapRelease(Q9X_Process *p, uint32_t trap, int call_term)
     p->trap_sizes[trap] = 0U;
 }
 
-/*
- * trap_attach
- * Common part of Q$Tlink and Q$Tlinkm once the module is linked: Q9
- * rules (supervisor-state module of the superuser), its memory
- * (data + stack + extra; without any it works on the statics of the
- * process), tables in the process data, init routine.
- *
- * Parameters:
- *   trap  - trap number 0..15, slot free
- *   entry - linked module directory entry (unlinked again on error)
- *   extra - additional memory wanted by the caller
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_ITRAP (not a trap handler), Q9_ERR_PERMIT, memory or
- *   module errors.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     trap_attach
+// Description:  Common part of Q$Tlink and Q$Tlinkm once the module is linked: Q9 rules
+//               (supervisor-state module of the superuser), its memory (data + stack + extra;
+//               without any it works on the statics of the process), tables in the process data,
+//               init routine.
+// Parameter:    uint32_t trap                    trap number 0..15, slot free
+//               Q9X_ModDirEntry *entry           linked module directory entry (unlinked again on
+//                                                error)
+//               uint32_t extra                   additional memory wanted by the caller
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_ITRAP (not a trap handler),
+//                                                Q9_ERR_PERMIT, memory or module errors.
+//-------------------------------------------------------------------------------------------------
 static uint32_t trap_attach(uint32_t trap, Q9X_ModDirEntry *entry,
                             uint32_t extra)
 {
@@ -713,19 +676,17 @@ static uint32_t trap_attach(uint32_t trap, Q9X_ModDirEntry *entry,
     return Q9_ERR_OK;
 }
 
-/*
- * svc_tlink
- * Q$Tlink: link a trap handler module (type 0x0B) by name to trap 0..15
- * of the caller; when it is not in memory it is loaded from the
- * execution directory. An empty name releases the trap.
- *
- * Parameters:
- *   block   - parameter block (Q9X_TLINK_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_ITRAP (bad number, trap in use, not a handler),
- *   Q9_ERR_PERMIT or the error of the link or load.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_tlink
+// Description:  Q$Tlink: link a trap handler module (type 0x0B) by name to trap 0..15 of the
+//               caller; when it is not in memory it is loaded from the execution directory. An
+//               empty name releases the trap.
+// Parameter:    uint8_t *block                   parameter block (Q9X_TLINK_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_ITRAP (bad number, trap in use,
+//                                                not a handler), Q9_ERR_PERMIT or the error of the
+//                                                link or load.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_tlink(uint8_t *block, void *context)
 {
     uint32_t trap = Q9X_PbGet16(block, Q9X_TLINK_TRAP);
@@ -763,8 +724,14 @@ static uint32_t svc_tlink(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Q$Tlinkm: like Q$Tlink with the module given by its address; address
- * 0 releases the trap. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_tlinkm
+// Description:  Q$Tlinkm: like Q$Tlink with the module given by its address; address 0 releases
+//               the trap.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_tlinkm(uint8_t *block, void *context)
 {
     uint32_t trap = Q9X_PbGet16(block, Q9X_TLINKM_TRAP);
@@ -795,22 +762,18 @@ static uint32_t svc_tlinkm(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/*
- * tcall_trap
- * Trap call (INT 0xFE followed by the words trap number and function
- * number): a linked handler is called in
- * system state and its EAX returned; execution continues behind the two
- * words. Without a handler the program's own "uninitialised trap" entry
- * (module header +0x28) is entered with the trap/function words and the
- * address of the INT instruction on its stack, so that it can link the
- * handler and repeat the call; without such an entry EAX is 0x85. A trap
- * number above 15 gives QErr$ITrap in EAX.
- *
- * Parameters:
- *   frame - register frame of the caller
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     tcall_trap
+// Description:  Trap call (INT 0xFE followed by the words trap number and function number): a
+//               linked handler is called in system state and its EAX returned; execution continues
+//               behind the two words. Without a handler the program's own "uninitialised trap"
+//               entry (module header +0x28) is entered with the trap/function words and the
+//               address of the INT instruction on its stack, so that it can link the handler and
+//               repeat the call; without such an entry EAX is 0x85. A trap number above 15 gives
+//               QErr$ITrap in EAX.
+// Parameter:    Q9X_TrapFrame *frame             register frame of the caller
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 static void tcall_trap(Q9X_TrapFrame *frame)
 {
     Q9X_Process *cur = Q9X_g.sched.current;
@@ -848,7 +811,13 @@ static void tcall_trap(Q9X_TrapFrame *frame)
     frame->eip = (uint32_t)primary + entry;
 }
 
-/* Q$Permit, Q$Protect: without memory protection nothing to do. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_permit
+// Description:  Q$Permit, Q$Protect: without memory protection nothing to do.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_permit(uint8_t *block, void *context)
 {
     (void)block;
@@ -856,25 +825,27 @@ static uint32_t svc_permit(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Program module in object code (type/language $0101), as forks need. */
+//-------------------------------------------------------------------------------------------------
+// Function:     is_program
+// Description:  Program module in object code (type/language $0101), as forks need.
+// Parameter:    const Q9X_ModDirEntry *entry     module directory entry
+// Return:       int                              non-zero for a program module
+//-------------------------------------------------------------------------------------------------
 static int is_program(const Q9X_ModDirEntry *entry)
 {
     return entry->info.type == Q9X_MT_PROGRAM && entry->info.language == 1U;
 }
 
-/*
- * link_program
- * Find the program a fork or chain names: a program module in memory,
- * otherwise the file in the execution directory
- * (Q$Open with the exec mode). The result is linked once.
- *
- * Parameters:
- *   path  - name or path name
- *   type  - module type wanted, 0 = any
- *   entry - receives the linked entry
- * Returns:
- *   Q9_ERR_OK or the error of the link or load.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     link_program
+// Description:  Find the program a fork or chain names: a program module in memory, otherwise the
+//               file in the execution directory (Q$Open with the exec mode). The result is linked
+//               once.
+// Parameter:    const char *path                 name or path name
+//               uint16_t type                    module type wanted, 0 = any
+//               Q9X_ModDirEntry **entry          receives the linked entry
+// Return:       uint32_t                         Q9_ERR_OK or the error of the link or load.
+//-------------------------------------------------------------------------------------------------
 static uint32_t link_program(const char *path, uint16_t type,
                              Q9X_ModDirEntry **entry)
 {
@@ -900,17 +871,14 @@ static uint32_t link_program(const char *path, uint16_t type,
     return error;
 }
 
-/*
- * svc_fork
- * Q$Fork: create a child process from a module; the parameter area is
- * copied into the child's memory, the I/O manager hands over the paths.
- *
- * Parameters:
- *   block   - parameter block (Q9X_FORK_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK or the error of the link, load or fork.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_fork
+// Description:  Q$Fork: create a child process from a module; the parameter area is copied into
+//               the child's memory, the I/O manager hands over the paths.
+// Parameter:    uint8_t *block                   parameter block (Q9X_FORK_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK or the error of the link, load or fork.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_fork(uint8_t *block, void *context)
 {
     uint16_t priority = Q9X_PbGet16(block, Q9X_FORK_PRIORITY);
@@ -940,18 +908,16 @@ static uint32_t svc_fork(uint8_t *block, void *context)
     return error;
 }
 
-/*
- * svc_chain
- * Q$Chain: continue the calling process with another program. On
- * success the call does not return: the block lay in the old image, so
- * no status is written and the caller's frame starts the new program.
- *
- * Parameters:
- *   block   - parameter block (Q9X_CHAIN_*)
- *   context - register frame of the caller
- * Returns:
- *   Q9X_SVC_NO_STATUS on success, otherwise the error (caller resumes).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_chain
+// Description:  Q$Chain: continue the calling process with another program. On success the call
+//               does not return: the block lay in the old image, so no status is written and the
+//               caller's frame starts the new program.
+// Parameter:    uint8_t *block                   parameter block (Q9X_CHAIN_*)
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9X_SVC_NO_STATUS on success, otherwise the error
+//                                                (caller resumes).
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_chain(uint8_t *block, void *context)
 {
     Q9X_ModDirEntry *entry = NULL;
@@ -977,19 +943,18 @@ static uint32_t svc_chain(uint8_t *block, void *context)
 
 static int from_user_state(const void *context);
 
-/*
- * svc_chainm
- * Q$Chainm: like Q$Chain, with the program given by the address of a
- * module in the directory instead of its name (the block has the same
- * layout up to the parameter size; no type field).
- *
- * Parameters:
- *   block   - parameter block (Q9X_CHAIN_*, module header at Q9X_CHAIN_NAME)
- *   context - register frame of the caller
- * Returns:
- *   Q9X_SVC_NO_STATUS on success, Q9_ERR_MNF (no module there),
- *   Q9_ERR_NEMOD (not a program) or the chain error.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_chainm
+// Description:  Q$Chainm: like Q$Chain, with the program given by the address of a module in the
+//               directory instead of its name (the block has the same layout up to the parameter
+//               size; no type field).
+// Parameter:    uint8_t *block                   parameter block (Q9X_CHAIN_*, module header at
+//                                                Q9X_CHAIN_NAME)
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9X_SVC_NO_STATUS on success, Q9_ERR_MNF (no
+//                                                module there), Q9_ERR_NEMOD (not a program) or
+//                                                the chain error.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_chainm(uint8_t *block, void *context)
 {
     const uint8_t *module = (const uint8_t *)Q9X_PbGet32(block, Q9X_CHAIN_NAME);
@@ -1017,22 +982,20 @@ static uint32_t svc_chainm(uint8_t *block, void *context)
     return error == Q9_ERR_OK ? Q9X_SVC_NO_STATUS : error;
 }
 
-/*
- * svc_mem
- * Q$Mem: report or shrink the data memory area of the calling process:
- * size 0 reports the size;
- * a smaller size gives back the end of the area unless the caller's
- * stack pointer lies in that end; growing is not possible (the area is
- * one block). The size is rounded up to the allocation granule. Out:
- * size and the end address of the area.
- *
- * Parameters:
- *   block   - parameter block (Q9X_MEM_PTR out, Q9X_MEM_SIZE in/out)
- *   context - register frame of the caller
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_NORAM (larger than the area), Q9_ERR_DELSP (would
- *   remove the caller's stack) or Q9_ERR_PARAM (no data area).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_mem
+// Description:  Q$Mem: report or shrink the data memory area of the calling process: size 0
+//               reports the size; a smaller size gives back the end of the area unless the
+//               caller's stack pointer lies in that end; growing is not possible (the area is one
+//               block). The size is rounded up to the allocation granule. Out: size and the end
+//               address of the area.
+// Parameter:    uint8_t *block                   parameter block (Q9X_MEM_PTR out, Q9X_MEM_SIZE
+//                                                in/out)
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_NORAM (larger than the area),
+//                                                Q9_ERR_DELSP (would remove the caller's stack) or
+//                                                Q9_ERR_PARAM (no data area).
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_mem(uint8_t *block, void *context)
 {
     Q9X_Process *p = Q9X_TaskOwner(Q9X_g.sched.current);
@@ -1064,18 +1027,17 @@ static uint32_t svc_mem(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/*
- * svc_forkm
- * Q$Forkm: create a child process from a module given by its address
- * (the shell links a command first and then forks it this way). The
- * module gets one more link, held by the child.
- *
- * Parameters:
- *   block   - Q$Forkm parameter block (Q9X_FORK_* / Q9X_FORKM_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_MNF (no module at that address) or the fork error.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_forkm
+// Description:  Q$Forkm: create a child process from a module given by its address (the shell
+//               links a command first and then forks it this way). The module gets one more link,
+//               held by the child.
+// Parameter:    uint8_t *block                   Q$Forkm parameter block (Q9X_FORK_* /
+//                                                Q9X_FORKM_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_MNF (no module at that address)
+//                                                or the fork error.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_forkm(uint8_t *block, void *context)
 {
     const uint8_t *module = (const uint8_t *)Q9X_PbGet32(block, Q9X_FORKM_HEAD);
@@ -1108,9 +1070,15 @@ static uint32_t svc_forkm(uint8_t *block, void *context)
 
 static int from_user_state(const void *context);
 
-/* Q$Wait: wait for a child to end (results are written by the task
- * layer). A call from user state unmasks signals; a
- * signal that is already waiting ends the wait at once (child ID 0). */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_wait
+// Description:  Q$Wait: wait for a child to end (results are written by the task layer). A call
+//               from user state unmasks signals; a signal that is already waiting ends the wait at
+//               once (child ID 0).
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_wait(uint8_t *block, void *context)
 {
     if (from_user_state(context)) {
@@ -1125,21 +1093,19 @@ static uint32_t svc_wait(uint8_t *block, void *context)
     return Q9X_TaskWait(block, 0U);
 }
 
-/*
- * svc_waitpid
- * Service 93, operation 0: wait for the end of one given child; child ID
- * and status come back as with Q$Wait. Signals are unmasked; a signal
- * (already queued or arriving) ends the wait with 0xB1 and the signal
- * number in the block. Operation 1 asks for a signal (block +20) when
- * the child ends, operation 2 withdraws that (see Q9X_TaskChildNotify).
- *
- * Parameters:
- *   block   - parameter block (Q9X_WAITPID_*)
- *   context - register frame of the caller
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_IPRCID (no such child), Q9_ERR_WAITSIG,
- *   Q9_ERR_PERMIT or Q9_ERR_PARAM (other operation).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_waitpid
+// Description:  Service 93, operation 0: wait for the end of one given child; child ID and status
+//               come back as with Q$Wait. Signals are unmasked; a signal (already queued or
+//               arriving) ends the wait with 0xB1 and the signal number in the block. Operation 1
+//               asks for a signal (block +20) when the child ends, operation 2 withdraws that (see
+//               Q9X_TaskChildNotify).
+// Parameter:    uint8_t *block                   parameter block (Q9X_WAITPID_*)
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_IPRCID (no such child),
+//                                                Q9_ERR_WAITSIG, Q9_ERR_PERMIT or Q9_ERR_PARAM
+//                                                (other operation).
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_waitpid(uint8_t *block, void *context)
 {
     uint32_t child = Q9X_PbGet32(block, Q9X_WAITPID_CHILD);
@@ -1169,8 +1135,14 @@ static uint32_t svc_waitpid(uint8_t *block, void *context)
     return Q9X_TaskWait(block, child);
 }
 
-/* Q$Allprc (system state): allocate a process descriptor that never
- * runs; ID and descriptor come back. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_allprc
+// Description:  Q$Allprc (system state): allocate a process descriptor that never runs; ID and
+//               descriptor come back.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_allprc(uint8_t *block, void *context)
 {
     uint16_t id = 0U;
@@ -1186,15 +1158,27 @@ static uint32_t svc_allprc(uint8_t *block, void *context)
     return error;
 }
 
-/* Q$Retpd (system state): return a descriptor from Q$Allprc. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_retpd
+// Description:  Q$Retpd (system state): return a descriptor from Q$Allprc.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_retpd(uint8_t *block, void *context)
 {
     (void)context;
     return Q9X_TaskReturnDesc(Q9X_PbGet32(block, Q9X_ALLPRC_ID));
 }
 
-/* Q$Exit: terminate the caller; it never runs again. A debugged process
- * stops for its debugger instead, which ends it with Q$Dexit. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_exit
+// Description:  Q$Exit: terminate the caller; it never runs again. A debugged process stops for
+//               its debugger instead, which ends it with Q$Dexit.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_exit(uint8_t *block, void *context)
 {
     uint32_t status = Q9X_PbGet32(block, Q9X_EXIT_STATUS);
@@ -1205,18 +1189,17 @@ static uint32_t svc_exit(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/*
- * dfork
- * Common part of Q$Dfork and Q$Dforkm: fork a program the caller may
- * debug (see Q9X_DebugMayDebug); the child waits for the caller in the
- * state DEBUG, its first registers are in the register buffer.
- *
- * Parameters:
- *   block - parameter block (Q9X_DFORK_*)
- *   entry - linked program module (the link passes to the child)
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_NEMOD, Q9_ERR_PERMIT or the error of the fork.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     dfork
+// Description:  Common part of Q$Dfork and Q$Dforkm: fork a program the caller may debug (see
+//               Q9X_DebugMayDebug); the child waits for the caller in the state DEBUG, its first
+//               registers are in the register buffer.
+// Parameter:    uint8_t *block                   parameter block (Q9X_DFORK_*)
+//               Q9X_ModDirEntry *entry           linked program module (the link passes to the
+//                                                child)
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_NEMOD, Q9_ERR_PERMIT or the
+//                                                error of the fork.
+//-------------------------------------------------------------------------------------------------
 static uint32_t dfork(uint8_t *block, Q9X_ModDirEntry *entry)
 {
     Q9X_Process *current = Q9X_g.sched.current;
@@ -1246,7 +1229,13 @@ static uint32_t dfork(uint8_t *block, Q9X_ModDirEntry *entry)
     return error;
 }
 
-/* Q$Dfork: fork a program by name under the caller's control. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_dfork
+// Description:  Q$Dfork: fork a program by name under the caller's control.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_dfork(uint8_t *block, void *context)
 {
     Q9X_ModDirEntry *entry = NULL;
@@ -1259,7 +1248,13 @@ static uint32_t svc_dfork(uint8_t *block, void *context)
     return error != Q9_ERR_OK ? error : dfork(block, entry);
 }
 
-/* Q$Dforkm: the same with the program given by its module address. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_dforkm
+// Description:  Q$Dforkm: the same with the program given by its module address.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_dforkm(uint8_t *block, void *context)
 {
     Q9X_ModDirEntry *entry =
@@ -1273,21 +1268,39 @@ static uint32_t svc_dforkm(uint8_t *block, void *context)
     return error != Q9_ERR_OK ? error : dfork(block, entry);
 }
 
-/* Service 25: create a thread of the caller (block editions 1 and 2). */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_thcreate
+// Description:  Service 25: create a thread of the caller (block editions 1 and 2).
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_thcreate(uint8_t *block, void *context)
 {
     (void)context;
     return Q9X_TaskThreadCreate(block, Q9X_PbGet16(block, Q9X_PB_EDITION));
 }
 
-/* Service 30: end the calling thread. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_thexit
+// Description:  Service 30: end the calling thread.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_thexit(uint8_t *block, void *context)
 {
     (void)context;
     return Q9X_TaskThreadExit(Q9X_PbGet32(block, Q9X_THX_STATUS));
 }
 
-/* Service 42: thread control. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_thctl
+// Description:  Service 42: thread control.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_thctl(uint8_t *block, void *context)
 {
     (void)context;
@@ -1296,7 +1309,13 @@ static uint32_t svc_thctl(uint8_t *block, void *context)
                                  Q9X_PbGet32(block, Q9X_THCTL_PTR));
 }
 
-/* Q$Send: send a signal to a process. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_send
+// Description:  Q$Send: send a signal to a process.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_send(uint8_t *block, void *context)
 {
     uint32_t process_id = Q9X_PbGet32(block, Q9X_SEND_PROCID);
@@ -1308,7 +1327,13 @@ static uint32_t svc_send(uint8_t *block, void *context)
                         (Q9X_TrapFrame *)context);
 }
 
-/* Q$Icpt: set the signal intercept routine (0 = none) and its data. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_icpt
+// Description:  Q$Icpt: set the signal intercept routine (0 = none) and its data.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_icpt(uint8_t *block, void *context)
 {
     (void)context;
@@ -1316,7 +1341,13 @@ static uint32_t svc_icpt(uint8_t *block, void *context)
                              Q9X_PbGet32(block, Q9X_ICPT_DATA));
 }
 
-/* Q$Rte: leave the intercept routine; does not return to the caller. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_rte
+// Description:  Q$Rte: leave the intercept routine; does not return to the caller.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9X_SVC_NO_STATUS or Q9_ERR_PARAM
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_rte(uint8_t *block, void *context)
 {
     (void)block;
@@ -1324,7 +1355,13 @@ static uint32_t svc_rte(uint8_t *block, void *context)
     return Q9X_TaskReturnFromIntercept();
 }
 
-/* Q$Sigmask: raise, lower or clear the signal mask level of the caller. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_sigmask
+// Description:  Q$Sigmask: raise, lower or clear the signal mask level of the caller.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_sigmask(uint8_t *block, void *context)
 {
     (void)context;
@@ -1349,6 +1386,13 @@ static uint32_t svc_sigmask(uint8_t *block, void *context)
  */
 static int from_user_state(const void *context);
 
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_sleep
+// Description:  Q$Sleep: suspend the caller for a time or until a signal; see the comment above.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_sleep(uint8_t *block, void *context)
 {
     Q9X_Process *cur = Q9X_g.sched.current;
@@ -1397,8 +1441,14 @@ static uint32_t svc_sleep(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Q$Id: report ID, priority, age, scheduling constant and group.user
- * (as set by Q$Suser) of the caller. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_id
+// Description:  Q$Id: report ID, priority, age, scheduling constant and group.user (as set by
+//               Q$Suser) of the caller.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_id(uint8_t *block, void *context)
 {
     const Q9X_Process *current = Q9X_g.sched.current;
@@ -1414,17 +1464,27 @@ static uint32_t svc_id(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Non-zero when the register frame belongs to a user-state caller. */
+//-------------------------------------------------------------------------------------------------
+// Function:     from_user_state
+// Description:  Non-zero when the register frame belongs to a user-state caller.
+// Parameter:    const void *context              register frame of the caller
+// Return:       int                              non-zero for user state
+//-------------------------------------------------------------------------------------------------
 static int from_user_state(const void *context)
 {
     return context != NULL && (((const Q9X_TrapFrame *)context)->cs & 3U) != 0U;
 }
 
-/* Q$Srqmem: allocate system memory; the memory type ("color") is
- * ignored because there is only one kind of memory so far. Blocks of a
- * user-state caller are recorded and returned when it ends; blocks of
- * system modules belong to the system (IOMan allocates the I/O data of
- * other processes this way). */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_srqmem
+// Description:  Q$Srqmem: allocate system memory; the memory type ("color") is ignored because
+//               there is only one kind of memory so far. Blocks of a user-state caller are
+//               recorded and returned when it ends; blocks of system modules belong to the system
+//               (IOMan allocates the I/O data of other processes this way).
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_srqmem(uint8_t *block, void *context)
 {
     size_t size = Q9X_PbGet32(block, Q9X_MEM_SIZE);
@@ -1453,9 +1513,15 @@ static uint32_t svc_srqmem(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Q$Srtmem: return system memory. A user-state caller can only return
- * whole blocks it obtained itself with Q$Srqmem. Size 0 returns nothing
- * and succeeds (SPF does this). */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_srtmem
+// Description:  Q$Srtmem: return system memory. A user-state caller can only return whole blocks
+//               it obtained itself with Q$Srqmem. Size 0 returns nothing and succeeds (SPF does
+//               this).
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_srtmem(uint8_t *block, void *context)
 {
     void *memory = (void *)Q9X_PbGet32(block, Q9X_MEM_PTR);
@@ -1474,7 +1540,13 @@ static uint32_t svc_srtmem(uint8_t *block, void *context)
     return Q9X_ArenaFree(&Q9X_g.arena, memory, size);
 }
 
-/* Q$Findpd (system state): process ID -> process descriptor. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_findpd
+// Description:  Q$Findpd (system state): process ID -> process descriptor.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_findpd(uint8_t *block, void *context)
 {
     uint32_t id = Q9X_PbGet32(block, Q9X_FINDPD_ID);
@@ -1488,8 +1560,14 @@ static uint32_t svc_findpd(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Q$Chkmem: check that a process may access a memory range. Without
- * memory protection every range is accessible. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_chkmem
+// Description:  Q$Chkmem: check that a process may access a memory range. Without memory
+//               protection every range is accessible.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_chkmem(uint8_t *block, void *context)
 {
     (void)block;
@@ -1497,7 +1575,14 @@ static uint32_t svc_chkmem(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Copy count bytes; the ranges may overlap. */
+//-------------------------------------------------------------------------------------------------
+// Function:     move_bytes
+// Description:  Copy count bytes; the ranges may overlap.
+// Parameter:    uint8_t *to                      destination
+//               const uint8_t *from              source
+//               uint32_t count                   number of entries
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void move_bytes(uint8_t *to, const uint8_t *from, uint32_t count)
 {
     if (to == from || count == 0U)
@@ -1513,7 +1598,13 @@ static void move_bytes(uint8_t *to, const uint8_t *from, uint32_t count)
     }
 }
 
-/* Q$Move (system state): copy memory. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_move
+// Description:  Q$Move (system state): copy memory.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_move(uint8_t *block, void *context)
 {
     (void)context;
@@ -1523,10 +1614,15 @@ static uint32_t svc_move(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Q$Cpymem: copy memory of another process into the caller's memory.
- * All processes share one flat address space, and the process ID is
- * not checked (irqs and devs pass 0 for system
- * memory). */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_cpymem
+// Description:  Q$Cpymem: copy memory of another process into the caller's memory. All processes
+//               share one flat address space, and the process ID is not checked (irqs and devs
+//               pass 0 for system memory).
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_cpymem(uint8_t *block, void *context)
 {
     (void)context;
@@ -1536,19 +1632,17 @@ static uint32_t svc_cpymem(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/*
- * svc_initdata
- * Q$Initdata: build the static storage of a module the way a fork does
- * (clear, copy initialized data, relocate). The I/O manager uses it for
- * the statics of file managers and drivers; it passes the unbiased
- * storage address and adds the data bias itself.
- *
- * Parameters:
- *   block   - parameter block (Q9X_INITDATA_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_BMID (bad module), Q9_ERR_BMHP (bad header parity).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_initdata
+// Description:  Q$Initdata: build the static storage of a module the way a fork does (clear, copy
+//               initialized data, relocate). The I/O manager uses it for the statics of file
+//               managers and drivers; it passes the unbiased storage address and adds the data
+//               bias itself.
+// Parameter:    uint8_t *block                   parameter block (Q9X_INITDATA_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_BMID (bad module), Q9_ERR_BMHP
+//                                                (bad header parity).
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_initdata(uint8_t *block, void *context)
 {
     const uint8_t *module = (const uint8_t *)Q9X_PbGet32(block, Q9X_INITDATA_HEAD);
@@ -1573,16 +1667,14 @@ static uint32_t svc_initdata(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/*
- * sysvar_address
- * Check offset and size of a Q$Getsys/Q$Setsys request (Q9 rules:
- * offset up to the limit, size 1, 2 or 4).
- *
- * Parameters:
- *   block - parameter block (Q9X_SYSVAR_*)
- * Returns:
- *   Address of the variable in the globals block, NULL when invalid.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     sysvar_address
+// Description:  Check offset and size of a Q$Getsys/Q$Setsys request (Q9 rules: offset up to the
+//               limit, size 1, 2 or 4).
+// Parameter:    const uint8_t *block             parameter block (Q9X_SYSVAR_*)
+// Return:       uint8_t *                        Address of the variable in the globals block,
+//                                                NULL when invalid.
+//-------------------------------------------------------------------------------------------------
 static uint8_t *sysvar_address(const uint8_t *block)
 {
     uint32_t offset = Q9X_PbGet32(block, Q9X_SYSVAR_OFFSET);
@@ -1594,7 +1686,13 @@ static uint8_t *sysvar_address(const uint8_t *block)
     return Q9X_g.os_globals + offset;
 }
 
-/* Q$Getsys: read a variable of the system globals. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_getsys
+// Description:  Q$Getsys: read a variable of the system globals.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_getsys(uint8_t *block, void *context)
 {
     const uint8_t *variable = sysvar_address(block);
@@ -1607,8 +1705,14 @@ static uint32_t svc_getsys(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Q$Setsys: write a variable of the system globals (superuser only).
- * The kernel follows a new maximum age and a new minimum priority. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_setsys
+// Description:  Q$Setsys: write a variable of the system globals (superuser only). The kernel
+//               follows a new maximum age and a new minimum priority.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_setsys(uint8_t *block, void *context)
 {
     uint8_t *variable = sysvar_address(block);
@@ -1633,8 +1737,14 @@ static uint32_t svc_setsys(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Q$Time: system time in seconds and the tick within the second
- * (high word: tick rate), as kept by the clock tick. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_time
+// Description:  Q$Time: system time in seconds and the tick within the second (high word: tick
+//               rate), as kept by the clock tick.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_time(uint8_t *block, void *context)
 {
     const uint8_t *og = Q9X_g.os_globals;
@@ -1647,8 +1757,14 @@ static uint32_t svc_time(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Q$Stime: set the system time (superuser). The kernel runs its own
- * clock from the start, there is no tick driver to start. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_stime
+// Description:  Q$Stime: set the system time (superuser). The kernel runs its own clock from the
+//               start, there is no tick driver to start.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_stime(uint8_t *block, void *context)
 {
     const Q9X_Process *current = Q9X_g.sched.current;
@@ -1663,18 +1779,14 @@ static uint32_t svc_stime(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/*
- * svc_sprior
- * Q$Sprior: set priority (and age) of a process. Only
- * the superuser or the owner of the process may do it; anyone else gets
- * "illegal process ID".
- *
- * Parameters:
- *   block   - parameter block (Q9X_SPRIOR_*)
- *   context - unused
- * Returns:
- *   Q9_ERR_OK or Q9_ERR_IPRCID.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_sprior
+// Description:  Q$Sprior: set priority (and age) of a process. Only the superuser or the owner of
+//               the process may do it; anyone else gets "illegal process ID".
+// Parameter:    uint8_t *block                   parameter block (Q9X_SPRIOR_*)
+//               void *context                    unused
+// Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_IPRCID.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_sprior(uint8_t *block, void *context)
 {
     uint32_t id = Q9X_PbGet32(block, Q9X_SPRIOR_ID);
@@ -1700,8 +1812,13 @@ static uint32_t svc_sprior(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Non-zero when the caller is the superuser (user number 0), the Q9
- * rule for Q$Aproc, Q$Sspd and Q$Sysdbg. */
+//-------------------------------------------------------------------------------------------------
+// Function:     caller_is_superuser
+// Description:  Non-zero when the caller is the superuser (user number 0), the Q9 rule for
+//               Q$Aproc, Q$Sspd and Q$Sysdbg.
+// Parameter:    void                             no parameter
+// Return:       int                              non-zero for the superuser
+//-------------------------------------------------------------------------------------------------
 static int caller_is_superuser(void)
 {
     const Q9X_Process *current = Q9X_g.sched.current;
@@ -1710,8 +1827,13 @@ static int caller_is_superuser(void)
            (Q9X_PbGet32(current->os_data, Q9X_PDA_USER) & 0xFFFFU) == 0U;
 }
 
-/* Process with the given ID that is alive (running, active, waiting or
- * suspended), or NULL. */
+//-------------------------------------------------------------------------------------------------
+// Function:     live_process
+// Description:  Process with the given ID that is alive (running, active, waiting or suspended),
+//               or NULL.
+// Parameter:    uint32_t id                      process ID
+// Return:       Q9X_Process *                    process or NULL
+//-------------------------------------------------------------------------------------------------
 static Q9X_Process *live_process(uint32_t id)
 {
     Q9X_Process *p = id == 0U || id > 0xFFFFU
@@ -1731,19 +1853,16 @@ static Q9X_Process *live_process(uint32_t id)
     }
 }
 
-/*
- * svc_aproc
- * Q$Aproc: put a process into the active queue, whatever it waits for
- * (Q9X_TaskActivate). System modules wake a sleeping reader this way
- * (SPF). From user state only the superuser may do
- * it (0xA4), and only for another process or a suspended one (0xE0).
- *
- * Parameters:
- *   block   - parameter block (Q9X_APROC_ID)
- *   context - register frame of the caller
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_IPRCID or Q9_ERR_PERMIT.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_aproc
+// Description:  Q$Aproc: put a process into the active queue, whatever it waits for
+//               (Q9X_TaskActivate). System modules wake a sleeping reader this way (SPF). From
+//               user state only the superuser may do it (0xA4), and only for another process or a
+//               suspended one (0xE0).
+// Parameter:    uint8_t *block                   parameter block (Q9X_APROC_ID)
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_IPRCID or Q9_ERR_PERMIT.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_aproc(uint8_t *block, void *context)
 {
     Q9X_Process *target;
@@ -1759,18 +1878,15 @@ static uint32_t svc_aproc(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/*
- * svc_sspd
- * Q$Sspd: suspend a process until Q$Aproc or a signal activates it. ID 0
- * or the caller's own ID suspends the caller. Only
- * the superuser may call it from user state (0xA4).
- *
- * Parameters:
- *   block   - parameter block (Q9X_PROCID_ID)
- *   context - register frame of the caller
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_PERMIT or Q9_ERR_IPRCID.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_sspd
+// Description:  Q$Sspd: suspend a process until Q$Aproc or a signal activates it. ID 0 or the
+//               caller's own ID suspends the caller. Only the superuser may call it from user
+//               state (0xA4).
+// Parameter:    uint8_t *block                   parameter block (Q9X_PROCID_ID)
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_PERMIT or Q9_ERR_IPRCID.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_sspd(uint8_t *block, void *context)
 {
     uint32_t id = Q9X_PbGet32(block, Q9X_PROCID_ID);
@@ -1782,9 +1898,15 @@ static uint32_t svc_sspd(uint8_t *block, void *context)
     return Q9X_TaskSuspend(live_process(id));
 }
 
-/* Q$Nproc (system state): give the CPU to the next process. The caller
- * should already be in a queue; [PROVISIONAL] a caller that is still
- * running goes back into the active queue like with service 24. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_nproc
+// Description:  Q$Nproc (system state): give the CPU to the next process. The caller should
+//               already be in a queue; [PROVISIONAL] a caller that is still running goes back into
+//               the active queue like with service 24.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_nproc(uint8_t *block, void *context)
 {
     (void)block;
@@ -1793,8 +1915,14 @@ static uint32_t svc_nproc(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Q$Sysdbg: superuser only (0xA4). There is no system-level debugger in
- * this kernel; the call is reported on the console and succeeds. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_sysdbg
+// Description:  Q$Sysdbg: superuser only (0xA4). There is no system-level debugger in this kernel;
+//               the call is reported on the console and succeeds.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_sysdbg(uint8_t *block, void *context)
 {
     (void)context;
@@ -1807,22 +1935,40 @@ static uint32_t svc_sysdbg(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Q$Clrsigs: drop the pending signals of a process. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_clrsigs
+// Description:  Q$Clrsigs: drop the pending signals of a process.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_clrsigs(uint8_t *block, void *context)
 {
     (void)context;
     return Q9X_TaskClearSignals(Q9X_PbGet32(block, Q9X_PROCID_ID));
 }
 
-/* Q$Sigrs: change the size of the caller's signal queue. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_sigrs
+// Description:  Q$Sigrs: change the size of the caller's signal queue.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_sigrs(uint8_t *block, void *context)
 {
     (void)context;
     return Q9X_TaskSignalResize(Q9X_PbGet32(block, Q9X_SIGRS_SIGNALS));
 }
 
-/* Service 24: the caller gives up the CPU and goes back into the active
- * queue (the system process ignores it). */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_yield
+// Description:  Service 24: the caller gives up the CPU and goes back into the active queue (the
+//               system process ignores it).
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_yield(uint8_t *block, void *context)
 {
     (void)block;
@@ -1832,7 +1978,13 @@ static uint32_t svc_yield(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Q9 debug: write text to the kernel console. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_conwrite
+// Description:  Q9 debug: write text to the kernel console.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_conwrite(uint8_t *block, void *context)
 {
     const char *text = (const char *)Q9X_PbGet32(block, Q9X_CON_TEXT);
@@ -1847,7 +1999,13 @@ static uint32_t svc_conwrite(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Q9 debug: read the system tick counter. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_ticks
+// Description:  Q9 debug: read the system tick counter.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_ticks(uint8_t *block, void *context)
 {
     (void)context;
@@ -1855,8 +2013,14 @@ static uint32_t svc_ticks(uint8_t *block, void *context)
     return Q9_ERR_OK;
 }
 
-/* Q$Ssvc: a system module registers its own services. Only callers in
- * system state can reach this service. */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_ssvc
+// Description:  Q$Ssvc: a system module registers its own services. Only callers in system state
+//               can reach this service.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_ssvc(uint8_t *block, void *context)
 {
     (void)context;
@@ -1866,20 +2030,16 @@ static uint32_t svc_ssvc(uint8_t *block, void *context)
                            Q9X_PbGet32(block, Q9X_SSVC_DATA));
 }
 
-/*
- * svc_invoke
- * Run the routine of a dispatch slot. Services of the kernel itself are
- * C functions (marked by KERNEL_SERVICE_TAG in the reserved field);
- * everything else was registered by a system module and is called in
- * the Q9 register convention.
- *
- * Parameters:
- *   slot    - dispatch slot
- *   block   - caller's parameter block
- *   context - register frame of the caller
- * Returns:
- *   Error code of the routine.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_invoke
+// Description:  Run the routine of a dispatch slot. Services of the kernel itself are C functions
+//               (marked by KERNEL_SERVICE_TAG in the reserved field); everything else was
+//               registered by a system module and is called in the Q9 register convention.
+// Parameter:    const Q9X_SvcSlot *slot          dispatch slot
+//               uint8_t *block                   caller's parameter block
+//               void *context                    register frame of the caller
+// Return:       uint32_t                         Error code of the routine.
+//-------------------------------------------------------------------------------------------------
 static uint32_t svc_invoke(const Q9X_SvcSlot *slot, uint8_t *block,
                            void *context)
 {
@@ -1931,20 +2091,16 @@ static uint32_t svc_invoke(const Q9X_SvcSlot *slot, uint8_t *block,
     return error;
 }
 
-/*
- * svc_trap
- * INT 0xFF handler: EAX of the caller points to the parameter block, as
- * in the Q9 dispatcher (programs also load ECX with it to read the
- * result afterwards; system modules such as RBF set only EAX). The
- * privilege level of the caller's CS selects the dispatch table. Calls
- * from user state are counted in the descriptor
- * (last code, kernel calls below 0x80, I/O calls from 0x80).
- *
- * Parameters:
- *   frame - register frame of the caller
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_trap
+// Description:  INT 0xFF handler: EAX of the caller points to the parameter block, as in the Q9
+//               dispatcher (programs also load ECX with it to read the result afterwards; system
+//               modules such as RBF set only EAX). The privilege level of the caller's CS selects
+//               the dispatch table. Calls from user state are counted in the descriptor (last
+//               code, kernel calls below 0x80, I/O calls from 0x80).
+// Parameter:    Q9X_TrapFrame *frame             register frame of the caller
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 static void svc_trap(Q9X_TrapFrame *frame)
 {
     uint8_t *block = (uint8_t *)frame->eax;
@@ -1980,24 +2136,26 @@ static void svc_trap(Q9X_TrapFrame *frame)
         __asm__ volatile("int $0x81" : : : "memory");  /* Q9X_VEC_RESCHED */
 }
 
-/* Handler of the reschedule vector: nothing to do, the dispatcher
- * performs the pending process switch on the way out. */
+//-------------------------------------------------------------------------------------------------
+// Function:     resched_trap
+// Description:  Handler of the reschedule vector: nothing to do, the dispatcher performs the
+//               pending process switch on the way out.
+// Parameter:    Q9X_TrapFrame *frame             register frame
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void resched_trap(Q9X_TrapFrame *frame)
 {
     (void)frame;
 }
 
-/*
- * Q9X_SvcCallSystem
- * Run a service from the system table on behalf of the kernel or a
- * system module. The service sees a synthetic register frame that only
- * says "system state". No process switch happens here.
- *
- * Parameters:
- *   block - parameter block
- * Returns:
- *   Error code of the service.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_SvcCallSystem
+// Description:  Run a service from the system table on behalf of the kernel or a system module.
+//               The service sees a synthetic register frame that only says "system state". No
+//               process switch happens here.
+// Parameter:    uint8_t *block                   parameter block
+// Return:       uint32_t                         Error code of the service.
+//-------------------------------------------------------------------------------------------------
 uint32_t Q9X_SvcCallSystem(uint8_t *block)
 {
     Q9X_TrapFrame frame;
@@ -2010,23 +2168,19 @@ uint32_t Q9X_SvcCallSystem(uint8_t *block)
     return error == Q9X_SVC_NO_STATUS ? Q9_ERR_OK : error;
 }
 
-/*
- * Q9X_SvcFromSystem
- * Service call from system state without INT 0xFF (system modules call
- * it through the pointer in the system globals). When the service
- * blocked the caller (sleep, wait, exit), the process leaves the CPU
- * right here through the reschedule vector, even in the middle of
- * another service: its nested context stays on its own stack and the
- * call returns once it runs again. A process that is still runnable is
- * not preempted in system state; only outside of any interrupt (system
- * process at coldstart, system-state processes) a pending switch is
- * done at once. Inside a hardware interrupt nothing can block.
- *
- * Parameters:
- *   block - caller's parameter block
- * Returns:
- *   Error code of the service.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_SvcFromSystem
+// Description:  Service call from system state without INT 0xFF (system modules call it through
+//               the pointer in the system globals). When the service blocked the caller (sleep,
+//               wait, exit), the process leaves the CPU right here through the reschedule vector,
+//               even in the middle of another service: its nested context stays on its own stack
+//               and the call returns once it runs again. A process that is still runnable is not
+//               preempted in system state; only outside of any interrupt (system process at
+//               coldstart, system-state processes) a pending switch is done at once. Inside a
+//               hardware interrupt nothing can block.
+// Parameter:    uint8_t *block                   caller's parameter block
+// Return:       uint32_t                         Error code of the service.
+//-------------------------------------------------------------------------------------------------
 uint32_t Q9X_SvcFromSystem(uint8_t *block)
 {
     uint32_t error = Q9X_SvcCallSystem(block);
@@ -2050,29 +2204,39 @@ uint32_t Q9X_SvcFromSystem(uint8_t *block)
     return error;
 }
 
-/* Install one kernel service for the given caller states. */
+//-------------------------------------------------------------------------------------------------
+// Function:     install_for
+// Description:  Install one kernel service for the given caller states.
+// Parameter:    uint32_t flags                   Q9X_SVC_USER and/or Q9X_SVC_SYSTEM
+//               uint32_t code                    service code
+//               Q9X_SvcHandler handler           handler routine
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void install_for(uint32_t flags, uint32_t code, Q9X_SvcHandler handler)
 {
     (void)Q9X_SvcSet(&Q9X_g.svc, flags, code, (uint32_t)handler, 0U,
                      KERNEL_SERVICE_TAG, Q9X_SVC_EDITION, Q9X_SVC_EDITION);
 }
 
-/* Install one kernel service for user-state and system-state callers. */
+//-------------------------------------------------------------------------------------------------
+// Function:     install
+// Description:  Install one kernel service for user-state and system-state callers.
+// Parameter:    uint32_t code                    service code
+//               Q9X_SvcHandler handler           handler routine
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void install(uint32_t code, Q9X_SvcHandler handler)
 {
     install_for(Q9X_SVC_USER | Q9X_SVC_SYSTEM, code, handler);
 }
 
-/*
- * Q9X_SvcInstall
- * Allocate the two dispatch tables, publish them in the system globals,
- * fill in the kernel's own services and hook the system call vector.
- *
- * Parameters:
- *   None.
- * Returns:
- *   Q9_ERR_OK or Q9_ERR_MEMFUL.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_SvcInstall
+// Description:  Allocate the two dispatch tables, publish them in the system globals, fill in the
+//               kernel's own services and hook the system call vector.
+// Parameter:    void                             no parameter
+// Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_MEMFUL.
+//-------------------------------------------------------------------------------------------------
 uint32_t Q9X_SvcInstall(void)
 {
     Q9X_SvcSlot *user = Q9X_KAlloc(Q9X_SVC_COUNT * sizeof(Q9X_SvcSlot));

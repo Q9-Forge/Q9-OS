@@ -1,21 +1,29 @@
-/*
- * File:        q9x86_arena.c
- * Description: System memory arena. Free blocks are kept in one
- *              address-sorted list and merged with their neighbours;
- *              requests are served from the highest fitting block.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_arena.c
+//
+// Description:  System memory arena. Free blocks are kept in one address-sorted list and merged
+//               with their neighbours; requests are served from the highest fitting block.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_arena.h"
 #include "q9x86_errno.h"
 
-/* Round a size up to the arena granule; returns 0 on overflow. */
+//-------------------------------------------------------------------------------------------------
+// Function:     round_up
+// Description:  Round a size up to the arena granule; returns 0 on overflow.
+// Parameter:    size_t size                      size in bytes
+// Return:       size_t                           rounded size, 0 on overflow
+//-------------------------------------------------------------------------------------------------
 static size_t round_up(size_t size)
 {
     size_t rounded = (size + (Q9X_ARENA_GRANULE - 1U))
@@ -24,18 +32,16 @@ static size_t round_up(size_t size)
     return rounded < size ? 0U : rounded;
 }
 
-/*
- * insert_free
- * Link [address, address+size) into the free list and merge it with
- * directly adjacent free blocks.
- *
- * Parameters:
- *   arena   - arena control block
- *   address - granule-aligned start of the block
- *   size    - granule-aligned size, > 0
- * Returns:
- *   Q9_ERR_OK, or Q9_ERR_BPADDR when the block overlaps free memory.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     insert_free
+// Description:  Link [address, address+size) into the free list and merge it with directly
+//               adjacent free blocks.
+// Parameter:    Q9X_Arena *arena                 arena control block
+//               uintptr_t address                granule-aligned start of the block
+//               size_t size                      granule-aligned size, > 0
+// Return:       uint32_t                         Q9_ERR_OK, or Q9_ERR_BPADDR when the block
+//                                                overlaps free memory.
+//-------------------------------------------------------------------------------------------------
 static uint32_t insert_free(Q9X_Arena *arena, uintptr_t address, size_t size)
 {
     Q9X_ArenaBlock *previous = NULL;
@@ -71,15 +77,12 @@ static uint32_t insert_free(Q9X_Arena *arena, uintptr_t address, size_t size)
     return Q9_ERR_OK;
 }
 
-/*
- * Q9X_ArenaInit
- * Reset an arena to the empty state.
- *
- * Parameters:
- *   arena - arena control block
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_ArenaInit
+// Description:  Reset an arena to the empty state.
+// Parameter:    Q9X_Arena *arena                 arena control block
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 void Q9X_ArenaInit(Q9X_Arena *arena)
 {
     arena->free_list = NULL;
@@ -87,18 +90,16 @@ void Q9X_ArenaInit(Q9X_Arena *arena)
     arena->free_size = 0U;
 }
 
-/*
- * Q9X_ArenaAddRegion
- * Add a RAM region to the arena. Start is rounded up and end rounded
- * down to the granule.
- *
- * Parameters:
- *   arena - arena control block
- *   base  - start of the region
- *   size  - size of the region in bytes
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_PARAM (region too small) or Q9_ERR_BPADDR (overlap).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_ArenaAddRegion
+// Description:  Add a RAM region to the arena. Start is rounded up and end rounded down to the
+//               granule.
+// Parameter:    Q9X_Arena *arena                 arena control block
+//               void *base                       start of the region
+//               size_t size                      size of the region in bytes
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_PARAM (region too small) or
+//                                                Q9_ERR_BPADDR (overlap).
+//-------------------------------------------------------------------------------------------------
 uint32_t Q9X_ArenaAddRegion(Q9X_Arena *arena, void *base, size_t size)
 {
     uintptr_t start = (uintptr_t)base;
@@ -120,19 +121,18 @@ uint32_t Q9X_ArenaAddRegion(Q9X_Arena *arena, void *base, size_t size)
     return error;
 }
 
-/*
- * Q9X_ArenaAlloc
- * Allocate memory from the highest free block that fits. The block is
- * carved from the end of the free block, so the list needs no relinking
- * unless the block is used up completely.
- *
- * Parameters:
- *   arena - arena control block
- *   size  - in: requested bytes, out: granted bytes (rounded up)
- *   block - receives the block address
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_PARAM (zero/overflowing size) or Q9_ERR_MEMFUL.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_ArenaAlloc
+// Description:  Allocate memory from the highest free block that fits. The block is carved from
+//               the end of the free block, so the list needs no relinking unless the block is used
+//               up completely.
+// Parameter:    Q9X_Arena *arena                 arena control block
+//               size_t *size                     in: requested bytes, out: granted bytes (rounded
+//                                                up)
+//               void **block                     receives the block address
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_PARAM (zero/overflowing size)
+//                                                or Q9_ERR_MEMFUL.
+//-------------------------------------------------------------------------------------------------
 uint32_t Q9X_ArenaAlloc(Q9X_Arena *arena, size_t *size, void **block)
 {
     Q9X_ArenaBlock *previous = NULL;
@@ -175,17 +175,16 @@ uint32_t Q9X_ArenaAlloc(Q9X_Arena *arena, size_t *size, void **block)
     return Q9_ERR_OK;
 }
 
-/*
- * Q9X_ArenaFree
- * Return a block to the arena.
- *
- * Parameters:
- *   arena - arena control block
- *   block - block address as returned by Q9X_ArenaAlloc
- *   size  - block size (rounded up to the granule like on allocation)
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_PARAM or Q9_ERR_BPADDR (misaligned or already free).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_ArenaFree
+// Description:  Return a block to the arena.
+// Parameter:    Q9X_Arena *arena                 arena control block
+//               void *block                      block address as returned by Q9X_ArenaAlloc
+//               size_t size                      block size (rounded up to the granule like on
+//                                                allocation)
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_PARAM or Q9_ERR_BPADDR
+//                                                (misaligned or already free).
+//-------------------------------------------------------------------------------------------------
 uint32_t Q9X_ArenaFree(Q9X_Arena *arena, void *block, size_t size)
 {
     size_t need;
@@ -207,15 +206,12 @@ uint32_t Q9X_ArenaFree(Q9X_Arena *arena, void *block, size_t size)
     return error;
 }
 
-/*
- * Q9X_ArenaLargestFree
- * Find the size of the largest contiguous free block.
- *
- * Parameters:
- *   arena - arena control block
- * Returns:
- *   Size in bytes, 0 when nothing is free.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_ArenaLargestFree
+// Description:  Find the size of the largest contiguous free block.
+// Parameter:    const Q9X_Arena *arena           arena control block
+// Return:       size_t                           Size in bytes, 0 when nothing is free.
+//-------------------------------------------------------------------------------------------------
 size_t Q9X_ArenaLargestFree(const Q9X_Arena *arena)
 {
     const Q9X_ArenaBlock *current;

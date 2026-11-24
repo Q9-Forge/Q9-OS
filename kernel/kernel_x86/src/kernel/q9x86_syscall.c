@@ -1,23 +1,20 @@
-/*
- * File:        q9x86_syscall.c
- * Description: System call dispatcher following the rules of the
- *              Q9/x86 kernel: table chosen by the caller's state,
- *              unknown code -> QErr$UnkSvc, edition out of range -> QErr$Param.
- * Owner:       afoe
- * Version:     0.4.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-14  fbl   Q9X_SVC_NO_STATUS: service result that leaves
- *                          the parameter block untouched (Q$RTE).
- *   3    2026-11-15  fbl   Q9 compatibility: user/system tables,
- *                          edition check, error code at offset 4. The
- *                          parameter size is not checked.
- *   4    2026-11-15  fbl   16-byte slots, Q9X_SvcRegister
- *                          for 14-byte service records, invoke callback.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_syscall.c
+//
+// Description:  System call dispatcher following the rules of the Q9/x86 kernel: table chosen by
+//               the caller's state, unknown code -> QErr$UnkSvc, edition out of range ->
+//               QErr$Param.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_syscall.h"
 #include "q9x86_errno.h"
@@ -31,48 +28,70 @@
 #define REC_EMIN     10U    /* u16 lowest edition */
 #define REC_EMAX     12U    /* u16 highest edition */
 
-/* Read a little-endian 16-bit field of a parameter block. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_PbGet16
+// Description:  Read a little-endian 16-bit field of a parameter block.
+// Parameter:    const uint8_t *block             parameter block of the call
+//               uint32_t offset                  offset
+// Return:       uint16_t                         value
+//-------------------------------------------------------------------------------------------------
 uint16_t Q9X_PbGet16(const uint8_t *block, uint32_t offset)
 {
     return (uint16_t)(block[offset] | ((uint16_t)block[offset + 1U] << 8));
 }
 
-/* Read a little-endian 32-bit field of a parameter block. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_PbGet32
+// Description:  Read a little-endian 32-bit field of a parameter block.
+// Parameter:    const uint8_t *block             parameter block of the call
+//               uint32_t offset                  offset
+// Return:       uint32_t                         value
+//-------------------------------------------------------------------------------------------------
 uint32_t Q9X_PbGet32(const uint8_t *block, uint32_t offset)
 {
     return (uint32_t)Q9X_PbGet16(block, offset)
         | ((uint32_t)Q9X_PbGet16(block, offset + 2U) << 16);
 }
 
-/* Write a little-endian 16-bit field of a parameter block. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_PbPut16
+// Description:  Write a little-endian 16-bit field of a parameter block.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               uint32_t offset                  offset
+//               uint16_t value                   value
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_PbPut16(uint8_t *block, uint32_t offset, uint16_t value)
 {
     block[offset] = (uint8_t)value;
     block[offset + 1U] = (uint8_t)(value >> 8);
 }
 
-/* Write a little-endian 32-bit field of a parameter block. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_PbPut32
+// Description:  Write a little-endian 32-bit field of a parameter block.
+// Parameter:    uint8_t *block                   parameter block of the call
+//               uint32_t offset                  offset
+//               uint32_t value                   value
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_PbPut32(uint8_t *block, uint32_t offset, uint32_t value)
 {
     Q9X_PbPut16(block, offset, (uint16_t)value);
     Q9X_PbPut16(block, offset + 2U, (uint16_t)(value >> 16));
 }
 
-/*
- * Q9X_SvcInit
- * Bind both dispatch tables to their storage. Every slot starts as
- * "unknown service" with the widest edition range
- * default slot.
- *
- * Parameters:
- *   table  - dispatch tables
- *   user   - storage for count slots (user-state callers)
- *   system - storage for count slots (system-state callers)
- *   count  - number of function codes
- *   invoke - callback that runs a slot's routine
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_SvcInit
+// Description:  Bind both dispatch tables to their storage. Every slot starts as "unknown service"
+//               with the widest edition range default slot.
+// Parameter:    Q9X_SvcTable *table              dispatch tables
+//               Q9X_SvcSlot *user                storage for count slots (user-state callers)
+//               Q9X_SvcSlot *system              storage for count slots (system-state callers)
+//               uint32_t count                   number of function codes
+//               Q9X_SvcInvoke invoke             callback that runs a slot's routine
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 void Q9X_SvcInit(Q9X_SvcTable *table, Q9X_SvcSlot *user, Q9X_SvcSlot *system,
                  uint32_t count, Q9X_SvcInvoke invoke)
 {
@@ -92,22 +111,20 @@ void Q9X_SvcInit(Q9X_SvcTable *table, Q9X_SvcSlot *user, Q9X_SvcSlot *system,
     }
 }
 
-/*
- * Q9X_SvcSet
- * Install or remove (routine == 0) a service.
- *
- * Parameters:
- *   table       - dispatch tables
- *   flags       - Q9X_SVC_USER and/or Q9X_SVC_SYSTEM
- *   code        - function code
- *   routine     - service routine
- *   data        - data pointer for the routine
- *   reserved    - value of the reserved slot field
- *   edition_min - lowest block edition the routine accepts
- *   edition_max - highest block edition the routine accepts
- * Returns:
- *   Q9_ERR_OK or Q9_ERR_UNKSVC for a code outside the tables.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_SvcSet
+// Description:  Install or remove (routine == 0) a service.
+// Parameter:    Q9X_SvcTable *table              dispatch tables
+//               uint32_t flags                   Q9X_SVC_USER and/or Q9X_SVC_SYSTEM
+//               uint32_t code                    function code
+//               uint32_t routine                 service routine
+//               uint32_t data                    data pointer for the routine
+//               uint32_t reserved                value of the reserved slot field
+//               uint16_t edition_min             lowest block edition the routine accepts
+//               uint16_t edition_max             highest block edition the routine accepts
+// Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_UNKSVC for a code outside the
+//                                                tables.
+//-------------------------------------------------------------------------------------------------
 uint32_t Q9X_SvcSet(Q9X_SvcTable *table, uint32_t flags, uint32_t code,
                     uint32_t routine, uint32_t data, uint32_t reserved,
                     uint16_t edition_min, uint16_t edition_max)
@@ -128,20 +145,17 @@ uint32_t Q9X_SvcSet(Q9X_SvcTable *table, uint32_t flags, uint32_t code,
     return Q9_ERR_OK;
 }
 
-/*
- * Q9X_SvcRegister
- * Install an array of service records as a system module passes it to
- * Q$Ssvc. Records with a code outside the tables are skipped.
- *
- * Parameters:
- *   table        - dispatch tables
- *   flags        - Q9X_SVC_USER and/or Q9X_SVC_SYSTEM
- *   records      - record_count records of Q9X_SVC_RECORD_SIZE bytes
- *   record_count - number of records
- *   data         - data pointer handed to every routine
- * Returns:
- *   Q9_ERR_OK, or Q9_ERR_BPADDR when records is NULL.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_SvcRegister
+// Description:  Install an array of service records as a system module passes it to Q$Ssvc.
+//               Records with a code outside the tables are skipped.
+// Parameter:    Q9X_SvcTable *table              dispatch tables
+//               uint32_t flags                   Q9X_SVC_USER and/or Q9X_SVC_SYSTEM
+//               const uint8_t *records           record_count records of Q9X_SVC_RECORD_SIZE bytes
+//               uint32_t record_count            number of records
+//               uint32_t data                    data pointer handed to every routine
+// Return:       uint32_t                         Q9_ERR_OK, or Q9_ERR_BPADDR when records is NULL.
+//-------------------------------------------------------------------------------------------------
 uint32_t Q9X_SvcRegister(Q9X_SvcTable *table, uint32_t flags,
                          const uint8_t *records, uint32_t record_count,
                          uint32_t data)
@@ -162,19 +176,16 @@ uint32_t Q9X_SvcRegister(Q9X_SvcTable *table, uint32_t flags,
     return Q9_ERR_OK;
 }
 
-/*
- * Q9X_SvcDispatch
- * Run one system call and store its error code in the block.
- *
- * Parameters:
- *   table        - dispatch tables
- *   block        - caller's parameter block
- *   system_state - non-zero: caller runs in system state
- *   context      - passed through to the invoke callback
- * Returns:
- *   The error code (also stored at Q9X_PB_ERROR unless the routine
- *   returned Q9X_SVC_NO_STATUS).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_SvcDispatch
+// Description:  Run one system call and store its error code in the block.
+// Parameter:    const Q9X_SvcTable *table        dispatch tables
+//               uint8_t *block                   caller's parameter block
+//               int system_state                 non-zero: caller runs in system state
+//               void *context                    passed through to the invoke callback
+// Return:       uint32_t                         The error code (also stored at Q9X_PB_ERROR
+//                                                unless the routine returned Q9X_SVC_NO_STATUS).
+//-------------------------------------------------------------------------------------------------
 uint32_t Q9X_SvcDispatch(const Q9X_SvcTable *table, uint8_t *block,
                          int system_state, void *context)
 {

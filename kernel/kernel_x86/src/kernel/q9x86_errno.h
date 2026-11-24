@@ -1,26 +1,18 @@
-/*
- * File:        q9x86_errno.h
- * Description: Kernel error codes of the Q9-OS x86 kernel.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-14  fbl   QErr$NoChld, QErr$PrcAbt, QErr$USigP.
- *   3    2026-11-15  fbl   QErr$Permit (Q$Setsys),
- *                          QErr$NotMe, QErr$VctBsy (Q$Irq); event and lock
- *                          errors; QErr$DeadLk.
- *   4    2026-11-15  fbl   QErr$NEMod (fork of a non-program module); no
- *                          clock (Q$Alarm); bad exception vector (Q$Strap).
- *   5    2026-11-16  fbl   QErr$BMCRC (Q$Vmodul).
- *   6    2026-11-17  fbl   QErr$ITrap (Q$Tlink, trap calls); 0xB1 (wait for
- *                          one child ended by a signal).
- *   7    2026-11-17  fbl   0xED, 0xDF (Q$Mem); usemaphore errors 0xB5,
- *                          0xB6 and EAGAIN 0x70001.
- *   8    2026-11-17  fbl   QErr$DNE (Q$Delmdir), thread state 0xB0001.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_errno.h
+//
+// Description:  Kernel error codes of the Q9-OS x86 kernel.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_ERRNO_H
 #define Q9X86_ERRNO_H

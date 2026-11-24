@@ -1,33 +1,44 @@
-/*
- * File:        test_q9x86_module.c
- * Description: Host regression tests for the Q9/x86 module loader
- *              primitives (q9x86_module.c).
- * Owner:       afoe
- * Version:     0.2.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-10  afoe  Initial version.
- *   2    2026-11-14  fbl   File header; tests for large data/stack sizes,
- *                          size overflow, truncated name, revision/edition.
- *   3    2026-11-14  fbl   Parity word is the complement of the XOR; the
- *                          old "XOR = 0" rule must be rejected.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         test_q9x86_module.c
+//
+// Description:  Host regression tests for the Q9/x86 module loader primitives (q9x86_module.c).
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_module.h"
 
 #include <assert.h>
 #include <string.h>
 
-/* Store a little-endian 16-bit value. */
+//-------------------------------------------------------------------------------------------------
+// Function:     put_u16
+// Description:  Store a little-endian 16-bit value.
+// Parameter:    uint8_t *p                       process
+//               uint16_t value                   value
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void put_u16(uint8_t *p, uint16_t value)
 {
     p[0] = (uint8_t)value;
     p[1] = (uint8_t)(value >> 8);
 }
 
-/* Store a little-endian 32-bit value. */
+//-------------------------------------------------------------------------------------------------
+// Function:     put_u32
+// Description:  Store a little-endian 32-bit value.
+// Parameter:    uint8_t *p                       process
+//               uint32_t value                   value
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void put_u32(uint8_t *p, uint32_t value)
 {
     p[0] = (uint8_t)value;
@@ -36,7 +47,12 @@ static void put_u32(uint8_t *p, uint32_t value)
     p[3] = (uint8_t)(value >> 24);
 }
 
-/* Recompute the header parity word after a header field was changed. */
+//-------------------------------------------------------------------------------------------------
+// Function:     refresh_header_parity
+// Description:  Recompute the header parity word after a header field was changed.
+// Parameter:    uint8_t *module                  module header
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void refresh_header_parity(uint8_t *module)
 {
     uint16_t checksum = 0;
@@ -48,7 +64,12 @@ static void refresh_header_parity(uint8_t *module)
     put_u16(module + Q9X_MH_PARITY, (uint16_t)~checksum);
 }
 
-/* Build a minimal valid 144-byte system module named "kernel". */
+//-------------------------------------------------------------------------------------------------
+// Function:     make_module
+// Description:  Build a minimal valid 144-byte system module named "kernel".
+// Parameter:    uint8_t *module                  module header
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void make_module(uint8_t *module)
 {
     memset(module, 0, 160);
@@ -65,6 +86,12 @@ static void make_module(uint8_t *module)
     refresh_header_parity(module);
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:     main
+// Description:  Host test of q9x86_module.c.
+// Parameter:    void                             no parameter
+// Return:       int                              0 when all checks passed
+//-------------------------------------------------------------------------------------------------
 int main(void)
 {
     uint8_t module[160];

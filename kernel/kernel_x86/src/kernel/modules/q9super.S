@@ -1,17 +1,19 @@
-/*
- * File:        q9super.S
- * Description: Test module "q9super": carries the supervisor-state
- *              attribute and therefore runs in ring 0. Checks its
- *              privilege level and executes a privileged instruction.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-15  fbl   Ends with Q$Exit instead of RET.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9super.S
+//
+// Description:  Test module "q9super": carries the supervisor-state attribute and therefore runs
+//               in ring 0. Checks its privilege level and executes a privileged instruction.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
 #include "modmac.inc"
@@ -26,15 +28,13 @@ msg_super:
     .equ MSG_SUPER_LEN, . - msg_super
 
     .balign 4
-/*
- * mod_entry
- * Process entry (system state).
- *
- * Parameters:
- *   EAX - process parameter, EBX - static data base
- * Returns:
- *   EAX - exit status: 0, or 9 when not running in ring 0
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     mod_entry
+// Description:  Process entry (system state).
+// Parameter:    EAX                              process parameter
+//               EBX                              static data base
+// Return:       EAX - exit status: 0, or 9 when not running in ring 0
+//-------------------------------------------------------------------------------------------------
 mod_entry:
     call base
 base:

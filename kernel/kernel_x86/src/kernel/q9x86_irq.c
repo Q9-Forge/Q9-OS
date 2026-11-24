@@ -1,15 +1,19 @@
-/*
- * File:        q9x86_irq.c
- * Description: PC interrupt hardware: 8259 PIC pair (remap, mask, EOI)
- *              and 8254 PIT channel 0 as the system tick source.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_irq.c
+//
+// Description:  PC interrupt hardware: 8259 PIC pair (remap, mask, EOI) and 8254 PIT channel 0 as
+//               the system tick source.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_cpu.h"
 
@@ -23,22 +27,24 @@
 #define PIT_MODE   0x43U
 #define PIT_HZ     1193182U     /* PIT input clock */
 
-/* Short delay for old PICs: write to the unused POST port. */
+//-------------------------------------------------------------------------------------------------
+// Function:     io_wait
+// Description:  Short delay for old PICs: write to the unused POST port.
+// Parameter:    void                             no parameter
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void io_wait(void)
 {
     Q9X_Out8(0x80U, 0U);
 }
 
-/*
- * Q9X_PicInit
- * Initialize both PICs: IRQ0-7 -> vectors 0x20-0x27, IRQ8-15 ->
- * 0x28-0x2F, 8086 mode, all lines masked.
- *
- * Parameters:
- *   None.
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_PicInit
+// Description:  Initialize both PICs: IRQ0-7 -> vectors 0x20-0x27, IRQ8-15 -> 0x28-0x2F, 8086
+//               mode, all lines masked.
+// Parameter:    void                             no parameter
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 void Q9X_PicInit(void)
 {
     Q9X_Out8(PIC1_CMD, 0x11U);                  /* ICW1: init, expect ICW4 */
@@ -61,15 +67,12 @@ void Q9X_PicInit(void)
     Q9X_Out8(PIC2_DATA, 0xFFU);
 }
 
-/*
- * Q9X_PicUnmask
- * Enable one IRQ line; lines 8-15 also open the cascade (IRQ2).
- *
- * Parameters:
- *   irq - IRQ number 0..15
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_PicUnmask
+// Description:  Enable one IRQ line; lines 8-15 also open the cascade (IRQ2).
+// Parameter:    uint8_t irq                      IRQ number 0..15
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 void Q9X_PicUnmask(uint8_t irq)
 {
     if (irq >= 8U) {
@@ -79,15 +82,12 @@ void Q9X_PicUnmask(uint8_t irq)
     Q9X_Out8(PIC1_DATA, (uint8_t)(Q9X_In8(PIC1_DATA) & ~(1U << irq)));
 }
 
-/*
- * Q9X_PicEoi
- * Send end-of-interrupt for an IRQ (to both PICs for lines 8-15).
- *
- * Parameters:
- *   irq - IRQ number 0..15
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_PicEoi
+// Description:  Send end-of-interrupt for an IRQ (to both PICs for lines 8-15).
+// Parameter:    uint8_t irq                      IRQ number 0..15
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 void Q9X_PicEoi(uint8_t irq)
 {
     if (irq >= 8U)
@@ -95,15 +95,12 @@ void Q9X_PicEoi(uint8_t irq)
     Q9X_Out8(PIC1_CMD, PIC_EOI);
 }
 
-/*
- * Q9X_PitInit
- * Program PIT channel 0 as a square-wave generator on IRQ0.
- *
- * Parameters:
- *   hz - tick frequency (19..1193182)
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_PitInit
+// Description:  Program PIT channel 0 as a square-wave generator on IRQ0.
+// Parameter:    uint32_t hz                      tick frequency (19..1193182)
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 void Q9X_PitInit(uint32_t hz)
 {
     uint32_t divisor = PIT_HZ / hz;

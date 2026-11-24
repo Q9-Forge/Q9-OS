@@ -1,39 +1,19 @@
-/*
- * File:        q9x86_proc.h
- * Description: Process descriptor, process table and scheduler queues
- *              (portable part, host-testable).
- * Owner:       afoe
- * Version:     0.2.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-14  fbl   States WAITING/ZOMBIE, kernel stack and user
- *                          state, Q$Wait and signal intercept fields,
- *                          Q9X_SchedRemove.
- *   3    2026-11-14  fbl   Per-process list of Q$SRqMem blocks.
- *   4    2026-11-15  fbl   Trap frame is 0x40 bytes (Q9 layout).
- *   5    2026-11-15  fbl   Pointers to the Q9 descriptor and data.
- *   6    2026-11-15  fbl   Interrupt nesting depth per process, pending
- *                          kill for processes in system state; event
- *                          and lock wait fields; subroutine libraries.
- *   7    2026-11-15  fbl   Signal mask level (Q$Sigmask).
- *   8    2026-11-16  fbl   Semaphore wait block (Q$Sema).
- *   9    2026-11-17  fbl   Trap handler slots (Q$Tlink); 1024 memory
- *                          blocks per process; pending wake-up mark;
- *                          child waited for; linked usemaphores.
- *   10   2026-11-17  fbl   Threads: main process, thread count, flags,
- *                          exchanged word, own stack; state THREADEND.
- *   11   2026-11-17  fbl   End notification (service 93); state
- *                          ALLOCATED (Q$Allprc).
- *   12   2026-11-24  fbl   Signal queue size per process (Q$Sigrs);
- *                          state SUSPENDED (Q$Sspd); minimum priority in
- *                          the scheduler; Q$Sleep block, wake-up time and
- *                          signal (remaining time and signal reported);
- *                          data areas of the libraries; debugging fields
- *                          and state DEBUG.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_proc.h
+//
+// Description:  Process descriptor, process table and scheduler queues (portable part,
+//               host-testable).
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_PROC_H
 #define Q9X86_PROC_H

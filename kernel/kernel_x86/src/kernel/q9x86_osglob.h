@@ -1,22 +1,19 @@
-/*
- * File:        q9x86_osglob.h
- * Description: Field offsets of the system globals block in the layout
- *              of Q9/x86. System modules reach this block through
- *              FS:[0] and read or call into it directly.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-15  fbl   Initial version.
- *   2    2026-11-15  fbl   Process table; process pointers now refer to
- *                          descriptors in the Q9 layout.
- *   3    2026-11-15  fbl   Minimum priority and maximum age; limit of
- *                          Q$Getsys/Q$Setsys; Q$Irq table and node;
- *                          time counters, event table.
- *   4    2026-11-15  fbl   Module directory and address tree.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_osglob.h
+//
+// Description:  Field offsets of the system globals block in the layout of Q9/x86. System modules
+//               reach this block through FS:[0] and read or call into it directly.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_OSGLOB_H
 #define Q9X86_OSGLOB_H

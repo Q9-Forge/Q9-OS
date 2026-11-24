@@ -1,16 +1,19 @@
-/*
- * File:        q9x86_alarm.h
- * Description: Alarms (Q$Alarm): signals to a process (user state) or
- *              routines of system modules (system state) after a time,
- *              cyclically or at an absolute time.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-15  fbl   Initial version.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_alarm.h
+//
+// Description:  Alarms (Q$Alarm): signals to a process (user state) or routines of system modules
+//               (system state) after a time, cyclically or at an absolute time.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_ALARM_H
 #define Q9X86_ALARM_H

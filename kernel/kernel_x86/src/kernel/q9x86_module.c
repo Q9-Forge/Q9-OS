@@ -1,23 +1,18 @@
-/*
- * File:        q9x86_module.c
- * Description: Bounds-checked Q9/x86 module header handling and
- *              initialized-data relocation.
- * Owner:       afoe
- * Version:     0.2.0
- * Date:        2026-11-14
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-10  afoe  Initial version: header validation, relocation.
- *   2    2026-11-14  fbl   File/function headers. Fixed the data/stack size
- *                          check: both describe run-time memory and are not
- *                          bounded by the module size. Decode revision and
- *                          edition.
- *   3    2026-11-14  fbl   Header parity corrected: XOR of all 44 words is
- *                          $FFFF, not 0 (every existing module was
- *                          rejected before).
- *   4    2026-11-15  fbl   Decode the data bias.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_module.c
+//
+// Description:  Bounds-checked Q9/x86 module header handling and initialized-data relocation.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_module.h"
 #include "q9x86_string.h"
@@ -26,13 +21,23 @@
 
 /* ---- little-endian byte access helpers -------------------------------- */
 
-/* Read an unaligned little-endian 16-bit value. */
+//-------------------------------------------------------------------------------------------------
+// Function:     read_u16_le
+// Description:  Read an unaligned little-endian 16-bit value.
+// Parameter:    const uint8_t *p                 process
+// Return:       uint16_t                         value
+//-------------------------------------------------------------------------------------------------
 static uint16_t read_u16_le(const uint8_t *p)
 {
     return (uint16_t)(p[0] | ((uint16_t)p[1] << 8));
 }
 
-/* Read an unaligned little-endian 32-bit value. */
+//-------------------------------------------------------------------------------------------------
+// Function:     read_u32_le
+// Description:  Read an unaligned little-endian 32-bit value.
+// Parameter:    const uint8_t *p                 process
+// Return:       uint32_t                         value
+//-------------------------------------------------------------------------------------------------
 static uint32_t read_u32_le(const uint8_t *p)
 {
     return (uint32_t)p[0]
@@ -41,7 +46,13 @@ static uint32_t read_u32_le(const uint8_t *p)
         | ((uint32_t)p[3] << 24);
 }
 
-/* Write an unaligned little-endian 32-bit value. */
+//-------------------------------------------------------------------------------------------------
+// Function:     write_u32_le
+// Description:  Write an unaligned little-endian 32-bit value.
+// Parameter:    uint8_t *p                       process
+//               uint32_t value                   value
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void write_u32_le(uint8_t *p, uint32_t value)
 {
     p[0] = (uint8_t)value;
@@ -50,25 +61,32 @@ static void write_u32_le(uint8_t *p, uint32_t value)
     p[3] = (uint8_t)(value >> 24);
 }
 
-/* Return non-zero when [offset, offset+length) lies inside [0, size). */
+//-------------------------------------------------------------------------------------------------
+// Function:     range_is_inside
+// Description:  Whether [offset, offset+length) lies inside [0, size).
+// Parameter:    uint32_t offset                  offset
+//               uint32_t length                  length in bytes
+//               uint32_t size                    size in bytes
+// Return:       int                              non-zero when inside
+//-------------------------------------------------------------------------------------------------
 static int range_is_inside(uint32_t offset, uint32_t length, uint32_t size)
 {
     return offset <= size && length <= size - offset;
 }
 
-/*
- * apply_relocation_list
- * Walk one terminated list of {high_word, count, offsets...} blocks and add
- * base to every referenced 32-bit value in the data area.
- *
- * Parameters:
- *   module, module_size - module image holding the list
- *   data, data_size     - static data area that is patched
- *   cursor              - in: list start offset, out: offset after the list
- *   base                - value added to each referenced location
- * Returns:
- *   1 on success, 0 when the list leaves the module or the data area.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     apply_relocation_list
+// Description:  Walk one terminated list of {high_word, count, offsets...} blocks and add base to
+//               every referenced 32-bit value in the data area.
+// Parameter:    const uint8_t *module            module image holding the list
+//               uint32_t module_size             module image holding the list
+//               uint8_t *data                    static data area that is patched
+//               uint32_t data_size               static data area that is patched
+//               uint32_t *cursor                 in: list start offset, out: offset after the list
+//               uint32_t base                    value added to each referenced location
+// Return:       int                              1 on success, 0 when the list leaves the module
+//                                                or the data area.
+//-------------------------------------------------------------------------------------------------
 static int apply_relocation_list(const uint8_t *module,
                                  uint32_t module_size,
                                  uint8_t *data,
@@ -195,16 +213,14 @@ enum Q9X_ModuleError Q9X_ValidateModule(const uint8_t *module,
     return Q9X_MODULE_OK;
 }
 
-/*
- * Q9X_ModuleEntry
- * Compute the absolute execution entry of a loaded module.
- *
- * Parameters:
- *   module       - raw module bytes
- *   load_address - address the module is executed at
- * Returns:
- *   load_address + header field exec, or 0 when module is NULL.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_ModuleEntry
+// Description:  Compute the absolute execution entry of a loaded module.
+// Parameter:    const uint8_t *module            raw module bytes
+//               uint32_t load_address            address the module is executed at
+// Return:       uint32_t                         load_address + header field exec, or 0 when
+//                                                module is NULL.
+//-------------------------------------------------------------------------------------------------
 uint32_t Q9X_ModuleEntry(const uint8_t *module, uint32_t load_address)
 {
     if (module == NULL)
@@ -212,15 +228,13 @@ uint32_t Q9X_ModuleEntry(const uint8_t *module, uint32_t load_address)
     return load_address + read_u32_le(module + Q9X_MH_EXEC);
 }
 
-/*
- * Q9X_ModuleRequiresRelocation
- * Tell whether a module carries initialized-data or reference tables.
- *
- * Parameters:
- *   info - decoded header
- * Returns:
- *   Non-zero when header field idata or header field idref is present.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_ModuleRequiresRelocation
+// Description:  Tell whether a module carries initialized-data or reference tables.
+// Parameter:    const Q9X_ModuleInfo *info       decoded header
+// Return:       int                              Non-zero when header field idata or header field
+//                                                idref is present.
+//-------------------------------------------------------------------------------------------------
 int Q9X_ModuleRequiresRelocation(const Q9X_ModuleInfo *info)
 {
     return info != NULL && (info->idata_offset != 0U || info->idref_offset != 0U);

@@ -1,25 +1,21 @@
-/*
- * File:        q9x86_event.c
- * Description: Q9 events (Q$Event). Named events with a 32-bit
- *              value, wait and signal increments; processes wait for a
- *              value range or for bit patterns and are woken when an
- *              operation changes the value. Table, records and the
- *              operation rules follow the Q9 interface.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-15  fbl   Initial version.
- *   2    2026-11-15  fbl   The system process waits for an event with
- *                          interrupts enabled (coldstart disk access).
- *   3    2026-11-17  fbl   EV_TRYWAIT; usemaphores (Q$Usema): P, try P,
- *                          V, reset, release at the owner's end.
- *   4    2026-11-24  fbl   Q9X_EventWake (activation without a signal);
- *                          a pending wake-up mark ends a wait at once;
- *                          table size from the init module.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_event.c
+//
+// Description:  Q9 events (Q$Event). Named events with a 32-bit value, wait and signal increments;
+//               processes wait for a value range or for bit patterns and are woken when an
+//               operation changes the value. Table, records and the operation rules follow the Q9
+//               interface.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_event.h"
 #include "q9x86_errno.h"
@@ -64,7 +60,13 @@ static uint8_t *event_table;    /* globals +0x70 */
 
 /* ---- small helpers --------------------------------------------------------- */
 
-/* 32-bit signed addition clamped to the int32 range. */
+//-------------------------------------------------------------------------------------------------
+// Function:     sat_add
+// Description:  32-bit signed addition clamped to the int32 range.
+// Parameter:    int32_t a                        first value
+//               int32_t b                        second value
+// Return:       int32_t                          clamped sum
+//-------------------------------------------------------------------------------------------------
 static int32_t sat_add(int32_t a, int32_t b)
 {
     int64_t sum = (int64_t)a + (int64_t)b;
@@ -76,33 +78,69 @@ static int32_t sat_add(int32_t a, int32_t b)
     return (int32_t)sum;
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:     ev_value
+// Description:  Current value of an event.
+// Parameter:    const uint8_t *ev                event record
+// Return:       int32_t                          event value
+//-------------------------------------------------------------------------------------------------
 static int32_t ev_value(const uint8_t *ev)
 {
     return (int32_t)Q9X_PbGet32(ev, Q9X_EVR_VALUE);
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:     ev_set_value
+// Description:  Set the value of an event.
+// Parameter:    uint8_t *ev                      event record
+//               int32_t value                    value
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void ev_set_value(uint8_t *ev, int32_t value)
 {
     Q9X_PbPut32(ev, Q9X_EVR_VALUE, (uint32_t)value);
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:     slot_entry
+// Description:  Entry of slot index in the event table (odd = free).
+// Parameter:    uint32_t index                   slot number, from 1
+// Return:       uint8_t *                        event record or free marker
+//-------------------------------------------------------------------------------------------------
 static uint8_t *slot_entry(uint32_t index)
 {
     return (uint8_t *)Q9X_PbGet32(event_table, 4U * index);
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:     slot_set
+// Description:  Set the entry of slot index in the event table.
+// Parameter:    uint32_t index                   slot number, from 1
+//               uint32_t value                   value
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void slot_set(uint32_t index, uint32_t value)
 {
     Q9X_PbPut32(event_table, 4U * index, value);
 }
 
-/* Upper-case ASCII letter for name comparisons. */
+//-------------------------------------------------------------------------------------------------
+// Function:     fold
+// Description:  Upper-case ASCII letter for name comparisons.
+// Parameter:    char c                           character
+// Return:       char                             upper-case character
+//-------------------------------------------------------------------------------------------------
 static char fold(char c)
 {
     return (c >= 'a' && c <= 'z') ? (char)(c - 'a' + 'A') : c;
 }
 
-/* Length of a valid event name, 0 when invalid. */
+//-------------------------------------------------------------------------------------------------
+// Function:     name_length
+// Description:  Length of a valid event name, 0 when invalid.
+// Parameter:    const char *name                 name
+// Return:       uint32_t                         name length, 0 when invalid
+//-------------------------------------------------------------------------------------------------
 static uint32_t name_length(const char *name)
 {
     uint32_t length = 0U;
@@ -114,7 +152,12 @@ static uint32_t name_length(const char *name)
     return length <= NAME_MAX ? length : 0U;
 }
 
-/* Find a used event by name (case-insensitive); NULL when unknown. */
+//-------------------------------------------------------------------------------------------------
+// Function:     find_by_name
+// Description:  Find a used event by name (case-insensitive); NULL when unknown.
+// Parameter:    const char *name                 name
+// Return:       uint8_t *                        event record or NULL
+//-------------------------------------------------------------------------------------------------
 static uint8_t *find_by_name(const char *name)
 {
     uint32_t count = Q9X_PbGet32(event_table, 0U);
@@ -136,7 +179,12 @@ static uint8_t *find_by_name(const char *name)
     return NULL;
 }
 
-/* Event ID -> record; NULL for an invalid or stale ID. */
+//-------------------------------------------------------------------------------------------------
+// Function:     find_by_id
+// Description:  Event ID -> record; NULL for an invalid or stale ID.
+// Parameter:    uint32_t id                      process ID
+// Return:       uint8_t *                        event record or NULL
+//-------------------------------------------------------------------------------------------------
 static uint8_t *find_by_id(uint32_t id)
 {
     uint32_t index = id & 0xFFFFU;
@@ -152,12 +200,24 @@ static uint8_t *find_by_id(uint32_t id)
 
 /* ---- wait queue ------------------------------------------------------------ */
 
+//-------------------------------------------------------------------------------------------------
+// Function:     queue_first
+// Description:  First process waiting for an event.
+// Parameter:    const uint8_t *ev                event record
+// Return:       Q9X_Process *                    process or NULL
+//-------------------------------------------------------------------------------------------------
 static Q9X_Process *queue_first(const uint8_t *ev)
 {
     return (Q9X_Process *)Q9X_PbGet32(ev, Q9X_EVR_QFIRST);
 }
 
-/* Append a process to the queue of an event. */
+//-------------------------------------------------------------------------------------------------
+// Function:     queue_append
+// Description:  Append a process to the queue of an event.
+// Parameter:    uint8_t *ev                      event record
+//               Q9X_Process *p                   process
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void queue_append(uint8_t *ev, Q9X_Process *p)
 {
     Q9X_Process *last = (Q9X_Process *)Q9X_PbGet32(ev, Q9X_EVR_QLAST);
@@ -170,7 +230,13 @@ static void queue_append(uint8_t *ev, Q9X_Process *p)
     Q9X_PbPut32(ev, Q9X_EVR_QLAST, (uint32_t)p);
 }
 
-/* Remove a process from the queue of an event (no-op when absent). */
+//-------------------------------------------------------------------------------------------------
+// Function:     queue_remove
+// Description:  Remove a process from the queue of an event (no-op when absent).
+// Parameter:    uint8_t *ev                      event record
+//               Q9X_Process *p                   process
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void queue_remove(uint8_t *ev, Q9X_Process *p)
 {
     Q9X_Process *prev = NULL;
@@ -191,7 +257,13 @@ static void queue_remove(uint8_t *ev, Q9X_Process *p)
     p->wait_next = NULL;
 }
 
-/* Release a waiter: off the queue, out of its sleep. */
+//-------------------------------------------------------------------------------------------------
+// Function:     release_waiter
+// Description:  Release a waiter: off the queue, out of its sleep.
+// Parameter:    uint8_t *ev                      event record
+//               Q9X_Process *p                   process
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void release_waiter(uint8_t *ev, Q9X_Process *p)
 {
     queue_remove(ev, p);
@@ -201,22 +273,19 @@ static void release_waiter(uint8_t *ev, Q9X_Process *p)
         (void)Q9X_SchedWake(&Q9X_g.sched, p);
 }
 
-/*
- * wait_here
- * Queue the caller on an event and let it sleep until an operation or
- * a signal ends the wait. The waker writes the results into the block.
- * The system process cannot leave the CPU; it waits right here with
- * interrupts enabled until a waker (an interrupt routine) releases it.
- * This happens in the coldstart, when the I/O manager opens the system
- * disk and its driver waits for the disk interrupt.
- *
- * Parameters:
- *   ev    - event record
- *   block - caller's parameter block
- * Returns:
- *   Q9_ERR_OK (for a sleeping caller the result arrives later), or
- *   Q9_ERR_USIGP (signal 0) when a wake-up mark was pending.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     wait_here
+// Description:  Queue the caller on an event and let it sleep until an operation or a signal ends
+//               the wait. The waker writes the results into the block. The system process cannot
+//               leave the CPU; it waits right here with interrupts enabled until a waker (an
+//               interrupt routine) releases it. This happens in the coldstart, when the I/O
+//               manager opens the system disk and its driver waits for the disk interrupt.
+// Parameter:    uint8_t *ev                      event record
+//               uint8_t *block                   caller's parameter block
+// Return:       uint32_t                         Q9_ERR_OK (for a sleeping caller the result
+//                                                arrives later), or Q9_ERR_USIGP (signal 0) when a
+//                                                wake-up mark was pending.
+//-------------------------------------------------------------------------------------------------
 static uint32_t wait_here(uint8_t *ev, uint8_t *block)
 {
     Q9X_Process *cur = Q9X_g.sched.current;
@@ -241,8 +310,15 @@ static uint32_t wait_here(uint8_t *ev, uint8_t *block)
     return Q9_ERR_OK;
 }
 
-/* Whether a waiting block's condition holds for the value; TSTSET also
- * sets its bits (reported through *tstset). */
+//-------------------------------------------------------------------------------------------------
+// Function:     condition_met
+// Description:  Whether a waiting block's condition holds for the value; TSTSET also sets its bits
+//               (reported through *tstset).
+// Parameter:    uint8_t *ev                      event record
+//               const uint8_t *block             parameter block of the call
+//               int *tstset                      set to 1 when TSTSET changed the value
+// Return:       int                              non-zero when the condition holds
+//-------------------------------------------------------------------------------------------------
 static int condition_met(uint8_t *ev, const uint8_t *block, int *tstset)
 {
     uint32_t op = Q9X_PbGet16(block, Q9X_EV_OP) & ~(uint32_t)Q9X_EVOP_SEMA;
@@ -269,18 +345,15 @@ static int condition_met(uint8_t *ev, const uint8_t *block, int *tstset)
     }
 }
 
-/*
- * wake_waiters
- * Walk the queue of an event and release every waiter whose condition
- * the current value meets (only the first one unless all is set). A
- * range waiter gets the value and applies the wait increment.
- *
- * Parameters:
- *   ev  - event record
- *   all - non-zero: release every satisfied waiter
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     wake_waiters
+// Description:  Walk the queue of an event and release every waiter whose condition the current
+//               value meets (only the first one unless all is set). A range waiter gets the value
+//               and applies the wait increment.
+// Parameter:    uint8_t *ev                      event record
+//               int all                          non-zero: release every satisfied waiter
+// Return:       void                             Nothing.
+//-------------------------------------------------------------------------------------------------
 static void wake_waiters(uint8_t *ev, int all)
 {
     Q9X_Process *p = queue_first(ev);
@@ -308,7 +381,12 @@ static void wake_waiters(uint8_t *ev, int all)
 
 /* ---- operations ------------------------------------------------------------ */
 
-/* EV_CREAT: create a named event and link it once. */
+//-------------------------------------------------------------------------------------------------
+// Function:     op_create
+// Description:  EV_CREAT: create a named event and link it once.
+// Parameter:    uint8_t *block                   parameter block of the call
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t op_create(uint8_t *block)
 {
     const char *name = (const char *)Q9X_PbGet32(block, Q9X_EV_CR_NAME);
@@ -355,7 +433,12 @@ static uint32_t op_create(uint8_t *block)
     return Q9_ERR_OK;
 }
 
-/* EV_DELET: remove an unused event; its waiters fail with QErr$EvntID. */
+//-------------------------------------------------------------------------------------------------
+// Function:     op_delete
+// Description:  EV_DELET: remove an unused event; its waiters fail with QErr$EvntID.
+// Parameter:    uint8_t *block                   parameter block of the call
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t op_delete(uint8_t *block)
 {
     const char *name = (const char *)Q9X_PbGet32(block, Q9X_EV_DEL_NAME);
@@ -382,8 +465,13 @@ static uint32_t op_delete(uint8_t *block)
                          & ~(Q9X_ARENA_GRANULE - 1U));
 }
 
-/* EV_INFO: copy the description of the first event at or after the
- * given slot (20 bytes, then as much of the name as fits). */
+//-------------------------------------------------------------------------------------------------
+// Function:     op_info
+// Description:  EV_INFO: copy the description of the first event at or after the given slot (20
+//               bytes, then as much of the name as fits).
+// Parameter:    uint8_t *block                   parameter block of the call
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t op_info(uint8_t *block)
 {
     uint32_t index = Q9X_PbGet32(block, Q9X_EV_ID) & 0xFFFFU;
@@ -419,7 +507,13 @@ static uint32_t op_info(uint8_t *block)
     return Q9_ERR_OK;
 }
 
-/* Range wait (WAIT, WAITR after the bounds were made absolute). */
+//-------------------------------------------------------------------------------------------------
+// Function:     op_range_wait
+// Description:  Range wait (WAIT, WAITR after the bounds were made absolute).
+// Parameter:    uint8_t *ev                      event record
+//               uint8_t *block                   parameter block of the call
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t op_range_wait(uint8_t *ev, uint8_t *block)
 {
     int32_t min = (int32_t)Q9X_PbGet32(block, Q9X_EV_MIN);
@@ -436,7 +530,13 @@ static uint32_t op_range_wait(uint8_t *ev, uint8_t *block)
     return wait_here(ev, block);
 }
 
-/* EV_TRYWAIT: a range wait that never blocks. */
+//-------------------------------------------------------------------------------------------------
+// Function:     op_try_wait
+// Description:  EV_TRYWAIT: a range wait that never blocks.
+// Parameter:    uint8_t *ev                      event record
+//               uint8_t *block                   parameter block of the call
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t op_try_wait(uint8_t *ev, uint8_t *block)
 {
     int32_t min = (int32_t)Q9X_PbGet32(block, Q9X_EV_MIN);
@@ -452,7 +552,13 @@ static uint32_t op_try_wait(uint8_t *ev, uint8_t *block)
     return Q9_ERR_OK;
 }
 
-/* Remember / forget a process's link to a usemaphore. */
+//-------------------------------------------------------------------------------------------------
+// Function:     usema_link_add
+// Description:  Remember / forget a process's link to a usemaphore.
+// Parameter:    Q9X_Process *p                   process
+//               uint32_t id                      process ID
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void usema_link_add(Q9X_Process *p, uint32_t id)
 {
     uint32_t i;
@@ -465,6 +571,13 @@ static void usema_link_add(Q9X_Process *p, uint32_t id)
     }
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:     usema_link_remove
+// Description:  Forget the link of a process to a usemaphore.
+// Parameter:    Q9X_Process *p                   process
+//               uint32_t id                      process ID
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 static void usema_link_remove(Q9X_Process *p, uint32_t id)
 {
     uint32_t i;
@@ -477,19 +590,17 @@ static void usema_link_remove(Q9X_Process *p, uint32_t id)
     }
 }
 
-/*
- * usema_operation
- * Operations on an existing usemaphore given by its ID (flag Q$Usema):
- * P (WAIT), try P (TRYWAIT), V (SIGNL), RESET and UNLNK.
- *
- * Parameters:
- *   ev    - usemaphore record
- *   op    - operation without the flag
- *   block - caller's parameter block
- * Returns:
- *   Q9_ERR_OK, Q9_ERR_PARAM (bounds not 1), Q9_ERR_USRST, Q9_ERR_USNORST,
- *   Q9_ERR_EAGAIN or Q9_ERR_UNKSVC.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     usema_operation
+// Description:  Operations on an existing usemaphore given by its ID (flag Q$Usema): P (WAIT), try
+//               P (TRYWAIT), V (SIGNL), RESET and UNLNK.
+// Parameter:    uint8_t *ev                      usemaphore record
+//               uint32_t op                      operation without the flag
+//               uint8_t *block                   caller's parameter block
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_PARAM (bounds not 1),
+//                                                Q9_ERR_USRST, Q9_ERR_USNORST, Q9_ERR_EAGAIN or
+//                                                Q9_ERR_UNKSVC.
+//-------------------------------------------------------------------------------------------------
 static uint32_t usema_operation(uint8_t *ev, uint32_t op, uint8_t *block)
 {
     Q9X_Process *cur = Q9X_g.sched.current;
@@ -544,7 +655,13 @@ static uint32_t usema_operation(uint8_t *ev, uint32_t op, uint8_t *block)
     }
 }
 
-/* Bit wait (ANYSET .. CHANGE): satisfied at once or queued. */
+//-------------------------------------------------------------------------------------------------
+// Function:     op_bit_wait
+// Description:  Bit wait (ANYSET .. CHANGE): satisfied at once or queued.
+// Parameter:    uint8_t *ev                      event record
+//               uint8_t *block                   parameter block of the call
+// Return:       uint32_t                         Q9_ERR_OK or an error code
+//-------------------------------------------------------------------------------------------------
 static uint32_t op_bit_wait(uint8_t *ev, uint8_t *block)
 {
     int all = 0;
@@ -558,16 +675,13 @@ static uint32_t op_bit_wait(uint8_t *ev, uint8_t *block)
     return wait_here(ev, block);
 }
 
-/*
- * Q9X_EventService
- * Q$Event: dispatch on the operation code in the block.
- *
- * Parameters:
- *   block   - parameter block (Q9X_EV_*)
- *   context - unused
- * Returns:
- *   Error code of the operation.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_EventService
+// Description:  Q$Event: dispatch on the operation code in the block.
+// Parameter:    uint8_t *block                   parameter block (Q9X_EV_*)
+//               void *context                    unused
+// Return:       uint32_t                         Error code of the operation.
+//-------------------------------------------------------------------------------------------------
 uint32_t Q9X_EventService(uint8_t *block, void *context)
 {
     uint32_t code = Q9X_PbGet16(block, Q9X_EV_OP);
@@ -702,18 +816,14 @@ uint32_t Q9X_EventService(uint8_t *block, void *context)
     }
 }
 
-/*
- * Q9X_EventInit
- * Allocate the event table (slot count, then one entry per slot; odd
- * entries are free) and publish it in the system globals. The size comes
- * from the init module; without one
- * EVENT_SLOTS.
- *
- * Parameters:
- *   None.
- * Returns:
- *   Q9_ERR_OK or Q9_ERR_MEMFUL.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_EventInit
+// Description:  Allocate the event table (slot count, then one entry per slot; odd entries are
+//               free) and publish it in the system globals. The size comes from the init module;
+//               without one EVENT_SLOTS.
+// Parameter:    void                             no parameter
+// Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_MEMFUL.
+//-------------------------------------------------------------------------------------------------
 uint32_t Q9X_EventInit(void)
 {
     uint32_t slots = Q9X_g.init.events;
@@ -731,7 +841,14 @@ uint32_t Q9X_EventInit(void)
     return Q9_ERR_OK;
 }
 
-/* See q9x86_event.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_EventAbort
+// Description:  A signal ends the event wait of a process: it leaves the queue, its call fails
+//               with QErr$USigP (0xE9) and reports the signal.
+// Parameter:    Q9X_Process *process             process
+//               uint32_t signal                  signal code
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_EventAbort(Q9X_Process *process, uint32_t signal)
 {
     uint8_t *ev = process->ev_record;
@@ -743,7 +860,13 @@ void Q9X_EventAbort(Q9X_Process *process, uint32_t signal)
     release_waiter(ev, process);
 }
 
-/* See q9x86_event.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_EventWake
+// Description:  Q$Aproc or the wake-up signal end the event wait of a process: it leaves the queue
+//               and its call succeeds.
+// Parameter:    Q9X_Process *process             process
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_EventWake(Q9X_Process *process)
 {
     uint8_t *ev = process->ev_record;
@@ -754,7 +877,14 @@ void Q9X_EventWake(Q9X_Process *process)
     release_waiter(ev, process);
 }
 
-/* See q9x86_event.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_EventProcessEnd
+// Description:  End of a process: its usemaphores are released and marked as needing a reset
+//               (their waiters fail with QErr$USRst), and its links to usemaphores are dropped.
+//               Ordinary events stay linked.
+// Parameter:    Q9X_Process *process             process
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_EventProcessEnd(Q9X_Process *process)
 {
     uint32_t count;
@@ -792,7 +922,12 @@ void Q9X_EventProcessEnd(Q9X_Process *process)
     }
 }
 
-/* See q9x86_event.h. */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_EventForget
+// Description:  Take a terminated process out of any event queue.
+// Parameter:    Q9X_Process *process             process
+// Return:       void                             no return
+//-------------------------------------------------------------------------------------------------
 void Q9X_EventForget(Q9X_Process *process)
 {
     if (process->ev_record == NULL)

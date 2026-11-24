@@ -1,22 +1,21 @@
-/*
- * File:        q9x86_mdnode.h
- * Description: Module directory in the Q9 layout: one 0x60-byte node
- *              per module, a root directory node, the tree of modules
- *              ordered by name and the balanced tree ordered by address.
- *              The kernel's own directory (q9x86_moddir) stays the master;
- *              these nodes follow every change. Q$Getmdp and Q$Gmoddr
- *              hand them to utilities such as mdir.
- * Owner:       afoe
- * Version:     0.1.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-15  fbl   Initial version.
- *   2    2026-11-17  fbl   Sub-directory nodes, directory use counts,
- *                          search directories of the running process.
- *   3    2026-11-24  fbl   Q9X_MdNodeOf (Q$Fmod).
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_mdnode.h
+//
+// Description:  Module directory in the Q9 layout: one 0x60-byte node per module, a root directory
+//               node, the tree of modules ordered by name and the balanced tree ordered by
+//               address. The kernel's own directory (q9x86_moddir) stays the master; these nodes
+//               follow every change. Q$Getmdp and Q$Gmoddr hand them to utilities such as mdir.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_MDNODE_H
 #define Q9X86_MDNODE_H

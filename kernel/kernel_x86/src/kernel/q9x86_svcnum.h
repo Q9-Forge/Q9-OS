@@ -1,48 +1,19 @@
-/*
- * File:        q9x86_svcnum.h
- * Description: System call numbers and parameter block layouts of the
- *              INT 0xFF gate. Plain #defines only: included from C and
- *              from assembler sources.
- * Owner:       afoe
- * Version:     0.3.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-14  fbl   Q$Wait, Q$Send, Q$Icpt, Q$RTE.
- *   3    2026-11-15  fbl   Q9 compatibility: real function codes,
- *                          real block header (error at 4, parameter size
- *                          at 8, parameters from 12) and per-service
- *                          parameter offsets.
- *   4    2026-11-15  fbl   Fork parameter record (Q9X_FP_*).
- *   5    2026-11-15  fbl   Q$Ssvc block; the size field counts the whole
- *                          block.
- *   6    2026-11-15  fbl   Q$Findpd, Q$Chkmem, Q$Iofork, Q$Ioexit.
- *   7    2026-11-15  fbl   Q$Cpymem, Q$Initdata, Q$Move, Q$Getsys,
- *                          Q$Setsys, Q$Irq.
- *   8    2026-11-15  fbl   Blocks are packed to 2 bytes (Q$Chkmem fixed);
- *                          Q$Event, Q$Time, Q$Stime, service 24, locks.
- *   9    2026-11-15  fbl   Q$Forkm, Q$Cctl, Q$Gblkmp, Q$Gprdsc, Q$Gprdbt,
- *                          Q$Modaddr, Q$Unload, Q$Suser, Q$Sysid.
- *   10   2026-11-15  fbl   Q$Gmoddr, Q$Getmdp; the block pointer is in EAX;
- *                          Q$Load; Q$Alarm, Q$Chain; Q$Crc, Q$Strap,
- *                          Q$Sigmask, Q$Datmod.
- *   11   2026-11-16  fbl   Q$Setcrc, Q$Sema, Q$Vmodul, Q$Sprior.
- *   12   2026-11-17  fbl   Q$Tlink, Q$Tlinkm, trap vector, Q$Permit,
- *                          Q$Protect, Q$Aproc, service 93 (wait for one
- *                          child).
- *   13   2026-11-17  fbl   Q$Chainm (block as Q$Chain, module header at
- *                          the name field), Q$Mem (block as Q$Srqmem);
- *                          event operations TRYWAIT, RESET, flag Q$Usema.
- *   14   2026-11-17  fbl   Module directory services Q$Mkmdir, Q$Chmdir,
- *                          Q$Delmdir, Q$Cmdperm, Q$Altmdir; thread
- *                          services 25, 30, 42.
- *   15   2026-11-17  fbl   Service 93 operations 1/2; Q$Allprc, Q$Retpd.
- *   16   2026-11-24  fbl   Q$Clrsigs, Q$Sigrs, Q$Sspd, Q$Nproc, Q$Sysdbg,
- *                          Q$Linkm, Q$Slinkm, Q$Fmod; debugger services
- *                          Q$Dfork, Q$Dforkm, Q$Dexec, Q$Dexit, Q$Dattach.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_svcnum.h
+//
+// Description:  System call numbers and parameter block layouts of the INT 0xFF gate. Plain
+//               #defines only: included from C and from assembler sources.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_SVCNUM_H
 #define Q9X86_SVCNUM_H

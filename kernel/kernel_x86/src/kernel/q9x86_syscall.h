@@ -1,21 +1,19 @@
-/*
- * File:        q9x86_syscall.h
- * Description: System call dispatch tables and parameter block access
- *              (portable part, host-testable).
- * Owner:       afoe
- * Version:     0.4.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-14  fbl   Q9X_SVC_NO_STATUS.
- *   3    2026-11-15  fbl   Q9 compatibility: separate user-state and
- *                          system-state tables, edition range per entry.
- *   4    2026-11-15  fbl   Tables in the Q9 16-byte slot format,
- *                          registration from 14-byte service records
- *                          (Q$Ssvc), routine call through a callback.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         q9x86_syscall.h
+//
+// Description:  System call dispatch tables and parameter block access (portable part,
+//               host-testable).
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_SYSCALL_H
 #define Q9X86_SYSCALL_H

@@ -1,56 +1,19 @@
-/*
- * File:        sysgo.S
- * Description: Test start-up module "sysgo": first process of the boot
- *              test (user state). Exercises fork, wait, exit status,
- *              system memory, error returns and signals.
- * Owner:       afoe
- * Version:     0.4.0
- * Date:        2026-11-15
- *
- * Edition history:
- *   Ed.  Date        Who   Description
- *   1    2026-11-14  fbl   Initial version.
- *   2    2026-11-14  fbl   Q$Wait with status check, signal and kill
- *                          tests, more child modules.
- *   3    2026-11-15  fbl   Q9 parameter blocks and function codes;
- *                          checks for a wrong block edition, Q$Id and
- *                          a sleep time given in 1/256 seconds.
- *   4    2026-11-15  fbl   Checks the Q9 start state (fork record,
- *                          ESP, parameter string); ends with Q$Exit.
- *   5    2026-11-15  fbl   Calls the service registered by q9sysmod.
- *   6    2026-11-15  fbl   Q$Findpd/Q$Chkmem checks; counts of the I/O
- *                          fork/exit notifications.
- *   7    2026-11-15  fbl   Q$Getsys/Q$Setsys, Q$Cpymem, Q$Move checks;
- *                          step 10: blocking in system state (lock
- *                          hand-over, signal and kill while blocked).
- *   8    2026-11-15  fbl   Lock scenario also with a kernel lock;
- *                          step 11: events, Q$Time/Q$Stime, service 24.
- *   9    2026-11-15  fbl   Step 12: Q$Prsnam, Q$Cmpnam, Q$Link with a
- *                          path, Q$Slink, q9io without I/O manager.
- *   10   2026-11-15  fbl   Q$Cpymem ignores the process ID; step 13:
- *                          Q$Forkm, Q$Modaddr, Q$Unload, Q$Gprdbt,
- *                          Q$Gprdsc, Q$Gblkmp, Q$Suser, Q$Sysid, Q$Cctl,
- *                          Q$Getmdp, Q$Gmoddr; block pointer in EAX;
- *                          Q$Load without I/O manager; step 14: Q$Alarm,
- *                          Q$Chain (q9chain), Q$Crc; lock scenario also
- *                          with INT 0xFF from system state (q9ilock);
- *                          Q$Strap, exception routine takes a ud2;
- *                          Q$Sigmask.
- *   11   2026-11-15  fbl   Q$Datmod checks.
- *   12   2026-11-16  fbl   Q$Setcrc, Q$Sema and Q$Sprior checks.
- *   13   2026-11-17  fbl   Trap handlers (Q$Tlink, trap calls with
- *                          q9trap), Q$Permit, Q$Protect; pending wake-up
- *                          signal ends the next sleep; wait for one child
- *                          (service 93), Q$Aproc.
- *   14   2026-11-17  fbl   Usemaphores and EV_TRYWAIT (usema_checks).
- *   15   2026-11-17  fbl   Module directories (mdir_checks); threads
- *                          (q9thread); service 93 operations 1/2.
- *   16   2026-11-24  fbl   Step 16 (proc_checks): Q$Sigrs, Q$Clrsigs,
- *                          Q$Sspd, Q$Aproc on a sleeping and a suspended
- *                          process, Q$Linkm, Q$Slinkm, Q$Sysdbg; Q$Sleep
- *                          time left; step 17 (dbg_checks): debugger
- *                          interface with q9dbgt.
- */
+//-------------------------------------------------------------------------------------------------
+// File:         sysgo.S
+//
+// Description:  Test start-up module "sysgo": first process of the boot test (user state).
+//               Exercises fork, wait, exit status, system memory, error returns and signals.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
 #include "modmac.inc"
@@ -171,32 +134,28 @@ msg_error:
     .equ OG_TICKS_SEC, 0x4A
 
     .balign 4
-/*
- * fork
- * Fork a module with inherited priority (Q$Fork block: priority and
- * path count 0, name in parameter word 2).
- *
- * Parameters:
- *   EDI - module name
- * Returns:
- *   EAX - error code (flags set by TEST), ECX - child process ID
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     fork
+// Description:  Fork a module with inherited priority (Q$Fork block: priority and path count 0,
+//               name in parameter word 2).
+// Parameter:    EDI                              module name
+// Return:       EAX - error code (flags set by TEST), ECX - child process ID
+//-------------------------------------------------------------------------------------------------
 fork:
     Q9X_SVC Q9_SVC_FORK, $0, $0, %edi, $0
     testl %eax, %eax
     ret
 
-/*
- * sysvar
- * Q$Getsys or Q$Setsys with its 24-byte block (the value field is a
- * union, so it does not fit the generic block of Q9X_SVC).
- *
- * Parameters:
- *   ECX - function code, EDX - offset in the globals, EDI - size,
- *   EAX - value to write (Q$Setsys), 0 for Q$Getsys
- * Returns:
- *   EAX - error code, EDX - value field after the call; ECX destroyed
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     sysvar
+// Description:  Q$Getsys or Q$Setsys with its 24-byte block (the value field is a union, so it
+//               does not fit the generic block of Q9X_SVC).
+// Parameter:    ECX                              function code
+//               EDX                              offset in the globals
+//               EDI                              size,
+//               EAX                              value to write (Q$Setsys), 0 for Q$Getsys
+// Return:       EAX - error code, EDX - value field after the call; ECX destroyed
+//-------------------------------------------------------------------------------------------------
 sysvar:
     subl $Q9X_SYSVAR_BLOCK, %esp
     movw %cx, Q9X_PB_CODE(%esp)
@@ -214,38 +173,37 @@ sysvar:
     addl $Q9X_SYSVAR_BLOCK, %esp
     ret
 
-/*
- * lock_waiters
- * Ask q9sysmod for the state of a test lock.
- *
- * Parameters:
- *   EBX - acquire operation of the lock (query = acquire + 2)
- * Returns:
- *   EAX - error code, EDX - number of waiters, ECX - owner process ID
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     lock_waiters
+// Description:  Ask q9sysmod for the state of a test lock.
+// Parameter:    EBX                              acquire operation of the lock (query = acquire +
+//                                                2)
+// Return:       EAX - error code, EDX - number of waiters, ECX - owner process ID
+//-------------------------------------------------------------------------------------------------
 lock_waiters:
     leal 2(%ebx), %eax
     Q9X_SVC LOCK_SERVICE, %eax, $0, $0, $0
     ret
 
-/* Release a test lock (operation acquire + 1); EAX = error code. */
+//-------------------------------------------------------------------------------------------------
+// Function:     lock_release
+// Description:  Release a test lock (operation acquire + 1); EAX = error code.
+// Parameter:    void                             no parameter
+// Return:       EAX = error code
+//-------------------------------------------------------------------------------------------------
 lock_release:
     leal 1(%ebx), %eax
     Q9X_SVC LOCK_SERVICE, %eax, $0, $0, $0
     ret
 
-/*
- * lock_child
- * Fork the waiter module for a lock (q9lock or q9klock) while sysgo
- * holds the lock and give it time to block in system state; then
- * exactly one waiter must be queued.
- *
- * Parameters:
- *   EBX - acquire operation of the lock, ESI - run address of "base"
- * Returns:
- *   EAX - 0 when the child waits, otherwise non-zero;
- *   EBP - child process ID
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     lock_child
+// Description:  Fork the waiter module for a lock (q9lock or q9klock) while sysgo holds the lock
+//               and give it time to block in system state; then exactly one waiter must be queued.
+// Parameter:    EBX                              acquire operation of the lock
+//               ESI                              run address of "base"
+// Return:       EAX - 0 when the child waits, otherwise non-zero; EBP - child process ID
+//-------------------------------------------------------------------------------------------------
 lock_child:
     leal (name_lock - base)(%esi), %edi
     cmpl $LOCK_ACQUIRE, %ebx
@@ -267,20 +225,17 @@ lock_child_fork:
 lock_child_done:
     ret
 
-/*
- * lock_scenario
- * Blocking in system state with one kind of lock: sysgo holds it while
- * a child waits inside the service; (a) the release hands it over, (b)
- * a signal ends the wait (the intercept runs afterwards), (c) a kill
- * ends the child once the service returned. Afterwards no waiter is
- * left and the lock is free again.
- *
- * Parameters:
- *   EBX - acquire operation (2: q9sysmod's own lock, 5: kernel lock)
- *   ESI - run address of "base"
- * Returns:
- *   EAX - 0 when every check passed, 1 otherwise; EBP destroyed
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     lock_scenario
+// Description:  Blocking in system state with one kind of lock: sysgo holds it while a child waits
+//               inside the service; (a) the release hands it over, (b) a signal ends the wait (the
+//               intercept runs afterwards), (c) a kill ends the child once the service returned.
+//               Afterwards no waiter is left and the lock is free again.
+// Parameter:    EBX                              acquire operation (2: q9sysmod's own lock, 5:
+//                                                kernel lock)
+//               ESI                              run address of "base"
+// Return:       EAX - 0 when every check passed, 1 otherwise; EBP destroyed
+//-------------------------------------------------------------------------------------------------
 lock_scenario:
     Q9X_SVC LOCK_SERVICE, %ebx, $0, $0, $0
     testl %eax, %eax
@@ -345,19 +300,15 @@ ls_fail:
     movl $1, %eax
     ret
 
-/*
- * name_checks
- * Q$Prsnam on "/q9sub/rest" (length 5, delimiter '/', element after the
- * slash); Q$Cmpnam "Q9S*" matches "q9sub" (any case), "x*" does not
- * (QErr$Differ); Q$Link accepts the path name; Q$Slink links q9sub to
- * slot 3 (a second time: 0xB3), its entry works on the data pointer it
- * got, and an empty name frees the slot again.
- *
- * Parameters:
- *   ESI - run address of "base"
- * Returns:
- *   EAX - 0 when every check passed, 1 otherwise; EBX, EBP destroyed
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     name_checks
+// Description:  Q$Prsnam on "/q9sub/rest" (length 5, delimiter '/', element after the slash);
+//               Q$Cmpnam "Q9S*" matches "q9sub" (any case), "x*" does not (QErr$Differ); Q$Link
+//               accepts the path name; Q$Slink links q9sub to slot 3 (a second time: 0xB3), its
+//               entry works on the data pointer it got, and an empty name frees the slot again.
+// Parameter:    ESI                              run address of "base"
+// Return:       EAX - 0 when every check passed, 1 otherwise; EBX, EBP destroyed
+//-------------------------------------------------------------------------------------------------
 name_checks:
     pushl %edi
     subl $NC_AREA, %esp
@@ -454,25 +405,20 @@ nc_done:
     popl %edi
     ret
 
-/*
- * info_checks
- * Services used by utilities and the shell:
- *   Q$Forkm runs q9io from its module address (status 0xD0 without an
- *   I/O manager), refuses the subroutine library q9sub (QErr$NEMod) and an
- *   address without a module (QErr$MNF); Q$Modaddr finds the module behind
- *   an address; Q$Unload drops a link by name; Q$Gprdbt copies the
- *   process table; Q$Gprdsc copies our descriptor (edition 2: type 1 and
- *   2; edition 1: the older combined record) and refuses an unknown ID;
- *   Q$Gblkmp reports free memory; Q$Getmdp and Q$Gmoddr show the module
- *   directory in the Q9 layout; Q$Suser, Q$Sysid; Q$Cctl accepts only
- *   its 0x18-byte block from user state; Q$Datmod creates a data module,
- *   Q$Setcrc gives it a valid CRC; Q$Sema without waiting.
- *
- * Parameters:
- *   ESI - run address of "base"
- * Returns:
- *   EAX - 0 when every check passed, 1 otherwise; EBX, EBP destroyed
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     info_checks
+// Description:  Services used by utilities and the shell: Q$Forkm runs q9io from its module
+//               address (status 0xD0 without an I/O manager), refuses the subroutine library q9sub
+//               (QErr$NEMod) and an address without a module (QErr$MNF); Q$Modaddr finds the
+//               module behind an address; Q$Unload drops a link by name; Q$Gprdbt copies the
+//               process table; Q$Gprdsc copies our descriptor (edition 2: type 1 and 2; edition 1:
+//               the older combined record) and refuses an unknown ID; Q$Gblkmp reports free
+//               memory; Q$Getmdp and Q$Gmoddr show the module directory in the Q9 layout; Q$Suser,
+//               Q$Sysid; Q$Cctl accepts only its 0x18-byte block from user state; Q$Datmod creates
+//               a data module, Q$Setcrc gives it a valid CRC; Q$Sema without waiting.
+// Parameter:    ESI                              run address of "base"
+// Return:       EAX - 0 when every check passed, 1 otherwise; EBX, EBP destroyed
+//-------------------------------------------------------------------------------------------------
 info_checks:
     pushl %edi
     subl $IC_AREA, %esp
@@ -880,17 +826,14 @@ ic_done:
     popl %edi
     ret
 
-/*
- * alarm_checks
- * Q$Alarm: a one-shot alarm with the wake-up signal ends a sleep without
- * time limit; a cyclic alarm is deleted (deleting it again is refused);
- * a cycle of 0 and an unknown operation are refused.
- *
- * Parameters:
- *   ESI - run address of "base"
- * Returns:
- *   EAX - 0 when every check passed, 1 otherwise; EBX destroyed
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     alarm_checks
+// Description:  Q$Alarm: a one-shot alarm with the wake-up signal ends a sleep without time limit;
+//               a cyclic alarm is deleted (deleting it again is refused); a cycle of 0 and an
+//               unknown operation are refused.
+// Parameter:    ESI                              run address of "base"
+// Return:       EAX - 0 when every check passed, 1 otherwise; EBX destroyed
+//-------------------------------------------------------------------------------------------------
 alarm_checks:
     subl $NC_AREA, %esp
     movl %esp, %ebx
@@ -1038,21 +981,23 @@ ac_done:
     addl $NC_AREA, %esp
     ret
 
-/* Exception routine handed to Q$Strap by the test (never entered). */
+//-------------------------------------------------------------------------------------------------
+// Function:     strap_routine
+// Description:  Exception routine handed to Q$Strap by the test (never entered).
+// Parameter:    void                             no parameter
+// Return:       never entered
+//-------------------------------------------------------------------------------------------------
 strap_routine:
     ret
 
-/*
- * ud2_routine
- * Exception routine of the vector 6 test: marks EBP when it got the
- * right exception number, then resumes behind the faulting ud2 with the
- * stack of that moment.
- *
- * Parameters:
- *   EAX - exception number, 4(%esp) - old EIP, 12(%esp) - old ESP
- * Returns:
- *   Never; jumps back into alarm_checks.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     ud2_routine
+// Description:  Exception routine of the vector 6 test: marks EBP when it got the right exception
+//               number, then resumes behind the faulting ud2 with the stack of that moment.
+// Parameter:    EAX                              exception number, 4(%esp) - old EIP, 12(%esp) -
+//                                                old ESP
+// Return:       Never; jumps back into alarm_checks.
+//-------------------------------------------------------------------------------------------------
 ud2_routine:
     cmpl $6, %eax
     jne ud2_resume
@@ -1063,15 +1008,13 @@ ud2_resume:
     addl $2, %edx                       /* behind the instruction */
     jmp *%edx
 
-/*
- * tlink_q9trap
- * Q$Tlink: link the test trap handler "q9trap" to trap 5.
- *
- * Parameters:
- *   EBX - room for the parameter block, ESI - run address of "base"
- * Returns:
- *   EAX - error code; ECX, EDX destroyed
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     tlink_q9trap
+// Description:  Q$Tlink: link the test trap handler "q9trap" to trap 5.
+// Parameter:    EBX                              room for the parameter block
+//               ESI                              run address of "base"
+// Return:       EAX - error code; ECX, EDX destroyed
+//-------------------------------------------------------------------------------------------------
 tlink_q9trap:
     movw $5, Q9X_TLINK_TRAP(%ebx)
     leal (name_trap - base)(%esi), %edx
@@ -1082,19 +1025,14 @@ tlink_q9trap:
     movl $34, %edx
     jmp blockcall
 
-/*
- * trap_uninit
- * "Uninitialised trap" entry of this module (header +0x28): the kernel
- * enters it for a trap call without a linked handler. A real program
- * links the handler here and repeats the call; this test just continues
- * behind the call with a mark in EAX.
- *
- * Parameters:
- *   (%esp)  - trap number (low word) and function number (high word)
- *   4(%esp) - address of the INT instruction of the call
- * Returns:
- *   Behind the trap call (INT + two words) with EAX = 0x55AA.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     trap_uninit
+// Description:  "Uninitialised trap" entry of this module (header +0x28): the kernel enters it for
+//               a trap call without a linked handler. A real program links the handler here and
+//               repeats the call; this test just continues behind the call with a mark in EAX.
+// Parameter:    void                             no parameter
+// Return:       Behind the trap call (INT + two words) with EAX = 0x55AA.
+//-------------------------------------------------------------------------------------------------
 trap_uninit:
     popl %edx
     popl %ecx
@@ -1102,29 +1040,25 @@ trap_uninit:
     movl $0x55AA, %eax
     jmp *%ecx
 
-/*
- * semacall
- * Q$Sema with the 20-byte block at EBX (record and operation set).
- *
- * Parameters:
- *   EBX - parameter block
- * Returns:
- *   EAX - error code; ECX, EDX destroyed
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     semacall
+// Description:  Q$Sema with the 20-byte block at EBX (record and operation set).
+// Parameter:    EBX                              parameter block
+// Return:       EAX - error code; ECX, EDX destroyed
+//-------------------------------------------------------------------------------------------------
 semacall:
     movl $Q9_SVC_SEMA, %eax
     movl $20, %edx
     jmp blockcall
 
-/*
- * blockcall
- * Issue a system call with a hand-made block at EBX.
- *
- * Parameters:
- *   EAX - function code, EDX - block size, EBX - parameter block
- * Returns:
- *   EAX - error code; ECX destroyed
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     blockcall
+// Description:  Issue a system call with a hand-made block at EBX.
+// Parameter:    EAX                              function code
+//               EDX                              block size
+//               EBX                              parameter block
+// Return:       EAX - error code; ECX destroyed
+//-------------------------------------------------------------------------------------------------
 blockcall:
     movw %ax, Q9X_PB_CODE(%ebx)
     movw $Q9X_SVC_EDITION, Q9X_PB_EDITION(%ebx)
@@ -1136,15 +1070,13 @@ blockcall:
     movl Q9X_PB_ERROR(%ebx), %eax
     ret
 
-/*
- * evcall
- * Issue Q$Event with the block at EBX (fields filled by the caller).
- *
- * Parameters:
- *   EAX - operation, EBX - parameter block
- * Returns:
- *   EAX - error code; ECX destroyed
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     evcall
+// Description:  Issue Q$Event with the block at EBX (fields filled by the caller).
+// Parameter:    EAX                              operation
+//               EBX                              parameter block
+// Return:       EAX - error code; ECX destroyed
+//-------------------------------------------------------------------------------------------------
 evcall:
     movw $Q9_SVC_EVENT, Q9X_PB_CODE(%ebx)
     movw $Q9X_SVC_EDITION, Q9X_PB_EDITION(%ebx)
@@ -1157,24 +1089,18 @@ evcall:
     movl Q9X_PB_ERROR(%ebx), %eax
     ret
 
-/*
- * usema_checks
- * Usemaphores (Q$Usema) and EV_TRYWAIT:
- *   - "q9usem" created with value 0 belongs to us: try P is EAGAIN; an
- *     ordinary wait on it and a usemaphore operation on an ordinary
- *     event fail with QErr$EvntID;
- *   - q9event (usemaphore mode) waits in P; our V hands it over; it
- *     ends as the owner, so the usemaphore needs a reset: try P gives
- *     QErr$USRst (0xB5), RESET succeeds once (then 0xB6); V, try P, V;
- *   - its link ended with it: after our unlink the usemaphore can be
- *     deleted;
- *   - EV_TRYWAIT on an ordinary event: EAGAIN out of range, else taken.
- *
- * Parameters:
- *   ESI - run address of "base"
- * Returns:
- *   EAX - 0 when every check passed, 1 otherwise; EBX, EBP destroyed
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     usema_checks
+// Description:  Usemaphores (Q$Usema) and EV_TRYWAIT: - "q9usem" created with value 0 belongs to
+//               us: try P is EAGAIN; an ordinary wait on it and a usemaphore operation on an
+//               ordinary event fail with QErr$EvntID; - q9event (usemaphore mode) waits in P; our
+//               V hands it over; it ends as the owner, so the usemaphore needs a reset: try P
+//               gives QErr$USRst (0xB5), RESET succeeds once (then 0xB6); V, try P, V; - its link
+//               ended with it: after our unlink the usemaphore can be deleted; - EV_TRYWAIT on an
+//               ordinary event: EAGAIN out of range, else taken.
+// Parameter:    ESI                              run address of "base"
+// Return:       EAX - 0 when every check passed, 1 otherwise; EBX, EBP destroyed
+//-------------------------------------------------------------------------------------------------
 usema_checks:
     pushl %edi
     subl $USEMA_AREA, %esp
@@ -1485,8 +1411,13 @@ md_done:
     popl %edi
     ret
 
-/* Q$Link the module named at EDX, then Q$Unlink it; flags from TEST of
- * the error code. */
+//-------------------------------------------------------------------------------------------------
+// Function:     md_link_unlink
+// Description:  Q$Link the module named at EDX, then Q$Unlink it; flags from TEST of the error
+//               code.
+// Parameter:    void                             no parameter
+// Return:       EAX = error code, flags from TEST
+//-------------------------------------------------------------------------------------------------
 md_link_unlink:
     Q9X_SVC Q9_SVC_LINK, %edx, $0, $0, $0
     testl %eax, %eax
@@ -1497,19 +1428,34 @@ md_link_unlink:
 1:
     ret
 
-/* Operation in EAX on event EBP with the bounds 1..1. */
+//-------------------------------------------------------------------------------------------------
+// Function:     us_bounds
+// Description:  Operation in EAX on event EBP with the bounds 1..1.
+// Parameter:    void                             no parameter
+// Return:       EAX = error code
+//-------------------------------------------------------------------------------------------------
 us_bounds:
     movl %ebp, Q9X_EV_ID(%ebx)
     movl $1, Q9X_EV_MIN(%ebx)
     movl $1, Q9X_EV_MAX(%ebx)
     jmp evcall
 
-/* Try P on usemaphore EBP. */
+//-------------------------------------------------------------------------------------------------
+// Function:     us_try
+// Description:  Try P on usemaphore EBP.
+// Parameter:    void                             no parameter
+// Return:       EAX = error code
+//-------------------------------------------------------------------------------------------------
 us_try:
     movl $(Q9X_EVOP_TRYWAIT | Q9X_EVOP_SEMA), %eax
     jmp us_bounds
 
-/* V on usemaphore EBP; flags set by TEST of the result. */
+//-------------------------------------------------------------------------------------------------
+// Function:     us_signal
+// Description:  V on usemaphore EBP; flags set by TEST of the result.
+// Parameter:    void                             no parameter
+// Return:       EAX = error code, flags from TEST
+//-------------------------------------------------------------------------------------------------
 us_signal:
     movl %ebp, Q9X_EV_ID(%ebx)
     movl $0, Q9X_EV_ACTV(%ebx)
@@ -1518,15 +1464,12 @@ us_signal:
     testl %eax, %eax
     ret
 
-/*
- * event_child
- * Fork q9event and give it time to wait for the event.
- *
- * Parameters:
- *   ESI - run address of "base"
- * Returns:
- *   EAX - error code of the fork; EDX - child process ID
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     event_child
+// Description:  Fork q9event and give it time to wait for the event.
+// Parameter:    ESI                              run address of "base"
+// Return:       EAX - error code of the fork; EDX - child process ID
+//-------------------------------------------------------------------------------------------------
 event_child:
     pushl %edi
     leal (name_event - base)(%esi), %edi
@@ -1542,24 +1485,18 @@ event_child:
 event_child_done:
     ret
 
-/*
- * event_checks
- * Events, time and service 24:
- *   - create "q9evt" (wait increment -1, signal increment 1, value 0);
- *     a second create fails with QErr$EvBusy;
- *   - q9event waits for value 1; EV_SIGNL wakes it (it sees 1, the
- *     wait increment brings the value back to 0); a second waiter is
- *     ended by signal 3 (0xE9, signal reported, intercept ran);
- *   - EV_SETOR/EV_ALLSET/EV_SETAND, EV_READ, EV_INFO;
- *   - EV_UNLNK, EV_DELET, then the name and the ID are unknown;
- *   - Q$Time reports the tick rate, Q$Stime sets the seconds;
- *   - service 24 (yield) succeeds.
- *
- * Parameters:
- *   ESI - run address of "base"
- * Returns:
- *   EAX - 0 when every check passed, 1 otherwise; EBX, EBP destroyed
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     event_checks
+// Description:  Events, time and service 24: - create "q9evt" (wait increment -1, signal increment
+//               1, value 0); a second create fails with QErr$EvBusy; - q9event waits for value 1;
+//               EV_SIGNL wakes it (it sees 1, the wait increment brings the value back to 0); a
+//               second waiter is ended by signal 3 (0xE9, signal reported, intercept ran); -
+//               EV_SETOR/EV_ALLSET/EV_SETAND, EV_READ, EV_INFO; - EV_UNLNK, EV_DELET, then the
+//               name and the ID are unknown; - Q$Time reports the tick rate, Q$Stime sets the
+//               seconds; - service 24 (yield) succeeds.
+// Parameter:    ESI                              run address of "base"
+// Return:       EAX - 0 when every check passed, 1 otherwise; EBX, EBP destroyed
+//-------------------------------------------------------------------------------------------------
 event_checks:
     pushl %edi
     subl $EV_AREA, %esp
@@ -1710,43 +1647,36 @@ ec_done:
     popl %edi
     ret
 
-/*
- * pc_intercept
- * Intercept routine of proc_checks: counts the signals it receives in
- * the word its data pointer (EBX) points to.
- *
- * Parameters:
- *   EAX - signal code, EBX - counter address
- * Returns:
- *   Never (Q$Rte resumes the interrupted code).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     pc_intercept
+// Description:  Intercept routine of proc_checks: counts the signals it receives in the word its
+//               data pointer (EBX) points to.
+// Parameter:    EAX                              signal code
+//               EBX                              counter address
+// Return:       Never (Q$Rte resumes the interrupted code).
+//-------------------------------------------------------------------------------------------------
 pc_intercept:
     incl (%ebx)
     Q9X_SVC Q9_SVC_RTE, $0, $0, $0, $0
 
-/*
- * proc_checks
- * Signal queue and process control:
- *   Q$Sigrs refuses 0 and more than the kernel can hold (QErr$NoRAM), and a
- *   smaller queue while signals are pending; with a queue of 2 a third
- *   masked signal is refused (QErr$USigP); Q$Clrsigs drops the pending ones
- *   (nothing reaches the intercept routine afterwards) and refuses an
- *   unknown process; a masked signal is delivered once when unmasked.
- *   Q$Sspd suspends the sleeping q9sig (its sleep ends, but it does not
- *   run) until Q$Aproc activates it; it then exits with 7. Q$Aproc also
- *   ends the sleep of a second q9sig. Q$Sspd refuses an unknown process.
- *   Q$Linkm links q9sub by address (entry as in the header; a wrong type
- *   or an address inside the module: QErr$MNF); Q$Slinkm installs it in
- *   library slot 4 (its entry works, the slot is then busy, module 0
- *   frees it) and refuses a program module. Q$Sleep reports the time
- *   left and the signal; one tick gives up the slice only. Q$Fmod and
- *   Q$Nproc are for system state only; Q$Sysdbg works for the superuser.
- *
- * Parameters:
- *   ESI - run address of "base"
- * Returns:
- *   EAX - 0 when every check passed, 1 otherwise; EBX, EBP destroyed
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     proc_checks
+// Description:  Signal queue and process control: Q$Sigrs refuses 0 and more than the kernel can
+//               hold (QErr$NoRAM), and a smaller queue while signals are pending; with a queue of
+//               2 a third masked signal is refused (QErr$USigP); Q$Clrsigs drops the pending ones
+//               (nothing reaches the intercept routine afterwards) and refuses an unknown process;
+//               a masked signal is delivered once when unmasked. Q$Sspd suspends the sleeping
+//               q9sig (its sleep ends, but it does not run) until Q$Aproc activates it; it then
+//               exits with 7. Q$Aproc also ends the sleep of a second q9sig. Q$Sspd refuses an
+//               unknown process. Q$Linkm links q9sub by address (entry as in the header; a wrong
+//               type or an address inside the module: QErr$MNF); Q$Slinkm installs it in library
+//               slot 4 (its entry works, the slot is then busy, module 0 frees it) and refuses a
+//               program module. Q$Sleep reports the time left and the signal; one tick gives up
+//               the slice only. Q$Fmod and Q$Nproc are for system state only; Q$Sysdbg works for
+//               the superuser.
+// Parameter:    ESI                              run address of "base"
+// Return:       EAX - 0 when every check passed, 1 otherwise; EBX, EBP destroyed
+//-------------------------------------------------------------------------------------------------
 proc_checks:
     pushl %edi
     subl $PC_AREA, %esp
@@ -1952,17 +1882,17 @@ pc_done:
     popl %edi
     ret
 
-/*
- * dexec
- * Q$Dexec for the child in EBP with the block at EBX; the breakpoint
- * list lies at DC_BPL in the same area.
- *
- * Parameters:
- *   EAX - mode, ECX - instruction count, EDX - number of breakpoints,
- *   EBX - block area, EBP - child ID
- * Returns:
- *   EAX - error code; ECX, EDX destroyed
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     dexec
+// Description:  Q$Dexec for the child in EBP with the block at EBX; the breakpoint list lies at
+//               DC_BPL in the same area.
+// Parameter:    EAX                              mode
+//               ECX                              instruction count
+//               EDX                              number of breakpoints,
+//               EBX                              block area
+//               EBP                              child ID
+// Return:       EAX - error code; ECX, EDX destroyed
+//-------------------------------------------------------------------------------------------------
 dexec:
     movl %ebp, Q9X_DEXEC_ID(%ebx)
     movl %eax, Q9X_DEXEC_MODE(%ebx)
@@ -1981,15 +1911,13 @@ dexec:
     call blockcall
     ret
 
-/*
- * dfork_dbgt
- * Q$Dfork of q9dbgt with the register buffer at DC_REGS.
- *
- * Parameters:
- *   EBX - block area, ESI - run address of "base"
- * Returns:
- *   EAX - error code; EBP - child ID; ECX, EDX destroyed
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     dfork_dbgt
+// Description:  Q$Dfork of q9dbgt with the register buffer at DC_REGS.
+// Parameter:    EBX                              block area
+//               ESI                              run address of "base"
+// Return:       EAX - error code; EBP - child ID; ECX, EDX destroyed
+//-------------------------------------------------------------------------------------------------
 dfork_dbgt:
     movl $0, Q9X_DFORK_PRIORITY(%ebx)   /* priority and path count */
     leal DC_REGS(%ebx), %eax
@@ -2007,25 +1935,21 @@ dfork_dbgt:
     movl Q9X_DFORK_PROCID(%ebx), %ebp
     ret
 
-/*
- * dbg_checks
- * Debugger interface with q9dbgt (instruction offsets see q9dbgt.S):
- *   Q$Dfork puts the entry into the register buffer; COUNT 3 stops at +12
- *   with EAX 3 (count used up, 3 traced); with EAX 10 and EIP +10 from the
- *   buffer, HARD with a breakpoint at +12 stops there with EAX 12 and the
- *   code byte restored; SOFT with a breakpoint at +13 stops after one
- *   instruction; INACTV from the ud2 at +16 stops with the exception
- *   (0x106 at +16); SOFT from +18 runs to its Q$Exit (status EXIT, exit
- *   status 12), after which Q$Dexec is refused (QErr$PrcAbt) and Q$Dexit
- *   ends and collects it. A signal to a stopped child is dropped. Unknown
- *   children are refused. Q$Dattach takes over a sleeping q9sig (Q$Aproc
- *   cannot wake it), Q$Dexit lets it run on to its normal end (7).
- *
- * Parameters:
- *   ESI - run address of "base"
- * Returns:
- *   EAX - 0 when every check passed, 1 otherwise; EBX destroyed
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     dbg_checks
+// Description:  Debugger interface with q9dbgt (instruction offsets see q9dbgt.S): Q$Dfork puts
+//               the entry into the register buffer; COUNT 3 stops at +12 with EAX 3 (count used
+//               up, 3 traced); with EAX 10 and EIP +10 from the buffer, HARD with a breakpoint at
+//               +12 stops there with EAX 12 and the code byte restored; SOFT with a breakpoint at
+//               +13 stops after one instruction; INACTV from the ud2 at +16 stops with the
+//               exception (0x106 at +16); SOFT from +18 runs to its Q$Exit (status EXIT, exit
+//               status 12), after which Q$Dexec is refused (QErr$PrcAbt) and Q$Dexit ends and
+//               collects it. A signal to a stopped child is dropped. Unknown children are refused.
+//               Q$Dattach takes over a sleeping q9sig (Q$Aproc cannot wake it), Q$Dexit lets it
+//               run on to its normal end (7).
+// Parameter:    ESI                              run address of "base"
+// Return:       EAX - 0 when every check passed, 1 otherwise; EBX destroyed
+//-------------------------------------------------------------------------------------------------
 dbg_checks:
     pushl %edi
     pushl %ebp
@@ -2210,17 +2134,15 @@ dc_done:
     popl %edi
     ret
 
-/*
- * mod_entry
- * Process entry. The code is position independent: ESI holds the run
- * address of "base" and all data is addressed relative to it.
- *
- * Parameters:
- *   EAX - fork parameter record, EBX - static data base,
- *   ESP - copy of the parameter string
- * Returns:
- *   Never; ends with Q$Exit, status 0 = all checks passed.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     mod_entry
+// Description:  Process entry. The code is position independent: ESI holds the run address of
+//               "base" and all data is addressed relative to it.
+// Parameter:    EAX                              fork parameter record
+//               EBX                              static data base,
+//               ESP                              copy of the parameter string
+// Return:       Never; ends with Q$Exit, status 0 = all checks passed.
+//-------------------------------------------------------------------------------------------------
 mod_entry:
     movl %eax, %ebp                     /* fork parameter record */
     movl %esp, %edi                     /* initial stack pointer */
