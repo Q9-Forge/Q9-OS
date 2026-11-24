@@ -18,7 +18,7 @@ Grafikoberfläche.
 | Module | Header-Prüfung (Sync, Parität, CRC), Relokation, Moduldirectory mit Unterverzeichnissen |
 | Prozesse | Prozesstabelle aus dem Init-Modul, Scheduler mit Altern, Mindestpriorität, Zeitscheiben, Threads |
 | Zustände | Module mit Supervisor-Attribut laufen in Ring 0, alle anderen in Ring 3 mit eigenem Kernel-Stack (16 KiB) |
-| Dienste | alle Dienste der Q9-Diensttabelle (75 im Benutzerzustand) außer 82, 91, 92; siehe `src/kernel/q9x86_svcnum.h` |
+| Dienste | alle Dienste der Q9-Diensttabelle (75 im Benutzerzustand) außer 82, 91, 92; siehe `q9x86_svcnum.h` |
 | Debugger | `Q$Dfork`, `Q$Dforkm`, `Q$Dexec`, `Q$Dexit`, `Q$Dattach` mit Einzelschritt und Haltepunkten |
 | Fehler | Ausnahmen gehen an die Routinen des Prozesses (`Q$Strap`) oder beenden ihn; ein Fehler im Kern führt zur Panic mit Registerabbild |
 
@@ -37,7 +37,7 @@ Q9-Systems:
 
 ## Aufbau
 
-Alle Quellen liegen in `src/kernel/`.
+Die Kernelquellen liegen direkt in diesem Ordner, die Tests in `tests/`.
 
 - **Portabel, auf dem Host getestet:** `q9x86_module` (Modulprüfung und
   Relokation), `q9x86_arena` (Speicher), `q9x86_moddir` (Moduldirectory),
@@ -54,7 +54,7 @@ Alle Quellen liegen in `src/kernel/`.
   `q9x86_load` (Module aus Dateien), `q9x86_debug` (Debugger-Schnittstelle),
   `q9x86_sysmod` (Start der Systemmodule), `q9x86_main` (Kaltstart),
   `q9x86_selftest`.
-- **Testmodule:** `modules/*.S`, handgeschriebene positionsunabhängige
+- **Testmodule:** `tests/modules/*.S`, handgeschriebene positionsunabhängige
   Module; `q9x86_modfix` trägt Größe und Header-Parität ein.
 - **Host-Werkzeug:** `q9x86_modcheck <Moduldatei>...` prüft Header und
   Relokation beliebiger Moduldateien.
@@ -65,9 +65,9 @@ Voraussetzungen: `clang` (Ziel `i386-unknown-none-elf`), `ld.lld`,
 `qemu-system-i386`.
 
 ```sh
-cd kernel/kernel_x86/src/kernel
-sh build_host_tests.sh      # Host-Testsuiten
-sh run_qemu_test.sh         # baut Kernel und Bootfile, bootet in QEMU, prüft das Log
+cd kernel/kernel_x86
+sh tests/build_host_tests.sh   # Host-Testsuiten (Quellen in tests/)
+sh run_qemu_test.sh            # baut Kernel und Bootfile, bootet in QEMU, prüft das Log
 ```
 
 `build.sh` kennt die Varianten `Q9X_VARIANT=test` (Standard, mit Selbsttest
