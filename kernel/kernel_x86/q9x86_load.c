@@ -141,8 +141,8 @@ static uint32_t file_size(uint32_t path, uint8_t *header, uint32_t *size,
 // Function:     enter_modules
 // Description:  Enter the modules of a loaded block into the directory: valid modules one after
 //               another from the start; a module already known is skipped.
-// Parameter:    uint8_t *data                    loaded block
-//               uint32_t size                    loaded block
+// Parameter:    uint8_t *data                    start of the loaded block
+//               uint32_t size                    size of the block in bytes
 //               Q9X_ModDirEntry **first          receives the entry of the first module (new or
 //                                                known)
 // Return:       uint32_t                         Number of modules entered, or 0.
@@ -371,7 +371,7 @@ static uint32_t svc_datmod(uint8_t *block, void *context)
 // Description:  Directory release hook: give a loaded block back to the arena.
 // Parameter:    uint8_t *group                   memory block of the file
 //               uint32_t size                    size in bytes
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void release_group(uint8_t *group, uint32_t size)
 {
@@ -382,7 +382,7 @@ static void release_group(uint8_t *group, uint32_t size)
 // Function:     Q9X_LoadInstall
 // Description:  Install Q$Load and the release hook of the module directory.
 // Parameter:    void                             no parameter
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_LoadInstall(void)
 {

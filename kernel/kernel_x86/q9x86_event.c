@@ -53,7 +53,7 @@
  *     usemaphore is released and needs a reset: waiters fail with
  *     QErr$USRst (0xB5), P and try P too until EV_RESET (0xB6 when no reset
  *     is needed). Links of a process to usemaphores end with it;
- *     ordinary events stay linked (the manual says so explicitly).
+ *     ordinary events stay linked (part of the interface).
  */
 
 static uint8_t *event_table;    /* globals +0x70 */
@@ -94,7 +94,7 @@ static int32_t ev_value(const uint8_t *ev)
 // Description:  Set the value of an event.
 // Parameter:    uint8_t *ev                      event record
 //               int32_t value                    value
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void ev_set_value(uint8_t *ev, int32_t value)
 {
@@ -117,7 +117,7 @@ static uint8_t *slot_entry(uint32_t index)
 // Description:  Set the entry of slot index in the event table.
 // Parameter:    uint32_t index                   slot number, from 1
 //               uint32_t value                   value
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void slot_set(uint32_t index, uint32_t value)
 {
@@ -216,7 +216,7 @@ static Q9X_Process *queue_first(const uint8_t *ev)
 // Description:  Append a process to the queue of an event.
 // Parameter:    uint8_t *ev                      event record
 //               Q9X_Process *p                   process
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void queue_append(uint8_t *ev, Q9X_Process *p)
 {
@@ -235,7 +235,7 @@ static void queue_append(uint8_t *ev, Q9X_Process *p)
 // Description:  Remove a process from the queue of an event (no-op when absent).
 // Parameter:    uint8_t *ev                      event record
 //               Q9X_Process *p                   process
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void queue_remove(uint8_t *ev, Q9X_Process *p)
 {
@@ -262,7 +262,7 @@ static void queue_remove(uint8_t *ev, Q9X_Process *p)
 // Description:  Release a waiter: off the queue, out of its sleep.
 // Parameter:    uint8_t *ev                      event record
 //               Q9X_Process *p                   process
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void release_waiter(uint8_t *ev, Q9X_Process *p)
 {
@@ -557,7 +557,7 @@ static uint32_t op_try_wait(uint8_t *ev, uint8_t *block)
 // Description:  Remember / forget a process's link to a usemaphore.
 // Parameter:    Q9X_Process *p                   process
 //               uint32_t id                      process ID
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void usema_link_add(Q9X_Process *p, uint32_t id)
 {
@@ -576,7 +576,7 @@ static void usema_link_add(Q9X_Process *p, uint32_t id)
 // Description:  Forget the link of a process to a usemaphore.
 // Parameter:    Q9X_Process *p                   process
 //               uint32_t id                      process ID
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void usema_link_remove(Q9X_Process *p, uint32_t id)
 {
@@ -695,6 +695,8 @@ uint32_t Q9X_EventService(uint8_t *block, void *context)
     (void)context;
     if (event_table == NULL)
         return Q9_ERR_UNKSVC;
+    /* Events accept every code up to TRYWAIT; usemaphores only link,
+     * unlink, create, delete, P (WAIT), V (SIGNL), try P and reset. */
     if (sema == 0U ? op > Q9X_EVOP_TRYWAIT
                    : (op != Q9X_EVOP_LINK && op != Q9X_EVOP_UNLNK &&
                       op != Q9X_EVOP_CREAT && op != Q9X_EVOP_DELET &&
@@ -704,6 +706,7 @@ uint32_t Q9X_EventService(uint8_t *block, void *context)
 
     switch (op) {
     case Q9X_EVOP_CREAT:
+        /* A usemaphore is binary: wait -1, signal +1, start value 0 or 1. */
         if (sema != 0U &&
             ((int16_t)Q9X_PbGet16(block, Q9X_EV_CR_WINC) != -1 ||
              (int16_t)Q9X_PbGet16(block, Q9X_EV_CR_SINC) != 1 ||
@@ -735,6 +738,7 @@ uint32_t Q9X_EventService(uint8_t *block, void *context)
         ev = find_by_name(name);
         if (ev == NULL || (Q9X_PbGet16(ev, Q9X_EVR_FLAGS) & FLAG_SEMA) != sema)
             return Q9_ERR_EVNF;
+        /* The link count saturates instead of wrapping to 0. */
         if (Q9X_PbGet16(ev, Q9X_EVR_LINK) != 0xFFFFU)
             Q9X_PbPut16(ev, Q9X_EVR_LINK,
                         (uint16_t)(Q9X_PbGet16(ev, Q9X_EVR_LINK) + 1U));
@@ -754,6 +758,8 @@ uint32_t Q9X_EventService(uint8_t *block, void *context)
         return Q9_ERR_EVNTID;
     if (sema != 0U)
         return usema_operation(ev, op, block);
+    /* The value operations report the previous value in the block, except
+     * SETR, which reports the new one. */
     old = ev_value(ev);
     switch (op) {
     case Q9X_EVOP_TRYWAIT:
@@ -780,6 +786,7 @@ uint32_t Q9X_EventService(uint8_t *block, void *context)
         wake_waiters(ev, Q9X_PbGet32(block, Q9X_EV_ACTV) != 0U);
         return Q9_ERR_OK;
     case Q9X_EVOP_PULSE:
+        /* Set the value only for the wake-up, then restore it. */
         ev_set_value(ev, (int32_t)Q9X_PbGet32(block, Q9X_EV_VALUE));
         wake_waiters(ev, Q9X_PbGet32(block, Q9X_EV_ACTV) != 0U);
         ev_set_value(ev, old);
@@ -847,7 +854,7 @@ uint32_t Q9X_EventInit(void)
 //               with QErr$USigP (0xE9) and reports the signal.
 // Parameter:    Q9X_Process *process             process
 //               uint32_t signal                  signal code
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_EventAbort(Q9X_Process *process, uint32_t signal)
 {
@@ -865,7 +872,7 @@ void Q9X_EventAbort(Q9X_Process *process, uint32_t signal)
 // Description:  Q$Aproc or the wake-up signal end the event wait of a process: it leaves the queue
 //               and its call succeeds.
 // Parameter:    Q9X_Process *process             process
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_EventWake(Q9X_Process *process)
 {
@@ -883,7 +890,7 @@ void Q9X_EventWake(Q9X_Process *process)
 //               (their waiters fail with QErr$USRst), and its links to usemaphores are dropped.
 //               Ordinary events stay linked.
 // Parameter:    Q9X_Process *process             process
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_EventProcessEnd(Q9X_Process *process)
 {
@@ -926,7 +933,7 @@ void Q9X_EventProcessEnd(Q9X_Process *process)
 // Function:     Q9X_EventForget
 // Description:  Take a terminated process out of any event queue.
 // Parameter:    Q9X_Process *process             process
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_EventForget(Q9X_Process *process)
 {

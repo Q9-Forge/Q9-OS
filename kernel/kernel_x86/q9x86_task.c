@@ -58,8 +58,8 @@ static size_t frame_size(const Q9X_Process *process)
 // Parameter:    Q9X_Process *process             descriptor with memory (and kstack) already
 //                                                assigned
 //               uint32_t eip                     entry address
-//               uint32_t eax                     initial register values
-//               uint32_t ebx                     initial register values
+//               uint32_t eax                     initial EAX
+//               uint32_t ebx                     initial EBX
 //               uint32_t stack_pointer           value of ESP when the process starts
 // Return:       void                             Nothing; process->saved_frame is set.
 //-------------------------------------------------------------------------------------------------
@@ -102,7 +102,7 @@ static void build_frame(Q9X_Process *process, uint32_t eip, uint32_t eax,
 // Description:  Enter (or with NULL clear) a descriptor in the Q9 process table.
 // Parameter:    uint16_t id                      process ID
 //               const uint8_t *desc              process descriptor
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void proc_table_set(uint16_t id, const uint8_t *desc)
 {
@@ -233,11 +233,10 @@ static void kill_process(Q9X_Process *target, uint32_t status);
 
 //-------------------------------------------------------------------------------------------------
 // Function:     io_fork
-// Description:  io_fork / io_exit Tell the I/O manager about a new or an ending process (Q$Iofork,
-//               Q$Ioexit, called from system state). Without an I/O manager the result is
-//               QErr$UnkSvc.
-// Parameter:    uint16_t parent_id               processes for Q$Iofork
-//               uint16_t child_id                processes for Q$Iofork
+// Description:  Tell the I/O manager about a new process (Q$Iofork, called from system state).
+//               Without an I/O manager the result is QErr$UnkSvc.
+// Parameter:    uint16_t parent_id               parent process
+//               uint16_t child_id                new child process
 //               uint16_t paths                   number of paths the child inherits
 // Return:       uint32_t                         Error code of the I/O manager.
 //-------------------------------------------------------------------------------------------------
@@ -429,10 +428,12 @@ static uint8_t *param_top(const Q9X_Process *process, uint32_t param_area)
 
 //-------------------------------------------------------------------------------------------------
 // Function:     start_image
-// Description:  Memory image and entry state as in the Q9 interface: memory block = static data |
-//               stack | copy of the parameters | fork parameter record (Q9X_FP_*, 32 bytes) EAX =
-//               address of the fork parameter record EBX = static data base + data bias of the
-//               module header ESP = address of the parameter copy (stack grows down from there)
+// Description:  Memory image and entry state as in the Q9 interface:
+//                 memory block = static data | stack | copy of the parameters |
+//                                fork parameter record (Q9X_FP_*, 32 bytes)
+//                 EAX = address of the fork parameter record
+//                 EBX = static data base + data bias of the module header
+//                 ESP = address of the parameter copy (the stack grows down from there)
 //               The parameters must already be copied (param_top).
 // Parameter:    Q9X_Process *process             process with its memory block
 //               const Q9X_ModDirEntry *entry     program module
@@ -478,11 +479,13 @@ static uint8_t *start_image(Q9X_Process *process, const Q9X_ModDirEntry *entry,
 // Description:  Create a process from a module: link it, allocate data + stack, build the static
 //               data area (initialized data, relocation) and activate it. Modules with the
 //               supervisor-state attribute run in ring 0, all others in ring 3. Memory image and
-//               entry state follow the Q9 interface: memory block = static data | stack | copy of
-//               the parameters | fork parameter record (Q9X_FP_*, 32 bytes) EAX = address of the
-//               fork parameter record EBX = static data base + data bias of the module header ESP
-//               = address of the parameter copy (stack grows down from there) no return address:
-//               the process ends itself with Q$Exit
+//               entry state follow the Q9 interface:
+//                 memory block = static data | stack | copy of the parameters |
+//                                fork parameter record (Q9X_FP_*, 32 bytes)
+//                 EAX = address of the fork parameter record
+//                 EBX = static data base + data bias of the module header
+//                 ESP = address of the parameter copy (the stack grows down from there)
+//                 no return address: the process ends itself with Q$Exit
 // Parameter:    const char *name                 module name
 //               uint16_t type                    required module type, Q9X_MT_ANY = any
 //               uint16_t priority                process priority
@@ -600,10 +603,10 @@ uint32_t Q9X_TaskForkModule(Q9X_ModDirEntry *entry, uint16_t priority,
 // Parameter:    Q9X_ModDirEntry *entry           linked program module (the link passes to the
 //                                                process)
 //               uint16_t priority                new priority, 0 = keep
-//               const uint8_t *params            as for Q$Fork
-//               uint32_t param_size              as for Q$Fork
-//               uint32_t extra_memory            as for Q$Fork
-//               uint16_t path_count              as for Q$Fork
+//               const uint8_t *params            parameter area to copy (as for Q$Fork)
+//               uint32_t param_size              size of the parameter area in bytes
+//               uint32_t extra_memory            bytes added to the stack area
+//               uint16_t path_count              number of inherited I/O paths
 //               Q9X_TrapFrame *frame             register frame of the caller's service call
 // Return:       uint32_t                         Q9_ERR_OK (the frame now starts the new program)
 //                                                or an error; on an error the link of entry is
@@ -806,24 +809,15 @@ Q9X_TrapFrame *Q9X_TaskSwitch(Q9X_TrapFrame *frame)
     return (Q9X_TrapFrame *)next->saved_frame;
 }
 
-/*
- * Q9X_TaskExitCurrent
- * Terminate the running process: the I/O manager closes its paths while
- * the process is still current, then the switch happens on return from
- * the current interrupt.
- *
- * Parameters:
- *   status - exit status
- * Returns:
- *   Nothing.
- */
 static int end_group(Q9X_Process *main, uint32_t status);
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9X_TaskExitCurrent
-// Description:  Terminate the running process (Q$Exit).
+// Description:  Terminate the running process (Q$Exit): the I/O manager closes its paths while
+//               the process is still current, then the switch happens on return from the
+//               current interrupt.
 // Parameter:    uint32_t status                  exit status
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_TaskExitCurrent(uint32_t status)
 {
@@ -914,7 +908,7 @@ void Q9X_TaskFault(Q9X_TrapFrame *frame)
 // Description:  Hand a terminated child to its waiting parent and free the descriptor.
 // Parameter:    uint8_t *block                   parameter block of the call
 //               Q9X_Process *child               child process
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void finish_wait(uint8_t *block, Q9X_Process *child)
 {
@@ -1070,7 +1064,7 @@ uint32_t Q9X_TaskWait(uint8_t *block, uint32_t child_id)
 //               child the result 0xB1 and the signal. The process is not activated here.
 // Parameter:    Q9X_Process *target              target process
 //               uint32_t signal                  signal code
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void end_wait(Q9X_Process *target, uint32_t signal)
 {
@@ -1089,7 +1083,7 @@ static void end_wait(Q9X_Process *target, uint32_t signal)
 // Description:  End the wait and put the process into the active queue.
 // Parameter:    Q9X_Process *target              target process
 //               uint32_t signal                  signal code
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void abort_wait(Q9X_Process *target, uint32_t signal)
 {
@@ -1192,26 +1186,15 @@ static void enter_intercept(Q9X_Process *process, Q9X_TrapFrame *frame,
     frame->ebx = process->icpt_data;
 }
 
-/*
- * kill_process
- * Terminate a process from outside (kill signal or signal without
- * intercept routine).
- *
- * Parameters:
- *   target - process to end
- *   status - its exit status
- * Returns:
- *   Nothing.
- */
 static void thread_end(Q9X_Process *thread, uint32_t status);
 
 //-------------------------------------------------------------------------------------------------
 // Function:     kill_process
 // Description:  Terminate a process from outside (kill signal, or a signal without intercept
 //               routine).
-// Parameter:    Q9X_Process *target              target process
-//               uint32_t status                  exit status
-// Return:       void                             no return
+// Parameter:    Q9X_Process *target              process to end
+//               uint32_t status                  its exit status
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void kill_process(Q9X_Process *target, uint32_t status)
 {
@@ -1681,7 +1664,7 @@ Q9X_Process *Q9X_TaskOwner(Q9X_Process *process)
 // Description:  A thread stops using the shared process data (before the main process releases
 //               it).
 // Parameter:    Q9X_Process *thread              thread
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void leave_data(Q9X_Process *thread)
 {
@@ -1844,7 +1827,8 @@ uint32_t Q9X_TaskThreadCreate(uint8_t *block, uint32_t edition)
         return Q9_ERR_IPRCID;
     if (main->threads >= Q9X_THREAD_MAX)
         return Q9_ERR_PRCFUL;
-    Q9X_TaskReap();
+    Q9X_TaskReap();                     /* release a pending dead process first */
+    // Edition 2 with a stack size: the kernel allocates the user stack itself.
     if (edition >= 2U && Q9X_PbGet32(block, Q9X_THC_STKSIZE) != 0U) {
         stack_size = Q9X_PbGet32(block, Q9X_THC_STKSIZE);
         error = Q9X_ArenaAlloc(&Q9X_g.arena, &stack_size, &stack);
@@ -1854,6 +1838,8 @@ uint32_t Q9X_TaskThreadCreate(uint8_t *block, uint32_t edition)
         Q9X_PbPut32(block, Q9X_THC_STACK, top);
         Q9X_PbPut32(block, Q9X_THC_STKSIZE, top - (uint32_t)stack);
     }
+    // Collect the resources in order; on the first failure release what was taken.
+    // A thread in user state needs its own kernel stack for service calls and interrupts.
     if (top == 0U)
         error = Q9_ERR_PARAM;
     if (error == Q9_ERR_OK && caller->user_state)
@@ -1875,6 +1861,7 @@ uint32_t Q9X_TaskThreadCreate(uint8_t *block, uint32_t edition)
         return error;
     }
 
+    // The thread runs as a process of its own that shares the data of the main process.
     thread->priority = priority != 0U ? priority : caller->priority;
     thread->parent_id = main->id;
     thread->user_state = caller->user_state;
@@ -1902,6 +1889,7 @@ uint32_t Q9X_TaskThreadCreate(uint8_t *block, uint32_t edition)
     Q9X_MdNodeUseDir((uint8_t *)Q9X_PbGet32(main->os_data, Q9X_PDA_DATA_DIR), 1);
     proc_table_set(thread->id, thread->os_desc);
 
+    // EBX of the new thread: static data of the process plus the data bias of its module.
     statics = Q9X_PbGet32(main->os_data, Q9X_PDA_STATICS) +
               Q9X_PbGet32(((const Q9X_ModDirEntry *)main->module_entry)->module,
                           Q9X_MH_DBIAS);
@@ -2001,7 +1989,7 @@ Q9X_TrapFrame *Q9X_TaskUserFrame(Q9X_Process *p)
 // Description:  End another process from outside (as a kill signal does).
 // Parameter:    Q9X_Process *target              target process
 //               uint32_t status                  exit status
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_TaskKill(Q9X_Process *target, uint32_t status)
 {
@@ -2013,7 +2001,7 @@ void Q9X_TaskKill(Q9X_Process *target, uint32_t status)
 // Description:  Free the zombie of a child of the given parent without Q$Wait.
 // Parameter:    Q9X_Process *child               child process
 //               uint16_t parent_id               parent process ID
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_TaskCollect(Q9X_Process *child, uint16_t parent_id)
 {
@@ -2038,7 +2026,7 @@ uint32_t Q9X_TaskQueueSignal(Q9X_Process *target, uint32_t signal)
 // Description:  End the wait of a process as a signal does.
 // Parameter:    Q9X_Process *target              target process
 //               uint32_t signal                  signal code
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_TaskInterrupt(Q9X_Process *target, uint32_t signal)
 {
@@ -2049,7 +2037,7 @@ void Q9X_TaskInterrupt(Q9X_Process *target, uint32_t signal)
 // Function:     Q9X_TaskSync
 // Description:  Copy the scheduling state into the Q9 descriptor.
 // Parameter:    const Q9X_Process *p             process
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_TaskSync(const Q9X_Process *p)
 {

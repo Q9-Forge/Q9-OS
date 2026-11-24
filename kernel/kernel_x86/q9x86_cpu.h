@@ -76,7 +76,7 @@ typedef void (*Q9X_TrapHandler)(Q9X_TrapFrame *frame);
 // Description:  Write one byte to an I/O port.
 // Parameter:    uint16_t port                    I/O port
 //               uint8_t value                    value
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static inline void Q9X_Out8(uint16_t port, uint8_t value)
 {
@@ -115,7 +115,7 @@ static inline uint32_t Q9X_IrqSave(void)
 // Function:     Q9X_IrqRestore
 // Description:  Restore the interrupt flag saved by Q9X_IrqSave.
 // Parameter:    uint32_t flags                   EFLAGS from Q9X_IrqSave
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static inline void Q9X_IrqRestore(uint32_t flags)
 {
@@ -127,7 +127,7 @@ static inline void Q9X_IrqRestore(uint32_t flags)
 // Function:     Q9X_IrqDisable
 // Description:  Disable maskable interrupts.
 // Parameter:    void                             no parameter
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static inline void Q9X_IrqDisable(void)
 {
@@ -138,7 +138,7 @@ static inline void Q9X_IrqDisable(void)
 // Function:     Q9X_IrqWait
 // Description:  Enable interrupts and halt until the next one (atomic sti; hlt).
 // Parameter:    void                             no parameter
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static inline void Q9X_IrqWait(void)
 {

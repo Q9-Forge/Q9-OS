@@ -33,7 +33,7 @@ static volatile uint32_t task_result;
 // Function:     record_vector
 // Description:  Trap handler used by the vector test: record the vector number.
 // Parameter:    Q9X_TrapFrame *frame             register frame
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void record_vector(Q9X_TrapFrame *frame)
 {

@@ -117,8 +117,8 @@ static int check_file(const char *path)
 // Function:     main
 // Description:  Usage: q9x86_modcheck <module-file>... A '*' after the size marks files longer
 //               than their first module.
-// Parameter:    int argc                         command line
-//               char **argv                      command line
+// Parameter:    int argc                         number of arguments
+//               char **argv                      program name and module files
 // Return:       int                              0 when every file passed, 1 otherwise.
 //-------------------------------------------------------------------------------------------------
 int main(int argc, char **argv)

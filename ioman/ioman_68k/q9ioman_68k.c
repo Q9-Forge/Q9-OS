@@ -43,7 +43,7 @@ Q9IOMAN_u32 q9ioman_frame_read32(const unsigned char *frame, Q9IOMAN_u16 offset)
 // Parameter:    unsigned char *frame             register frame (null is ignored)
 //               Q9IOMAN_u16 offset               byte offset (Q9IOMAN_R_*)
 //               Q9IOMAN_u32 value                value to store
-// Return:       void
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void q9ioman_frame_write32(unsigned char *frame, Q9IOMAN_u16 offset, Q9IOMAN_u32 value)
 {
@@ -81,7 +81,7 @@ Q9IOMAN_u16 q9ioman_frame_read16(const unsigned char *frame, Q9IOMAN_u16 offset)
 // Parameter:    unsigned char *frame             register frame (null is ignored)
 //               Q9IOMAN_u16 offset               byte offset (Q9IOMAN_R_*, +2 for the low word)
 //               Q9IOMAN_u16 value                value to store
-// Return:       void
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void q9ioman_frame_write16(unsigned char *frame, Q9IOMAN_u16 offset, Q9IOMAN_u16 value)
 {
@@ -170,7 +170,7 @@ Q9IOMAN_Status q9ioman_68k_decode(Q9IOMAN_u16 callcode, const unsigned char *fra
 //               of the service tests it for an error.
 // Parameter:    unsigned char *frame             register frame
 //               int set                          1 = set carry, 0 = clear carry
-// Return:       void
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void q9ioman_68k_set_carry(unsigned char *frame, int set)
 {

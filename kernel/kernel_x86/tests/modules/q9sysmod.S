@@ -132,8 +132,8 @@ check_bad:
     ret
 
 //-------------------------------------------------------------------------------------------------
-// Function:     iofork
-// Description:  iofork / ioexit Stand-ins for the I/O manager's Q$Iofork and Q$Ioexit, called by
+// Function:     iofork, ioexit
+// Description:  Stand-ins for the I/O manager's Q$Iofork and Q$Ioexit, called by
 //               the kernel in the Q9 service convention. Both check the descriptors of the
 //               processes named in the block and count their calls.
 // Parameter:    EAX                              parameter block
@@ -216,8 +216,8 @@ klock_call:
     ret
 
 //-------------------------------------------------------------------------------------------------
-// Function:     klock_op
-// Description:  klock_op / klock_query Service 0xE0 operations 5 (Q$Acqlk) and 6 (Q$Rellk) on the
+// Function:     klock_op, klock_query
+// Description:  Service 0xE0 operations 5 (Q$Acqlk) and 6 (Q$Rellk) on the
 //               kernel lock, and 7: word 0 = 1 when a process waits, word 1 = owner.
 // Parameter:    EAX                              parameter block
 //               ECX                              operation
@@ -267,8 +267,8 @@ irq_block:
     ret
 
 //-------------------------------------------------------------------------------------------------
-// Function:     irq_first
-// Description:  irq_first / irq_second Q$Irq test routines on TEST_VECTOR. irq_first (priority 5)
+// Function:     irq_first, irq_second
+// Description:  Q$Irq test routines on TEST_VECTOR. irq_first (priority 5)
 //               only marks that it ran and declines with QErr$NotMe; irq_second (priority 10) then
 //               takes the interrupt after checking its arguments.
 // Parameter:    EAX                              EAX of the interrupted context
@@ -325,8 +325,8 @@ rw_done:
     ret
 
 //-------------------------------------------------------------------------------------------------
-// Function:     lock_acquire
-// Description:  lock_acquire / lock_release / lock_query A lock that works like the path and
+// Function:     lock_acquire, lock_release, lock_query
+// Description:  A lock that works like the path and
 //               device locks of the I/O manager: a waiter queues itself and sleeps with Q$Sleep(0)
 //               in system state; the owner hands the lock to the first waiter and wakes it with
 //               signal 1 (Q$Send). A waiter woken without the lock (signal, kill) leaves the queue

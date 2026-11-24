@@ -52,17 +52,14 @@ Q9X_IsrStubs:
     ROW16(0xA0) ROW16(0xB0) ROW16(0xC0) ROW16(0xD0)
     ROW16(0xE0) ROW16(0xF0)
 
-/*
- * Q9X_IsrCommon
- * Save the interrupted context as a Q9X_TrapFrame, call the C
- * dispatcher and resume the frame it returns. Returning a different
- * frame is how the kernel switches processes.
- *
- * Parameters:
- *   stack - vector number, EIP, CS, EFLAGS [, ESP, SS]
- * Returns:
- *   Via IRET into the selected context.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_IsrCommon
+// Description:  Save the interrupted context as a Q9X_TrapFrame, call the C
+//               dispatcher and resume the frame it returns. Returning a different
+//               frame is how the kernel switches processes.
+// Parameter:    stack                            vector number, EIP, CS, EFLAGS [, ESP, SS]
+// Return:       Via IRET into the selected context.
+//-------------------------------------------------------------------------------------------------
     .balign 16
 Q9X_IsrCommon:
     pushal
@@ -91,16 +88,13 @@ Q9X_IsrCommon:
     addl $4, %esp                       /* drop the vector number */
     iret
 
-/*
- * Q9X_TaskExitStub
- * Return address planted below every new process: when the entry
- * function returns, its result in EAX becomes the Q$Exit status.
- *
- * Parameters:
- *   EAX - exit status
- * Returns:
- *   Never.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_TaskExitStub
+// Description:  Return address planted below every new process: when the entry
+//               function returns, its result in EAX becomes the Q$Exit status.
+// Parameter:    EAX                              exit status
+// Return:       Never.
+//-------------------------------------------------------------------------------------------------
     .globl Q9X_TaskExitStub
 Q9X_TaskExitStub:
     subl $16, %esp                      /* Q$Exit block: header + status */

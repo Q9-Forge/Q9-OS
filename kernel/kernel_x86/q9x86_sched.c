@@ -27,7 +27,7 @@
 // Function:     q_init
 // Description:  Make a link an empty queue / an unqueued node.
 // Parameter:    Q9X_QLink *link                  queue head or node
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void q_init(Q9X_QLink *link)
 {
@@ -50,7 +50,7 @@ static int q_empty(const Q9X_QLink *queue)
 // Function:     q_remove
 // Description:  Unlink a node; the node points to itself afterwards.
 // Parameter:    Q9X_QLink *node                  directory node
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void q_remove(Q9X_QLink *node)
 {
@@ -64,7 +64,7 @@ static void q_remove(Q9X_QLink *node)
 // Description:  Insert node directly in front of position.
 // Parameter:    Q9X_QLink *position              node to insert before
 //               Q9X_QLink *node                  directory node
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void q_insert_before(Q9X_QLink *position, Q9X_QLink *node)
 {
