@@ -39,11 +39,11 @@ auf diese Konstanten:
 | 5 | 1 | pio_mode (0 = nicht setzen, 1..5 = PIO-Mode 0..4) |
 | 8 | 4 | lsn_offset (wird zum Partitionsstart addiert) |
 
-Deskriptormodule erzeugt `kernel/tools/mkdesc.py` ohne Assembler, z. B.
+Deskriptormodule erzeugt `tools/mkdesc.py` ohne Assembler, z. B.
 für einen Slave:
 
 ```sh
-python3 kernel/tools/mkdesc.py q1 qata port=0xFFFFE000 drv=1 devcon=000101000000000000000000 -o q1
+python3 tools/mkdesc.py q1 qata port=0xFFFFE000 drv=1 devcon=000101000000000000000000 -o q1
 ```
 
 Statischer Speicher: 576 Byte, die ersten 16 Byte gehören dem

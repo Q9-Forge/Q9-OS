@@ -19,6 +19,8 @@ English version: [README.md](README.md)
 - `ioman/` — I/O-Manager (Modul `ioman`), Prototyp
   - `ioman_common/` — CPU-unabhängiger Teil
   - `ioman_68k/` — 68k-Teil
+- `driver/` — Gerätetreiber, nach Dateimanager geordnet (`rbf/qata`: ATA/CF)
+- `tools/` — Hilfsprogramme (`mkdesc.py`: Gerätedeskriptoren)
 
 CPU-unabhängiger Code kommt nach `kernel_common/`, `ioman_common/` usw.;
 CPU-Abhängiges, in C oder Assembler, bleibt in den CPU-Verzeichnissen
