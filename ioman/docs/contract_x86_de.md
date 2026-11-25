@@ -60,9 +60,10 @@ Die Datenstrukturen stehen in `include/q9io_x86.h`,
 
 | Punkt | Festlegung | Status |
 |---|---|---|
-| Dispatch-Tabelle | im statischen Speicher des Dateimanagers am `share`-Offset: Anzahl, dann bis zu 16 Einstiege in der Reihenfolge von `q9fman_x86.h` | fest |
+| Dispatch-Tabelle | im statischen Speicher des Dateimanagers (`fm_static`) am `share`-Offset: Anzahl, dann bis zu 16 **absolute** Einstiegsadressen in der Reihenfolge von `q9fman_x86.h` | fest (Handbuch; beobachtet bei `scf`: `share` = 0, Anzahl 16, Adressen im Modul) |
 | Parameter | zwei: Parameterblock des Aufrufers und Pfaddeskriptor; bei Attach/Detach Geräteeintrag | fest |
-| Aufrufkonvention | Stapel (cdecl) oder Register | **offen**: belegen, bevor Code entsteht |
+| Aufrufkonvention | 1. Parameter (Parameterblock) in EAX, 2. Parameter (Pfaddeskriptor bzw. Geräteeintrag) auf dem Stapel; Ergebnis (Fehlernummer) in EAX; EBX = globale statische Daten des Dateimanagers (`fm_globals`) | fest (Ultra C Processor Guide, Kap. „Pentium and 80x86“: „Register Usage“, „Passing Arguments to Functions“) |
+| Erhaltene Register | nicht dokumentiert; der IOMan sichert vor dem Aufruf alles außer EAX und stellt ESP danach selbst wieder her | fest (Vorsichtsregel wie `Q9X_NativeService`) |
 | Rückruf | `Q9_PathCom.callback` mit den Codes `Q9_IOCB_*`, wenn `Q9_PD_CALLBACK` gesetzt ist | **offen**: ob der erste Meilenstein ihn braucht |
 
 ## 6. Dateimanager ↔ Treiber
@@ -74,15 +75,15 @@ Dateimanager schreiben.
 ## 7. Erster Meilenstein
 
 Mit unserem Kernel, unserem IOMan und den **vorhandenen** Modulen `scf`,
-`sc16550` und `t1`: Das Testmodul `q9io` öffnet `/t1`, schreibt eine Zeile
+`picsub`, `sc16550` und `t1`: Das Testmodul `q9io` öffnet `/t1`, schreibt eine Zeile
 und schließt den Pfad. Dafür braucht es aus den offenen Punkten:
-Parameterblöcke (2), Aufrufkonvention (5), Sync-Wörter (4) und die
+Parameterblöcke (2), Sync-Wörter (4) und die
 Bestätigung zu Abschnitt 3.
 
 ## Offene Punkte – Übersicht
 
 1. Parameterblöcke der I/O-Dienste → `include/q9iosvc_x86.h`
-2. Aufrufkonvention der Dateimanager-Einstiege
+2. ~~Aufrufkonvention der Dateimanager-Einstiege~~ – geklärt, siehe Abschnitt 5
 3. Sync-Wörter von Geräteeintrag und I/O-Prozessdeskriptor
 4. Lage von Geräteliste und Pfadtabelle bestätigen
 5. Wer den I/O-Zeiger im Prozessdatensatz setzt und freigibt

@@ -60,9 +60,10 @@ and `include/q9fman_x86.h`.
 
 | Item | Definition | Status |
 |---|---|---|
-| Dispatch table | in the static storage of the file manager at the `share` offset: count, then up to 16 entries in the order of `q9fman_x86.h` | fixed |
+| Dispatch table | in the static storage of the file manager (`fm_static`) at the `share` offset: count, then up to 16 **absolute** entry addresses in the order of `q9fman_x86.h` | fixed (manual; observed with `scf`: `share` = 0, count 16, addresses inside the module) |
 | Parameters | two: the caller's parameter block and the path descriptor; for Attach/Detach the device table entry | fixed |
-| Calling convention | stack (cdecl) or registers | **open**: prove before code is written |
+| Calling convention | 1st parameter (parameter block) in EAX, 2nd parameter (path descriptor or device table entry) on the stack; result (error number) in EAX; EBX = global static data of the file manager (`fm_globals`) | fixed (Ultra C Processor Guide, chapter "Pentium and 80x86": "Register Usage", "Passing Arguments to Functions") |
+| Preserved registers | not documented; the IOMan saves everything except EAX before the call and restores ESP itself afterwards | fixed (precaution as in `Q9X_NativeService`) |
 | Callback | `Q9_PathCom.callback` with the codes `Q9_IOCB_*` when `Q9_PD_CALLBACK` is set | **open**: needed for the first milestone? |
 
 ## 6. File manager ↔ driver
@@ -73,15 +74,14 @@ our own file managers.
 
 ## 7. First milestone
 
-With our kernel, our IOMan and the **existing** modules `scf`, `sc16550`
-and `t1`: the test module `q9io` opens `/t1`, writes a line and closes the
-path. Of the open items this needs: parameter blocks (2), calling
-convention (5), sync words (4) and the confirmation of section 3.
+With our kernel, our IOMan and the **existing** modules `scf`, `picsub`,
+`sc16550` and `t1`: the test module `q9io` opens `/t1`, writes a line and closes the
+path. Of the open items this needs: parameter blocks (2), sync words (4) and the confirmation of section 3.
 
 ## Open items – overview
 
 1. Parameter blocks of the I/O services → `include/q9iosvc_x86.h`
-2. Calling convention of the file manager entries
+2. ~~Calling convention of the file manager entries~~ – settled, see section 5
 3. Sync words of device table entry and I/O process descriptor
 4. Confirm where device list and path table live
 5. Who sets and releases the I/O pointer in the process data record
