@@ -30,7 +30,7 @@ static unsigned char g_fakeGlobals[0x2000];
 #define Q9_D_TOTRAM             ((unsigned long)(g_fakeGlobals + 0x020))
 // Q$VModul/Q$DatMod store their results here (else the real kernel address $1650).
 #define Q9M_VMODUL_RETBUF       ((unsigned long)(g_fakeGlobals + 0x100))
-// Q$Link search diagnostics (else the real kernel address $154180); 16 bytes apart on this host.
+// Q$Link search diagnostics (else the kernel diagnostic cell $154180); 16 bytes apart on this host.
 #define Q9M_FLINK_DIAG_ITER     ((unsigned long)(g_fakeGlobals + 0x200))
 #define Q9M_FLINK_DIAG_SLOT     ((unsigned long)(g_fakeGlobals + 0x210))
 #define Q9M_FLINK_DIAG_HEADER   ((unsigned long)(g_fakeGlobals + 0x220))
