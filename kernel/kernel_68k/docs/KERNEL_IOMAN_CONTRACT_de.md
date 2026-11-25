@@ -1,0 +1,96 @@
+# Aufruf- und Rückgabevertrag Kernel ↔ I/O-Manager
+
+Englische Originalfassung: [KERNEL_IOMAN_CONTRACT.md](KERNEL_IOMAN_CONTRACT.md)
+
+Dieses Dokument beschreibt den Vertrag, wie ihn `q9m68k_entry.a` umsetzt (`Q9M_TrapCallExternal`,
+`Q9M_TrapExtInvoke`, `Q9M_TrapTryManagerPathIO`, `Q9M_TrapManagerPathBookkeeping`). Ein I/O-Manager
+(und jeder per `Q$SSvc` installierte externe Dienst) muss genau diesen Vertrag erfüllen.
+`tools/ioman_contract_check.sh` prüft, dass die tragenden Anweisungen noch im Quelltext stehen.
+
+## 1. Welche Aufrufe gehen an den I/O-Manager
+
+| Auslöser | Ziel |
+|---|---|
+| Callcode per `Q$SSvc` extern registriert (`Q9M_SSvcExternalBase[Callcode] != 0`) | der registrierte Handler |
+| `Q$Dup` (`$82`) und `$88..$8F` (Seek, Read, Write, ReadLn, WritLn, GetStt, SetStt, Close) | die Routine aus `Q9M_MgrRoutineTable`, **nur** wenn der Pfad dem Manager gehört (Bit 15 im Pfadtabellenwort) und der Pfadindex < 32 ist; sonst der native Handler |
+| `Q$Open` (`$84`) | `Q9M_IOpenManagerRoutine`, außer der Name ist genau `/term` und die Konsole läuft nicht über den Manager (`Q9M_ConsoleViaIOMan = 0`); dann der native Handler |
+| `Q$Create` (`$83`) | wie `Q$Open`, soweit extern registriert |
+
+Ein Pfad des Managers trägt Bit 15 in seinem Pfadtabellenwort. Der Kernel löscht das Bit für die Dauer
+des Aufrufs (der Manager erwartet die rohe Pfaddeskriptornummer) und setzt es danach wieder
+(`Q9M_TrapManagerPathBookkeeping`).
+
+## 2. Eingabe an den Handler
+
+| Register | Inhalt |
+|---|---|
+| `A5` | Basis des 72-Byte-Registerrahmens `R$` (`D0-D7/A0-A6` aufsteigend, danach `R$a7`, `R$sr`, `R$pc`, `R$fmt`) |
+| `R$a7` hohes Wort (`$3C(A5)`) | Callcode (nicht der Stackzeiger) |
+| `R$a7` niedriges Wort (`$3E(A5)`) | `D0.w` des Aufrufers (Pfadindex), für die Nachbuchung |
+| `A0` | ursprüngliches `A0` des Aufrufers (z. B. der Pfadname), aus `$20(A5)` |
+| `A3` | Static-Zeiger des Dienstes aus der zweiten Hälfte der Dispatch-Tabelle (`USRDIS + $400 + 4*Callcode`), wie von `Q$SSvc` abgelegt |
+| `A4` | Prozessdeskriptor des aufrufenden Prozesses |
+| `A6` | **0** (= Basis der Systemglobals, der Manager adressiert sie A6-relativ); das echte `A6` des Aufrufers steht im Rahmen |
+| übrige | wie beim Aufrufer (`D0`, `D1`, `A1`, `A2`, …) |
+
+Zustand: Der Handler darf Interrupts wieder freigeben (Treiber müssen das tun). `Q9M_InTrapPath` ist
+für die Dauer gelöscht (ein Dienstaufruf des Fremdcodes läuft über das PEA+RTS-Trampolin ohne
+Exception-Rahmen). Die Verschachtelungstiefe `$3AC(A4)` ist beim Eintritt um 1 erhöht und danach um 1
+vermindert (die Dateimanager verlassen sich auf Tiefe ≥ 1).
+
+## 3. Rückgabe
+
+- **Carry gesetzt = Fehler**, Fehlercode im Register `D1.w` (nicht im Rahmen). Carry gelöscht =
+  Erfolg. Der Kernel sichert das CCR des Handlers sofort auf seinem eigenen Stack; zwischen Rückkehr
+  und `RTE` darf nichts das Carry zerstören.
+- `D1` bleibt der Registerwert des Handlers und wird **nicht** aus dem Rahmen übernommen.
+- Alle übrigen Register werden aus dem Rahmen zurückgeschrieben: **der Handler legt seine Ergebnisse
+  im Rahmen ab** (`D0-D7`, `A0-A6` ab `A5`).
+- Der Rückweg läuft mit gesperrten Interrupts (`ori #$0700,sr`); danach gilt das SR im
+  Exception-Rahmen.
+- Nachbuchung nach der Rückkehr: erfolgreiches `Q$Open`/`Q$Create` → der neue Pfad (unteres Wort von
+  `R$d0`) wird als Managerpfad markiert; `Q$Dup` → das Original wird wieder markiert, bei Erfolg auch
+  der neue Pfad; `$88..$8F` → das Original wird wieder markiert (nach einem Close ist der Eintrag 0).
+
+## 4. Mitbenutzer
+
+`Q$Fork` kopiert Managerpfade, ohne den Zähler des Managers zu erhöhen. Der Kernel führt deshalb je
+Pfaddeskriptor einen Überschusszähler `Q9M_MgrRefs` (`refs = Pfadtabelleneinträge − Zählung des
+Managers`). `Q$Close` bei `refs > 0` zählt nur herunter und gelingt, ohne den Manager zu rufen; erst
+der letzte Mitbenutzer schließt wirklich. Beim Prozessende (`Q$Exit`) wird je Managerpfad ein
+gewöhnliches `Q$Close` abgesetzt.
+
+## 5. Folgerungen für einen I/O-Manager
+
+1. Erfolg/Fehler nur über Carry + `D1.w`; Ergebnisse im `R$`-Rahmen.
+2. Den Callcode aus dem hohen Wort von `R$a7` lesen, nicht aus einem Register.
+3. `A6 = 0` voraussetzen; den eigenen statischen Speicher über `A3` (Dienst-Static) erreichen.
+4. Nicht erwarten, dass `A4` erhalten bleibt: der Kernel setzt es nach dem Aufruf neu.
+5. C-Funktionen ruft der Kernel mit `Q9M_FARCALL` (registerneutral; einen `bsr` auf eine C-Funktion
+   weist `build.sh` ab). Ein in C geschriebener Manager wird über eine Einsprungtabelle mit einer
+   Registerschnittstelle wie bei einem Treiber angebunden (A1, A2, D0, D2 → Carry/D1.w).
+
+## 6. Prüfung gegen den erzeugten 68k-Code
+
+Der Vertrag wird im Emulator gegen den echten Kernelcode geprüft, nicht nur im Quelltext: Das
+Erweiterungsmodul `tests/modules/os9p2.a` installiert beim Kaltstart per `Q$SSvc` den Testhandler
+`$73`, und `tests/modules/iomvtest.a` (Login-Test, Block 20, beide Kernelvarianten) ruft ihn über den
+gewöhnlichen `trap #0`-Weg, also über `Q9M_TrapCallExternal`/`Q9M_TrapExtInvoke`.
+
+| Vertragspunkt | geprüft durch |
+|---|---|
+| `A6 = 0`, `A4` = aktueller Prozess, `A3` = Dienst-Static, `A0` aus `R$a0`, Tiefe `$3AC(A4) ≥ 1`, `D1` = Aufrufer-`D1` | Bitmaske des Handlers, Ausgabe `vt in=FF` |
+| `R$a7` hohes Wort = Callcode, niedriges Wort = Aufrufer-`D0.w` | Bits 2 und 3 derselben Maske |
+| Erfolg = Carry gelöscht; `D1` ist der **Registerwert** des Handlers, nicht `R$d1` | `vt ok cc=00`, `vt d1=11` (Handler: Register `$1111`, Rahmen `$2222`) |
+| Ergebnisse im Rahmen werden zurückgeschrieben | `vt a1=01` (`R$a1 = $A1A1A1A1`) |
+| übrige Register bleiben | `vt keep=01` (`D3`, `D7`, `A2`) |
+| Fehler = Carry gesetzt, Code in `D1.w` | `vt err cc=01`, `vt err d1=E7` |
+
+`tests/modules/uaccttest.a` (Block 19) und `tests/modules/p2test.a` (Block 13) prüfen denselben Weg
+für einen Dienst, den der Kernel selbst verschachtelt aufruft (`Q$UAcct`), und für den statischen
+Speicher über `A3`. Den eigenen I/O-Manager dieses Repositorys prüft `tools/ioman_emu_test.sh`.
+
+## 7. Offen
+
+- Der C-Compiler hat noch keine Registerschnittstelle für ein Managermodul; das betrifft erst einen
+  I/O-Manager, dessen Einsprünge in C geschrieben sind.

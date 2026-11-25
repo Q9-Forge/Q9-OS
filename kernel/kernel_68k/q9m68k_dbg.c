@@ -113,7 +113,7 @@ static void   Q9M_PutU8(Q9_u32 addr, Q9_u8 v) { *(volatile Q9_u8 *)addr = v; }
 // Dispatcher cell (Q9M_TrapDispatch, q9m68k_entry.a): current callcode as a word, low byte
 // at +1 (big endian). Only read here.
 #ifndef Q9DBG_A_DISPATCH_CODE_LOW
-#define Q9DBG_A_DISPATCH_CODE_LOW 0x1371UL   // low byte of Q9M_DispatchCallCode ($1370)
+#define Q9DBG_A_DISPATCH_CODE_LOW 0x1371UL   // Q9_u8: low byte of Q9M_DispatchCallCode ($1370)
 #endif
 
 // Cells written by the assembler stubs: one for the return hook, one group for Q$Q9Dbg.
