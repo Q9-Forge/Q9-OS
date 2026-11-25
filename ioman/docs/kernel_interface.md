@@ -1,5 +1,7 @@
 # Kernel interface of the 68k I/O manager
 
+German version: [kernel_interface_de.md](kernel_interface_de.md)
+
 How the 68k kernel and the I/O manager module `ioman` work together. Callcodes, registers
 and layouts are part of the Q9 binary interface: existing 68k programs depend on them.
 

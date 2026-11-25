@@ -1,7 +1,9 @@
 # Status of the I/O manager
 
+German version: [status_de.md](status_de.md)
+
 As of 2026-11-25. "Emulator" means checked by `tests/q9ioman_68k_emutest.a` on the 68k kernel
-(both kernel variants, 59 checks); "host" means checked by the host tests.
+(both kernel variants, 59 checks, run by `kernel/kernel_68k/tools/ioman_emu_test.sh`); "host" means checked by the host tests.
 
 ## Services received from the kernel
 
@@ -32,8 +34,6 @@ is in the manager yet. Whether the kernel or the manager provides them is still 
   the kernel offers a lock; nested calls from a backend (re-entrance) are already handled.
 - Waiting for a busy device or path (wake-up through the static storage fields +4..+8).
 - x86 binding of the manager.
-- The emulator test still runs with the boot image tools of the 68k kernel; it moves with the
-  kernel's build and regression into this repository.
 
 ## Design questions
 

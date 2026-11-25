@@ -62,8 +62,8 @@ Done and tested:
   process exit
 
 The emulator test runs as the first program (`sysgo`) of a throw-away boot image together
-with the test module (`Q9_TEST_BACKEND=1`). The tool that builds the image moves into this
-repository with the 68k kernel; until then the test is started by the kernel's test setup
-and checked with `tests/q9ioman_68k_emutest.py <console log>`.
+with the test module (`Q9_TEST_BACKEND=1`). `kernel/kernel_68k/tools/ioman_emu_test.sh` builds
+the kernel and the test module, assembles the image, runs it and checks the console log with
+`tests/q9ioman_68k_emutest.py`.
 
 Open items and design questions: [docs/status.md](docs/status.md).
