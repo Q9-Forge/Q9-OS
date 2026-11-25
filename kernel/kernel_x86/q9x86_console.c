@@ -4,7 +4,7 @@
 // Description:  Polled 16550 serial console (COM1) for kernel messages and the system shutdown
 //               path.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Named constants for GDT, PIC, PIT and UART values                        | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_console.h"
@@ -29,6 +30,15 @@
 #define UART_LSR_THRE   0x20U           /* transmit holding register empty */
 
 #define DEBUG_EXIT_PORT 0xF4U           /* QEMU isa-debug-exit device */
+
+#define IER_NONE      0x00U   /* no UART interrupts (polled output) */
+#define LCR_DLAB      0x80U   /* divisor latch access */
+#define LCR_8N1       0x03U   /* 8 data bits, no parity, 1 stop bit */
+#define DIVISOR_115200 0x01U  /* divisor low byte for 115200 baud */
+#define FCR_ENABLE_CLEAR 0xC7U /* FIFOs on, both cleared, 14-byte trigger */
+#define MCR_DTR_RTS   0x03U
+#define EXIT_PASSED   0x10U   /* debug exit device: QEMU exits with 2 * 0x10 + 1 = 33 */
+#define EXIT_FAILED   0x11U   /* and with 2 * 0x11 + 1 = 35 */
 
 //-------------------------------------------------------------------------------------------------
 // Function:     uart_send
@@ -71,13 +81,13 @@ static void console_putc(void *context, char c)
 //-------------------------------------------------------------------------------------------------
 void Q9X_ConsoleInit(void)
 {
-    Q9X_Out8(UART_IER, 0x00U);
-    Q9X_Out8(UART_LCR, 0x80U);          /* DLAB on: divisor access */
-    Q9X_Out8(UART_DATA, 0x01U);         /* divisor 1 = 115200 baud */
-    Q9X_Out8(UART_IER, 0x00U);
-    Q9X_Out8(UART_LCR, 0x03U);          /* 8N1, DLAB off */
-    Q9X_Out8(UART_FCR, 0xC7U);          /* enable and clear FIFOs */
-    Q9X_Out8(UART_MCR, 0x03U);          /* DTR + RTS */
+    Q9X_Out8(UART_IER, IER_NONE);
+    Q9X_Out8(UART_LCR, LCR_DLAB);          /* DLAB on: divisor access */
+    Q9X_Out8(UART_DATA, DIVISOR_115200);         /* divisor 1 = 115200 baud */
+    Q9X_Out8(UART_IER, IER_NONE);
+    Q9X_Out8(UART_LCR, LCR_8N1);          /* 8N1, DLAB off */
+    Q9X_Out8(UART_FCR, FCR_ENABLE_CLEAR);          /* enable and clear FIFOs */
+    Q9X_Out8(UART_MCR, MCR_DTR_RTS);          /* DTR + RTS */
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -126,7 +136,7 @@ void Q9X_Shutdown(int failed)
 {
     Q9X_IrqDisable();
 #ifdef Q9X_TEST_EXIT
-    Q9X_Out8(DEBUG_EXIT_PORT, failed ? 0x11U : 0x10U);
+    Q9X_Out8(DEBUG_EXIT_PORT, failed ? EXIT_FAILED : EXIT_PASSED);
 #else
     (void)failed;
 #endif

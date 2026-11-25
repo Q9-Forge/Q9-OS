@@ -4,7 +4,7 @@
 // Description:  PC interrupt hardware: 8259 PIC pair (remap, mask, EOI) and 8254 PIT channel 0 as
 //               the system tick source.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Named constants for GDT, PIC, PIT and UART values                        | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_cpu.h"
@@ -27,6 +28,15 @@
 #define PIT_MODE   0x43U
 #define PIT_HZ     1193182U     /* PIT input clock */
 
+#define POST_PORT     0x80U   /* unused diagnostic port, written for a short delay */
+#define ICW1_INIT     0x11U   /* ICW1: initialization, ICW4 follows */
+#define ICW3_MASTER   0x04U   /* ICW3 master: slave on IRQ2 (bit mask) */
+#define ICW3_SLAVE    0x02U   /* ICW3 slave: its cascade number */
+#define ICW4_8086     0x01U   /* ICW4: 8086 mode */
+#define PIC_MASK_ALL  0xFFU   /* mask register: all lines off */
+#define PIC_LINES     8U      /* lines per PIC */
+#define PIT_CH0_SQUARE 0x36U  /* channel 0, low then high byte, mode 3 (square wave) */
+
 //-------------------------------------------------------------------------------------------------
 // Function:     io_wait
 // Description:  Short delay for old PICs: write to the unused POST port.
@@ -35,36 +45,36 @@
 //-------------------------------------------------------------------------------------------------
 static void io_wait(void)
 {
-    Q9X_Out8(0x80U, 0U);
+    Q9X_Out8(POST_PORT, 0U);
 }
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9X_PicInit
-// Description:  Initialize both PICs: IRQ0-7 -> vectors 0x20-0x27, IRQ8-15 -> 0x28-0x2F, 8086
-//               mode, all lines masked.
+// Description:  Initialize both PICs: IRQ0-7 -> vectors Q9X_VEC_IRQ_BASE + 0..7,
+//               IRQ8-15 -> Q9X_VEC_IRQ_BASE + 8..15, 8086 mode, all lines masked.
 // Parameter:    void                             no parameter
 // Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_PicInit(void)
 {
-    Q9X_Out8(PIC1_CMD, 0x11U);                  /* ICW1: init, expect ICW4 */
+    Q9X_Out8(PIC1_CMD, ICW1_INIT);                  /* ICW1: init, expect ICW4 */
     io_wait();
-    Q9X_Out8(PIC2_CMD, 0x11U);
+    Q9X_Out8(PIC2_CMD, ICW1_INIT);
     io_wait();
     Q9X_Out8(PIC1_DATA, Q9X_VEC_IRQ_BASE);      /* ICW2: vector offsets */
     io_wait();
-    Q9X_Out8(PIC2_DATA, Q9X_VEC_IRQ_BASE + 8U);
+    Q9X_Out8(PIC2_DATA, Q9X_VEC_IRQ_BASE + PIC_LINES);
     io_wait();
-    Q9X_Out8(PIC1_DATA, 0x04U);                 /* ICW3: slave on IRQ2 */
+    Q9X_Out8(PIC1_DATA, ICW3_MASTER);                 /* ICW3: slave on IRQ2 */
     io_wait();
-    Q9X_Out8(PIC2_DATA, 0x02U);
+    Q9X_Out8(PIC2_DATA, ICW3_SLAVE);
     io_wait();
-    Q9X_Out8(PIC1_DATA, 0x01U);                 /* ICW4: 8086 mode */
+    Q9X_Out8(PIC1_DATA, ICW4_8086);                 /* ICW4: 8086 mode */
     io_wait();
-    Q9X_Out8(PIC2_DATA, 0x01U);
+    Q9X_Out8(PIC2_DATA, ICW4_8086);
     io_wait();
-    Q9X_Out8(PIC1_DATA, 0xFFU);                 /* mask everything */
-    Q9X_Out8(PIC2_DATA, 0xFFU);
+    Q9X_Out8(PIC1_DATA, PIC_MASK_ALL);                 /* mask everything */
+    Q9X_Out8(PIC2_DATA, PIC_MASK_ALL);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -105,7 +115,7 @@ void Q9X_PitInit(uint32_t hz)
 {
     uint32_t divisor = PIT_HZ / hz;
 
-    Q9X_Out8(PIT_MODE, 0x36U);                  /* ch 0, lo/hi, mode 3 */
+    Q9X_Out8(PIT_MODE, PIT_CH0_SQUARE);                  /* ch 0, lo/hi, mode 3 */
     Q9X_Out8(PIT_CH0, (uint8_t)(divisor & 0xFFU));
     Q9X_Out8(PIT_CH0, (uint8_t)((divisor >> 8) & 0xFFU));
 }
