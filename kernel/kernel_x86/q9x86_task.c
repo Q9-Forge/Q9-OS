@@ -6,7 +6,7 @@
 //               on their own stack; all other modules run in ring 3 with a separate kernel stack.
 //               Also: exit/wait and signals.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Named constants instead of numbers                                       | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_task.h"
@@ -30,7 +31,11 @@
 #include "q9x86_string.h"
 #include "q9x86_sysglob.h"
 
-#define MOD_ATTR_SUPSTAT 0x20U      /* module attribute: supervisor state */
+#define EXC_FRAME_SIZE 0x14U    /* bytes an exception routine finds on its stack */
+#define SIGMASK_UP     1U       /* Q$Sigmask: one level more */
+#define SIGMASK_DOWN   0xFFFFFFFFU /* Q$Sigmask: one level less (-1) */
+#define SIGMASK_MAX    0xFFFFU  /* highest Q$Sigmask level */
+
 /* Ring 0 stack of a user-state process (16 KiB); file managers such as
  * SPF nest deeply and need that much. */
 #define KSTACK_SIZE      0x4000U
@@ -549,7 +554,7 @@ uint32_t Q9X_TaskForkModule(Q9X_ModDirEntry *entry, uint16_t priority,
         return error;
     }
     error = create_process(total,
-                           (entry->info.attributes & MOD_ATTR_SUPSTAT) == 0U,
+                           (entry->info.attributes & Q9X_MA_SUPSTAT) == 0U,
                            priority, parent_id, Q9X_ModDirName(entry),
                            &process);
     if (error != Q9_ERR_OK) {
@@ -631,7 +636,7 @@ uint32_t Q9X_TaskChain(Q9X_ModDirEntry *entry, uint16_t priority,
     if (error == Q9_ERR_OK && Q9X_TaskOwner(p)->threads > 1U)
         error = Q9_ERR_TSTATE;
     if (error == Q9_ERR_OK &&
-        (!p->user_state || (entry->info.attributes & MOD_ATTR_SUPSTAT) != 0U ||
+        (!p->user_state || (entry->info.attributes & Q9X_MA_SUPSTAT) != 0U ||
          p->kstack == NULL ||
          (uint8_t *)frame != (uint8_t *)p->kstack + p->kstack_size
                                  - sizeof(Q9X_TrapFrame)))
@@ -863,7 +868,7 @@ static int raise_exception(Q9X_Process *current, Q9X_TrapFrame *frame)
     stack = Q9X_PbGet32(current->os_data, Q9X_PDA_EXC_STACKS + 4U * vector);
     if (stack == 0U)
         stack = frame->user_esp;
-    if (stack < 0x14U)
+    if (stack < EXC_FRAME_SIZE)
         return 0;
     top = (uint8_t *)stack;
     Q9X_PbPut32(top - 4, 0U, frame->eax);
@@ -871,7 +876,7 @@ static int raise_exception(Q9X_Process *current, Q9X_TrapFrame *frame)
     Q9X_PbPut32(top - 12, 0U, Q9X_TrapErrorCode);
     Q9X_PbPut32(top - 16, 0U, frame->eip);
     frame->eax = vector;
-    frame->user_esp = stack - 0x14U;
+    frame->user_esp = stack - EXC_FRAME_SIZE;
     frame->eip = routine;
     return 1;
 }
@@ -894,11 +899,11 @@ void Q9X_TaskFault(Q9X_TrapFrame *frame)
         Q9X_Panic("unhandled trap in kernel context", frame);
     if (current->user_state && raise_exception(current, frame))
         return;
-    if (Q9X_DebugFault(current, frame, 0x100U + frame->vector))
+    if (Q9X_DebugFault(current, frame, Q9X_EXIT_TRAP_BASE + frame->vector))
         return;                         /* a debugged child stops instead */
     Q9X_KPrintf("Q9X: process %u (%s) killed by trap %u at %08x\n",
                 current->id, current->name, frame->vector, frame->eip);
-    Q9X_TaskExitCurrent(0x100U + frame->vector);
+    Q9X_TaskExitCurrent(Q9X_EXIT_TRAP_BASE + frame->vector);
 }
 
 /* ---- exit status and Q$Wait ----------------------------------------------- */
@@ -1282,7 +1287,7 @@ static uint32_t queue_signal(Q9X_Process *target, uint32_t signal)
 {
     uint32_t limit = Q9X_TaskSignalSlots(target);
 
-    if (signal > 0x1FU)
+    if (signal > Q9X_SIG_SYSTEM_LAST)
         --limit;
     if (target->signal_count >= limit)
         return Q9_ERR_USIGP;
@@ -1319,7 +1324,7 @@ uint32_t Q9X_TaskSignalResize(uint32_t signals)
 //-------------------------------------------------------------------------------------------------
 uint32_t Q9X_TaskClearSignals(uint32_t process_id)
 {
-    Q9X_Process *target = process_id == 0U || process_id > 0xFFFFU
+    Q9X_Process *target = process_id == 0U || process_id > Q9X_PID_MAX
         ? NULL : Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)process_id);
 
     if (target == NULL || target->state == Q9X_PROC_FREE)
@@ -1533,11 +1538,11 @@ uint32_t Q9X_TaskSignalMask(uint32_t mode)
 
     if (mode == 0U)
         current->sig_mask = 0U;
-    else if (mode == 1U && current->sig_mask != 0xFFFFU)
+    else if (mode == SIGMASK_UP && current->sig_mask != SIGMASK_MAX)
         ++current->sig_mask;
-    else if (mode == 0xFFFFFFFFU && current->sig_mask != 0U)
+    else if (mode == SIGMASK_DOWN && current->sig_mask != 0U)
         --current->sig_mask;
-    else if (mode != 1U && mode != 0xFFFFFFFFU)
+    else if (mode != SIGMASK_UP && mode != SIGMASK_DOWN)
         return Q9_ERR_PARAM;
     if (current->os_desc != NULL)
         Q9X_PbPut16(current->os_desc, Q9X_OD_SIG_MASK, current->sig_mask);
@@ -1565,7 +1570,7 @@ uint32_t Q9X_TaskChildNotify(uint32_t child_id, uint32_t operation,
     Q9X_Process *current = Q9X_g.sched.current;
     Q9X_Process *child;
 
-    child = child_id == 0U || child_id > 0xFFFFU
+    child = child_id == 0U || child_id > Q9X_PID_MAX
                 ? NULL : Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)child_id);
     if (child == NULL || child->state == Q9X_PROC_FREE ||
         child->thread_of != 0U ||
@@ -1622,7 +1627,7 @@ uint32_t Q9X_TaskAllocDesc(uint16_t *process_id, uint8_t **descriptor)
 //-------------------------------------------------------------------------------------------------
 uint32_t Q9X_TaskReturnDesc(uint32_t process_id)
 {
-    Q9X_Process *p = process_id > 0xFFFFU
+    Q9X_Process *p = process_id > Q9X_PID_MAX
                          ? NULL : Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)process_id);
 
     if (p == NULL || p->state != Q9X_PROC_ALLOCATED)
@@ -1950,7 +1955,7 @@ uint32_t Q9X_TaskThreadControl(uint32_t operation, uint32_t thread_id,
         return Q9_ERR_PERMIT;
     if (operation != 1U && operation != 2U)
         return Q9_ERR_UNKSVC;
-    target = thread_id > 0xFFFFU ? NULL
+    target = thread_id > Q9X_PID_MAX ? NULL
                                  : Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)thread_id);
     if (target == NULL || target->state == Q9X_PROC_FREE ||
         Q9X_TaskOwner(target) != main)

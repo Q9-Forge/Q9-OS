@@ -6,7 +6,7 @@
 //               wake the next waiter (V); with the counting flag the kernel keeps value and use
 //               count itself.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Named constants instead of numbers                                       | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_sema.h"
@@ -157,7 +158,7 @@ static uint32_t op_v(uint8_t *sem)
     }
     if (first != NULL && first != ring_head(sem)) {
         uint32_t id = Q9X_PbGet32(first, Q9X_OD_ID);
-        Q9X_Process *p = id > 0xFFFFU ? NULL
+        Q9X_Process *p = id > Q9X_PID_MAX ? NULL
             : Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)id);
 
         if (counting)

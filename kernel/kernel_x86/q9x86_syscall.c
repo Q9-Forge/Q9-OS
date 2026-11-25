@@ -5,7 +5,7 @@
 //               the caller's state, unknown code -> QErr$UnkSvc, edition out of range ->
 //               QErr$Param.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Service record fields by name (Q9X_SVCREC_*)                             | cla
+// 26-11-25| 0.12| Named constants instead of numbers                                       | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_syscall.h"
@@ -102,7 +103,7 @@ void Q9X_SvcInit(Q9X_SvcTable *table, Q9X_SvcSlot *user, Q9X_SvcSlot *system,
         user[i].data = 0U;
         user[i].reserved = 0U;
         user[i].edition_min = 0U;
-        user[i].edition_max = 0xFFFFU;
+        user[i].edition_max = UINT16_MAX;     /* any edition */
         system[i] = user[i];
     }
 }

@@ -5,7 +5,7 @@
 //               disabled, so a call is atomic with respect to the scheduler. Function codes and
 //               parameter blocks follow Q9/x86 (q9x86_svcnum.h).
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Named constants instead of numbers                                       | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_alarm.h"
@@ -37,6 +38,9 @@
 #define CONWRITE_MAX     1024U          /* longest text of one console write */
 #define KERNEL_SERVICE_TAG 0x51395356U  /* "VS9Q": slot holds a C handler */
 #define SLEEP_FRACTION   0x80000000U    /* Q$Sleep: time is in 1/256 seconds */
+#define SLEEP_FRAC_BITS  8U             /* Q$Sleep: bits of the 1/256 s fraction */
+#define SLEEP_FRAC_ONE   256U           /* Q$Sleep: fractions per second */
+#define IO_SERVICE_FIRST 0x80U          /* lowest I/O service number (counted separately) */
 #define NAME_BUFFER      64U            /* longest module name + 1 */
 
 /*
@@ -330,7 +334,7 @@ static uint32_t slink_install(Q9X_Process *cur, int16_t slot,
     void *memory = NULL;
     uint32_t error;
 
-    if ((entry->info.attributes & 0x20U) != 0U &&
+    if ((entry->info.attributes & Q9X_MA_SUPSTAT) != 0U &&
         Q9X_PbGet32(entry->module, Q9X_MH_OWNER) != 0U) {
         (void)Q9X_ModDirUnlink(&Q9X_g.moddir, entry);
         return Q9_ERR_PERMIT;
@@ -632,7 +636,7 @@ static uint32_t trap_attach(uint32_t trap, Q9X_ModDirEntry *entry,
     uint32_t error = Q9_ERR_OK;
     void *memory = NULL;
 
-    if ((entry->info.attributes & 0x20U) == 0U)
+    if ((entry->info.attributes & Q9X_MA_SUPSTAT) == 0U)
         error = Q9_ERR_ITRAP;
     else if (Q9X_PbGet16(entry->module, Q9X_MH_OWNER) != 0U)
         error = Q9_ERR_PERMIT;
@@ -1320,7 +1324,7 @@ static uint32_t svc_send(uint8_t *block, void *context)
 {
     uint32_t process_id = Q9X_PbGet32(block, Q9X_SEND_PROCID);
 
-    if (process_id > 0xFFFFU)
+    if (process_id > Q9X_PID_MAX)
         return Q9_ERR_IPRCID;
     return Q9X_TaskSend((uint16_t)process_id,
                         Q9X_PbGet32(block, Q9X_SEND_SIGNAL),
@@ -1392,10 +1396,10 @@ static uint32_t svc_sleep(uint8_t *block, void *context)
     if ((ticks & SLEEP_FRACTION) != 0U) {
         /* 1/256 s -> ticks, rounded up; at least one tick. */
         uint32_t fraction = ticks & ~SLEEP_FRACTION;
-        uint32_t seconds = fraction >> 8;
+        uint32_t seconds = fraction >> SLEEP_FRAC_BITS;
         uint32_t hz = Q9X_g.init.ticks_per_second;
 
-        ticks = seconds * hz + ((fraction & 0xFFU) * hz + 255U) / 256U;
+        ticks = seconds * hz + ((fraction & (SLEEP_FRAC_ONE - 1U)) * hz + SLEEP_FRAC_ONE - 1U) / SLEEP_FRAC_ONE;
         if (ticks == 0U)
             ticks = 1U;
         Q9X_PbPut32(block, Q9X_SLEEP_TICKS, ticks);
@@ -1541,7 +1545,7 @@ static uint32_t svc_findpd(uint8_t *block, void *context)
     Q9X_Process *process;
 
     (void)context;
-    process = id > 0xFFFFU ? NULL : Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)id);
+    process = id > Q9X_PID_MAX ? NULL : Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)id);
     if (process == NULL || process->os_desc == NULL)
         return Q9_ERR_IPRCID;
     Q9X_PbPut32(block, Q9X_FINDPD_DESC, (uint32_t)process->os_desc);
@@ -1783,12 +1787,12 @@ static uint32_t svc_sprior(uint8_t *block, void *context)
     uint32_t user;
 
     (void)context;
-    target = id > 0xFFFFU ? NULL : Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)id);
+    target = id > Q9X_PID_MAX ? NULL : Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)id);
     if (target == NULL || target->os_data == NULL)
         return Q9_ERR_IPRCID;
     user = current->os_data != NULL
         ? Q9X_PbGet32(current->os_data, Q9X_PDA_USER) : 0U;
-    if ((user & 0xFFFFU) != 0U &&
+    if ((user & Q9X_OWNER_USER_MASK) != 0U &&
         user != Q9X_PbGet32(target->os_data, Q9X_PDA_USER))
         return Q9_ERR_IPRCID;
     target->priority = Q9X_PbGet16(block, Q9X_SPRIOR_PRIORITY);
@@ -1812,7 +1816,7 @@ static int caller_is_superuser(void)
     const Q9X_Process *current = Q9X_g.sched.current;
 
     return current->os_data == NULL ||
-           (Q9X_PbGet32(current->os_data, Q9X_PDA_USER) & 0xFFFFU) == 0U;
+           (Q9X_PbGet32(current->os_data, Q9X_PDA_USER) & Q9X_OWNER_USER_MASK) == 0U;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1824,7 +1828,7 @@ static int caller_is_superuser(void)
 //-------------------------------------------------------------------------------------------------
 static Q9X_Process *live_process(uint32_t id)
 {
-    Q9X_Process *p = id == 0U || id > 0xFFFFU
+    Q9X_Process *p = id == 0U || id > Q9X_PID_MAX
         ? NULL : Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)id);
 
     if (p == NULL || p == Q9X_g.sched.idle)
@@ -2096,7 +2100,7 @@ static void svc_trap(Q9X_TrapFrame *frame)
 
     if ((frame->cs & 3U) != 0U && block != NULL && desc != NULL) {
         uint32_t code = Q9X_PbGet16(block, Q9X_PB_CODE);
-        uint32_t counter = code < 0x80U ? Q9X_OD_F_CALLS : Q9X_OD_I_CALLS;
+        uint32_t counter = code < IO_SERVICE_FIRST ? Q9X_OD_F_CALLS : Q9X_OD_I_CALLS;
 
         Q9X_PbPut32(desc, Q9X_OD_LAST_SVC, code);
         Q9X_PbPut32(desc, counter, Q9X_PbGet32(desc, counter) + 1U);

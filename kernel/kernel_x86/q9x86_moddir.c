@@ -4,7 +4,7 @@
 // Description:  Module directory. Modules are found by scanning memory for the sync word and
 //               validating each hit, the boot-time method before a file system exists.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Named constants instead of numbers                                       | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_moddir.h"
@@ -411,7 +412,7 @@ uint32_t Q9X_ModDirLink(Q9X_ModDir *dir, const char *name,
 //-------------------------------------------------------------------------------------------------
 uint32_t Q9X_ModDirLinkEntry(Q9X_ModDir *dir, Q9X_ModDirEntry *entry)
 {
-    if (entry->link_count == 0xFFFFU)
+    if (entry->link_count == UINT16_MAX)      /* saturated */
         return Q9_ERR_MODBSY;
     ++entry->link_count;
     if (dir->changed != NULL)
