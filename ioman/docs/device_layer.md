@@ -1,5 +1,7 @@
 # Device layer of the 68k I/O manager
 
+German version: [device_layer_de.md](device_layer_de.md)
+
 A name that no backend of the manager core claims goes to the device with the same name:
 `/term` → device `term`, `/dd/SYS/motd` → device `dd` with the rest `SYS/motd`. The device
 layer binds the device's modules, keeps the device table and runs paths through the

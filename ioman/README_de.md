@@ -13,7 +13,7 @@ English version: [README.md](README.md)
 | `ioman_common/` | gemeinsamer Teil, vorerst leer (wird später entschieden) |
 | `ioman_68k/` | Kern (Pfadtabelle, Backend-Register, Weiterleitung, Abbildung auf die Fehlernummern `Q9_ERR_…`, residente Instanz) und 68k-Anbindung: Registerrahmen, Modul-Einstieg, Geräteschicht (siehe unten) |
 | `tests/` | Hosttests: `test_q9ioman.c` (Kern und Rahmen), `test_q9ioman_68k_device.c` (Geräteschicht, 81 Prüfungen); Emulatortest `q9ioman_68k_emutest.a` mit Prüfliste `q9ioman_68k_emutest.py` (59 Prüfungen) |
-| `docs/` | [Kernel-Schnittstelle](docs/kernel_interface.md), [Geräteschicht](docs/device_layer.md), [Stand und offene Punkte](docs/status.md) (Englisch) |
+| `docs/` | [Kernel-Schnittstelle](docs/kernel_interface_de.md), [Geräteschicht](docs/device_layer_de.md), [Stand und offene Punkte](docs/status_de.md) |
 
 ### Dateien in `ioman_68k/`
 
@@ -62,8 +62,8 @@ Fertig und getestet:
   Pfade beim Prozessende
 
 Der Emulatortest läuft als erstes Programm (`sysgo`) eines Wegwerf-Bootabbilds zusammen mit
-dem Testmodul (`Q9_TEST_BACKEND=1`). Das Werkzeug zum Bau des Abbilds kommt mit dem
-68k-Kernel in dieses Repository; bis dahin startet das Testgerüst des Kernels den Test, und
-`tests/q9ioman_68k_emutest.py <Konsolenlog>` wertet ihn aus.
+dem Testmodul (`Q9_TEST_BACKEND=1`). `kernel/kernel_68k/tools/ioman_emu_test.sh` baut
+Kernel und Testmodul, setzt das Abbild zusammen, lässt es laufen und wertet das Konsolenlog mit
+`tests/q9ioman_68k_emutest.py` aus.
 
-Offene Punkte und Entwurfsfragen: [docs/status.md](docs/status.md) (Englisch).
+Offene Punkte und Entwurfsfragen: [docs/status_de.md](docs/status_de.md).
