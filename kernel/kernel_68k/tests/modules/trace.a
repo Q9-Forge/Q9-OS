@@ -1,0 +1,826 @@
+*--------------------------------------------------------------------------------------------------
+* File:         trace.a
+*
+* Description:  Controls and shows the service call trace of the development kernel
+*               (docs/DEBUG_CONCEPT.md, section 2.7). Showing switches the trace off on purpose:
+*               reading writes through Q$WritLn itself and would otherwise be traced without end.
+*               Plain assembler without the C library, so the tool also runs when the C runtime is
+*               the problem. In the atomic kernel Q$Q9Dbg reports an unknown service and trace
+*               reports an error.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*
+*   trace on      switch the trace on (Q$Q9Dbg sub function 1, D1=1) with detail level 2
+*                 (sub function 5): registers and names per record
+*   trace off     switch the trace off
+*   trace clear   clear the ring buffer (sub function 7)
+*   trace show    switch the trace off and show the buffer
+*   trace mask    change the service call mask with +name/-name
+*   trace filter  set pid=, user=, path= or error=
+*   trace         switch the trace OFF and print the buffer decoded (sub function 6, reads and
+*                 consumes whole records)
+* Output line: <tick hex> <PID hex> <indent per depth> -> / <- name [CARRY] [ d0=.. d1=.. d2=..
+* a0=.. a1=.. ["name"]]. Registers: the inputs at entry, the outputs at return. "!!" marks a lost
+* record (overwritten records). Record format see q9m68k_trace.h (12-byte head: type, length,
+* callcode, flags, PID.w, tick.l, fine time.w).
+*--------------------------------------------------------------------------------------------------
+Q9Prgrm                 equ     1
+Q9Objct                 equ     1
+TrEdition               equ     1
+TrStackSize             equ     $800
+TrReadMax               equ     480             * max. bytes per read (whole records)
+
+        psect   trace,(Q9Prgrm<<8)!Q9Objct,(0<<8)!1,TrEdition,TrStackSize,TrStart
+
+        vsect
+TrBuf:  ds.b    512
+TrLine: ds.b    160
+TrMaskBytes: ds.b 32
+        ends
+
+*--------------------------------------------------------------------------------------------------
+* Function:     TrStart
+* Description:  Parses the parameter string and runs the selected sub command.
+* Parameter:    A5 parameter string
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+TrStart:
+        movea.l a5,a0                           * A5 = parameter string (start convention)
+TrSkip:
+        cmpi.b  #' ',(a0)
+        bne.s   TrArg
+        addq.l  #1,a0
+        bra.s   TrSkip
+TrArg:
+        move.b  (a0),d0
+        cmpi.b  #'f',d0
+        bne.s   TrNotF
+        cmpi.b  #'f',1(a0)
+        beq     TrOff
+        cmpi.b  #'i',1(a0)
+        beq     TrFilterCmd
+        bra     TrUsage
+TrNotF:
+        cmpi.b  #'o',d0
+        bne.s   TrNotO
+        cmpi.b  #'n',1(a0)
+        beq.s   TrOn
+        cmpi.b  #'f',1(a0)
+        beq     TrOff
+        bra     TrUsage
+TrNotO:
+        cmpi.b  #'s',d0
+        bne.s   TrNotS
+        cmpi.b  #'h',1(a0)
+        bne     TrUsage
+        cmpi.b  #'o',2(a0)
+        bne     TrUsage
+        cmpi.b  #'w',3(a0)
+        bne     TrUsage
+        bra     TrDump
+TrNotS:
+        cmpi.b  #'m',d0
+        bne.s   TrNotM
+        cmpi.b  #'a',1(a0)
+        bne     TrUsage
+        cmpi.b  #'s',2(a0)
+        bne     TrUsage
+        cmpi.b  #'k',3(a0)
+        bne     TrUsage
+        bra     TrMaskCmd
+TrNotM:
+        cmpi.b  #'c',d0
+        beq.s   TrClear
+        cmpi.b  #$0d,d0
+        beq     TrDump
+        tst.b   d0
+        beq     TrDump
+        bra     TrUsage
+
+TrOn:
+        moveq   #5,d0
+        moveq   #2,d1                           * detail level 2: write registers and names
+        moveq   #0,d2                           * output: ring buffer only
+        trap    #0
+        dc.w    $7f                             * Q$Q9Dbg: set detail level/mode
+        bcs     TrErr
+        moveq   #1,d0
+        moveq   #1,d1
+        trap    #0
+        dc.w    $7f                             * Q$Q9Dbg: trace on
+        bcs     TrErr
+        lea     TrMsgOn(pc),a0
+        bra     TrSay
+TrOff:
+        moveq   #1,d0
+        moveq   #0,d1
+        trap    #0
+        dc.w    $7f                             * Q$Q9Dbg: trace off
+        bcs     TrErr
+        lea     TrMsgOff(pc),a0
+        bra     TrSay
+TrClear:
+        moveq   #7,d0
+        moveq   #0,d3
+        trap    #0
+        dc.w    $7f                             * Q$Q9Dbg: clear buffer 0
+        bcs     TrErr
+        lea     TrMsgClr(pc),a0
+        bra     TrSay
+
+*--------------------------------------------------------------------------------------------------
+* Function:     TrMaskCmd
+* Description:  Changes the service call mask with +name/-name (example: trace mask +Q$Open -Q$ID).
+*               Reads the current mask first, collects the changes locally and writes it back
+*               exactly once; a typo leaves it unchanged.
+* Parameter:    A0 parameter string
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+TrMaskCmd:
+        cmpi.b  #' ',4(a0)
+        beq.s   TrMaskBegin
+        cmpi.b  #$0d,4(a0)
+        beq.s   TrMaskBegin
+        tst.b   4(a0)
+        bne     TrUsage
+TrMaskBegin:
+        lea     4(a0),a0
+        move.l  a0,-(sp)                         * keep the parameter pointer
+        lea     TrMaskBytes(a6),a0
+        moveq   #3,d0                           * get the current 32-byte mask
+        trap    #0
+        dc.w    $7f
+        bcs     TrErr
+        movea.l (sp)+,a0
+        moveq   #0,d7                           * at least one change?
+TrMaskNext:
+TrMaskSkip:
+        cmpi.b  #' ',(a0)
+        bne.s   TrMaskAtEnd
+        addq.l  #1,a0
+        bra.s   TrMaskSkip
+TrMaskAtEnd:
+        cmpi.b  #$0d,(a0)
+        beq.s   TrMaskCommit
+        tst.b   (a0)
+        beq.s   TrMaskCommit
+        move.b  (a0)+,d6                        * '+' set, '-' clear
+        cmpi.b  #'+',d6
+        beq.s   TrMaskToken
+        cmpi.b  #'-',d6
+        bne     TrUsage
+TrMaskToken:
+        bsr     TrFindCallcode
+        cmpi.w  #$ffff,d1
+        beq     TrUsage
+        move.w  d1,d2
+        move.w  d2,d3
+        andi.w  #7,d3
+        lsr.w   #3,d2                            * byte index = code / 8
+        moveq   #1,d4
+        lsl.b   d3,d4                            * bit = 1 << (code & 7)
+        lea     TrMaskBytes(a6),a1
+        cmpi.b  #'+',d6
+        bne.s   TrMaskOff
+        or.b    d4,0(a1,d2.w)
+        bra.s   TrMaskChanged
+TrMaskOff:
+        not.b   d4
+        and.b   d4,0(a1,d2.w)
+TrMaskChanged:
+        addq.w  #1,d7
+        bra     TrMaskNext
+TrMaskCommit:
+        tst.w   d7
+        beq     TrUsage
+        lea     TrMaskBytes(a6),a0
+        moveq   #2,d0                           * write back atomically
+        trap    #0
+        dc.w    $7f
+        bcs     TrErr
+        lea     TrMsgMask(pc),a0
+        bra     TrSay
+
+*--------------------------------------------------------------------------------------------------
+* Function:     TrFilterCmd
+* Description:  Sets one filter value per call: trace filter pid=7
+* Parameter:     user=0.5 
+* Return:        path=3 
+*--------------------------------------------------------------------------------------------------
+TrFilterCmd:
+        cmpi.b  #'i',1(a0)
+        bne     TrUsage
+        cmpi.b  #'l',2(a0)
+        bne     TrUsage
+        cmpi.b  #'t',3(a0)
+        bne     TrUsage
+        cmpi.b  #'e',4(a0)
+        bne     TrUsage
+        cmpi.b  #'r',5(a0)
+        bne     TrUsage
+        cmpi.b  #' ',6(a0)
+        bne     TrUsage
+        lea     7(a0),a0
+        cmpi.b  #'p',(a0)
+        bne.s   TrFiltNotP
+        cmpi.b  #'i',1(a0)
+        beq.s   TrFiltPID
+        cmpi.b  #'a',1(a0)
+        beq     TrFiltPath
+        bra     TrUsage
+TrFiltPID:
+        cmpi.b  #'d',2(a0)
+        bne     TrUsage
+        cmpi.b  #'=',3(a0)
+        bne     TrUsage
+        lea     4(a0),a0
+        moveq   #1,d6                           * PID
+        bsr     TrParseDecimal
+        bra     TrFiltValidate
+TrFiltNotP:
+        cmpi.b  #'u',(a0)
+        bne.s   TrFiltNotU
+        cmpi.b  #'s',1(a0)
+        bne     TrUsage
+        cmpi.b  #'e',2(a0)
+        bne     TrUsage
+        cmpi.b  #'r',3(a0)
+        bne     TrUsage
+        cmpi.b  #'=',4(a0)
+        bne     TrUsage
+        lea     5(a0),a0
+        moveq   #2,d6                           * group.user
+        bsr     TrParseDecimal
+        move.l  d1,d2                           * group
+        cmpi.l  #255,d2
+        bhi     TrUsage
+        cmpi.b  #'.',(a0)
+        bne     TrUsage
+        addq.l  #1,a0
+        bsr     TrParseDecimal
+        cmpi.l  #255,d1
+        bhi     TrUsage
+        lsl.w   #8,d2
+        or.w    d1,d2                           * packed group.user
+        move.l  d2,d1
+        bra     TrFiltValidate
+TrFiltNotU:
+        cmpi.b  #'d',(a0)
+        bne.s   TrFiltNotD
+        cmpi.b  #'e',1(a0)
+        bne     TrUsage
+        cmpi.b  #'t',2(a0)
+        bne     TrUsage
+        cmpi.b  #'a',3(a0)
+        bne     TrUsage
+        cmpi.b  #'i',4(a0)
+        bne     TrUsage
+        cmpi.b  #'l',5(a0)
+        bne     TrUsage
+        cmpi.b  #'=',6(a0)
+        bne     TrUsage
+        lea     7(a0),a0
+        moveq   #6,d6                           * detail level 1..3
+        bsr     TrParseDecimal
+        tst.l   d1
+        beq     TrUsage
+        cmpi.l  #3,d1
+        bhi     TrUsage
+        bra     TrFiltValidate
+TrFiltNotD:
+        cmpi.b  #'e',(a0)
+        bne     TrUsage
+        cmpi.b  #'r',1(a0)
+        bne     TrUsage
+        cmpi.b  #'r',2(a0)
+        bne     TrUsage
+        cmpi.b  #'o',3(a0)
+        bne     TrUsage
+        cmpi.b  #'r',4(a0)
+        bne     TrUsage
+        cmpi.b  #'=',5(a0)
+        bne     TrUsage
+        lea     6(a0),a0
+        moveq   #5,d6                           * errors only
+        cmpi.b  #'o',(a0)
+        bne.s   TrFiltErrOff
+        cmpi.b  #'n',1(a0)
+        bne     TrUsage
+        addq.l  #2,a0
+        moveq   #1,d1
+        bra     TrFiltValidate
+TrFiltErrOff:
+        cmpi.b  #'o',(a0)
+        bne     TrUsage
+        cmpi.b  #'f',1(a0)
+        bne     TrUsage
+        cmpi.b  #'f',2(a0)
+        bne     TrUsage
+        addq.l  #3,a0
+        moveq   #0,d1
+        bra     TrFiltValidate
+TrFiltPath:
+        cmpi.b  #'t',2(a0)
+        bne     TrUsage
+        cmpi.b  #'h',3(a0)
+        bne     TrUsage
+        cmpi.b  #'=',4(a0)
+        bne     TrUsage
+        lea     5(a0),a0
+        moveq   #3,d6                           * path number; 65535 = none
+        bsr     TrParseDecimal
+TrFiltValidate:
+        cmpi.b  #' ',(a0)
+        bne.s   TrFiltValidateEnd
+        addq.l  #1,a0
+        bra     TrFiltValidate
+TrFiltValidateEnd:
+        cmpi.b  #$0d,(a0)
+        beq.s   TrFiltApply
+        tst.b   (a0)
+        bne     TrUsage
+TrFiltApply:
+        move.l  d1,d2                           * value
+        move.l  d6,d1                           * filter kind
+        moveq   #4,d0                           * Q$Q9Dbg: set filter
+        trap    #0
+        dc.w    $7f
+        bcs     TrErr
+        lea     TrMsgFilter(pc),a0
+        bra     TrSay
+
+*--------------------------------------------------------------------------------------------------
+* Function:     TrParseDecimal
+* Description:  Reads a decimal number from A0, limited to 0..65535; an error goes to TrUsage.
+* Parameter:    A0 text
+* Return:       D1 number, A0 first character behind it
+*--------------------------------------------------------------------------------------------------
+TrParseDecimal:
+        movem.l d2-d3,-(sp)
+        moveq   #0,d1
+        moveq   #0,d3
+TrPDLoop:
+        moveq   #0,d0
+        move.b  (a0),d0
+        cmpi.b  #'0',d0
+        bcs.s   TrPDEnd
+        cmpi.b  #'9',d0
+        bhi.s   TrPDEnd
+        subi.b  #'0',d0
+        mulu.w  #10,d1
+        andi.l  #$ff,d0
+        add.l   d0,d1
+        cmpi.l  #65535,d1
+        bhi     TrPDError
+        addq.l  #1,a0
+        addq.w  #1,d3
+        bra.s   TrPDLoop
+TrPDEnd:
+        tst.w   d3
+        beq     TrPDError
+        movem.l (sp)+,d2-d3
+        rts
+TrPDError:
+        movem.l (sp)+,d2-d3
+        bra     TrUsage
+
+*--------------------------------------------------------------------------------------------------
+* Function:     TrFindCallcode
+* Description:  Looks up a service call name in TrMaskNames.
+* Parameter:    A0 name
+* Return:       D1 code ($FFFF if unknown), A0 end of the token
+*--------------------------------------------------------------------------------------------------
+TrFindCallcode:
+        movem.l d2-d5/a2-a5,-(sp)
+        movea.l a0,a4
+        movea.l a0,a2
+        moveq   #0,d5
+TrFCLen:
+        move.b  (a2),d0
+        cmpi.b  #' ',d0
+        beq.s   TrFCLenDone
+        cmpi.b  #$0d,d0
+        beq.s   TrFCLenDone
+        tst.b   d0
+        beq.s   TrFCLenDone
+        addq.w  #1,d5
+        addq.l  #1,a2
+        cmpi.w  #10,d5
+        bhi.s   TrFCFail
+        bra.s   TrFCLen
+TrFCLenDone:
+        tst.w   d5
+        beq.s   TrFCFail
+        movea.l a2,a0                           * return position
+        lea     TrMaskNames(pc),a3
+TrFCEntry:
+        cmpi.b  #$ff,(a3)
+        beq.s   TrFCFail
+        movea.l a4,a2
+        lea     1(a3),a5
+        move.w  d5,d3
+TrFCChar:
+        tst.w   d3
+        beq.s   TrFCExact
+        move.b  (a2)+,d0
+        cmp.b   (a5)+,d0
+        bne.s   TrFCNext
+        subq.w  #1,d3
+        bra.s   TrFCChar
+TrFCExact:
+        cmpi.w  #10,d5
+        beq.s   TrFCFound
+        cmpi.b  #' ',(a5)
+        bne.s   TrFCNext
+TrFCFound:
+        moveq   #0,d1
+        move.b  (a3),d1
+        movem.l (sp)+,d2-d5/a2-a5
+        rts
+TrFCNext:
+        lea     11(a3),a3
+        bra     TrFCEntry
+TrFCFail:
+        moveq   #0,d1
+        move.w  #$ffff,d1
+        movem.l (sp)+,d2-d5/a2-a5
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     TrDump
+* Description:  Switches the trace off and prints the buffer decoded, record by record.
+* Parameter:    -
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+TrDump:
+        moveq   #1,d0
+        moveq   #0,d1
+        trap    #0
+        dc.w    $7f                             * switch the trace off first (see head)
+        bcs     TrErr
+TrRead:
+        lea     TrBuf(a6),a0
+        moveq   #6,d0
+        moveq   #0,d1
+        move.l  #TrReadMax,d2
+        moveq   #0,d3
+        trap    #0
+        dc.w    $7f                             * Q$Q9Dbg: read the ring buffer -> D0 = bytes
+        bcs     TrErr
+        tst.l   d0
+        beq     TrDone
+        lea     TrBuf(a6),a2
+        move.l  d0,d4                           * D4 = bytes still to decode
+TrRec:
+        tst.l   d4
+        ble.s   TrRead
+        moveq   #0,d5
+        move.b  1(a2),d5                        * record length
+        cmpi.b  #12,d5
+        bcs.s   TrRead                          * broken: get the next block
+        bsr     TrFmt
+        adda.l  d5,a2
+        sub.l   d5,d4
+        bra.s   TrRec
+TrDone:
+        lea     TrMsgEnd(pc),a0
+
+TrSay:
+        moveq   #1,d0
+        moveq   #80,d1
+        trap    #0
+        dc.w    $008c                           * Q$WritLn
+        moveq   #0,d1
+        trap    #0
+        dc.w    6                               * Q$Exit 0
+TrUsage:
+        lea     TrMsgUse(pc),a0
+        bra.s   TrSay
+TrErr:
+        trap    #0
+        dc.w    6                               * Q$Exit with the error code in D1
+
+*--------------------------------------------------------------------------------------------------
+* Function:     TrFmt
+* Description:  Builds and writes the line for the record at (A2); preserves A2/D4/D5.
+* Parameter:    A2 record, D5 record length
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+TrFmt:
+        movem.l d4-d5/a2,-(sp)
+        lea     TrLine(a6),a1
+        move.l  6(a2),d1                        * Tick
+        moveq   #8,d2
+        bsr     TrHex
+        move.b  #' ',(a1)+
+        moveq   #0,d1
+        move.w  4(a2),d1                        * PID
+        moveq   #4,d2
+        bsr     TrHex
+        move.b  #' ',(a1)+
+        cmpi.b  #5,(a2)                         * lost record?
+        bne.s   TrFmtNorm
+        lea     TrMsgLost(pc),a3
+TrFmtLostC:
+        move.b  (a3)+,d0
+        beq.s   TrFmtLostN
+        move.b  d0,(a1)+
+        bra.s   TrFmtLostC
+TrFmtLostN:
+        move.l  12(a2),d1                       * number of lost records
+        moveq   #8,d2
+        bsr     TrHex
+        bra     TrFmtEnd
+TrFmtNorm:
+        moveq   #0,d1
+        move.b  3(a2),d1
+        andi.b  #$0f,d1                         * depth
+TrInd:
+        subq.w  #1,d1
+        bmi.s   TrIndE
+        move.b  #' ',(a1)+
+        move.b  #' ',(a1)+
+        bra.s   TrInd
+TrIndE:
+        move.b  #'?',d0
+        move.b  #'?',d1
+        cmpi.b  #1,(a2)
+        bne.s   TrNotEnt
+        move.b  #'-',d0
+        move.b  #'>',d1
+TrNotEnt:
+        cmpi.b  #2,(a2)
+        bne.s   TrNotRet
+        move.b  #'<',d0
+        move.b  #'-',d1
+TrNotRet:
+        move.b  d0,(a1)+
+        move.b  d1,(a1)+
+        move.b  #' ',(a1)+
+        lea     TrNames(pc),a3
+TrNmL:
+        move.b  (a3),d1
+        cmpi.b  #$ff,d1
+        beq.s   TrNmNo
+        cmp.b   2(a2),d1
+        beq.s   TrNmHit
+        lea     9(a3),a3
+        bra.s   TrNmL
+TrNmHit:
+        addq.l  #1,a3
+        moveq   #7,d1
+TrNmC:
+        move.b  (a3)+,d0
+        cmpi.b  #' ',d0
+        beq.s   TrNmE
+        move.b  d0,(a1)+
+        dbra    d1,TrNmC
+        bra.s   TrNmE
+TrNmNo:
+        move.b  #'$',(a1)+
+        moveq   #0,d1
+        move.b  2(a2),d1
+        moveq   #2,d2
+        bsr     TrHex
+TrNmE:
+        btst    #4,3(a2)                        * carry = error
+        beq.s   TrPay
+        lea     TrMsgCarry(pc),a3
+TrCaC:
+        move.b  (a3)+,d0
+        beq.s   TrPay
+        move.b  d0,(a1)+
+        bra.s   TrCaC
+* Payload (detail level 2): D0, D1, D2, A0, A1 with 4 bytes each from offset 12, then optional
+* name length + name (q9m68k_dbg.c, Q9DBG_PAY_REGS).
+TrPay:
+        cmpi.w  #32,d5
+        bcs.s   TrFmtEnd                        * record without payload
+        lea     12(a2),a4
+        lea     TrRegLbl(pc),a3
+        moveq   #4,d3
+TrPayL:
+        moveq   #3,d0
+TrPayC:
+        move.b  (a3)+,(a1)+
+        dbra    d0,TrPayC
+        move.l  (a4)+,d1
+        moveq   #8,d2
+        bsr     TrHex
+        dbra    d3,TrPayL
+        cmpi.w  #33,d5
+        bcs.s   TrFmtEnd                        * no name
+        move.b  #' ',(a1)+
+        move.b  #'"',(a1)+
+        moveq   #0,d0
+        move.b  32(a2),d0                       * name length
+        lea     33(a2),a4
+        subq.w  #1,d0
+        bmi.s   TrNameQ
+TrNameC:
+        move.b  (a4)+,(a1)+
+        dbra    d0,TrNameC
+TrNameQ:
+        move.b  #'"',(a1)+
+TrFmtEnd:
+        move.b  #$0d,(a1)+
+        lea     TrLine(a6),a0
+        moveq   #1,d0
+        move.l  #160,d1
+        trap    #0
+        dc.w    $008c                           * Q$WritLn
+        movem.l (sp)+,d4-d5/a2
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     TrHex
+* Description:  Writes D1 as D2 hex digits to (A1)+, highest first.
+* Parameter:    D1 value, D2 digit count, A1 output
+* Return:       A1 behind the digits
+*--------------------------------------------------------------------------------------------------
+TrHex:
+        movem.l d0-d1/d3,-(sp)
+        adda.w  d2,a1
+        move.l  a1,-(sp)
+        move.w  d2,d3
+        subq.w  #1,d3
+TrHexL:
+        move.b  d1,d0
+        andi.b  #$0f,d0
+        cmpi.b  #10,d0
+        bcs.s   TrHexD
+        addq.b  #7,d0
+TrHexD:
+        addi.b  #'0',d0
+        move.b  d0,-(a1)
+        lsr.l   #4,d1
+        dbra    d3,TrHexL
+        movea.l (sp)+,a1
+        movem.l (sp)+,d0-d1/d3
+        rts
+
+* Names: per entry a callcode byte + 8 characters (padded with blanks).
+TrNames:
+        dc.b    $00,"Q$Link  ",$01,"Q$Load  ",$02,"Q$UnLink",$03,"Q$Fork  "
+        dc.b    $04,"Q$Wait  ",$05,"Q$Chain ",$06,"Q$Exit  ",$07,"Q$Mem   "
+        dc.b    $08,"Q$Send  ",$09,"Q$Icpt  ",$0a,"Q$Sleep ",$0c,"Q$ID    "
+        dc.b    $0e,"Q$STrap ",$0f,"Q$PErr  ",$10,"Q$PrsNam",$11,"Q$CmpNam"
+        dc.b    $15,"Q$Time  ",$16,"Q$STime ",$18,"Q$GPrDsc",$1a,"Q$GModDr"
+        dc.b    $1b,"Q$CpyMem",$1c,"Q$SUser ",$1e,"Q$RTE   ",$20,"Q$Julian"
+        dc.b    $21,"Q$TLink ",$27,"Q$SetSys",$28,"Q$SRqMem",$29,"Q$SRtMem"
+        dc.b    $2a,"Q$IRQ   ",$2b,"Q$IOQu  ",$2e,"Q$VModul",$32,"Q$SSvc  "
+        dc.b    $37,"Q$GProcP",$38,"Q$Move  ",$54,"Q$Gregor",$56,"Q$Alarm "
+        dc.b    $57,"Q$SigMsk",$5a,"Q$CCtl  ",$5c,"Q$SRqCMm",$7f,"Q$Q9Dbg "
+        dc.b    $80,"Q$Attach",$81,"Q$Detach",$82,"Q$Dup   ",$83,"Q$Create"
+        dc.b    $84,"Q$Open  ",$85,"Q$MakDir",$86,"Q$ChgDir",$87,"Q$Delete"
+        dc.b    $88,"Q$Seek  ",$89,"Q$Read  ",$8a,"Q$Write ",$8b,"Q$ReadLn"
+        dc.b    $8c,"Q$WritLn",$8d,"Q$GetStt",$8e,"Q$SetStt",$8f,"Q$Close "
+        dc.b    $ff
+
+* Full service call names for trace mask: code + 10 characters.
+TrMaskNames:
+        dc.b    $00,"Q$Link    "
+        dc.b    $01,"Q$Load    "
+        dc.b    $02,"Q$UnLink  "
+        dc.b    $03,"Q$Fork    "
+        dc.b    $04,"Q$Wait    "
+        dc.b    $05,"Q$Chain   "
+        dc.b    $06,"Q$Exit    "
+        dc.b    $07,"Q$Mem     "
+        dc.b    $08,"Q$Send    "
+        dc.b    $09,"Q$Icpt    "
+        dc.b    $0a,"Q$Sleep   "
+        dc.b    $0b,"Q$SSpd    "
+        dc.b    $0c,"Q$ID      "
+        dc.b    $0d,"Q$SPrior  "
+        dc.b    $0e,"Q$STrap   "
+        dc.b    $0f,"Q$PErr    "
+        dc.b    $10,"Q$PrsNam  "
+        dc.b    $11,"Q$CmpNam  "
+        dc.b    $12,"Q$SchBit  "
+        dc.b    $13,"Q$AllBit  "
+        dc.b    $14,"Q$DelBit  "
+        dc.b    $15,"Q$Time    "
+        dc.b    $16,"Q$STime   "
+        dc.b    $17,"Q$CRC     "
+        dc.b    $18,"Q$GPrDsc  "
+        dc.b    $19,"Q$GBlkMp  "
+        dc.b    $1a,"Q$GModDr  "
+        dc.b    $1b,"Q$CpyMem  "
+        dc.b    $1c,"Q$SUser   "
+        dc.b    $1d,"Q$UnLoad  "
+        dc.b    $1e,"Q$RTE     "
+        dc.b    $1f,"Q$GPrDBT  "
+        dc.b    $20,"Q$Julian  "
+        dc.b    $21,"Q$TLink   "
+        dc.b    $22,"Q$DFork   "
+        dc.b    $23,"Q$DExec   "
+        dc.b    $24,"Q$DExit   "
+        dc.b    $25,"Q$DatMod  "
+        dc.b    $26,"Q$SetCRC  "
+        dc.b    $27,"Q$SetSys  "
+        dc.b    $28,"Q$SRqMem  "
+        dc.b    $29,"Q$SRtMem  "
+        dc.b    $2a,"Q$IRQ     "
+        dc.b    $2b,"Q$IOQu    "
+        dc.b    $2c,"Q$AProc   "
+        dc.b    $2d,"Q$NProc   "
+        dc.b    $2e,"Q$VModul  "
+        dc.b    $2f,"Q$FindPD  "
+        dc.b    $30,"Q$AllPD   "
+        dc.b    $31,"Q$RetPD   "
+        dc.b    $32,"Q$SSvc    "
+        dc.b    $33,"Q$IODel   "
+        dc.b    $37,"Q$GProcP  "
+        dc.b    $38,"Q$Move    "
+        dc.b    $39,"Q$AllRAM  "
+        dc.b    $3a,"Q$Permit  "
+        dc.b    $3b,"Q$Protect "
+        dc.b    $3c,"Q$SetImg  "
+        dc.b    $3d,"Q$FreeLB  "
+        dc.b    $3e,"Q$FreeHB  "
+        dc.b    $3f,"Q$AllTsk  "
+        dc.b    $40,"Q$DelTsk  "
+        dc.b    $41,"Q$SetTsk  "
+        dc.b    $42,"Q$ResTsk  "
+        dc.b    $43,"Q$RelTsk  "
+        dc.b    $44,"Q$DATLog  "
+        dc.b    $45,"Q$DATTmp  "
+        dc.b    $46,"Q$LDAXY   "
+        dc.b    $47,"Q$LDAXYP  "
+        dc.b    $48,"Q$LDDDXY  "
+        dc.b    $49,"Q$LDABX   "
+        dc.b    $4a,"Q$STABX   "
+        dc.b    $4b,"Q$AllPrc  "
+        dc.b    $4c,"Q$DelPrc  "
+        dc.b    $4d,"Q$ELink   "
+        dc.b    $4e,"Q$FModul  "
+        dc.b    $4f,"Q$MapBlk  "
+        dc.b    $50,"Q$ClrBlk  "
+        dc.b    $51,"Q$DelRAM  "
+        dc.b    $52,"Q$SysDbg  "
+        dc.b    $53,"Q$Event   "
+        dc.b    $54,"Q$Gregor  "
+        dc.b    $55,"Q$SysID   "
+        dc.b    $56,"Q$Alarm   "
+        dc.b    $57,"Q$SigMask "
+        dc.b    $58,"Q$ChkMem  "
+        dc.b    $59,"Q$UAcct   "
+        dc.b    $5a,"Q$CCtl    "
+        dc.b    $5b,"Q$GSPUMp  "
+        dc.b    $5c,"Q$SRqCMem "
+        dc.b    $5d,"Q$POSK    "
+        dc.b    $5e,"Q$Panic   "
+        dc.b    $5f,"Q$MBuf    "
+        dc.b    $60,"Q$Trans   "
+        dc.b    $61,"Q$FIRQ    "
+        dc.b    $62,"Q$Sema    "
+        dc.b    $63,"Q$SigReset"
+        dc.b    $64,"Q$DAttach "
+        dc.b    $65,"Q$Flash   "
+        dc.b    $66,"Q$PwrMan  "
+        dc.b    $67,"Q$Crypt   "
+        dc.b    $70,"Q$HLProto "
+        dc.b    $80,"Q$Attach  "
+        dc.b    $81,"Q$Detach  "
+        dc.b    $82,"Q$Dup     "
+        dc.b    $83,"Q$Create  "
+        dc.b    $84,"Q$Open    "
+        dc.b    $85,"Q$MakDir  "
+        dc.b    $86,"Q$ChgDir  "
+        dc.b    $87,"Q$Delete  "
+        dc.b    $88,"Q$Seek    "
+        dc.b    $89,"Q$Read    "
+        dc.b    $8a,"Q$Write   "
+        dc.b    $8b,"Q$ReadLn  "
+        dc.b    $8c,"Q$WritLn  "
+        dc.b    $8d,"Q$GetStt  "
+        dc.b    $8e,"Q$SetStt  "
+        dc.b    $8f,"Q$Close   "
+        dc.b    $92,"Q$SGetSt  "
+        dc.b    $7f,"Q$Q9Dbg   "
+        dc.b    $ff
+
+TrRegLbl:   dc.b    " d0= d1= d2= a0= a1="
+TrMsgOn:    dc.b    "trace: on",$0d
+TrMsgOff:   dc.b    "trace: off",$0d
+TrMsgClr:   dc.b    "trace: buffer cleared",$0d
+TrMsgMask:  dc.b    "trace: service call mask updated.",$0d
+TrMsgFilter: dc.b   "trace: filter has been set",$0d
+TrMsgEnd:   dc.b    "trace: end (the trace is now off)",$0d
+TrMsgUse:   dc.b    "Syntax: trace [on|off|clear|show|mask|filter]",$0d
+TrMsgLost:  dc.b    "!! overflow: ",0
+TrMsgCarry: dc.b    " CARRY",0
+        align
+
+        endsect
+

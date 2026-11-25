@@ -1,0 +1,60 @@
+*--------------------------------------------------------------------------------------------------
+* File:         hellosvc.a
+*
+* Description:  Test program that uses service calls only: writes a line to path 1 with Q$WritLn
+*               and ends with Q$Exit, through the full I/O path (trap, I/O manager, file manager,
+*               driver). Needs the inherited paths of Q$Fork and A6 = 0 for external handlers; on
+*               purpose the module does not set A6 itself.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*--------------------------------------------------------------------------------------------------
+Q9Prgrm                 equ     1               * program module
+Q9Objct                 equ     1               * machine code
+Q9M_HelloEdition        equ     1
+Q9M_HelloStackSize      equ     $1000 * 4 KB stack for the I/O path
+
+        psect   hellosvc,(Q9Prgrm<<8)!Q9Objct,(0<<8)!1,Q9M_HelloEdition,Q9M_HelloStackSize,Q9M_HelloStart
+
+        vsect
+Q9M_HelloData:
+        ds.l    1                               * placeholder: a program module needs a vsect
+        ends
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_HelloStart
+* Description:  Writes the text to path 1 and ends with status 0, or with the error code.
+* Parameter:    -
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_HelloStart:
+        moveq   #1,d0                           * D0.w = path 1 (standard output)
+        move.l  #Q9M_HelloLen,d1                 * D1.l = byte count
+        lea     Q9M_HelloText(pc),a0              * (A0) = text, PC relative
+        trap    #0
+        dc.w    $008c                              * function code $8C = Q$WritLn
+        bcs     Q9M_HelloFail
+* Clean end: Q$Exit frees the memory and reports the status to a waiting parent.
+        moveq   #0,d1                           * exit status 0
+        trap    #0
+        dc.w    6                                * function code 6 = Q$Exit
+
+* Reached only if Q$WritLn fails: exit with the error code (the parent sees it with Q$Wait).
+Q9M_HelloFail:
+        trap    #0
+        dc.w    6                                * Q$Exit, D1 = error code of the call
+
+Q9M_HelloText:
+        dc.b    "Hello from a real Q9-OS program!",$0d
+Q9M_HelloLen            equ     33               * 32 characters + CR
+
+        endsect
+

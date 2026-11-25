@@ -1,0 +1,287 @@
+*--------------------------------------------------------------------------------------------------
+* File:         timetest.a
+*
+* Description:  Regression test of the format words of Q$Time ($15) and of a sub second alarm.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*
+* Output (lines "name ok=XXXX", "name rate=XXXX", "name err=XXXX", ...):
+*   fmt0 ok=0000       format 0 (Gregorian): success
+*   fmt1 ok=0000       format 1 (Julian): success (D1 > 2400000, D0 < 86400)
+*   fmt2 rate=0064     format 2 (Gregorian + ticks): D3.l >> 16 == 100
+*   fmt3 rate=0064     format 3 (Julian + ticks): D3.l >> 16 == 100
+*   d3keep ok=BABE     format 0 does not change D3 (bit 1 not set)
+*   fmt4 err=00E1      format 4 refused with $00E1 (parameter error)
+*   subsec ticks=00XX  sub second alarm measurement (30 ticks, about 300 ms, well below 1 s)
+*   timetest done 00
+*--------------------------------------------------------------------------------------------------
+Q9Prgrm                 equ     1               * program module
+Q9Objct                 equ     1               * machine code
+Q9M_TTEdition           equ     1
+Q9M_TTStackSize         equ     $1000
+
+        psect   timetest,(Q9Prgrm<<8)!Q9Objct,(0<<8)!1,Q9M_TTEdition,Q9M_TTStackSize,Q9M_TTStart
+
+        vsect
+Q9M_TTData:
+        ds.l    1                               * placeholder for the vsect
+        ends
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_TTStart
+* Description:  Runs the seven time cases and reports every step.
+* Parameter:    -
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_TTStart:
+        lea     -32(sp),sp
+        movea.l sp,a3                           * A3 = data area
+        clr.l   (a3)
+        clr.l   4(a3)
+
+* Set the intercept routine for the alarm signal later
+        movea.l a3,a6
+        lea     Q9M_TTHandler(pc),a0
+        trap    #0
+        dc.w    $0009                            * Q$Icpt
+
+* Test 1: format 0 (Gregorian)
+        moveq   #0,d0
+        trap    #0
+        dc.w    $0015                            * Q$Time
+        bcs     Q9M_TTFail
+        cmpi.w  #6,d2                           * day of week 0..6
+        bhi     Q9M_TTFail
+        moveq   #0,d2
+        lea     Q9M_TTTxtFmt0(pc),a0
+        bsr     Q9M_TTReportOk
+
+* Test 2: format 1 (Julian)
+        moveq   #1,d0
+        trap    #0
+        dc.w    $0015                            * Q$Time
+        bcs     Q9M_TTFail
+        cmpi.l  #2400000,d1                     * Julian day > 2.4 million
+        bls     Q9M_TTFail
+        cmpi.l  #86400,d0                       * seconds since midnight < 86400
+        bhs     Q9M_TTFail
+        cmpi.w  #6,d2                           * day of week 0..6
+        bhi     Q9M_TTFail
+        moveq   #0,d2
+        lea     Q9M_TTTxtFmt1(pc),a0
+        bsr     Q9M_TTReportOk
+
+* Test 3: format 2 (Gregorian + ticks)
+        move.l  #$DEADBEEF,d3
+        moveq   #2,d0
+        trap    #0
+        dc.w    $0015                            * Q$Time
+        bcs     Q9M_TTFail
+        move.l  d3,d2
+        swap    d2                              * D2.w = tick rate (100 = $0064)
+        cmpi.w  #100,d2
+        bne     Q9M_TTFail
+        lea     Q9M_TTTxtFmt2(pc),a0
+        bsr     Q9M_TTReportRate
+
+* Test 4: format 3 (Julian + ticks)
+        move.l  #$DEADBEEF,d3
+        moveq   #3,d0
+        trap    #0
+        dc.w    $0015                            * Q$Time
+        bcs     Q9M_TTFail
+        move.l  d3,d2
+        swap    d2                              * D2.w = tick rate (100 = $0064)
+        cmpi.w  #100,d2
+        bne     Q9M_TTFail
+        lea     Q9M_TTTxtFmt3(pc),a0
+        bsr     Q9M_TTReportRate
+
+* Test 5: format 0 leaves D3 untouched
+        move.l  #$CAFEBABE,d3
+        moveq   #0,d0
+        trap    #0
+        dc.w    $0015                            * Q$Time
+        bcs     Q9M_TTFail
+        cmpi.l  #$CAFEBABE,d3
+        bne     Q9M_TTFail
+        move.w  d3,d2                           * $BABE
+        lea     Q9M_TTTxtD3Keep(pc),a0
+        bsr     Q9M_TTReportOk
+
+* Test 6: format 4 (invalid) -> $00E1 (parameter error)
+        moveq   #4,d0
+        trap    #0
+        dc.w    $0015                            * Q$Time
+        bcc     Q9M_TTFail                      * must fail with carry
+        move.w  d1,d2
+        lea     Q9M_TTTxtFmt4(pc),a0
+        bsr     Q9M_TTReportErr
+
+* Test 7: sub second measurement (alarm in 30 ticks)
+* Start time in total ticks: D0 = seconds since midnight, D3 = ticks
+        moveq   #3,d0
+        trap    #0
+        dc.w    $0015
+        bcs     Q9M_TTFail
+        andi.l  #$ffff,d3                       * D3 = current tick
+        mulu    #100,d0                         * seconds to ticks
+        add.l   d3,d0
+        move.l  d0,d5                           * D5 = start ticks
+
+* Set a relative alarm in 30 ticks (signal 42)
+        clr.l   (a3)                            * reset the signal counter
+        moveq   #0,d0                           * new alarm
+        moveq   #1,d1                           * alarm set
+        moveq   #42,d2                          * signal 42
+        move.l  #30,d3                          * 30 ticks = 300 ms
+        trap    #0
+        dc.w    $0056                            * Q$Alarm
+        bcs     Q9M_TTFail
+
+* Wait: Q$Sleep (100 ticks); the alarm signal wakes early after 30 ticks
+        move.l  #100,d0
+        trap    #0
+        dc.w    $000A                            * Q$Sleep
+
+* End time in total ticks
+        moveq   #3,d0
+        trap    #0
+        dc.w    $0015
+        bcs     Q9M_TTFail
+        andi.l  #$ffff,d3
+        mulu    #100,d0
+        add.l   d3,d0                           * D0 = end ticks
+
+* Difference
+        sub.l   d5,d0                           * D0 = delta ticks
+        move.l  d0,d2
+* Plausibility: delta must be between 20 and 60 ticks (< 100 ticks / 1 s)
+        cmpi.l  #20,d2
+        blo     Q9M_TTFail
+        cmpi.l  #60,d2
+        bhi     Q9M_TTFail
+        lea     Q9M_TTTxtSubSec(pc),a0
+        bsr.s   Q9M_TTReportTicks
+
+* End
+        moveq   #0,d2
+        lea     Q9M_TTTxtDone(pc),a0
+        bsr.s   Q9M_TTReportOk
+
+Q9M_TTEnd:
+        lea     32(sp),sp
+        moveq   #0,d1
+        trap    #0
+        dc.w    6                                * Q$Exit
+
+Q9M_TTFail:
+        lea     Q9M_TTTxtFail(pc),a0
+        bsr.s   Q9M_TTReportErr
+        bra.s   Q9M_TTEnd
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_TTHandler
+* Description:  Intercept routine: counts the signal, keeps its code and returns with Q$RTE.
+* Parameter:    D1.w signal, A6 data area
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_TTHandler:
+        addq.l  #1,(a6)
+        move.w  d1,4(a6)
+        trap    #0
+        dc.w    $001e                            * Q$RTE
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_TTReport
+* Description:  Writes name + tag + four hex digits + CR to path 1 (entries ...Ok, ...Rate, ...Err
+*               and ...Ticks select the tag).
+* Parameter:    A0 name, A2 tag, D2.w value
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_TTReportOk:
+        lea     Q9M_TTTxtOk(pc),a2
+        bra     Q9M_TTReport
+Q9M_TTReportRate:
+        lea     Q9M_TTTxtRate(pc),a2
+        bra     Q9M_TTReport
+Q9M_TTReportErr:
+        lea     Q9M_TTTxtErr(pc),a2
+        bra     Q9M_TTReport
+Q9M_TTReportTicks:
+        lea     Q9M_TTTxtTicks(pc),a2
+
+Q9M_TTReport:
+        movem.l d0-d1/d4/a0-a2,-(sp)
+        lea     -64(sp),sp
+        movea.l sp,a1
+Q9M_TTCopyName:
+        move.b  (a0)+,d0
+        beq.s   Q9M_TTCopyTag
+        move.b  d0,(a1)+
+        bra.s   Q9M_TTCopyName
+Q9M_TTCopyTag:
+        move.b  (a2)+,d0
+        beq.s   Q9M_TTHexes
+        move.b  d0,(a1)+
+        bra.s   Q9M_TTCopyTag
+Q9M_TTHexes:
+        move.w  d2,d4
+        moveq   #3,d1
+Q9M_TTHexLoop:
+        rol.w   #4,d4
+        move.w  d4,d0
+        andi.w  #$f,d0
+        move.b  Q9M_TTHex(pc,d0.w),(a1)+
+        dbra    d1,Q9M_TTHexLoop
+        move.b  #$0d,(a1)+
+        move.l  a1,d1
+        movea.l sp,a0
+        sub.l   a0,d1                           * D1.l = length
+        moveq   #1,d0                           * standard output
+        trap    #0
+        dc.w    $008c                            * Q$WritLn
+        lea     64(sp),sp
+        movem.l (sp)+,d0-d1/d4/a0-a2
+        rts
+
+Q9M_TTHex:
+        dc.b    "0123456789ABCDEF"
+Q9M_TTTxtOk:
+        dc.b    " ok=",0
+Q9M_TTTxtRate:
+        dc.b    " rate=",0
+Q9M_TTTxtErr:
+        dc.b    " err=",0
+Q9M_TTTxtTicks:
+        dc.b    " ticks=",0
+Q9M_TTTxtFmt0:
+        dc.b    "fmt0",0
+Q9M_TTTxtFmt1:
+        dc.b    "fmt1",0
+Q9M_TTTxtFmt2:
+        dc.b    "fmt2",0
+Q9M_TTTxtFmt3:
+        dc.b    "fmt3",0
+Q9M_TTTxtD3Keep:
+        dc.b    "d3keep",0
+Q9M_TTTxtFmt4:
+        dc.b    "fmt4",0
+Q9M_TTTxtSubSec:
+        dc.b    "subsec",0
+Q9M_TTTxtDone:
+        dc.b    "timetest done",0
+Q9M_TTTxtFail:
+        dc.b    "timetest fail",0
+
+        endsect
+

@@ -1,0 +1,87 @@
+*--------------------------------------------------------------------------------------------------
+* File:         forkchild.a
+*
+* Description:  Small standalone program module to test Q$Fork. Not part of the kernel: assembled
+*               and linked separately and appended to the boot file, so the boot list scan finds it
+*               as an own module. It prints 'F' three times on the console (own copy of the console
+*               output, since it is not linked with the kernel), which shows a third, scheduler
+*               driven process next to the test processes, and ends with Q$Exit status 42.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*
+* psect format: psect name,tylang,attrrev,edition,STACKSIZE,exec-label. The fifth number is the
+* stack size only; the memory size is computed from all vsect blocks, so the vsect below sets it.
+*--------------------------------------------------------------------------------------------------
+Q9Prgrm                 equ     1               * program module
+Q9Objct                 equ     1               * machine code
+Q9M_ForkChildEdition    equ     1
+Q9M_ForkChildStackSize  equ     $800            * 2048 bytes, enough for the small test loop
+
+Q9_IO_DUART_SRA  equ    $FFFFF002               * status A (read): bit 2 = TXRDY, as in q9m68k_entry.a
+Q9_IO_DUART_THRA equ    $FFFFF006               * transmit holding register A (write)
+
+Q9M_ForkChildDelay equ  $4000                   * same range as the delay of the kernel test processes
+
+        psect   forkchild,(Q9Prgrm<<8)!Q9Objct,(0<<8)!1,Q9M_ForkChildEdition,Q9M_ForkChildStackSize,Q9M_ForkChildStart
+
+* Own data area: only a placeholder (the module uses no globals), but it sets the memory size.
+* A6 points here at the process start; the module itself does not use A6.
+        vsect
+Q9M_ForkChildData:
+        ds.l    1
+        ends
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_ForkChildStart
+* Description:  Prints 'F' three times with a delay and ends with Q$Exit status 42.
+* Parameter:    -
+* Return:       never returns
+*--------------------------------------------------------------------------------------------------
+Q9M_ForkChildStart:
+        moveq   #3,d5                    * repeat count: 3 visible 'F' before the exit
+Q9M_ForkChildLoop:
+        moveq   #'F',d7
+        bsr     Q9M_ForkChildWriteD7
+        move.l  #Q9M_ForkChildDelay,d6
+Q9M_ForkChildWait:
+        subq.l  #1,d6
+        bne     Q9M_ForkChildWait
+        subq.w  #1,d5
+        bne     Q9M_ForkChildLoop
+
+        move.w  #42,d1                     * D1.w = status for the parent
+        trap    #0
+        dc.w    6                            * function code 6 = Q$Exit, never returns
+* Not reached (Q$Exit never returns); a safety stop only.
+Q9M_ForkChildHalt:
+        bra     Q9M_ForkChildHalt
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_ForkChildWriteD7
+* Description:  Own copy of Q9M_DiagWriteD7 (q9m68k_entry.a): writes D7.b to the console, preserves
+*               A0/D6.
+* Parameter:    D7.b character
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_ForkChildWriteD7:
+        movem.l a0/d6,-(sp)
+        movea.l #Q9_IO_DUART_SRA,a0
+Q9M_ForkChildDiagWait:
+        move.b  (a0),d6
+        btst    #2,d6
+        beq     Q9M_ForkChildDiagWait
+        move.b  d7,Q9_IO_DUART_THRA
+        movem.l (sp)+,a0/d6
+        rts
+
+        endsect
+

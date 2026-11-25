@@ -1,0 +1,200 @@
+*--------------------------------------------------------------------------------------------------
+* File:         os9p2.a
+*
+* Description:  Test extension module named in the extension list of the init module. The module
+*               name must match an entry of that list (it is kept for compatibility with existing
+*               init modules), so the kernel finds it at cold start and calls it in system state;
+*               it may change only D0, D1 and the CCR. It writes a marker ($00000042) into its
+*               static memory (A3, provided by the kernel) and installs service $70 with this
+*               memory as data pointer; the service returns the marker in D0. A caller (p2test.a)
+*               sees that the module ran, got its memory and that the memory lives on after the
+*               start process changed to sysgo.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*
+* Further services: Q$UAcct ($59) counts the calls per function code (fork=3, chain=5, exit=6),
+* keeps the process id from (A0) of the last fork and the last exit, and reports an error once at
+* the next fork if one is set. Service $72 (uaccttest.a) reads the counters and can set the error.
+* Service $73 is the contract test handler (iomvtest.a). Static memory (A3):
+*   +0  marker $42 (service $70)    +4  forks     +8  chains     +12 exits
+*   +16 error code for the next fork (0 = none)  +20 PID last fork (word), +22 PID last exit (word)
+*--------------------------------------------------------------------------------------------------
+Q9Systm                 equ     $0c             * module type system
+Q9Objct                 equ     1               * machine code
+Q9M_P2Edition           equ     1
+
+        psect   os9p2,(Q9Systm<<8)!Q9Objct,($a0<<8)!1,Q9M_P2Edition,0,Q9M_P2Start
+
+        vsect
+Q9M_P2Data:
+        ds.l    6                               * static memory, layout see head
+        ends
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_P2Start
+* Description:  Extension entry: clears the static memory and installs the services $70, $59, $72
+*               and $73.
+* Parameter:    A3 static memory
+* Return:       carry from Q$SSvc
+*--------------------------------------------------------------------------------------------------
+Q9M_P2Start:
+        move.l  a1,-(sp)
+        move.l  #$00000042,(a3)                 * marker in the static memory
+        clr.l   4(a3)
+        clr.l   8(a3)
+        clr.l   12(a3)
+        clr.l   16(a3)
+        clr.l   20(a3)
+        lea     Q9M_P2Table(pc),a1
+        trap    #0
+        dc.w    $0032                            * Q$SSvc: register services $70, $59, $72, $73 with A3 as data pointer
+        movea.l (sp)+,a1                        * movea leaves the CCR (carry of Q$SSvc)
+        rts
+
+* Entry: callcode, offset of the routine from the entry end (routine = entry + offset + 4).
+Q9M_P2Table:
+        dc.w    $0070
+        dc.w    Q9M_P2Service-*-2
+        dc.w    $0059
+        dc.w    Q9M_P2UAcct-*-2
+        dc.w    $0072
+        dc.w    Q9M_P2Query-*-2
+        dc.w    $0073
+        dc.w    Q9M_P2Contract-*-2
+        dc.w    $ffff
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_P2Service
+* Description:  Service $70: returns the marker in the caller's D0.
+* Parameter:    A3 static memory, A5 register image of the caller (R$d0 at 0(A5))
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_P2Service:
+        move.l  (a3),(a5)                       * caller D0 = marker
+        andi    #$fe,ccr
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_P2UAcct
+* Description:  Q$UAcct: counts fork/chain/exit, keeps the process ids, reports a set error once at
+*               a fork. Only D0/D1 may change.
+* Parameter:    D0.w function code, A0 process descriptor (id at 0(A0))
+* Return:       carry and D1.w error at a fork with a set error
+*--------------------------------------------------------------------------------------------------
+Q9M_P2UAcct:
+        cmpi.w  #3,d0
+        bne.s   Q9M_P2UA_NotFork
+        addq.l  #1,4(a3)
+        move.w  (a0),20(a3)                     * PID of the new process
+        move.l  16(a3),d1                       * error set?
+        beq.s   Q9M_P2UA_Ok
+        clr.l   16(a3)                          * only once
+        ori     #1,ccr                          * carry: the new process ends with D1.w
+        rts
+Q9M_P2UA_NotFork:
+        cmpi.w  #5,d0
+        bne.s   Q9M_P2UA_NotChain
+        addq.l  #1,8(a3)
+        bra.s   Q9M_P2UA_Ok
+Q9M_P2UA_NotChain:
+        cmpi.w  #6,d0
+        bne.s   Q9M_P2UA_Ok
+        addq.l  #1,12(a3)
+        move.w  (a0),22(a3)                     * PID of the ending process
+Q9M_P2UA_Ok:
+        andi    #$fe,ccr
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_P2Query
+* Description:  Service $72: caller D0.w = 1 sets caller D1.w as error for the next fork. Always
+*               returns R$d0 = forks, R$d2 = chains, R$d3 = exits, R$d4 = PID of the last fork
+*               (high word) / last exit (low word).
+* Parameter:    A3 static memory, A5 register image
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_P2Query:
+        cmpi.w  #1,2(a5)                        * R$d0, low word
+        bne.s   Q9M_P2Q_Read
+        moveq   #0,d1
+        move.w  6(a5),d1                        * R$d1, low word
+        move.l  d1,16(a3)
+Q9M_P2Q_Read:
+        move.l  4(a3),(a5)
+        move.l  8(a3),8(a5)
+        move.l  12(a3),12(a5)
+        move.l  20(a3),16(a5)
+        andi    #$fe,ccr
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_P2Contract
+* Description:  Service $73: test handler of the call contract (caller iomvtest.a). Checks the
+*               input and reports a bit mask in R$d2: bit 0 A6 = 0, bit 1 A4 = current process, bit
+*               2 high word of R$a7 = callcode $0073, bit 3 low word of R$a7 = caller D0.w, bit 4
+*               A3 = service static (marker $42), bit 5 A0 = R$a0, bit 6 nesting depth $3AC(A4) >=
+*               1, bit 7 D1 = R$d1. Caller D1.w = 0: success, D1 = $1111, R$d1 = $2222 (the caller
+*               must see $1111), R$a1 = $A1A1A1A1 (must reach the caller). Caller D1.w <> 0: carry,
+*               D1.w = $00E7.
+* Parameter:    A3 static, A4 process, A5 register image, A6 globals
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_P2Contract:
+        moveq   #0,d0
+        cmpa.w  #0,a6
+        bne.s   Q9M_P2C_1
+        bset    #0,d0
+Q9M_P2C_1:
+        cmpa.l  ($4c).w,a4                      * current process (system globals at 0)
+        bne.s   Q9M_P2C_2
+        bset    #1,d0
+Q9M_P2C_2:
+        cmpi.w  #$0073,$3c(a5)
+        bne.s   Q9M_P2C_3
+        bset    #2,d0
+Q9M_P2C_3:
+        move.w  2(a5),d2                        * R$d0 low word
+        cmp.w   $3e(a5),d2
+        bne.s   Q9M_P2C_4
+        bset    #3,d0
+Q9M_P2C_4:
+        cmpi.l  #$00000042,(a3)
+        bne.s   Q9M_P2C_5
+        bset    #4,d0
+Q9M_P2C_5:
+        cmpa.l  $20(a5),a0
+        bne.s   Q9M_P2C_6
+        bset    #5,d0
+Q9M_P2C_6:
+        tst.l   $3ac(a4)
+        ble.s   Q9M_P2C_7
+        bset    #6,d0
+Q9M_P2C_7:
+        cmp.l   4(a5),d1
+        bne.s   Q9M_P2C_8
+        bset    #7,d0
+Q9M_P2C_8:
+        move.l  d0,8(a5)                        * R$d2 = bit mask
+        tst.w   6(a5)                           * caller D1.w
+        bne.s   Q9M_P2C_Err
+        move.l  #$00002222,4(a5)                * R$d1: must NOT reach the caller
+        move.l  #$a1a1a1a1,$24(a5)              * R$a1: must reach the caller
+        move.l  #$00001111,d1
+        andi    #$fe,ccr
+        rts
+Q9M_P2C_Err:
+        move.l  #$000000e7,d1
+        ori     #1,ccr
+        rts
+
+        endsect
+

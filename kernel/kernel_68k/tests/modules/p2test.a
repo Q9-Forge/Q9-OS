@@ -1,0 +1,119 @@
+*--------------------------------------------------------------------------------------------------
+* File:         p2test.a
+*
+* Description:  Regression test: service call $70, installed at boot by the extension module
+*               os9p2.a, is present. Output (lines "text XX"): "p2 svc=42" (marker from the static
+*               memory of the extension), "p2 svc again=42" (second call: the memory lives on), "p2
+*               unknown err=D0" (a never installed call $71 reports $D0), "p2test done 00". Without
+*               the extension in the boot file the first call reports "p2 svc err=D0".
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*--------------------------------------------------------------------------------------------------
+Q9Prgrm                 equ     1               * program module
+Q9Objct                 equ     1               * machine code
+Q9M_P2TestEdition       equ     1
+Q9M_P2TestStackSize     equ     $400
+
+        psect   p2test,(Q9Prgrm<<8)!Q9Objct,(0<<8)!1,Q9M_P2TestEdition,Q9M_P2TestStackSize,Q9M_P2TestStart
+
+        vsect
+Q9M_P2TestData:
+        ds.l    1                               * placeholder: a program module needs a vsect
+        ends
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_P2TestStart
+* Description:  Calls the installed service twice and an unknown one once, and reports.
+* Parameter:    -
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_P2TestStart:
+        moveq   #0,d0
+        trap    #0
+        dc.w    $0070                            * the service installed by the extension
+        bcs.s   Q9M_P2TestNoSvc
+        move.l  d0,d1
+        lea     Q9M_P2TestTxtSvc(pc),a0
+        bsr     Q9M_P2TestReport
+        moveq   #0,d0
+        trap    #0
+        dc.w    $0070
+        bcs.s   Q9M_P2TestNoSvc
+        move.l  d0,d1
+        lea     Q9M_P2TestTxtAgain(pc),a0
+        bsr     Q9M_P2TestReport
+        bra.s   Q9M_P2TestUnknown
+Q9M_P2TestNoSvc:
+        lea     Q9M_P2TestTxtNo(pc),a0          * D1.w = error code
+        bsr     Q9M_P2TestReport
+Q9M_P2TestUnknown:
+        trap    #0
+        dc.w    $0071                            * never installed
+        bcc.s   Q9M_P2TestDone
+        lea     Q9M_P2TestTxtUnk(pc),a0
+        bsr     Q9M_P2TestReport
+Q9M_P2TestDone:
+        moveq   #0,d1
+        lea     Q9M_P2TestTxtDone(pc),a0
+        bsr     Q9M_P2TestReport
+        moveq   #0,d1
+        trap    #0
+        dc.w    6                                * Q$Exit
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_P2TestReport
+* Description:  Writes text + two hex digits + CR to path 1.
+* Parameter:    A0 text (NUL terminated), D1 value
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_P2TestReport:
+        movem.l d0-d2/a0-a1,-(sp)
+        lea     -48(sp),sp
+        movea.l sp,a1
+Q9M_P2TestCopy:
+        move.b  (a0)+,d2
+        beq.s   Q9M_P2TestCopyEnd
+        move.b  d2,(a1)+
+        bra.s   Q9M_P2TestCopy
+Q9M_P2TestCopyEnd:
+        move.w  d1,d2
+        lsr.w   #4,d2
+        andi.w  #$f,d2
+        move.b  Q9M_P2TestHex(pc,d2.w),(a1)+
+        andi.w  #$f,d1
+        move.b  Q9M_P2TestHex(pc,d1.w),(a1)+
+        move.b  #$0d,(a1)+
+        move.l  a1,d1
+        movea.l sp,a0
+        sub.l   a0,d1                           * D1.l = length
+        moveq   #1,d0
+        trap    #0
+        dc.w    $008c                            * Q$WritLn
+        lea     48(sp),sp
+        movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+Q9M_P2TestHex:
+        dc.b    "0123456789ABCDEF"
+Q9M_P2TestTxtSvc:
+        dc.b    "p2 svc=",0
+Q9M_P2TestTxtAgain:
+        dc.b    "p2 svc again=",0
+Q9M_P2TestTxtNo:
+        dc.b    "p2 svc err=",0
+Q9M_P2TestTxtUnk:
+        dc.b    "p2 unknown err=",0
+Q9M_P2TestTxtDone:
+        dc.b    "p2test done ",0
+
+        endsect
+

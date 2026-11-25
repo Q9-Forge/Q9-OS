@@ -1,0 +1,163 @@
+*--------------------------------------------------------------------------------------------------
+* File:         tlinkerr.a
+*
+* Description:  Regression test: the error paths of Q$TLink return everything, and the
+*               Q$Link/Q$UnLink count symmetry keeps the module resident and frees it at the final
+*               Q$UnLink. Repeated calls (tools/leak_test.sh with Q9M_LEAK_CMDS="tlinkerr;") must
+*               not grow the sum of the module link counts, the free memory or the number of used
+*               trap slots (line "M R").
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*
+* Run:
+*   One Q$Load of "trapfail" (trap module whose init reports carry and $A5) -> link count 1.
+*   1. Q$TLink trap 1                     -> "tlink init err=A5": the init fails, the handler is
+*                                            taken back.
+*   2. Q$TLink trap 1 again               -> "A5" again WITHOUT a new Q$Load: the module stayed
+*                                            resident.
+*   3. Q$TLink trap 2 with D1 = $7FFFFFF0 -> "tlink mem err=CF": the memory request fails after
+*                                            the module was linked; the link is taken back.
+*   Q$UnLink of "trapfail"                -> link count 0, the module is freed.
+*   Every line has the form "text XX" (XX = error code hex, 00 = success); last "tlinkerr done 00".
+*--------------------------------------------------------------------------------------------------
+Q9Prgrm                 equ     1               * program module
+Q9Objct                 equ     1               * machine code
+Q9M_TLErrEdition        equ     1
+Q9M_TLErrStackSize      equ     $1000
+
+        psect   tlinkerr,(Q9Prgrm<<8)!Q9Objct,(0<<8)!1,Q9M_TLErrEdition,Q9M_TLErrStackSize,Q9M_TLErrStart
+
+        vsect
+Q9M_TLErrModPtr:
+        ds.l    1                               * module pointer from Q$Load for the final Q$UnLink
+        ends
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_TLErrStart
+* Description:  Loads trapfail, runs the three Q$TLink rounds, unlinks and reports.
+* Parameter:    -
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_TLErrStart:
+        lea     Q9M_TLErrName(pc),a0
+        moveq   #0,d0                           * type/language: any
+        clr.l   d1                              * color: 0
+        trap    #0
+        dc.w    $0001                            * Q$Load
+        bcs.s   Q9M_TLErrLoadFail
+        move.l  a2,Q9M_TLErrModPtr(a6)          * keep the module pointer
+
+        moveq   #1,d0
+        moveq   #0,d1
+        lea     Q9M_TLErrTxtInit1(pc),a0
+        bsr     Q9M_TLErrRound
+        moveq   #1,d0
+        moveq   #0,d1
+        lea     Q9M_TLErrTxtInit2(pc),a0
+        bsr     Q9M_TLErrRound
+        moveq   #2,d0
+        move.l  #$7ffffff0,d1                   * additional memory that cannot be granted
+        lea     Q9M_TLErrTxtMem(pc),a0
+        bsr     Q9M_TLErrRound
+
+        movea.l Q9M_TLErrModPtr(a6),a2          * unlink the loaded module cleanly
+        trap    #0
+        dc.w    $0002                            * Q$UnLink
+
+        moveq   #0,d1
+        lea     Q9M_TLErrTxtDone(pc),a0
+        bsr     Q9M_TLErrReport
+        moveq   #0,d1
+        trap    #0
+        dc.w    6                                * Q$Exit
+
+Q9M_TLErrLoadFail:
+        lea     Q9M_TLErrTxtLoad(pc),a0         * D1.w = error code of Q$Load
+        bsr     Q9M_TLErrReport
+        moveq   #0,d1
+        trap    #0
+        dc.w    6                                * Q$Exit
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_TLErrRound
+* Description:  Calls Q$TLink and reports the result; an unexpected success removes the handler
+*               again.
+* Parameter:    D0 trap, D1 additional memory, A0 output text
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_TLErrRound:
+        move.w  d0,d3                           * keep the trap number (D3 survives service calls)
+        movea.l a0,a3                           * keep the text (A3 too)
+        lea     Q9M_TLErrName(pc),a0
+        trap    #0
+        dc.w    $0021                            * Q$TLink
+        bcs.s   Q9M_TLErrRoundReport
+        move.w  d3,d0                           * success (unexpected): remove the handler again
+        suba.l  a0,a0
+        moveq   #0,d1
+        trap    #0
+        dc.w    $0021
+        moveq   #0,d1
+Q9M_TLErrRoundReport:
+        movea.l a3,a0
+        bra     Q9M_TLErrReport
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_TLErrReport
+* Description:  Writes text + two hex digits + CR to path 1.
+* Parameter:    A0 text (NUL terminated), D1.w code
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_TLErrReport:
+        movem.l d0-d2/a0-a1,-(sp)
+        lea     -48(sp),sp
+        movea.l sp,a1
+Q9M_TLErrCopy:
+        move.b  (a0)+,d2
+        beq.s   Q9M_TLErrCopyEnd
+        move.b  d2,(a1)+
+        bra.s   Q9M_TLErrCopy
+Q9M_TLErrCopyEnd:
+        move.w  d1,d2
+        lsr.w   #4,d2
+        andi.w  #$f,d2
+        move.b  Q9M_TLErrHex(pc,d2.w),(a1)+
+        andi.w  #$f,d1
+        move.b  Q9M_TLErrHex(pc,d1.w),(a1)+
+        move.b  #$0d,(a1)+
+        move.l  a1,d1
+        movea.l sp,a0
+        sub.l   a0,d1                           * D1.l = length
+        moveq   #1,d0
+        trap    #0
+        dc.w    $008c                            * Q$WritLn
+        lea     48(sp),sp
+        movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+Q9M_TLErrHex:
+        dc.b    "0123456789ABCDEF"
+Q9M_TLErrTxtInit1:
+        dc.b    "tlink init err=",0
+Q9M_TLErrTxtInit2:
+        dc.b    "tlink init again err=",0
+Q9M_TLErrTxtMem:
+        dc.b    "tlink mem err=",0
+Q9M_TLErrTxtDone:
+        dc.b    "tlinkerr done ",0
+Q9M_TLErrTxtLoad:
+        dc.b    "tlinkerr load failed ",0
+Q9M_TLErrName:
+        dc.b    "trapfail",0
+
+        endsect
+

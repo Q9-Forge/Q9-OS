@@ -1,0 +1,218 @@
+*--------------------------------------------------------------------------------------------------
+* File:         semtest.a
+*
+* Description:  Regression test of Q$Sema (P and V) live with three processes. The semaphore lies
+*               on the stack of this program (48 bytes: value +0, lock +4, queue next +8, queue
+*               prev +12, length +16, owner +20). Output lines "text XX" (XX = value hex).
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*
+*   1. "tas" on the value: "reserve z=01" (Z set: the semaphore was free and belongs to this
+*      program now)
+*   2. Start child A and child B (semchild.a), each after 5 ticks of sleep: both try "tas", fail
+*      ("child A blocking", "child B blocking") and call Q$Sema(P); they are queued and block.
+*   3. "queue length=02", "bad op err=D0" (Q$Sema with operation 3), "bad ptr err=D2" (semaphore
+*      pointer 0).
+*   4. Release: "clr.b" on the value, Q$Sema(V) -> "v err=00". Child A (queue head) is woken,
+*      gets the semaphore ("child A acquired"), releases it and wakes child B with Q$Sema(V)
+*      ("child B acquired"): FIFO order.
+*   5. Two Q$Wait: "wait1 status=00", "wait2 status=00"; "queue length end=00", "semtest done 00".
+*--------------------------------------------------------------------------------------------------
+Q9Prgrm                 equ     1               * program module
+Q9Objct                 equ     1               * machine code
+Q9M_SemTestEdition      equ     1
+Q9M_SemTestStackSize    equ     $1000
+
+        psect   semtest,(Q9Prgrm<<8)!Q9Objct,(0<<8)!1,Q9M_SemTestEdition,Q9M_SemTestStackSize,Q9M_SemTestStart
+
+        vsect
+Q9M_SemTestData:
+        ds.l    1                               * placeholder: a program module needs a vsect
+        ends
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_SemTestStart
+* Description:  Runs the semaphore scenario and reports every step.
+* Parameter:    -
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_SemTestStart:
+        lea     -48(sp),sp
+        movea.l sp,a3                           * A3 = semaphore (A3 survives service calls)
+        moveq   #11,d0
+        movea.l a3,a0
+Q9M_SemTestClear:
+        clr.l   (a0)+
+        dbra    d0,Q9M_SemTestClear
+
+        tas     (a3)                            * reserve
+        seq     d1                              * FF if Z is set
+        andi.l  #1,d1
+        lea     Q9M_SemTestTxtRes(pc),a0
+        bsr     Q9M_SemTestReport
+
+        moveq   #'A',d3
+        bsr     Q9M_SemTestSpawn
+        bcs     Q9M_SemTestFail
+        moveq   #5,d0                           * 5 ticks: the child runs, fails at "tas" and blocks in Q$Sema
+        trap    #0
+        dc.w    $000a                            * Q$Sleep
+        moveq   #'B',d3
+        bsr     Q9M_SemTestSpawn
+        bcs     Q9M_SemTestFail
+        moveq   #5,d0
+        trap    #0
+        dc.w    $000a
+
+        move.l  16(a3),d1                       * length
+        lea     Q9M_SemTestTxtLen(pc),a0
+        bsr     Q9M_SemTestReport
+
+        move.l  a3,d0                           * unknown operation 3
+        moveq   #3,d1
+        trap    #0
+        dc.w    $0062
+        bcc     Q9M_SemTestFail
+        lea     Q9M_SemTestTxtBadOp(pc),a0
+        bsr     Q9M_SemTestReport
+
+        moveq   #0,d0                           * semaphore pointer 0
+        moveq   #2,d1
+        trap    #0
+        dc.w    $0062
+        bcc     Q9M_SemTestFail
+        lea     Q9M_SemTestTxtBadPtr(pc),a0
+        bsr     Q9M_SemTestReport
+
+        clr.b   (a3)                            * release ...
+        move.l  a3,d0                           * ... and wake the queue head
+        moveq   #2,d1
+        trap    #0
+        dc.w    $0062
+        bcs     Q9M_SemTestFail
+        moveq   #0,d1
+        lea     Q9M_SemTestTxtV(pc),a0
+        bsr     Q9M_SemTestReport
+
+        trap    #0
+        dc.w    $0004                            * Q$Wait: first child
+        bcs     Q9M_SemTestFail
+        andi.l  #$ff,d1
+        lea     Q9M_SemTestTxtW1(pc),a0
+        bsr     Q9M_SemTestReport
+        trap    #0
+        dc.w    $0004                            * Q$Wait: second child
+        bcs     Q9M_SemTestFail
+        andi.l  #$ff,d1
+        lea     Q9M_SemTestTxtW2(pc),a0
+        bsr     Q9M_SemTestReport
+
+        move.l  16(a3),d1
+        lea     Q9M_SemTestTxtLenEnd(pc),a0
+        bsr     Q9M_SemTestReport
+        moveq   #0,d1
+        lea     Q9M_SemTestTxtDone(pc),a0
+        bsr     Q9M_SemTestReport
+Q9M_SemTestEnd:
+        lea     48(sp),sp
+        moveq   #0,d1
+        trap    #0
+        dc.w    6                                * Q$Exit
+
+Q9M_SemTestFail:
+        lea     Q9M_SemTestTxtFail(pc),a0       * D1.w = error code
+        bsr     Q9M_SemTestReport
+        bra     Q9M_SemTestEnd
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_SemTestSpawn
+* Description:  Starts semchild with the parameters semaphore pointer, letter and CR.
+* Parameter:    D3.b id letter
+* Return:       carry on error
+*--------------------------------------------------------------------------------------------------
+Q9M_SemTestSpawn:
+        lea     -8(sp),sp
+        move.l  a3,(sp)
+        move.b  d3,4(sp)
+        move.b  #$0d,5(sp)
+        moveq   #0,d0                           * type/language: any
+        moveq   #0,d1                           * no additional stack
+        moveq   #6,d2                           * parameter size
+        moveq   #3,d3                           * inherit three paths (output)
+        moveq   #0,d4                           * priority of the caller
+        lea     Q9M_SemTestName(pc),a0
+        movea.l sp,a1
+        trap    #0
+        dc.w    $0003                            * Q$Fork
+        lea     8(sp),sp                        * lea does not change the CCR
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_SemTestReport
+* Description:  Writes text + two hex digits + CR to path 1.
+* Parameter:    A0 text (NUL terminated), D1 value
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_SemTestReport:
+        movem.l d0-d2/a0-a1,-(sp)
+        lea     -48(sp),sp
+        movea.l sp,a1
+Q9M_SemTestCopy:
+        move.b  (a0)+,d2
+        beq.s   Q9M_SemTestCopyEnd
+        move.b  d2,(a1)+
+        bra.s   Q9M_SemTestCopy
+Q9M_SemTestCopyEnd:
+        move.w  d1,d2
+        lsr.w   #4,d2
+        andi.w  #$f,d2
+        move.b  Q9M_SemTestHex(pc,d2.w),(a1)+
+        andi.w  #$f,d1
+        move.b  Q9M_SemTestHex(pc,d1.w),(a1)+
+        move.b  #$0d,(a1)+
+        move.l  a1,d1
+        movea.l sp,a0
+        sub.l   a0,d1                           * D1.l = length
+        moveq   #1,d0
+        trap    #0
+        dc.w    $008c                            * Q$WritLn
+        lea     48(sp),sp
+        movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+Q9M_SemTestHex:
+        dc.b    "0123456789ABCDEF"
+Q9M_SemTestTxtRes:
+        dc.b    "reserve z=",0
+Q9M_SemTestTxtLen:
+        dc.b    "queue length=",0
+Q9M_SemTestTxtBadOp:
+        dc.b    "bad op err=",0
+Q9M_SemTestTxtBadPtr:
+        dc.b    "bad ptr err=",0
+Q9M_SemTestTxtV:
+        dc.b    "v err=",0
+Q9M_SemTestTxtW1:
+        dc.b    "wait1 status=",0
+Q9M_SemTestTxtW2:
+        dc.b    "wait2 status=",0
+Q9M_SemTestTxtLenEnd:
+        dc.b    "queue length end=",0
+Q9M_SemTestTxtDone:
+        dc.b    "semtest done ",0
+Q9M_SemTestTxtFail:
+        dc.b    "semtest failed err=",0
+Q9M_SemTestName:
+        dc.b    "semchild",0
+
+        endsect
+
