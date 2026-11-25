@@ -1,70 +1,69 @@
 # Q9-IOMan
 
-I/O-Manager des Q9-Systems (Modulname `ioman`). Er verwaltet die
-Pfadtabelle, ordnet Namen über ihr Präfix einem Backend zu (`/dd/…` →
-Backend für `/dd`) und reicht die Pfadoperationen an dieses Backend weiter.
-Namen, die kein Backend übernimmt, gehen an das Gerät gleichen Namens: Der
-IOMan bindet Gerätedeskriptor, Dateimanager und Treiber und leitet die
-Pfaddienste an den Dateimanager weiter.
+I/O manager of the Q9 system (module name `ioman`). It keeps the path table, maps names by
+their prefix to a backend (`/dd/…` → backend for `/dd`) and passes the path operations on to
+that backend. Names that no backend claims go to the device of the same name: the manager
+binds device descriptor, file manager and driver and passes the path services on to the file
+manager.
 
-| Ordner | Inhalt |
+German version: [README_de.md](README_de.md)
+
+| Folder | Contents |
 |---|---|
-| `ioman_common/` | CPU-unabhängiger Kern: Pfadtabelle, Backend-Register, Weiterleitung, Fehlerabbildung auf `QErr$…`, residente Instanz |
-| `ioman_68k/` | 68k-Anbindung: Registerrahmen, Modul-Einstieg, Geräteschicht (siehe unten) |
-| `tests/` | Hosttests: `test_q9ioman.c` (Kern und Rahmen), `test_q9ioman_68k_device.c` (Geräteschicht, 81 Prüfungen); Emulatortest `q9ioman_68k_emutest.a` mit Prüfliste `q9ioman_68k_emutest.py` (59 Prüfungen) |
-| `docs/` | [Kernel-Schnittstelle](docs/kernel_interface.md), [Geräteschicht](docs/device_layer.md), [Stand und offene Punkte](docs/status.md) (Englisch) |
+| `ioman_common/` | CPU-independent core: path table, backend registry, forwarding, mapping to the error numbers `Q9_ERR_…`, resident instance |
+| `ioman_68k/` | 68k binding: register frame, module entry, device layer (see below) |
+| `tests/` | host tests: `test_q9ioman.c` (core and frame), `test_q9ioman_68k_device.c` (device layer, 81 checks); emulator test `q9ioman_68k_emutest.a` with its check list `q9ioman_68k_emutest.py` (59 checks) |
+| `docs/` | [kernel interface](docs/kernel_interface.md), [device layer](docs/device_layer.md), [status and open items](docs/status.md) |
 
-### Dateien in `ioman_68k/`
+### Files in `ioman_68k/`
 
-| Datei | Inhalt |
+| File | Contents |
 |---|---|
-| `q9ioman_68k.c/.h` | Registerrahmen lesen/schreiben, Dienste dekodieren, an den Kern weiterreichen |
-| `q9ioman_68k_entry.a` | Modul-Einstieg, alle Dienst-Einsprünge, Umsetzung Prozess-Pfadnummer ↔ Systempfadnummer |
-| `q9ioman_68k_target.c/.h` | Verteiler: Attach/Detach, Open/Create (Backend oder Gerät), Pfaddienste |
-| `q9ioman_68k_module.c/.h` | Prüfen und Zerlegen von Gerätedeskriptor, Treiber und Dateimanager |
-| `q9ioman_68k_bind.c/.h` | Gerät binden: drei Module linken und prüfen, bei Fehler alles zurück |
-| `q9ioman_68k_devtab.c/.h` | Gerätetabelle mit `Q$Attach`/`Q$Detach`, Static Storage, Treiber-Init/-Term |
-| `q9ioman_68k_pathdesc.c/.h` | Pfade über Dateimanager: Pfaddeskriptor, Pfadliste des Geräts, Weiterleitung |
-| `q9ioman_68k_kernel.h/.a` | Kernel-Adapter (Link, UnLink, Speicher, Treiber- und Dateimanager-Aufruf) |
-| `q9ioman_68k_runtime.a` | Laufzeithilfe des C-Compilers (32-Bit-Multiplikation) |
-| `q9ioman_68k_test.c`, `q9ioman_68k_testsvc.a` | nur Testbau: Backend `/q9t` und Testdienste `$75`–`$77` |
+| `q9ioman_68k.c/.h` | read/write the register frame, decode the services, pass them to the core |
+| `q9ioman_68k_entry.a` | module entry, all service entries, process path number ↔ system path number |
+| `q9ioman_68k_target.c/.h` | dispatcher: attach/detach, open/create (backend or device), path services |
+| `q9ioman_68k_module.c/.h` | check and decode device descriptor, driver and file manager |
+| `q9ioman_68k_bind.c/.h` | bind a device: link and check three modules, undo everything on failure |
+| `q9ioman_68k_devtab.c/.h` | device table with `Q$Attach`/`Q$Detach`, static storage, driver init/term |
+| `q9ioman_68k_pathdesc.c/.h` | paths through a file manager: path descriptor, path list of the device, forwarding |
+| `q9ioman_68k_kernel.h/.a` | kernel adapters (link, unlink, memory, driver and file manager calls) |
+| `q9ioman_68k_runtime.a` | runtime helper of the C compiler (32-bit multiplication) |
+| `q9ioman_68k_test.c`, `q9ioman_68k_testsvc.a` | test build only: backend `/q9t` and test services `$75`–`$77` |
 
-## Bauen
+## Build
 
 ```sh
-make test                                          # Hosttests mit dem Host-Compiler
-make module Q9_SDK=/pfad/zum/Q9-SDK                # 68k-Modul build/ioman mit QCC
-make clean; make module Q9_TEST_BACKEND=1 Q9_SDK=… # Testmodul (nie ausliefern)
+make test                                          # host tests with the host compiler
+make module Q9_SDK=/path/to/Q9-SDK                 # 68k module build/ioman with QCC
+make clean; make module Q9_TEST_BACKEND=1 Q9_SDK=… # test module (never ship it)
 ```
 
-Die Modulkette ist `qcpp → qcir → qir68k → qr68k → ql68k` (Codeerzeugung mit
-`-peephole`). Das Modul ist ein Systemmodul (Typ 12, Attribute re-entrant und
-Systemzustand). Sprünge zwischen den Dateien sind 16 Bit weit; die
-Reihenfolge im Makefile ist deshalb festgelegt.
+The module chain is `qcpp → qcir → qir68k → qr68k → ql68k` (code generation with
+`-peephole`). The module is a system module (type 12, attributes re-entrant and system
+state). Branches between the files are 16 bits wide, so the link order in the Makefile is
+fixed.
 
-## Stand
+## Status
 
-Fertig und getestet:
+Done and tested:
 
-- Pfadtabelle mit Öffnen, Anlegen, Operation und Schließen; Backend-Register
-  mit Präfix-Routing; Prüfung des Zugriffsmodus (`QErr$BMode`)
-- 68k-Einstieg für alle Dienste `Q$Create` … `Q$Close` sowie `Q$Attach` und
-  `Q$Detach`; Programme sehen ihre Prozess-Pfadnummern 0–31
-- Gerätedeskriptor, Treiber und Dateimanager werden gelinkt und geprüft
-  (Tabellenlage aus dem Modulkopf, alle Offsets gegen die Modulgröße)
-- Gerätetabelle: erstes Attach ruft Treiber-Init, weitere zählen Benutzer,
-  letztes Detach ruft Treiber-Term; Fehler werden vollständig zurückgenommen
-- Pfade über Dateimanager (Systempfade 33–62): Pfaddeskriptor mit Optionen
-  aus dem Deskriptor, Verkettung in der Pfadliste des Geräts, Weiterleitung
-  aller Pfaddienste
-- Emulator (68k-Kernel, beide Varianten): 59/59 Prüfpunkte, u. a. Konsole
-  über einen vorhandenen SCF-Dateimanager, Lesen einer Datei von `/dd` über
-  RBF, Pfade werden beim Prozessende geschlossen
+- path table with open, create, operation and close; backend registry with prefix routing;
+  access mode check (`Q9_ERR_BMODE`)
+- 68k entry for all services `Q$Create` … `Q$Close` and for `Q$Attach` and `Q$Detach`;
+  programs see their process path numbers 0–31
+- device descriptor, driver and file manager are linked and checked (table position from
+  the module header, every offset against the module size)
+- device table: the first attach calls the driver init, further ones count users, the last
+  detach calls the driver term; failures are undone completely
+- paths through a file manager (system paths 33–62): path descriptor with the options of the
+  descriptor, chained into the path list of the device, all path services forwarded
+- emulator (68k kernel, both variants): 59/59 checks, among them the console through an
+  existing SCF file manager, reading a file from `/dd` through RBF, and closing open paths at
+  process exit
 
-Der Emulatortest läuft als erstes Programm (`sysgo`) eines Wegwerf-Bootabbilds
-zusammen mit dem Testmodul (`Q9_TEST_BACKEND=1`). Das Werkzeug zum Bau des
-Abbilds kommt mit dem 68k-Kernel in dieses Repository; bis dahin wird er mit
-dem Kernel-Testgerüst gestartet und mit
-`tests/q9ioman_68k_emutest.py <Konsolenlog>` ausgewertet.
+The emulator test runs as the first program (`sysgo`) of a throw-away boot image together
+with the test module (`Q9_TEST_BACKEND=1`). The tool that builds the image moves into this
+repository with the 68k kernel; until then the test is started by the kernel's test setup
+and checked with `tests/q9ioman_68k_emutest.py <console log>`.
 
-Offene Punkte und Entwurfsfragen: [docs/status.md](docs/status.md).
+Open items and design questions: [docs/status.md](docs/status.md).
