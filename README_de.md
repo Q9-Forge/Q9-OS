@@ -17,7 +17,7 @@ English version: [README.md](README.md)
   - `kernel_68k/` — Kernel für 68k (folgt)
   - `kernel_common/` — CPU-unabhängiger Teil für alle Kernel (folgt)
 - `ioman/` — I/O-Manager (Modul `ioman`), Prototyp
-  - `ioman_common/` — CPU-unabhängiger Teil
+  - `ioman_common/` — CPU-unabhängiger Teil (vorerst leer)
   - `ioman_68k/` — 68k-Teil
 - `manager/` — Dateimanager (folgt)
 - `driver/` — Gerätetreiber, nach Dateimanager geordnet (`rbf/qata`: ATA/CF)

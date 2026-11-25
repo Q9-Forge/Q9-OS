@@ -6,8 +6,8 @@ Backend für `/dd`) und reicht die Pfadoperationen an dieses Backend weiter.
 
 | Ordner | Inhalt |
 |---|---|
-| `ioman_common/` | CPU-unabhängiger Kern: Pfadtabelle, Backend-Register, Weiterleitung, Fehlerabbildung auf `QErr$…`, residente Instanz |
-| `ioman_68k/` | 68k-Anbindung: Registerrahmen lesen und schreiben, Modul-Einstieg in Assembler |
+| `ioman_common/` | gemeinsamer Teil, vorerst leer (wird später entschieden) |
+| `ioman_68k/` | Kern (Pfadtabelle, Backend-Register, Weiterleitung, Fehlerabbildung auf `QErr$…`, residente Instanz) und 68k-Anbindung: Registerrahmen lesen und schreiben, Modul-Einstieg in Assembler |
 | `tests/` | Hosttests (67 Prüfungen) |
 
 ## Bauen
