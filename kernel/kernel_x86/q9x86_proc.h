@@ -4,7 +4,7 @@
 // Description:  Process descriptor, process table and scheduler queues (portable part,
 //               host-testable).
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Named constants instead of numbers                                       | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_PROC_H
@@ -35,6 +36,10 @@
 #define Q9X_SIG_WAKE      1U   /* wake a sleeping process, no intercept */
 #define Q9X_SIG_ABORT     2U   /* keyboard abort */
 #define Q9X_SIG_INTERRUPT 3U   /* keyboard interrupt */
+#define Q9X_SIG_SYSTEM_LAST 0x1FU /* signals up to here are reserved for the system */
+#define Q9X_PID_MAX       0xFFFFU /* process and thread IDs are 16 bits */
+#define Q9X_OWNER_USER_MASK 0xFFFFU /* owner group.user: user number in the low half */
+#define Q9X_EXIT_TRAP_BASE 0x100U /* exit status of a process killed by trap n: base + n */
 
 #define Q9X_SIG_QUEUE     4U   /* queue size without an init module value */
 #define Q9X_SIG_QUEUE_MAX 256U /* largest queue Q$Sigrs can set */

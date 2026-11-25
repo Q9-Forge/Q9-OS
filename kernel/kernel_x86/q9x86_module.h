@@ -4,7 +4,7 @@
 // Description:  Q9/x86 module header validation and initialized-data relocation primitives (raw
 //               byte access, host-testable).
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Named constants instead of numbers                                       | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_MODULE_H
@@ -46,6 +47,7 @@
 #define Q9X_MH_IDREF   0x38U   /* u32 offset to data reference lists */
 #define Q9X_MH_DBIAS   0x44U   /* u32 bias added to the static data pointer */
 #define Q9X_MH_PARITY  0x56U   /* u16 header parity (~XOR of words 0..42) */
+#define Q9X_MA_SUPSTAT 0x20U    /* attribute: module runs in system state */
 
 /* Module type codes (high byte of header field tylan). */
 #define Q9X_MT_ANY     0x00U   /* wildcard for directory searches */

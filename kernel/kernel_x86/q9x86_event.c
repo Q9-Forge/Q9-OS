@@ -6,7 +6,7 @@
 //               operation changes the value. Table, records and the operation rules follow the Q9
 //               interface.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,8 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Named constants instead of numbers                                       | cla
+// 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_event.h"
@@ -31,6 +33,10 @@
 #define FREE_SLOT     1U        /* odd table entry: slot unused */
 #define FLAG_SEMA     0x0001U   /* record flag: usemaphore */
 #define FLAG_RESET    0x0002U   /* record flag: usemaphore needs a reset */
+#define ID_INDEX_MASK 0xFFFFU   /* event ID: low half = table index */
+#define ID_SEQ_SHIFT  16U       /* event ID: high half = sequence number */
+#define ID_SEQ_MASK   0xFFFFU
+#define LINK_MAX      0xFFFFU   /* link count saturates here */
 
 /*
  * Notes on the rules of the Q9 interface:
@@ -43,20 +49,20 @@
  *     with the "activate all" flag.
  *   - Bit waits (ANYSET .. CHANGE) test value & mask; TSTSET also sets
  *     the mask bits once the masked bits are clear.
- *   - A wait ended by a signal fails with 0xE9 and reports the signal.
- *   - TRYWAIT is a range wait that never blocks: EAGAIN (0x70001).
+ *   - A wait ended by a signal fails with Q9_ERR_USIGP and reports the signal.
+ *   - TRYWAIT is a range wait that never blocks: EAGAIN (Q9_ERR_EAGAIN).
  *   - Usemaphores (operation flag Q$Usema 0x800): binary semaphores
  *     built on events, wait increment -1, signal increment 1, value 1 =
  *     free. P (WAIT), try P (TRYWAIT) and RESET need min = max = 1.
  *     An operation with the flag on an ordinary event, or without it on
  *     a usemaphore, fails with QErr$EvntID. When the owner ends, the
  *     usemaphore is released and needs a reset: waiters fail with
- *     QErr$USRst (0xB5), P and try P too until EV_RESET (0xB6 when no reset
+ *     Q9_ERR_USRST, P and try P too until EV_RESET (Q9_ERR_USNORST when no reset
  *     is needed). Links of a process to usemaphores end with it;
  *     ordinary events stay linked (part of the interface).
  */
 
-static uint8_t *event_table;    /* globals +0x70 */
+static uint8_t *event_table;    /* also in the globals at Q9X_OG_EVENT_TABLE */
 
 /* ---- small helpers --------------------------------------------------------- */
 
@@ -182,12 +188,12 @@ static uint8_t *find_by_name(const char *name)
 //-------------------------------------------------------------------------------------------------
 // Function:     find_by_id
 // Description:  Event ID -> record; NULL for an invalid or stale ID.
-// Parameter:    uint32_t id                      process ID
+// Parameter:    uint32_t id                      event ID
 // Return:       uint8_t *                        event record or NULL
 //-------------------------------------------------------------------------------------------------
 static uint8_t *find_by_id(uint32_t id)
 {
-    uint32_t index = id & 0xFFFFU;
+    uint32_t index = id & ID_INDEX_MASK;
     uint8_t *ev;
 
     if (index == 0U || index > Q9X_PbGet32(event_table, 0U))
@@ -415,10 +421,10 @@ static uint32_t op_create(uint8_t *block)
     copy = (char *)(ev + Q9X_EVR_SIZE);
     memcpy(copy, name, length + 1U);
     seq = Q9X_PbGet32(Q9X_g.os_globals, Q9X_OG_EVENT_SEQ) + 1U;
-    if ((seq & 0xFFFFU) == 0U)
+    if ((seq & ID_SEQ_MASK) == 0U)
         seq = 1U;
     Q9X_OsGlobalsPut32(Q9X_OG_EVENT_SEQ, seq);
-    Q9X_PbPut32(ev, Q9X_EVR_ID, ((seq & 0xFFFFU) << 16) | index);
+    Q9X_PbPut32(ev, Q9X_EVR_ID, ((seq & ID_SEQ_MASK) << ID_SEQ_SHIFT) | index);
     Q9X_PbPut16(ev, Q9X_EVR_NAMSZ, (uint16_t)(length + 1U));
     Q9X_PbPut32(ev, Q9X_EVR_NAME, (uint32_t)copy);
     Q9X_PbPut16(ev, Q9X_EVR_LINK, 1U);
@@ -453,7 +459,7 @@ static uint32_t op_delete(uint8_t *block)
         return Q9_ERR_EVNF;
     if (Q9X_PbGet16(ev, Q9X_EVR_LINK) != 0U)
         return Q9_ERR_EVBUSY;
-    slot_set(Q9X_PbGet32(ev, Q9X_EVR_ID) & 0xFFFFU, FREE_SLOT);
+    slot_set(Q9X_PbGet32(ev, Q9X_EVR_ID) & ID_INDEX_MASK, FREE_SLOT);
     while ((p = queue_first(ev)) != NULL) {
         Q9X_PbPut32(p->ev_block, Q9X_PB_ERROR, Q9_ERR_EVNTID);
         release_waiter(ev, p);
@@ -474,14 +480,14 @@ static uint32_t op_delete(uint8_t *block)
 //-------------------------------------------------------------------------------------------------
 static uint32_t op_info(uint8_t *block)
 {
-    uint32_t index = Q9X_PbGet32(block, Q9X_EV_ID) & 0xFFFFU;
+    uint32_t index = Q9X_PbGet32(block, Q9X_EV_ID) & ID_INDEX_MASK;
     uint32_t size = Q9X_PbGet32(block, Q9X_EV_INFO_SIZE);
     uint8_t *buffer = (uint8_t *)Q9X_PbGet32(block, Q9X_EV_INFO_BUF);
     uint32_t count = Q9X_PbGet32(event_table, 0U);
     uint32_t namsz;
     uint8_t *ev = NULL;
 
-    if (size < 0x14U)
+    if (size < Q9X_EVINFO_NAME)
         return Q9_ERR_PARAM;
     if (index == 0U || buffer == NULL)
         return Q9_ERR_EVNTID;
@@ -493,17 +499,17 @@ static uint32_t op_info(uint8_t *block)
     }
     if (index > count)
         return Q9_ERR_EVNTID;
-    Q9X_PbPut32(buffer, 0x00U, Q9X_PbGet32(ev, Q9X_EVR_ID));
-    Q9X_PbPut16(buffer, 0x04U, Q9X_PbGet16(ev, Q9X_EVR_LINK));
-    Q9X_PbPut16(buffer, 0x06U, Q9X_PbGet16(ev, Q9X_EVR_PERM));
-    Q9X_PbPut32(buffer, 0x08U, Q9X_PbGet32(ev, Q9X_EVR_OWNER));
-    Q9X_PbPut16(buffer, 0x0CU, Q9X_PbGet16(ev, Q9X_EVR_WINC));
-    Q9X_PbPut16(buffer, 0x0EU, Q9X_PbGet16(ev, Q9X_EVR_SINC));
-    Q9X_PbPut32(buffer, 0x10U, Q9X_PbGet32(ev, Q9X_EVR_VALUE));
+    Q9X_PbPut32(buffer, Q9X_EVINFO_ID, Q9X_PbGet32(ev, Q9X_EVR_ID));
+    Q9X_PbPut16(buffer, Q9X_EVINFO_LINK, Q9X_PbGet16(ev, Q9X_EVR_LINK));
+    Q9X_PbPut16(buffer, Q9X_EVINFO_PERM, Q9X_PbGet16(ev, Q9X_EVR_PERM));
+    Q9X_PbPut32(buffer, Q9X_EVINFO_OWNER, Q9X_PbGet32(ev, Q9X_EVR_OWNER));
+    Q9X_PbPut16(buffer, Q9X_EVINFO_WINC, Q9X_PbGet16(ev, Q9X_EVR_WINC));
+    Q9X_PbPut16(buffer, Q9X_EVINFO_SINC, Q9X_PbGet16(ev, Q9X_EVR_SINC));
+    Q9X_PbPut32(buffer, Q9X_EVINFO_VALUE, Q9X_PbGet32(ev, Q9X_EVR_VALUE));
     namsz = Q9X_PbGet16(ev, Q9X_EVR_NAMSZ);
-    if (namsz > size - 0x14U)
-        namsz = size - 0x14U;
-    memcpy(buffer + 0x14U, (const void *)Q9X_PbGet32(ev, Q9X_EVR_NAME), namsz);
+    if (namsz > size - Q9X_EVINFO_NAME)
+        namsz = size - Q9X_EVINFO_NAME;
+    memcpy(buffer + Q9X_EVINFO_NAME, (const void *)Q9X_PbGet32(ev, Q9X_EVR_NAME), namsz);
     return Q9_ERR_OK;
 }
 
@@ -739,7 +745,7 @@ uint32_t Q9X_EventService(uint8_t *block, void *context)
         if (ev == NULL || (Q9X_PbGet16(ev, Q9X_EVR_FLAGS) & FLAG_SEMA) != sema)
             return Q9_ERR_EVNF;
         /* The link count saturates instead of wrapping to 0. */
-        if (Q9X_PbGet16(ev, Q9X_EVR_LINK) != 0xFFFFU)
+        if (Q9X_PbGet16(ev, Q9X_EVR_LINK) != LINK_MAX)
             Q9X_PbPut16(ev, Q9X_EVR_LINK,
                         (uint16_t)(Q9X_PbGet16(ev, Q9X_EVR_LINK) + 1U));
         if (sema != 0U)
@@ -851,7 +857,7 @@ uint32_t Q9X_EventInit(void)
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9X_EventAbort
 // Description:  A signal ends the event wait of a process: it leaves the queue, its call fails
-//               with QErr$USigP (0xE9) and reports the signal.
+//               with Q9_ERR_USIGP and reports the signal.
 // Parameter:    Q9X_Process *process             process
 //               uint32_t signal                  signal code
 // Return:       void                             Nothing.

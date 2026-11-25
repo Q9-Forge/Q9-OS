@@ -4,7 +4,7 @@
 // Description:  System call dispatch tables and parameter block access (portable part,
 //               host-testable).
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Service record fields by name (Q9X_SVCREC_*)                             | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_SYSCALL_H
@@ -38,7 +39,7 @@ typedef uint32_t (*Q9X_SvcHandler)(uint8_t *block, void *context);
 #define Q9X_SVC_SYSTEM 2U           /* callers in system state */
 
 /* Size of one service record handed to Q$Ssvc. */
-#define Q9X_SVC_RECORD_SIZE 14U
+#define Q9X_SVC_RECORD_SIZE Q9X_SVCREC_SIZE
 
 /*
  * One dispatch slot, 16 bytes, in the Q9 layout.

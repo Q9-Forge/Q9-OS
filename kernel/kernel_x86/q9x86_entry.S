@@ -4,7 +4,7 @@
 // Description:  Multiboot entry of the Q9-OS x86 kernel: boot header, BSS clear, boot stack, jump
 //               into C; GDT/TR load helper.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,26 +13,29 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_sel.h"
 
-#define MB_MAGIC   0x1BADB002          /* Multiboot 1 header magic */
+#define MB_HEADER_SIG   0x1BADB002          /* Multiboot 1 header signature */
 #define MB_FLAGS   0x00000003          /* page-align modules, memory info */
 #define BOOT_STACK_SIZE 16384
 
 /* ---- Multiboot header: must lie in the first 8 KiB of the image -------- */
     .section .multiboot, "a"
     .balign 4
-    .long MB_MAGIC
+    .long MB_HEADER_SIG
     .long MB_FLAGS
-    .long -(MB_MAGIC + MB_FLAGS)
+    .long -(MB_HEADER_SIG + MB_FLAGS)
 
 /* ---- Boot stack; later the stack of the system (idle) process ----------- */
     .section .bss
     .balign 16
 Q9X_BootStackBottom:
     .skip BOOT_STACK_SIZE
+// Q9X_BootStackTop: top of the boot stack (the stack grows down from here); later the
+// stack of the system process. Data label, no code.
     .globl Q9X_BootStackTop
 Q9X_BootStackTop:
 
@@ -42,7 +45,7 @@ Q9X_BootStackTop:
 // Function:     _start
 // Description:  Kernel entry from a Multiboot loader (32-bit protected mode, flat
 //               segments, paging off, interrupts off).
-// Parameter:    EAX                              Multiboot magic 0x2BADB002
+// Parameter:    EAX                              Multiboot loader signature 0x2BADB002
 //               EBX                              address of the Multiboot information structure
 // Return:       Never.
 //-------------------------------------------------------------------------------------------------
@@ -50,7 +53,7 @@ Q9X_BootStackTop:
 _start:
     cli
     cld
-    /* Clear .bss; keep the boot magic in EDX meanwhile. */
+    /* Clear .bss; keep the loader signature in EDX meanwhile. */
     movl %eax, %edx
     movl $__bss_start, %edi
     movl $__bss_end, %ecx
@@ -64,7 +67,7 @@ _start:
     popfl
 
     pushl %ebx                          /* arg 2: Multiboot info address */
-    pushl %edx                          /* arg 1: Multiboot magic */
+    pushl %edx                          /* arg 1: Multiboot loader signature */
     call Q9X_KernelMain
 halt:                                   /* Q9X_KernelMain never returns */
     cli

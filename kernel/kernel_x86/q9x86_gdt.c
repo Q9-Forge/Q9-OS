@@ -4,7 +4,7 @@
 // Description:  Flat global descriptor table (ring 0 and ring 3 segments) and the single task
 //               state segment.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Named constants for GDT, PIC, PIT and UART values                        | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_cpu.h"
@@ -63,6 +64,19 @@ static uint32_t sysglob_cell;
 
 extern uint8_t Q9X_BootStackTop[];
 
+/* Access bytes: present, privilege level, code or data, readable or writable. */
+#define ACC_KCODE   0x9AU   /* ring 0 code, readable */
+#define ACC_KDATA   0x92U   /* ring 0 data, writable */
+#define ACC_UCODE   0xFAU   /* ring 3 code, readable */
+#define ACC_UDATA   0xF2U   /* ring 3 data, writable */
+#define ACC_TSS     0x89U   /* available 32-bit TSS */
+
+/* Flags (high nibble of the granularity byte). */
+#define FLG_PAGES32 0xC0U   /* limit in 4 KiB pages, 32-bit segment */
+#define FLG_BYTES32 0x40U   /* limit in bytes, 32-bit segment */
+#define FLG_NONE    0x00U
+#define LIMIT_4GB   0xFFFFFU /* largest limit (in pages: 4 GiB) */
+
 //-------------------------------------------------------------------------------------------------
 // Function:     gdt_set
 // Description:  Encode one descriptor.
@@ -100,13 +114,13 @@ void Q9X_GdtInit(void)
 
     /* Entries 0 and 2 stay null descriptors (.bss is zero). */
     gdt_set(Q9X_SEL_SYSGLOB >> 3, (uint32_t)&sysglob_cell,
-            (uint32_t)sizeof(sysglob_cell) - 1U, 0x92U, 0x40U);
+            (uint32_t)sizeof(sysglob_cell) - 1U, ACC_KDATA, FLG_BYTES32);
     gdt_set(Q9X_SEL_TSS >> 3, (uint32_t)&tss, (uint32_t)sizeof(tss) - 1U,
-            0x89U, 0x00U);
-    gdt_set(Q9X_SEL_KCODE >> 3, 0U, 0xFFFFFU, 0x9AU, 0xC0U); /* ring 0 code */
-    gdt_set(Q9X_SEL_UCODE >> 3, 0U, 0xFFFFFU, 0xFAU, 0xC0U); /* ring 3 code */
-    gdt_set(Q9X_SEL_UDATA >> 3, 0U, 0xFFFFFU, 0xF2U, 0xC0U); /* ring 3 data */
-    gdt_set(Q9X_SEL_KDATA >> 3, 0U, 0xFFFFFU, 0x92U, 0xC0U); /* ring 0 data */
+            ACC_TSS, FLG_NONE);
+    gdt_set(Q9X_SEL_KCODE >> 3, 0U, LIMIT_4GB, ACC_KCODE, FLG_PAGES32); /* ring 0 code */
+    gdt_set(Q9X_SEL_UCODE >> 3, 0U, LIMIT_4GB, ACC_UCODE, FLG_PAGES32); /* ring 3 code */
+    gdt_set(Q9X_SEL_UDATA >> 3, 0U, LIMIT_4GB, ACC_UDATA, FLG_PAGES32); /* ring 3 data */
+    gdt_set(Q9X_SEL_KDATA >> 3, 0U, LIMIT_4GB, ACC_KDATA, FLG_PAGES32); /* ring 0 data */
 
     gdt_pointer.limit = (uint16_t)(sizeof(gdt) - 1U);
     gdt_pointer.base = (uint32_t)gdt;

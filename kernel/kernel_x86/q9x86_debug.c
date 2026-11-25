@@ -11,7 +11,7 @@
 //               debugger's register buffer, which has the layout of the register frame (0x40
 //               bytes). Q$Dexit ends a forked child, or lets an attached process run on.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -20,6 +20,8 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Named constants instead of numbers                                       | cla
+// 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_debug.h"
@@ -44,7 +46,6 @@
 #define FLAGS_FROM_BUFFER 0x00000C55U
 #define EXIT_SIGNALLED   0xB1U          /* exit status of a child stopped by
                                            a signal */
-#define MOD_ATTR_SUPSTAT 0x20U          /* module attribute: system state */
 #define IN_SERVICE_DEPTH 1U             /* deeper: inside a service */
 
 /* Request of Q$Dfork for the fork it is about to do. */
@@ -62,7 +63,7 @@ static struct {
 //-------------------------------------------------------------------------------------------------
 static Q9X_Process *process_of(uint32_t id)
 {
-    return id == 0U || id > 0xFFFFU
+    return id == 0U || id > Q9X_PID_MAX
         ? NULL : Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)id);
 }
 
@@ -75,7 +76,7 @@ static Q9X_Process *process_of(uint32_t id)
 static uint32_t user_of(const Q9X_Process *p)
 {
     return p->os_data != NULL
-        ? (Q9X_PbGet32(p->os_data, Q9X_PDA_USER) & 0xFFFFU) : 0U;
+        ? (Q9X_PbGet32(p->os_data, Q9X_PDA_USER) & Q9X_OWNER_USER_MASK) : 0U;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -90,9 +91,9 @@ static uint32_t user_of(const Q9X_Process *p)
 uint32_t Q9X_DebugMayDebug(const Q9X_ModDirEntry *entry,
                            const Q9X_Process *caller)
 {
-    if ((entry->info.attributes & MOD_ATTR_SUPSTAT) != 0U)
+    if ((entry->info.attributes & Q9X_MA_SUPSTAT) != 0U)
         return Q9_ERR_PERMIT;
-    if ((Q9X_PbGet32(entry->module, Q9X_MH_OWNER) & 0xFFFFU) == 0U &&
+    if ((Q9X_PbGet32(entry->module, Q9X_MH_OWNER) & Q9X_OWNER_USER_MASK) == 0U &&
         user_of(caller) != 0U)
         return Q9_ERR_PERMIT;
     return Q9_ERR_OK;
@@ -701,11 +702,11 @@ static uint32_t svc_dexit(uint8_t *block, void *context)
 //-------------------------------------------------------------------------------------------------
 // Function:     svc_dattach
 // Description:  Q$Dattach: take over a running user-state process. Q9 rules: same user or
-//               superuser, and the rules of Q$Dfork for its program (0xA4). A process at its own
-//               code stops at once; one inside a service runs on under trace until its first own
-//               instruction, the caller sleeps meanwhile (an internal Q$Dexec for one
+//               superuser, and the rules of Q$Dfork for its program (Q9_ERR_PERMIT). A process at
+//               its own code stops at once; one inside a service runs on under trace until its
+//               first own instruction, the caller sleeps meanwhile (an internal Q$Dexec for one
 //               instruction). Its registers are then in the buffer. [PROVISIONAL] Processes with
-//               threads and processes already debugged are refused (0xA4).
+//               threads and processes already debugged are refused (Q9_ERR_PERMIT).
 // Parameter:    uint8_t *block                   parameter block (Q9X_DATTACH_*)
 //               void *context                    unused
 // Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_IPRCID or Q9_ERR_PERMIT.

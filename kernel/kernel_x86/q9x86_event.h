@@ -4,7 +4,7 @@
 // Description:  Q9 events (Q$Event): event table in the system globals, event records, waiting and
 //               waking processes.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_EVENT_H
@@ -44,14 +45,14 @@
                                        free */
 #define Q9X_EVR_SIZE      0x38U     /* size without the name */
 
-/* Allocate the event table and publish it at globals +0x70. */
+/* Allocate the event table and publish it at Q9X_OG_EVENT_TABLE. */
 uint32_t Q9X_EventInit(void);
 
 /* Q$Event service (user and system state). */
 uint32_t Q9X_EventService(uint8_t *block, void *context);
 
 /* A signal ends the event wait of a process: it leaves the queue, its
- * call fails with QErr$USigP (0xE9) and reports the signal. */
+ * call fails with Q9_ERR_USIGP and reports the signal. */
 void Q9X_EventAbort(Q9X_Process *process, uint32_t signal);
 
 /* Q$Aproc or the wake-up signal end the event wait of a process: it

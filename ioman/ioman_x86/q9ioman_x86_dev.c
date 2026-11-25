@@ -6,7 +6,7 @@
 //               driver and logical unit, attach it through the file manager and detach it again;
 //               calls into the file manager entries.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version                                                          | cla
+// 26-11-25| 0.11| Named constants instead of numbers (service records, editions, devtype)  | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_x86.h"
@@ -220,7 +221,7 @@ uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t 
     // attach through the file manager with an attach block of our own
     memset(block, 0, sizeof(block));
     *(uint16_t *)(void *)(block + Q9_PB_CODE) = Q9_IO_ATTACH;
-    *(uint16_t *)(void *)(block + Q9_PB_EDITION) = 1U;
+    *(uint16_t *)(void *)(block + Q9_PB_EDITION) = Q9IOX_EDITION_MIN;
     *(uint32_t *)(void *)(block + Q9_PB_PARAM_SIZE) = Q9_IO_ATTACH_SIZE;
     *(uint32_t *)(void *)(block + Q9_IO_ATTACH_NAME) = (uint32_t)(uintptr_t)module_name(desc);
     *(uint16_t *)(void *)(block + Q9_IO_ATTACH_MODE) = mode;
@@ -253,7 +254,7 @@ uint32_t q9iox_detach(Q9IOX_State *st, Q9_DevList *dev)
 
     memset(block, 0, sizeof(block));
     *(uint16_t *)(void *)(block + Q9_PB_CODE) = Q9_IO_DETACH;
-    *(uint16_t *)(void *)(block + Q9_PB_EDITION) = 1U;
+    *(uint16_t *)(void *)(block + Q9_PB_EDITION) = Q9IOX_EDITION_MIN;
     *(uint32_t *)(void *)(block + Q9_PB_PARAM_SIZE) = Q9_IO_DETACH_SIZE;
     *(uint32_t *)(void *)(block + Q9_IO_DETACH_DEV) = (uint32_t)(uintptr_t)dev;
     error = q9iox_fm_call(dev, Q9_FM_DETACH, block, dev);

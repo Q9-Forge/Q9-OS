@@ -7,7 +7,7 @@
 //               logical sectors by deblocking and setting the PIO mode.
 //               Based on the public ATA/ATAPI and CF+ specifications.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,8 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Named constants for ATA, sector and MBR values                           | cla
+// 26-11-25| 0.12| Long line wrapped                                                        | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #defmodul NAME qata
@@ -90,6 +92,36 @@ typedef unsigned long u32;
 #define FLG_MULTI   4               // multi-sector commands (not implemented yet)
 
 #define POLL_MAX    200000L         // status polls before a timeout
+#define RESET_DELAY 1000L           // status reads while the soft reset bit is set
+
+// ATA drive/head register: LBA mode, drive select, LBA bits 24..27
+#define DRV_LBA     0xE0            // LBA addressing (and the two always-one bits)
+#define DRV_SLAVE_SHIFT 4           // drive number goes to bit 4
+#define LBA_TOP_SHIFT   24          // LBA bits 24..27 go to the low nibble
+#define LBA_TOP_MASK    0x0F
+
+// ATA device control register
+#define CTL_NIEN    0x02            // interrupts off
+#define CTL_RESET   0x06            // soft reset with interrupts off (SRST | NIEN)
+
+// Sectors
+#define SECTOR_SIZE     512         // physical sector of the disk
+#define SECTOR_WORDS    256         // 16-bit words per physical sector
+#define HALF_SECTOR     256         // logical sector size 256: two per physical sector
+
+// IDENTIFY DEVICE answer: words 60/61 = number of sectors in LBA mode
+#define IDENT_LBA_SECTORS 120       // byte offset of word 60
+
+// Master boot record
+#define MBR_SIG_OFS0    510         // two signature bytes 0x55 0xAA
+#define MBR_SIG_OFS1    511
+#define MBR_SIG0        0x55
+#define MBR_SIG1        0xAA
+#define MBR_PARTS       0x1BE       // partition table: four entries
+#define MBR_PART_SIZE   16          // size of one entry
+#define MBR_PART_TYPE   4           // u8 type, 0 = empty
+#define MBR_PART_START  8           // u32 first sector (little endian)
+#define MBR_PART_COUNT  12          // u32 number of sectors (little endian)
 
 // Driver constants in the device descriptor (layout defined by qata)
 struct qata_cfg {
@@ -113,7 +145,7 @@ struct qata_stat {
     u8 flags;
     u32 start;       // first sector of the partition (absolute, 512 bytes)
     u32 size;        // size in 512-byte sectors
-    u8 scratch[512];
+    u8 scratch[SECTOR_SIZE];
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -203,7 +235,8 @@ static int wait_drq(struct qata_stat *st, int err)
 //-------------------------------------------------------------------------------------------------
 static void select_lba(struct qata_stat *st, u32 lba, int count)
 {
-    wr8(st, R_DRIVE, 0xE0 | (st->drive << 4) | (int)((lba >> 24) & 0x0F));
+    wr8(st, R_DRIVE,
+        DRV_LBA | (st->drive << DRV_SLAVE_SHIFT) | (int)((lba >> LBA_TOP_SHIFT) & LBA_TOP_MASK));
     wr8(st, R_COUNT, count);
     wr8(st, R_LBA0, (int)(lba & 0xFF));
     wr8(st, R_LBA1, (int)((lba >> 8) & 0xFF));
@@ -227,7 +260,7 @@ static void pio_in(struct qata_stat *st, u8 *buf)
 
     if (st->bus16) {
         w = (volatile u16 *)(st->port + R_DATA);
-        for (i = 0; i < 256; i++) {
+        for (i = 0; i < SECTOR_WORDS; i++) {
             v = *w;
             if (st->flags & FLG_SWAP) {
                 v = (u16)((v << 8) | (v >> 8));
@@ -237,7 +270,7 @@ static void pio_in(struct qata_stat *st, u8 *buf)
         }
     } else {
         b = (volatile u8 *)(st->port + R_DATA);
-        for (i = 0; i < 512; i++) {
+        for (i = 0; i < SECTOR_SIZE; i++) {
             *buf++ = *b;
         }
     }
@@ -259,7 +292,7 @@ static void pio_out(struct qata_stat *st, u8 *buf)
 
     if (st->bus16) {
         w = (volatile u16 *)(st->port + R_DATA);
-        for (i = 0; i < 256; i++) {
+        for (i = 0; i < SECTOR_WORDS; i++) {
             v = (u16)((buf[0] << 8) | buf[1]);
             buf += 2;
             if (st->flags & FLG_SWAP) {
@@ -269,7 +302,7 @@ static void pio_out(struct qata_stat *st, u8 *buf)
         }
     } else {
         b = (volatile u8 *)(st->port + R_DATA);
-        for (i = 0; i < 512; i++) {
+        for (i = 0; i < SECTOR_SIZE; i++) {
             *b = *buf++;
         }
     }
@@ -358,7 +391,7 @@ static int identify(struct qata_stat *st, u32 *sectors)
     if (wait_idle(st) < 0) {
         return Q9_ERR_NOTRDY;
     }
-    wr8(st, R_DRIVE, 0xE0 | (st->drive << 4));
+    wr8(st, R_DRIVE, DRV_LBA | (st->drive << DRV_SLAVE_SHIFT));
     wr8(st, R_STATUS, CMD_IDENT);
     e = wait_drq(st, Q9_ERR_READ);
     if (e != 0) {
@@ -367,7 +400,7 @@ static int identify(struct qata_stat *st, u32 *sectors)
     pio_in(st, st->scratch);
     // pio_in stores the data in disk order: word n = scratch[2n] | scratch[2n+1] << 8, so
     // words 60/61 start at byte 120 as a little-endian value.
-    *sectors = le32(st->scratch + 120);
+    *sectors = le32(st->scratch + IDENT_LBA_SECTORS);
     return 0;
 }
 
@@ -384,7 +417,7 @@ static int set_features(struct qata_stat *st, int feature, int value)
     if (wait_idle(st) < 0) {
         return Q9_ERR_NOTRDY;
     }
-    wr8(st, R_DRIVE, 0xE0 | (st->drive << 4));
+    wr8(st, R_DRIVE, DRV_LBA | (st->drive << DRV_SLAVE_SHIFT));
     wr8(st, R_ERROR, feature);
     wr8(st, R_COUNT, value);
     wr8(st, R_STATUS, CMD_FEAT);
@@ -422,15 +455,15 @@ static int find_partition(struct qata_stat *st, int part)
     if (err != 0) {
         return err;
     }
-    if (st->scratch[510] != 0x55 || st->scratch[511] != 0xAA) {
+    if (st->scratch[MBR_SIG_OFS0] != MBR_SIG0 || st->scratch[MBR_SIG_OFS1] != MBR_SIG1) {
         return 0;
     }
-    e = st->scratch + 0x1BE + (part - 1) * 16;
-    if (e[4] == 0) {
+    e = st->scratch + MBR_PARTS + (part - 1) * MBR_PART_SIZE;
+    if (e[MBR_PART_TYPE] == 0) {
         return Q9_ERR_UNIT;
     }
-    st->start = le32(e + 8);
-    st->size = le32(e + 12);
+    st->start = le32(e + MBR_PART_START);
+    st->size = le32(e + MBR_PART_COUNT);
     return 0;
 }
 
@@ -495,13 +528,13 @@ static int transfer(void *pdp, struct qata_stat *st, int count, u32 lsn, int wri
     buf = *(u8 **)(pd + Q9_PD_BUF);
     ssz = *(u32 *)(pd + Q9_PD_SCTSIZ);
     if (ssz == 0) {
-        ssz = 512;
+        ssz = SECTOR_SIZE;
     }
-    if (ssz != 512 && ssz != 256) {
+    if (ssz != SECTOR_SIZE && ssz != HALF_SECTOR) {
         return Q9_ERR_BTYP;
     }
     while (count > 0) {
-        if (ssz == 512) {
+        if (ssz == SECTOR_SIZE) {
             lba = lsn;
             if (lba >= st->size) {
                 return Q9_ERR_SECT;
@@ -513,7 +546,7 @@ static int transfer(void *pdp, struct qata_stat *st, int count, u32 lsn, int wri
             }
         } else {
             lba = lsn >> 1;
-            half = (int)(lsn & 1) * 256;
+            half = (int)(lsn & 1) * HALF_SECTOR;
             if (lba >= st->size) {
                 return Q9_ERR_SECT;
             }
@@ -521,14 +554,14 @@ static int transfer(void *pdp, struct qata_stat *st, int count, u32 lsn, int wri
             if (err == 0 && write) {
                 int i;
 
-                for (i = 0; i < 256; i++) {
+                for (i = 0; i < HALF_SECTOR; i++) {
                     st->scratch[half + i] = buf[i];
                 }
                 err = phys_write(st, st->start + lba, st->scratch);
             } else if (err == 0) {
                 int i;
 
-                for (i = 0; i < 256; i++) {
+                for (i = 0; i < HALF_SECTOR; i++) {
                     buf[i] = st->scratch[half + i];
                 }
             }
@@ -633,11 +666,11 @@ modul driver int qata_setstat(void *pd, void *stp, int code, int unused)
 
     st = (struct qata_stat *)stp;
     if (code == Q9_SS_RESET) {
-        wr8(st, R_CONTROL, 0x06);
-        for (n = 0; n < 1000; n++) {
+        wr8(st, R_CONTROL, CTL_RESET);
+        for (n = 0; n < RESET_DELAY; n++) {
             rd8(st, R_STATUS);
         }
-        wr8(st, R_CONTROL, 0x02);
+        wr8(st, R_CONTROL, CTL_NIEN);
         return wait_idle(st) < 0 ? Q9_ERR_NOTRDY : 0;
     }
     return Q9_ERR_UNKSVC;

@@ -4,7 +4,7 @@
 // Description:  Scheduler queues. Active queue with Q9 style aging (age = priority on insert, all
 //               others age by one), sleep queue as a delta list, tick-driven time slicing.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Named constants instead of numbers                                       | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_proc.h"
@@ -147,7 +148,7 @@ void Q9X_SchedActivate(Q9X_Sched *sched, Q9X_Process *process)
     /* Age everybody who is already waiting (anti-starvation). */
     for (link = sched->active.next; link != &sched->active; link = link->next) {
         Q9X_Process *waiting = (Q9X_Process *)link;
-        uint16_t limit = sched->max_age != 0U ? sched->max_age : 0xFFFFU;
+        uint16_t limit = sched->max_age != 0U ? sched->max_age : UINT16_MAX;
 
         if (waiting->age < limit)
             ++waiting->age;

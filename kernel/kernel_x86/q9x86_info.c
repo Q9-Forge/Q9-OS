@@ -7,7 +7,7 @@
 //               the system identification (Q$Sysid); Q$Suser changes the user ID. Q$Cctl is
 //               accepted; the x86 caches need no software maintenance.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,8 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Named constants instead of numbers                                       | cla
+// 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_info.h"
@@ -30,6 +32,16 @@
 
 #define KERNEL_SERVICE_TAG 0x51395356U  /* same tag as in q9x86_svc.c */
 #define MODULE_CRC_CONSTANT 0x00800FE3U /* CRC over a whole valid module */
+#define CRC24_MASK        0x00FFFFFFU /* 24 bits */
+#define CRC24_CARRY       0x01000000U /* bit shifted out of the 24 bits */
+#define CRC24_POLY        0x00800063U /* generator polynomial */
+#define CRC24_START       0x00FFFFFFU /* start value */
+
+/* Q$Strap table: pairs of u32 (vector, routine), ended by STRAP_END. */
+#define STRAP_VECTOR      0U
+#define STRAP_ROUTINE     4U
+#define STRAP_ENTRY_SIZE  8U
+#define STRAP_END         0xFFFFFFFFU
 
 /* Largest copies per record type of Q$Gprdsc (Q9 interface). */
 #define GPRDSC_DESC_MAX   0x416EU   /* process descriptor incl. stack */
@@ -50,6 +62,8 @@
  * Edition 1 of Q$Gprdsc returns an older record that combines parts of
  * the descriptor and of the process data in another order. Each part:
  * offset in that record, offset in our descriptor or data record, size.
+ * This is a translation table between two record layouts, so the offsets
+ * of the old record stay numbers; the comment of each row names its content.
  */
 typedef struct {
     uint16_t to;
@@ -61,7 +75,7 @@ static const OldPart old_desc_parts[] = {
     { 0x000U, 0x000U, 0x000CU },    /* IDs */
     { 0x024U, 0x018U, 0x0060U },    /* priority, age, state, queue, ... */
     { 0x094U, 0x084U, 0x0030U },    /* signals */
-    { 0x0D8U, 0x0B4U, 0x000CU },    /* last service, call counters */
+    { 0x0D8U, Q9X_OD_LAST_SVC, 0x000CU },   /* last service, call counters */
     { 0x1FCU, 0x0C0U, 0x0004U },
     { 0x308U, 0x0C4U, 0x0008U },
     { 0x4D8U, 0x0CCU, 0x0034U },    /* debugger */
@@ -70,14 +84,14 @@ static const OldPart old_desc_parts[] = {
 };
 
 static const OldPart old_data_parts[] = {
-    { 0x00CU, 0x008U, 0x0004U },    /* group.user */
-    { 0x020U, 0x00CU, 0x0004U },    /* primary module */
+    { 0x00CU, Q9X_PDA_USER, 0x0004U },      /* group.user */
+    { 0x020U, Q9X_PDA_MODULE, 0x0004U },    /* primary module */
     { 0x084U, 0x014U, 0x0010U },
-    { 0x0C4U, 0x024U, 0x0004U },    /* I/O data */
+    { 0x0C4U, Q9X_PDA_IO, 0x0004U },        /* I/O data */
     { 0x0E4U, 0x03CU, 0x0118U },
     { 0x200U, 0x154U, 0x0084U },
-    { 0x044U, 0x034U, 0x0004U },    /* exit status */
-    { 0x310U, 0x278U, 0x01C8U },
+    { 0x044U, Q9X_PDA_EXIT_STATUS, 0x0004U }, /* exit status */
+    { 0x310U, Q9X_PDA_EXC_ROUTINES, 0x01C8U }, /* exception routines up to the trap handlers */
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -171,7 +185,7 @@ static uint32_t svc_gprdsc(uint8_t *block, void *context)
     Q9X_Process *process;
 
     (void)context;
-    if (id == 0U || id > 0xFFFFU)
+    if (id == 0U || id > Q9X_PID_MAX)
         return Q9_ERR_IPRCID;
     process = Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)id);
     if (process == NULL || process->os_desc == NULL)
@@ -299,7 +313,7 @@ static uint32_t svc_suser(uint8_t *block, void *context)
         if (entry == NULL)
             return Q9_ERR_PERMIT;
         owner = Q9X_PbGet32(entry->module, Q9X_MH_OWNER);
-        if ((owner & 0xFFFFU) != 0U && id != owner)
+        if ((owner & Q9X_OWNER_USER_MASK) != 0U && id != owner)
             return Q9_ERR_PERMIT;
     }
     Q9X_PbPut32(current->os_data, Q9X_PDA_USER, id);
@@ -369,15 +383,15 @@ static uint32_t crc24(const uint8_t *data, uint32_t count, uint32_t crc)
     uint32_t i;
     uint32_t bit;
 
-    crc &= 0x00FFFFFFU;
+    crc &= CRC24_MASK;
     for (i = 0U; i < count; ++i) {
         crc ^= (uint32_t)data[i] << 16;
         for (bit = 0U; bit < 8U; ++bit) {
             crc <<= 1;
-            if ((crc & 0x01000000U) != 0U)
-                crc ^= 0x00800063U;
+            if ((crc & CRC24_CARRY) != 0U)
+                crc ^= CRC24_POLY;
         }
-        crc &= 0x00FFFFFFU;
+        crc &= CRC24_MASK;
     }
     return crc;
 }
@@ -431,8 +445,8 @@ static uint32_t svc_setcrc(uint8_t *block, void *context)
     for (i = 0U; i < Q9X_MH_PARITY; i += 2U)
         parity ^= Q9X_PbGet16(mod, i);
     Q9X_PbPut16(mod, Q9X_MH_PARITY, (uint16_t)~parity);
-    crc = crc24(mod, size - 4U, 0x00FFFFFFU);
-    crc = crc24(&zero, 1U, crc) ^ 0x00FFFFFFU;
+    crc = crc24(mod, size - 4U, CRC24_START);
+    crc = crc24(&zero, 1U, crc) ^ CRC24_MASK;
     mod[size - 4U] = 0U;
     mod[size - 3U] = (uint8_t)(crc >> 16);
     mod[size - 2U] = (uint8_t)(crc >> 8);
@@ -464,7 +478,7 @@ static uint32_t svc_vmodul(uint8_t *block, void *context)
     size = Q9X_PbGet32(mod, Q9X_MH_SIZE);
     if (size > room || size < Q9X_MH_PARITY + 6U)
         return Q9_ERR_BMID;
-    if (crc24(mod, size, 0x00FFFFFFU) != MODULE_CRC_CONSTANT)
+    if (crc24(mod, size, CRC24_START) != MODULE_CRC_CONSTANT)
         return Q9_ERR_BMCRC;
     return Q9X_ModDirInsert(&Q9X_g.moddir, mod, size, NULL);
 }
@@ -473,7 +487,7 @@ static uint32_t svc_vmodul(uint8_t *block, void *context)
 // Function:     svc_strap
 // Description:  Q$Strap: record exception routines of the caller. The table holds (vector,
 //               routine) pairs up to vector -1; each routine and the given exception stack go into
-//               the process data. A vector beyond 15 stops the table with error 0x85.
+//               the process data. A vector beyond 15 stops the table with error Q9_ERR_BADVEC.
 // Parameter:    uint8_t *block                   parameter block (Q9X_STRAP_*)
 //               void *context                    unused
 // Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_BADVEC or Q9_ERR_BPADDR.
@@ -487,11 +501,11 @@ static uint32_t svc_strap(uint8_t *block, void *context)
     (void)context;
     if (table == NULL || data == NULL)
         return Q9_ERR_BPADDR;
-    for (;; table += 8) {
-        uint32_t vector = Q9X_PbGet32(table, 0U);
-        uint32_t routine = Q9X_PbGet32(table, 4U);
+    for (;; table += STRAP_ENTRY_SIZE) {
+        uint32_t vector = Q9X_PbGet32(table, STRAP_VECTOR);
+        uint32_t routine = Q9X_PbGet32(table, STRAP_ROUTINE);
 
-        if (vector == 0xFFFFFFFFU)
+        if (vector == STRAP_END)
             return Q9_ERR_OK;
         if (vector >= Q9X_PDA_EXC_COUNT)
             return Q9_ERR_BADVEC;

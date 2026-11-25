@@ -4,7 +4,7 @@
 // Description:  System call numbers and parameter block layouts of the INT 0xFF gate. Plain
 //               #defines only: included from C and from assembler sources.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,8 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Service record fields by name (Q9X_SVCREC_*)                             | cla
+// 26-11-25| 0.12| Named constants instead of numbers                                       | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_SVCNUM_H
@@ -229,6 +231,16 @@
 #define Q9X_EV_DEL_NAME   14        /* in:  u32 delete: name */
 #define Q9X_EV_INFO_SIZE  18        /* in:  u32 info: buffer size */
 #define Q9X_EV_INFO_BUF   22        /* in:  u32 info: buffer */
+
+/* Q$Event info: layout of the caller's buffer */
+#define Q9X_EVINFO_ID     0x00U     /* u32 event ID */
+#define Q9X_EVINFO_LINK   0x04U     /* u16 link count */
+#define Q9X_EVINFO_PERM   0x06U     /* u16 permissions */
+#define Q9X_EVINFO_OWNER  0x08U     /* u32 owner (group.user) */
+#define Q9X_EVINFO_WINC   0x0CU     /* i16 wait increment */
+#define Q9X_EVINFO_SINC   0x0EU     /* i16 signal increment */
+#define Q9X_EVINFO_VALUE  0x10U     /* i32 current value */
+#define Q9X_EVINFO_NAME   0x14U     /* name, as far as the buffer reaches */
 #define Q9X_EV_CR_WINC    14        /* create: i16 wait increment */
 #define Q9X_EV_CR_SINC    16        /* create: i16 signal increment */
 #define Q9X_EV_CR_PERM    18        /* create: u16 permissions */
@@ -310,6 +322,16 @@
 #define Q9X_SSVC_TABLE    18        /* in:  u32 address of the records */
 #define Q9X_SSVC_DATA     22        /* in:  u32 data pointer for the routines */
 #define Q9X_SSVC_SIZE     26        /* size of the block */
+#define Q9X_SSVC_FLAG_USER   1U     /* flags: install in the user state table */
+#define Q9X_SSVC_FLAG_SYSTEM 2U     /* flags: install in the system state table */
+
+/* One service record of the Q$Ssvc table (packed, 14 bytes) */
+#define Q9X_SVCREC_CODE      0U     /* u16 function code */
+#define Q9X_SVCREC_ROUTINE   2U     /* u32 routine address */
+#define Q9X_SVCREC_RESERVED  6U     /* u32 reserved, 0 */
+#define Q9X_SVCREC_EMIN      10U    /* u16 lowest accepted block edition */
+#define Q9X_SVCREC_EMAX      12U    /* u16 highest accepted block edition */
+#define Q9X_SVCREC_SIZE      14U    /* size of one record */
 
 /* Q$Move (system state) */
 #define Q9X_MOVE_FROM     12        /* in:  u32 source */

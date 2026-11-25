@@ -4,7 +4,7 @@
 // Description:  x86 CPU interface: port I/O, interrupt flag control, segment selectors, trap
 //               frame, GDT/IDT/PIC/PIT services.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,8 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Register frame offsets by name (q9x86_frame.h)                           | cla
+// 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_CPU_H
@@ -22,6 +24,7 @@
 
 /* Segment selectors of the flat GDT built by Q9X_GdtInit. */
 #include "q9x86_sel.h"
+#include "q9x86_frame.h"
 
 /* Interrupt vector layout. */
 #define Q9X_VEC_IRQ_BASE  0x40U /* IRQ0..15 -> vectors 0x40..0x4F, as on
@@ -50,6 +53,24 @@ typedef struct Q9X_TrapFrame {
     uint32_t user_esp;
     uint16_t user_ss, reserved2;
 } Q9X_TrapFrame;
+
+_Static_assert(__builtin_offsetof(Q9X_TrapFrame, ds) == Q9X_TF_DS, "frame ds");
+_Static_assert(__builtin_offsetof(Q9X_TrapFrame, gs) == Q9X_TF_GS, "frame gs");
+_Static_assert(__builtin_offsetof(Q9X_TrapFrame, edi) == Q9X_TF_EDI, "frame edi");
+_Static_assert(__builtin_offsetof(Q9X_TrapFrame, esi) == Q9X_TF_ESI, "frame esi");
+_Static_assert(__builtin_offsetof(Q9X_TrapFrame, ebp) == Q9X_TF_EBP, "frame ebp");
+_Static_assert(__builtin_offsetof(Q9X_TrapFrame, cr0) == Q9X_TF_CR0, "frame cr0");
+_Static_assert(__builtin_offsetof(Q9X_TrapFrame, ebx) == Q9X_TF_EBX, "frame ebx");
+_Static_assert(__builtin_offsetof(Q9X_TrapFrame, edx) == Q9X_TF_EDX, "frame edx");
+_Static_assert(__builtin_offsetof(Q9X_TrapFrame, ecx) == Q9X_TF_ECX, "frame ecx");
+_Static_assert(__builtin_offsetof(Q9X_TrapFrame, eax) == Q9X_TF_EAX, "frame eax");
+_Static_assert(__builtin_offsetof(Q9X_TrapFrame, vector) == Q9X_TF_VECTOR, "frame vector");
+_Static_assert(__builtin_offsetof(Q9X_TrapFrame, eip) == Q9X_TF_EIP, "frame eip");
+_Static_assert(__builtin_offsetof(Q9X_TrapFrame, cs) == Q9X_TF_CS, "frame cs");
+_Static_assert(__builtin_offsetof(Q9X_TrapFrame, eflags) == Q9X_TF_EFLAGS, "frame eflags");
+_Static_assert(__builtin_offsetof(Q9X_TrapFrame, user_esp) == Q9X_TF_USER_ESP, "frame user_esp");
+_Static_assert(__builtin_offsetof(Q9X_TrapFrame, user_ss) == Q9X_TF_USER_SS, "frame user_ss");
+_Static_assert(sizeof(Q9X_TrapFrame) == Q9X_TF_SIZE, "frame size");
 
 /* Size of the frame for a same-privilege (ring 0) interrupt. */
 #define Q9X_TRAPFRAME_KERNEL_SIZE 0x38U
@@ -208,7 +229,7 @@ uint32_t Q9X_NativeService(uint32_t routine, uint32_t data, uint8_t *block,
 uint32_t Q9X_NativeModuleEntry(uint32_t entry, void *statics, void *globals);
 
 /* Call an interrupt routine installed with Q$Irq: EAX = eax_value, EBX =
- * statics, stack: register frame, vector. Returns EAX (0xB0 = not mine). */
+ * statics, stack: register frame, vector. Returns EAX (Q9_ERR_NOTME = not mine). */
 uint32_t Q9X_NativeIrq(uint32_t entry, uint32_t statics, uint32_t eax_value,
                        void *frame, uint32_t vector);
 

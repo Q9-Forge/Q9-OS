@@ -6,7 +6,7 @@
 //               wake the next waiter (V); with the counting flag the kernel keeps value and use
 //               count itself.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,8 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Named constants instead of numbers                                       | cla
+// 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_sema.h"
@@ -29,7 +31,7 @@
  *   waiter, +0x10 queue length, +0x14 owner, +0x18 user field,
  *   +0x1C flags, +0x20 sync code, +0x24 reserved.
  * The waiters form a ring of Q9 descriptors linked through their
- * fields +0x4C (next) and +0x50 (previous); the record is the ring's
+ * fields Q9X_OD_QUEUE_NEXT and Q9X_OD_QUEUE_PREV; the record is the ring's
  * head, seen as a descriptor at record - 0x44. A record that never had
  * a waiter holds 0 in both links.
  */
@@ -157,7 +159,7 @@ static uint32_t op_v(uint8_t *sem)
     }
     if (first != NULL && first != ring_head(sem)) {
         uint32_t id = Q9X_PbGet32(first, Q9X_OD_ID);
-        Q9X_Process *p = id > 0xFFFFU ? NULL
+        Q9X_Process *p = id > Q9X_PID_MAX ? NULL
             : Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)id);
 
         if (counting)

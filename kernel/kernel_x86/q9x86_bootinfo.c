@@ -4,7 +4,7 @@
 // Description:  Multiboot 1 information parser: feeds usable RAM above the kernel image into the
 //               arena and records the boot module ranges for the module scan.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,13 +13,14 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_errno.h"
 #include "q9x86_string.h"
 #include "q9x86_sysglob.h"
 
-#define MB_BOOT_MAGIC    0x2BADB002U
+#define MB_LOADER_SIG    0x2BADB002U
 #define MB_INFO_MEMORY   0x00000001U    /* mem_lower/mem_upper valid */
 #define MB_INFO_CMDLINE  0x00000004U
 #define MB_INFO_MODS     0x00000008U
@@ -94,18 +95,18 @@ static void add_ram(uint32_t start, uint32_t end, uint32_t reserved_top)
 // Description:  Evaluate the Multiboot information. Everything the loader placed above 1 MiB
 //               (kernel, modules, info structures) is treated as one reserved area; RAM above it
 //               goes to the arena.
-// Parameter:    uint32_t magic                   value of EAX at kernel entry
+// Parameter:    uint32_t signature               value of EAX at kernel entry
 //               uint32_t info_address            value of EBX at kernel entry
 // Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_PARAM (not a Multiboot boot) or
 //                                                Q9_ERR_NORAM.
 //-------------------------------------------------------------------------------------------------
-uint32_t Q9X_BootInfoInit(uint32_t magic, uint32_t info_address)
+uint32_t Q9X_BootInfoInit(uint32_t signature, uint32_t info_address)
 {
     const MbInfo *info = (const MbInfo *)info_address;
     uint32_t reserved_top = (uint32_t)__kernel_end;
     uint32_t i;
 
-    if (magic != MB_BOOT_MAGIC || info == NULL)
+    if (signature != MB_LOADER_SIG || info == NULL)
         return Q9_ERR_PARAM;
 
     /* Step 1: find the end of everything the loader put into RAM. */

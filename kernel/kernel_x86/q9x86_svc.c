@@ -5,7 +5,7 @@
 //               disabled, so a call is atomic with respect to the scheduler. Function codes and
 //               parameter blocks follow Q9/x86 (q9x86_svcnum.h).
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,8 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Named constants instead of numbers                                       | cla
+// 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_alarm.h"
@@ -37,6 +39,9 @@
 #define CONWRITE_MAX     1024U          /* longest text of one console write */
 #define KERNEL_SERVICE_TAG 0x51395356U  /* "VS9Q": slot holds a C handler */
 #define SLEEP_FRACTION   0x80000000U    /* Q$Sleep: time is in 1/256 seconds */
+#define SLEEP_FRAC_BITS  8U             /* Q$Sleep: bits of the 1/256 s fraction */
+#define SLEEP_FRAC_ONE   256U           /* Q$Sleep: fractions per second */
+#define IO_SERVICE_FIRST 0x80U          /* lowest I/O service number (counted separately) */
 #define NAME_BUFFER      64U            /* longest module name + 1 */
 
 /*
@@ -167,7 +172,7 @@ static int wildcard_match(const char *pattern, uint32_t count, const char *s)
 
 //-------------------------------------------------------------------------------------------------
 // Function:     svc_cmpnam
-// Description:  Q$Cmpnam: compare a name with a pattern; QErr$Differ (0xA5) when they do not
+// Description:  Q$Cmpnam: compare a name with a pattern; Q9_ERR_DIFFER when they do not
 //               match. [PROVISIONAL] The result field only tells the direction of the first
 //               difference without wildcards, and 1 otherwise.
 // Parameter:    uint8_t *block                   parameter block of the call
@@ -330,7 +335,7 @@ static uint32_t slink_install(Q9X_Process *cur, int16_t slot,
     void *memory = NULL;
     uint32_t error;
 
-    if ((entry->info.attributes & 0x20U) != 0U &&
+    if ((entry->info.attributes & Q9X_MA_SUPSTAT) != 0U &&
         Q9X_PbGet32(entry->module, Q9X_MH_OWNER) != 0U) {
         (void)Q9X_ModDirUnlink(&Q9X_g.moddir, entry);
         return Q9_ERR_PERMIT;
@@ -384,7 +389,8 @@ static uint32_t slink_install(Q9X_Process *cur, int16_t slot,
 //               caller. Its data and stack area becomes memory of the process and is initialized
 //               like Q$Initdata; the caller gets the execution entry, the data pointer (with bias)
 //               and the module. An empty name releases the slot. Q9 rules: slot out of range or in
-//               use 0xB3; a supervisor-state library must belong to the superuser (0xA4).
+//               use Q9_ERR_SLOT; a supervisor-state library must belong to the superuser
+//               (Q9_ERR_PERMIT).
 // Parameter:    uint8_t *block                   parameter block (Q9X_SLINK_*)
 //               void *context                    unused
 // Return:       uint32_t                         Q9_ERR_OK or an error code.
@@ -632,7 +638,7 @@ static uint32_t trap_attach(uint32_t trap, Q9X_ModDirEntry *entry,
     uint32_t error = Q9_ERR_OK;
     void *memory = NULL;
 
-    if ((entry->info.attributes & 0x20U) == 0U)
+    if ((entry->info.attributes & Q9X_MA_SUPSTAT) == 0U)
         error = Q9_ERR_ITRAP;
     else if (Q9X_PbGet16(entry->module, Q9X_MH_OWNER) != 0U)
         error = Q9_ERR_PERMIT;
@@ -767,10 +773,10 @@ static uint32_t svc_tlinkm(uint8_t *block, void *context)
 // Description:  Trap call (INT 0xFE followed by the words trap number and function number): a
 //               linked handler is called in system state and its EAX returned; execution continues
 //               behind the two words. Without a handler the program's own "uninitialised trap"
-//               entry (module header +0x28) is entered with the trap/function words and the
-//               address of the INT instruction on its stack, so that it can link the handler and
-//               repeat the call; without such an entry EAX is 0x85. A trap number above 15 gives
-//               QErr$ITrap in EAX.
+//               entry (module header field Q9X_MH_EXCPT) is entered with the trap/function words
+//               and the address of the INT instruction on its stack, so that it can link the
+//               handler and repeat the call; without such an entry EAX is Q9_ERR_BADVEC. A trap
+//               number above 15 gives QErr$ITrap in EAX.
 // Parameter:    Q9X_TrapFrame *frame             register frame of the caller
 // Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
@@ -1097,9 +1103,9 @@ static uint32_t svc_wait(uint8_t *block, void *context)
 // Function:     svc_waitpid
 // Description:  Service 93, operation 0: wait for the end of one given child; child ID and status
 //               come back as with Q$Wait. Signals are unmasked; a signal (already queued or
-//               arriving) ends the wait with 0xB1 and the signal number in the block. Operation 1
-//               asks for a signal (block +20) when the child ends, operation 2 withdraws that (see
-//               Q9X_TaskChildNotify).
+//               arriving) ends the wait with Q9_ERR_WAITSIG and the signal number in the block.
+//               Operation 1 asks for a signal (block +20) when the child ends, operation 2
+//               withdraws that (see Q9X_TaskChildNotify).
 // Parameter:    uint8_t *block                   parameter block (Q9X_WAITPID_*)
 //               void *context                    register frame of the caller
 // Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_IPRCID (no such child),
@@ -1320,7 +1326,7 @@ static uint32_t svc_send(uint8_t *block, void *context)
 {
     uint32_t process_id = Q9X_PbGet32(block, Q9X_SEND_PROCID);
 
-    if (process_id > 0xFFFFU)
+    if (process_id > Q9X_PID_MAX)
         return Q9_ERR_IPRCID;
     return Q9X_TaskSend((uint16_t)process_id,
                         Q9X_PbGet32(block, Q9X_SEND_SIGNAL),
@@ -1392,10 +1398,11 @@ static uint32_t svc_sleep(uint8_t *block, void *context)
     if ((ticks & SLEEP_FRACTION) != 0U) {
         /* 1/256 s -> ticks, rounded up; at least one tick. */
         uint32_t fraction = ticks & ~SLEEP_FRACTION;
-        uint32_t seconds = fraction >> 8;
+        uint32_t seconds = fraction >> SLEEP_FRAC_BITS;
         uint32_t hz = Q9X_g.init.ticks_per_second;
 
-        ticks = seconds * hz + ((fraction & 0xFFU) * hz + 255U) / 256U;
+        ticks = seconds * hz
+                + ((fraction & (SLEEP_FRAC_ONE - 1U)) * hz + SLEEP_FRAC_ONE - 1U) / SLEEP_FRAC_ONE;
         if (ticks == 0U)
             ticks = 1U;
         Q9X_PbPut32(block, Q9X_SLEEP_TICKS, ticks);
@@ -1541,7 +1548,7 @@ static uint32_t svc_findpd(uint8_t *block, void *context)
     Q9X_Process *process;
 
     (void)context;
-    process = id > 0xFFFFU ? NULL : Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)id);
+    process = id > Q9X_PID_MAX ? NULL : Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)id);
     if (process == NULL || process->os_desc == NULL)
         return Q9_ERR_IPRCID;
     Q9X_PbPut32(block, Q9X_FINDPD_DESC, (uint32_t)process->os_desc);
@@ -1783,12 +1790,12 @@ static uint32_t svc_sprior(uint8_t *block, void *context)
     uint32_t user;
 
     (void)context;
-    target = id > 0xFFFFU ? NULL : Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)id);
+    target = id > Q9X_PID_MAX ? NULL : Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)id);
     if (target == NULL || target->os_data == NULL)
         return Q9_ERR_IPRCID;
     user = current->os_data != NULL
         ? Q9X_PbGet32(current->os_data, Q9X_PDA_USER) : 0U;
-    if ((user & 0xFFFFU) != 0U &&
+    if ((user & Q9X_OWNER_USER_MASK) != 0U &&
         user != Q9X_PbGet32(target->os_data, Q9X_PDA_USER))
         return Q9_ERR_IPRCID;
     target->priority = Q9X_PbGet16(block, Q9X_SPRIOR_PRIORITY);
@@ -1812,7 +1819,7 @@ static int caller_is_superuser(void)
     const Q9X_Process *current = Q9X_g.sched.current;
 
     return current->os_data == NULL ||
-           (Q9X_PbGet32(current->os_data, Q9X_PDA_USER) & 0xFFFFU) == 0U;
+           (Q9X_PbGet32(current->os_data, Q9X_PDA_USER) & Q9X_OWNER_USER_MASK) == 0U;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1824,7 +1831,7 @@ static int caller_is_superuser(void)
 //-------------------------------------------------------------------------------------------------
 static Q9X_Process *live_process(uint32_t id)
 {
-    Q9X_Process *p = id == 0U || id > 0xFFFFU
+    Q9X_Process *p = id == 0U || id > Q9X_PID_MAX
         ? NULL : Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)id);
 
     if (p == NULL || p == Q9X_g.sched.idle)
@@ -1844,9 +1851,9 @@ static Q9X_Process *live_process(uint32_t id)
 //-------------------------------------------------------------------------------------------------
 // Function:     svc_aproc
 // Description:  Q$Aproc: put a process into the active queue, whatever it waits for
-//               (Q9X_TaskActivate). System modules wake a sleeping reader this way (SPF). From
-//               user state only the superuser may do it (0xA4), and only for another process or a
-//               suspended one (0xE0).
+//               (Q9X_TaskActivate). System modules wake a sleeping reader this way (SPF). From user
+//               state only the superuser may do it (Q9_ERR_PERMIT), and only for another process or
+//               a suspended one (Q9_ERR_IPRCID).
 // Parameter:    uint8_t *block                   parameter block (Q9X_APROC_ID)
 //               void *context                    register frame of the caller
 // Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_IPRCID or Q9_ERR_PERMIT.
@@ -1870,7 +1877,7 @@ static uint32_t svc_aproc(uint8_t *block, void *context)
 // Function:     svc_sspd
 // Description:  Q$Sspd: suspend a process until Q$Aproc or a signal activates it. ID 0 or the
 //               caller's own ID suspends the caller. Only the superuser may call it from user
-//               state (0xA4).
+//               state (Q9_ERR_PERMIT).
 // Parameter:    uint8_t *block                   parameter block (Q9X_PROCID_ID)
 //               void *context                    register frame of the caller
 // Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_PERMIT or Q9_ERR_IPRCID.
@@ -1905,8 +1912,8 @@ static uint32_t svc_nproc(uint8_t *block, void *context)
 
 //-------------------------------------------------------------------------------------------------
 // Function:     svc_sysdbg
-// Description:  Q$Sysdbg: superuser only (0xA4). There is no system-level debugger in this kernel;
-//               the call is reported on the console and succeeds.
+// Description:  Q$Sysdbg: superuser only (Q9_ERR_PERMIT). There is no system-level debugger in this
+//               kernel; the call is reported on the console and succeeds.
 // Parameter:    uint8_t *block                   parameter block of the call
 //               void *context                    register frame of the caller
 // Return:       uint32_t                         Q9_ERR_OK or an error code
@@ -2096,7 +2103,7 @@ static void svc_trap(Q9X_TrapFrame *frame)
 
     if ((frame->cs & 3U) != 0U && block != NULL && desc != NULL) {
         uint32_t code = Q9X_PbGet16(block, Q9X_PB_CODE);
-        uint32_t counter = code < 0x80U ? Q9X_OD_F_CALLS : Q9X_OD_I_CALLS;
+        uint32_t counter = code < IO_SERVICE_FIRST ? Q9X_OD_F_CALLS : Q9X_OD_I_CALLS;
 
         Q9X_PbPut32(desc, Q9X_OD_LAST_SVC, code);
         Q9X_PbPut32(desc, counter, Q9X_PbGet32(desc, counter) + 1U);
