@@ -1,0 +1,800 @@
+*--------------------------------------------------------------------------------------------------
+* File:         q9ioman_68k_emutest.a
+*
+* Description:  Emulator test of the 68k I/O manager through the real kernel trap path. Runs as
+*               the first program of a throw-away boot image, together with the test build of
+*               the manager (backend "/q9t", test services $75..$77). Each check prints one
+*               line "<section> <key>=<hex>" directly on DUART channel A; the expected lines
+*               are listed in q9ioman_68k_emutest.py.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*
+* Sections:
+*   q9t   open/read/close on the test backend; the new process path must be the first free one
+*   bind  device "term": descriptor, file manager and driver as linked by the manager
+*   att   attach/detach of "nil" (tag n) and "term" (tag t) through the device table
+*   term  /term through the file manager SCF and the console driver
+*   rbf   /dd/SYS/motd through the file manager RBF; the image holds "q9 rbf ok",CR
+*   exit  a child exits with an open path; the kernel must close it
+*
+* The program is linked as "sysgo". Started with the parameter "c" it plays the child of the
+* exit section.
+
+Q9_MT_PROGRAM   equ     1               module type: program
+Q9_ML_OBJECT    equ     1               language: object code
+Q9_MA_REENT     equ     $80             attribute: re-entrant
+
+Q9_SVC_LINK     equ     $00             Q$Link
+Q9_SVC_UNLINK   equ     $02             Q$UnLink
+Q9_SVC_FORK     equ     $03             Q$Fork
+Q9_SVC_WAIT     equ     $04             Q$Wait
+Q9_SVC_EXIT     equ     $06             Q$Exit
+Q9_SVC_SLEEP    equ     $0a             Q$Sleep
+Q9_TS_BIND      equ     $75             test service: bind a device
+Q9_TS_ATTACH    equ     $76             test service: attach a device
+Q9_TS_DETACH    equ     $77             test service: detach a table entry
+Q9_IO_OPEN      equ     $84
+Q9_IO_READ      equ     $89
+Q9_IO_WRITLN    equ     $8c
+Q9_IO_CLOSE     equ     $8f
+
+Q9_LINK_DESC    equ     $0f00           link type: device descriptor
+Q9_LINK_FMGR    equ     $0d00           link type: file manager
+Q9_LINK_DRV     equ     $0e00           link type: driver
+
+Q9_SG_CURPROC   equ     $004c           system globals: current process descriptor
+Q9_PD_PATHS     equ     $0168           process descriptor: path table (32 words)
+Q9_PD_NPATHS    equ     32
+Q9_MX_EXEC      equ     $30             module header: execution offset
+Q9_MX_STATICS   equ     $38             driver header: static storage size
+Q9_DD_PORT      equ     $30             device descriptor: port address
+
+Q9_DUART_SRA    equ     $fffff002       DUART channel A status
+Q9_DUART_TXRDY  equ     2               status bit: transmitter ready
+Q9_DUART_TBA    equ     4               transmit buffer, relative to the status register
+ET_TERM_PORT    equ     $fffff000       port of the console descriptor
+ET_NIL_PORT     equ     $ff000000       port of the "nil" descriptor
+ET_STD_MARK     equ     $7ffe           placeholder for the standard paths 0..2
+ET_BUF_SIZE     equ     48
+
+        psect   q9iotest,(Q9_MT_PROGRAM<<8)!Q9_ML_OBJECT,(Q9_MA_REENT<<8)!1,1,$800,ET_Start
+
+        vsect
+ET_Unused:
+        ds.l    1
+        ends
+
+*--------------------------------------------------------------------------------------------------
+* Function:     ET_Start
+* Description:  Program entry. With the parameter "c" it opens the RBF file, reads from it and
+*               exits without closing the path; otherwise it runs all sections and then sleeps.
+* Parameter:    A5                               parameter string
+*               D5                               parameter size
+* Return:       never (the child exits with status 0 or the error of the open)
+*--------------------------------------------------------------------------------------------------
+ET_Start:
+        cmpi.l  #2,d5
+        bcs.s   ET_Main
+        cmpi.b  #$63,(a5)                       "c"
+        bne.s   ET_Main
+        moveq   #1,d0
+        lea     ET_RbfName(pc),a0
+        trap    #0
+        dc.w    Q9_IO_OPEN
+        bcs.s   ET_ChildExit                    D1.w = error, used as exit status
+        lea     -16(sp),sp
+        movea.l sp,a0
+        moveq   #16,d1
+        trap    #0
+        dc.w    Q9_IO_READ
+        moveq   #0,d1
+ET_ChildExit:
+        trap    #0
+        dc.w    Q9_SVC_EXIT
+
+ET_Main:
+        movea.l (Q9_SG_CURPROC).w,a3
+        lea     Q9_PD_PATHS(a3),a3
+        move.l  (a3),-(sp)                      save the standard paths 0..2
+        move.w  4(a3),-(sp)
+        move.w  #ET_STD_MARK,d0                 and mark them as in use
+        move.w  d0,(a3)
+        move.w  d0,2(a3)
+        move.w  d0,4(a3)
+        lea     -ET_BUF_SIZE(sp),sp
+        movea.l sp,a2                           A2 = read buffer, A3 = path table
+
+* --- q9t: open, read, close, read after close ---
+        moveq   #1,d0
+        lea     ET_BkName(pc),a0
+        trap    #0
+        dc.w    Q9_IO_OPEN
+        scs     d6
+        move.w  d0,d7                           D7 = process path
+        move.w  d1,d5
+        lea     ET_TxBkOpCC(pc),a0
+        bsr     ET_SayCC
+        tst.b   d6
+        beq.s   ET_BkOpened
+        move.w  d5,d1
+        lea     ET_TxBkOpErr(pc),a0
+        bsr     ET_Say
+ET_BkOpened:
+        move.w  d7,d1
+        lea     ET_TxBkPath(pc),a0
+        bsr     ET_Say
+        bsr     ET_PathWord
+        move.w  d1,d5
+        lsr.w   #8,d1                           high byte: ownership mark of the kernel
+        lea     ET_TxBkPP(pc),a0
+        bsr     ET_Say
+        move.w  d5,d1                           low byte: system path of the manager
+        lea     ET_TxBkSP(pc),a0
+        bsr     ET_Say
+        move.w  d7,d0
+        moveq   #32,d1
+        movea.l a2,a0
+        trap    #0
+        dc.w    Q9_IO_READ
+        scs     d6
+        move.l  d1,d5
+        lea     ET_TxBkRdCC(pc),a0
+        bsr     ET_SayCC
+        move.l  d5,d1
+        lea     ET_TxBkRdN(pc),a0
+        bsr     ET_Say
+        lea     ET_BkExpect(pc),a0
+        moveq   #ET_BkExpectEnd-ET_BkExpect,d0
+        bsr     ET_Compare
+        lea     ET_TxBkRdOk(pc),a0
+        bsr     ET_Say
+        moveq   #0,d1
+        move.w  #ET_STD_MARK,d0
+        cmp.w   (a3),d0
+        bne.s   ET_BkStd
+        cmp.w   2(a3),d0
+        bne.s   ET_BkStd
+        cmp.w   4(a3),d0
+        bne.s   ET_BkStd
+        moveq   #1,d1
+ET_BkStd:
+        lea     ET_TxBkStd(pc),a0
+        bsr     ET_Say
+        move.w  d7,d0
+        trap    #0
+        dc.w    Q9_IO_CLOSE
+        scs     d6
+        lea     ET_TxBkClCC(pc),a0
+        bsr     ET_SayCC
+        bsr     ET_PathWord
+        lea     ET_TxBkClPP(pc),a0
+        bsr     ET_Say
+        move.w  d7,d0
+        moveq   #32,d1
+        movea.l a2,a0
+        trap    #0
+        dc.w    Q9_IO_READ
+        scs     d6
+        move.w  d1,d5
+        lea     ET_TxBkRd2CC(pc),a0
+        bsr     ET_SayCC
+        move.w  d5,d1
+        lea     ET_TxBkRd2Err(pc),a0
+        bsr     ET_Say
+
+* --- bind: the service returns D2 = file manager open entry, D3 = driver init entry,
+* D4 = driver static size, D5 = port, A1/A2/A3 = descriptor/file manager/driver ---
+        lea     ET_DevTerm(pc),a0
+        trap    #0
+        dc.w    Q9_TS_BIND
+        scs     d6
+        movem.l d2-d5/a1-a3,-(sp)               0 D2, 4 D3, 8 D4, 12 D5, 16 A1, 20 A2, 24 A3
+        lea     ET_TxBdCC(pc),a0
+        bsr     ET_SayCC
+        tst.b   d6
+        bne     ET_BdDone
+        move.w  #Q9_LINK_DESC,d0
+        lea     ET_DevTerm(pc),a0
+        movea.l 16(sp),a1
+        bsr     ET_LinkCmp
+        lea     ET_TxBdDesc(pc),a0
+        bsr     ET_Say
+        moveq   #0,d1
+        movea.l 16(sp),a0
+        move.l  Q9_DD_PORT(a0),d0
+        cmp.l   12(sp),d0
+        bne.s   ET_BdPort
+        cmpi.l  #ET_TERM_PORT,d0
+        bne.s   ET_BdPort
+        moveq   #1,d1
+ET_BdPort:
+        lea     ET_TxBdPort(pc),a0
+        bsr     ET_Say
+        move.w  #Q9_LINK_FMGR,d0
+        lea     ET_ModScf(pc),a0
+        movea.l 20(sp),a1
+        bsr     ET_LinkCmp
+        lea     ET_TxBdFmgr(pc),a0
+        bsr     ET_Say
+        moveq   #0,d1                           open = word 1 of the table, relative to it
+        movea.l 20(sp),a0
+        move.l  Q9_MX_EXEC(a0),d0
+        moveq   #0,d2
+        move.w  2(a0,d0.l),d2
+        add.l   d0,d2
+        cmp.l   (sp),d2
+        bne.s   ET_BdOpen
+        moveq   #1,d1
+ET_BdOpen:
+        lea     ET_TxBdOpen(pc),a0
+        bsr     ET_Say
+        move.w  #Q9_LINK_DRV,d0
+        lea     ET_ModDrv(pc),a0
+        movea.l 24(sp),a1
+        bsr     ET_LinkCmp
+        lea     ET_TxBdDrv(pc),a0
+        bsr     ET_Say
+        moveq   #0,d1                           init = word 0 of the table, relative to the module
+        movea.l 24(sp),a0
+        move.l  Q9_MX_EXEC(a0),d0
+        moveq   #0,d2
+        move.w  0(a0,d0.l),d2
+        cmp.l   4(sp),d2
+        bne.s   ET_BdInit
+        moveq   #1,d1
+ET_BdInit:
+        lea     ET_TxBdInit(pc),a0
+        bsr     ET_Say
+        moveq   #0,d1
+        movea.l 24(sp),a0
+        move.l  Q9_MX_STATICS(a0),d0
+        cmp.l   8(sp),d0
+        bne.s   ET_BdMem
+        moveq   #1,d1
+ET_BdMem:
+        lea     ET_TxBdMem(pc),a0
+        bsr     ET_Say
+ET_BdDone:
+        lea     28(sp),sp
+        lea     ET_DevNone(pc),a0               unknown device: nothing bound, error
+        trap    #0
+        dc.w    Q9_TS_BIND
+        scs     d6
+        move.w  d1,d5
+        lea     ET_TxBdNoCC(pc),a0
+        bsr     ET_SayCC
+        move.w  d5,d1
+        lea     ET_TxBdNoErr(pc),a0
+        bsr     ET_Say
+
+* --- att: two devices through the device table ---
+        lea     ET_DevNil(pc),a0
+        lea     ET_ModNull(pc),a1
+        move.l  #ET_NIL_PORT,d5
+        moveq   #$6e,d7                         tag "n"
+        bsr     ET_AttRun
+        lea     ET_DevTerm(pc),a0
+        lea     ET_ModDrv(pc),a1
+        move.l  #ET_TERM_PORT,d5
+        moveq   #$74,d7                         tag "t"
+        bsr     ET_AttRun
+
+* --- term: no backend owns "/term", so the manager attaches the device and calls SCF ---
+        bsr     ET_Regs
+        moveq   #2,d0
+        lea     ET_TermName(pc),a0
+        trap    #0
+        dc.w    Q9_IO_OPEN
+        scs     d6
+        move.w  d0,d7
+        move.w  d1,d5
+        lea     ET_TxTmOpCC(pc),a0
+        bsr     ET_SayCC
+        tst.b   d6
+        beq.s   ET_TmOpened
+        move.w  d5,d1
+        lea     ET_TxTmOpErr(pc),a0
+        bsr     ET_Say
+        bra     ET_TmDone
+ET_TmOpened:
+        move.w  d7,d1
+        lea     ET_TxTmPath(pc),a0
+        bsr     ET_Say
+        bsr     ET_PathWord
+        andi.w  #$7fff,d1                       system path, 33 and up for file manager paths
+        lea     ET_TxTmSP(pc),a0
+        bsr     ET_Say
+        move.w  d7,d0
+        moveq   #ET_HelloEnd-ET_Hello,d1
+        lea     ET_Hello(pc),a0
+        trap    #0
+        dc.w    Q9_IO_WRITLN                    the line itself must appear on the console
+        scs     d6
+        move.l  d1,d5
+        moveq   #20,d0                          let the driver drain its buffer
+        trap    #0
+        dc.w    Q9_SVC_SLEEP
+        lea     ET_TxTmWlCC(pc),a0
+        bsr     ET_SayCC
+        move.l  d5,d1
+        lea     ET_TxTmWlN(pc),a0
+        bsr     ET_Say
+        move.w  d7,d0
+        trap    #0
+        dc.w    Q9_IO_CLOSE
+        scs     d6
+        lea     ET_TxTmClCC(pc),a0
+        bsr     ET_SayCC
+        bsr     ET_PathWord
+        lea     ET_TxTmClPP(pc),a0
+        bsr     ET_Say
+        lea     ET_DevTerm(pc),a0
+        bsr     ET_Users
+        lea     ET_TxTmUsers(pc),a0
+        bsr     ET_Say
+ET_TmDone:
+
+* --- rbf: read a file from /dd ---
+        bsr     ET_Regs
+        moveq   #1,d0
+        lea     ET_RbfName(pc),a0
+        trap    #0
+        dc.w    Q9_IO_OPEN
+        scs     d6
+        move.w  d0,d7
+        move.w  d1,d5
+        lea     ET_TxRbOpCC(pc),a0
+        bsr     ET_SayCC
+        tst.b   d6
+        beq.s   ET_RbOpened
+        move.w  d5,d1
+        lea     ET_TxRbOpErr(pc),a0
+        bsr     ET_Say
+        bra     ET_RbDone
+ET_RbOpened:
+        move.w  d7,d0
+        moveq   #32,d1
+        movea.l a2,a0
+        trap    #0
+        dc.w    Q9_IO_READ
+        scs     d6
+        move.l  d1,d5
+        lea     ET_TxRbRdCC(pc),a0
+        bsr     ET_SayCC
+        move.l  d5,d1
+        lea     ET_TxRbRdN(pc),a0
+        bsr     ET_Say
+        lea     ET_RbExpect(pc),a0
+        moveq   #ET_RbExpectEnd-ET_RbExpect,d0
+        bsr     ET_Compare
+        lea     ET_TxRbRdOk(pc),a0
+        bsr     ET_Say
+        move.w  d7,d0
+        trap    #0
+        dc.w    Q9_IO_CLOSE
+        scs     d6
+        lea     ET_TxRbClCC(pc),a0
+        bsr     ET_SayCC
+        lea     ET_DevDD(pc),a0
+        bsr     ET_Users
+        lea     ET_TxRbUsers(pc),a0
+        bsr     ET_Say
+ET_RbDone:
+
+* --- exit: fork ourselves with "c"; the child leaves its path open ---
+        bsr     ET_Regs
+        clr.w   (a3)                            the child must not inherit the placeholders
+        clr.w   2(a3)
+        clr.w   4(a3)
+        moveq   #0,d0                           any type and language
+        moveq   #0,d1                           no extra memory
+        moveq   #ET_ChildParamEnd-ET_ChildParam,d2
+        moveq   #0,d3                           no paths to inherit
+        moveq   #0,d4                           same priority
+        lea     ET_Self(pc),a0
+        lea     ET_ChildParam(pc),a1
+        trap    #0
+        dc.w    Q9_SVC_FORK
+        scs     d6
+        lea     ET_TxExFork(pc),a0
+        bsr     ET_SayCC
+        tst.b   d6
+        bne.s   ET_ExDone
+        trap    #0
+        dc.w    Q9_SVC_WAIT                     D1.w = exit status of the child
+        lea     ET_TxExSt(pc),a0
+        bsr     ET_Say
+        lea     ET_DevDD(pc),a0
+        bsr     ET_Users
+        lea     ET_TxExUsers(pc),a0
+        bsr     ET_Say
+ET_ExDone:
+
+* --- restore the standard paths, final line, idle ---
+        bsr     ET_Regs
+        lea     ET_BUF_SIZE(sp),sp
+        move.w  (sp)+,4(a3)
+        move.l  (sp)+,(a3)
+        moveq   #0,d1
+        lea     ET_TxDone(pc),a0
+        bsr     ET_Say
+ET_Idle:
+        moveq   #0,d0
+        trap    #0
+        dc.w    Q9_SVC_SLEEP
+        bra.s   ET_Idle
+
+*--------------------------------------------------------------------------------------------------
+* Function:     ET_AttRun
+* Description:  Attach, check driver, port and user count, attach again, detach twice, check
+*               that the entry is free and that a third detach is rejected. Lines "att <tag> ..".
+* Parameter:    A0                               device name
+*               A1                               name of the driver of the device
+*               D5                               expected port
+*               D7.b                             tag letter
+* Return:       nothing
+*--------------------------------------------------------------------------------------------------
+ET_AttRun:
+        movem.l d0-d6/a0-a4,-(sp)
+        movea.l a0,a3
+        movea.l a1,a4
+        moveq   #1,d0
+        trap    #0
+        dc.w    Q9_TS_ATTACH                    A2 = entry, D2 = users
+        scs     d6
+        move.l  a2,d4
+        move.l  d2,d3
+        moveq   #1,d1
+        and.b   d6,d1
+        lea     ET_TxAtCC(pc),a0
+        bsr     ET_AttSay
+        tst.b   d6
+        bne     ET_AttDone
+        move.w  #Q9_LINK_DRV,d0                 entry +0: driver
+        movea.l a4,a0
+        movea.l d4,a1
+        movea.l (a1),a1
+        bsr     ET_LinkCmp
+        lea     ET_TxAtDrv(pc),a0
+        bsr     ET_AttSay
+        moveq   #0,d1                           entry +4: static storage, starts with the port
+        movea.l d4,a1
+        movea.l 4(a1),a1
+        cmp.l   (a1),d5
+        bne.s   ET_AttPort
+        moveq   #1,d1
+ET_AttPort:
+        lea     ET_TxAtPort(pc),a0
+        bsr     ET_AttSay
+        move.l  d3,d1                           entry +16: user count
+        movea.l d4,a1
+        cmp.w   16(a1),d1
+        beq.s   ET_AttUsers
+        move.w  #$ee,d1
+ET_AttUsers:
+        lea     ET_TxAtUsers(pc),a0
+        bsr     ET_AttSay
+        moveq   #1,d0
+        movea.l a3,a0
+        trap    #0
+        dc.w    Q9_TS_ATTACH
+        bcs.s   ET_AttReBad
+        cmpa.l  d4,a2
+        bne.s   ET_AttReBad
+        move.l  d2,d1
+        bra.s   ET_AttRe
+ET_AttReBad:
+        move.w  #$ff,d1
+ET_AttRe:
+        lea     ET_TxAtRe(pc),a0
+        bsr     ET_AttSay
+        movea.l d4,a2
+        trap    #0
+        dc.w    Q9_TS_DETACH
+        bsr     ET_Count
+        lea     ET_TxAtDt1(pc),a0
+        bsr     ET_AttSay
+        movea.l d4,a2
+        trap    #0
+        dc.w    Q9_TS_DETACH
+        bsr     ET_Count
+        lea     ET_TxAtDt2(pc),a0
+        bsr     ET_AttSay
+        moveq   #0,d1                           entry +8: descriptor, cleared when free
+        movea.l d4,a1
+        tst.l   8(a1)
+        bne.s   ET_AttFree
+        moveq   #1,d1
+ET_AttFree:
+        lea     ET_TxAtFree(pc),a0
+        bsr     ET_AttSay
+        movea.l d4,a2
+        trap    #0
+        dc.w    Q9_TS_DETACH
+        scs     d6
+        move.w  d1,d2
+        moveq   #0,d1
+        tst.b   d6
+        beq.s   ET_AttAgain
+        move.w  d2,d1
+ET_AttAgain:
+        lea     ET_TxAtAgain(pc),a0
+        bsr     ET_AttSay
+ET_AttDone:
+        movem.l (sp)+,d0-d6/a0-a4
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     ET_Count
+* Description:  Result of an attach or detach call: the user count, or $ff after an error.
+* Parameter:    carry, D2                        state after the call
+* Return:       D1                               user count or $ff
+*--------------------------------------------------------------------------------------------------
+ET_Count:
+        bcs.s   ET_CountBad
+        move.l  d2,d1
+        rts
+ET_CountBad:
+        move.w  #$ff,d1
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     ET_Users
+* Description:  Attaches a device, takes its user count and detaches it again. Nothing else may
+*               hold the device, so the count must be 1.
+* Parameter:    A0                               device name
+* Return:       D1                               user count or $ff after an error
+*--------------------------------------------------------------------------------------------------
+ET_Users:
+        movem.l d0/d2/a0/a2,-(sp)
+        moveq   #1,d0
+        trap    #0
+        dc.w    Q9_TS_ATTACH
+        bcs.s   ET_UsersBad
+        move.l  d2,-(sp)
+        trap    #0
+        dc.w    Q9_TS_DETACH                    A2 = entry from the attach
+        move.l  (sp)+,d1
+        bra.s   ET_UsersDone
+ET_UsersBad:
+        move.w  #$ff,d1
+ET_UsersDone:
+        movem.l (sp)+,d0/d2/a0/a2
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     ET_LinkCmp
+* Description:  Links a module itself and compares its header with an expected address; the own
+*               link is released again.
+* Parameter:    D0.w                             link type
+*               A0                               module name
+*               A1                               expected module header
+* Return:       D1                               1 if equal, 0 otherwise
+*--------------------------------------------------------------------------------------------------
+ET_LinkCmp:
+        movem.l d0/d2/a0-a2,-(sp)
+        move.l  a1,d2
+        trap    #0
+        dc.w    Q9_SVC_LINK                     A2 = header
+        bcs.s   ET_LinkNone
+        moveq   #0,d1
+        cmp.l   a2,d2
+        bne.s   ET_LinkOwn
+        moveq   #1,d1
+ET_LinkOwn:
+        move.l  d1,-(sp)
+        trap    #0
+        dc.w    Q9_SVC_UNLINK
+        move.l  (sp)+,d1
+        bra.s   ET_LinkDone
+ET_LinkNone:
+        moveq   #0,d1
+ET_LinkDone:
+        movem.l (sp)+,d0/d2/a0-a2
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     ET_Regs
+* Description:  Reloads the section registers; called with the stack at the read buffer.
+* Parameter:    none
+* Return:       A2                               read buffer
+*               A3                               path table of the current process
+*--------------------------------------------------------------------------------------------------
+ET_Regs:
+        movea.l (Q9_SG_CURPROC).w,a3
+        lea     Q9_PD_PATHS(a3),a3
+        lea     4(sp),a2
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     ET_PathWord
+* Description:  Reads the process path table word of a process path.
+* Parameter:    D7.w                             process path
+*               A3                               path table
+* Return:       D1                               table word, 0 for a number outside the table
+*--------------------------------------------------------------------------------------------------
+ET_PathWord:
+        moveq   #0,d1
+        cmpi.w  #Q9_PD_NPATHS,d7
+        bcc.s   ET_PathWordDone
+        move.w  d7,d1
+        add.w   d1,d1
+        move.w  0(a3,d1.w),d1
+ET_PathWordDone:
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     ET_Compare
+* Description:  Compares the read buffer with an expected text.
+* Parameter:    A0                               expected text
+*               A2                               read buffer
+*               D0.w                             length (at least 1)
+* Return:       D1                               1 if equal, 0 otherwise
+*--------------------------------------------------------------------------------------------------
+ET_Compare:
+        movem.l d0/a0-a1,-(sp)
+        movea.l a2,a1
+        moveq   #0,d1
+        subq.w  #1,d0
+ET_CmpNext:
+        cmpm.b  (a0)+,(a1)+
+        bne.s   ET_CmpDone
+        dbra    d0,ET_CmpNext
+        moveq   #1,d1
+ET_CmpDone:
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     ET_AttSay
+* Description:  Like ET_Say for a template "att ? ..": the "?" is replaced by the tag letter.
+* Parameter:    A0                               template
+*               D1                               value
+*               D7.b                             tag letter
+* Return:       nothing
+*--------------------------------------------------------------------------------------------------
+ET_AttSay:
+        movem.l d0/a0-a1,-(sp)
+        lea     -24(sp),sp
+        movea.l sp,a1
+ET_AttCopy:
+        move.b  (a0)+,(a1)+
+        bne.s   ET_AttCopy
+        move.b  d7,4(sp)
+        movea.l sp,a0
+        bsr.s   ET_Say
+        lea     24(sp),sp
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     ET_SayCC / ET_Say
+* Description:  Prints a text, the low byte of a value as two hex digits and CR LF on DUART A.
+*               ET_SayCC prints the carry state saved with "scs d6" (00 or 01).
+* Parameter:    A0                               NUL-terminated text
+*               D1                               value (ET_Say)
+*               D6.b                             saved carry (ET_SayCC)
+* Return:       nothing; ET_SayCC changes D1
+*--------------------------------------------------------------------------------------------------
+ET_SayCC:
+        moveq   #1,d1
+        and.b   d6,d1
+ET_Say:
+        movem.l d0-d1/a0,-(sp)
+ET_SayText:
+        move.b  (a0)+,d0
+        beq.s   ET_SayValue
+        bsr.s   ET_Put
+        bra.s   ET_SayText
+ET_SayValue:
+        move.b  d1,d0
+        lsr.b   #4,d0
+        bsr.s   ET_PutHex
+        move.b  d1,d0
+        bsr.s   ET_PutHex
+        moveq   #$0d,d0
+        bsr.s   ET_Put
+        moveq   #$0a,d0
+        bsr.s   ET_Put
+        movem.l (sp)+,d0-d1/a0
+        rts
+
+* ET_PutHex: low nibble of D0 as a hex digit; ET_Put: D0.b to DUART A, polling.
+ET_PutHex:
+        andi.b  #$0f,d0
+        addi.b  #$30,d0
+        cmpi.b  #$39,d0
+        bls.s   ET_Put
+        addq.b  #7,d0
+ET_Put:
+        move.l  a0,-(sp)
+        movea.l #Q9_DUART_SRA,a0
+ET_PutWait:
+        btst    #Q9_DUART_TXRDY,(a0)
+        beq.s   ET_PutWait
+        move.b  d0,Q9_DUART_TBA(a0)
+        movea.l (sp)+,a0
+        rts
+
+ET_BkName:      dc.b    "/q9t/data",0
+ET_BkExpect:    dc.b    "q9ioman ok",$0d
+ET_BkExpectEnd:
+ET_RbfName:     dc.b    "/dd/SYS/motd",0
+ET_RbExpect:    dc.b    "q9 rbf ok",$0d
+ET_RbExpectEnd:
+ET_TermName:    dc.b    "/term",0
+ET_Hello:       dc.b    "term hello",$0d
+ET_HelloEnd:
+ET_Self:        dc.b    "sysgo",0
+ET_ChildParam:  dc.b    "c",$0d
+ET_ChildParamEnd:
+ET_DevTerm:     dc.b    "term",0
+ET_DevNone:     dc.b    "nodev",0
+ET_DevNil:      dc.b    "nil",0
+ET_DevDD:       dc.b    "dd",0
+ET_ModScf:      dc.b    "scf",0
+ET_ModDrv:      dc.b    "sc68681",0
+ET_ModNull:     dc.b    "null",0
+ET_TxBkOpCC:    dc.b    "q9t op cc=",0
+ET_TxBkOpErr:   dc.b    "q9t op err=",0
+ET_TxBkPath:    dc.b    "q9t op path=",0
+ET_TxBkPP:      dc.b    "q9t op pp=",0
+ET_TxBkSP:      dc.b    "q9t op sp=",0
+ET_TxBkRdCC:    dc.b    "q9t rd cc=",0
+ET_TxBkRdN:     dc.b    "q9t rd n=",0
+ET_TxBkRdOk:    dc.b    "q9t rd ok=",0
+ET_TxBkStd:     dc.b    "q9t std ok=",0
+ET_TxBkClCC:    dc.b    "q9t cl cc=",0
+ET_TxBkClPP:    dc.b    "q9t cl pp=",0
+ET_TxBkRd2CC:   dc.b    "q9t rd2 cc=",0
+ET_TxBkRd2Err:  dc.b    "q9t rd2 err=",0
+ET_TxBdCC:      dc.b    "bind cc=",0
+ET_TxBdDesc:    dc.b    "bind desc=",0
+ET_TxBdPort:    dc.b    "bind port=",0
+ET_TxBdFmgr:    dc.b    "bind fmgr=",0
+ET_TxBdOpen:    dc.b    "bind open=",0
+ET_TxBdDrv:     dc.b    "bind drv=",0
+ET_TxBdInit:    dc.b    "bind init=",0
+ET_TxBdMem:     dc.b    "bind mem=",0
+ET_TxBdNoCC:    dc.b    "bind nodev cc=",0
+ET_TxBdNoErr:   dc.b    "bind nodev err=",0
+ET_TxAtCC:      dc.b    "att ? cc=",0
+ET_TxAtDrv:     dc.b    "att ? drv=",0
+ET_TxAtPort:    dc.b    "att ? port=",0
+ET_TxAtUsers:   dc.b    "att ? users=",0
+ET_TxAtRe:      dc.b    "att ? re=",0
+ET_TxAtDt1:     dc.b    "att ? dt1=",0
+ET_TxAtDt2:     dc.b    "att ? dt2=",0
+ET_TxAtFree:    dc.b    "att ? free=",0
+ET_TxAtAgain:   dc.b    "att ? again=",0
+ET_TxTmOpCC:    dc.b    "term op cc=",0
+ET_TxTmOpErr:   dc.b    "term op err=",0
+ET_TxTmPath:    dc.b    "term op path=",0
+ET_TxTmSP:      dc.b    "term op sp=",0
+ET_TxTmWlCC:    dc.b    "term wl cc=",0
+ET_TxTmWlN:     dc.b    "term wl n=",0
+ET_TxTmClCC:    dc.b    "term cl cc=",0
+ET_TxTmClPP:    dc.b    "term cl pp=",0
+ET_TxTmUsers:   dc.b    "term users=",0
+ET_TxRbOpCC:    dc.b    "rbf op cc=",0
+ET_TxRbOpErr:   dc.b    "rbf op err=",0
+ET_TxRbRdCC:    dc.b    "rbf rd cc=",0
+ET_TxRbRdN:     dc.b    "rbf rd n=",0
+ET_TxRbRdOk:    dc.b    "rbf rd ok=",0
+ET_TxRbClCC:    dc.b    "rbf cl cc=",0
+ET_TxRbUsers:   dc.b    "rbf users=",0
+ET_TxExFork:    dc.b    "exit fork cc=",0
+ET_TxExSt:      dc.b    "exit st=",0
+ET_TxExUsers:   dc.b    "exit users=",0
+ET_TxDone:      dc.b    "done ",0
+
+        endsect

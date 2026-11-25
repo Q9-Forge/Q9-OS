@@ -4,7 +4,7 @@
 // Description:  CPU-neutral interface of the Q9 I/O manager: path table, backend registry with
 //               prefix routing, path operations and the mapping to Q9 error numbers.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-24| 0.11| Status and error numbers for the 68k device layer                        | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9IOMAN_H
@@ -31,7 +32,8 @@ typedef enum {
     Q9IOMAN_E_NOT_FOUND = 5,
     Q9IOMAN_E_REGISTRY_FULL = 6,
     Q9IOMAN_E_BUSY = 7,
-    Q9IOMAN_E_WRONG_MODE = 8
+    Q9IOMAN_E_WRONG_MODE = 8,
+    Q9IOMAN_E_BAD_MODULE = 9    // module with wrong sync/type or fields outside the module
 } Q9IOMAN_Status;
 
 // Q9 error numbers returned to the caller of an I/O service. They are part of the Q9
@@ -40,9 +42,13 @@ typedef enum {
 #define Q9_ERR_PTHFUL  0xC8U   // path table full
 #define Q9_ERR_BPNUM   0xC9U   // bad path number
 #define Q9_ERR_BMODE   0xCBU   // bad I/O mode
+#define Q9_ERR_DEVOVF  0xCCU   // device table full
+#define Q9_ERR_BMID    0xCDU   // bad module (sync, type or layout)
+#define Q9_ERR_MEMFUL  0xCFU   // no memory
 #define Q9_ERR_UNKSVC  0xD0U   // unknown service request
 #define Q9_ERR_MNF     0xDDU   // module (device) not found
 #define Q9_ERR_PARAM   0xE1U   // bad parameter
+#define Q9_ERR_DEVBSY  0xFAU   // device busy
 #endif
 
 #define Q9IOMAN_BACKEND_CAPACITY 8      // registered backends per manager

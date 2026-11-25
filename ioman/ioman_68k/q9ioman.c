@@ -6,7 +6,7 @@
 //               operations. Backends may call back into the manager (re-entrant): a slot is
 //               reserved before a backend is called and an active path cannot be closed.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-24| 0.11| Status and error numbers for the 68k device layer                        | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman.h"
@@ -580,6 +581,8 @@ Q9IOMAN_u16 q9ioman_status_to_error(Q9IOMAN_Status status)
         return Q9_ERR_PTHFUL;
     case Q9IOMAN_E_NOT_FOUND:
         return Q9_ERR_MNF;
+    case Q9IOMAN_E_BAD_MODULE:
+        return Q9_ERR_BMID;
     case Q9IOMAN_E_UNSUPPORTED_OPERATION:
     default:
         return Q9_ERR_UNKSVC;

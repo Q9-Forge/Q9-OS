@@ -1,0 +1,172 @@
+*--------------------------------------------------------------------------------------------------
+* File:         q9ioman_68k_kernel.a
+*
+* Description:  Kernel adapters of the 68k I/O manager (prototypes in q9ioman_68k_kernel.h):
+*               module link and unlink, system memory, calls into driver and file manager
+*               entries. Linked next to the device files that call them.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+
+Q9_SVC_LINK     equ     $00             Q$Link
+Q9_SVC_UNLINK   equ     $02             Q$UnLink
+Q9_SVC_SRQMEM   equ     $28             Q$SRqMem
+Q9_SVC_SRTMEM   equ     $29             Q$SRtMem
+Q9_ERR_MEMFUL   equ     $cf             no memory
+Q9_ERR_UNKSVC   equ     $d0             unknown service
+Q9_ERR_MNF      equ     $dd             module not found
+Q9_SG_CURPROC   equ     $004c           system globals: current process descriptor
+
+        psect   q9ioman_68k_kernel,0,0,1,0,0
+
+*--------------------------------------------------------------------------------------------------
+* Kernel adapters for the C code (prototypes in q9ioman_68k_kernel.h). All save D2-D7/A2-A6,
+* return 0 or the error number in D0 and leave through Q9IOMAN_AdapterExit. A failed service
+* that reports no number gets the default in D3.
+*--------------------------------------------------------------------------------------------------
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9ioman_68k_link
+* Description:  Q$Link: A0 = name, D0.w = type/language; returns the module address (A2).
+* Parameter:    const char *name                 module name              (16(a5))
+*               u32 tylang                       type/language            (12(a5))
+*               Q9IOMAN_Addr *module             receives the module      (8(a5))
+* Return:       D0 = 0 or the error number (default Q9_ERR_MNF)
+*--------------------------------------------------------------------------------------------------
+tc_q9ioman_68k_link:
+        link    a5,#0
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l 16(a5),a0
+        move.l  12(a5),d0
+        trap    #0
+        dc.w    Q9_SVC_LINK
+        bcs.s   Q9IOMAN_LinkFail
+        movea.l 8(a5),a0
+        move.l  a2,(a0)
+        bra     Q9IOMAN_AdapterOk
+Q9IOMAN_LinkFail:
+        move.w  #Q9_ERR_MNF,d3
+        bra     Q9IOMAN_AdapterFail
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9ioman_68k_unlink
+* Description:  Q$UnLink: A2 = module.
+* Parameter:    Q9IOMAN_Addr module              module address           (8(a5))
+* Return:       D0 = 0 or the error number
+*--------------------------------------------------------------------------------------------------
+tc_q9ioman_68k_unlink:
+        link    a5,#0
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l 8(a5),a2
+        trap    #0
+        dc.w    Q9_SVC_UNLINK
+        bcc     Q9IOMAN_AdapterOk
+        moveq   #0,d3
+        bra     Q9IOMAN_AdapterFail
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9ioman_68k_alloc
+* Description:  Q$SRqMem: D0 = size; returns the block (A2) and the size granted (D0).
+* Parameter:    u32 size                         requested size           (16(a5))
+*               Q9IOMAN_Addr *address            receives the block       (12(a5))
+*               u32 *granted                     receives the size        (8(a5))
+* Return:       D0 = 0 or the error number (default Q9_ERR_MEMFUL)
+*--------------------------------------------------------------------------------------------------
+tc_q9ioman_68k_alloc:
+        link    a5,#0
+        movem.l d2-d7/a2-a6,-(sp)
+        move.l  16(a5),d0
+        trap    #0
+        dc.w    Q9_SVC_SRQMEM
+        bcs.s   Q9IOMAN_AllocFail
+        movea.l 12(a5),a0
+        move.l  a2,(a0)
+        movea.l 8(a5),a0
+        move.l  d0,(a0)
+        bra.s   Q9IOMAN_AdapterOk
+Q9IOMAN_AllocFail:
+        move.w  #Q9_ERR_MEMFUL,d3
+        bra.s   Q9IOMAN_AdapterFail
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9ioman_68k_free
+* Description:  Q$SRtMem: D0 = size, A2 = block.
+* Parameter:    u32 size                         block size               (12(a5))
+*               Q9IOMAN_Addr address             block                    (8(a5))
+* Return:       D0 = 0 or the error number
+*--------------------------------------------------------------------------------------------------
+tc_q9ioman_68k_free:
+        link    a5,#0
+        movem.l d2-d7/a2-a6,-(sp)
+        move.l  12(a5),d0
+        movea.l 8(a5),a2
+        trap    #0
+        dc.w    Q9_SVC_SRTMEM
+        bcc.s   Q9IOMAN_AdapterOk
+        moveq   #0,d3
+        bra.s   Q9IOMAN_AdapterFail
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9ioman_68k_driver_call
+* Description:  Calls a driver entry with A1 = descriptor, A2 = static storage, A4 = current
+*               process, A5 = caller's frame, A6 = 0. A5 is loaded last because the arguments
+*               are addressed through it.
+* Parameter:    Q9IOMAN_Addr entry               entry address            (20(a5))
+*               Q9IOMAN_Addr descriptor          device descriptor        (16(a5))
+*               Q9IOMAN_Addr statics             static storage           (12(a5))
+*               Q9IOMAN_Addr frame               register frame           (8(a5))
+* Return:       D0 = 0 or the error number (default Q9_ERR_UNKSVC)
+*--------------------------------------------------------------------------------------------------
+tc_q9ioman_68k_driver_call:
+        link    a5,#0
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l 20(a5),a0
+        movea.l 16(a5),a1
+        movea.l 12(a5),a2
+        bra.s   Q9IOMAN_CallModule
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9ioman_68k_fm_call
+* Description:  Calls a file manager entry with A1 = path descriptor, A4 = current process,
+*               A5 = caller's frame, A6 = 0.
+* Parameter:    Q9IOMAN_Addr entry               entry address            (16(a5))
+*               Q9IOMAN_Addr path_desc           path descriptor          (12(a5))
+*               Q9IOMAN_Addr frame               register frame           (8(a5))
+* Return:       D0 = 0 or the error number (default Q9_ERR_UNKSVC)
+*--------------------------------------------------------------------------------------------------
+tc_q9ioman_68k_fm_call:
+        link    a5,#0
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l 16(a5),a0
+        movea.l 12(a5),a1
+Q9IOMAN_CallModule:
+        movea.l Q9_SG_CURPROC.w,a4
+        movea.l 8(a5),a5
+        suba.l  a6,a6
+        jsr     (a0)
+        bcc.s   Q9IOMAN_AdapterOk
+        move.w  #Q9_ERR_UNKSVC,d3
+
+* Common adapter exits.
+Q9IOMAN_AdapterFail:
+        moveq   #0,d0
+        move.w  d1,d0
+        bne.s   Q9IOMAN_AdapterExit
+        move.w  d3,d0
+        bra.s   Q9IOMAN_AdapterExit
+Q9IOMAN_AdapterOk:
+        moveq   #0,d0
+Q9IOMAN_AdapterExit:
+        movem.l (sp)+,d2-d7/a2-a6       restores the link register A5 as well
+        unlk    a5
+        rts
+
+        endsect

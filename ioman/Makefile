@@ -4,7 +4,7 @@
 # Description:  Builds the Q9 I/O manager: host regression tests (make test) and the 68k system
 #               module "ioman" with the Q9 C toolchain (make module, needs Q9_SDK).
 # Owner:        cla / afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -13,6 +13,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+# 26-11-24| 0.11| 68k device layer, device tests, test build, peephole code generation     | cla
 #---------+-----+--------------------------------------------------------------------------+------
 
 CC     ?= cc
@@ -28,12 +29,35 @@ Q9_QIR68K    ?= $(Q9_TOOLS_DIR)/qir68k
 Q9_QR68K     ?= $(Q9_TOOLS_DIR)/qr68k
 Q9_QL68K     ?= $(Q9_TOOLS_DIR)/ql68k
 Q9_RFLAGS    ?=
+# -peephole removes push/pop detours of the code generator and keeps the module small enough
+# for 16-bit branches between the files. The linker's far-call table (-a) cannot be used: it
+# needs initialized data, which a system module does not have.
+Q9_CGFLAGS   ?= -peephole
 
 INCLUDES   := -Iioman_68k
-HEADERS    := ioman_68k/q9ioman.h ioman_68k/q9ioman_system.h ioman_68k/q9ioman_68k.h
+HEADERS    := $(wildcard ioman_68k/*.h)
 HOST_SRC   := ioman_68k/q9ioman.c ioman_68k/q9ioman_system.c ioman_68k/q9ioman_68k.c
-TARGET_SRC := $(HOST_SRC) ioman_68k/q9ioman_68k_target.c
-TARGET_ROF := build/q9ioman_68k_entry.r $(patsubst %.c,build/%.r,$(notdir $(TARGET_SRC)))
+DEVICE_SRC := ioman_68k/q9ioman_68k_module.c ioman_68k/q9ioman_68k_bind.c \
+              ioman_68k/q9ioman_68k_devtab.c ioman_68k/q9ioman_68k_pathdesc.c
+TARGET_ASM := build/q9ioman_68k_entry.r
+FIRST_SRC  := ioman_68k/q9ioman_68k_target.c
+
+# Test module with the "/q9t" backend and the test services $75..$77:
+#   make clean; make module Q9_TEST_BACKEND=1 Q9_SDK=...      (never ship this module)
+Q9_DEFINES :=
+ifeq ($(Q9_TEST_BACKEND),1)
+Q9_DEFINES += -DQ9IOMAN_TEST_BACKEND
+TARGET_ASM += build/q9ioman_68k_testsvc.r
+FIRST_SRC  += ioman_68k/q9ioman_68k_test.c
+endif
+
+# Branches between the files are 16 bit. The entry and the test services reach the target
+# and test code, so those files are linked first; runtime helpers and kernel adapters sit in
+# the middle, next to the device files that call them.
+TARGET_SRC := $(FIRST_SRC) $(HOST_SRC) $(DEVICE_SRC)
+
+TARGET_ROF := $(TARGET_ASM) $(patsubst %.c,build/%.r,$(notdir $(FIRST_SRC) $(HOST_SRC))) \
+              build/q9ioman_68k_runtime.r build/q9ioman_68k_kernel.r $(patsubst %.c,build/%.r,$(notdir $(DEVICE_SRC)))
 
 vpath %.c ioman_68k
 
@@ -46,8 +70,13 @@ build/test_q9ioman: $(HOST_SRC) tests/test_q9ioman.c $(HEADERS)
 	mkdir -p build
 	$(CC) $(CFLAGS) $(INCLUDES) $(HOST_SRC) tests/test_q9ioman.c -o $@
 
-test: build/test_q9ioman
+build/test_q9ioman_68k_device: $(DEVICE_SRC) tests/test_q9ioman_68k_device.c $(HEADERS)
+	mkdir -p build
+	$(CC) $(CFLAGS) $(INCLUDES) $(DEVICE_SRC) tests/test_q9ioman_68k_device.c -o $@
+
+test: build/test_q9ioman build/test_q9ioman_68k_device
 	./build/test_q9ioman
+	./build/test_q9ioman_68k_device
 
 check-q9-tools:
 	@test -n "$(Q9_SDK)" || { echo "Set Q9_SDK to the Q9 SDK directory"; exit 1; }
@@ -58,18 +87,18 @@ module: build/ioman
 
 build/%.i: %.c $(HEADERS) | check-q9-tools
 	mkdir -p build
-	$(Q9_QCPP) $(INCLUDES) $< $@
+	$(Q9_QCPP) $(INCLUDES) $(Q9_DEFINES) $< $@
 
 build/%.ir: build/%.i
 	$(Q9_QCIR) @$< > $@
 
 build/%.s68k: build/%.ir
-	$(Q9_QIR68K) $< $@ -os9 -part
+	$(Q9_QIR68K) $< $@ -os9 -part $(Q9_CGFLAGS)
 
 build/%.r: build/%.s68k
 	$(Q9_QR68K) $(Q9_RFLAGS) $< $@
 
-build/q9ioman_68k_entry.r: ioman_68k/q9ioman_68k_entry.a | check-q9-tools
+build/%.r: ioman_68k/%.a | check-q9-tools
 	mkdir -p build
 	$(Q9_QR68K) $(Q9_RFLAGS) $< $@
 
