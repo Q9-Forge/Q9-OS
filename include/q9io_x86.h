@@ -8,7 +8,7 @@
 //               interface (existing x86 modules depend on them) and must not change; the offset
 //               checks at the end of the file guard them.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -17,12 +17,14 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version                                                          | cla
+// 26-11-25| 0.11| Owner type and module header from q9module_x86.h; descriptor note        | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9IO_X86_H
 #define Q9IO_X86_H
 
 #include <stdint.h>
+#include "q9module_x86.h"
 
 // ---- basic types ---------------------------------------------------------------------------
 
@@ -30,17 +32,7 @@ typedef uint32_t Q9_PathId;             // path number
 typedef uint32_t Q9_ProcessId;          // process (or thread) ID
 typedef uint32_t Q9_Error;              // error number, 0 = none
 
-// Owner of a path or module: group and user number.
-typedef union {
-    uint32_t value;                     // both numbers in one word
-    struct {
-        uint16_t group;
-        uint16_t user;
-    } gu;
-} Q9_Owner;
-
 struct Q9_ProcDesc;                     // process descriptor (kernel)
-struct Q9_ModuleHeader;                 // module header (common part of every module)
 struct Q9_DevList;
 struct Q9_PathCom;
 
@@ -114,7 +106,8 @@ typedef struct {
 
 // ---- device descriptor ------------------------------------------------------------------------
 
-// I/O part of a device descriptor module, directly behind the common module header.
+// I/O part of a device descriptor module, at the offset given by the exec field of its module
+// header; file manager and driver constants may follow it.
 typedef struct {
     void *port;                         // device port address
     uint16_t unit;                      // logical unit number
