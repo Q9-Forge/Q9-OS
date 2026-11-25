@@ -1,69 +1,70 @@
-# qata – ATA/CF-Treiber für RBF
+# qata – ATA/CF driver for RBF
 
-Treiber für ATA-Platten und CompactFlash im True-IDE-Modus (PIO, Polling),
-in C für QCC (`modul driver`), Modulname `qata`. Grundlage sind die
-öffentlichen ATA/ATAPI- und CF+-Spezifikationen.
+Driver for ATA disks and CompactFlash in True-IDE mode (PIO, polling),
+written in C for QCC (`modul driver`), module name `qata`. It is based on
+the public ATA/ATAPI and CF+ specifications.
 
-## Funktionen
+German version: [README_de.md](README_de.md)
 
-- Datenbus 8 oder 16 Bit, Byte-Reihenfolge der Datenwörter umschaltbar
-- Registerabstand (Stride) einstellbar, weil Boards die ATA-Register
-  unterschiedlich verdrahten
-- Master/Slave
-- MBR-Partition 1..4, oder die ganze Platte (Partition 0 oder kein
-  gültiger MBR; Größe aus IDENTIFY, LBA28)
-- Grenzprüfung gegen die Partitionsgröße; Start = Partitionsstart +
-  LSN-Offset aus dem Deskriptor
-- Logische Sektorgröße 512 direkt, 256 durch Deblocking
-  (Lesen/Ändern/Schreiben)
-- PIO-Mode per SET FEATURES (Deskriptor, 0 = nicht setzen)
-- Nach dem Lesen von LSN 0 werden die ersten 21 Bytes in die
-  Laufwerkstabelle kopiert
-- GetStat `Size`, SetStat `Reset`; andere Codes liefern `QErr$UnkSvc`
+## Features
 
-Fehler: `QErr$Unit`, `QErr$Sect`, `QErr$Read`, `QErr$Write`,
+- 8- or 16-bit data bus, byte order of the data words selectable
+- Register stride adjustable, because boards wire the ATA registers
+  differently
+- Master/slave
+- MBR partition 1..4, or the whole disk (partition 0 or no valid MBR;
+  size from IDENTIFY, LBA28)
+- Bounds check against the partition size; start = partition start +
+  LSN offset from the descriptor
+- Logical sector size 512 directly, 256 by deblocking
+  (read-modify-write)
+- PIO mode via SET FEATURES (descriptor, 0 = do not set)
+- After reading LSN 0 the first 21 bytes are copied into the drive table
+- GetStat `Size`, SetStat `Reset`; other codes return `QErr$UnkSvc`
+
+Errors: `QErr$Unit`, `QErr$Sect`, `QErr$Read`, `QErr$Write`,
 `QErr$NotRdy`, `QErr$BTyp`, `QErr$UnkSvc`.
 
-## Gerätedeskriptor
+## Device descriptor
 
-Das DevCon-Feld (16 Bit bei Offset `0x3C`, relativ zum Deskriptor) zeigt
-auf diese Konstanten:
+The DevCon field (16 bits at offset `0x3C`, relative to the descriptor)
+points to these constants:
 
-| Offset | Größe | Feld |
+| Offset | Size | Field |
 |---|---|---|
-| 0 | 1 | bus16 (0 = 8 Bit, 1 = 16 Bit) |
-| 1 | 1 | stride (Abstand der ATA-Register in Bytes, 0 gilt als 1) |
-| 2 | 1 | drive (0 = Master, 1 = Slave) |
-| 3 | 1 | partition (0 = ganze Platte, 1..4) |
-| 4 | 1 | flags (2 = Datenwort tauschen; 1 = Interrupt und 4 = Mehrsektor sind vorgesehen, aber nicht umgesetzt) |
-| 5 | 1 | pio_mode (0 = nicht setzen, 1..5 = PIO-Mode 0..4) |
-| 8 | 4 | lsn_offset (wird zum Partitionsstart addiert) |
+| 0 | 1 | bus16 (0 = 8 bit, 1 = 16 bit) |
+| 1 | 1 | stride (distance of the ATA registers in bytes, 0 counts as 1) |
+| 2 | 1 | drive (0 = master, 1 = slave) |
+| 3 | 1 | partition (0 = whole disk, 1..4) |
+| 4 | 1 | flags (2 = swap data word; 1 = interrupt and 4 = multi-sector are reserved but not implemented) |
+| 5 | 1 | pio_mode (0 = do not set, 1..5 = PIO mode 0..4) |
+| 8 | 4 | lsn_offset (added to the partition start) |
 
-Deskriptormodule erzeugt `tools/mkdesc.py` ohne Assembler, z. B.
-für einen Slave:
+`tools/mkdesc.py` builds descriptor modules without an assembler, e.g.
+for a slave:
 
 ```sh
 python3 tools/mkdesc.py q1 qata port=0xFFFFE000 drv=1 devcon=000101000000000000000000 -o q1
 ```
 
-Statischer Speicher: 576 Byte, die ersten 16 Byte gehören dem
-Dateimanager.
+Static storage: 576 bytes; the first 16 bytes belong to the file
+manager.
 
-## Bauen und testen
+## Build and test
 
 ```sh
-Q9SDK=/pfad/zum/Q9-SDK sh build.sh
+Q9SDK=/path/to/Q9-SDK sh build.sh
 ```
 
-Das Skript baut `build/qata`, die Deskriptoren `build/q0` (Board,
-CF-Port `$FFFFE000`) und `build/qtest_desc` und lässt den Treiber im
-68000-Emulator Musashi gegen ein nachgebildetes ATA-Gerät laufen
-(`tests/qata_test.c`): sechs Konfigurationen, Platte ohne MBR, PIO-Mode
-und das echte Deskriptormodul, zusammen 90 Prüfungen.
+The script builds `build/qata`, the descriptors `build/q0` (board, CF
+port `$FFFFE000`) and `build/qtest_desc`, and runs the driver in the
+Musashi 68000 emulator against a simulated ATA device
+(`tests/qata_test.c`): six configurations, a disk without MBR, the PIO
+mode and the real descriptor module, 90 checks in all.
 
-## Offen
+## Open
 
-- Interruptbetrieb und READ/WRITE MULTIPLE (nur als Flag vorgesehen)
-- Lauf im Q9-Flux-Boot und am Board
-- Rückgabe von `Size` und der Code `DevNm` gegen das RBF-Verhalten prüfen
-- Zeitüberschreitung über eine Zählschleife, nicht über die Uhr
+- Interrupt mode and READ/WRITE MULTIPLE (only reserved as flags)
+- Run in the Q9-Flux boot and on the board
+- Check the `Size` result and the code `DevNm` against the RBF behaviour
+- Timeout by a counting loop, not by the clock
