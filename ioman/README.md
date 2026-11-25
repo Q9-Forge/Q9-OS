@@ -11,7 +11,8 @@ Pfaddienste an den Dateimanager weiter.
 |---|---|
 | `ioman_common/` | CPU-unabhängiger Kern: Pfadtabelle, Backend-Register, Weiterleitung, Fehlerabbildung auf `QErr$…`, residente Instanz |
 | `ioman_68k/` | 68k-Anbindung: Registerrahmen, Modul-Einstieg, Geräteschicht (siehe unten) |
-| `tests/` | Hosttests: `test_q9ioman.c` (Kern und Rahmen), `test_q9ioman_68k_device.c` (Geräteschicht, 81 Prüfungen) |
+| `tests/` | Hosttests: `test_q9ioman.c` (Kern und Rahmen), `test_q9ioman_68k_device.c` (Geräteschicht, 81 Prüfungen); Emulatortest `q9ioman_68k_emutest.a` mit Prüfliste `q9ioman_68k_emutest.py` (59 Prüfungen) |
+| `docs/` | [Kernel-Schnittstelle](docs/kernel_interface.md), [Geräteschicht](docs/device_layer.md), [Stand und offene Punkte](docs/status.md) (Englisch) |
 
 ### Dateien in `ioman_68k/`
 
@@ -60,12 +61,10 @@ Fertig und getestet:
   über einen vorhandenen SCF-Dateimanager, Lesen einer Datei von `/dd` über
   RBF, Pfade werden beim Prozessende geschlossen
 
-Offen:
+Der Emulatortest läuft als erstes Programm (`sysgo`) eines Wegwerf-Bootabbilds
+zusammen mit dem Testmodul (`Q9_TEST_BACKEND=1`). Das Werkzeug zum Bau des
+Abbilds kommt mit dem 68k-Kernel in dieses Repository; bis dahin wird er mit
+dem Kernel-Testgerüst gestartet und mit
+`tests/q9ioman_68k_emutest.py <Konsolenlog>` ausgewertet.
 
-- relative Namen und `Q$ChgDir`, `Q$MakDir`/`Q$Delete` über Dateimanager,
-  `Q$Dup`
-- Größe der Gerätetabelle aus dem Init-Modul statt fest 16 Einträge
-- Die x86-Anbindung fehlt; der x86-Kernel benutzt bis dahin ein
-  vorhandenes `ioman`-Modul.
-- Das Emulator-Testgerüst liegt noch beim 68k-Kernel im alten Repository
-  und kommt mit dem 68k-Kernel hierher.
+Offene Punkte und Entwurfsfragen: [docs/status.md](docs/status.md).
