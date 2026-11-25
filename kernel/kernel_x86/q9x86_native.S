@@ -5,7 +5,7 @@
 //               service routines of system modules, module entry points and the service entry that
 //               system modules call through the system globals.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,7 +14,12 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Register frame offsets by name (q9x86_frame.h)                           | cla
 //---------+-----+--------------------------------------------------------------------------+------
+
+#include "q9x86_frame.h"
+
+#define ERR_UNKSVC 0xD0              /* Q9_ERR_UNKSVC (the C header uses U suffixes) */
 
     .text
 
@@ -143,19 +148,19 @@ Q9X_NativeTrap:
     call 1f
 1:  addl $(2f - 1b), (%esp)             /* return address of the handler */
     pushl 20(%ebp)
-    pushl 0x18(%eax)                    /* caller's EBX */
+    pushl Q9X_TF_EBX(%eax)               /* caller's EBX */
     pushl 8(%ebp)
     movl 12(%ebp), %ebx
-    movl 0x08(%eax), %edi
-    movl 0x0C(%eax), %esi
-    movl 0x1C(%eax), %edx
-    movl 0x20(%eax), %ecx
-    movl 0x10(%eax), %ebp
-    movl 0x24(%eax), %eax
+    movl Q9X_TF_EDI(%eax), %edi
+    movl Q9X_TF_ESI(%eax), %esi
+    movl Q9X_TF_EDX(%eax), %edx
+    movl Q9X_TF_ECX(%eax), %ecx
+    movl Q9X_TF_EBP(%eax), %ebp
+    movl Q9X_TF_EAX(%eax), %eax
     cld
     ret                                 /* enter the handler */
 2:  popl %esi                           /* frame */
-    movl %eax, 0x24(%esi)
+    movl %eax, Q9X_TF_EAX(%esi)
     popl %ebp
     popl %edi
     popl %esi
@@ -233,5 +238,5 @@ Q9X_HookNop:
 
     .globl Q9X_HookUnknown
 Q9X_HookUnknown:
-    movl $0xD0, %eax
+    movl $ERR_UNKSVC, %eax
     ret
