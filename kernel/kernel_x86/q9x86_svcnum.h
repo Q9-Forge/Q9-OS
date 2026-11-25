@@ -4,7 +4,7 @@
 // Description:  System call numbers and parameter block layouts of the INT 0xFF gate. Plain
 //               #defines only: included from C and from assembler sources.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Service record fields by name (Q9X_SVCREC_*)                             | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_SVCNUM_H
@@ -310,6 +311,16 @@
 #define Q9X_SSVC_TABLE    18        /* in:  u32 address of the records */
 #define Q9X_SSVC_DATA     22        /* in:  u32 data pointer for the routines */
 #define Q9X_SSVC_SIZE     26        /* size of the block */
+#define Q9X_SSVC_FLAG_USER   1U     /* flags: install in the user state table */
+#define Q9X_SSVC_FLAG_SYSTEM 2U     /* flags: install in the system state table */
+
+/* One service record of the Q$Ssvc table (packed, 14 bytes) */
+#define Q9X_SVCREC_CODE      0U     /* u16 function code */
+#define Q9X_SVCREC_ROUTINE   2U     /* u32 routine address */
+#define Q9X_SVCREC_RESERVED  6U     /* u32 reserved, 0 */
+#define Q9X_SVCREC_EMIN      10U    /* u16 lowest accepted block edition */
+#define Q9X_SVCREC_EMAX      12U    /* u16 highest accepted block edition */
+#define Q9X_SVCREC_SIZE      14U    /* size of one record */
 
 /* Q$Move (system state) */
 #define Q9X_MOVE_FROM     12        /* in:  u32 source */

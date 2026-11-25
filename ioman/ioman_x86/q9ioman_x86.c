@@ -7,7 +7,7 @@
 //               numbers 0..31 of its I/O process descriptor, which map to system path numbers
 //               1..Q9IOX_MAX_PATHS-1 of the path table.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version                                                          | cla
+// 26-11-25| 0.11| Named constants instead of numbers (service records, editions, devtype)  | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_x86.h"
@@ -33,6 +34,9 @@
 #define OD_ID       0x04U       // process descriptor: process ID
 #define OD_DATA     0x14U       // process descriptor: process data record
 #define Q9_SS_DEVTYPE 0x2FU     // status code: type and class of the device (two u16)
+#define SS_DEVTYPE_TYPE  0U     // answer of Q9_SS_DEVTYPE: u16 device type
+#define SS_DEVTYPE_CLASS 2U     // answer of Q9_SS_DEVTYPE: u16 device class
+#define Q9_IO_DUP_EDITION_DUP2 2U   // Q$Dup block edition that carries the wanted path number
 #define PDA_IO      0x24U       // process data record: I/O process descriptor
 
 // ---- small helpers ----------------------------------------------------------------------------
@@ -455,7 +459,7 @@ static uint32_t close_path(Q9IOX_State *st, Q9_IoProc *iop, uint32_t local, uint
 // Description:  Services that work on an open path (read, write, lines, seek, status): pass the
 //               caller's block and the path descriptor to the file manager entry.
 // Parameter:    Q9IOX_State *st                  state
-//               uint8_t *block                   parameter block (path number at +12)
+//               uint8_t *block                   parameter block (path number at Q9_IO_READ_PATH)
 //               uint8_t *proc                    process descriptor of the caller
 //               uint32_t index                   file manager entry (Q9_FM_*)
 // Return:       uint32_t                         error number
@@ -489,7 +493,7 @@ static uint32_t svc_dup(Q9IOX_State *st, uint8_t *block, uint8_t *proc)
         return ERR_MEMFUL;
     if (pd == 0)
         return ERR_BPNUM;
-    if (get16(block, Q9_PB_EDITION) >= 2U) {
+    if (get16(block, Q9_PB_EDITION) >= Q9_IO_DUP_EDITION_DUP2) {
         local = get32(block, Q9_IO_DUP_DUP2_PATH);
         if (local >= Q9_NUM_PATHS)
             return ERR_BPNUM;
@@ -536,8 +540,8 @@ static uint32_t svc_getstat(Q9IOX_State *st, uint8_t *block, uint8_t *proc)
             return ERR_BPNUM;
         if (out == 0)
             return ERR_PARAM;
-        put16(out, 0, pd->type);         // device type
-        put16(out, 2, pd->dev_class);    // device class
+        put16(out, SS_DEVTYPE_TYPE, pd->type);
+        put16(out, SS_DEVTYPE_CLASS, pd->dev_class);
         return ERR_OK;
     }
     return svc_path_op(st, block, proc, Q9_FM_GETSTAT);
@@ -700,19 +704,20 @@ uint32_t q9iox_init(Q9IOX_State *st, uint8_t *globals)
 
     _Static_assert(sizeof(Q9IOX_State) <= Q9IOX_STATE_SIZE, "state fits the static storage");
     _Static_assert(sizeof(codes) / sizeof(codes[0]) <= Q9IOX_MAX_SERVICES, "service records");
+    _Static_assert(Q9IOX_SVC_RECORD == Q9X_SVCREC_SIZE, "service record size");
     memset(st, 0, sizeof(*st));
     st->globals = globals;
     for (i = 0U; i < n; ++i) {
         uint8_t *r = st->records + i * Q9IOX_SVC_RECORD;
-        put16(r, 0, codes[i]);
-        put32(r, 2, (uint32_t)(uintptr_t)&q9iox_service_entry);
-        put32(r, 6, 0U);
-        put16(r, 10, 1U);               // editions 1 to 2
-        put16(r, 12, 2U);
+        put16(r, Q9X_SVCREC_CODE, codes[i]);
+        put32(r, Q9X_SVCREC_ROUTINE, (uint32_t)(uintptr_t)&q9iox_service_entry);
+        put32(r, Q9X_SVCREC_RESERVED, 0U);
+        put16(r, Q9X_SVCREC_EMIN, Q9IOX_EDITION_MIN);
+        put16(r, Q9X_SVCREC_EMAX, Q9IOX_EDITION_MAX);
     }
     kblock(b, Q9_SVC_SSVC);
     put32(b, Q9X_SSVC_COUNT, n);
-    put16(b, Q9X_SSVC_FLAGS, 3U);       // user and system state
+    put16(b, Q9X_SSVC_FLAGS, Q9X_SSVC_FLAG_USER | Q9X_SSVC_FLAG_SYSTEM);
     put32(b, Q9X_SSVC_TABLE, (uint32_t)(uintptr_t)st->records);
     put32(b, Q9X_SSVC_DATA, (uint32_t)(uintptr_t)st);
     return q9iox_kcall(b);

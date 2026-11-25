@@ -5,7 +5,7 @@
 //               the caller's state, unknown code -> QErr$UnkSvc, edition out of range ->
 //               QErr$Param.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Service record fields by name (Q9X_SVCREC_*)                             | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_syscall.h"
@@ -22,11 +23,6 @@
 #include <stddef.h>
 
 /* Field offsets of a 14-byte service record. */
-#define REC_CODE     0U     /* u16 function code */
-#define REC_ROUTINE  2U     /* u32 routine address */
-#define REC_RESERVED 6U     /* u32 reserved */
-#define REC_EMIN     10U    /* u16 lowest edition */
-#define REC_EMAX     12U    /* u16 highest edition */
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9X_PbGet16
@@ -167,11 +163,11 @@ uint32_t Q9X_SvcRegister(Q9X_SvcTable *table, uint32_t flags,
     for (i = 0U; i < record_count; ++i) {
         const uint8_t *record = records + i * Q9X_SVC_RECORD_SIZE;
 
-        (void)Q9X_SvcSet(table, flags, Q9X_PbGet16(record, REC_CODE),
-                         Q9X_PbGet32(record, REC_ROUTINE), data,
-                         Q9X_PbGet32(record, REC_RESERVED),
-                         Q9X_PbGet16(record, REC_EMIN),
-                         Q9X_PbGet16(record, REC_EMAX));
+        (void)Q9X_SvcSet(table, flags, Q9X_PbGet16(record, Q9X_SVCREC_CODE),
+                         Q9X_PbGet32(record, Q9X_SVCREC_ROUTINE), data,
+                         Q9X_PbGet32(record, Q9X_SVCREC_RESERVED),
+                         Q9X_PbGet16(record, Q9X_SVCREC_EMIN),
+                         Q9X_PbGet16(record, Q9X_SVCREC_EMAX));
     }
     return Q9_ERR_OK;
 }
