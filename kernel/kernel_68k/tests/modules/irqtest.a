@@ -1,0 +1,278 @@
+*--------------------------------------------------------------------------------------------------
+* File:         irqtest.a
+*
+* Description:  Regression test of Q$IRQ and Q$FIRQ with real device sources (console UART, timer)
+*               and the minimal fast interrupt prolog.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*
+* Output:
+*   firq ticks=00XX       Q$FIRQ on vector 30 (timer) gets ticks through the fast prolog
+*   coexist ticks=00XX    coexistence: the fast handler reports carry -> the Q$IRQ polling gets ticks
+*   dereg ok=0000         fast and polled handler removed cleanly, no more ticks
+*   duart firq ok=0000    Q$FIRQ on autovector 27 (UART) entered and passed on
+*   irqtest done 00
+*--------------------------------------------------------------------------------------------------
+Q9Prgrm                 equ     1               * program module
+Q9Objct                 equ     1               * machine code
+Q9M_ITEdition           equ     1
+Q9M_ITStackSize         equ     $1000
+
+        psect   irqtest,(Q9Prgrm<<8)!Q9Objct,(0<<8)!1,Q9M_ITEdition,Q9M_ITStackSize,Q9M_ITStart
+
+        vsect
+Q9M_ITData:
+        ds.l    1                               * placeholder for the vsect
+        ends
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_ITStart
+* Description:  Runs the four interrupt cases and reports every step.
+* Parameter:    -
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_ITStart:
+        lea     -64(sp),sp
+        movea.l sp,a3                           * A3 = static data area of this test
+        clr.l   0(a3)                           * +0: fast handler count
+        clr.l   4(a3)                           * +4: polled handler count
+        clr.l   8(a3)                           * +8: pass flag (0 = fast handler handles, 1 = pass to the polled handler)
+* Test 1: Q$FIRQ on vector 30 (board timer, minimal fast prolog)
+        moveq   #30,d0                          * vector 30 = timer autovector
+        moveq   #0,d1                           * D1.b = 0 (reserved)
+        lea     Q9M_IT_FIRQ_Handler(pc),a0      * A0 = fast handler
+        movea.l a3,a2                           * A2 = static memory
+        trap    #0
+        dc.w    $0061                           * Q$FIRQ
+        bcs     Q9M_ITFail
+* Sleep 15 ticks (about 150 ms): the fast handler must count ticks
+        moveq   #15,d0
+        trap    #0
+        dc.w    $000a                           * Q$Sleep
+        bcs     Q9M_ITFail
+* Check: fast handler count >= 8
+        move.l  0(a3),d2
+        cmpi.l  #8,d2
+        bcs     Q9M_ITFail
+        lea     Q9M_ITTxtFIRQ(pc),a0
+        bsr     Q9M_ITReportTicks
+* Test 2: coexistence on vector 30 (the fast handler reports carry -> Q$IRQ polling)
+* Switch the pass flag on
+        move.l  #1,8(a3)
+        clr.l   4(a3)                           * clear the polled handler count
+* Also install Q$IRQ on vector 30
+        moveq   #30,d0
+        moveq   #5,d1                           * priority 5
+        lea     Q9M_IT_IRQ_Handler(pc),a0       * A0 = polled handler
+        movea.l a3,a2                           * A2 = static memory
+        suba.l  a3,a3                           * A3 = port (0)
+        trap    #0
+        dc.w    $002a                           * Q$IRQ
+        movea.l sp,a3                           * get A3 back
+        bcs     Q9M_ITFail
+* Sleep 15 ticks: the polled handler must get ticks now, since the fast handler reports carry
+        moveq   #15,d0
+        trap    #0
+        dc.w    $000a                           * Q$Sleep
+        bcs     Q9M_ITFail
+* Check: polled handler count >= 8
+        move.l  4(a3),d2
+        cmpi.l  #8,d2
+        bcs     Q9M_ITFail
+        lea     Q9M_ITTxtCoexist(pc),a0
+        bsr     Q9M_ITReportTicks
+* Test 3: remove the fast and the polled handler on vector 30
+* Remove the fast handler (A0 = 0)
+        moveq   #30,d0
+        moveq   #0,d1
+        suba.l  a0,a0
+        movea.l a3,a2
+        trap    #0
+        dc.w    $0061                           * Q$FIRQ
+        bcs     Q9M_ITFail
+* Remove the polled handler (A0 = 0)
+        moveq   #30,d0
+        moveq   #0,d1
+        suba.l  a0,a0
+        movea.l a3,a2
+        suba.l  a3,a3
+        trap    #0
+        dc.w    $002a                           * Q$IRQ
+        movea.l sp,a3
+        bcs     Q9M_ITFail
+* Keep the counts and sleep: no counter may rise afterwards
+        move.l  0(a3),d4                        * D4 = fast handler count
+        move.l  4(a3),d5                        * D5 = polled handler count
+        moveq   #5,d0
+        trap    #0
+        dc.w    $000a                           * Q$Sleep
+        bcs     Q9M_ITFail
+
+        cmp.l   0(a3),d4
+        bne     Q9M_ITFail
+        cmp.l   4(a3),d5
+        bne     Q9M_ITFail
+        moveq   #0,d2
+        lea     Q9M_ITTxtDereg(pc),a0
+        bsr     Q9M_ITReportOk
+* Test 4: real device source UART (autovector 27 / level 3)
+* Enter a fast handler on vector 27 that passes on at once (carry set), so the console driver
+* keeps running undisturbed.
+        moveq   #27,d0                          * autovector 27
+        moveq   #0,d1
+        lea     Q9M_IT_DUART_Handler(pc),a0
+        movea.l a3,a2
+        trap    #0
+        dc.w    $0061                           * Q$FIRQ
+        bcs     Q9M_ITFail
+* Remove it cleanly at once
+        moveq   #27,d0
+        moveq   #0,d1
+        suba.l  a0,a0
+        movea.l a3,a2
+        trap    #0
+        dc.w    $0061                           * Q$FIRQ
+        bcs     Q9M_ITFail
+
+        moveq   #0,d2
+        lea     Q9M_ITTxtDUART(pc),a0
+        bsr     Q9M_ITReportOk
+* Success
+        lea     Q9M_ITTxtDone(pc),a0
+        moveq   #16,d1
+        moveq   #1,d0
+        trap    #0
+        dc.w    $008c                           * Q$WritLn
+        moveq   #0,d1
+        moveq   #0,d0
+        trap    #0
+        dc.w    $0006                           * Q$Exit
+
+Q9M_ITFail:
+        move.w  d1,d2                           * error code
+        lea     Q9M_ITTxtFail(pc),a0
+        bsr     Q9M_ITReportErr
+        moveq   #1,d1
+        moveq   #0,d0
+        trap    #0
+        dc.w    $0006                           * Q$Exit
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_IT_FIRQ_Handler
+* Description:  Fast handler for vector 30 (minimal fast prolog): counts and handles, or passes on.
+* Parameter:    D0.w vector*4, A2 static, A6 0
+* Return:       carry clear = handled, carry set = pass to the polled handler
+*--------------------------------------------------------------------------------------------------
+Q9M_IT_FIRQ_Handler:
+        addq.l  #1,0(a2)                        * fast handler count + 1
+        tst.l   8(a2)                           * pass flag set?
+        bne.s   Q9M_IT_FIRQ_Pass
+        andi    #$fe,ccr                        * carry clear -> handled
+        rts
+Q9M_IT_FIRQ_Pass:
+        ori     #1,ccr                          * carry set -> pass to the Q$IRQ polling
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_IT_IRQ_Handler
+* Description:  Polled handler for vector 30: counts and handles.
+* Parameter:    D0.w vector*4, A2 static, A3 port, A6 0
+* Return:       carry clear = handled
+*--------------------------------------------------------------------------------------------------
+Q9M_IT_IRQ_Handler:
+        addq.l  #1,4(a2)                        * polled handler count + 1
+        andi    #$fe,ccr                        * carry clear -> handled
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_IT_DUART_Handler
+* Description:  Fast handler for the UART (vector 27): passes on to the console driver at once.
+* Parameter:    -
+* Return:       carry set = not handled
+*--------------------------------------------------------------------------------------------------
+Q9M_IT_DUART_Handler:
+        ori     #1,ccr                          * carry set -> not handled, the driver polls
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_ITReport
+* Description:  Writes name + tag + four hex digits + CR to path 1 (entries ...Ok, ...Err and
+*               ...Ticks select the tag).
+* Parameter:    A0 name, A2 tag, D2.w value
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_ITReportOk:
+        lea     Q9M_ITTxtOk(pc),a2
+        bra.s   Q9M_ITReport
+Q9M_ITReportErr:
+        lea     Q9M_ITTxtErr(pc),a2
+        bra.s   Q9M_ITReport
+Q9M_ITReportTicks:
+        lea     Q9M_ITTxtTicks(pc),a2
+
+Q9M_ITReport:
+        movem.l d0-d1/d4/a0-a2,-(sp)
+        lea     -64(sp),sp
+        movea.l sp,a1
+Q9M_ITCopyName:
+        move.b  (a0)+,d0
+        beq.s   Q9M_ITCopyTag
+        move.b  d0,(a1)+
+        bra.s   Q9M_ITCopyName
+Q9M_ITCopyTag:
+        move.b  (a2)+,d0
+        beq.s   Q9M_ITHexes
+        move.b  d0,(a1)+
+        bra.s   Q9M_ITCopyTag
+Q9M_ITHexes:
+        move.w  d2,d4
+        moveq   #3,d1
+Q9M_ITHexLoop:
+        rol.w   #4,d4
+        move.w  d4,d0
+        andi.w  #$f,d0
+        move.b  Q9M_ITHex(pc,d0.w),(a1)+
+        dbra    d1,Q9M_ITHexLoop
+        move.b  #$0d,(a1)+
+        move.l  a1,d1
+        movea.l sp,a0
+        sub.l   a0,d1                           * D1.l = length
+        moveq   #1,d0                           * standard output
+        trap    #0
+        dc.w    $008c                           * Q$WritLn
+        lea     64(sp),sp
+        movem.l (sp)+,d0-d1/d4/a0-a2
+        rts
+
+Q9M_ITHex:
+        dc.b    "0123456789ABCDEF"
+Q9M_ITTxtOk:
+        dc.b    " ok=",0
+Q9M_ITTxtErr:
+        dc.b    " err=",0
+Q9M_ITTxtTicks:
+        dc.b    " ticks=",0
+Q9M_ITTxtFIRQ:
+        dc.b    "firq",0
+Q9M_ITTxtCoexist:
+        dc.b    "coexist",0
+Q9M_ITTxtDereg:
+        dc.b    "dereg",0
+Q9M_ITTxtDUART:
+        dc.b    "duart firq",0
+Q9M_ITTxtDone:
+        dc.b    "irqtest done 00",13
+Q9M_ITTxtFail:
+        dc.b    "irqtest fail",0
+
+        endsect
+

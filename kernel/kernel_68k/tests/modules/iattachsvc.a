@@ -1,0 +1,1479 @@
+*--------------------------------------------------------------------------------------------------
+* File:         iattachsvc.a
+*
+* Description:  Direct Q$Attach/Q$Detach regression module, extended into a live test of many
+*               service calls. It deliberately uses the external I/O manager path, not the native
+*               Q$Open handler: Q$Attach must resolve the descriptor named "c0", link the drivers
+*               and file manager, return the device table address in A2 and allow that entry to be
+*               detached again. The module name "iattachsvc" lets the direct attach test of the
+*               kernel find it by its real name; it is independent of the hellosvc startup module.
+*               Result markers go directly to the console UART, so the test stays useful even when
+*               the I/O path under test is the failing one.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*--------------------------------------------------------------------------------------------------
+* even when the I/O path under test is the failing path:
+*   @ = Q$Attach succeeded
+*   # = Q$Detach succeeded
+*   % = Q$Mem information request returned size and upper bound (0x07)
+*   & = Q$Mem correctly refused a resize with Q$NoRAM
+*   H = native Q$ChgDir succeeded (data directory)
+*   O = native Q$Open succeeded
+*   w = native Q$Write succeeded
+*   L = native Q$WritLn succeeded
+*   G = native Q$GetStt (SS_Opt) succeeded
+*   S = native Q$SetStt (SS_Opt) succeeded
+*   D = native Q$Dup succeeded
+*   C = native Q$Close succeeded for the duplicate
+*   c = native Q$Close succeeded for the original
+*   e = write on an unused path correctly rejected
+*   r = Q$ReadLn on an invalid path correctly rejected without blocking
+*   g = Q$GetStt on an invalid path correctly rejected
+*   s = Q$SetStt on an invalid path correctly rejected
+*   I = Q$ID succeeded (own PID retained for Q$SPrior below)
+*   P = Q$SPrior on the caller's own PID succeeded (Callcode 0x0D)
+*   p = Q$SPrior on an invalid PID correctly rejected
+*   N = Q$CmpNam matched two identical names (Callcode 0x11)
+*   n = Q$CmpNam matched a wildcard pattern
+*   x = Q$CmpNam correctly rejected two different names
+*   M = Q$CpyMem copied from a live process and the bytes arrived (0x1B)
+*   m = Q$CpyMem on an invalid PID correctly rejected
+*   U = Q$SUser changed the caller's own ID while still 0.0 (0x1C)
+*   V = Q$ID reports the ID that Q$SUser just set
+*   u = a second Q$SUser, no longer 0.0, correctly refused
+*   R = Q$CRC over a whole real module yields CRCCon $00800FE3 (0x17)
+*   Y = Q$UnLoad took that module's link back by name (0x1D)
+*   y = Q$UnLoad on an unknown module name correctly rejected
+*   D = Q$GPrDsc copied our own descriptor, P$ID matches our PID (0x18)
+*   d = Q$GPrDsc on an invalid PID correctly rejected
+*   B = Q$GModDr returned a non-empty module directory copy (0x1A)
+*   T = Q$SetCRC made a private module image verify against CRCCon (0x26)
+*   J = Q$Julian turned 1970-01-01 into JULBASE 2440587 (0x20)
+*   G = Q$Gregor turned that straight back into 1970-01-01 12:00 (0x54)
+*   j = Q$Julian rejected hour 24
+*   A = Q$AllPrc handed out a fresh process descriptor (0x4B)
+*   a = Q$AProc refused that not-yet-runnable descriptor (0x2C)
+*   Z = Q$DelPrc gave it back to the pool (0x4C)
+*   z = Q$DelPrc on an unknown PID correctly rejected
+*   E = Q$GPrDBT returned a non-empty descriptor table (0x1F)
+*   Q = Q$SysID filled the version buffer and reported the CPU type (0x55)
+*   F = Q$FindPD resolved a path number back to its descriptor (0x2F)
+*   f = Q$FindPD rejected an unallocated path number
+*   K = Q$SigMask masked and unmasked signals around a critical section (0x57)
+*   N = Q$Icpt registered an intercept routine (0x09)
+*   X = Q$Trans translated an address (identity on this machine) (0x60)
+*   W = Q$DatMod created a data module that Q$Link then finds (0x25)
+*   v = Q$Alarm set an alarm and deleted it again (0x56)
+*   t = Q$Alarm set an absolute alarm (A$AtDate) and deleted it again
+*   k = Q$Alarm refused A$AtDate for an impossible calendar date
+*   b = Q$STime set the clock and Q$Time read the same value back
+*   h = Q$STime refused an impossible month
+*   i = Q$GBlkMp reported the free-memory map (d0=16 proves it was ours)
+*   o = Q$GBlkMp refused a buffer too small for the terminator
+*   q = Q$FModul found this module without changing its link count (0x4E)
+*   [ = Q$SSvc registered and dispatched an external service (0x32/0x7F)
+*   l = Q$Sema released a semaphore nobody was waiting on
+*   w = Q$Sema refused an unknown operation and a null pointer
+*   two hex digits = the tick counter of the kernel (the emulator's own interrupt figure is
+*       not usable for this kernel)
+*   ( = Q$Icpt registered an intercept routine
+*   * = the intercept routine really ran, with the right signal code
+*   ) = Q$RTE returned into the main program behind the Q$Sleep
+*   > = the software clock advanced across the sleep (< = it stood still)
+*   T = Q$STrap registered an exception handler
+*   i = that handler really ran on a deliberate Illegal Instruction
+*   + = Q$SigReset accepted a call with no open intercept
+*       (the signal -> routine -> Q$RTE round trip is covered by test_q9m68k_icpt.c)
+*   y = Q$Event created an event
+*   = = the event wait and the relative event wait returned without blocking
+*   z = signalling and reading it gave the expected value
+*   Y = after unlink and delete the event is gone
+*   p, S = the forked evsigtgt is alive, and has signalled (it writes these)
+*   ~ = the event wait really blocked and was woken by that signal; the proof is
+*       the order: '~' appears after 'S', so this process stood still
+*   n = Q$NProc: the forked nproctgt started (it writes this)
+*   m = this process came back from the sleep that let the child run
+*   N = Q$NProc wrongly returned to its caller -- must NOT appear
+*   e = Q$Chain refused an unknown module and left the caller intact
+*   c = Q$Chain: the chained-to program started at all (chaintgt writes it)
+*   s = its new stack really carries a push and a pop (S = it does not)
+*   C = Q$Chain reached chaintgt -- the process now runs another program
+*       (written by chaintgt.a, not by this module; X there means the
+*        jump arrived with wrong registers)
+*   ! = either operation failed
+*--------------------------------------------------------------------------------------------------
+Q9Prgrm                 equ     1
+Q9Objct                 equ     1
+Q9M_AttachEdition       equ     1
+Q9M_AttachStackSize     equ     $1000
+
+        psect   iattachsvc,(Q9Prgrm<<8)!Q9Objct,(0<<8)!1,Q9M_AttachEdition,Q9M_AttachStackSize,Q9M_AttachStart
+
+        vsect
+Q9M_AttachData:
+        ds.l    1
+        ends
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_AttachStart
+* Description:  Runs all checks in order and writes one marker per result; ends with a Q$Chain to
+*               chaintgt.
+* Parameter:    -
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_AttachStart:
+* Q$SSvc ($32): register one non-kernel service and call it through the
+* normal TRAP #0 dispatcher.  The service routine checks the per-service
+* A3 data pointer before emitting '[', proving both halves of the ABI.
+        lea     Q9M_SsvcTable(pc),a1
+        lea     Q9M_SsvcData(pc),a3
+        trap    #0
+        dc.w    $0032                          * Q$SSvc
+        bcs     Q9M_NativeFailed
+        moveq   #$7f,d0
+        trap    #0
+        dc.w    $007f                          * externally registered service
+
+* Q$FModul ($4E): side-effect-free lookup of the running test module.
+* The kernel must return the real type/language word (0x0101) and clear
+* carry.  This is deliberately done before any later Q$Link/UnLoad activity,
+* so the test also proves that Q$FModul itself did not alter the link count.
+        moveq   #0,d0                           * type/language: any
+        lea     Q9M_AttachModuleName(pc),a0
+        trap    #0
+        dc.w    $004e                          * Q$FModul
+        bcs     Q9M_NativeFailed
+        cmpi.w  #$0101,d0
+        bne     Q9M_NativeFailed
+        moveq   #'q',d7
+        move.b  d7,$FFFFF006
+
+        moveq   #3,d0                           * native Q9 Q$ChgDir: data directory
+        lea     Q9M_DirName(pc),a0
+        trap    #0
+        dc.w    $0086                          * Q$ChgDir
+        bcs     Q9M_NativeFailed
+        moveq   #'H',d7
+        move.b  d7,$FFFFF006
+
+        moveq   #3,d0                           * native Q9 Q$Open: read + write
+        lea     Q9M_PathName(pc),a0
+        trap    #0
+        dc.w    $0084                          * Q$Open
+        bcs     Q9M_NativeFailed
+        move.w  d0,d6                           * retain the original local path
+        moveq   #'O',d7
+        move.b  d7,$FFFFF006
+
+        move.w  d6,d0
+        move.l  #$00001234,d1
+        trap    #0
+        dc.w    $0088                          * Q$Seek: native local path lookup
+        bcs     Q9M_NativeFailed
+        moveq   #'k',d7
+        move.b  d7,$FFFFF006
+
+        move.w  d6,d0
+        moveq   #5,d1
+        lea     Q9M_OptBuffer(pc),a0
+        trap    #0
+        dc.w    $008d                          * Q$GetStt / SS.Pos
+        bcs     Q9M_NativeFailed
+        move.l  Q9M_OptBuffer(pc),d1
+        cmpi.l  #$00001234,d1
+        bne     Q9M_NativeFailed
+        moveq   #'!',d7
+        move.b  d7,$FFFFF006
+
+        move.w  d6,d0
+        moveq   #1,d1
+        lea     Q9M_WriteByte(pc),a0
+        trap    #0
+        dc.w    $008a                          * Q$Write
+        bcs     Q9M_NativeFailed
+        moveq   #'W',d7
+        move.b  d7,$FFFFF006
+
+        move.w  d6,d0
+        moveq   #5,d1
+        lea     Q9M_OptBuffer(pc),a0
+        trap    #0
+        dc.w    $008d                          * SS.Pos after Q$Write
+        bcs     Q9M_NativeFailed
+        move.l  Q9M_OptBuffer(pc),d1
+        cmpi.l  #$00001235,d1
+        bne     Q9M_NativeFailed
+        moveq   #'w',d7
+        move.b  d7,$FFFFF006
+
+
+        move.w  d6,d0
+        moveq   #2,d1
+        lea     Q9M_LineText(pc),a0
+        trap    #0
+        dc.w    $008c                          * Q$WritLn
+        bcs     Q9M_NativeFailed
+        moveq   #'L',d7
+        move.b  d7,$FFFFF006
+
+        move.w  d6,d0
+        moveq   #5,d1
+        lea     Q9M_OptBuffer(pc),a0
+        trap    #0
+        dc.w    $008d                          * SS.Pos after Q$WritLn
+        bcs     Q9M_NativeFailed
+        move.l  Q9M_OptBuffer(pc),d1
+        cmpi.l  #$00001237,d1
+        bne     Q9M_NativeFailed
+        moveq   #'l',d7
+        move.b  d7,$FFFFF006
+
+        move.w  d6,d0
+        clr.w   d1
+        lea     Q9M_OptBuffer(pc),a0
+        trap    #0
+        dc.w    $008d                          * Q$GetStt / SS_Opt
+        bcs     Q9M_NativeFailed
+        moveq   #'G',d7
+        move.b  d7,$FFFFF006
+
+        move.w  d6,d0
+        clr.w   d1
+        lea     Q9M_OptBuffer(pc),a0
+        trap    #0
+        dc.w    $008e                          * Q$SetStt / SS_Opt
+        bcs     Q9M_NativeFailed
+        moveq   #'S',d7
+        move.b  d7,$FFFFF006
+
+        move.w  d6,d0
+        trap    #0
+        dc.w    $0082                          * Q$Dup
+        bcs     Q9M_NativeFailed
+        move.w  d0,d5                           * duplicate local path
+        moveq   #'D',d7
+        move.b  d7,$FFFFF006
+
+        move.w  d5,d0
+        clr.w   d1
+        lea     Q9M_OptBuffer(pc),a0
+        trap    #0
+        dc.w    $008d                          * Q$GetStt on duplicated local path
+        bcs     Q9M_NativeFailed
+        moveq   #'t',d7
+        move.b  d7,$FFFFF006
+
+        move.w  d5,d0
+        clr.w   d1
+        lea     Q9M_OptBuffer(pc),a0
+        trap    #0
+        dc.w    $008e                          * Q$SetStt on duplicated local path
+        bcs     Q9M_NativeFailed
+        moveq   #'u',d7
+        move.b  d7,$FFFFF006
+
+        move.w  d5,d0
+        trap    #0
+        dc.w    $008f                          * Q$Close duplicate
+        bcs     Q9M_NativeFailed
+        moveq   #'C',d7
+        move.b  d7,$FFFFF006
+
+        move.w  d6,d0
+        trap    #0
+        dc.w    $008f                          * Q$Close original
+        bcs     Q9M_NativeFailed
+        moveq   #'c',d7
+        move.b  d7,$FFFFF006
+
+        moveq   #31,d0                         * unused path must be rejected
+        clr.l   d1
+        lea     Q9M_WriteByte(pc),a0
+        trap    #0
+        dc.w    $008a                          * Q$Write
+        bcc     Q9M_NativeFailed
+        moveq   #'e',d7
+        move.b  d7,$FFFFF006
+
+        moveq   #31,d0                         * invalid path must not block
+        clr.l   d1
+        lea     Q9M_ReadBuffer(pc),a0
+        trap    #0
+        dc.w    $008b                          * Q$ReadLn
+        bcc     Q9M_NativeFailed
+        moveq   #'r',d7
+        move.b  d7,$FFFFF006
+
+        moveq   #31,d0                         * invalid status path must fail
+        clr.w   d1
+        lea     Q9M_OptBuffer(pc),a0
+        trap    #0
+        dc.w    $008d                          * Q$GetStt / SS_Opt
+        bcc     Q9M_NativeFailed
+        moveq   #'g',d7
+        move.b  d7,$FFFFF006
+
+        moveq   #31,d0
+        clr.w   d1
+        lea     Q9M_OptBuffer(pc),a0
+        trap    #0
+        dc.w    $008e                          * Q$SetStt / SS_Opt
+        bcc     Q9M_NativeFailed
+        moveq   #'s',d7
+        move.b  d7,$FFFFF006
+
+        trap    #0
+        dc.w    $000c                          * Q$ID -> d0.w = own PID
+        bcs     Q9M_NativeFailed
+        move.w  d0,d3                           * retain own PID (d3 untouched by markers below)
+        moveq   #'I',d7
+        move.b  d7,$FFFFF006
+
+        move.w  d3,d0
+        moveq   #10,d1
+        trap    #0
+        dc.w    $000d                          * Q$SPrior: raise own priority to 10
+        bcs     Q9M_NativeFailed
+        moveq   #'P',d7
+        move.b  d7,$FFFFF006
+
+        moveq   #99,d0                         * invalid PID must be rejected
+        moveq   #10,d1
+        trap    #0
+        dc.w    $000d                          * Q$SPrior
+        bcc     Q9M_NativeFailed
+        moveq   #'p',d7
+        move.b  d7,$FFFFF006
+
+* Q$CmpNam: D1.w = pattern length, (A0) = pattern, (A1) = target. The pattern is deliberately
+* not NUL terminated, which is how a file manager passes a name it got from Q$PrsNam.
+        moveq   #7,d1                          * "startup" against itself
+        lea     Q9M_CmpTarget(pc),a0
+        lea     Q9M_CmpTarget(pc),a1
+        trap    #0
+        dc.w    $0011                          * Q$CmpNam
+        bcs     Q9M_NativeFailed
+        moveq   #'N',d7
+        move.b  d7,$FFFFF006
+
+        moveq   #5,d1                          * "star*" must match "startup"
+        lea     Q9M_CmpWild(pc),a0
+        lea     Q9M_CmpTarget(pc),a1
+        trap    #0
+        dc.w    $0011                          * Q$CmpNam
+        bcs     Q9M_NativeFailed
+        moveq   #'n',d7
+        move.b  d7,$FFFFF006
+
+        moveq   #4,d1                          * "stop" must not match
+        lea     Q9M_CmpOther(pc),a0
+        lea     Q9M_CmpTarget(pc),a1
+        trap    #0
+        dc.w    $0011                          * Q$CmpNam
+        bcc     Q9M_NativeFailed
+        moveq   #'x',d7
+        move.b  d7,$FFFFF006
+
+* Q$CpyMem: d0.w = owning PID, d1.l = byte count, (a0) = source in that
+* process, (a1) = own destination buffer.
+        move.w  d3,d0                          * own PID from Q$ID above
+        moveq   #4,d1
+        lea     Q9M_CmpTarget(pc),a0
+        lea     Q9M_CopyBuffer(pc),a1
+        trap    #0
+        dc.w    $001b                          * Q$CpyMem
+        bcs     Q9M_NativeFailed
+        lea     Q9M_CopyBuffer(pc),a0
+        move.b  (a0),d7                        * must be 's' of "startup"
+        cmpi.b  #'s',d7
+        bne     Q9M_NativeFailed
+        moveq   #'M',d7
+        move.b  d7,$FFFFF006
+
+        moveq   #99,d0                         * invalid PID must be rejected
+        moveq   #4,d1
+        lea     Q9M_CmpTarget(pc),a0
+        lea     Q9M_CopyBuffer(pc),a1
+        trap    #0
+        dc.w    $001b                          * Q$CpyMem
+        bcc     Q9M_NativeFailed
+        moveq   #'m',d7
+        move.b  d7,$FFFFF006
+
+* Q$SUser: d1.l = desired group/user ID.  The process starts as 0.0, so
+* the first change is allowed and the second one is not.
+        move.l  #$00030007,d1
+        trap    #0
+        dc.w    $001c                          * Q$SUser
+        bcs     Q9M_NativeFailed
+        moveq   #'U',d7
+        move.b  d7,$FFFFF006
+
+        trap    #0
+        dc.w    $000c                          * Q$ID -> d1.l = group/user
+        bcs     Q9M_NativeFailed
+        cmpi.l  #$00030007,d1                  * Q$ID must report the new ID
+        bne     Q9M_NativeFailed
+        moveq   #'V',d7
+        move.b  d7,$FFFFF006
+
+        moveq   #0,d1                          * no longer 0.0 -> must be refused
+        trap    #0
+        dc.w    $001c                          * Q$SUser
+        bcc     Q9M_NativeFailed
+        moveq   #'u',d7
+        move.b  d7,$FFFFF006
+
+* Q$CRC: d0.l = byte count, d1.l = accumulator, (a0) = data.  Running it
+* over a whole module including its own three CRC bytes must yield the
+* documented constant CRCCon ($00800FE3).  "hellosvc" is in the bootfile
+* next to this module, so Q$Link gives us a real module to check.
+        moveq   #0,d0                          * any type
+        lea     Q9M_CrcModName(pc),a0
+        trap    #0
+        dc.w    $0000                          * Q$Link -> a2 = module header
+        bcs     Q9M_NativeFailed
+        movea.l a2,a0                          * a0 = module start
+        move.l  $04(a2),d0                     * d0.l = M$Size, the whole module
+        moveq   #-1,d1                         * accumulator starts at -1
+        trap    #0
+        dc.w    $0017                          * Q$CRC
+        bcs     Q9M_NativeFailed
+        cmpi.l  #$00800FE3,d1                  * CRCCon: module is intact
+        bne     Q9M_NativeFailed
+        moveq   #'R',d7
+        move.b  d7,$FFFFF006
+
+* Q$UnLoad: d0.w = type/language, (a0) = module name.  Takes back the
+* Q$Link above, so the link count returns to where it started.
+        moveq   #0,d0
+        lea     Q9M_CrcModName(pc),a0
+        trap    #0
+        dc.w    $001d                          * Q$UnLoad
+        bcs     Q9M_NativeFailed
+        moveq   #'Y',d7
+        move.b  d7,$FFFFF006
+
+        moveq   #0,d0                          * unknown module must be rejected
+        lea     Q9M_NoSuchModule(pc),a0
+        trap    #0
+        dc.w    $001d                          * Q$UnLoad
+        bcc     Q9M_NativeFailed
+        moveq   #'y',d7
+        move.b  d7,$FFFFF006
+
+* Q$GPrDsc: d0.w = PID, d1.w = byte count, (a0) = buffer.  Copy our own
+* descriptor; its first word is P$ID, so it must equal our own PID.
+        move.w  d3,d0                          * own PID from Q$ID above
+        moveq   #2,d1
+        lea     Q9M_CopyBuffer(pc),a0
+        trap    #0
+        dc.w    $0018                          * Q$GPrDsc
+        bcs     Q9M_NativeFailed
+        lea     Q9M_CopyBuffer(pc),a0
+        cmp.w   (a0),d3                        * P$ID at offset 0 must be our PID
+        bne     Q9M_NativeFailed
+        moveq   #'D',d7
+        move.b  d7,$FFFFF006
+
+        moveq   #99,d0                         * invalid PID must be rejected
+        moveq   #2,d1
+        lea     Q9M_CopyBuffer(pc),a0
+        trap    #0
+        dc.w    $0018                          * Q$GPrDsc
+        bcc     Q9M_NativeFailed
+        moveq   #'d',d7
+        move.b  d7,$FFFFF006
+
+* Q$GModDr: d1.l = maximum bytes, (a0) = buffer.  The boot file holds
+* many modules, so the directory copy must not come back empty.
+        move.l  #32,d1
+        lea     Q9M_DirBuffer(pc),a0
+        trap    #0
+        dc.w    $001a                          * Q$GModDr
+        bcs     Q9M_NativeFailed
+        tst.l   d1                             * bytes actually copied
+        beq     Q9M_NativeFailed
+        moveq   #'B',d7
+        move.b  d7,$FFFFF006
+
+* Q$SetCRC: (a0) = module image.  Run it over a private image, not over
+* a live module: the manual warns that changing a known module's header
+* makes it inaccessible to everyone else.  Afterwards Q$CRC over the
+* whole image must yield CRCCon again.
+        lea     Q9M_FakeModule(pc),a0
+        trap    #0
+        dc.w    $0026                          * Q$SetCRC
+        bcs     Q9M_NativeFailed
+        lea     Q9M_FakeModule(pc),a0
+        moveq   #64,d0                         * the image is 64 bytes long
+        moveq   #-1,d1
+        trap    #0
+        dc.w    $0017                          * Q$CRC
+        bcs     Q9M_NativeFailed
+        cmpi.l  #$00800FE3,d1
+        bne     Q9M_NativeFailed
+        moveq   #'T',d7
+        move.b  d7,$FFFFF006
+
+* Q$Julian: d0.l = time (00hhmmss), d1.l = date (yyyymmdd).  1970-01-01
+* must give JULBASE (2440587), the documented value for
+* that day.
+        move.l  #$000C0000,d0                  * 12:00:00
+        move.l  #$07B20101,d1                  * 1970-01-01
+        trap    #0
+        dc.w    $0020                          * Q$Julian
+        bcs     Q9M_NativeFailed
+        cmpi.l  #2440587,d1                    * JULBASE
+        bne     Q9M_NativeFailed
+        cmpi.l  #43200,d0                      * 12 * 3600 seconds
+        bne     Q9M_NativeFailed
+        moveq   #'J',d7
+        move.b  d7,$FFFFF006
+
+* Q$Gregor is the inverse: feeding its own result back must restore the
+* values we started from.
+        trap    #0
+        dc.w    $0054                          * Q$Gregor
+        bcs     Q9M_NativeFailed
+        cmpi.l  #$07B20101,d1                  * 1970-01-01 again
+        bne     Q9M_NativeFailed
+        cmpi.l  #$000C0000,d0                  * 12:00:00 again
+        bne     Q9M_NativeFailed
+        moveq   #'G',d7
+        move.b  d7,$FFFFF006
+
+        move.l  #$00180000,d0                  * hour 24 must be rejected
+        move.l  #$07B20101,d1
+        trap    #0
+        dc.w    $0020                          * Q$Julian
+        bcc     Q9M_NativeFailed
+        moveq   #'j',d7
+        move.b  d7,$FFFFF006
+
+* Q$AllPrc: no input, (a2) = fresh descriptor.  Take one, hand it to
+* Q$AProc, then give it back with Q$DelPrc -- the descriptor never runs,
+* so nothing else in the system is disturbed.
+        trap    #0
+        dc.w    $004b                          * Q$AllPrc
+        bcs     Q9M_NativeFailed
+        move.l  a2,d4                          * keep the descriptor in d4
+        beq     Q9M_NativeFailed               * a null pointer would be a lie
+        moveq   #'A',d7
+        move.b  d7,$FFFFF006
+
+* Q$AProc: (a0) = descriptor.  A descriptor straight out of Q$AllPrc is
+* cleared, so it has no saved stack and is not runnable yet -- Q$AProc
+* must refuse it.  Accepting it would put a process into the ready queue
+* whose SavedSP is 0; the scheduler would switch to address 0 on the next
+* tick and die in a format error, far away from the cause (seen exactly
+* like that on 2026-09-18, which is why the check exists).
+        movea.l d4,a0
+        trap    #0
+        dc.w    $002c                          * Q$AProc
+        bcc     Q9M_NativeFailed
+        moveq   #'a',d7
+        move.b  d7,$FFFFF006
+
+* Q$DelPrc: d0.w = PID.  The descriptor carries its own P$ID at offset 0,
+* written by Q$AllPrc.
+        movea.l d4,a0
+        move.w  (a0),d0
+        trap    #0
+        dc.w    $004c                          * Q$DelPrc
+        bcs     Q9M_NativeFailed
+        moveq   #'Z',d7
+        move.b  d7,$FFFFF006
+
+        move.w  #999,d0                        * unknown PID must be rejected
+        trap    #0
+        dc.w    $004c                          * Q$DelPrc
+        bcc     Q9M_NativeFailed
+        moveq   #'z',d7
+        move.b  d7,$FFFFF006
+
+* Q$GPrDBT: d1.l = maximum bytes, (a0) = buffer.  At least this process
+* itself is in the table, so it must not come back empty.
+        move.l  #32,d1
+        lea     Q9M_DirBuffer(pc),a0
+        trap    #0
+        dc.w    $001f                          * Q$GPrDBT
+        bcs     Q9M_NativeFailed
+        tst.l   d1
+        beq     Q9M_NativeFailed
+        moveq   #'E',d7
+        move.b  d7,$FFFFF006
+
+* Q$SysID: (a0) = version buffer, (a1) = copyright buffer, d0/(a2)/(a3)
+* reserved and zero.  The version text must arrive and d2 must carry the
+* CPU type the boot ROM detected (non-zero on this board).
+        moveq   #0,d0
+        lea     Q9M_SysIDBuffer(pc),a0
+        lea     Q9M_SysIDBuffer2(pc),a1
+        suba.l  a2,a2
+        suba.l  a3,a3
+        trap    #0
+        dc.w    $0055                          * Q$SysID
+        bcs     Q9M_NativeFailed
+        lea     Q9M_SysIDBuffer(pc),a0
+        cmpi.b  #'Q',(a0)                      * "Q9-OS Version ..."
+        bne     Q9M_NativeFailed
+        tst.l   d2                             * processor identification
+        beq     Q9M_NativeFailed
+        moveq   #'Q',d7
+        move.b  d7,$FFFFF006
+
+* Q$FindPD: d0.w = path number, (a0) = table pointer, (a1) = descriptor.
+* Q$AllPD hands out a number first, so there is something to look up.
+        lea     Q9M_PathDbt(pc),a0
+        move.w  #8,(a0)                        * highest valid index
+        clr.w   2(a0)
+        trap    #0
+        dc.w    $0030                          * Q$AllPD -> d0.w = number, a1 = descriptor
+        bcs     Q9M_NativeFailed
+        move.w  d0,d5                          * keep the number
+        move.l  a1,d6                          * keep the descriptor
+        lea     Q9M_PathDbt(pc),a0
+        move.w  d5,d0
+        trap    #0
+        dc.w    $002f                          * Q$FindPD
+        bcs     Q9M_NativeFailed
+        move.l  a1,d0
+        cmp.l   d6,d0                          * must be the very same descriptor
+        bne     Q9M_NativeFailed
+        moveq   #'F',d7
+        move.b  d7,$FFFFF006
+
+        lea     Q9M_PathDbt(pc),a0
+        move.w  #7,d0                          * never allocated
+        trap    #0
+        dc.w    $002f                          * Q$FindPD
+        bcc     Q9M_NativeFailed
+        moveq   #'f',d7
+        move.b  d7,$FFFFF006
+
+* Q$RetPD: return the descriptor allocated above and check that the table slot is empty again.
+* This closes the descriptor life cycle of the I/O manager.
+        lea     Q9M_PathDbt(pc),a0
+        move.w  d5,d0
+        trap    #0
+        dc.w    $0031                          * Q$RetPD
+        bcs     Q9M_NativeFailed
+        moveq   #'R',d7
+        move.b  d7,$FFFFF006
+
+        lea     Q9M_PathDbt(pc),a0
+        move.w  d5,d0
+        trap    #0
+        dc.w    $002f                          * Q$FindPD must now fail
+        bcc     Q9M_NativeFailed
+        moveq   #'r',d7
+        move.b  d7,$FFFFF006
+
+* Q$SigMask: d1.l = 1 masks, -1 unmasks, 0 clears.  A critical section
+* the way a real caller would write it.
+        moveq   #0,d0
+        moveq   #1,d1
+        trap    #0
+        dc.w    $0057                          * Q$SigMask, mask
+        bcs     Q9M_NativeFailed
+        moveq   #0,d0
+        moveq   #-1,d1
+        trap    #0
+        dc.w    $0057                          * Q$SigMask, unmask
+        bcs     Q9M_NativeFailed
+        moveq   #0,d0
+        moveq   #0,d1
+        trap    #0
+        dc.w    $0057                          * Q$SigMask, clear
+        bcs     Q9M_NativeFailed
+        moveq   #'K',d7
+        move.b  d7,$FFFFF006
+
+* Q$Icpt: (a0) = intercept routine, (a6) = data area passed to it.
+* Returns the number of pending signals in d0; it cannot fail.
+        lea     Q9M_CopyBuffer(pc),a0          * any plausible routine address
+        trap    #0
+        dc.w    $0009                          * Q$Icpt
+        bcs     Q9M_NativeFailed
+        moveq   #'N',d7
+        move.b  d7,$FFFFF006
+
+* Q$Trans: d0.l = block size, d1.l = direction, (a0) = address.  This
+* machine has no second bus, so the translation is the identity -- the
+* address that comes back must be the one that went in.
+        lea     Q9M_CopyBuffer(pc),a0
+        move.l  a0,d5                          * remember what we passed in
+        move.l  #256,d0
+        moveq   #0,d1                          * local -> external
+        trap    #0
+        dc.w    $0060                          * Q$Trans
+        bcs     Q9M_NativeFailed
+        move.l  a0,d6
+        cmp.l   d5,d6
+        bne     Q9M_NativeFailed
+        cmpi.l  #256,d0                        * size must survive too
+        bne     Q9M_NativeFailed
+        moveq   #'X',d7
+        move.b  d7,$FFFFF006
+
+* Q$DatMod: d0.l = data size, d1.w = attr/rev, d2.w = access, d3.w =
+* type/language, (a0) = name.  The created module must afterwards be
+* findable by Q$Link under that very name -- the strongest check
+* available here, since Q$Link validates what the directory holds.
+        move.l  #64,d0
+        moveq   #1,d1
+        move.w  #$0555,d2
+        move.w  #$0400,d3                      * Q9_MT_DATA in the high byte
+        lea     Q9M_DatModName(pc),a0
+        trap    #0
+        dc.w    $0025                          * Q$DatMod
+        bcs     Q9M_NativeFailed
+        move.l  a2,d4                          * remember the module header
+        beq     Q9M_NativeFailed
+        moveq   #0,d0
+        lea     Q9M_DatModName(pc),a0
+        trap    #0
+        dc.w    $0000                          * Q$Link on the new module
+        bcs     Q9M_NativeFailed
+        move.l  a2,d0
+        cmp.l   d4,d0                          * must be the module we created
+        bne     Q9M_NativeFailed
+        moveq   #'W',d7
+        move.b  d7,$FFFFF006
+* Q$Alarm: d1.w = function code.  A$Set (1) with a signal in d2.w and an
+* interval in d3.l returns an alarm ID; A$Delete (0) takes it back.  The
+* alarm is deliberately never allowed to fire here -- the interval is far
+* longer than this test, and it is deleted right away.
+        moveq   #1,d1                          * A$Set
+        moveq   #0,d0
+        move.w  #99,d2                         * signal code
+        move.l  #30000,d3                      * interval in ticks, far beyond this test
+        trap    #0
+        dc.w    $0056                          * Q$Alarm
+        bcs     Q9M_NativeFailed
+        tst.l   d0                             * an alarm ID must come back
+        beq     Q9M_NativeFailed
+        moveq   #0,d1                          * A$Delete, d0 still holds the ID
+        trap    #0
+        dc.w    $0056                          * Q$Alarm
+        bcs     Q9M_NativeFailed
+        moveq   #'v',d7
+        move.b  d7,$FFFFF006
+
+* A$AtDate (3) takes a wall-clock moment instead of an interval: d4.l is
+* the date and d3.l the time, both field-coded the way Q$Time returns
+* them.  A day far in the future keeps it from ever firing here; it is
+* deleted right away, like the interval alarm above.
+        moveq   #3,d1                          * A$AtDate
+        moveq   #0,d0
+        move.w  #98,d2                         * signal code
+        move.l  #$000C1E00,d3                  * 12:30:00
+        move.l  #$08330101,d4                  * 2099-01-01, far beyond this test
+        trap    #0
+        dc.w    $0056                          * Q$Alarm
+        bcs     Q9M_NativeFailed
+        tst.l   d0                             * an alarm ID must come back
+        beq     Q9M_NativeFailed
+        moveq   #0,d1                          * A$Delete, d0 still holds the ID
+        trap    #0
+        dc.w    $0056                          * Q$Alarm
+        bcs     Q9M_NativeFailed
+        moveq   #'t',d7
+        move.b  d7,$FFFFF006
+
+* An impossible date must be refused rather than quietly rounded.
+        moveq   #3,d1                          * A$AtDate
+        moveq   #0,d0
+        move.w  #98,d2
+        move.l  #$000C1E00,d3
+        move.l  #$08330D01,d4                  * month 13
+        trap    #0
+        dc.w    $0056                          * Q$Alarm
+        bcc     Q9M_NativeFailed               * must be refused, not rounded
+        moveq   #'k',d7
+        move.b  d7,$FFFFF006
+
+* Q$STime (\$16) sets the system clock; Q$Time (\$15) must then return
+* exactly what was set.  That round trip is the whole point of keeping the
+* clock in software -- before it existed, Q$Time re-read the hardware on
+* every call and any Q$STime was lost.  Date and time are field-coded: a
+* byte each for month/day and hour/minute/second, year in the high word.
+        move.l  #$07E80304,d1                  * 2024-03-04
+        move.l  #$00050607,d0                  * 05:06:07
+        trap    #0
+        dc.w    $0016                          * Q$STime
+        bcs     Q9M_NativeFailed
+        moveq   #0,d0                          * Format 0: Gregorianisch
+        trap    #0
+        dc.w    $0015                          * Q$Time
+        bcs     Q9M_NativeFailed
+        cmpi.l  #$07E80304,d1                  * same date back
+        bne     Q9M_NativeFailed
+* The seconds field may already have advanced -- the clock runs.  Compare
+* only date, hour and minute, and allow the minute to be the next one.
+        move.l  d0,d2
+        andi.l  #$00FFFF00,d2
+        cmpi.l  #$00050600,d2
+        beq     Q9M_STimeOk
+        cmpi.l  #$00050700,d2
+        bne     Q9M_NativeFailed
+Q9M_STimeOk:
+        moveq   #'b',d7
+        move.b  d7,$FFFFF006
+
+* An impossible month must be refused rather than silently accepted.
+        move.l  #$07E80D04,d1                  * month 13
+        move.l  #$00050607,d0
+        trap    #0
+        dc.w    $0016                          * Q$STime
+        bcc     Q9M_NativeFailed
+        moveq   #'h',d7
+        move.b  d7,$FFFFF006
+
+* Q$GBlkMp ($19): the free memory report as mfree uses it. The buffer lies on the stack. D0
+* coming back as 16 proves that the kernel handler really ran: 16 is the allocation granularity
+* of this allocator.
+        lea     -64(sp),sp
+        movea.l sp,a0
+        moveq   #0,d0                          * report from address 0
+        moveq   #64,d1                         * buffer size
+        trap    #0
+        dc.w    $0019                          * Q$GBlkMp
+        bcs     Q9M_BlkMpFailed
+        cmpi.l  #16,d0                         * smallest allocation
+        bne     Q9M_BlkMpFailed
+        tst.l   d1                             * at least one fragment
+        beq     Q9M_BlkMpFailed
+        tst.l   d2                             * total RAM must be known
+        beq     Q9M_BlkMpFailed
+        tst.l   d3                             * and something must be free
+        beq     Q9M_BlkMpFailed
+        movea.l sp,a0
+        tst.l   (a0)                           * first pair: real address
+        beq     Q9M_BlkMpFailed
+        tst.l   4(a0)                          * and real size
+        beq     Q9M_BlkMpFailed
+        lea     64(sp),sp
+        moveq   #'i',d7
+        move.b  d7,$FFFFF006
+        bra     Q9M_BlkMpOk
+Q9M_BlkMpFailed:
+        lea     64(sp),sp
+        bra     Q9M_NativeFailed
+Q9M_BlkMpOk:
+
+* A buffer that cannot even hold the terminator must be refused, else the list would have no end.
+        lea     -64(sp),sp
+        movea.l sp,a0
+        moveq   #0,d0
+        moveq   #4,d1                          * too small for a pair
+        trap    #0
+        dc.w    $0019                          * Q$GBlkMp
+        lea     64(sp),sp
+        bcc     Q9M_NativeFailed               * must be refused
+        moveq   #'o',d7
+        move.b  d7,$FFFFF006
+
+* Q$Sema ($62). Only the paths that do not block the test process are checked here: V on a
+* semaphore without waiters, and the two refusals. P puts the caller to sleep until ANOTHER
+* process releases; that is covered by semtest.a and the host test.
+        lea     -64(sp),sp
+        movea.l sp,a0
+        moveq   #15,d2                         * clear the 64-byte semaphore structure
+Q9M_SemaClear:
+        clr.l   (a0)+
+        dbra    d2,Q9M_SemaClear
+
+        movea.l sp,a0
+        move.l  a0,d0                          * pointer to the structure
+        moveq   #2,d1                          * V: nobody waits
+        trap    #0
+        dc.w    $0062                          * Q$Sema
+        bcs     Q9M_SemaFailed
+        moveq   #'l',d7
+        move.b  d7,$FFFFF006
+
+        movea.l sp,a0
+        move.l  a0,d0
+        moveq   #7,d1                          * unknown operation
+        trap    #0
+        dc.w    $0062                          * Q$Sema
+        bcc     Q9M_SemaFailed                 * must be refused
+
+        moveq   #0,d0                          * null pointer
+        moveq   #2,d1
+        trap    #0
+        dc.w    $0062                          * Q$Sema
+        bcc     Q9M_SemaFailed                 * must be refused
+
+        lea     64(sp),sp
+        moveq   #'w',d7
+        move.b  d7,$FFFFF006
+        bra     Q9M_SemaOk
+Q9M_SemaFailed:
+        lea     64(sp),sp
+        bra     Q9M_NativeFailed
+Q9M_SemaOk:
+
+* Q$Mem (callcode $07): only the information request is supported (D0 = 0). The call must report
+* the data area size in D0.l and its upper bound in A1; A1 is cleared first so a stale value
+* cannot pass as a result. The bound must lie above the size, because it is the base of the area
+* plus that size.
+        moveq   #0,d0
+        suba.l  a1,a1                          * no stale value may pass
+        trap    #0
+        dc.w    $0007                          * Q$Mem, information request
+        bcs     Q9M_NativeFailed
+        tst.l   d0                             * a process always owns memory
+        beq     Q9M_NativeFailed
+        move.l  a1,d1                          * upper bound
+        beq     Q9M_NativeFailed
+        cmp.l   d0,d1                          * base + size must exceed size
+        bls     Q9M_NativeFailed
+        moveq   #'%',d7
+        move.b  d7,$FFFFF006
+
+* The other half of the same interface: every resize must fail with the documented code.
+        move.l  #$4000,d0                      * any non-zero request
+        trap    #0
+        dc.w    $0007                          * Q$Mem, resize attempt
+        bcc     Q9M_NativeFailed               * must NOT succeed
+        cmpi.w  #$00ed,d1                      * Q$NoRAM
+        bne     Q9M_NativeFailed
+        moveq   #'&',d7
+        move.b  d7,$FFFFF006
+
+        moveq   #3,d0                           * Read + write access
+        lea     Q9M_AttachName(pc),a0
+        trap    #0
+        dc.w    $0080                          * Q$Attach
+        bcs     Q9M_AttachFailed
+
+        moveq   #'@',d7
+        move.b  d7,$FFFFF006
+
+        trap    #0
+        dc.w    $0081                          * Q$Detach, A2 from Q$Attach
+        bcs     Q9M_DetachFailed
+
+        moveq   #'#',d7
+        move.b  d7,$FFFFF006
+
+* Q$Icpt/Q$RTE: enter an intercept routine and really RECEIVE a signal. The signal source is the
+* alarm: Q$Alarm fires from the timer interrupt while the receiver sleeps, which is exactly the
+* case the delivery is built for (see q9m68k_icpt.c); no second process is needed.
+* First show the tick counter of the kernel ($1BE0, see q9m68k_entry.a): a standing measurement,
+* not a test case.
+        move.b  ($1BE2).l,d0
+        bsr     Q9M_EmitHexByte
+        move.b  ($1BE3).l,d0
+        bsr     Q9M_EmitHexByte
+
+        lea     Q9M_IcptRoutine(pc),a0
+        trap    #0
+        dc.w    $0009                          * Q$Icpt
+        bcs     Q9M_NativeFailed
+        moveq   #'(',d7                        * routine entered
+        move.b  d7,$FFFFF006
+
+* The real proof: an alarm fires from the timer interrupt while this process sleeps. The routine
+* writes '*' and returns with Q$RTE; ')' behind it shows that the frame of the main program
+* survived the intercept.
+        moveq   #1,d1                          * alarm set
+        moveq   #0,d0
+        move.w  #17,d2                         * signal code
+        moveq   #5,d3                          * in 5 ticks
+        trap    #0
+        dc.w    $0056                          * Q$Alarm
+        bcs     Q9M_NativeFailed
+
+        move.l  #150,d0                        * longer than the alarm needs
+        trap    #0
+        dc.w    $000A                          * Q$Sleep: the alarm wakes early
+        moveq   #')',d7
+        move.b  d7,$FFFFF006
+
+* Check the clock separately with an OWN sleep without alarm: the alarm above wakes after 5 ticks,
+* the sleep then lasts 50 ms and the second rarely changes. Here it is two full seconds.
+        moveq   #0,d0                          * format 0: Gregorian
+        trap    #0
+        dc.w    $0015                          * Q$Time
+        move.l  d0,d4                          * keep the time
+
+        move.l  #200,d0                        * 2 seconds
+        trap    #0
+        dc.w    $000A                          * Q$Sleep
+        moveq   #0,d0                          * format 0: Gregorian
+        trap    #0
+        dc.w    $0015                          * Q$Time
+        cmp.l   d4,d0
+        beq     Q9M_ClockStood
+        moveq   #'>',d7                        * the clock runs
+        move.b  d7,$FFFFF006
+        bra     Q9M_ClockChecked
+Q9M_ClockStood:
+        moveq   #'<',d7                        * the clock stands
+        move.b  d7,$FFFFF006
+Q9M_ClockChecked:
+
+* Q$SigReset ($63) has no error case, also not without an open intercept.
+        trap    #0
+        dc.w    $0063                          * Q$SigReset
+        bcs     Q9M_NativeFailed
+        moveq   #'+',d7
+        move.b  d7,$FFFFF006
+
+* Q$STrap ($0E): enter an own handler for "illegal instruction" and then raise the exception on
+* purpose: the kernel redirects the exception frame to the handler of THIS process. A return to
+* the faulting code is not provided, so the handler jumps on to a fixed place, like longjmp().
+        suba.l  a0,a0                          * no own exception stack
+        lea     Q9M_ExcTable(pc),a1
+        trap    #0
+        dc.w    $000E                          * Q$STrap
+        bcs     Q9M_NativeFailed
+        moveq   #'T',d7                        * handler entered
+        move.b  d7,$FFFFF006
+
+* The real case: a deliberate illegal instruction. Without a handler the kernel stops with its
+* diagnosis; with one it jumps to the handler of this process, which writes 'i' and goes on.
+        dc.w    $4afc                          * ILLEGAL -> vector 4
+        bra     Q9M_NativeFailed               * going on at the faulting code would be wrong
+
+* Exception handler target of Q9M_ExcTable: writes 'i' and continues the test.
+Q9M_IllHandler:
+        moveq   #'i',d7                        * reached as soon as the exception arrives
+        move.b  d7,$FFFFF006
+
+Q9M_IllHandlerDone:
+
+* Q$Event ($53): create an event, signal, read, unlink and delete it: the full life cycle without
+* waiting.
+        moveq   #2,d1                          * event create
+        moveq   #5,d0                          * start value 5
+        move.w  #$FFFF,d2                      * wait increment -1
+        moveq   #1,d3                          * signal increment +1
+        lea     Q9M_EventName(pc),a0
+        trap    #0
+        dc.w    $0053                          * Q$Event
+        bcs     Q9M_NativeFailed
+        move.l  d0,d4                          * keep the id (D4 free here)
+        moveq   #'y',d7
+        move.b  d7,$FFFFF006
+
+        moveq   #8,d1                          * event signal
+        move.l  d4,d0
+        trap    #0
+        dc.w    $0053
+        bcs     Q9M_NativeFailed
+
+        moveq   #6,d1                          * event read
+        move.l  d4,d0
+        trap    #0
+        dc.w    $0053
+        bcs     Q9M_NativeFailed
+        cmpi.l  #6,d1                          * 5 + signal increment 1
+        bne     Q9M_NativeFailed
+        moveq   #'z',d7
+        move.b  d7,$FFFFF006
+
+* Event wait ($04) and relative event wait ($05), both in the NON blocking case: with the value
+* in the asked range the call returns at once, returns the value BEFORE the wait increment and
+* moves the event value on by that increment. The blocking case follows below with a second
+* process.
+        moveq   #4,d1                          * event wait
+        move.l  d4,d0
+        moveq   #0,d2                          * min 0
+        moveq   #10,d3                         * max 10: 6 is inside
+        trap    #0
+        dc.w    $0053
+        bcs     Q9M_NativeFailed
+        cmpi.l  #6,d1                          * value BEFORE the increment
+        bne     Q9M_NativeFailed
+
+        moveq   #5,d1                          * relative event wait: relative limits
+        move.l  d4,d0
+        moveq   #-5,d2                         * so [5-5, 5+5] = [0,10]
+        moveq   #5,d3
+        trap    #0
+        dc.w    $0053
+        bcs     Q9M_NativeFailed
+        cmpi.l  #5,d1                          * 6 was moved on by -1
+        bne     Q9M_NativeFailed
+
+        moveq   #6,d1                          * event read: twice -1
+        move.l  d4,d0
+        trap    #0
+        dc.w    $0053
+        bcs     Q9M_NativeFailed
+        cmpi.l  #4,d1
+        bne     Q9M_NativeFailed
+        moveq   #'=',d7
+        move.b  d7,$FFFFF006
+
+        moveq   #1,d1                          * event unlink: count to 0
+        move.l  d4,d0
+        trap    #0
+        dc.w    $0053
+        bcs     Q9M_NativeFailed
+
+        moveq   #3,d1                          * event delete
+        lea     Q9M_EventName(pc),a0
+        trap    #0
+        dc.w    $0053
+        bcs     Q9M_NativeFailed
+
+        moveq   #0,d1                          * event link: must find nothing any more
+        lea     Q9M_EventName(pc),a0
+        trap    #0
+        dc.w    $0053
+        bcc     Q9M_NativeFailed               * must fail
+        moveq   #'Y',d7
+        move.b  d7,$FFFFF006
+
+* The blocking branch of the event wait, with two processes (a waiter cannot wake itself): create
+* a second event "q9wait" with value 0, fork evsigtgt, then wait for the range [5,10]. The value
+* is outside, so this process is queued; the child sets 7 after a short delay and wakes it. The
+* proof is the ORDER on the console: 'p' and 'S' come from the child, '~' from here. '~' after
+* 'S' means this process really stood still and came back through the saved register set.
+        moveq   #2,d1                          * event create
+        moveq   #0,d0                          * start value 0: outside [5,10]
+        moveq   #0,d2                          * wait increment 0: the value
+        moveq   #1,d3                          * stays checkable after the wake
+        lea     Q9M_EvWaitName(pc),a0
+        trap    #0
+        dc.w    $0053                          * Q$Event
+        bcs     Q9M_NativeFailed
+        move.l  d0,d5                          * keep the id (D4 is used for Q$Fork)
+
+        moveq   #1,d0                          * type/language: program/object
+        moveq   #0,d1                          * no additional memory
+        moveq   #0,d2                          * no parameters
+        moveq   #0,d3                          * no paths
+        moveq   #0,d4                          * keep the priority
+        lea     Q9M_EvSigTgtName(pc),a0
+        suba.l  a1,a1
+        trap    #0
+        dc.w    $0003                          * Q$Fork
+        bcs     Q9M_NativeFailed
+
+        moveq   #4,d1                          * event wait: it stops here
+        move.l  d5,d0
+        moveq   #5,d2                          * min 5
+        moveq   #10,d3                         * max 10
+        trap    #0
+        dc.w    $0053
+        bcs     Q9M_NativeFailed
+        cmpi.l  #7,d1                          * exactly the value the child set
+        bne     Q9M_NativeFailed
+        moveq   #'~',d7
+        move.b  d7,$FFFFF006
+
+        moveq   #1,d1                          * event unlink
+        move.l  d5,d0
+        trap    #0
+        dc.w    $0053
+        bcs     Q9M_NativeFailed
+        moveq   #3,d1                          * event delete
+        lea     Q9M_EvWaitName(pc),a0
+        trap    #0
+        dc.w    $0053
+        bcs     Q9M_NativeFailed
+
+* Q$NProc ($2D), start next process: provable only from outside, the call does not return.
+* nproctgt is forked, writes 'n' and calls Q$NProc; being in no queue it then vanishes. The short
+* sleep afterwards gives up the CPU so the order is clear: 'n' must appear BEFORE the 'C' of
+* chaintgt, and 'N' nowhere. A Q$NProc without effect would show 'N'; a hang would keep this
+* process from coming back and the run would time out. Only all three observations together
+* prove the switch.
+        moveq   #1,d0                          * type/language: program/object
+        moveq   #0,d1                          * no additional memory
+        moveq   #0,d2                          * no parameters
+        moveq   #0,d3                          * no paths
+        moveq   #0,d4                          * keep the priority
+        lea     Q9M_NProcTgtName(pc),a0
+        suba.l  a1,a1
+        trap    #0
+        dc.w    $0003                          * Q$Fork
+        bcs     Q9M_NativeFailed
+
+        move.l  #100,d0                        * 1 second: give up the CPU
+        trap    #0
+        dc.w    $000A                          * Q$Sleep
+        moveq   #'m',d7                        * came back here
+        move.b  d7,$FFFFF006
+
+* Q$Chain ($05) comes LAST because it does not return: it replaces the program of this process
+* by chaintgt, which writes 'C' and ends. 'X' instead of 'C' means the jump arrived with wrong
+* registers (see chaintgt.a). First the refusal: a module that does not exist MUST return with
+* carry and leave the caller intact, else this process would stand without a program. That
+* order (get everything new first, only then remove the old) is the core of the implementation.
+
+        moveq   #1,d0                          * type/language: program/object
+        moveq   #0,d1                          * no additional memory
+        moveq   #0,d2                          * no parameters
+        moveq   #0,d3                          * no paths
+        moveq   #0,d4                          * keep the priority
+        lea     Q9M_NoSuchName(pc),a0
+        suba.l  a1,a1
+        trap    #0
+        dc.w    $0005                          * Q$Chain
+        bcc     Q9M_NativeFailed               * must be refused
+        moveq   #'e',d7                        * the caller still lives: that is the point
+        move.b  d7,$FFFFF006
+
+        moveq   #1,d0
+        moveq   #0,d1
+        moveq   #0,d2
+        moveq   #0,d3
+        moveq   #0,d4
+        lea     Q9M_ChainTgtName(pc),a0
+        suba.l  a1,a1
+        trap    #0
+        dc.w    $0005                          * Q$Chain: does not return
+        bra     Q9M_NativeFailed               * coming back would be an error
+
+Q9M_NativeFailed:
+        moveq   #'!',d7
+        move.b  d7,$FFFFF006
+        bra     Q9M_AttachExit
+
+Q9M_AttachFailed:
+        moveq   #'!',d7
+        move.b  d7,$FFFFF006
+        bra     Q9M_AttachExit
+
+Q9M_DetachFailed:
+        moveq   #'!',d7
+        move.b  d7,$FFFFF006
+
+Q9M_AttachExit:
+        moveq   #1,d1
+        trap    #0
+        dc.w    6                               * Q$Exit
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_EmitHex32
+* Description:  Writes D0.l as eight hex digits and a blank to the console UART; destroys D0/D2/D3.
+* Parameter:    D0.l value
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_EmitHex32:
+        move.l  d0,d3
+        moveq   #7,d2
+Q9M_EmitHex32Loop:
+        rol.l   #4,d3
+        move.l  d3,d0
+        andi.l  #$0f,d0
+        cmpi.b  #10,d0
+        blt     Q9M_EmitHex32Digit
+        addi.b  #'a'-10,d0
+        bra     Q9M_EmitHex32Out
+Q9M_EmitHex32Digit:
+        addi.b  #'0',d0
+Q9M_EmitHex32Out:
+        move.b  d0,$FFFFF006
+        dbra    d2,Q9M_EmitHex32Loop
+        moveq   #' ',d0
+        move.b  d0,$FFFFF006
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_EmitHexByte
+* Description:  Writes D0.b as two hex digits to the console UART; destroys D0/D2.
+* Parameter:    D0.b value
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_EmitHexByte:
+        move.b  d0,d2
+        lsr.b   #4,d0
+        bsr     Q9M_EmitHexNibble
+        move.b  d2,d0
+        andi.b  #$0f,d0
+        bsr     Q9M_EmitHexNibble
+        rts
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_EmitHexNibble
+* Description:  Writes the low nibble of D0.b as one hex digit to the console UART.
+* Parameter:    D0.b value
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_EmitHexNibble:
+        andi.b  #$0f,d0
+        cmpi.b  #10,d0
+        blt     Q9M_EmitHexDigit
+        addi.b  #'a'-10,d0
+        move.b  d0,$FFFFF006
+        rts
+Q9M_EmitHexDigit:
+        addi.b  #'0',d0
+        move.b  d0,$FFFFF006
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_IcptRoutine
+* Description:  Intercept routine (short and fast): writes '*' for the expected signal 17, else
+*               '!', and returns with Q$RTE.
+* Parameter:    D1.w signal code
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_IcptRoutine:
+        cmpi.w  #17,d1                         * exactly the sent signal?
+        bne     Q9M_IcptWrongSignal
+        moveq   #'*',d7
+        move.b  d7,$FFFFF006
+        bra     Q9M_IcptDone
+Q9M_IcptWrongSignal:
+        moveq   #'!',d7
+        move.b  d7,$FFFFF006
+Q9M_IcptDone:
+        trap    #0
+        dc.w    $001E                          * Q$RTE: back to the main program
+
+* Initialization table for Q$STrap: dc.w <vector offset>, <routine-*-4>. The second word is the
+* distance to the routine from four bytes behind the pair start, so the table is relocatable.
+* $10 = illegal instruction (vector 4).
+Q9M_ExcTable:
+        dc.w    $0010,Q9M_IllHandler-Q9M_ExcTable-4
+        dc.w    -1                             * end of the table
+
+Q9M_EvWaitName:
+        dc.b    "q9wait",0
+        dc.b    0
+Q9M_EvSigTgtName:
+        dc.b    "evsigtgt",0
+        dc.b    0
+Q9M_NProcTgtName:
+        dc.b    "nproctgt",0
+        dc.b    0
+Q9M_EventName:
+        dc.b    "q9test",0
+
+Q9M_ChainTgtName:
+        dc.b    "chaintgt",0
+
+Q9M_AttachModuleName:
+        dc.b    "iattachsvc",0
+
+        align
+Q9M_SsvcTable:
+        dc.w    $007f
+        dc.w    Q9M_SsvcRoutine-Q9M_SsvcTable-4
+        dc.w    $ffff
+
+Q9M_SsvcData:
+        dc.l    0
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_SsvcRoutine
+* Description:  Service $7F registered with Q$SSvc: writes '[' if A3 is the registered data
+*               pointer, else '?'.
+* Parameter:    A3 service data pointer
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_SsvcRoutine:
+        lea     Q9M_SsvcData(pc),a0
+        cmpa.l  a0,a3
+        bne     Q9M_SsvcBadData
+        moveq   #'[',d7
+        move.b  d7,$FFFFF006
+        rts
+Q9M_SsvcBadData:
+        moveq   #'?',d7
+        move.b  d7,$FFFFF006
+        rts
+
+Q9M_NoSuchName:
+        dc.b    "nonexistent_module",0
+
+Q9M_AttachName:
+        dc.b    "c0",0
+
+Q9M_PathName:
+        dc.b    "/term",0
+
+Q9M_DirName:
+        dc.b    "/dd",0
+
+Q9M_CmpTarget:
+        dc.b    "startup",0
+
+Q9M_CmpWild:
+        dc.b    "star*"
+
+Q9M_CmpOther:
+        dc.b    "stop"
+
+Q9M_CopyBuffer:
+        dc.b    0,0,0,0,0,0,0,0
+
+Q9M_CrcModName:
+        dc.b    "hellosvc",0
+
+Q9M_NoSuchModule:
+        dc.b    "no_module",0
+
+Q9M_DatModName:
+        dc.b    "q9shared",0
+
+Q9M_DirBuffer:
+        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+
+Q9M_SysIDBuffer:
+        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+Q9M_PathDbt:
+        dc.b    0,0,0,0
+        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+        dc.b    0,0,0,0
+
+Q9M_SysIDBuffer2:
+        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+
+* A private 64-byte module image for Q$SetCRC: valid sync word and size, everything else zero,
+* deliberately NOT a module known to the system. 64 bytes because the header alone is 48 and the
+* CRC takes 3 more. The align matters: a module image must start on an even address and Q$SetCRC
+* refuses an odd one. The name strings above add up to an odd length.
+        align
+Q9M_FakeModule:
+        dc.b    $4A,$FC,0,0                     * sync word
+        dc.b    0,0,0,64                        * M$Size = 64
+        dc.b    0,0,0,0,0,0,0,0
+        dc.b    0,0,0,0,0,0,0,0
+        dc.b    0,0,0,0,0,0,0,0
+        dc.b    0,0,0,0,0,0,0,0
+        dc.b    0,0,0,0,0,0,0,0
+        dc.b    0,0,0,0,0,0,0,0
+        dc.b    0,0,0,0,0,0,0,0
+
+Q9M_WriteByte:
+        dc.b    "w"
+
+Q9M_LineText:
+        dc.b    "l",$0d
+
+Q9M_ReadBuffer:
+        dc.b    0
+
+Q9M_OptBuffer:
+        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+
+        endsect
+

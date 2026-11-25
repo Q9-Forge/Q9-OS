@@ -1,0 +1,96 @@
+//-------------------------------------------------------------------------------------------------
+// File:         q9m68k_config.h
+//
+// Description:  Build-time selection of the kernel variant, allocator, CPU and MMU mode. Every
+//               kernel file includes it. Variant and allocator must be chosen explicitly with
+//               -D (no silent default, so the wrong variant is never built by accident).
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
+//
+// Kernel variant (one of):
+//   Q9M_KERNEL_ATOMIC       small: no debugger services, no multi-user protection, no MMU
+//                           protection, no module/user id checks
+//   Q9M_KERNEL_DEVELOPMENT  full: all of it, plus the memory/module trace on the console
+// Allocator (one of):
+//   Q9M_ALLOC_STANDARD      16-byte granularity
+//   Q9M_ALLOC_BUDDY         binary buddy (power-of-two blocks), not implemented yet
+// CPU: build.sh sets one Q9M_CPU_*; host tests default to the 68000. Q9M_HAS_MMU and
+// Q9M_HAS_FPU are set only by the CPU profile or an explicit override.
+
+#ifndef Q9KERNEL_CONFIG_H
+#define Q9KERNEL_CONFIG_H
+
+// Host tests do not run build.sh: default to the plain 68000 instruction set.
+#if !defined(Q9M_CPU_68000) && !defined(Q9M_CPU_68010) && \
+    !defined(Q9M_CPU_68020) && !defined(Q9M_CPU_68030) && \
+    !defined(Q9M_CPU_68040) && !defined(Q9M_CPU_68060) && \
+    !defined(Q9M_CPU_CPU32)
+#define Q9M_CPU_68000 1
+#endif
+
+#if ((defined(Q9M_CPU_68000) ? 1 : 0) + \
+     (defined(Q9M_CPU_68010) ? 1 : 0) + \
+     (defined(Q9M_CPU_68020) ? 1 : 0) + \
+     (defined(Q9M_CPU_68030) ? 1 : 0) + \
+     (defined(Q9M_CPU_68040) ? 1 : 0) + \
+     (defined(Q9M_CPU_68060) ? 1 : 0) + \
+     (defined(Q9M_CPU_CPU32) ? 1 : 0)) != 1
+#error "Exactly one Q9M_CPU_* target must be selected"
+#endif
+
+#if defined(Q9M_HAS_MMU) && defined(Q9M_CPU_68000)
+#error "Q9M_HAS_MMU is not allowed on a 68000 target"
+#endif
+#if defined(Q9M_HAS_MMU) && defined(Q9M_CPU_68010)
+#error "Q9M_HAS_MMU is not allowed on a 68010 target"
+#endif
+#if defined(Q9M_HAS_FPU) && (defined(Q9M_CPU_68000) || defined(Q9M_CPU_68010))
+#error "Q9M_HAS_FPU needs a CPU profile with FPU support or an external FPU build"
+#endif
+
+#if !defined(Q9M_MMU_FLAT) && !defined(Q9M_MMU_HARDWARE)
+#define Q9M_MMU_FLAT 1
+#endif
+#if defined(Q9M_MMU_FLAT) && defined(Q9M_MMU_HARDWARE)
+#error "Q9M_MMU_FLAT and Q9M_MMU_HARDWARE exclude each other"
+#endif
+#if defined(Q9M_MMU_HARDWARE) && !defined(Q9M_HAS_MMU)
+#error "Q9M_MMU_HARDWARE needs Q9M_HAS_MMU"
+#endif
+
+#if !defined(Q9M_KERNEL_ATOMIC) && !defined(Q9M_KERNEL_DEVELOPMENT)
+#error "No kernel variant selected: build with -DQ9M_KERNEL_ATOMIC or -DQ9M_KERNEL_DEVELOPMENT"
+#endif
+
+// Start with the real start-up process (1) or the old scheduler test processes (0).
+#ifndef Q9M_BOOT_STARTUP
+#define Q9M_BOOT_STARTUP 1
+#endif
+#if defined(Q9M_KERNEL_ATOMIC) && defined(Q9M_KERNEL_DEVELOPMENT)
+#error "Q9M_KERNEL_ATOMIC and Q9M_KERNEL_DEVELOPMENT exclude each other"
+#endif
+
+#if !defined(Q9M_ALLOC_STANDARD) && !defined(Q9M_ALLOC_BUDDY)
+#error "No allocator selected: build with -DQ9M_ALLOC_STANDARD or -DQ9M_ALLOC_BUDDY"
+#endif
+#if defined(Q9M_ALLOC_STANDARD) && defined(Q9M_ALLOC_BUDDY)
+#error "Q9M_ALLOC_STANDARD and Q9M_ALLOC_BUDDY exclude each other"
+#endif
+
+// Diagnosis output exists in the development kernel only.
+#if defined(Q9M_KERNEL_DEVELOPMENT)
+#define Q9M_MEMTRACE_COMPILETIME 1
+#else
+#define Q9M_MEMTRACE_COMPILETIME 0
+#endif
+
+#endif // Q9KERNEL_CONFIG_H

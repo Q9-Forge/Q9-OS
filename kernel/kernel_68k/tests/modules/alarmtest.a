@@ -1,0 +1,476 @@
+*--------------------------------------------------------------------------------------------------
+* File:         alarmtest.a
+*
+* Description:  Regression test of the Q$Alarm matrix live (user state, signal to the own program).
+*               The program sets an intercept routine (Q$Icpt, A6 = data area on the stack: +0
+*               signal count, +4 last signal code), sets one alarm per row of the matrix and waits
+*               for the counter in Q$Sleep steps (50 ticks). It measures in SECONDS of the system
+*               clock (Q$Time gives seconds only), so the intervals are whole seconds. Every line
+*               is "text XX" (XX = value hex).
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*
+*   set          set 200 ticks (2 s)                     "set elapsed=02|03"  "set sig=28"
+*   set256       set $80000200 (512/256 s = 2 s)         "set256 elapsed=02|03" (read as ticks it
+*                                                        would be 5 s)
+*   cycle        cycle 100 ticks until 3 signals arrived "cycle elapsed=03|04"  "cycle count=03";
+*                                                        delete; 3 s quiet: "cycle stopped=01"
+*   reset        set 1000 ticks, reset to 100 ticks, signal $29  "reset elapsed=01|02"
+*                                                        "reset sig=29"
+*   delete all   two alarms, delete with id 0, 3 s quiet "delete all stays=01"
+*   delete bad   delete with an unknown id               "delete bad err=XX"
+*   atjul        Q$Time + Q$Julian, target = now + 3 s   "atjul elapsed=02|03|04"
+*   atdate       target = now + 3 s as calendar fields   "atdate elapsed=02|03|04"
+*   errors       set with interval 0 / unknown function code / reset with unknown id:
+*                "set zero err=" "bad func err=" "reset bad err="
+*   End "alarmtest done 00".
+*--------------------------------------------------------------------------------------------------
+Q9Prgrm                 equ     1               * program module
+Q9Objct                 equ     1               * machine code
+Q9M_AlarmTestEdition    equ     1
+Q9M_AlarmTestStackSize  equ     $1000
+
+        psect   alarmtest,(Q9Prgrm<<8)!Q9Objct,(0<<8)!1,Q9M_AlarmTestEdition,Q9M_AlarmTestStackSize,Q9M_AlarmTestStart
+
+        vsect
+Q9M_AlarmTestData:
+        ds.l    1                               * placeholder: a program module needs a vsect
+        ends
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_AlarmTestStart
+* Description:  Runs the alarm matrix and reports every row.
+* Parameter:    -
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_AlarmTestStart:
+        lea     -32(sp),sp
+        movea.l sp,a3                           * A3 = data area (A3, D3-D7 survive service calls)
+        moveq   #7,d0
+        movea.l a3,a0
+Q9M_AlarmTestClear:
+        clr.l   (a0)+
+        dbra    d0,Q9M_AlarmTestClear
+        movea.l a3,a6                           * A6 = data area for the intercept routine
+        lea     Q9M_AlarmTestHandler(pc),a0
+        trap    #0
+        dc.w    $0009                            * Q$Icpt
+
+* Set, ticks
+        clr.l   (a3)
+        moveq   #1,d1                           * set
+        moveq   #40,d2                          * signal 40 = $28
+        move.l  #200,d3                         * 200 ticks
+        bsr     Q9M_AlarmTestStartTimer
+        bcs     Q9M_AlarmTestFail
+        moveq   #1,d1
+        moveq   #8,d2
+        bsr     Q9M_AlarmTestWait               * -> D0 = elapsed seconds
+        move.l  d0,d1
+        lea     Q9M_AlarmTestTxtSet(pc),a0
+        bsr     Q9M_AlarmTestReport
+        moveq   #0,d1
+        move.w  4(a3),d1
+        lea     Q9M_AlarmTestTxtSetSig(pc),a0
+        bsr     Q9M_AlarmTestReport
+
+* Set, 1/256 seconds (bit 31)
+        clr.l   (a3)
+        moveq   #1,d1
+        moveq   #40,d2
+        move.l  #$80000200,d3                   * 512/256 s = 2 s (read as ticks it would be 5.12 s)
+        bsr     Q9M_AlarmTestStartTimer
+        bcs     Q9M_AlarmTestFail
+        moveq   #1,d1
+        moveq   #8,d2
+        bsr     Q9M_AlarmTestWait
+        move.l  d0,d1
+        lea     Q9M_AlarmTestTxtSet256(pc),a0
+        bsr     Q9M_AlarmTestReport
+
+* Cycle
+        clr.l   (a3)
+        moveq   #2,d1                           * cycle
+        moveq   #40,d2
+        move.l  #100,d3                         * every 100 ticks
+        bsr     Q9M_AlarmTestStartTimer
+        bcs     Q9M_AlarmTestFail
+        move.l  d0,d7                           * D7 = alarm id
+        moveq   #3,d1
+        moveq   #8,d2
+        bsr     Q9M_AlarmTestWait
+        move.l  d0,d1
+        lea     Q9M_AlarmTestTxtCyc(pc),a0
+        bsr     Q9M_AlarmTestReport
+        move.l  d7,d0                           * delete with the id
+        moveq   #0,d1
+        bsr     Q9M_AlarmTestAlarm
+        bcs     Q9M_AlarmTestFail
+        move.l  (a3),8(a3)                      * keep the count after the delete (not in D6: that belongs to the wait function)
+        move.l  8(a3),d1
+        lea     Q9M_AlarmTestTxtCycCnt(pc),a0
+        bsr     Q9M_AlarmTestReport
+        move.l  #99999,d1                       * quiet: target out of reach, limit 3 s
+        moveq   #3,d2
+        bsr     Q9M_AlarmTestWait
+        moveq   #0,d1
+        move.l  8(a3),d0
+        cmp.l   (a3),d0                         * count unchanged?
+        bne.s   Q9M_AlarmTestCycNot
+        moveq   #1,d1
+Q9M_AlarmTestCycNot:
+        lea     Q9M_AlarmTestTxtCycStop(pc),a0
+        bsr     Q9M_AlarmTestReport
+
+* Reset
+        clr.l   (a3)
+        moveq   #1,d1
+        moveq   #40,d2
+        move.l  #1000,d3                        * long wait (10 s) ...
+        bsr     Q9M_AlarmTestStartTimer
+        bcs     Q9M_AlarmTestFail
+        move.l  d0,d7
+        moveq   #5,d1                           * ... shortened by reset to 1 s and signal 41 ($29)
+        move.l  d7,d0
+        moveq   #41,d2
+        move.l  #100,d3
+        bsr     Q9M_AlarmTestAlarm
+        bcs     Q9M_AlarmTestFail
+        moveq   #1,d1
+        moveq   #8,d2
+        bsr     Q9M_AlarmTestWait
+        move.l  d0,d1
+        lea     Q9M_AlarmTestTxtRst(pc),a0
+        bsr     Q9M_AlarmTestReport
+        moveq   #0,d1
+        move.w  4(a3),d1
+        lea     Q9M_AlarmTestTxtRstSig(pc),a0
+        bsr     Q9M_AlarmTestReport
+
+* Delete (all)
+        clr.l   (a3)
+        moveq   #1,d1
+        moveq   #40,d2
+        move.l  #200,d3
+        bsr     Q9M_AlarmTestStartTimer
+        bcs     Q9M_AlarmTestFail
+        moveq   #1,d1
+        moveq   #40,d2
+        move.l  #250,d3
+        bsr     Q9M_AlarmTestStartTimer
+        bcs     Q9M_AlarmTestFail
+        moveq   #0,d0                           * id 0 = all own alarms
+        moveq   #0,d1
+        bsr     Q9M_AlarmTestAlarm
+        bcs     Q9M_AlarmTestFail
+        move.l  #99999,d1
+        moveq   #4,d2
+        bsr     Q9M_AlarmTestWait
+        moveq   #0,d1
+        tst.l   (a3)
+        bne.s   Q9M_AlarmTestDelNot
+        moveq   #1,d1
+Q9M_AlarmTestDelNot:
+        lea     Q9M_AlarmTestTxtDelAll(pc),a0
+        bsr     Q9M_AlarmTestReport
+
+        move.l  #$7777,d0                       * delete with an unknown id
+        moveq   #0,d1
+        bsr     Q9M_AlarmTestAlarm
+        bsr     Q9M_AlarmTestErr                * D1 = error code or 0
+        lea     Q9M_AlarmTestTxtDelBad(pc),a0
+        bsr     Q9M_AlarmTestReport
+
+* At Julian
+        clr.l   (a3)
+        moveq   #0,d0                           * format 0: Gregorian without ticks
+        trap    #0
+        dc.w    $0015                            * Q$Time: D0 = 00hhmmss, D1 = yyyymmdd (fields)
+        trap    #0
+        dc.w    $0020                            * Q$Julian: D0 = seconds since midnight, D1 = Julian day number
+        bcs     Q9M_AlarmTestFail
+        move.l  d1,d4                           * day number
+        addq.l  #3,d0                           * target: in 3 seconds
+        move.l  d0,d3
+        moveq   #41,d2
+        moveq   #4,d1                           * at Julian
+        bsr     Q9M_AlarmTestStartTimer         * sets D0 = 0 and keeps the start time in D5
+        bcs     Q9M_AlarmTestFail
+        moveq   #1,d1
+        moveq   #8,d2
+        bsr     Q9M_AlarmTestWait
+        move.l  d0,d1
+        lea     Q9M_AlarmTestTxtAtJul(pc),a0
+        bsr     Q9M_AlarmTestReport
+
+* At date
+        clr.l   (a3)
+        moveq   #0,d0                           * format 0: Gregorian without ticks
+        trap    #0
+        dc.w    $0015                            * Q$Time
+        move.l  d1,d4                           * date (fields), unchanged
+        move.l  d0,d3                           * time 00hhmmss: add 3 seconds with carry
+        moveq   #3,d5
+        move.l  d3,d6
+        andi.l  #$ff,d6                         * seconds
+        add.l   d5,d6
+        cmpi.l  #60,d6
+        bcs.s   Q9M_AlarmTestNoCarry
+        subi.l  #60,d6                          * overflow into the minute (a carry into the hour is not handled)
+        addi.l  #$100,d3
+Q9M_AlarmTestNoCarry:
+        andi.l  #$ffffff00,d3
+        or.l    d6,d3
+        move.l  d3,d3
+        moveq   #41,d2
+        moveq   #3,d1                           * at date
+        bsr     Q9M_AlarmTestStartTimer
+        bcs     Q9M_AlarmTestFail
+        moveq   #1,d1
+        moveq   #8,d2
+        bsr     Q9M_AlarmTestWait
+        move.l  d0,d1
+        lea     Q9M_AlarmTestTxtAtDate(pc),a0
+        bsr     Q9M_AlarmTestReport
+
+* Error cases
+        moveq   #0,d0
+        moveq   #1,d1
+        moveq   #40,d2
+        moveq   #0,d3                           * set with interval 0
+        bsr     Q9M_AlarmTestAlarm
+        bsr     Q9M_AlarmTestErr
+        lea     Q9M_AlarmTestTxtZero(pc),a0
+        bsr     Q9M_AlarmTestReport
+        moveq   #0,d0
+        moveq   #9,d1                           * unknown function code
+        moveq   #40,d2
+        moveq   #10,d3
+        bsr     Q9M_AlarmTestAlarm
+        bsr     Q9M_AlarmTestErr
+        lea     Q9M_AlarmTestTxtFunc(pc),a0
+        bsr     Q9M_AlarmTestReport
+        move.l  #$7777,d0                       * reset with an unknown id
+        moveq   #5,d1
+        moveq   #40,d2
+        moveq   #10,d3
+        bsr     Q9M_AlarmTestAlarm
+        bsr     Q9M_AlarmTestErr
+        lea     Q9M_AlarmTestTxtRstBad(pc),a0
+        bsr     Q9M_AlarmTestReport
+
+        moveq   #0,d1
+        lea     Q9M_AlarmTestTxtDone(pc),a0
+        bsr     Q9M_AlarmTestReport
+Q9M_AlarmTestEnd:
+        lea     32(sp),sp
+        moveq   #0,d1
+        trap    #0
+        dc.w    6                                * Q$Exit
+
+Q9M_AlarmTestFail:
+        lea     Q9M_AlarmTestTxtFail(pc),a0     * D1.w = error code
+        bsr     Q9M_AlarmTestReport
+        bra     Q9M_AlarmTestEnd
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_AlarmTestHandler
+* Description:  Intercept routine: counts and keeps the signal, returns with Q$RTE.
+* Parameter:    D1.w signal code, A6 data area
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_AlarmTestHandler:
+        addq.l  #1,(a6)
+        move.w  d1,4(a6)
+        trap    #0
+        dc.w    $001e                            * Q$RTE
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_AlarmTestAlarm
+* Description:  Calls Q$Alarm.
+* Parameter:    D0 id, D1 function, D2 signal, D3 interval/time, D4 date
+* Return:       D0 id; carry on error (D1.w code)
+*--------------------------------------------------------------------------------------------------
+Q9M_AlarmTestAlarm:
+        trap    #0
+        dc.w    $0056
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_AlarmTestStartTimer
+* Description:  Starts an alarm with D0 = 0 and keeps the start time in D5.
+* Parameter:    D1 function, D2 signal, D3 interval
+* Return:       as Q9M_AlarmTestAlarm, D5 start time
+*--------------------------------------------------------------------------------------------------
+Q9M_AlarmTestStartTimer:
+        moveq   #0,d0
+        bsr     Q9M_AlarmTestAlarm
+        bcs.s   Q9M_AlarmTestStartRts
+        movem.l d0,-(sp)
+        bsr     Q9M_AlarmTestNow
+        move.l  d0,d5                           * start time (seconds)
+        movem.l (sp)+,d0
+        andi    #$fe,ccr
+Q9M_AlarmTestStartRts:
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_AlarmTestErr
+* Description:  After a Q$Alarm call: D1 = error code if carry, else 0.
+* Parameter:    carry, D1 from Q$Alarm
+* Return:       D1 error code or 0
+*--------------------------------------------------------------------------------------------------
+Q9M_AlarmTestErr:
+        bcs.s   Q9M_AlarmTestErrHave
+        moveq   #0,d1
+Q9M_AlarmTestErrHave:
+        andi.l  #$ff,d1
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_AlarmTestNow
+* Description:  Returns the seconds since midnight (binary).
+* Parameter:    -
+* Return:       D0 seconds
+*--------------------------------------------------------------------------------------------------
+Q9M_AlarmTestNow:
+        movem.l d1-d2,-(sp)
+        moveq   #0,d0                            * format 0: Gregorian
+        trap    #0
+        dc.w    $0015                            * Q$Time: D0 = 00hhmmss
+        move.l  d0,d2
+        lsr.l   #8,d2                           * D2 = 00hhmm
+        andi.l  #$ff,d0                         * ss
+        move.l  d2,d1
+        andi.l  #$ff,d1                         * mm
+        mulu    #60,d1
+        add.l   d1,d0
+        lsr.l   #8,d2
+        andi.l  #$ff,d2                         * hh
+        mulu    #3600,d2
+        add.l   d2,d0
+        movem.l (sp)+,d1-d2
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_AlarmTestWait
+* Description:  Waits until the counter reaches the target or the time limit ends.
+* Parameter:    D1 target, D2 time limit in seconds, D5 start
+* Return:       D0 elapsed seconds since the start
+*--------------------------------------------------------------------------------------------------
+Q9M_AlarmTestWait:
+        move.l  d5,d3                           * start time
+        bsr     Q9M_AlarmTestStartIfZero
+        move.l  d3,d4
+        add.l   d2,d4                           * deadline
+        move.l  d1,d6                           * target
+Q9M_AlarmTestWaitLoop:
+        cmp.l   (a3),d6
+        ble.s   Q9M_AlarmTestWaitDone           * count >= target
+        bsr     Q9M_AlarmTestNow
+        cmp.l   d4,d0
+        bcc.s   Q9M_AlarmTestWaitDone           * deadline passed
+        moveq   #50,d0                          * sleep 0.5 s (ended early by the signal)
+        trap    #0
+        dc.w    $000a                            * Q$Sleep
+        bra.s   Q9M_AlarmTestWaitLoop
+Q9M_AlarmTestWaitDone:
+        bsr     Q9M_AlarmTestNow
+        sub.l   d3,d0
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_AlarmTestStartIfZero
+* Description:  Takes the current time as start if the start time D3 is 0 (no alarm started).
+* Parameter:    D3 start time
+* Return:       D3 start time
+*--------------------------------------------------------------------------------------------------
+Q9M_AlarmTestStartIfZero:
+        tst.l   d3
+        bne.s   Q9M_AlarmTestSIZRts
+        bsr     Q9M_AlarmTestNow
+        move.l  d0,d3
+Q9M_AlarmTestSIZRts:
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_AlarmTestReport
+* Description:  Writes text + two hex digits + CR to path 1.
+* Parameter:    A0 text (NUL terminated), D1 value
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_AlarmTestReport:
+        movem.l d0-d2/a0-a1,-(sp)
+        lea     -48(sp),sp
+        movea.l sp,a1
+Q9M_AlarmTestCopy:
+        move.b  (a0)+,d2
+        beq.s   Q9M_AlarmTestCopyEnd
+        move.b  d2,(a1)+
+        bra.s   Q9M_AlarmTestCopy
+Q9M_AlarmTestCopyEnd:
+        move.w  d1,d2
+        lsr.w   #4,d2
+        andi.w  #$f,d2
+        move.b  Q9M_AlarmTestHex(pc,d2.w),(a1)+
+        andi.w  #$f,d1
+        move.b  Q9M_AlarmTestHex(pc,d1.w),(a1)+
+        move.b  #$0d,(a1)+
+        move.l  a1,d1
+        movea.l sp,a0
+        sub.l   a0,d1                           * D1.l = length
+        moveq   #1,d0
+        trap    #0
+        dc.w    $008c                            * Q$WritLn
+        lea     48(sp),sp
+        movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+Q9M_AlarmTestHex:
+        dc.b    "0123456789ABCDEF"
+Q9M_AlarmTestTxtSet:
+        dc.b    "set elapsed=",0
+Q9M_AlarmTestTxtSetSig:
+        dc.b    "set sig=",0
+Q9M_AlarmTestTxtSet256:
+        dc.b    "set256 elapsed=",0
+Q9M_AlarmTestTxtCyc:
+        dc.b    "cycle elapsed=",0
+Q9M_AlarmTestTxtCycCnt:
+        dc.b    "cycle count=",0
+Q9M_AlarmTestTxtCycStop:
+        dc.b    "cycle stopped=",0
+Q9M_AlarmTestTxtRst:
+        dc.b    "reset elapsed=",0
+Q9M_AlarmTestTxtRstSig:
+        dc.b    "reset sig=",0
+Q9M_AlarmTestTxtDelAll:
+        dc.b    "delete all stays=",0
+Q9M_AlarmTestTxtDelBad:
+        dc.b    "delete bad err=",0
+Q9M_AlarmTestTxtAtJul:
+        dc.b    "atjul elapsed=",0
+Q9M_AlarmTestTxtAtDate:
+        dc.b    "atdate elapsed=",0
+Q9M_AlarmTestTxtZero:
+        dc.b    "set zero err=",0
+Q9M_AlarmTestTxtFunc:
+        dc.b    "bad func err=",0
+Q9M_AlarmTestTxtRstBad:
+        dc.b    "reset bad err=",0
+Q9M_AlarmTestTxtDone:
+        dc.b    "alarmtest done ",0
+Q9M_AlarmTestTxtFail:
+        dc.b    "alarmtest failed err=",0
+
+        endsect
+

@@ -1,0 +1,115 @@
+*--------------------------------------------------------------------------------------------------
+* File:         icptrte.a
+*
+* Description:  Regression test: a second signal arrives while the intercept routine runs, then
+*               Q$RTE. The test sets the intercept, sends signal 32 to itself and sleeps; the
+*               routine runs for 32, sends signal 33 to itself (only stored) and calls Q$RTE.
+*               Q9M_IcptReturn finds the pending signal and delivers it at once: the new frame lies
+*               at (old saved SP - 68), where the stack of the still running routine and the C call
+*               chain of Q$RTE are. Same error class as in icptsleep.a.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*
+* Expected output (one line each):
+*     h32
+*     h33
+*     main done
+*--------------------------------------------------------------------------------------------------
+Q9Prgrm                 equ     1               * program module
+Q9Objct                 equ     1               * machine code
+Q9M_RteEdition          equ     1
+Q9M_RteStackSize        equ     $1000
+
+        psect   icptrte,(Q9Prgrm<<8)!Q9Objct,(0<<8)!1,Q9M_RteEdition,Q9M_RteStackSize,Q9M_RteStart
+
+        vsect
+Q9M_RteData:
+        ds.l    1                               * placeholder: a program module needs a vsect
+        ends
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_RteStart
+* Description:  Sets the intercept, signals itself, sleeps and reports "main done".
+* Parameter:    -
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_RteStart:
+        lea     Q9M_RteHandler(pc),a0           * (A0) = intercept routine, A6 stays the data area
+        trap    #0
+        dc.w    $09                              * Q$Icpt
+        bcs     Q9M_RteFail
+        trap    #0
+        dc.w    $0c                              * Q$ID -> D0.w = own process id
+        bcs     Q9M_RteFail
+        move.w  #32,d1                          * signal 32 to itself
+        trap    #0
+        dc.w    $08                              * Q$Send
+        bcs     Q9M_RteFail
+        moveq   #10,d0
+        trap    #0
+        dc.w    $0a                              * Q$Sleep: back at once with a pending signal
+        lea     Q9M_RteTextDone(pc),a0
+        move.l  #Q9M_RteDoneLen,d1
+        moveq   #1,d0
+        trap    #0
+        dc.w    $008c                            * Q$WritLn
+        moveq   #0,d1
+        trap    #0
+        dc.w    6                                * Q$Exit
+
+Q9M_RteFail:
+        trap    #0
+        dc.w    6                                * Q$Exit, D1 = error code of the call
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_RteHandler
+* Description:  Intercept routine: for signal 32 reports and sends signal 33 to its own running
+*               process; for 33 it only reports. Both end with Q$RTE.
+* Parameter:    D1.w signal code
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_RteHandler:
+        cmp.w   #33,d1
+        beq.s   Q9M_RteHandler33
+        lea     Q9M_RteText32(pc),a0
+        move.l  #Q9M_RteText32Len,d1
+        moveq   #1,d0
+        trap    #0
+        dc.w    $008c                            * Q$WritLn "h32"
+        trap    #0
+        dc.w    $0c                              * Q$ID -> D0.w
+        move.w  #33,d1
+        trap    #0
+        dc.w    $08                              * Q$Send signal 33 to itself: stays pending
+        trap    #0
+        dc.w    $1e                              * Q$RTE -> delivers signal 33 again at once
+Q9M_RteHandler33:
+        lea     Q9M_RteText33(pc),a0
+        move.l  #Q9M_RteText33Len,d1
+        moveq   #1,d0
+        trap    #0
+        dc.w    $008c                            * Q$WritLn "h33"
+        trap    #0
+        dc.w    $1e                              * Q$RTE
+
+Q9M_RteText32:
+        dc.b    "h32",$0d
+Q9M_RteText32Len        equ     4
+Q9M_RteText33:
+        dc.b    "h33",$0d
+Q9M_RteText33Len        equ     4
+Q9M_RteTextDone:
+        dc.b    "main done",$0d
+Q9M_RteDoneLen          equ     10
+
+        endsect
+

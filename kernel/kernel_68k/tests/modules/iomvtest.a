@@ -1,0 +1,178 @@
+*--------------------------------------------------------------------------------------------------
+* File:         iomvtest.a
+*
+* Description:  Regression test of the call contract between the kernel and an external service or
+*               the I/O manager (docs/KERNEL_IOMAN_CONTRACT.md). Calls test handler $73 of os9p2.a
+*               through the real trap path of the kernel and checks both directions. Without os9p2
+*               in the boot file it reports "vt svc err=D0".
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*
+*   input (bit mask of the handler, R$d2): "vt in=FF": A6=0, A4=current process, callcode and
+*       path index in R$a7, A3=static, A0 from the frame, depth >= 1, D1 unchanged
+*   success: "vt ok cc=00" (carry clear), "vt d1=11" (D1 = register value of the handler, not
+*       R$d1 = $2222), "vt a1=01" (A1 = $A1A1A1A1 written back from the frame), "vt keep=01"
+*       (A2-A6/D3-D7 unchanged)
+*   error: "vt err cc=01" (carry set), "vt err d1=E7" (error code in the register)
+*   "iomvtest done 00"
+*--------------------------------------------------------------------------------------------------
+Q9Prgrm                 equ     1               * program module
+Q9Objct                 equ     1               * machine code
+Q9M_VTEdition           equ     1
+Q9M_VTStackSize         equ     $400
+
+        psect   iomvtest,(Q9Prgrm<<8)!Q9Objct,(0<<8)!1,Q9M_VTEdition,Q9M_VTStackSize,Q9M_VTStart
+
+        vsect
+Q9M_VTData:
+        ds.l    1                               * placeholder: a program module needs a vsect
+        ends
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_VTStart
+* Description:  Calls service $73 for the success and the error case and reports every check.
+* Parameter:    -
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_VTStart:
+* Success case
+        move.w  #$1234,d0                       * path index word (lands in the low word of R$a7)
+        moveq   #0,d1                           * 0 = ask for success
+        lea     Q9M_VTStart(pc),a0              * any recognizable A0 value
+        movea.l #$5a5a5a5a,a1
+        move.l  #$33333333,d3
+        move.l  #$77777777,d7
+        movea.l #$22222222,a2
+        trap    #0
+        dc.w    $0073
+        bcc.s   Q9M_VTOk
+        cmpi.w  #$00d0,d1
+        bne.s   Q9M_VTOk
+        lea     Q9M_VTTxtNoSvc(pc),a0
+        bsr     Q9M_VTReport
+        bra     Q9M_VTDone
+Q9M_VTOk:
+        scs     d6                              * $FF if carry is set
+        move.l  d1,d5
+        move.l  d2,d1
+        lea     Q9M_VTTxtIn(pc),a0
+        bsr     Q9M_VTReport
+        move.w  d6,d1
+        andi.w  #1,d1
+        lea     Q9M_VTTxtOkCC(pc),a0
+        bsr     Q9M_VTReport
+        moveq   #0,d1
+        cmpi.l  #$00001111,d5
+        bne.s   Q9M_VTD1
+        moveq   #$11,d1
+Q9M_VTD1:
+        lea     Q9M_VTTxtD1(pc),a0
+        bsr     Q9M_VTReport
+        moveq   #0,d1
+        cmpa.l  #$a1a1a1a1,a1
+        bne.s   Q9M_VTA1
+        moveq   #1,d1
+Q9M_VTA1:
+        lea     Q9M_VTTxtA1(pc),a0
+        bsr     Q9M_VTReport
+        moveq   #0,d1
+        cmpi.l  #$33333333,d3
+        bne.s   Q9M_VTKeep
+        cmpi.l  #$77777777,d7
+        bne.s   Q9M_VTKeep
+        cmpa.l  #$22222222,a2
+        bne.s   Q9M_VTKeep
+        moveq   #1,d1
+Q9M_VTKeep:
+        lea     Q9M_VTTxtKeep(pc),a0
+        bsr     Q9M_VTReport
+
+* Error case
+        move.w  #$1234,d0
+        moveq   #1,d1                           * <> 0 = ask for an error
+        lea     Q9M_VTStart(pc),a0
+        trap    #0
+        dc.w    $0073
+        scs     d6
+        move.l  d1,d5
+        move.w  d6,d1
+        andi.w  #1,d1
+        lea     Q9M_VTTxtErrCC(pc),a0
+        bsr     Q9M_VTReport
+        move.l  d5,d1
+        lea     Q9M_VTTxtErrD1(pc),a0
+        bsr     Q9M_VTReport
+
+Q9M_VTDone:
+        moveq   #0,d1
+        lea     Q9M_VTTxtDone(pc),a0
+        bsr     Q9M_VTReport
+        moveq   #0,d1
+        trap    #0
+        dc.w    6                                * Q$Exit
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_VTReport
+* Description:  Writes text + two hex digits + CR to path 1.
+* Parameter:    A0 text (NUL terminated), D1 value
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_VTReport:
+        movem.l d0-d2/a0-a1,-(sp)
+        lea     -48(sp),sp
+        movea.l sp,a1
+Q9M_VTCopy:
+        move.b  (a0)+,d2
+        beq.s   Q9M_VTCopyEnd
+        move.b  d2,(a1)+
+        bra.s   Q9M_VTCopy
+Q9M_VTCopyEnd:
+        move.w  d1,d2
+        lsr.w   #4,d2
+        andi.w  #$f,d2
+        move.b  Q9M_VTHex(pc,d2.w),(a1)+
+        andi.w  #$f,d1
+        move.b  Q9M_VTHex(pc,d1.w),(a1)+
+        move.b  #$0d,(a1)+
+        move.l  a1,d1
+        movea.l sp,a0
+        sub.l   a0,d1                           * D1.l = length
+        moveq   #1,d0
+        trap    #0
+        dc.w    $008c                            * Q$WritLn
+        lea     48(sp),sp
+        movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+Q9M_VTHex:
+        dc.b    "0123456789ABCDEF"
+Q9M_VTTxtIn:
+        dc.b    "vt in=",0
+Q9M_VTTxtOkCC:
+        dc.b    "vt ok cc=",0
+Q9M_VTTxtD1:
+        dc.b    "vt d1=",0
+Q9M_VTTxtA1:
+        dc.b    "vt a1=",0
+Q9M_VTTxtKeep:
+        dc.b    "vt keep=",0
+Q9M_VTTxtErrCC:
+        dc.b    "vt err cc=",0
+Q9M_VTTxtErrD1:
+        dc.b    "vt err d1=",0
+Q9M_VTTxtNoSvc:
+        dc.b    "vt svc err=",0
+Q9M_VTTxtDone:
+        dc.b    "iomvtest done ",0
+
+        endsect
+

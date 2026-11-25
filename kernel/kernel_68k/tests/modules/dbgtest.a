@@ -1,0 +1,343 @@
+*--------------------------------------------------------------------------------------------------
+* File:         dbgtest.a
+*
+* Description:  Regression test of Q$DFork, Q$DExec and Q$DExit live. Output lines "text XX" (XX =
+*               value hex, lowest byte). The child is dbgchild.a: moveq d3 (+0), four addq d3
+*               (+2/+4/+6/+8), moveq d1 (+10), Q$Exit (+12). Register buffer offsets: R$d0=$00,
+*               R$a0=$20, R$sr=$40, R$pc=$42.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*
+*   Round 1 (single step): Q$Load + Q$DFork -> "dfork err="; Q$DExec with 2 instructions ->
+*     "step1 executed=02 remaining=00 d3=01 pc+=04"; with 1 instruction -> "step2 d3=02 pc+=06";
+*     continuous (D1 = 0) up to the Q$Exit -> "run carry=01" (child ended); Q$DExit ->
+*     "dexit err=00"; again -> "dexit again err=E0" (bad process id).
+*   Round 2 (breakpoints): new child; list [+8], D1 = 0 -> "bp executed=04 remaining=00 d3=03
+*     pc+=08"; list [+10], D1 = 100 -> "bp2 executed=05 remaining=63 pc+=0A" (rest = budget minus
+*     the ONE newly executed instruction); Q$DExec on an unknown PID -> "bad pid err=E0"; Q$DExit
+*     -> "dexit2 err=00".
+*   "dbgtest done 00"
+*--------------------------------------------------------------------------------------------------
+Q9Prgrm                 equ     1               * program module
+Q9Objct                 equ     1               * machine code
+Q9M_DbgTestEdition      equ     1
+Q9M_DbgTestStackSize    equ     $1000
+
+        psect   dbgtest,(Q9Prgrm<<8)!Q9Objct,(0<<8)!1,Q9M_DbgTestEdition,Q9M_DbgTestStackSize,Q9M_DbgTestStart
+
+        vsect
+Q9M_DbgTestData:
+        ds.l    1                               * placeholder: a program module needs a vsect
+        ends
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_DbgTestStart
+* Description:  Runs the single step and the breakpoint round and reports every step.
+* Parameter:    -
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_DbgTestStart:
+        lea     -72(sp),sp
+        movea.l sp,a3                           * A3 = register buffer (A3 and D6/D7 survive service calls)
+* Round 1: single step
+        bsr     Q9M_DbgTestStartChild
+        bcs     Q9M_DbgTestFail
+        moveq   #0,d1
+        lea     Q9M_DbgTestTxtFork(pc),a0
+        bsr     Q9M_DbgTestReport
+
+        moveq   #2,d1                           * two instructions (moveq, addq)
+        moveq   #0,d2
+        suba.l  a0,a0
+        bsr     Q9M_DbgTestExec
+        bcs     Q9M_DbgTestFail
+        move.l  d0,d4                           * executed
+        move.l  d1,d5                           * remaining
+        move.l  d4,d1
+        lea     Q9M_DbgTestTxtS1Exec(pc),a0
+        bsr     Q9M_DbgTestReport
+        move.l  d5,d1
+        lea     Q9M_DbgTestTxtS1Rem(pc),a0
+        bsr     Q9M_DbgTestReport
+        move.l  12(a3),d1                       * child D3
+        lea     Q9M_DbgTestTxtS1D3(pc),a0
+        bsr     Q9M_DbgTestReport
+        move.l  $42(a3),d1
+        sub.l   d7,d1                           * PC progress
+        lea     Q9M_DbgTestTxtS1Pc(pc),a0
+        bsr     Q9M_DbgTestReport
+
+        moveq   #1,d1                           * one more instruction
+        moveq   #0,d2
+        suba.l  a0,a0
+        bsr     Q9M_DbgTestExec
+        bcs     Q9M_DbgTestFail
+        move.l  12(a3),d1
+        lea     Q9M_DbgTestTxtS2D3(pc),a0
+        bsr     Q9M_DbgTestReport
+        move.l  $42(a3),d1
+        sub.l   d7,d1
+        lea     Q9M_DbgTestTxtS2Pc(pc),a0
+        bsr     Q9M_DbgTestReport
+
+        moveq   #0,d1                           * continuous up to the Q$Exit of the child
+        moveq   #0,d2
+        suba.l  a0,a0
+        bsr     Q9M_DbgTestExec
+        scs     d1                              * FF if carry is set: child ended
+        andi.l  #1,d1
+        lea     Q9M_DbgTestTxtRun(pc),a0
+        bsr     Q9M_DbgTestReport
+
+        bsr     Q9M_DbgTestDExit
+        bcs     Q9M_DbgTestFail
+        moveq   #0,d1
+        lea     Q9M_DbgTestTxtExit(pc),a0
+        bsr     Q9M_DbgTestReport
+        bsr     Q9M_DbgTestDExit                * second Q$DExit: the child is gone
+        bcc     Q9M_DbgTestFail
+        lea     Q9M_DbgTestTxtExit2(pc),a0      * D1.w = bad process id
+        bsr     Q9M_DbgTestReport
+* Round 2: breakpoints
+        bsr     Q9M_DbgTestStartChild
+        bcs     Q9M_DbgTestFail
+        lea     -8(sp),sp                       * breakpoint list (one address): child start + 8
+        move.l  d7,d0
+        addq.l  #8,d0
+        move.l  d0,(sp)
+        moveq   #0,d1                           * continuous, breakpoints only
+        moveq   #1,d2
+        movea.l sp,a0
+        bsr     Q9M_DbgTestExec
+        bcs     Q9M_DbgTestFail
+        move.l  d0,d4
+        move.l  d1,d5
+        move.l  d4,d1
+        lea     Q9M_DbgTestTxtBExec(pc),a0
+        bsr     Q9M_DbgTestReport
+        move.l  d5,d1
+        lea     Q9M_DbgTestTxtBRem(pc),a0
+        bsr     Q9M_DbgTestReport
+        move.l  12(a3),d1
+        lea     Q9M_DbgTestTxtBD3(pc),a0
+        bsr     Q9M_DbgTestReport
+        move.l  $42(a3),d1
+        sub.l   d7,d1
+        lea     Q9M_DbgTestTxtBPc(pc),a0
+        bsr     Q9M_DbgTestReport
+
+        move.l  d7,d0                           * breakpoint now at start + 10, budget 100
+        addi.l  #10,d0
+        move.l  d0,(sp)
+        moveq   #100,d1
+        moveq   #1,d2
+        movea.l sp,a0
+        bsr     Q9M_DbgTestExec
+        bcs     Q9M_DbgTestFail
+        move.l  d0,d4
+        move.l  d1,d5
+        move.l  d4,d1
+        lea     Q9M_DbgTestTxtB2Exec(pc),a0
+        bsr     Q9M_DbgTestReport
+        move.l  d5,d1
+        lea     Q9M_DbgTestTxtB2Rem(pc),a0
+        bsr     Q9M_DbgTestReport
+        move.l  $42(a3),d1
+        sub.l   d7,d1
+        lea     Q9M_DbgTestTxtB2Pc(pc),a0
+        bsr     Q9M_DbgTestReport
+        lea     8(sp),sp
+
+* Q$DExec on an unknown PID
+        move.l  #$00ff,d0
+        moveq   #1,d1
+        moveq   #0,d2
+        suba.l  a0,a0
+        trap    #0
+        dc.w    $0023
+        bcc     Q9M_DbgTestFail                 * must fail; D1.w = bad process id
+        lea     Q9M_DbgTestTxtBad(pc),a0
+        bsr     Q9M_DbgTestReport
+
+        bsr     Q9M_DbgTestDExit
+        bcs     Q9M_DbgTestFail
+        moveq   #0,d1
+        lea     Q9M_DbgTestTxtExit3(pc),a0
+        bsr     Q9M_DbgTestReport
+
+        moveq   #0,d1
+        lea     Q9M_DbgTestTxtDone(pc),a0
+        bsr     Q9M_DbgTestReport
+Q9M_DbgTestEnd:
+        lea     72(sp),sp
+        moveq   #0,d1
+        trap    #0
+        dc.w    6                                * Q$Exit
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_DbgTestStartChild
+* Description:  Loads dbgchild and starts it with Q$DFork. The link from Q$Load belongs to this
+*               program and is returned after Q$DFork (the child holds its own link), else every
+*               run left a link and a module copy behind.
+* Parameter:    A3 register buffer
+* Return:       carry on error (D1.w code); else D6.w child PID, D7 start PC of the child
+*--------------------------------------------------------------------------------------------------
+Q9M_DbgTestStartChild:
+        lea     Q9M_DbgTestName(pc),a0
+        moveq   #0,d0                           * type/language: any
+        trap    #0
+        dc.w    $0001                            * Q$Load -> A2 = module (own link)
+        bcs.s   Q9M_DbgTestStartRts
+        move.l  a2,-(sp)
+        moveq   #0,d0
+        moveq   #0,d1                           * no additional stack
+        moveq   #0,d2                           * no parameters
+        moveq   #0,d3                           * inherit no paths
+        moveq   #0,d4                           * priority of the caller
+        lea     Q9M_DbgTestName(pc),a0
+        lea     Q9M_DbgTestParam(pc),a1
+        movea.l a3,a2
+        trap    #0
+        dc.w    $0022                            * Q$DFork -> D0.w = child PID
+        bcs.s   Q9M_DbgTestStartErr
+        move.w  d0,d6
+        move.l  $42(a3),d7                      * start PC (register buffer R$pc)
+        movea.l (sp)+,a2
+        trap    #0
+        dc.w    $0002                            * Q$UnLink (link from Q$Load)
+        andi    #$fe,ccr
+Q9M_DbgTestStartRts:
+        rts
+Q9M_DbgTestStartErr:
+        movea.l (sp)+,a2
+        move.w  d1,-(sp)                        * error code of Q$DFork
+        trap    #0
+        dc.w    $0002                            * Q$UnLink (link from Q$Load)
+        move.w  (sp)+,d1
+        ori     #1,ccr
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_DbgTestExec
+* Description:  Calls Q$DExec on the child in D6.w.
+* Parameter:    D1 budget, D2 breakpoint count, A0 list
+* Return:       as Q$DExec (carry on error or child end)
+*--------------------------------------------------------------------------------------------------
+Q9M_DbgTestExec:
+        moveq   #0,d0
+        move.w  d6,d0
+        trap    #0
+        dc.w    $0023                            * Q$DExec
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_DbgTestDExit
+* Description:  Calls Q$DExit on the child in D6.w.
+* Parameter:    -
+* Return:       as Q$DExit
+*--------------------------------------------------------------------------------------------------
+Q9M_DbgTestDExit:
+        moveq   #0,d0
+        move.w  d6,d0
+        trap    #0
+        dc.w    $0024                            * Q$DExit
+        rts
+
+Q9M_DbgTestFail:
+        lea     Q9M_DbgTestTxtFail(pc),a0       * D1.w = error code of the call
+        bsr     Q9M_DbgTestReport
+        bra     Q9M_DbgTestEnd
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_DbgTestReport
+* Description:  Writes text + two hex digits (lowest byte) + CR to path 1.
+* Parameter:    A0 text (NUL terminated), D1 value
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_DbgTestReport:
+        movem.l d0-d2/a0-a1,-(sp)
+        lea     -48(sp),sp
+        movea.l sp,a1
+Q9M_DbgTestCopy:
+        move.b  (a0)+,d2
+        beq.s   Q9M_DbgTestCopyEnd
+        move.b  d2,(a1)+
+        bra.s   Q9M_DbgTestCopy
+Q9M_DbgTestCopyEnd:
+        move.w  d1,d2
+        lsr.w   #4,d2
+        andi.w  #$f,d2
+        move.b  Q9M_DbgTestHex(pc,d2.w),(a1)+
+        andi.w  #$f,d1
+        move.b  Q9M_DbgTestHex(pc,d1.w),(a1)+
+        move.b  #$0d,(a1)+
+        move.l  a1,d1
+        movea.l sp,a0
+        sub.l   a0,d1                           * D1.l = length
+        moveq   #1,d0
+        trap    #0
+        dc.w    $008c                            * Q$WritLn
+        lea     48(sp),sp
+        movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+Q9M_DbgTestHex:
+        dc.b    "0123456789ABCDEF"
+Q9M_DbgTestTxtFork:
+        dc.b    "dfork err=",0
+Q9M_DbgTestTxtS1Exec:
+        dc.b    "step1 executed=",0
+Q9M_DbgTestTxtS1Rem:
+        dc.b    "step1 remaining=",0
+Q9M_DbgTestTxtS1D3:
+        dc.b    "step1 d3=",0
+Q9M_DbgTestTxtS1Pc:
+        dc.b    "step1 pc+=",0
+Q9M_DbgTestTxtS2D3:
+        dc.b    "step2 d3=",0
+Q9M_DbgTestTxtS2Pc:
+        dc.b    "step2 pc+=",0
+Q9M_DbgTestTxtRun:
+        dc.b    "run carry=",0
+Q9M_DbgTestTxtExit:
+        dc.b    "dexit err=",0
+Q9M_DbgTestTxtExit2:
+        dc.b    "dexit again err=",0
+Q9M_DbgTestTxtExit3:
+        dc.b    "dexit2 err=",0
+Q9M_DbgTestTxtBExec:
+        dc.b    "bp executed=",0
+Q9M_DbgTestTxtBRem:
+        dc.b    "bp remaining=",0
+Q9M_DbgTestTxtBD3:
+        dc.b    "bp d3=",0
+Q9M_DbgTestTxtBPc:
+        dc.b    "bp pc+=",0
+Q9M_DbgTestTxtB2Exec:
+        dc.b    "bp2 executed=",0
+Q9M_DbgTestTxtB2Rem:
+        dc.b    "bp2 remaining=",0
+Q9M_DbgTestTxtB2Pc:
+        dc.b    "bp2 pc+=",0
+Q9M_DbgTestTxtBad:
+        dc.b    "bad pid err=",0
+Q9M_DbgTestTxtDone:
+        dc.b    "dbgtest done ",0
+Q9M_DbgTestTxtFail:
+        dc.b    "dbgtest failed err=",0
+Q9M_DbgTestName:
+        dc.b    "dbgchild",0
+Q9M_DbgTestParam:
+        dc.b    $0d
+
+        endsect
+

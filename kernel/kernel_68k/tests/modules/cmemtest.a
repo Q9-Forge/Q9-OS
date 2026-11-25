@@ -1,0 +1,240 @@
+*--------------------------------------------------------------------------------------------------
+* File:         cmemtest.a
+*
+* Description:  Regression test of Q$SRqCMem ($5C), the colored memory request.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*
+*   1. Q$SRqCMem color 0, 4 KB                       -> "cmem0 ok=0000"
+*   2. Q$SRtMem ($29) returns it                     -> "rtmem0 ok=0000"
+*   3. Q$SRqCMem color 1, 8 KB, D1.w (color) kept    -> "cmem1 ok=0001"
+*   4. Q$SRtMem returns it                           -> "rtmem1 ok=0000"
+*   5. Q$SRqCMem with D0 = -1 (largest block)        -> "cmemmax ok=0000", then returned
+*   6. End                                           -> "cmemtest done ok=0000"
+*--------------------------------------------------------------------------------------------------
+Q9Prgrm                 equ     1               * program module
+Q9Objct                 equ     1               * machine code
+Q9M_CMTEdition          equ     1
+Q9M_CMTStackSize        equ     $1000
+
+        psect   cmemtest,(Q9Prgrm<<8)!Q9Objct,(0<<8)!1,Q9M_CMTEdition,Q9M_CMTStackSize,Q9M_CMTStart
+
+        vsect
+Q9M_CMTData:
+        ds.l    1                               * placeholder for the vsect
+        ends
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_CMTStart
+* Description:  Runs the five memory cases and reports every step.
+* Parameter:    -
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_CMTStart:
+* Test 1: Q$SRqCMem color 0, 4096 bytes
+        move.l  #$1000,d0
+        moveq   #0,d1
+        trap    #0
+        dc.w    $005c                            * Q$SRqCMem
+        bcs     Q9M_CMTFail
+        cmpa.l  #0,a2
+        beq     Q9M_CMTFail
+        cmpi.l  #$1000,d0
+        blo     Q9M_CMTFail
+
+* Keep the results in preserved registers (A3 and D6 survive service calls)
+        movea.l a2,a3                           * A3 = memory pointer
+        move.l  d0,d6                           * D6 = memory size
+
+* Check that the memory can be written
+        move.l  #$a5a55a5a,(a3)
+        cmpi.l  #$a5a55a5a,(a3)
+        bne     Q9M_CMTFail
+
+        moveq   #0,d2
+        lea     Q9M_CMTTxtCmem0(pc),a0
+        bsr     Q9M_CMTReportOk
+
+* Test 2: Q$SRtMem for test 1
+        movea.l a3,a2
+        move.l  d6,d0
+        trap    #0
+        dc.w    $0029                            * Q$SRtMem
+        bcs     Q9M_CMTFail
+
+        moveq   #0,d2
+        lea     Q9M_CMTTxtRtmem0(pc),a0
+        bsr     Q9M_CMTReportOk
+
+* Test 3: Q$SRqCMem color 1, 8192 bytes (checks that D1.w is kept)
+        move.l  #$2000,d0
+        move.w  #1,d1                           * color 1
+        trap    #0
+        dc.w    $005c                            * Q$SRqCMem
+        bcs     Q9M_CMTFail
+        cmpa.l  #0,a2
+        beq     Q9M_CMTFail
+        cmpi.l  #$2000,d0
+        blo     Q9M_CMTFail
+        cmpi.w  #1,d1                           * D1.w must be kept
+        bne     Q9M_CMTFail
+
+* Keep the results
+        movea.l a2,a3
+        move.l  d0,d6
+
+* Check that the memory can be written
+        move.l  #$12345678,(a3)
+        cmpi.l  #$12345678,(a3)
+        bne     Q9M_CMTFail
+
+        move.w  d1,d2                           * D2 = 0001
+        lea     Q9M_CMTTxtCmem1(pc),a0
+        bsr     Q9M_CMTReportOk
+
+* Test 4: Q$SRtMem for test 3
+        movea.l a3,a2
+        move.l  d6,d0
+        trap    #0
+        dc.w    $0029                            * Q$SRtMem
+        bcs     Q9M_CMTFail
+
+        moveq   #0,d2
+        lea     Q9M_CMTTxtRtmem1(pc),a0
+        bsr     Q9M_CMTReportOk
+
+* Test 5: Q$SRqCMem with D0 = -1 (largest block)
+        moveq   #-1,d0
+        moveq   #0,d1
+        trap    #0
+        dc.w    $005c                            * Q$SRqCMem
+        bcs     Q9M_CMTFail
+        cmpa.l  #0,a2
+        beq     Q9M_CMTFail
+        tst.l   d0
+        ble     Q9M_CMTFail
+
+* Return at once (A2 and D0 are still valid)
+        trap    #0
+        dc.w    $0029                            * Q$SRtMem
+        bcs     Q9M_CMTFail
+
+        moveq   #0,d2
+        lea     Q9M_CMTTxtCmemMax(pc),a0
+        bsr     Q9M_CMTReportOk
+
+* End
+        moveq   #0,d2
+        lea     Q9M_CMTTxtDone(pc),a0
+        bsr.s   Q9M_CMTReportOk
+
+Q9M_CMTEnd:
+        moveq   #0,d1
+        trap    #0
+        dc.w    6                                * Q$Exit
+
+Q9M_CMTFail:
+        move.w  d1,d2
+        lea     Q9M_CMTTxtFail(pc),a0
+        bsr.s   Q9M_CMTReportErr
+        bra.s   Q9M_CMTEnd
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_CMTReportOk
+* Description:  Writes text + " ok=" + four hex digits.
+* Parameter:    A0 text, D2 value
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_CMTReportOk:
+        move.l  a2,-(sp)
+        lea     Q9M_CMTTxtOk(pc),a2
+        bsr.s   Q9M_CMTReport
+        movea.l (sp)+,a2
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_CMTReportErr
+* Description:  Writes text + " err=" + four hex digits.
+* Parameter:    A0 text, D2 value
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_CMTReportErr:
+        move.l  a2,-(sp)
+        lea     Q9M_CMTTxtErr(pc),a2
+        bsr.s   Q9M_CMTReport
+        movea.l (sp)+,a2
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_CMTReport
+* Description:  Writes text + tag + four hex digits + CR to path 1; preserves all registers.
+* Parameter:    A0 text, A2 tag, D2 value
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_CMTReport:
+        movem.l d0-d7/a0-a6,-(sp)
+        lea     -64(sp),sp
+        movea.l sp,a1
+Q9M_CMTCopyName:
+        move.b  (a0)+,d0
+        beq.s   Q9M_CMTCopyTag
+        move.b  d0,(a1)+
+        bra.s   Q9M_CMTCopyName
+Q9M_CMTCopyTag:
+        move.b  (a2)+,d0
+        beq.s   Q9M_CMTHexes
+        move.b  d0,(a1)+
+        bra.s   Q9M_CMTCopyTag
+Q9M_CMTHexes:
+        move.w  d2,d4
+        moveq   #3,d1
+Q9M_CMTHexLoop:
+        rol.w   #4,d4
+        move.w  d4,d0
+        andi.w  #$f,d0
+        move.b  Q9M_CMTHex(pc,d0.w),(a1)+
+        dbra    d1,Q9M_CMTHexLoop
+        move.b  #$0d,(a1)+
+        move.l  a1,d1
+        movea.l sp,a0
+        sub.l   a0,d1                           * D1.l = length
+        moveq   #1,d0                           * standard output
+        trap    #0
+        dc.w    $008c                            * Q$WritLn
+        lea     64(sp),sp
+        movem.l (sp)+,d0-d7/a0-a6
+        rts
+
+Q9M_CMTHex:
+        dc.b    "0123456789ABCDEF"
+Q9M_CMTTxtOk:
+        dc.b    " ok=",0
+Q9M_CMTTxtErr:
+        dc.b    " err=",0
+Q9M_CMTTxtCmem0:
+        dc.b    "cmem0",0
+Q9M_CMTTxtRtmem0:
+        dc.b    "rtmem0",0
+Q9M_CMTTxtCmem1:
+        dc.b    "cmem1",0
+Q9M_CMTTxtRtmem1:
+        dc.b    "rtmem1",0
+Q9M_CMTTxtCmemMax:
+        dc.b    "cmemmax",0
+Q9M_CMTTxtDone:
+        dc.b    "cmemtest done",0
+Q9M_CMTTxtFail:
+        dc.b    "cmemtest fail",0
+
+        align
+        endsect
+

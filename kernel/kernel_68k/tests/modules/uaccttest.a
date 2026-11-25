@@ -1,0 +1,273 @@
+*--------------------------------------------------------------------------------------------------
+* File:         uaccttest.a
+*
+* Description:  Regression test of Q$UAcct ($59): the kernel calls the accounting service installed
+*               by os9p2.a at Q$Fork, Q$Chain and Q$Exit; an error at a fork ends the new process
+*               with that error code. Counters come from service $72 of os9p2.a; differences are
+*               printed. Without os9p2 in the boot file it reports "ua svc err=D0".
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*
+*   1. Fork a child (parameter "k": ends at once with 0), wait.
+*                                      -> "ua fork=01", "ua exit=01", "ua pid=01", "ua st=00"
+*   2. Set error $EE, fork a child, wait. -> "ua fail st=EE" (the child never ran: status = error)
+*   3. Fork a child with parameter "c": it chains to itself with "k".
+*                                      -> "ua chain=01", "ua chain st=00"
+*   "uaccttest done 00"
+*--------------------------------------------------------------------------------------------------
+Q9Prgrm                 equ     1               * program module
+Q9Objct                 equ     1               * machine code
+Q9M_UATestEdition       equ     1
+Q9M_UATestStackSize     equ     $800
+
+        psect   uaccttest,(Q9Prgrm<<8)!Q9Objct,(0<<8)!1,Q9M_UATestEdition,Q9M_UATestStackSize,Q9M_UATestStart
+
+        vsect
+Q9M_UATestData:
+        ds.l    1                               * placeholder: a program module needs a vsect
+        ends
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_UATestStart
+* Description:  Selects the child role by parameter, else runs the three accounting cases.
+* Parameter:    A5 parameter start, D5 parameter size
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_UATestStart:
+* Child roles by parameter (A5 = parameter start, D5 = size)
+        cmpi.l  #2,d5
+        bcs.s   Q9M_UATestMain
+        cmpi.b  #$6b,(a5)                     * 'k'
+        beq     Q9M_UATestKidExit
+        cmpi.b  #$63,(a5)                     * 'c'
+        beq     Q9M_UATestKidChain
+
+Q9M_UATestMain:
+* 1. Plain fork
+        bsr     Q9M_UATestQuery
+        bcs     Q9M_UATestNoSvc
+        movem.l d0/d2/d3,-(sp)                  * start counters [forks chains exits]
+        lea     Q9M_UATestParK(pc),a1
+        bsr     Q9M_UATestFork                  * D0.w = child PID
+        bcs     Q9M_UATestForkErr
+        move.w  d0,d6                           * keep the child PID
+        bsr     Q9M_UATestWait                  * D1.w = status
+        move.w  d1,d7
+        bsr     Q9M_UATestQuery
+        move.l  d0,d1
+        sub.l   (sp),d1
+        lea     Q9M_UATestTxtFork(pc),a0
+        bsr     Q9M_UATestReport
+        move.l  d3,d1
+        sub.l   8(sp),d1
+        lea     Q9M_UATestTxtExit(pc),a0
+        bsr     Q9M_UATestReport
+* Is the PID in the service the child PID, at the fork (high word of D4) and at the exit (low word)?
+        moveq   #0,d1
+        cmp.w   d4,d6
+        bne.s   Q9M_UATestPidBad
+        swap    d4
+        cmp.w   d4,d6
+        bne.s   Q9M_UATestPidBad
+        moveq   #1,d1
+Q9M_UATestPidBad:
+        lea     Q9M_UATestTxtPid(pc),a0
+        bsr     Q9M_UATestReport
+        move.w  d7,d1
+        lea     Q9M_UATestTxtSt(pc),a0
+        bsr     Q9M_UATestReport
+
+* 2. Set an error: the child must never run, its status is the error code
+        moveq   #1,d0
+        move.l  #$00ee,d1
+        trap    #0
+        dc.w    $0072
+        lea     Q9M_UATestParK(pc),a1
+        bsr     Q9M_UATestFork
+        bcs     Q9M_UATestForkErr
+        bsr     Q9M_UATestWait
+        lea     Q9M_UATestTxtFail(pc),a0
+        bsr     Q9M_UATestReport
+
+* 3. The child chains to itself
+        bsr     Q9M_UATestQuery
+        move.l  d2,4(sp)                        * new chain start value
+        lea     Q9M_UATestParC(pc),a1
+        bsr     Q9M_UATestFork
+        bcs     Q9M_UATestForkErr
+        bsr     Q9M_UATestWait
+        move.w  d1,d7
+        bsr     Q9M_UATestQuery
+        move.l  d2,d1
+        sub.l   4(sp),d1
+        lea     Q9M_UATestTxtChain(pc),a0
+        bsr     Q9M_UATestReport
+        move.w  d7,d1
+        lea     Q9M_UATestTxtChSt(pc),a0
+        bsr     Q9M_UATestReport
+        lea     12(sp),sp
+        bra.s   Q9M_UATestDone
+
+Q9M_UATestForkErr:
+        lea     Q9M_UATestTxtForkErr(pc),a0     * D1.w = error code
+        bsr     Q9M_UATestReport
+        lea     12(sp),sp
+        bra.s   Q9M_UATestDone
+Q9M_UATestNoSvc:
+        lea     Q9M_UATestTxtNoSvc(pc),a0
+        bsr     Q9M_UATestReport
+Q9M_UATestDone:
+        moveq   #0,d1
+        lea     Q9M_UATestTxtDone(pc),a0
+        bsr     Q9M_UATestReport
+        moveq   #0,d1
+        trap    #0
+        dc.w    6                                * Q$Exit
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_UATestKidExit
+* Description:  Child role "k": ends at once with status 0.
+* Parameter:    -
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_UATestKidExit:
+        moveq   #0,d1
+        trap    #0
+        dc.w    6                                * Q$Exit(0)
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_UATestKidChain
+* Description:  Child role "c": chains to this program with parameter "k".
+* Parameter:    -
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_UATestKidChain:
+        moveq   #0,d0                           * type/language any
+        moveq   #0,d1                           * no additional memory
+        moveq   #2,d2                           * parameter "k",CR
+        moveq   #3,d3                           * paths 0..2
+        moveq   #0,d4                           * inherit the priority
+        lea     Q9M_UATestName(pc),a0
+        lea     Q9M_UATestParK(pc),a1
+        trap    #0
+        dc.w    5                                * Q$Chain (returns only on error)
+        trap    #0
+        dc.w    6                                * Q$Exit(D1 = error)
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_UATestQuery
+* Description:  Asks service $72.
+* Parameter:    -
+* Return:       D0 forks, D2 chains, D3 exits, D4 PIDs; carry if the service is missing (D1 = error)
+*--------------------------------------------------------------------------------------------------
+Q9M_UATestQuery:
+        moveq   #0,d0
+        trap    #0
+        dc.w    $0072
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_UATestFork
+* Description:  Forks the child "uaccttest".
+* Parameter:    A1 parameter (2 bytes)
+* Return:       D0.w PID; carry/D1 on error
+*--------------------------------------------------------------------------------------------------
+Q9M_UATestFork:
+        movem.l d2-d4/a0,-(sp)
+        moveq   #0,d0
+        moveq   #0,d1
+        moveq   #2,d2
+        moveq   #3,d3
+        moveq   #0,d4
+        lea     Q9M_UATestName(pc),a0
+        trap    #0
+        dc.w    3                                * Q$Fork
+        movem.l (sp)+,d2-d4/a0                  * movem leaves the CCR
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_UATestWait
+* Description:  Waits for a child.
+* Parameter:    -
+* Return:       D1.w exit status
+*--------------------------------------------------------------------------------------------------
+Q9M_UATestWait:
+        move.l  d0,-(sp)
+        trap    #0
+        dc.w    4                                * Q$Wait
+        move.l  (sp)+,d0
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_UATestReport
+* Description:  Writes text + two hex digits + CR to path 1.
+* Parameter:    A0 text (NUL terminated), D1 value
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_UATestReport:
+        movem.l d0-d2/a0-a1,-(sp)
+        lea     -48(sp),sp
+        movea.l sp,a1
+Q9M_UATestCopy:
+        move.b  (a0)+,d2
+        beq.s   Q9M_UATestCopyEnd
+        move.b  d2,(a1)+
+        bra.s   Q9M_UATestCopy
+Q9M_UATestCopyEnd:
+        move.w  d1,d2
+        lsr.w   #4,d2
+        andi.w  #$f,d2
+        move.b  Q9M_UATestHex(pc,d2.w),(a1)+
+        andi.w  #$f,d1
+        move.b  Q9M_UATestHex(pc,d1.w),(a1)+
+        move.b  #$0d,(a1)+
+        move.l  a1,d1
+        movea.l sp,a0
+        sub.l   a0,d1                           * D1.l = length
+        moveq   #1,d0
+        trap    #0
+        dc.w    $008c                            * Q$WritLn
+        lea     48(sp),sp
+        movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+Q9M_UATestHex:
+        dc.b    "0123456789ABCDEF"
+Q9M_UATestName:
+        dc.b    "uaccttest",0
+Q9M_UATestParK:
+        dc.b    "k",$0d
+Q9M_UATestParC:
+        dc.b    "c",$0d
+Q9M_UATestTxtFork:
+        dc.b    "ua fork=",0
+Q9M_UATestTxtExit:
+        dc.b    "ua exit=",0
+Q9M_UATestTxtPid:
+        dc.b    "ua pid=",0
+Q9M_UATestTxtSt:
+        dc.b    "ua st=",0
+Q9M_UATestTxtFail:
+        dc.b    "ua fail st=",0
+Q9M_UATestTxtChain:
+        dc.b    "ua chain=",0
+Q9M_UATestTxtChSt:
+        dc.b    "ua chain st=",0
+Q9M_UATestTxtForkErr:
+        dc.b    "ua fork err=",0
+Q9M_UATestTxtNoSvc:
+        dc.b    "ua svc err=",0
+Q9M_UATestTxtDone:
+        dc.b    "uaccttest done ",0
+
+        endsect
+
