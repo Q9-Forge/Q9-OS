@@ -32,7 +32,7 @@ Die Datenstrukturen stehen in `include/q9io_x86.h`,
 | Installation | Der IOMan installiert seine Dienste beim Start mit `Q$SSvc` in die Tabellen für Benutzer- und Systemzustand | fest (`Q$SSvc` im Kernel) |
 | Aufruf einer Dienstroutine | EAX = Parameterblock, EBX = Datenzeiger der Routine, auf dem Stapel Prozessdeskriptor und Registerrahmen des Aufrufers; Rückgabe: Fehlernummer in EAX; alle Register außer ESP und EBP dürfen sich ändern | fest (`Q9X_NativeService`) |
 | Ohne IOMan | I/O-Dienste liefern `QErr$UnkSvc` (0xD0) | fest (Testmodul `q9io`) |
-| Parameterblöcke | Aufbau je Dienst (`Q$Open`: Name, Modus, Pfad zurück …), auf 2 Byte gepackt | **offen**: eigene Datei `include/q9iosvc_x86.h` mit Feldvergleich |
+| Parameterblöcke | Aufbau je Dienst (`Q$Open`: Name, Modus, Pfad zurück …), auf 2 Byte gepackt | fest (`include/q9iosvc_x86.h` mit Feldvergleich; von `ioman_x86` benutzt) |
 
 ## 3. Prozesse
 
@@ -64,7 +64,10 @@ Die Datenstrukturen stehen in `include/q9io_x86.h`,
 | Parameter | zwei: Parameterblock des Aufrufers und Pfaddeskriptor; bei Attach/Detach Geräteeintrag | fest |
 | Aufrufkonvention | 1. Parameter (Parameterblock) in EAX, 2. Parameter (Pfaddeskriptor bzw. Geräteeintrag) auf dem Stapel; Ergebnis (Fehlernummer) in EAX; EBX = globale statische Daten des Dateimanagers (`fm_globals`) | fest (Ultra C Processor Guide, Kap. „Pentium and 80x86“: „Register Usage“, „Passing Arguments to Functions“) |
 | Erhaltene Register | nicht dokumentiert; der IOMan sichert vor dem Aufruf alles außer EAX und stellt ESP danach selbst wieder her | fest (Vorsichtsregel wie `Q9X_NativeService`) |
-| Rückruf | `Q9_PathCom.callback` mit den Codes `Q9_IOCB_*`, wenn `Q9_PD_CALLBACK` gesetzt ist | **offen**: ob der erste Meilenstein ihn braucht |
+| Pfadname | `Q9_PathCom.name_part` zeigt auf den **vollständigen** Pfadnamen (`/t1`); der Dateimanager zerlegt ihn selbst (SCF liefert `QErr$BPNam`, wenn er nur den Rest hinter dem Gerätenamen bekommt) | fest (Meilenstein 1 mit `scf`) |
+| Schließen | Bei jedem `Q$Close` senkt der IOMan zuerst `open_count` und ruft dann den Close-Einstieg des Dateimanagers; der Dateimanager gibt bei Zähler 0 seine eigenen Mittel frei (SCF: 256-Byte-Puffer je Open); erst dann gibt der IOMan den Pfaddeskriptor frei | fest (Meilenstein 1 mit `scf`; sonst bleiben je Pfad 256 Byte liegen) |
+| `Q$GIOProc` | Prozess-ID 0 bedeutet den aufrufenden Prozess (so ruft SCF ihn in seinem Close-Einstieg) | fest (Meilenstein 1 mit `scf`) |
+| Rückruf | `Q9_PathCom.callback` mit den Codes `Q9_IOCB_*`, wenn `Q9_PD_CALLBACK` gesetzt ist | für den ersten Meilenstein nicht nötig; **offen** für spätere Dateimanager |
 
 ## 6. Dateimanager ↔ Treiber
 
@@ -76,16 +79,16 @@ Dateimanager schreiben.
 
 Mit unserem Kernel, unserem IOMan und den **vorhandenen** Modulen `scf`,
 `picsub`, `sc16550` und `t1`: Das Testmodul `q9io` öffnet `/t1`, schreibt eine Zeile
-und schließt den Pfad. Dafür braucht es noch die Parameterblöcke
-(`include/q9iosvc_x86.h`, PR #14); alle übrigen Punkte dafür sind geklärt.
+und schließt den Pfad. **Erreicht** (PR #15): `q9io` schreibt `q9io: hello through SCF`,
+der Test endet ohne Speicherleck und verhält sich wie der vorhandene IOMan.
 
 ## Offene Punkte – Übersicht
 
-1. Parameterblöcke der I/O-Dienste → `include/q9iosvc_x86.h`
+1. ~~Parameterblöcke der I/O-Dienste~~ – geklärt, siehe Abschnitt 2
 2. ~~Aufrufkonvention der Dateimanager-Einstiege~~ – geklärt, siehe Abschnitt 5
 3. ~~Sync-Wörter~~ – geklärt, siehe Abschnitt 4
 4. Lage von Geräteliste und Pfadtabelle bestätigen
 5. ~~Wer den I/O-Zeiger setzt~~ – geklärt, siehe Abschnitt 3
 6. Rolle der Thread-Felder in `Q9_IoProc`
 7. Sperren: Besitzerfeld (Prozess-ID oder Deskriptor-Zeiger) und Benutzung durch den IOMan
-8. Rückruf (`callback`) im ersten Meilenstein nötig?
+8. ~~Rückruf (`callback`) im ersten Meilenstein nötig?~~ – nein, siehe Abschnitt 5

@@ -32,7 +32,7 @@ and `include/q9fman_x86.h`.
 | Installation | at start the IOMan installs its services with `Q$SSvc` in the tables for user and system state | fixed (`Q$SSvc` in the kernel) |
 | Calling a service routine | EAX = parameter block, EBX = data pointer of the routine, on the stack the process descriptor and the caller's register frame; result: error number in EAX; every register except ESP and EBP may change | fixed (`Q9X_NativeService`) |
 | Without IOMan | I/O services return `QErr$UnkSvc` (0xD0) | fixed (test module `q9io`) |
-| Parameter blocks | layout per service (`Q$Open`: name, mode, path returned …), packed to 2 bytes | **open**: own file `include/q9iosvc_x86.h` with field check |
+| Parameter blocks | layout per service (`Q$Open`: name, mode, path returned …), packed to 2 bytes | fixed (`include/q9iosvc_x86.h` with field check; used by `ioman_x86`) |
 
 ## 3. Processes
 
@@ -64,7 +64,10 @@ and `include/q9fman_x86.h`.
 | Parameters | two: the caller's parameter block and the path descriptor; for Attach/Detach the device table entry | fixed |
 | Calling convention | 1st parameter (parameter block) in EAX, 2nd parameter (path descriptor or device table entry) on the stack; result (error number) in EAX; EBX = global static data of the file manager (`fm_globals`) | fixed (Ultra C Processor Guide, chapter "Pentium and 80x86": "Register Usage", "Passing Arguments to Functions") |
 | Preserved registers | not documented; the IOMan saves everything except EAX before the call and restores ESP itself afterwards | fixed (precaution as in `Q9X_NativeService`) |
-| Callback | `Q9_PathCom.callback` with the codes `Q9_IOCB_*` when `Q9_PD_CALLBACK` is set | **open**: needed for the first milestone? |
+| Path name | `Q9_PathCom.name_part` points to the **full** path name (`/t1`); the file manager parses it itself (SCF returns `QErr$BPNam` when it gets only the rest after the device name) | fixed (milestone 1 with `scf`) |
+| Close | on every `Q$Close` the IOMan first lowers `open_count`, then calls the close entry of the file manager; the file manager frees its own resources (SCF: a 256-byte buffer per open) when the count is zero; the IOMan releases the path descriptor only then | fixed (milestone 1 with `scf`; otherwise 256 bytes leak per path) |
+| `Q$GIOProc` | process ID 0 means the calling process (SCF calls it that way in its close entry) | fixed (milestone 1 with `scf`) |
+| Callback | `Q9_PathCom.callback` with the codes `Q9_IOCB_*` when `Q9_PD_CALLBACK` is set | not needed for the first milestone; **open** for later file managers |
 
 ## 6. File manager ↔ driver
 
@@ -76,16 +79,16 @@ our own file managers.
 
 With our kernel, our IOMan and the **existing** modules `scf`, `picsub`,
 `sc16550` and `t1`: the test module `q9io` opens `/t1`, writes a line and closes the
-path. It still needs the parameter blocks (`include/q9iosvc_x86.h`, PR #14); all
-other items for it are settled.
+path. **Reached** (PR #15): `q9io` writes `q9io: hello through SCF`, the test
+ends without a memory leak and behaves like the existing IOMan.
 
 ## Open items – overview
 
-1. Parameter blocks of the I/O services → `include/q9iosvc_x86.h`
+1. ~~Parameter blocks of the I/O services~~ – settled, see section 2
 2. ~~Calling convention of the file manager entries~~ – settled, see section 5
 3. ~~Sync words~~ – settled, see section 4
 4. Confirm where device list and path table live
 5. ~~Who sets the I/O pointer~~ – settled, see section 3
 6. Role of the thread fields in `Q9_IoProc`
 7. Locks: owner field (process ID or descriptor pointer) and use by the IOMan
-8. Callback needed for the first milestone?
+8. ~~Callback needed for the first milestone?~~ – no, see section 5
