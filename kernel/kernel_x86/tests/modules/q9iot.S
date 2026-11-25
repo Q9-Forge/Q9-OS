@@ -296,7 +296,7 @@ base:
     call report
 no_setstat:
 
-    // readln from the original path, written back through the duplicate
+    // readln from the first path, written back through the duplicate
     movl $Q9_IO_READLN, %eax
     movl W_PATH1(%edi), %ebx
     leal W_BUF(%edi), %ecx
@@ -327,7 +327,7 @@ no_echo:
     movl $(st_read - base), %edx
     call report
 
-    // close the duplicate, then the original
+    // close the duplicate, then the first path
     movl W_PATH2(%edi), %ebx
     call close
     xorl %ecx, %ecx
