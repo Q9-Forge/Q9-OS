@@ -53,14 +53,21 @@ manager.
 ## Build and test
 
 ```sh
-Q9SDK=/path/to/Q9-SDK sh build.sh
+export Q9SDK=/path/to/Q9-SDK
+qmake             # build/qata and the board descriptor build/q0 (build.sh)
+qmake test        # host test (tests/run_tests.sh)
+qmake clean
 ```
 
-The script builds `build/qata`, the descriptors `build/q0` (board, CF
-port `$FFFFE000`) and `build/qtest_desc`, and runs the driver in the
-Musashi 68000 emulator against a simulated ATA device
-(`tests/qata_test.c`): six configurations, a disk without MBR, the PIO
-mode and the real descriptor module, 90 checks in all.
+`qmake` also works from the repository root or from `driver/`, which
+builds every listed driver. Without qmake: `sh build.sh` and
+`sh tests/run_tests.sh`.
+
+The test builds the driver, the Musashi 68000 emulator, the test program
+and the descriptor `tests/build/qtest_desc`, and runs the driver against a
+simulated ATA device (`tests/qata_test.c`): six configurations, a disk
+without MBR, the PIO mode and the real descriptor module, 90 checks in
+all.
 
 ## Open
 

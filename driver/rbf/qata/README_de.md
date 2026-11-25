@@ -54,14 +54,21 @@ Dateimanager.
 ## Bauen und testen
 
 ```sh
-Q9SDK=/pfad/zum/Q9-SDK sh build.sh
+export Q9SDK=/pfad/zum/Q9-SDK
+qmake             # build/qata und der Board-Deskriptor build/q0 (build.sh)
+qmake test        # Hosttest (tests/run_tests.sh)
+qmake clean
 ```
 
-Das Skript baut `build/qata`, die Deskriptoren `build/q0` (Board,
-CF-Port `$FFFFE000`) und `build/qtest_desc` und lässt den Treiber im
-68000-Emulator Musashi gegen ein nachgebildetes ATA-Gerät laufen
-(`tests/qata_test.c`): sechs Konfigurationen, Platte ohne MBR, PIO-Mode
-und das echte Deskriptormodul, zusammen 90 Prüfungen.
+`qmake` geht auch von der Repo-Wurzel oder von `driver/` aus; dann werden
+alle eingetragenen Treiber gebaut. Ohne qmake: `sh build.sh` und
+`sh tests/run_tests.sh`.
+
+Der Test baut den Treiber, den 68000-Emulator Musashi, das Testprogramm
+und den Deskriptor `tests/build/qtest_desc` und lässt den Treiber gegen ein
+nachgebildetes ATA-Gerät laufen (`tests/qata_test.c`): sechs
+Konfigurationen, Platte ohne MBR, PIO-Mode und das echte Deskriptormodul,
+zusammen 90 Prüfungen.
 
 ## Offen
 

@@ -27,6 +27,22 @@ CPU-independent code goes to `kernel_common/`, `ioman_common/` and so on;
 CPU-specific code, in C or assembler, stays in the CPU directories
 (`kernel_68k/`, `ioman_68k/`, ...).
 
+## Building
+
+Components with a `q9makefile` are built with `qmake` from the Q9 SDK,
+from the repository root or from any directory below it; each level
+passes the target on to the directories listed in `SUBDIRS`:
+
+```sh
+export Q9SDK=/path/to/Q9-SDK
+qmake             # build
+qmake test        # build and run the tests
+qmake clean
+```
+
+The x86 kernel and the I/O manager still have their own scripts; see
+their READMEs.
+
 ## Status
 
 The project is under active development. The x86 kernel boots in QEMU,

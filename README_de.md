@@ -27,6 +27,22 @@ CPU-unabhängiger Code kommt nach `kernel_common/`, `ioman_common/` usw.;
 CPU-Abhängiges, in C oder Assembler, bleibt in den CPU-Verzeichnissen
 (`kernel_68k/`, `ioman_68k/`, ...).
 
+## Bauen
+
+Bestandteile mit einer `q9makefile` werden mit `qmake` aus dem Q9-SDK
+gebaut, von der Repo-Wurzel oder aus jedem Ordner darunter; jede Ebene
+reicht das Ziel an die in `SUBDIRS` eingetragenen Ordner weiter:
+
+```sh
+export Q9SDK=/pfad/zum/Q9-SDK
+qmake             # bauen
+qmake test        # bauen und die Tests laufen lassen
+qmake clean
+```
+
+Der x86-Kernel und der I/O-Manager haben noch eigene Skripte, siehe deren
+READMEs.
+
 ## Stand
 
 Das Projekt ist in aktiver Entwicklung. Der x86-Kernel bootet in QEMU,
