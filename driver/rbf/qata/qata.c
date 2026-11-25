@@ -7,7 +7,7 @@
 //               logical sectors by deblocking and setting the PIO mode.
 //               Based on the public ATA/ATAPI and CF+ specifications.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -17,6 +17,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Named constants for ATA, sector and MBR values                           | cla
+// 26-11-25| 0.12| Long line wrapped                                                        | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #defmodul NAME qata
@@ -234,7 +235,8 @@ static int wait_drq(struct qata_stat *st, int err)
 //-------------------------------------------------------------------------------------------------
 static void select_lba(struct qata_stat *st, u32 lba, int count)
 {
-    wr8(st, R_DRIVE, DRV_LBA | (st->drive << DRV_SLAVE_SHIFT) | (int)((lba >> LBA_TOP_SHIFT) & LBA_TOP_MASK));
+    wr8(st, R_DRIVE,
+        DRV_LBA | (st->drive << DRV_SLAVE_SHIFT) | (int)((lba >> LBA_TOP_SHIFT) & LBA_TOP_MASK));
     wr8(st, R_COUNT, count);
     wr8(st, R_LBA0, (int)(lba & 0xFF));
     wr8(st, R_LBA1, (int)((lba >> 8) & 0xFF));
