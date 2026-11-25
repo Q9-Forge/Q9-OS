@@ -8,7 +8,9 @@ English version: [README.md](README.md)
 
 | Datei | Inhalt |
 |---|---|
+| `q9module_x86.h` | Modulkopf aller Module, Modultypen, Sprachen, Attribute, Zugriffsrechte, Konstanten der Kopfprüfung |
 | `q9io_x86.h` | I/O-Schnittstelle für 32-Bit-x86: Gerätetypen, Gerätedeskriptor-Teil, Geräteeintrag, Pfaddeskriptor-Kopf, I/O-Prozessdeskriptor, Alias-Liste, Interrupt-Polling-Eintrag |
+| `q9fman_x86.h` | Dispatch-Tabelle eines Dateimanagers (Reihenfolge der 16 Einstiege) |
 
 Layouts und Nummern gehören zur Q9-Schnittstelle: bestehende Programme und
 Module hängen davon ab, sie dürfen sich nicht ändern. `q9io_x86.h` prüft
