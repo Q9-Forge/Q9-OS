@@ -27,7 +27,7 @@
 // Description:  Store a little-endian 16-bit value.
 // Parameter:    uint8_t *p                       process
 //               uint16_t value                   value
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void put_u16(uint8_t *p, uint16_t value)
 {
@@ -40,7 +40,7 @@ static void put_u16(uint8_t *p, uint16_t value)
 // Description:  Store a little-endian 32-bit value.
 // Parameter:    uint8_t *p                       process
 //               uint32_t value                   value
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void put_u32(uint8_t *p, uint32_t value)
 {
@@ -84,7 +84,7 @@ static Q9X_ModDirEntry *hook_entry;
 // Description:  Change hook used by the test: remember the last notification.
 // Parameter:    struct Q9X_ModDir *dir           module directory
 //               Q9X_ModDirEntry *entry           module directory entry
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void record_change(struct Q9X_ModDir *dir, Q9X_ModDirEntry *entry)
 {
@@ -102,7 +102,7 @@ static uint32_t released_size;
 // Description:  Release hook used by the test: remember the released block.
 // Parameter:    uint8_t *group                   released memory block
 //               uint32_t size                    size in bytes
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void record_release(uint8_t *group, uint32_t size)
 {

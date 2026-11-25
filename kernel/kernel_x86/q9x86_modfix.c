@@ -24,8 +24,8 @@
 //-------------------------------------------------------------------------------------------------
 // Function:     main
 // Description:  Usage: q9x86_modfix <module-file>
-// Parameter:    int argc                         command line
-//               char **argv                      command line
+// Parameter:    int argc                         number of arguments
+//               char **argv                      program name and module file
 // Return:       int                              0 on success, 1 on any error.
 //-------------------------------------------------------------------------------------------------
 int main(int argc, char **argv)

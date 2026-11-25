@@ -60,7 +60,7 @@ void *Q9X_KAlloc(size_t size)
 //               process (user or system state, kept in the descriptor) and run the alarms that are
 //               due.
 // Parameter:    Q9X_TrapFrame *frame             register frame
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void tick_handler(Q9X_TrapFrame *frame)
 {

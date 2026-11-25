@@ -59,7 +59,7 @@ uint32_t Q9X_PbGet32(const uint8_t *block, uint32_t offset)
 // Parameter:    uint8_t *block                   parameter block of the call
 //               uint32_t offset                  offset
 //               uint16_t value                   value
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_PbPut16(uint8_t *block, uint32_t offset, uint16_t value)
 {
@@ -73,7 +73,7 @@ void Q9X_PbPut16(uint8_t *block, uint32_t offset, uint16_t value)
 // Parameter:    uint8_t *block                   parameter block of the call
 //               uint32_t offset                  offset
 //               uint32_t value                   value
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_PbPut32(uint8_t *block, uint32_t offset, uint32_t value)
 {

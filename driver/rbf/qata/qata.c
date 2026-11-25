@@ -137,7 +137,7 @@ static u8 rd8(struct qata_stat *st, int reg)
 // Parameter:    struct qata_stat *st             static storage
 //               int reg                          register index (R_*)
 //               int v                            value
-// Return:       void
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void wr8(struct qata_stat *st, int reg, int v)
 {
@@ -199,7 +199,7 @@ static int wait_drq(struct qata_stat *st, int err)
 // Parameter:    struct qata_stat *st             static storage
 //               u32 lba                          absolute sector number
 //               int count                        number of sectors
-// Return:       void
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void select_lba(struct qata_stat *st, u32 lba, int count)
 {
@@ -216,7 +216,7 @@ static void select_lba(struct qata_stat *st, u32 lba, int count)
 //               are stored in disk order (high byte of the word first, after FLG_SWAP).
 // Parameter:    struct qata_stat *st             static storage
 //               u8 *buf                          destination, 512 bytes
-// Return:       void
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void pio_in(struct qata_stat *st, u8 *buf)
 {
@@ -248,7 +248,7 @@ static void pio_in(struct qata_stat *st, u8 *buf)
 // Description:  Writes one 512-byte sector to the data register (counterpart of pio_in).
 // Parameter:    struct qata_stat *st             static storage
 //               u8 *buf                          source, 512 bytes
-// Return:       void
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void pio_out(struct qata_stat *st, u8 *buf)
 {

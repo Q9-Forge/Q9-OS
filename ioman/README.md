@@ -10,8 +10,8 @@ German version: [README_de.md](README_de.md)
 
 | Folder | Contents |
 |---|---|
-| `ioman_common/` | CPU-independent core: path table, backend registry, forwarding, mapping to the error numbers `Q9_ERR_…`, resident instance |
-| `ioman_68k/` | 68k binding: register frame, module entry, device layer (see below) |
+| `ioman_common/` | shared part, empty for now (decided later) |
+| `ioman_68k/` | core (path table, backend registry, forwarding, mapping to the error numbers `Q9_ERR_…`, resident instance) and 68k binding: register frame, module entry, device layer (see below) |
 | `tests/` | host tests: `test_q9ioman.c` (core and frame), `test_q9ioman_68k_device.c` (device layer, 81 checks); emulator test `q9ioman_68k_emutest.a` with its check list `q9ioman_68k_emutest.py` (59 checks) |
 | `docs/` | [kernel interface](docs/kernel_interface.md), [device layer](docs/device_layer.md), [status and open items](docs/status.md) |
 

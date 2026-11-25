@@ -71,7 +71,7 @@ extern uint8_t Q9X_BootStackTop[];
 //               uint32_t limit                   segment limit
 //               uint8_t access                   access byte
 //               uint8_t flags                    granularity and size flags
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void gdt_set(int index, uint32_t base, uint32_t limit,
                     uint8_t access, uint8_t flags)

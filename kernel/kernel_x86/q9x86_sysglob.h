@@ -71,7 +71,7 @@ extern Q9X_SysGlobals Q9X_g;
 //               32-bit fields lie at aligned offsets.
 // Parameter:    uint32_t offset                  offset
 //               uint32_t value                   value
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static inline void Q9X_OsGlobalsPut32(uint32_t offset, uint32_t value)
 {
@@ -84,7 +84,7 @@ static inline void Q9X_OsGlobalsPut32(uint32_t offset, uint32_t value)
 // Description:  Store a 16-bit field of the Q9 layout globals.
 // Parameter:    uint32_t offset                  offset
 //               uint16_t value                   value
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static inline void Q9X_OsGlobalsPut16(uint32_t offset, uint16_t value)
 {

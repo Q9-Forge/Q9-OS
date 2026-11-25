@@ -307,7 +307,8 @@ ls_fail:
 //               accepts the path name; Q$Slink links q9sub to slot 3 (a second time: 0xB3), its
 //               entry works on the data pointer it got, and an empty name frees the slot again.
 // Parameter:    ESI                              run address of "base"
-// Return:       EAX - 0 when every check passed, 1 otherwise; EBX, EBP destroyed
+// Return:       EAX - 0 when every check passed, 1 otherwise;
+//                                                EBX, EBP destroyed
 //-------------------------------------------------------------------------------------------------
 name_checks:
     pushl %edi
@@ -1241,23 +1242,21 @@ us_done:
     popl %edi
     ret
 
-/*
- * mdir_checks
- * Module directories (Q$Mkmdir, Q$Chmdir, Q$Altmdir, Q$Delmdir,
- * Q$Cmdperm, Q$Getmdp, Q$Gmoddr, Q$Link with directory paths):
- *   - "q9md" is created once (again: QErr$KwnMod), "nope/x" has no parent;
- *   - in the root, Q$Gmoddr gives the directory node first;
- *   - current "q9md": Q$Getmdp "/q9md" and "/", Q$Gmoddr copies nothing,
- *     a plain name is still found through the alternate directory (root);
- *   - alternate "/q9md" too: the plain name is not found, "/q9event" is;
- *   - "q9md/sub": QErr$DNE for q9md, path "/q9md/sub", QErr$ModBsy while used;
- *   - the root cannot be deleted; at the end both are gone again.
- *
- * Parameters:
- *   ESI - run address of "base"
- * Returns:
- *   EAX - 0 when every check passed, 1 otherwise; EBX, EBP destroyed
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     mdir_checks
+// Description:  Module directories (Q$Mkmdir, Q$Chmdir, Q$Altmdir, Q$Delmdir,
+//               Q$Cmdperm, Q$Getmdp, Q$Gmoddr, Q$Link with directory paths):
+//                 - "q9md" is created once (again: QErr$KwnMod), "nope/x" has no parent;
+//                 - in the root, Q$Gmoddr gives the directory node first;
+//                 - current "q9md": Q$Getmdp "/q9md" and "/", Q$Gmoddr copies nothing,
+//                   a plain name is still found through the alternate directory (root);
+//                 - alternate "/q9md" too: the plain name is not found, "/q9event" is;
+//                 - "q9md/sub": QErr$DNE for q9md, path "/q9md/sub", QErr$ModBsy while used;
+//                 - the root cannot be deleted; at the end both are gone again.
+// Parameter:    ESI                              run address of "base"
+// Return:       EAX                              0 when every check passed, 1 otherwise;
+//                                                EBX, EBP destroyed
+//-------------------------------------------------------------------------------------------------
     .equ MD_AREA, 128                   /* two 64-byte path buffers */
 mdir_checks:
     pushl %edi

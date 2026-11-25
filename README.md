@@ -17,15 +17,32 @@ German version: [README_de.md](README_de.md)
   - `kernel_68k/` — kernel for 68k (to follow)
   - `kernel_common/` — CPU-independent part shared by all kernels (to follow)
 - `ioman/` — I/O manager (module `ioman`), prototype
-  - `ioman_common/` — CPU-independent part
+  - `ioman_common/` — CPU-independent part (empty for now)
   - `ioman_68k/` — 68k part
 - `manager/` — file managers (to follow)
 - `driver/` — device drivers, ordered by file manager (`rbf/qata`: ATA/CF)
+- `include/` — shared interface definitions (`q9io_x86.h`: I/O interface)
 - `tools/` — helper programs (`mkdesc.py`: device descriptors)
 
 CPU-independent code goes to `kernel_common/`, `ioman_common/` and so on;
 CPU-specific code, in C or assembler, stays in the CPU directories
 (`kernel_68k/`, `ioman_68k/`, ...).
+
+## Building
+
+Components with a `q9makefile` are built with `qmake` from the Q9 SDK,
+from the repository root or from any directory below it; each level
+passes the target on to the directories listed in `SUBDIRS`:
+
+```sh
+export Q9SDK=/path/to/Q9-SDK
+qmake             # build
+qmake test        # build and run the tests
+qmake clean
+```
+
+The x86 kernel and the I/O manager still have their own scripts; see
+their READMEs.
 
 ## Status
 

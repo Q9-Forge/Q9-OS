@@ -34,7 +34,7 @@
 // Function:     uart_send
 // Description:  Send one byte; gives up waiting after a bounded number of polls.
 // Parameter:    uint8_t byte                     byte to send
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void uart_send(uint8_t byte)
 {
@@ -52,7 +52,7 @@ static void uart_send(uint8_t byte)
 // Description:  Formatter callback: translate '\n' to CR LF.
 // Parameter:    void *context                    register frame of the caller
 //               char c                           character
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void console_putc(void *context, char c)
 {

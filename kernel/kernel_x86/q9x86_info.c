@@ -84,12 +84,12 @@ static const OldPart old_data_parts[] = {
 // Function:     copy_parts
 // Description:  Copy parts of one of our records into the edition 1 record, clipped to the
 //               caller's count; bytes beyond our record are returned as zero.
-// Parameter:    uint8_t *to                      edition 1 record of the caller and its size
-//               uint32_t count                   edition 1 record of the caller and its size
-//               const uint8_t *from              our record and its size
-//               uint32_t have                    our record and its size
+// Parameter:    uint8_t *to                      edition 1 record of the caller
+//               uint32_t count                   size of that record in bytes
+//               const uint8_t *from              our record
+//               uint32_t have                    size of our record in bytes
 //               const OldPart *parts             part table
-//               uint32_t n                       part table
+//               uint32_t n                       number of entries in the part table
 // Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void copy_parts(uint8_t *to, uint32_t count, const uint8_t *from,
@@ -561,7 +561,7 @@ static uint32_t svc_cctl_system(uint8_t *block, void *context)
 // Parameter:    uint32_t tables                  Q9X_SVC_USER and/or Q9X_SVC_SYSTEM
 //               uint32_t code                    service code
 //               Q9X_SvcHandler handler           handler routine
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void install(uint32_t tables, uint32_t code, Q9X_SvcHandler handler)
 {
@@ -573,7 +573,7 @@ static void install(uint32_t tables, uint32_t code, Q9X_SvcHandler handler)
 // Function:     Q9X_InfoInstall
 // Description:  Install the information services in both dispatch tables.
 // Parameter:    void                             no parameter
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_InfoInstall(void)
 {

@@ -104,7 +104,7 @@ static uint32_t to_ticks(uint32_t time)
 // Description:  Insert a record into a list sorted by AL_DUE (after equal ones).
 // Parameter:    uint8_t **list                   head of the list
 //               uint8_t *alarm                   alarm record
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void list_insert(uint8_t **list, uint8_t *alarm)
 {
@@ -139,7 +139,7 @@ static int list_remove(uint8_t **list, const uint8_t *alarm)
 // Function:     schedule
 // Description:  Put an alarm into the list its kind belongs to.
 // Parameter:    uint8_t *alarm                   alarm record
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void schedule(uint8_t *alarm)
 {
@@ -153,7 +153,7 @@ static void schedule(uint8_t *alarm)
 // Function:     destroy
 // Description:  Take an alarm out of its list and free it.
 // Parameter:    uint8_t *alarm                   alarm record
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void destroy(uint8_t *alarm)
 {
@@ -187,7 +187,7 @@ static uint8_t *lookup(uint32_t id)
 // Function:     Q9X_AlarmForget
 // Description:  Delete every alarm of a process that ends.
 // Parameter:    uint16_t process_id              process ID
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_AlarmForget(uint16_t process_id)
 {
@@ -241,7 +241,7 @@ static void fire(uint8_t *alarm, Q9X_TrapFrame *frame)
 // Function:     Q9X_AlarmTick
 // Description:  Clock tick: run the alarms that are due (interrupt level).
 // Parameter:    Q9X_TrapFrame *frame             register frame
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_AlarmTick(Q9X_TrapFrame *frame)
 {
@@ -285,7 +285,7 @@ static uint32_t alarm_service(uint8_t *block, uint32_t kind)
     uint32_t error;
 
     if (op == OP_DELETE) {
-        if (id == 0U) {
+        if (id == 0U) {                 /* ID 0: every alarm of the caller */
             Q9X_AlarmForget(Q9X_g.sched.current->id);
             return Q9_ERR_OK;
         }
@@ -302,8 +302,10 @@ static uint32_t alarm_service(uint8_t *block, uint32_t kind)
     if (op == OP_ATIME && time < now_seconds())
         return Q9_ERR_PARAM;
 
+    // An absolute alarm keeps its time in seconds (second list); all others count ticks.
     ticks = op == OP_ATIME ? time : to_ticks(time);
     if (op == OP_RESET) {
+        // Re-arm an existing alarm: take it off its list, keep absolute/relative.
         alarm = lookup(id);
         if (alarm == NULL)
             return Q9_ERR_PARAM;
@@ -348,7 +350,7 @@ static uint32_t alarm_service(uint8_t *block, uint32_t kind)
     Q9X_PbPut32(alarm, AL_DUE, (kind & AK_ABSOLUTE) != 0U
                 ? ticks : Q9X_g.sched.ticks + ticks);
     schedule(alarm);
-    Q9X_PbPut32(block, Q9X_ALARM_ID, (uint32_t)alarm);
+    Q9X_PbPut32(block, Q9X_ALARM_ID, (uint32_t)alarm);  /* the ID is the record address */
     return Q9_ERR_OK;
 }
 
@@ -382,7 +384,7 @@ static uint32_t svc_alarm_system(uint8_t *block, void *context)
 // Function:     Q9X_AlarmInstall
 // Description:  Install Q$Alarm in both dispatch tables.
 // Parameter:    void                             no parameter
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_AlarmInstall(void)
 {

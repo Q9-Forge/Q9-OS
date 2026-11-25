@@ -102,7 +102,7 @@ static uint8_t *ring_prev(const uint8_t *desc)
 // Description:  Queue a descriptor behind all waiters of equal or higher priority.
 // Parameter:    uint8_t *lock                    lock record
 //               uint8_t *desc                    process descriptor
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void enqueue(uint8_t *lock, uint8_t *desc)
 {
@@ -124,7 +124,7 @@ static void enqueue(uint8_t *lock, uint8_t *desc)
 // Function:     Q9X_LockDequeue
 // Description:  See q9x86_lock.h: take a descriptor out of whatever ring holds it.
 // Parameter:    uint8_t *desc                    process descriptor
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_LockDequeue(uint8_t *desc)
 {
@@ -369,7 +369,7 @@ static uint32_t svc_ddlk(uint8_t *block, void *context)
 // Description:  Enter one lock service in the system-state table.
 // Parameter:    uint32_t code                    service code
 //               Q9X_SvcHandler handler           handler routine
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void install(uint32_t code, Q9X_SvcHandler handler)
 {
@@ -382,7 +382,7 @@ static void install(uint32_t code, Q9X_SvcHandler handler)
 // Function:     Q9X_LockInstall
 // Description:  Install the lock services in the system-state table.
 // Parameter:    void                             no parameter
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_LockInstall(void)
 {

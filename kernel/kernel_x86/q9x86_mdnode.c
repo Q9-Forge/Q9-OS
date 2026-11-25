@@ -136,8 +136,8 @@ static int name_compare(const char *left, const char *right)
 // Function:     before
 // Description:  Order of two nodes in a tree: by name (then by module address) or by module
 //               address only.
-// Parameter:    uint16_t a                       node numbers
-//               uint16_t b                       node numbers
+// Parameter:    uint16_t a                       first node number
+//               uint16_t b                       second node number
 //               int by_name                      non-zero: name order
 // Return:       int                              Non-zero when node a comes before node b.
 //-------------------------------------------------------------------------------------------------
@@ -162,7 +162,7 @@ static int before(uint16_t a, uint16_t b, int by_name)
 // Parameter:    uint32_t first                   first index
 //               uint32_t n                       number of entries
 //               int by_name                      non-zero: by name, else by address
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void sort_order(uint32_t first, uint32_t n, int by_name)
 {
@@ -183,8 +183,8 @@ static void sort_order(uint32_t first, uint32_t n, int by_name)
 //-------------------------------------------------------------------------------------------------
 // Function:     build_tree
 // Description:  Link the sorted nodes order[first..first+n) into a balanced tree.
-// Parameter:    uint32_t first                   range in order[]
-//               uint32_t n                       range in order[]
+// Parameter:    uint32_t first                   first index in order[]
+//               uint32_t n                       number of nodes in the range
 //               const uint8_t *parent            value of the parent field of the subtree root
 //               const TreeLinks *links           which node fields to use
 //               uint32_t *height                 receives the height of the subtree
@@ -221,7 +221,7 @@ static uint8_t *build_tree(uint32_t first, uint32_t n, const uint8_t *parent,
 // Function:     fill_node
 // Description:  Fill the node of a used slot from its module header.
 // Parameter:    uint32_t slot                    slot number
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void fill_node(uint32_t slot)
 {
@@ -244,7 +244,7 @@ static void fill_node(uint32_t slot)
 // Function:     fill_dir
 // Description:  Fill the node of a directory; its link count (processes) stays.
 // Parameter:    uint16_t number                  directory number
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void fill_dir(uint16_t number)
 {
@@ -346,7 +346,7 @@ static void rebuild(void)
 // Description:  Directory hook: rebuild after a change of the set, else one count.
 // Parameter:    Q9X_ModDir *dir                  module directory
 //               Q9X_ModDirEntry *entry           module directory entry
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void directory_changed(Q9X_ModDir *dir, Q9X_ModDirEntry *entry)
 {
@@ -398,7 +398,7 @@ uint8_t *Q9X_MdNodeRoot(void)
 // Description:  Count one process more (+1) or less (-1) using a directory node.
 // Parameter:    uint8_t *node                    directory node
 //               int delta                        +1 or -1
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_MdNodeUseDir(uint8_t *node, int delta)
 {
@@ -412,7 +412,7 @@ void Q9X_MdNodeUseDir(uint8_t *node, int delta)
 // Description:  Make the current and alternate directory of a process (its process data, NULL =
 //               root) the search and insert directories.
 // Parameter:    const uint8_t *os_data           process data record
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_MdNodeSelect(const uint8_t *os_data)
 {
@@ -680,7 +680,7 @@ static uint32_t svc_cmdperm(uint8_t *block, void *context)
 // Description:  Install one service for user-state and system-state callers.
 // Parameter:    uint32_t code                    service code
 //               Q9X_SvcHandler handler           handler routine
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void install(uint32_t code, Q9X_SvcHandler handler)
 {
@@ -693,7 +693,7 @@ static void install(uint32_t code, Q9X_SvcHandler handler)
 // Function:     Q9X_MdNodeInstall
 // Description:  Install Q$Getmdp, Q$Gmoddr and the module directory services.
 // Parameter:    void                             no parameter
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 void Q9X_MdNodeInstall(void)
 {

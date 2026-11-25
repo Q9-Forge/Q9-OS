@@ -32,7 +32,7 @@ static int out_length;
 // Description:  Output callback: append to the capture buffer.
 // Parameter:    void *context                    register frame of the caller
 //               char c                           character
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void capture(void *context, char c)
 {
@@ -100,7 +100,7 @@ static uint32_t invoke(const Q9X_SvcSlot *slot, uint8_t *block, void *context)
 //               uint16_t code                    service code
 //               uint16_t edition                 block edition
 //               uint32_t value                   value
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void make_block(uint8_t *block, uint16_t code, uint16_t edition,
                        uint32_t value)
@@ -121,7 +121,7 @@ static void make_block(uint8_t *block, uint16_t code, uint16_t edition,
 //               uint32_t routine                 routine address
 //               uint16_t edition_min             lowest edition
 //               uint16_t edition_max             highest edition
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void make_record(uint8_t *record, uint16_t code, uint32_t routine,
                         uint16_t edition_min, uint16_t edition_max)

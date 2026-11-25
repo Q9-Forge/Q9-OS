@@ -1,0 +1,123 @@
+*--------------------------------------------------------------------------------------------------
+* File:         evsigtgt.a
+*
+* Description:  Target module for the blocking branch of the event wait. The interesting part is a
+*               caller that really stops and is woken later by someone else, which one process
+*               cannot show. iattachsvc forks this module and goes to sleep: the parent creates the
+*               event (value 0), forks and waits on [5,10] (outside: it is queued); the child links
+*               to the same name and sets 7 (inside: the waiter is woken, gets its wait increment
+*               and runs on). That the parent shows up behind its wait at all is the proof:
+*               register set saved, stack pointer still right, return through rte to the right
+*               program. Assembled on its own with its own console output.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*
+* Markers: 'p' = the child lives and dawdles now. 'S' = signalled. 's' = the event was not found
+* or the set failed (the parent then stays and the run times out; 's' tells why).
+*--------------------------------------------------------------------------------------------------
+
+Q9Prgrm                 equ     1
+Q9Objct                 equ     1
+Q9M_EvSigEdition        equ     1
+Q9M_EvSigStackSize      equ     $800
+
+Q9_IO_DUART_SRA  equ    $FFFFF002
+Q9_IO_DUART_THRA equ    $FFFFF006
+
+Q9M_EvSigDelay   equ    $4000                   * as Q9M_ForkChildDelay
+
+        psect   evsigtgt,(Q9Prgrm<<8)!Q9Objct,(0<<8)!1,Q9M_EvSigEdition,Q9M_EvSigStackSize,Q9M_EvSigStart
+
+        vsect
+Q9M_EvSigData:
+        ds.l    1
+        ends
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_EvSigStart
+* Description:  Links to the event, dawdles, sets the value 7, unlinks and exits.
+* Parameter:    -
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_EvSigStart:
+* Event link ($00): the event belongs to the parent, this module only links to it. D0.l returns
+* the id.
+        moveq   #0,d1                           * event link
+        lea     Q9M_EvSigName(pc),a0
+        trap    #0
+        dc.w    $0053                           * Q$Event
+        bcs     Q9M_EvSigFailed
+        move.l  d0,d4                           * keep the id
+
+* First a sign of life, then a delay: 'p' surely appears before the parent can be woken. If the
+* log shows 'S' before the wake marker of the parent, the parent really waited.
+        moveq   #'p',d7
+        bsr     Q9M_EvSigWriteD7
+        move.l  #Q9M_EvSigDelay,d6
+Q9M_EvSigSpin:
+        subq.l  #1,d6
+        bne     Q9M_EvSigSpin
+
+* Event set ($0A): set the value to 7 absolute. NOT $09 (pulse restores the old value at once
+* and wakes nobody). 7 is in the range the parent waits for, so this call wakes it.
+        moveq   #10,d1                          * event set
+        move.l  d4,d0
+        moveq   #7,d2                           * new value
+        trap    #0
+        dc.w    $0053
+        bcs     Q9M_EvSigFailed
+
+* Return the own link, else the parent cannot delete the event afterwards (delete needs count 0).
+* The parent is runnable since the set but runs only when this process gives up the CPU.
+        moveq   #1,d1                           * event unlink
+        move.l  d4,d0
+        trap    #0
+        dc.w    $0053
+        bcs     Q9M_EvSigFailed
+
+        moveq   #'S',d7
+        bsr     Q9M_EvSigWriteD7
+        bra     Q9M_EvSigExit
+
+Q9M_EvSigFailed:
+        moveq   #'s',d7
+        bsr     Q9M_EvSigWriteD7
+
+Q9M_EvSigExit:
+        moveq   #0,d1                           * exit status 0
+        trap    #0
+        dc.w    6                               * Q$Exit
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_EvSigWriteD7
+* Description:  Writes D7.b to the console (polls TXRDY).
+* Parameter:    D7.b character
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_EvSigWriteD7:
+        movem.l a0/d6,-(sp)
+        movea.l #Q9_IO_DUART_SRA,a0
+Q9M_EvSigDiagWait:
+        move.b  (a0),d6
+        btst    #2,d6
+        beq     Q9M_EvSigDiagWait
+        move.b  d7,Q9_IO_DUART_THRA
+        movem.l (sp)+,a0/d6
+        rts
+
+* The same name that iattachsvc creates.
+Q9M_EvSigName:
+        dc.b    "q9wait",0
+        dc.b    0                               * pad to even length
+
+        endsect
+

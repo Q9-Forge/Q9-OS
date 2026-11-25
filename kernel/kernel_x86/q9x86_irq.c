@@ -31,7 +31,7 @@
 // Function:     io_wait
 // Description:  Short delay for old PICs: write to the unused POST port.
 // Parameter:    void                             no parameter
-// Return:       void                             no return
+// Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
 static void io_wait(void)
 {

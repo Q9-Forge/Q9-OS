@@ -10,8 +10,8 @@ English version: [README.md](README.md)
 
 | Ordner | Inhalt |
 |---|---|
-| `ioman_common/` | CPU-unabhängiger Kern: Pfadtabelle, Backend-Register, Weiterleitung, Abbildung auf die Fehlernummern `Q9_ERR_…`, residente Instanz |
-| `ioman_68k/` | 68k-Anbindung: Registerrahmen, Modul-Einstieg, Geräteschicht (siehe unten) |
+| `ioman_common/` | gemeinsamer Teil, vorerst leer (wird später entschieden) |
+| `ioman_68k/` | Kern (Pfadtabelle, Backend-Register, Weiterleitung, Abbildung auf die Fehlernummern `Q9_ERR_…`, residente Instanz) und 68k-Anbindung: Registerrahmen, Modul-Einstieg, Geräteschicht (siehe unten) |
 | `tests/` | Hosttests: `test_q9ioman.c` (Kern und Rahmen), `test_q9ioman_68k_device.c` (Geräteschicht, 81 Prüfungen); Emulatortest `q9ioman_68k_emutest.a` mit Prüfliste `q9ioman_68k_emutest.py` (59 Prüfungen) |
 | `docs/` | [Kernel-Schnittstelle](docs/kernel_interface.md), [Geräteschicht](docs/device_layer.md), [Stand und offene Punkte](docs/status.md) (Englisch) |
 

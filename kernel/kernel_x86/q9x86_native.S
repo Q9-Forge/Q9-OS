@@ -18,22 +18,20 @@
 
     .text
 
-/*
- * Q9X_NativeService
- * Call a service routine registered by a system module. The routine
- * gets EAX = parameter block, EBX = its data pointer and, on the stack,
- * the process descriptor and the caller's register frame. It may
- * destroy every register except ESP and EBP.
- *
- * Parameters (cdecl):
- *   8(%ebp)  - routine address
- *   12(%ebp) - data pointer for EBX
- *   16(%ebp) - parameter block
- *   20(%ebp) - process descriptor
- *   24(%ebp) - register frame of the caller
- * Returns:
- *   EAX - error code of the routine
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_NativeService
+// Description:  Call a service routine registered by a system module. The routine
+//               gets EAX = parameter block, EBX = its data pointer and, on the stack,
+//               the process descriptor and the caller's register frame. It may
+//               destroy every register except ESP and EBP.
+//               Called from C (cdecl).
+// Parameter:    8(%ebp)                          routine address
+//               12(%ebp)                         data pointer for EBX
+//               16(%ebp)                         parameter block
+//               20(%ebp)                         process descriptor
+//               24(%ebp)                         register frame of the caller
+// Return:       EAX                              error code of the routine
+//-------------------------------------------------------------------------------------------------
     .globl Q9X_NativeService
 Q9X_NativeService:
     pushl %ebp
@@ -53,18 +51,16 @@ Q9X_NativeService:
     popl %ebp
     ret
 
-/*
- * Q9X_NativeModuleEntry
- * Call the entry point of a system module: EAX = system globals, EBX =
- * the module's static storage, which is also passed on the stack.
- *
- * Parameters (cdecl):
- *   8(%ebp)  - entry address
- *   12(%ebp) - static storage of the module
- *   16(%ebp) - system globals
- * Returns:
- *   EAX - error code of the module (0 = started)
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_NativeModuleEntry
+// Description:  Call the entry point of a system module: EAX = system globals, EBX =
+//               the module's static storage, which is also passed on the stack.
+//               Called from C (cdecl).
+// Parameter:    8(%ebp)                          entry address
+//               12(%ebp)                         static storage of the module
+//               16(%ebp)                         system globals
+// Return:       EAX                              error code of the module (0 = started)
+//-------------------------------------------------------------------------------------------------
     .globl Q9X_NativeModuleEntry
 Q9X_NativeModuleEntry:
     pushl %ebp
@@ -83,22 +79,21 @@ Q9X_NativeModuleEntry:
     popl %ebp
     ret
 
-/*
- * Q9X_NativeIrq
- * Call an interrupt routine installed with Q$Irq, in the convention of
- * the Q9 interrupt dispatch: EAX = value given, EBX = the routine's
- * statics, on the stack the register frame and the vector number. The
- * routine may destroy every register except ESP and EBP.
- *
- * Parameters (cdecl):
- *   8(%ebp)  - routine address
- *   12(%ebp) - statics for EBX
- *   16(%ebp) - value for EAX
- *   20(%ebp) - register frame
- *   24(%ebp) - vector number
- * Returns:
- *   EAX - result of the routine (0xB0 = interrupt not handled)
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_NativeIrq
+// Description:  Call an interrupt routine installed with Q$Irq, in the convention of
+//               the Q9 interrupt dispatch: EAX = value given, EBX = the routine's
+//               statics, on the stack the register frame and the vector number. The
+//               routine may destroy every register except ESP and EBP.
+//               Called from C (cdecl).
+// Parameter:    8(%ebp)                          routine address
+//               12(%ebp)                         statics for EBX
+//               16(%ebp)                         value for EAX
+//               20(%ebp)                         register frame
+//               24(%ebp)                         vector number
+// Return:       EAX                              result of the routine
+//                                                (0xB0 = interrupt not handled)
+//-------------------------------------------------------------------------------------------------
     .globl Q9X_NativeIrq
 Q9X_NativeIrq:
     pushl %ebp
@@ -119,23 +114,22 @@ Q9X_NativeIrq:
     popl %ebp
     ret
 
-/*
- * Q9X_NativeTrap
- * Call a trap handler (linked with Q$Tlink) for a trap call, the way the
- * Q9 dispatcher does: the handler runs in system state with the
- * caller's EDI, ESI, EBP, EDX, ECX and EAX and with EBX = its own
- * statics. On its stack it finds the caller's EBX, then the trap/function
- * word pair, then the return address; it removes the two values itself
- * before it returns. Its EAX becomes the caller's EAX.
- *
- * Parameters (cdecl):
- *   8(%ebp)  - handler entry
- *   12(%ebp) - statics for EBX
- *   16(%ebp) - register frame of the caller
- *   20(%ebp) - trap number (low word) and function number (high word)
- * Returns:
- *   Nothing (the result is stored in the frame).
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_NativeTrap
+// Description:  Call a trap handler (linked with Q$Tlink) for a trap call, the way the
+//               Q9 dispatcher does: the handler runs in system state with the
+//               caller's EDI, ESI, EBP, EDX, ECX and EAX and with EBX = its own
+//               statics. On its stack it finds the caller's EBX, then the trap/function
+//               word pair, then the return address; it removes the two values itself
+//               before it returns. Its EAX becomes the caller's EAX.
+//               Called from C (cdecl).
+// Parameter:    8(%ebp)                          handler entry
+//               12(%ebp)                         statics for EBX
+//               16(%ebp)                         register frame of the caller
+//               20(%ebp)                         trap number (low word) and
+//                                                function number (high word)
+// Return:       Nothing (the result is stored in the frame).
+//-------------------------------------------------------------------------------------------------
     .globl Q9X_NativeTrap
 Q9X_NativeTrap:
     pushl %ebp
@@ -169,21 +163,19 @@ Q9X_NativeTrap:
     popl %ebp
     ret
 
-/*
- * Q9X_NativeTrapSetup
- * Call the initialisation or termination routine of a trap handler
- * module: EAX = trap number, EBX = the handler's statics, two values on
- * the stack.
- *
- * Parameters (cdecl):
- *   8(%ebp)  - routine address
- *   12(%ebp) - statics for EBX
- *   16(%ebp) - trap number for EAX
- *   20(%ebp) - first stack value
- *   24(%ebp) - second stack value
- * Returns:
- *   Nothing.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_NativeTrapSetup
+// Description:  Call the initialisation or termination routine of a trap handler
+//               module: EAX = trap number, EBX = the handler's statics, two values on
+//               the stack.
+//               Called from C (cdecl).
+// Parameter:    8(%ebp)                          routine address
+//               12(%ebp)                         statics for EBX
+//               16(%ebp)                         trap number for EAX
+//               20(%ebp)                         first stack value
+//               24(%ebp)                         second stack value
+// Return:       Nothing.
+//-------------------------------------------------------------------------------------------------
     .globl Q9X_NativeTrapSetup
 Q9X_NativeTrapSetup:
     pushl %ebp
@@ -204,19 +196,16 @@ Q9X_NativeTrapSetup:
     popl %ebp
     ret
 
-/*
- * Q9X_SysCallEntry
- * Service entry for callers in system state. Its address is published
- * in the system globals; a system module loads the globals pointer from
- * FS:[0] into EBX and calls it. Interrupts are held off for the call,
- * like on the INT 0xFF path.
- *
- * Parameters:
- *   EAX - parameter block
- *   EBX - system globals (not used)
- * Returns:
- *   EAX - error code; all other registers are preserved.
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_SysCallEntry
+// Description:  Service entry for callers in system state. Its address is published
+//               in the system globals; a system module loads the globals pointer from
+//               FS:[0] into EBX and calls it. Interrupts are held off for the call,
+//               like on the INT 0xFF path.
+// Parameter:    EAX                              parameter block
+//               EBX                              system globals (not used)
+// Return:       EAX                              error code; all other registers are preserved.
+//-------------------------------------------------------------------------------------------------
     .globl Q9X_SysCallEntry
 Q9X_SysCallEntry:
     pushfl
@@ -231,13 +220,12 @@ Q9X_SysCallEntry:
     popfl
     ret
 
-/*
- * Q9X_HookNop / Q9X_HookUnknown
- * Default targets of the hook pointers in the system globals.
- *
- * Returns:
- *   EAX - 0 (no operation) or 0xD0 (service not available)
- */
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_HookNop / Q9X_HookUnknown
+// Description:  Default targets of the hook pointers in the system globals.
+// Parameter:    none
+// Return:       EAX                              0 (no operation) or 0xD0 (service not available)
+//-------------------------------------------------------------------------------------------------
     .globl Q9X_HookNop
 Q9X_HookNop:
     xorl %eax, %eax

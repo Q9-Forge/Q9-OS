@@ -1,0 +1,46 @@
+*--------------------------------------------------------------------------------------------------
+* File:         waitkid.a
+*
+* Description:  Helper program for icptwait.a: sleeps about half a second and ends with status 0.
+*               It is only the "living child" that would make the Q$Wait of the parent block if no
+*               signal were pending.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*--------------------------------------------------------------------------------------------------
+Q9Prgrm                 equ     1
+Q9Objct                 equ     1
+Q9M_KidEdition          equ     1
+Q9M_KidStackSize        equ     $400
+
+        psect   waitkid,(Q9Prgrm<<8)!Q9Objct,(0<<8)!1,Q9M_KidEdition,Q9M_KidStackSize,Q9M_KidStart
+
+        vsect
+Q9M_KidData:
+        ds.l    1
+        ends
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_KidStart
+* Description:  Sleeps 50 ticks and exits with status 0.
+* Parameter:    -
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_KidStart:
+        moveq   #50,d0                          * 50 ticks = 0.5 s
+        trap    #0
+        dc.w    $0a                              * Q$Sleep
+        moveq   #0,d1
+        trap    #0
+        dc.w    6                                * Q$Exit
+
+        endsect
+

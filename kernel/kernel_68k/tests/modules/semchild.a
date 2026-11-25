@@ -1,0 +1,117 @@
+*--------------------------------------------------------------------------------------------------
+* File:         semchild.a
+*
+* Description:  Child test program that semtest.a starts and lets wait on the semaphore. Parameters
+*               (at the stack start, as Q$Fork stores them): pointer to the semaphore (4 bytes), id
+*               letter (1 byte), CR. Like the library (sema P/V): first "tas" on the value; if it
+*               succeeds the semaphore belongs to the child, else it reports "child X blocking" and
+*               calls Q$Sema(P). After waking it tries "tas" again (the first process in the queue
+*               is activated and retries). With the semaphore it reports "child X acquired",
+*               releases it and calls Q$Sema(V) if someone is still queued (length at +16).
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*--------------------------------------------------------------------------------------------------
+Q9Prgrm                 equ     1               * program module
+Q9Objct                 equ     1               * machine code
+Q9M_SemChildEdition     equ     1
+Q9M_SemChildStackSize   equ     $400
+
+        psect   semchild,(Q9Prgrm<<8)!Q9Objct,(0<<8)!1,Q9M_SemChildEdition,Q9M_SemChildStackSize,Q9M_SemChildStart
+
+        vsect
+Q9M_SemChildData:
+        ds.l    1                               * placeholder: a program module needs a vsect
+        ends
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_SemChildStart
+* Description:  Takes the semaphore (waiting if needed), reports and releases it.
+* Parameter:    -
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_SemChildStart:
+        movea.l sp,a2                           * parameter area
+        movea.l (a2),a3                         * A3 = semaphore (A3 and D4 survive service calls)
+        moveq   #0,d4
+        move.b  4(a2),d4                        * id letter
+Q9M_SemChildRetry:
+        tas     (a3)                            * Z set: the value was 0 = free, now taken
+        beq.s   Q9M_SemChildGot
+        lea     Q9M_SemChildTxtBlock(pc),a0
+        bsr     Q9M_SemChildSay
+        move.l  a3,d0                           * D0.l = semaphore
+        moveq   #1,d1                           * D1.w = 1: P
+        trap    #0
+        dc.w    $0062                            * Q$Sema
+        bcs     Q9M_SemChildFail
+        bra     Q9M_SemChildRetry
+Q9M_SemChildGot:
+        lea     Q9M_SemChildTxtGot(pc),a0
+        bsr     Q9M_SemChildSay
+        clr.b   (a3)                            * release
+        tst.l   16(a3)                          * length: anyone still waiting?
+        beq.s   Q9M_SemChildDone
+        move.l  a3,d0
+        moveq   #2,d1                           * V
+        trap    #0
+        dc.w    $0062
+Q9M_SemChildDone:
+        moveq   #0,d1
+        trap    #0
+        dc.w    6                                * Q$Exit
+Q9M_SemChildFail:
+        lea     Q9M_SemChildTxtFail(pc),a0
+        bsr     Q9M_SemChildSay
+        moveq   #1,d1
+        trap    #0
+        dc.w    6
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_SemChildSay
+* Description:  Writes a line to path 1; '?' in the text is replaced by the id letter.
+* Parameter:    A0 text (NUL terminated), D4 letter
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_SemChildSay:
+        movem.l d0-d2/a0-a1,-(sp)
+        lea     -40(sp),sp
+        movea.l sp,a1
+Q9M_SemChildCopy:
+        move.b  (a0)+,d2
+        beq.s   Q9M_SemChildCopyEnd
+        cmpi.b  #'?',d2
+        bne.s   Q9M_SemChildPut
+        move.b  d4,d2
+Q9M_SemChildPut:
+        move.b  d2,(a1)+
+        bra.s   Q9M_SemChildCopy
+Q9M_SemChildCopyEnd:
+        move.b  #$0d,(a1)+
+        move.l  a1,d1
+        movea.l sp,a0
+        sub.l   a0,d1
+        moveq   #1,d0
+        trap    #0
+        dc.w    $008c                            * Q$WritLn
+        lea     40(sp),sp
+        movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+Q9M_SemChildTxtBlock:
+        dc.b    "child ? blocking",0
+Q9M_SemChildTxtGot:
+        dc.b    "child ? acquired",0
+Q9M_SemChildTxtFail:
+        dc.b    "child ? sema failed",0
+
+        endsect
+

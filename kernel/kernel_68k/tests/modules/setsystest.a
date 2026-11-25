@@ -1,0 +1,279 @@
+*--------------------------------------------------------------------------------------------------
+* File:         setsystest.a
+*
+* Description:  Regression test of Q$SetSys ($27): reads and changes system globals. Output lines
+*               "name ok=XXXX" on success, "name err=XXXX" on error (XXXX = D2.w or the error
+*               code). The login test runs as group 0 (super user), so writing is allowed; the host
+*               tests check the permission error.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*
+*   init/totram        read (value only reported as "not 0": ok=0001)
+*   procsz             process descriptor size = 0400
+*   minpty0 / maxage0  start values; "... wr" = PREVIOUS value returned by the write (must equal
+*                      the start value); "... now" = new value read (0005 / 00C8); "... back" =
+*                      after writing back (must equal the start value)
+*   unknown            unknown variable: err=00D0 (unknown service)
+*   init wr            write to a variable that cannot be changed: err=00E1 (parameter error)
+*   size3              size 3: err=00E1
+*   tslice             time slice (value 2)
+*   setsystest done 00
+*--------------------------------------------------------------------------------------------------
+Q9Prgrm                 equ     1               * program module
+Q9Objct                 equ     1               * machine code
+Q9M_SSTEdition          equ     1
+Q9M_SSTStackSize        equ     $400
+Q9M_SSTGet              equ     $80000000       * D1: read
+Q9M_SSTVarMinPty        equ     $55E
+Q9M_SSTVarMaxAge        equ     $560
+
+        psect   setsystest,(Q9Prgrm<<8)!Q9Objct,(0<<8)!1,Q9M_SSTEdition,Q9M_SSTStackSize,Q9M_SSTStart
+
+        vsect
+Q9M_SSTData:
+        ds.l    1                               * placeholder: a program module needs a vsect
+        ends
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_SSTStart
+* Description:  Runs all read, write and error cases.
+* Parameter:    -
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_SSTStart:
+        moveq   #0,d6
+* Init module and total RAM: read, only reported as "not 0"
+        move.l  #$20,d0
+        move.l  #Q9M_SSTGet!4,d1
+        moveq   #1,d7
+        lea     Q9M_SSTTxtInit(pc),a0
+        bsr     Q9M_SSTRun
+        move.l  #$6C,d0
+        move.l  #Q9M_SSTGet!4,d1
+        moveq   #1,d7
+        lea     Q9M_SSTTxtTotRam(pc),a0
+        bsr     Q9M_SSTRun
+* Process descriptor size
+        move.l  #$3E2,d0
+        move.l  #Q9M_SSTGet!2,d1
+        moveq   #0,d7
+        lea     Q9M_SSTTxtProcSz(pc),a0
+        bsr     Q9M_SSTRun
+* Minimum priority: read, write 5, read, write back, read
+        move.l  #Q9M_SSTVarMinPty,d0
+        move.l  #Q9M_SSTGet!2,d1
+        moveq   #0,d7
+        lea     Q9M_SSTTxtMin0(pc),a0
+        bsr     Q9M_SSTRun
+        move.l  d2,d6                           * keep the start value
+        move.l  #Q9M_SSTVarMinPty,d0
+        moveq   #2,d1
+        moveq   #5,d2
+        moveq   #0,d7
+        lea     Q9M_SSTTxtMinWr(pc),a0
+        bsr     Q9M_SSTRun
+        move.l  #Q9M_SSTVarMinPty,d0
+        move.l  #Q9M_SSTGet!2,d1
+        moveq   #0,d7
+        lea     Q9M_SSTTxtMinNow(pc),a0
+        bsr     Q9M_SSTRun
+        move.l  #Q9M_SSTVarMinPty,d0
+        moveq   #2,d1
+        move.l  d6,d2
+        moveq   #0,d7
+        lea     Q9M_SSTTxtMinRs(pc),a0
+        bsr     Q9M_SSTRun
+        move.l  #Q9M_SSTVarMinPty,d0
+        move.l  #Q9M_SSTGet!2,d1
+        moveq   #0,d7
+        lea     Q9M_SSTTxtMinBack(pc),a0
+        bsr     Q9M_SSTRun
+* Maximum age: the same with 200
+        move.l  #Q9M_SSTVarMaxAge,d0
+        move.l  #Q9M_SSTGet!2,d1
+        moveq   #0,d7
+        lea     Q9M_SSTTxtMax0(pc),a0
+        bsr     Q9M_SSTRun
+        move.l  d2,d6
+        move.l  #Q9M_SSTVarMaxAge,d0
+        moveq   #2,d1
+        move.l  #200,d2
+        moveq   #0,d7
+        lea     Q9M_SSTTxtMaxWr(pc),a0
+        bsr     Q9M_SSTRun
+        move.l  #Q9M_SSTVarMaxAge,d0
+        move.l  #Q9M_SSTGet!2,d1
+        moveq   #0,d7
+        lea     Q9M_SSTTxtMaxNow(pc),a0
+        bsr     Q9M_SSTRun
+        move.l  #Q9M_SSTVarMaxAge,d0
+        moveq   #2,d1
+        move.l  d6,d2
+        moveq   #0,d7
+        lea     Q9M_SSTTxtMaxRs(pc),a0
+        bsr     Q9M_SSTRun
+        move.l  #Q9M_SSTVarMaxAge,d0
+        move.l  #Q9M_SSTGet!2,d1
+        moveq   #0,d7
+        lea     Q9M_SSTTxtMaxBack(pc),a0
+        bsr     Q9M_SSTRun
+* Error cases
+        move.l  #$F00,d0
+        move.l  #Q9M_SSTGet!2,d1
+        moveq   #0,d7
+        lea     Q9M_SSTTxtUnknown(pc),a0
+        bsr     Q9M_SSTRun
+        move.l  #$20,d0
+        moveq   #4,d1
+        moveq   #1,d2
+        moveq   #0,d7
+        lea     Q9M_SSTTxtInitWr(pc),a0
+        bsr     Q9M_SSTRun
+        move.l  #Q9M_SSTVarMinPty,d0
+        move.l  #Q9M_SSTGet!3,d1
+        moveq   #0,d7
+        lea     Q9M_SSTTxtSize3(pc),a0
+        bsr     Q9M_SSTRun
+* Time slice
+        move.l  #$76,d0
+        move.l  #Q9M_SSTGet!2,d1
+        moveq   #0,d7
+        lea     Q9M_SSTTxtTSlice(pc),a0
+        bsr     Q9M_SSTRun
+        moveq   #0,d2
+        moveq   #0,d3
+        lea     Q9M_SSTTxtDone(pc),a0
+        bsr     Q9M_SSTPrint
+        moveq   #0,d1
+        trap    #0
+        dc.w    6                                * Q$Exit
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_SSTRun
+* Description:  Calls Q$SetSys and prints name + " ok="/" err=" + four hex digits.
+* Parameter:    A0 name, D0/D1/D2 inputs of Q$SetSys, D7 = 1: on success reduce D2 to 0/1 (not 0)
+* Return:       D2 result (the code on error)
+*--------------------------------------------------------------------------------------------------
+Q9M_SSTRun:
+        trap    #0
+        dc.w    $0027                            * Q$SetSys
+        bcs.s   Q9M_SSTRunErr
+        moveq   #0,d3
+        tst.l   d7
+        beq.s   Q9M_SSTRunPrint
+        moveq   #0,d4
+        tst.l   d2
+        beq.s   Q9M_SSTRunNz
+        moveq   #1,d4
+Q9M_SSTRunNz:
+        move.l  d4,d2
+        bra.s   Q9M_SSTRunPrint
+Q9M_SSTRunErr:
+        moveq   #1,d3
+        moveq   #0,d2
+        move.w  d1,d2
+Q9M_SSTRunPrint:
+        bsr     Q9M_SSTPrint
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_SSTPrint
+* Description:  Writes name + " ok="/" err=" + four hex digits + CR to path 1.
+* Parameter:    A0 name, D3 0 ok / 1 error, D2.w value
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_SSTPrint:
+        movem.l d0-d1/d4/a0-a2,-(sp)
+        lea     -64(sp),sp
+        movea.l sp,a1
+Q9M_SSTCopy:
+        move.b  (a0)+,d0
+        beq.s   Q9M_SSTCopyEnd
+        move.b  d0,(a1)+
+        bra.s   Q9M_SSTCopy
+Q9M_SSTCopyEnd:
+        tst.l   d3
+        bne.s   Q9M_SSTCopyErr
+        lea     Q9M_SSTTxtOk(pc),a2
+        bra.s   Q9M_SSTCopy2
+Q9M_SSTCopyErr:
+        lea     Q9M_SSTTxtErr(pc),a2
+Q9M_SSTCopy2:
+        move.b  (a2)+,d0
+        beq.s   Q9M_SSTHexes
+        move.b  d0,(a1)+
+        bra.s   Q9M_SSTCopy2
+Q9M_SSTHexes:
+        move.w  d2,d4
+        moveq   #3,d1
+Q9M_SSTHexLoop:
+        rol.w   #4,d4
+        move.w  d4,d0
+        andi.w  #$f,d0
+        move.b  Q9M_SSTHex(pc,d0.w),(a1)+
+        dbra    d1,Q9M_SSTHexLoop
+        move.b  #$0d,(a1)+
+        move.l  a1,d1
+        movea.l sp,a0
+        sub.l   a0,d1                           * D1.l = length
+        moveq   #1,d0
+        trap    #0
+        dc.w    $008c                            * Q$WritLn
+        lea     64(sp),sp
+        movem.l (sp)+,d0-d1/d4/a0-a2
+        rts
+
+Q9M_SSTHex:
+        dc.b    "0123456789ABCDEF"
+Q9M_SSTTxtOk:
+        dc.b    " ok=",0
+Q9M_SSTTxtErr:
+        dc.b    " err=",0
+Q9M_SSTTxtInit:
+        dc.b    "init",0
+Q9M_SSTTxtTotRam:
+        dc.b    "totram",0
+Q9M_SSTTxtProcSz:
+        dc.b    "procsz",0
+Q9M_SSTTxtMin0:
+        dc.b    "minpty0",0
+Q9M_SSTTxtMinWr:
+        dc.b    "minpty wr",0
+Q9M_SSTTxtMinNow:
+        dc.b    "minpty now",0
+Q9M_SSTTxtMinRs:
+        dc.b    "minpty rs",0
+Q9M_SSTTxtMinBack:
+        dc.b    "minpty back",0
+Q9M_SSTTxtMax0:
+        dc.b    "maxage0",0
+Q9M_SSTTxtMaxWr:
+        dc.b    "maxage wr",0
+Q9M_SSTTxtMaxNow:
+        dc.b    "maxage now",0
+Q9M_SSTTxtMaxRs:
+        dc.b    "maxage rs",0
+Q9M_SSTTxtMaxBack:
+        dc.b    "maxage back",0
+Q9M_SSTTxtUnknown:
+        dc.b    "unknown",0
+Q9M_SSTTxtInitWr:
+        dc.b    "init wr",0
+Q9M_SSTTxtSize3:
+        dc.b    "size3",0
+Q9M_SSTTxtTSlice:
+        dc.b    "tslice",0
+Q9M_SSTTxtDone:
+        dc.b    "setsystest done",0
+
+        endsect
+

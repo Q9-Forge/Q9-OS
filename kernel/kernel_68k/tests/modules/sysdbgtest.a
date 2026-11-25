@@ -1,0 +1,245 @@
+*--------------------------------------------------------------------------------------------------
+* File:         sysdbgtest.a
+*
+* Description:  Regression test of Q$SysDbg (call of the system debugger) and the Q$PwrMan
+*               preamble.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*
+* Output:
+*   pwrman ok=0000        Q$PwrMan ($66) returns clean success
+*   sysdbg read ok=0000   Q$SetSys ($27) reads the debugger cell D_SysDbg ($59C)
+*   user permit err=00A4  Q$SysDbg ($52) from a non super user fails with $A4 (no permission)
+*   missing err=00D0      Q$SysDbg ($52) with D_SysDbg = 0 fails with $D0 (unknown service)
+*   trampoline ok=0000    Q$SysDbg jumps to a test stub and returns cleanly
+*   sysdbgtest done ok=0000
+*--------------------------------------------------------------------------------------------------
+Q9Prgrm                 equ     1               * program module
+Q9Objct                 equ     1               * machine code
+Q9M_SDTEdition          equ     1
+Q9M_SDTStackSize        equ     $1000
+
+        psect   sysdbgtest,(Q9Prgrm<<8)!Q9Objct,(0<<8)!1,Q9M_SDTEdition,Q9M_SDTStackSize,Q9M_SDTStart
+
+        vsect
+Q9M_SDTData:
+        ds.l    1                               * placeholder for the vsect
+        ends
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_SDTStart
+* Description:  Runs the five debugger cases and restores the debugger cell.
+* Parameter:    -
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_SDTStart:
+        lea     -64(sp),sp
+        movea.l sp,a3                           * A3 = scratch / static memory
+        clr.l   0(a3)                           * 0(A3): stub call counter
+        clr.l   4(a3)                           * 4(A3): original D_SysDbg
+        clr.l   8(a3)                           * 8(A3): process descriptor
+* Setup: get the current process ($4C) with Q$SetSys
+        move.l  #$4C,d0                         * current process
+        move.l  #$80000004,d1                   * get 4 bytes
+        trap    #0
+        dc.w    $0027                           * Q$SetSys
+        move.l  d2,8(a3)                        * keep the descriptor address
+* Test 1: Q$PwrMan ($66)
+        trap    #0
+        dc.w    $0066                           * Q$PwrMan
+        bcs.s   Q9M_SDT_PwrMan_Fail
+        moveq   #0,d2
+        moveq   #0,d3
+        lea     Q9M_SDTTxtPwrMan(pc),a0
+        bsr     Q9M_SDTPrint
+        bra.s   Q9M_SDT_Test2
+Q9M_SDT_PwrMan_Fail:
+        moveq   #0,d2
+        move.w  d1,d2
+        moveq   #1,d3
+        lea     Q9M_SDTTxtPwrMan(pc),a0
+        bsr     Q9M_SDTPrint
+
+* Test 2: Q$SetSys ($27) reads D_SysDbg ($59C)
+Q9M_SDT_Test2:
+        move.l  #$59C,d0                        * D_SysDbg
+        move.l  #$80000004,d1                   * get 4 bytes
+        trap    #0
+        dc.w    $0027                           * Q$SetSys
+        bcs.s   Q9M_SDT_Read_Fail
+        move.l  d2,4(a3)                        * keep the original value
+        moveq   #0,d2                           * report success as 0000
+        moveq   #0,d3
+        lea     Q9M_SDTTxtRead(pc),a0
+        bsr     Q9M_SDTPrint
+        bra.s   Q9M_SDT_Test3
+Q9M_SDT_Read_Fail:
+        moveq   #0,d2
+        move.w  d1,d2
+        moveq   #1,d3
+        lea     Q9M_SDTTxtRead(pc),a0
+        bsr     Q9M_SDTPrint
+
+* Test 3: permission check in user mode ($A4)
+Q9M_SDT_Test3:
+        movea.l 8(a3),a4                        * A4 = process descriptor
+        move.l  $14(a4),d5                      * keep the original user
+        move.l  #$00010001,$14(a4)              * for now group 1, user 1 (no super user)
+        trap    #0
+        dc.w    $0052                           * Q$SysDbg
+        bcc.s   Q9M_SDT_User_Unexpected_Ok
+        move.l  d5,$14(a4)                      * restore the original user at once
+        bra.s   Q9M_SDT_User_Permit_Ok
+Q9M_SDT_User_Unexpected_Ok:
+        move.l  d5,$14(a4)                      * restore the original user at once
+        moveq   #0,d2                           * unexpected success
+        moveq   #0,d3
+        lea     Q9M_SDTTxtUser(pc),a0
+        bsr     Q9M_SDTPrint
+        bra.s   Q9M_SDT_Test4
+Q9M_SDT_User_Permit_Ok:
+        moveq   #0,d2
+        move.w  d1,d2                           * should be $00A4 (no permission)
+        moveq   #1,d3
+        lea     Q9M_SDTTxtUser(pc),a0
+        bsr     Q9M_SDTPrint
+
+* Test 4: no system debugger (D_SysDbg = 0) -> $00D0 (unknown service)
+Q9M_SDT_Test4:
+        clr.l   ($59C).l                        * clear D_SysDbg for now
+        trap    #0
+        dc.w    $0052                           * Q$SysDbg
+        bcs.s   Q9M_SDT_Missing_Ok
+        moveq   #0,d2
+        moveq   #0,d3
+        lea     Q9M_SDTTxtMissing(pc),a0
+        bsr     Q9M_SDTPrint
+        bra.s   Q9M_SDT_Test5
+Q9M_SDT_Missing_Ok:
+        moveq   #0,d2
+        move.w  d1,d2                           * should be $00D0 (unknown service)
+        moveq   #1,d3
+        lea     Q9M_SDTTxtMissing(pc),a0
+        bsr     Q9M_SDTPrint
+
+* Test 5: debugger entry and return (trampoline)
+Q9M_SDT_Test5:
+        clr.l   0(a3)                           * clear the stub counter
+        lea     Q9M_SDT_Stub(pc),a1
+        move.l  a1,($59C).l                     * set D_SysDbg to our test stub
+        trap    #0
+        dc.w    $0052                           * Q$SysDbg
+        bcs.s   Q9M_SDT_Trampoline_Fail
+        tst.l   0(a3)
+        beq.s   Q9M_SDT_Trampoline_Fail         * the stub did not run
+        moveq   #0,d2
+        moveq   #0,d3
+        lea     Q9M_SDTTxtTrampoline(pc),a0
+        bsr     Q9M_SDTPrint
+        bra.s   Q9M_SDT_Done
+Q9M_SDT_Trampoline_Fail:
+        moveq   #0,d2
+        move.w  d1,d2
+        moveq   #1,d3
+        lea     Q9M_SDTTxtTrampoline(pc),a0
+        bsr     Q9M_SDTPrint
+
+* Clean up and end
+Q9M_SDT_Done:
+        move.l  4(a3),($59C).l                  * restore the original D_SysDbg
+        moveq   #0,d2
+        moveq   #0,d3
+        lea     Q9M_SDTTxtDone(pc),a0
+        bsr     Q9M_SDTPrint
+        lea     64(sp),sp
+        moveq   #0,d1
+        trap    #0
+        dc.w    $0006                           * Q$Exit
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_SDT_Stub
+* Description:  Test stub, called as system debugger: counts the call.
+* Parameter:    A3 scratch
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_SDT_Stub:
+        addq.l  #1,0(a3)
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_SDTPrint
+* Description:  Writes name + " ok="/" err=" + four hex digits + CR to path 1.
+* Parameter:    A0 name, D3 0 ok / 1 err, D2.w value
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+Q9M_SDTPrint:
+        movem.l d0-d1/d4/a0-a2,-(sp)
+        lea     -64(sp),sp
+        movea.l sp,a1
+Q9M_SDTCopyName:
+        move.b  (a0)+,d0
+        beq.s   Q9M_SDTCopyTag
+        move.b  d0,(a1)+
+        bra.s   Q9M_SDTCopyName
+Q9M_SDTCopyTag:
+        tst.l   d3
+        bne.s   Q9M_SDTTagErr
+        lea     Q9M_SDTTxtOk(pc),a2
+        bra.s   Q9M_SDTCopyTagLoop
+Q9M_SDTTagErr:
+        lea     Q9M_SDTTxtErr(pc),a2
+Q9M_SDTCopyTagLoop:
+        move.b  (a2)+,d0
+        beq.s   Q9M_SDTHexes
+        move.b  d0,(a1)+
+        bra.s   Q9M_SDTCopyTagLoop
+Q9M_SDTHexes:
+        move.w  d2,d4
+        moveq   #3,d1
+Q9M_SDTHexLoop:
+        rol.w   #4,d4
+        move.w  d4,d0
+        andi.w  #$f,d0
+        move.b  Q9M_SDTHex(pc,d0.w),(a1)+
+        dbra    d1,Q9M_SDTHexLoop
+        move.b  #$0d,(a1)+
+        move.l  a1,d1
+        movea.l sp,a0
+        sub.l   a0,d1                           * D1.l = length
+        moveq   #1,d0                           * standard output
+        trap    #0
+        dc.w    $008c                           * Q$WritLn
+        lea     64(sp),sp
+        movem.l (sp)+,d0-d1/d4/a0-a2
+        rts
+
+Q9M_SDTHex:
+        dc.b    "0123456789ABCDEF"
+Q9M_SDTTxtOk:
+        dc.b    " ok=",0
+Q9M_SDTTxtErr:
+        dc.b    " err=",0
+Q9M_SDTTxtPwrMan:
+        dc.b    "pwrman",0
+Q9M_SDTTxtRead:
+        dc.b    "sysdbg read",0
+Q9M_SDTTxtUser:
+        dc.b    "user permit",0
+Q9M_SDTTxtMissing:
+        dc.b    "missing",0
+Q9M_SDTTxtTrampoline:
+        dc.b    "trampoline",0
+Q9M_SDTTxtDone:
+        dc.b    "sysdbgtest done",0
+
+        endsect
+
