@@ -28,9 +28,11 @@
 #define ERR_MEMFUL  0xCFU       // no memory
 #define ERR_UNKSVC  0xD0U       // unknown service
 #define ERR_BPNAM   0xD7U       // bad path name
+#define ERR_PARAM   0x38U       // bad parameter
 
 #define OD_ID       0x04U       // process descriptor: process ID
 #define OD_DATA     0x14U       // process descriptor: process data record
+#define Q9_SS_DEVTYPE 0x2FU     // status code: type and class of the device (two u16)
 #define PDA_IO      0x24U       // process data record: I/O process descriptor
 
 // ---- small helpers ----------------------------------------------------------------------------
@@ -469,6 +471,32 @@ static uint32_t svc_path_op(Q9IOX_State *st, uint8_t *block, uint8_t *proc, uint
 }
 
 //-------------------------------------------------------------------------------------------------
+// Function:     svc_getstat
+// Description:  Q$GetStt: status codes that belong to every device are answered here, all others
+//               go to the file manager.
+// Parameter:    Q9IOX_State *st                  state
+//               uint8_t *block                   Q$GetStt block
+//               uint8_t *proc                    process descriptor of the caller
+// Return:       uint32_t                         error number
+//-------------------------------------------------------------------------------------------------
+static uint32_t svc_getstat(Q9IOX_State *st, uint8_t *block, uint8_t *proc)
+{
+    if (get16(block, Q9_IO_GETSTAT_CODE) == Q9_SS_DEVTYPE) {
+        Q9_PathCom *pd = path_of(st, proc, get32(block, Q9_IO_GETSTAT_PATH));
+        uint8_t *out = (uint8_t *)(uintptr_t)get32(block, Q9_IO_GETSTAT_PARAM);
+
+        if (pd == 0)
+            return ERR_BPNUM;
+        if (out == 0)
+            return ERR_PARAM;
+        put16(out, 0, pd->type);         // device type
+        put16(out, 2, pd->dev_class);    // device class
+        return ERR_OK;
+    }
+    return svc_path_op(st, block, proc, Q9_FM_GETSTAT);
+}
+
+//-------------------------------------------------------------------------------------------------
 // Function:     svc_iofork
 // Description:  Q$IOFork: give a new process its I/O process descriptor and let it inherit the
 //               first paths of its parent.
@@ -574,7 +602,7 @@ uint32_t q9iox_service(Q9IOX_State *st, uint8_t *block, uint8_t *proc, void *fra
     case Q9_IO_SEEK:
         return svc_path_op(st, block, proc, Q9_FM_SEEK);
     case Q9_IO_GETSTAT:
-        return svc_path_op(st, block, proc, Q9_FM_GETSTAT);
+        return svc_getstat(st, block, proc);
     case Q9_IO_SETSTAT:
         return svc_path_op(st, block, proc, Q9_FM_SETSTAT);
     case Q9_IO_IOFORK:

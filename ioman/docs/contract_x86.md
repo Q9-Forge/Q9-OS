@@ -67,6 +67,7 @@ and `include/q9fman_x86.h`.
 | Path name | `Q9_PathCom.name_part` points to the **full** path name (`/t1`); the file manager parses it itself (SCF returns `QErr$BPNam` when it gets only the rest after the device name) | fixed (milestone 1 with `scf`) |
 | Close | on every `Q$Close` the IOMan first lowers `open_count`, then calls the close entry of the file manager; the file manager frees its own resources (SCF: a 256-byte buffer per open) when the count is zero; the IOMan releases the path descriptor only then | fixed (milestone 1 with `scf`; otherwise 256 bytes leak per path) |
 | `Q$GIOProc` | process ID 0 means the calling process (SCF calls it that way in its close entry) | fixed (milestone 1 with `scf`) |
+| `Q$GetStt` `SS_DEVTYPE` (0x2F) | answered by the IOMan itself, not by the file manager: the parameter points to two u16, device type and device class from the path descriptor; all other codes go to the file manager | fixed (child program `echo` asks for it on its paths; SCF does not know the code) |
 | Callback | `Q9_PathCom.callback` with the codes `Q9_IOCB_*` when `Q9_PD_CALLBACK` is set | not needed for the first milestone; **open** for later file managers |
 
 ## 6. File manager ↔ driver

@@ -67,6 +67,7 @@ Die Datenstrukturen stehen in `include/q9io_x86.h`,
 | Pfadname | `Q9_PathCom.name_part` zeigt auf den **vollständigen** Pfadnamen (`/t1`); der Dateimanager zerlegt ihn selbst (SCF liefert `QErr$BPNam`, wenn er nur den Rest hinter dem Gerätenamen bekommt) | fest (Meilenstein 1 mit `scf`) |
 | Schließen | Bei jedem `Q$Close` senkt der IOMan zuerst `open_count` und ruft dann den Close-Einstieg des Dateimanagers; der Dateimanager gibt bei Zähler 0 seine eigenen Mittel frei (SCF: 256-Byte-Puffer je Open); erst dann gibt der IOMan den Pfaddeskriptor frei | fest (Meilenstein 1 mit `scf`; sonst bleiben je Pfad 256 Byte liegen) |
 | `Q$GIOProc` | Prozess-ID 0 bedeutet den aufrufenden Prozess (so ruft SCF ihn in seinem Close-Einstieg) | fest (Meilenstein 1 mit `scf`) |
+| `Q$GetStt` `SS_DEVTYPE` (0x2F) | beantwortet der IOMan selbst, nicht der Dateimanager: Der Parameter zeigt auf zwei u16, Gerätetyp und Geräteklasse aus dem Pfaddeskriptor; alle anderen Codes gehen an den Dateimanager | fest (Kindprogramm `echo` fragt ihn auf seinen Pfaden ab; SCF kennt den Code nicht) |
 | Rückruf | `Q9_PathCom.callback` mit den Codes `Q9_IOCB_*`, wenn `Q9_PD_CALLBACK` gesetzt ist | für den ersten Meilenstein nicht nötig; **offen** für spätere Dateimanager |
 
 ## 6. Dateimanager ↔ Treiber
