@@ -1,0 +1,91 @@
+# Vertrag Kernel ↔ IOMan ↔ Dateimanager (x86) – Entwurf
+
+Dieses Dokument legt fest, wie der x86-Kernel, der I/O-Manager (IOMan) und
+die Dateimanager zusammenarbeiten. Es ist die Grundlage für
+`ioman/ioman_x86/`. **Stand: Entwurf zur gemeinsamen Durchsicht.**
+
+English version: [contract_x86.md](contract_x86.md)
+
+Jeder Punkt hat einen Status:
+
+- **fest** – im x86-Kernel schon so umgesetzt oder durch die Schnittstelle
+  vorgegeben, mit Beleg
+- **offen** – muss noch geklärt werden, bevor der IOMan darauf aufbaut
+
+Die Datenstrukturen stehen in `include/q9io_x86.h`,
+`include/q9module_x86.h` und `include/q9fman_x86.h`.
+
+## 1. Start des IOMan
+
+| Punkt | Festlegung | Status |
+|---|---|---|
+| Modul | Systemmodul (Typ `Q9_MT_SYSTEM`, Attribut `Q9_MA_SUPER`), Name aus dem Init-Modul (Feld bei `0x30`) | fest (`q9x86_initmod.c`, `q9x86_main.c`) |
+| Aufruf | Der Kernel startet den IOMan wie jedes Systemmodul: EAX = Systemglobale, EBX = statischer Speicher (auch auf dem Stapel); Rückgabe in EAX, 0 = gestartet | fest (`Q9X_NativeModuleEntry`) |
+| Zeitpunkt | nach `preio` und den Erweiterungsmodulen, vor dem ersten Prozess | fest (`q9x86_main.c`) |
+| Pfadtabelle | Zahl der Einträge aus dem Init-Modul (u16 bei `0x3E`) | fest (`q9x86_initmod.c`) |
+
+## 2. I/O-Dienste
+
+| Punkt | Festlegung | Status |
+|---|---|---|
+| Nummern | `Q$AllPD` 128 … `Q$WritLn` 165 (Bereich ab 128) | fest (x86-Schnittstelle) |
+| Installation | Der IOMan installiert seine Dienste beim Start mit `Q$SSvc` in die Tabellen für Benutzer- und Systemzustand | fest (`Q$SSvc` im Kernel) |
+| Aufruf einer Dienstroutine | EAX = Parameterblock, EBX = Datenzeiger der Routine, auf dem Stapel Prozessdeskriptor und Registerrahmen des Aufrufers; Rückgabe: Fehlernummer in EAX; alle Register außer ESP und EBP dürfen sich ändern | fest (`Q9X_NativeService`) |
+| Ohne IOMan | I/O-Dienste liefern `QErr$UnkSvc` (0xD0) | fest (Testmodul `q9io`) |
+| Parameterblöcke | Aufbau je Dienst (`Q$Open`: Name, Modus, Pfad zurück …), auf 2 Byte gepackt | **offen**: eigene Datei `include/q9iosvc_x86.h` mit Feldvergleich |
+
+## 3. Prozesse
+
+| Punkt | Festlegung | Status |
+|---|---|---|
+| `Q$Iofork` (132) | Der Kernel ruft ihn bei jeder Prozessanlage im Systemzustand: Eltern-ID (+12), Kind-ID (+16), Zahl der zu erbenden Pfade (+20) | fest (`q9x86_task.c`, `Q9X_IOFORK_*`) |
+| `Q$Ioexit` (133) | beim Prozessende: Prozess-ID (+12), erster zu schließender Pfad (+16); Bit 31 = Pfade behalten (`Q$Chain`) | fest (`Q9X_IOEXIT_*`, `Q9_IOEXIT_KEEP_PATHS`) |
+| I/O-Daten des Prozesses | Zeiger auf den `Q9_IoProc` im Prozessdatensatz bei `+0x24`; er gehört dem IOMan | fest (`Q9X_PDA_IO`) |
+| Wer setzt den Zeiger? | IOMan in `Q$Iofork`, Freigabe in `Q$Ioexit` | **offen**: bestätigen |
+| Threads | `Q9_IoProc.path_threads` je Pfad | **offen**: Rolle bei Threads klären |
+
+## 4. Geräte und Pfade (im IOMan)
+
+| Punkt | Festlegung | Status |
+|---|---|---|
+| Geräteliste | doppelt verkettete Liste von `Q9_DevList`, im statischen Speicher des IOMan | **offen**: bestätigen, dass sie nicht in den Systemglobalen liegt |
+| Pfadtabelle | systemweite Tabelle der Pfaddeskriptoren, Größe nach Abschnitt 1 | fest (Grundsatz), Layout intern |
+| Sync-Wörter | Kennungen in `Q9_DevList.sync` und `Q9_IoProc.sync` | **offen**: Werte festlegen |
+| Sperren | `Q9_DevList.lock` und `Q9_PathCom.lock` sind Sperrsätze zu 16 Byte wie die des Kernels (`Q$CrLk` … `Q$RelLk`, 134–137) | **offen**: Der Kernel führt bei `+4` die Prozess-ID des Besitzers, `Q9_Lock` deklariert dort einen Prozessdeskriptor-Zeiger – abgleichen; Benutzung durch den IOMan klären |
+| Gerätedeskriptor | I/O-Teil `Q9_DevDesc` am `exec`-Offset des Deskriptors; danach Konstanten von Dateimanager und Treiber | fest (`q9io_x86.h`) |
+| Statischer Speicher | IOMan legt den statischen Speicher von Dateimanager, Treiber und logischer Einheit an und füllt ihn mit `Q$InitData` | fest (Grundsatz) |
+| Nicht teilbare Geräte | Modusbit „non-sharable“ ohne „directory“: nur ein offener Pfad | fest (Grundsatz) |
+
+## 5. IOMan ↔ Dateimanager
+
+| Punkt | Festlegung | Status |
+|---|---|---|
+| Dispatch-Tabelle | im statischen Speicher des Dateimanagers am `share`-Offset: Anzahl, dann bis zu 16 Einstiege in der Reihenfolge von `q9fman_x86.h` | fest |
+| Parameter | zwei: Parameterblock des Aufrufers und Pfaddeskriptor; bei Attach/Detach Geräteeintrag | fest |
+| Aufrufkonvention | Stapel (cdecl) oder Register | **offen**: belegen, bevor Code entsteht |
+| Rückruf | `Q9_PathCom.callback` mit den Codes `Q9_IOCB_*`, wenn `Q9_PD_CALLBACK` gesetzt ist | **offen**: ob der erste Meilenstein ihn braucht |
+
+## 6. Dateimanager ↔ Treiber
+
+Je Dateimanager verschieden (SCF, RBF …); nicht Sache des IOMan. Kommt mit
+`include/q9scf_x86.h` und `include/q9rbf_x86.h`, wenn wir eigene
+Dateimanager schreiben.
+
+## 7. Erster Meilenstein
+
+Mit unserem Kernel, unserem IOMan und den **vorhandenen** Modulen `scf`,
+`sc16550` und `t1`: Das Testmodul `q9io` öffnet `/t1`, schreibt eine Zeile
+und schließt den Pfad. Dafür braucht es aus den offenen Punkten:
+Parameterblöcke (2), Aufrufkonvention (5), Sync-Wörter (4) und die
+Bestätigung zu Abschnitt 3.
+
+## Offene Punkte – Übersicht
+
+1. Parameterblöcke der I/O-Dienste → `include/q9iosvc_x86.h`
+2. Aufrufkonvention der Dateimanager-Einstiege
+3. Sync-Wörter von Geräteeintrag und I/O-Prozessdeskriptor
+4. Lage von Geräteliste und Pfadtabelle bestätigen
+5. Wer den I/O-Zeiger im Prozessdatensatz setzt und freigibt
+6. Rolle der Thread-Felder in `Q9_IoProc`
+7. Sperren: Besitzerfeld (Prozess-ID oder Deskriptor-Zeiger) und Benutzung durch den IOMan
+8. Rückruf (`callback`) im ersten Meilenstein nötig?
