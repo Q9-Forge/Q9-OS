@@ -5,7 +5,7 @@
 # Description:  Build the Q9-OS x86 kernel image (ELF32, Multiboot) and the test boot file with
 #               clang and ld.lld.
 # Owner:        cla / afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -14,6 +14,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+# 26-11-25| 0.11| Test module q9iot for the I/O manager path services                      | cla
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh build.sh [output-directory]            (default: ./build)
