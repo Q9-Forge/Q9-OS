@@ -437,13 +437,14 @@ static uint32_t close_path(Q9IOX_State *st, Q9_IoProc *iop, uint32_t local, uint
     if (sys == 0U || sys >= Q9IOX_MAX_PATHS || (pd = st->paths[sys]) == 0)
         return ERR_BPNUM;
     iop->paths[local] = 0U;
-    if (pd->open_count > 1U) {
+    // The file manager sees every close with the count already lowered and frees its own
+    // resources (buffers) when it reaches zero; the descriptor goes only then.
+    if (pd->open_count > 0U)
         --pd->open_count;
-        return ERR_OK;
-    }
     pd->cur_process = iop->id;
     error = q9iox_fm_call(pd->dev, Q9_FM_CLOSE, block, pd);
-    path_release(st, pd);
+    if (pd->open_count == 0U)
+        path_release(st, pd);
     return error;
 }
 
@@ -581,7 +582,8 @@ uint32_t q9iox_service(Q9IOX_State *st, uint8_t *block, uint8_t *proc, void *fra
     case Q9_IO_IOEXIT:
         return svc_ioexit(st, block);
     case Q9_IO_GIOPROC: {
-        uint8_t *p = find_process(get32(block, Q9_IO_GIOPROC_PROC));
+        uint32_t id = get32(block, Q9_IO_GIOPROC_PROC);
+        uint8_t *p = id == 0U ? proc : find_process(id);   // 0 = the caller
         Q9_IoProc **slot = iop_slot(p);
         if (slot == 0 || *slot == 0)
             return ERR_BPNUM;
