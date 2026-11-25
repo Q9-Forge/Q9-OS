@@ -21,6 +21,7 @@ English version: [README.md](README.md)
   - `ioman_68k/` — 68k-Teil
 - `manager/` — Dateimanager (folgt)
 - `driver/` — Gerätetreiber, nach Dateimanager geordnet (`rbf/qata`: ATA/CF)
+- `include/` — gemeinsame Schnittstellen-Definitionen (`q9io_x86.h`: I/O-Schnittstelle)
 - `tools/` — Hilfsprogramme (`mkdesc.py`: Gerätedeskriptoren)
 
 CPU-unabhängiger Code kommt nach `kernel_common/`, `ioman_common/` usw.;
