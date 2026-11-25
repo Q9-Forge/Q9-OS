@@ -1,0 +1,7 @@
+# Large tables in the kernel scratch area (extent = SLOTS * STRIDE from the C code).
+# Format: name $ADDRESS bytes   # source
+alarm      $1A00 228   # q9m68k_alarm.c: 8 x 28 bytes + 4-byte NEXTID right behind
+memowner   $1710 384   # q9m68k_sysmem.c: 32 x 12 bytes
+event      $1C10 512   # q9m68k_event.c: 16 x 32 bytes
+irqtab     $1500 240   # q9m68k_exctable.c: 12 x 20 bytes, ends at $15F0
+ssvcext    $1400 256   # q9m68k_ssvc.c: 256-byte marker table (Q9M_SSVC_EXTERNAL_BASE)

@@ -1,0 +1,3 @@
+# Intended sharing of one address: '$ADDRESS name1 name2 ...  # reason'.
+# Names in asm or C spelling. Only for cells that NEVER live at the same time.
+$1370 Q9M_DispatchCallCode Q9DBG_A_DISPATCH_CODE_LOW  # q9m68k_dbg.c reads the low byte (+1, big-endian) of the same cell
