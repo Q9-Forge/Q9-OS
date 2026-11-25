@@ -21,6 +21,7 @@ German version: [README_de.md](README_de.md)
   - `ioman_68k/` — 68k part
 - `manager/` — file managers (to follow)
 - `driver/` — device drivers, ordered by file manager (`rbf/qata`: ATA/CF)
+- `include/` — shared interface definitions (`q9io_x86.h`: I/O interface)
 - `tools/` — helper programs (`mkdesc.py`: device descriptors)
 
 CPU-independent code goes to `kernel_common/`, `ioman_common/` and so on;
