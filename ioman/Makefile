@@ -29,13 +29,13 @@ Q9_QR68K     ?= $(Q9_TOOLS_DIR)/qr68k
 Q9_QL68K     ?= $(Q9_TOOLS_DIR)/ql68k
 Q9_RFLAGS    ?=
 
-INCLUDES   := -Iioman_common -Iioman_68k
-HEADERS    := ioman_common/q9ioman.h ioman_common/q9ioman_system.h ioman_68k/q9ioman_68k.h
-HOST_SRC   := ioman_common/q9ioman.c ioman_common/q9ioman_system.c ioman_68k/q9ioman_68k.c
+INCLUDES   := -Iioman_68k
+HEADERS    := ioman_68k/q9ioman.h ioman_68k/q9ioman_system.h ioman_68k/q9ioman_68k.h
+HOST_SRC   := ioman_68k/q9ioman.c ioman_68k/q9ioman_system.c ioman_68k/q9ioman_68k.c
 TARGET_SRC := $(HOST_SRC) ioman_68k/q9ioman_68k_target.c
 TARGET_ROF := build/q9ioman_68k_entry.r $(patsubst %.c,build/%.r,$(notdir $(TARGET_SRC)))
 
-vpath %.c ioman_common ioman_68k
+vpath %.c ioman_68k
 
 .PHONY: all test module check-q9-tools clean
 .SECONDARY:

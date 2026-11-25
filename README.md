@@ -17,7 +17,7 @@ German version: [README_de.md](README_de.md)
   - `kernel_68k/` — kernel for 68k (to follow)
   - `kernel_common/` — CPU-independent part shared by all kernels (to follow)
 - `ioman/` — I/O manager (module `ioman`), prototype
-  - `ioman_common/` — CPU-independent part
+  - `ioman_common/` — CPU-independent part (empty for now)
   - `ioman_68k/` — 68k part
 - `manager/` — file managers (to follow)
 - `driver/` — device drivers, ordered by file manager (`rbf/qata`: ATA/CF)
