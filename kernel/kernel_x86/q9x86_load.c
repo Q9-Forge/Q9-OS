@@ -8,7 +8,7 @@
 //               directory and links the first one. The block is returned when the last of its
 //               modules is unlinked.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -17,6 +17,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_load.h"
@@ -294,10 +295,10 @@ static uint32_t svc_load(uint8_t *block, void *context)
 
 //-------------------------------------------------------------------------------------------------
 // Function:     svc_datmod
-// Description:  Q$Datmod: create a data module (type 4) in memory: header with name at 0x58, data
-//               area after the name (4-byte aligned), size = name length + data size + 0x6D,
-//               zeroed data; it is entered into the module directory and linked once. Its memory
-//               is returned when the last link goes.
+// Description:  Q$Datmod: create a data module (type 4) in memory: header with the name right after
+//               it (Q9X_MODULE_HEADER_SIZE), data area after the name (4-byte aligned), size = name
+//               length + data size + 0x6D, zeroed data; it is entered into the module directory and
+//               linked once. Its memory is returned when the last link goes.
 // Parameter:    uint8_t *block                   parameter block (Q9X_DATMOD_*)
 //               void *context                    unused
 // Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_BNAM (no name, or a path),

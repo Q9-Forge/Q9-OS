@@ -6,7 +6,7 @@
 //               on their own stack; all other modules run in ring 3 with a separate kernel stack.
 //               Also: exit/wait and signals.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Named constants instead of numbers                                       | cla
+// 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_task.h"
@@ -632,7 +633,7 @@ uint32_t Q9X_TaskChain(Q9X_ModDirEntry *entry, uint16_t priority,
 
     error = check_program(entry, params, param_size);
     /* [PROVISIONAL] With other threads alive the chain fails with
-     * 0xB0001. */
+     * Q9_ERR_TSTATE. */
     if (error == Q9_ERR_OK && Q9X_TaskOwner(p)->threads > 1U)
         error = Q9_ERR_TSTATE;
     if (error == Q9_ERR_OK &&
@@ -1024,7 +1025,7 @@ void Q9X_TaskReap(void)
 // Description:  Q$Wait: return ID and exit status of a terminated child. Without a terminated
 //               child the caller is suspended until one ends (or a signal arrives, then the child
 //               ID is 0). With a child ID only that child counts (service 93); a signal then ends
-//               the wait with 0xB1 and the signal number in the block.
+//               the wait with Q9_ERR_WAITSIG and the signal number in the block.
 // Parameter:    uint8_t *block                   caller's parameter block (results in ARG0/ARG1)
 //               uint32_t child_id                child to wait for, 0 = any
 // Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_NOCHLD (no child at all) or
@@ -1066,7 +1067,7 @@ uint32_t Q9X_TaskWait(uint8_t *block, uint32_t child_id)
 //-------------------------------------------------------------------------------------------------
 // Function:     end_wait
 // Description:  End a Q$Wait (or a wait for one child) without a child: ID 0; for a wait for one
-//               child the result 0xB1 and the signal. The process is not activated here.
+//               child the result Q9_ERR_WAITSIG and the signal. The process is not activated here.
 // Parameter:    Q9X_Process *target              target process
 //               uint32_t signal                  signal code
 // Return:       void                             Nothing.
@@ -1099,9 +1100,10 @@ static void abort_wait(Q9X_Process *target, uint32_t signal)
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9X_TaskActivate
 // Description:  Put a process into the active queue whatever it waits for (Q$Aproc and the wake-up
-//               signal): an event wait ends without error, a semaphore wait with 0xB1 (the result
-//               the P operation sets before it sleeps), a Q$Wait with child ID 0, a sleep early; a
-//               suspended process continues. A running or already active process is left alone.
+//               signal): an event wait ends without error, a semaphore wait with Q9_ERR_WAITSIG
+//               (the result the P operation sets before it sleeps), a Q$Wait with child ID 0, a
+//               sleep early; a suspended process continues. A running or already active process is
+//               left alone.
 // Parameter:    Q9X_Process *target              process
 // Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
@@ -1131,8 +1133,9 @@ void Q9X_TaskActivate(Q9X_Process *target)
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9X_TaskSuspend
 // Description:  Q$Sspd: take a process out of every queue until Q$Aproc or a signal activates it
-//               again. A wait it was in ends (event wait without error, semaphore wait with 0xB1,
-//               Q$Wait with child ID 0); the caller suspends itself with its own ID or 0.
+//               again. A wait it was in ends (event wait without error, semaphore wait with
+//               Q9_ERR_WAITSIG, Q$Wait with child ID 0); the caller suspends itself with its own ID
+//               or 0.
 // Parameter:    Q9X_Process *target              process to suspend
 // Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_IPRCID (system process, not
 //                                                alive).
@@ -1935,8 +1938,8 @@ uint32_t Q9X_TaskThreadExit(uint32_t status)
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9X_TaskThreadControl
-// Description:  Service 42: operation 1 detaches a thread (a second time 0xB0001), operation 2
-//               names the word exchanged for a thread at every switch (0 = none). The thread must
+// Description:  Service 42: operation 1 detaches a thread (a second time Q9_ERR_TSTATE), operation
+//               2 names the word exchanged for a thread at every switch (0 = none). The thread must
 //               belong to the caller's process.
 // Parameter:    uint32_t operation               1 or 2
 //               uint32_t thread_id               thread (or main process) ID

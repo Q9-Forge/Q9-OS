@@ -4,7 +4,7 @@
 // Description:  Interrupt entry: 256 fixed-size vector stubs, the common register save/restore
 //               path and the process exit stub.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Register frame offsets by name (q9x86_frame.h)                           | cla
+// 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_sel.h"
@@ -36,6 +37,13 @@
     STUB_N(b+12) STUB_N(b+13) STUB_N(b+14) STUB_N(b+15)
 
     .text
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9X_IsrStubs
+// Description:  Table of 256 entry stubs, one per interrupt vector, 16 bytes each (see above);
+//               the IDT points to them. Each pushes its vector number and goes to Q9X_IsrCommon.
+// Parameter:    stack                            EIP, CS, EFLAGS [, ESP, SS] from the CPU
+// Return:       Via Q9X_IsrCommon.
+//-------------------------------------------------------------------------------------------------
     .balign 16
     .globl Q9X_IsrStubs
 Q9X_IsrStubs:

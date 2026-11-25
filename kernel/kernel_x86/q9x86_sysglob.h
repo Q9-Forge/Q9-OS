@@ -4,7 +4,7 @@
 // Description:  Kernel system globals of the Q9-OS x86 kernel: one structure that anchors arena,
 //               module directory, process table, scheduler and system call table.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_SYSGLOB_H
@@ -56,7 +57,7 @@ typedef struct {
     Q9X_InitConfig init;            /* configuration in effect */
     uint8_t init_found;             /* non-zero: taken from an init module */
     uint8_t *os_globals;            /* block in the Q9 layout (FS:[0]) */
-    uint8_t *os_proc_table;         /* Q9 process table (globals +0x7C) */
+    uint8_t *os_proc_table;         /* Q9 process table (Q9X_OG_PROC_TABLE) */
     uint32_t isr_depth;             /* nesting depth of Q9X_IsrDispatch of
                                        the current process */
     uint32_t irq_depth;             /* non-zero inside a hardware IRQ handler */
@@ -96,7 +97,7 @@ static inline void Q9X_OsGlobalsPut16(uint32_t offset, uint16_t value)
 void *Q9X_KAlloc(size_t size);
 
 /* Parse the Multiboot information: RAM regions and boot module ranges. */
-uint32_t Q9X_BootInfoInit(uint32_t magic, uint32_t info_address);
+uint32_t Q9X_BootInfoInit(uint32_t signature, uint32_t info_address);
 
 /* Allocate the service tables, install the kernel services and hook
  * the INT 0xFF handler. */

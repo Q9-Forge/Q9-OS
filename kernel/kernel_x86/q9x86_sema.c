@@ -6,7 +6,7 @@
 //               wake the next waiter (V); with the counting flag the kernel keeps value and use
 //               count itself.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Named constants instead of numbers                                       | cla
+// 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_sema.h"
@@ -30,7 +31,7 @@
  *   waiter, +0x10 queue length, +0x14 owner, +0x18 user field,
  *   +0x1C flags, +0x20 sync code, +0x24 reserved.
  * The waiters form a ring of Q9 descriptors linked through their
- * fields +0x4C (next) and +0x50 (previous); the record is the ring's
+ * fields Q9X_OD_QUEUE_NEXT and Q9X_OD_QUEUE_PREV; the record is the ring's
  * head, seen as a descriptor at record - 0x44. A record that never had
  * a waiter holds 0 in both links.
  */

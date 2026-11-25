@@ -2,11 +2,11 @@
 // File:         q9x86_irqtab.c
 //
 // Description:  Q$Irq: interrupt routine lists of device drivers and system modules, kept in the
-//               Q9/x86 layout (one list per vector at system globals +0xB18, 14-byte nodes sorted
+//               Q9/x86 layout (one list per vector at Q9X_OG_IRQ_TABLE, 14-byte nodes sorted
 //               by priority, a shared end node of priority 0xFFFF), and the call of these routines
 //               when the vector is raised.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_irqtab.h"
@@ -91,7 +92,7 @@ static void link_after(uint32_t vector, uint8_t *prev, uint8_t *node)
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9X_IrqTableInit
 // Description:  Allocate the end node, let every vector's list consist of it alone and publish the
-//               table address at globals +0xA90.
+//               table address at Q9X_OG_IRQ_TABLE_PTR.
 // Parameter:    void                             no parameter
 // Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_MEMFUL.
 //-------------------------------------------------------------------------------------------------

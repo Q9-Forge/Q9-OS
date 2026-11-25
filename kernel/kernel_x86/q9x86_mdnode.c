@@ -7,7 +7,7 @@
 //               (balanced from sorted order); a link count change only updates that node. Also the
 //               services that work on module directories.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_mdnode.h"
@@ -300,7 +301,7 @@ static void collect(uint16_t number, uint32_t *mods, uint32_t *dirs)
 //-------------------------------------------------------------------------------------------------
 // Function:     rebuild
 // Description:  Refill every node, relink the module and sub-directory trees of each directory and
-//               the address tree of all modules (globals +0x78).
+//               the address tree of all modules (globals field Q9X_OG_MODULE_TREE).
 // Parameter:    void                             no parameter
 // Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------

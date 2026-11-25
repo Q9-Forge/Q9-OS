@@ -5,7 +5,7 @@
 //               service routines of system modules, module entry points and the service entry that
 //               system modules call through the system globals.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Register frame offsets by name (q9x86_frame.h)                           | cla
+// 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_frame.h"
@@ -229,7 +230,7 @@ Q9X_SysCallEntry:
 // Function:     Q9X_HookNop / Q9X_HookUnknown
 // Description:  Default targets of the hook pointers in the system globals.
 // Parameter:    none
-// Return:       EAX                              0 (no operation) or 0xD0 (service not available)
+// Return:       EAX - 0 (no operation) or Q9_ERR_UNKSVC (service not available)
 //-------------------------------------------------------------------------------------------------
     .globl Q9X_HookNop
 Q9X_HookNop:

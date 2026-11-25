@@ -6,7 +6,7 @@
 //               operation changes the value. Table, records and the operation rules follow the Q9
 //               interface.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Named constants instead of numbers                                       | cla
+// 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_event.h"
@@ -48,20 +49,20 @@
  *     with the "activate all" flag.
  *   - Bit waits (ANYSET .. CHANGE) test value & mask; TSTSET also sets
  *     the mask bits once the masked bits are clear.
- *   - A wait ended by a signal fails with 0xE9 and reports the signal.
- *   - TRYWAIT is a range wait that never blocks: EAGAIN (0x70001).
+ *   - A wait ended by a signal fails with Q9_ERR_USIGP and reports the signal.
+ *   - TRYWAIT is a range wait that never blocks: EAGAIN (Q9_ERR_EAGAIN).
  *   - Usemaphores (operation flag Q$Usema 0x800): binary semaphores
  *     built on events, wait increment -1, signal increment 1, value 1 =
  *     free. P (WAIT), try P (TRYWAIT) and RESET need min = max = 1.
  *     An operation with the flag on an ordinary event, or without it on
  *     a usemaphore, fails with QErr$EvntID. When the owner ends, the
  *     usemaphore is released and needs a reset: waiters fail with
- *     QErr$USRst (0xB5), P and try P too until EV_RESET (0xB6 when no reset
+ *     Q9_ERR_USRST, P and try P too until EV_RESET (Q9_ERR_USNORST when no reset
  *     is needed). Links of a process to usemaphores end with it;
  *     ordinary events stay linked (part of the interface).
  */
 
-static uint8_t *event_table;    /* globals +0x70 */
+static uint8_t *event_table;    /* also in the globals at Q9X_OG_EVENT_TABLE */
 
 /* ---- small helpers --------------------------------------------------------- */
 
@@ -856,7 +857,7 @@ uint32_t Q9X_EventInit(void)
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9X_EventAbort
 // Description:  A signal ends the event wait of a process: it leaves the queue, its call fails
-//               with QErr$USigP (0xE9) and reports the signal.
+//               with Q9_ERR_USIGP and reports the signal.
 // Parameter:    Q9X_Process *process             process
 //               uint32_t signal                  signal code
 // Return:       void                             Nothing.

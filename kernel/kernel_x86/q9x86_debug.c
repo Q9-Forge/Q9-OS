@@ -11,7 +11,7 @@
 //               debugger's register buffer, which has the layout of the register frame (0x40
 //               bytes). Q$Dexit ends a forked child, or lets an attached process run on.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -21,6 +21,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Named constants instead of numbers                                       | cla
+// 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_debug.h"
@@ -701,11 +702,11 @@ static uint32_t svc_dexit(uint8_t *block, void *context)
 //-------------------------------------------------------------------------------------------------
 // Function:     svc_dattach
 // Description:  Q$Dattach: take over a running user-state process. Q9 rules: same user or
-//               superuser, and the rules of Q$Dfork for its program (0xA4). A process at its own
-//               code stops at once; one inside a service runs on under trace until its first own
-//               instruction, the caller sleeps meanwhile (an internal Q$Dexec for one
+//               superuser, and the rules of Q$Dfork for its program (Q9_ERR_PERMIT). A process at
+//               its own code stops at once; one inside a service runs on under trace until its
+//               first own instruction, the caller sleeps meanwhile (an internal Q$Dexec for one
 //               instruction). Its registers are then in the buffer. [PROVISIONAL] Processes with
-//               threads and processes already debugged are refused (0xA4).
+//               threads and processes already debugged are refused (Q9_ERR_PERMIT).
 // Parameter:    uint8_t *block                   parameter block (Q9X_DATTACH_*)
 //               void *context                    unused
 // Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_IPRCID or Q9_ERR_PERMIT.

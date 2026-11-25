@@ -5,7 +5,7 @@
 //               module configuration, system tables, first process and the idle loop of the system
 //               process.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-25| 0.11| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_alarm.h"
@@ -319,11 +320,11 @@ static uint32_t init_processes(void)
 // Function:     Q9X_KernelMain
 // Description:  Kernel cold start, called from _start on the boot stack with interrupts disabled.
 //               Ends in the idle loop of the system process.
-// Parameter:    uint32_t magic                   Multiboot magic (EAX at entry)
+// Parameter:    uint32_t signature               Multiboot loader signature (EAX at entry)
 //               uint32_t info_address            Multiboot information address (EBX at entry)
 // Return:       void                             Never.
 //-------------------------------------------------------------------------------------------------
-void Q9X_KernelMain(uint32_t magic, uint32_t info_address)
+void Q9X_KernelMain(uint32_t signature, uint32_t info_address)
 {
     const Q9X_InitConfig *config = &Q9X_g.init;
     uint16_t pid = 0U;
@@ -341,7 +342,7 @@ void Q9X_KernelMain(uint32_t magic, uint32_t info_address)
 
     /* Step 2: memory, modules, configuration, process table. */
     Q9X_ArenaInit(&Q9X_g.arena);
-    if (Q9X_BootInfoInit(magic, info_address) != Q9_ERR_OK)
+    if (Q9X_BootInfoInit(signature, info_address) != Q9_ERR_OK)
         Q9X_Panic("no usable boot information / memory", 0);
     if (init_os_globals() != Q9_ERR_OK || scan_modules() != Q9_ERR_OK)
         Q9X_Panic("cannot allocate globals or module directory", 0);

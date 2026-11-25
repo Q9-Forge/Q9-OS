@@ -7,7 +7,7 @@
 //               signal arrives. The record and the queue have the Q9 layout, because RBF queues
 //               itself on a lock without calling the kernel.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -17,6 +17,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Named constants instead of numbers                                       | cla
+// 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_lock.h"
@@ -30,14 +31,14 @@
  *   +0  the record's own address (validity check, 0 after Q$Dellk)
  *   +4  owner process ID, 0 = free
  *   +8  first waiter, +0xC last waiter: a ring of Q9 process
- *       descriptors linked through their fields +0x54 (next) and +0x58
+ *       descriptors linked through their fields Q9X_OD_LOCK_NEXT and Q9X_OD_LOCK_PREV
  *       (previous). The record itself is the ring's head, seen as a
- *       descriptor at record - 0x4C (so that its +0x54/+0x58 are the
+ *       descriptor at record - 0x4C (so that its Q9X_OD_LOCK_NEXT/PREV are the
  *       record's +8/+0xC); an empty ring points there twice.
- * Waiters are ordered by the scheduling value (+0x20), highest first.
- * Q9 rules: an invalid ID gives 0xC6, a busy lock for
- * Q$Caqlk 0xC7, a wait ended without the lock 0xE9 (with the signal),
- * Q$Ddlk detects a cycle of waiting processes (0xFE).
+ * Waiters are ordered by the scheduling value (Q9X_OD_SCHED), highest first.
+ * Q9 rules: an invalid ID gives Q9_ERR_LOCKID, a busy lock for
+ * Q$Caqlk Q9_ERR_NOLOCK, a wait ended without the lock Q9_ERR_USIGP (with the signal),
+ * Q$Ddlk detects a cycle of waiting processes (Q9_ERR_DEADLK).
  */
 #define LK_SELF        0U
 #define LK_OWNER       4U

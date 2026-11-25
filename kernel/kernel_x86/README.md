@@ -1,221 +1,228 @@
-# Q9-Kernel für x86
+# Q9 kernel for x86
 
-Kernel des Q9-Systems für 32-Bit-x86 (80386 Protected Mode). Er bootet in
-QEMU, findet Module im Boot-Speicher, startet daraus Prozesse im
-Benutzer- und im Systemzustand und bedient Systemaufrufe über `INT 0xFF`.
-Bestehende x86-Programme und Systemmodule für die Q9-Schnittstelle laufen
-unverändert: I/O-Manager, Datei- und Netzmanager, Treiber, Shell und
-Grafikoberfläche.
+German version: [README_de.md](README_de.md)
 
-## Stand
+Kernel of the Q9-System for 32-bit x86 (80386 protected mode). It boots in
+QEMU, finds modules in boot memory, starts processes from them in user and
+in system state and serves system calls through `INT 0xFF`. Existing x86
+programs and system modules for the Q9 interface run unchanged: I/O
+manager, file and network managers, drivers, shell and graphical user
+interface.
 
-| Bereich | Status |
+## Status
+
+| Area | Status |
 |---|---|
-| Boot | Multiboot-1-Einstieg (`qemu -kernel`), flache GDT mit TSS, IDT mit 256 Vektoren |
-| Interrupts | 8259-PIC auf `0x40`–`0x4F`, 8254-PIT als Takt, Routinenlisten für `Q$Irq` |
-| Konsole | COM1 im Kern; mit Systemmodulen auch Tastatur/VGA |
-| Speicher | Arena mit 16-Byte-Raster, adresssortierte Freiliste |
-| Module | Header-Prüfung (Sync, Parität, CRC), Relokation, Moduldirectory mit Unterverzeichnissen |
-| Prozesse | Prozesstabelle aus dem Init-Modul, Scheduler mit Altern, Mindestpriorität, Zeitscheiben, Threads |
-| Zustände | Module mit Supervisor-Attribut laufen in Ring 0, alle anderen in Ring 3 mit eigenem Kernel-Stack (16 KiB) |
-| Dienste | alle Dienste der Q9-Diensttabelle (75 im Benutzerzustand) außer 82, 91, 92; siehe `q9x86_svcnum.h` |
-| Debugger | `Q$Dfork`, `Q$Dforkm`, `Q$Dexec`, `Q$Dexit`, `Q$Dattach` mit Einzelschritt und Haltepunkten |
-| Fehler | Ausnahmen gehen an die Routinen des Prozesses (`Q$Strap`) oder beenden ihn; ein Fehler im Kern führt zur Panic mit Registerabbild |
+| Boot | Multiboot 1 entry (`qemu -kernel`), flat GDT with TSS, IDT with 256 vectors |
+| Interrupts | 8259 PIC on `0x40`–`0x4F`, 8254 PIT as clock, routine lists for `Q$Irq` |
+| Console | COM1 in the kernel; keyboard/VGA too with system modules |
+| Memory | arena with 16-byte granularity, free list sorted by address |
+| Modules | header check (sync, parity, CRC), relocation, module directory with subdirectories |
+| Processes | process table from the init module, scheduler with aging, minimum priority, time slices, threads |
+| States | modules with the supervisor attribute run in ring 0, all others in ring 3 with their own kernel stack (16 KiB) |
+| Services | all services of the Q9 service table (75 in user state) except 82, 91, 92; see `q9x86_svcnum.h` |
+| Debugger | `Q$Dfork`, `Q$Dforkm`, `Q$Dexec`, `Q$Dexit`, `Q$Dattach` with single step and breakpoints |
+| Faults | exceptions go to the routines of the process (`Q$Strap`) or end it; a fault in the kernel leads to a panic with a register dump |
 
-## Namen
+## Names
 
-Die Nummern der Dienste und Fehler sind durch die Q9-Schnittstelle
-festgelegt, damit bestehende Programme laufen. Die Namen sind die des
-Q9-Systems:
+The numbers of services and errors are fixed by the Q9 interface so that
+existing programs run. The names are those of the Q9-System:
 
-| Art | im Text | im Code | Beispiel |
+| Kind | in text | in code | Example |
 |---|---|---|---|
-| Kerndienst | `Q$Name` | `Q9_SVC_NAME` | `Q$Link` = `Q9_SVC_LINK` = 32 |
-| I/O-Dienst | `Q$Name` | `Q9_IO_NAME` | `Q$Open` = `Q9_IO_OPEN` = 159 |
-| Fehler | `QErr$Name` | `Q9_ERR_NAME` | `QErr$MNF` = `Q9_ERR_MNF` = `0xDD` |
+| Kernel service | `Q$Name` | `Q9_SVC_NAME` | `Q$Link` = `Q9_SVC_LINK` = 32 |
+| I/O service | `Q$Name` | `Q9_IO_NAME` | `Q$Open` = `Q9_IO_OPEN` = 159 |
+| Error | `QErr$Name` | `Q9_ERR_NAME` | `QErr$MNF` = `Q9_ERR_MNF` = `0xDD` |
 | Signal | `QSig$Name` | `Q9X_SIG_NAME` | `QSig$Wake` = 1 |
 
-## Aufbau
+## Layout
 
-Die Kernelquellen liegen direkt in diesem Ordner, die Tests in `tests/`.
+The kernel sources are in this directory, the tests in `tests/`.
 
-- **Portabel, auf dem Host getestet:** `q9x86_module` (Modulprüfung und
-  Relokation), `q9x86_arena` (Speicher), `q9x86_moddir` (Moduldirectory),
-  `q9x86_proc` (Prozesstabelle), `q9x86_sched` (Scheduler),
-  `q9x86_syscall` (Verteiler), `q9x86_initmod` (Init-Modul), `q9x86_fmt`.
-- **x86-spezifisch:** `q9x86_entry.S` (Boot), `q9x86_isr.S`
-  (Interrupt-Stubs), `q9x86_gdt`, `q9x86_trap` (IDT, Verteiler),
-  `q9x86_irq` (PIC/PIT), `q9x86_irqtab` (`Q$Irq`), `q9x86_native.S`
-  (Aufrufe in der Registerkonvention der Systemmodule).
-- **Kerndienste:** `q9x86_svc` (Dienste), `q9x86_task` (Prozesse, Wechsel,
-  Signale, Warten), `q9x86_event` (Events), `q9x86_sema` (Semaphoren),
-  `q9x86_lock` (Kern-Sperren), `q9x86_alarm` (Alarme), `q9x86_info`
-  (Auskunftsdienste), `q9x86_mdnode` (Moduldirectory im Q9-Layout),
-  `q9x86_load` (Module aus Dateien), `q9x86_debug` (Debugger-Schnittstelle),
-  `q9x86_sysmod` (Start der Systemmodule), `q9x86_main` (Kaltstart),
-  `q9x86_selftest`.
-- **Testmodule:** `tests/modules/*.S`, handgeschriebene positionsunabhängige
-  Module; `q9x86_modfix` trägt Größe und Header-Parität ein.
-- **Host-Werkzeug:** `q9x86_modcheck <Moduldatei>...` prüft Header und
-  Relokation beliebiger Moduldateien.
+- **Portable, tested on the host:** `q9x86_module` (module check and
+  relocation), `q9x86_arena` (memory), `q9x86_moddir` (module directory),
+  `q9x86_proc` (process table), `q9x86_sched` (scheduler),
+  `q9x86_syscall` (dispatcher), `q9x86_initmod` (init module), `q9x86_fmt`.
+- **x86 specific:** `q9x86_entry.S` (boot), `q9x86_isr.S` (interrupt
+  stubs), `q9x86_frame.h` (register frame offsets for assembler),
+  `q9x86_gdt`, `q9x86_trap` (IDT, dispatcher), `q9x86_irq` (PIC/PIT),
+  `q9x86_irqtab` (`Q$Irq`), `q9x86_native.S` (calls in the register
+  convention of system modules).
+- **Kernel services:** `q9x86_svc` (services), `q9x86_task` (processes,
+  switching, signals, waiting), `q9x86_event` (events), `q9x86_sema`
+  (semaphores), `q9x86_lock` (kernel locks), `q9x86_alarm` (alarms),
+  `q9x86_info` (information services), `q9x86_mdnode` (module directory in
+  the Q9 layout), `q9x86_load` (modules from files), `q9x86_debug`
+  (debugger interface), `q9x86_sysmod` (start of the system modules),
+  `q9x86_main` (cold start), `q9x86_selftest`.
+- **Test modules:** `tests/modules/*.S`, hand-written position-independent
+  modules; `q9x86_modfix` fills in size and header parity.
+- **Host tool:** `q9x86_modcheck <module file>...` checks header and
+  relocation of any module files.
 
-## Bauen und Testen
+## Building and testing
 
-Voraussetzungen: `clang` (Ziel `i386-unknown-none-elf`), `ld.lld`,
+Requirements: `clang` (target `i386-unknown-none-elf`), `ld.lld`,
 `qemu-system-i386`.
 
 ```sh
 cd kernel/kernel_x86
-sh tests/build_host_tests.sh   # Host-Testsuiten (Quellen in tests/)
-sh run_qemu_test.sh            # baut Kernel und Bootfile, bootet in QEMU, prüft das Log
+sh tests/build_host_tests.sh   # host test suites (sources in tests/)
+sh run_qemu_test.sh            # builds kernel and boot file, boots in QEMU, checks the log
 ```
 
-`build.sh` kennt die Varianten `Q9X_VARIANT=test` (Standard, mit Selbsttest
-und automatischem QEMU-Ende) und `Q9X_VARIANT=release`. Von Hand:
+`build.sh` knows the variants `Q9X_VARIANT=test` (default, with self test
+and automatic QEMU exit) and `Q9X_VARIANT=release`. By hand:
 
 ```sh
 qemu-system-i386 -kernel build/q9kernel.elf -initrd build/bootfile -serial stdio -display none
 ```
 
-Der QEMU-Test deckt ab: Vektor-Stubs, Arena, Takt, Prozesswechsel,
-Ring 3 und Ring 0, Schutzverletzung, Ausnahmen, Warten auf Kinder,
-Signale mit Intercept-Routine, Systemmodule mit eigenen Diensten,
-Systemglobals, Blockieren im Systemzustand, Events und Usemaphoren, Zeit,
-Namen, Bibliotheken, Auskunftsdienste, Alarme, `Q$Chain`, CRC,
-Ausnahme-Routinen, Datenmodule, Semaphoren, Prioritäten, Trap-Handler,
-Moduldirectory-Unterverzeichnisse, Threads, Prozesssteuerung
-(`Q$Sspd`, `Q$Aproc`, Signal-Warteschlange), Restzeit von `Q$Sleep`,
-die Debugger-Schnittstelle (Testmodul `q9dbgt`) und eine
-Speicherleck-Prüfung. Der Host-Test des Schedulers prüft die
-Mindestpriorität.
+The QEMU test covers: vector stubs, arena, clock, process switching,
+ring 3 and ring 0, protection fault, exceptions, waiting for children,
+signals with intercept routine, system modules with their own services,
+system globals, blocking in system state, events and usemaphores, time,
+names, libraries, information services, alarms, `Q$Chain`, CRC, exception
+routines, data modules, semaphores, priorities, trap handlers, module
+directory subdirectories, threads, process control (`Q$Sspd`, `Q$Aproc`,
+signal queue), remaining time of `Q$Sleep`, the debugger interface (test
+module `q9dbgt`) and a memory leak check. The host test of the scheduler
+checks the minimum priority.
 
-### Mit bestehenden x86-Modulen
+### With existing x86 modules
 
-`run_qemu_orig.sh` hängt bestehende x86-Module (nicht im Repo) an das
-Bootfile und baut mit `Q9X_TRACE`, das jeden fehlschlagenden Dienstaufruf
-meldet. Die Module liegen in `Q9X_ORIG_DIR`; ein Name mit `/` wird direkt
-von diesem Pfad genommen.
+`run_qemu_orig.sh` appends existing x86 modules (not in the repository) to
+the boot file and builds with `Q9X_TRACE`, which reports every failing
+service call. The modules are taken from `Q9X_ORIG_DIR`; a name with `/`
+is used as a path.
 
 ```sh
-Q9X_ORIG_DIR=/pfad/zu/den/modulen Q9X_PARAMS='shell' \
-    sh run_qemu_orig.sh q9io ioman scf <treiber> <deskriptor> shell <bibliothek>
+Q9X_ORIG_DIR=/path/to/the/modules Q9X_PARAMS='shell' \
+    sh run_qemu_orig.sh q9io ioman scf <driver> <descriptor> shell <library>
 ```
 
-Umgebungsvariablen:
+Environment variables:
 
-| Variable | Bedeutung |
+| Variable | Meaning |
 |---|---|
-| `Q9X_PARAMS` | Parameterzeile des ersten Prozesses |
-| `Q9X_INPUT`, `Q9X_INPUT_DELAY`, `Q9X_INPUT_FILE`, `Q9X_INPUT_PACE` | Eingabe über COM1 (`\r` = Zeilenende, `\033` = Dateiende) |
-| `Q9X_KEYS` | Eingabe über die PC-Tastatur (QEMU-Monitor) |
-| `Q9X_BOOT=orig` | Bootfile nur aus den angegebenen Modulen, ein eigenes Init-Modul ist darunter |
-| `Q9X_CONSOLE`, `Q9X_INIT_PARAMS` | Konsole und Startzeile dieses Init-Moduls ändern (nur in der Arbeitskopie) |
-| `Q9X_DISK` | Plattenabbild als erste IDE-Platte (Snapshot, wird nie verändert) |
-| `Q9X_NIC`, `Q9X_HOSTFWD`, `Q9X_GUEST_ADDR` | Netzwerkkarte, Portweiterleitung vom Host |
-| `Q9X_QEMU_MEM`, `Q9X_QEMU_TIMEOUT` | Speicher (MiB), Watchdog (s) |
-| `Q9X_MONITOR_SCRIPT` | zeitgesteuerte QEMU-Monitor-Befehle (`wait N`, `mouse_move`, `screendump`) |
-| `Q9X_QEMU_DEBUG` | QEMU-Protokoll nach `$Q9X_WORK/qemu.log` |
-| `Q9X_TRACE_PROC` | jeden Dienstaufruf eines Prozesses protokollieren |
-| `Q9X_WORK` | Arbeitsverzeichnis (Standard `/tmp/q9x86-orig`) |
+| `Q9X_PARAMS` | parameter line of the first process |
+| `Q9X_INPUT`, `Q9X_INPUT_DELAY`, `Q9X_INPUT_FILE`, `Q9X_INPUT_PACE` | input through COM1 (`\r` = end of line, `\033` = end of file) |
+| `Q9X_KEYS` | input through the PC keyboard (QEMU monitor) |
+| `Q9X_BOOT=orig` | boot file only from the given modules, an init module of its own among them |
+| `Q9X_CONSOLE`, `Q9X_INIT_PARAMS` | change console and start line of that init module (work copy only) |
+| `Q9X_DISK` | disk image as first IDE disk (snapshot, never changed) |
+| `Q9X_NIC`, `Q9X_HOSTFWD`, `Q9X_GUEST_ADDR` | network card, port forwarding from the host |
+| `Q9X_QEMU_MEM`, `Q9X_QEMU_TIMEOUT` | memory (MiB), watchdog (s) |
+| `Q9X_MONITOR_SCRIPT` | timed QEMU monitor commands (`wait N`, `mouse_move`, `screendump`) |
+| `Q9X_QEMU_DEBUG` | QEMU log to `$Q9X_WORK/qemu.log` |
+| `Q9X_TRACE_PROC` | log every service call of one process |
+| `Q9X_WORK` | work directory (default `/tmp/q9x86-orig`) |
 
-Beendet der Watchdog QEMU, stehen Register und Stack in
-`registers.txt` und der Bildschirm in `screen.ppm` im Arbeitsverzeichnis.
+When the watchdog ends QEMU, registers and stack are in `registers.txt` and
+the screen is in `screen.ppm` in the work directory.
 
-Lokal geprüft mit bestehenden x86-Modulen: Boot von einem Plattenabbild
-mit Shell und Startdatei, Dateisystem auf Platte und RAM-Disk,
-Ausgabeumleitung und Pipes, Netzwerk (`ping`, Telnet- und FTP-Zugang von
-außen), Grafikoberfläche mit Start-Menü, Terminalfenster und
-Dateimanager, sowie die Dienstprogramme zum Anhalten von Prozessen
-(`Q$Sspd`) und zum Aufruf des Systemdebuggers (`Q$Sysdbg`).
+Checked locally with existing x86 modules: boot from a disk image with
+shell and startup file, file system on disk and RAM disk, output
+redirection and pipes, network (`ping`, Telnet and FTP access from
+outside), graphical user interface with start menu, terminal window and
+file manager, and the utilities that stop processes (`Q$Sspd`) and call
+the system debugger (`Q$Sysdbg`).
 
-## Festlegungen der Q9-Schnittstelle (x86)
+## Rules of the Q9 interface (x86)
 
-- **Systemaufruf:** `EAX` (und meist auch `ECX`) zeigt auf einen
-  Parameterblock, dann `INT 0xFF`. Blockkopf: Funktionscode (16 Bit),
-  Edition (16 Bit), Fehlercode bei +4, Blockgröße bei +8, Parameter ab +12.
-  Die Blöcke sind auf 2 Byte gepackt.
-- **Verteiler:** getrennte Tabellen für Aufrufer im Benutzer- und im
-  Systemzustand, 16 Byte je Eintrag (Routine, Daten, reserviert, Edition
-  von/bis). Unbekannter Code: `QErr$UnkSvc` (`0xD0`), Edition außerhalb
-  des Bereichs: `QErr$Param` (`0xE1`). Systemmodule melden mit `Q$Ssvc`
-  eigene Dienste an und werden in ihrer Registerkonvention gerufen
-  (`EAX` = Block, `EBX` = Daten, Deskriptor und Registerabbild auf dem
-  Stack).
-- **Prozessstart:** Speicher aus Datenbereich, Stack, Parameterkopie und
-  32-Byte-Startblock am oberen Ende. `EAX` zeigt auf den Startblock, `EBX`
-  auf die Daten (mit Bias), `ESP` auf die Parameter, alle anderen Register
-  0. Ein Prozess endet mit `Q$Exit`.
-- **Selektoren:** Systemzustand `0x20`/`0x38`, Benutzerzustand
-  `0x2B`/`0x33`; im Systemzustand liefert `FS:[0]` die Systemglobals
-  (`0x1B60` Byte, Dienst-Einsprung bei `+0xA8C`).
-- **Registerabbild:** `0x40` Byte (Segmentregister, `EDI`…`EAX` mit `CR0`
-  an der Stelle von `ESP`, Vektor, `EIP`, `CS`, Flags, `ESP`, `SS`).
-- **Init-Modul:** Systemmodul `init`, sein Ausführungsoffset zeigt auf den
-  Konfigurationssatz (Prozesszahl, Event-Tabelle, Takt, Zeitscheibe,
-  Prioritäten, Mindestpriorität, Max-Alter, Signal-Warteschlange,
-  Startmodule, erster Prozess).
-- **Systemmodule:** beim Kaltstart aus den Listen des Init-Moduls
-  gestartet (Pre-I/O, Erweiterungen, I/O-Manager): `EAX` = Systemglobals,
-  `EBX` = Datenbereich. Bei jedem Fork ruft der Kern `Q$Iofork`, bei jedem
-  Ende `Q$Ioexit` des I/O-Managers.
-- **Prozesse im Q9-Layout:** Jeder Prozess hat einen Deskriptor und einen
-  Prozessdatensatz (`q9x86_osproc.h`); Systemmodule sehen nur diese, über
-  die Prozesstabelle (Globals `+0x7C`), den aktuellen Prozess (`+0x80`),
-  `Q$Findpd` und als Argument ihrer Dienstroutinen.
-- **Warten und Wecken:** Das Wecksignal und `Q$Aproc` holen einen Prozess
-  aus jedem Wartezustand (Schlaf, `Q$Wait`, Event, Semaphor, angehalten);
-  läuft er gerade, bleibt ein Merker, der den nächsten Schlaf oder das
-  nächste Event-Warten sofort beendet. `Q$Sleep` meldet Restzeit und
-  Signal. Ein Prozess im Systemzustand wird nicht verdrängt; blockiert
-  ein Dienst, verlässt er die CPU, sein Zustand bleibt auf seinem
-  Kernel-Stack.
-- **Signale:** Warteschlange je Prozess (Größe aus dem Init-Modul,
-  `Q$Sigrs`), Sperre mit `Q$Sigmask`, Löschen mit `Q$Clrsigs`; ein Platz
-  bleibt den Signalen unter 32 vorbehalten.
-- **Scheduler:** Altern mit Höchstalter, Prozesse unter der
-  Mindestpriorität laufen nicht (außer im Systemzustand), beides über
-  `Q$Setsys` änderbar.
-- **Moduldirectory:** Knoten im Q9-Layout (Globals `+0x74`, Adressbaum
-  `+0x78`), Unterverzeichnisse, aktuelles und alternatives Verzeichnis je
-  Prozess.
-- **Events, Sperren, Alarme, Semaphoren:** Datensätze im Q9-Layout
-  (Events: Tabelle bei Globals `+0x70`, Größe aus dem Init-Modul).
-- **Debugger-Schnittstelle:** Ein mit `Q$Dfork` gestartetes Kind wartet
-  im Zustand `d` auf seinen Debugger; seine Register stehen im
-  Registerpuffer des Debuggers (Layout des Registerabbilds). `Q$Dexec`
-  lässt es laufen: Modus 1 mit INT3 an bis zu 16 Adressen (nur solange
-  das Kind läuft), Modus 2/3 mit Einzelschritt, Haltepunktliste und
-  Zähler. Es hält bei Haltepunkt, Zählerende, Ausnahme, Signal,
-  `Q$Chain`, `Q$Exit` und `Q$Fork`. `Q$Dexit` beendet es, `Q$Dattach`
-  übernimmt einen laufenden Prozess.
+- **System call:** `EAX` (and mostly `ECX` too) points to a parameter
+  block, then `INT 0xFF`. Block header: function code (16 bits), edition
+  (16 bits), error code at +4, block size at +8, parameters from +12. The
+  blocks are packed to 2 bytes.
+- **Dispatcher:** separate tables for callers in user and in system state,
+  16 bytes per entry (routine, data, reserved, edition from/to). Unknown
+  code: `QErr$UnkSvc` (`0xD0`), edition out of range: `QErr$Param`
+  (`0xE1`). System modules register their own services with `Q$Ssvc` and
+  are called in their register convention (`EAX` = block, `EBX` = data,
+  descriptor and register frame on the stack).
+- **Process start:** memory of data area, stack, parameter copy and a
+  32-byte start block at the top. `EAX` points to the start block, `EBX`
+  to the data (with bias), `ESP` to the parameters, all other registers 0.
+  A process ends with `Q$Exit`.
+- **Selectors:** system state `0x20`/`0x38`, user state `0x2B`/`0x33`; in
+  system state `FS:[0]` gives the system globals (`0x1B60` bytes, service
+  entry at `+0xA8C`).
+- **Register frame:** `0x40` bytes (segment registers, `EDI`…`EAX` with
+  `CR0` in the place of `ESP`, vector, `EIP`, `CS`, flags, `ESP`, `SS`);
+  offsets in `q9x86_frame.h`.
+- **Init module:** system module `init`; its execution offset points to
+  the configuration record (number of processes, event table, clock, time
+  slice, priorities, minimum priority, maximum age, signal queue, start
+  modules, first process).
+- **System modules:** started at cold start from the lists of the init
+  module (pre-I/O, extensions, I/O manager): `EAX` = system globals, `EBX`
+  = data area. At every fork the kernel calls `Q$Iofork`, at every end
+  `Q$Ioexit` of the I/O manager.
+- **Processes in the Q9 layout:** every process has a descriptor and a
+  process data record (`q9x86_osproc.h`); system modules see only these,
+  through the process table (globals `+0x7C`), the current process
+  (`+0x80`), `Q$Findpd` and as argument of their service routines.
+- **Waiting and waking:** the wake signal and `Q$Aproc` take a process out
+  of any wait (sleep, `Q$Wait`, event, semaphore, suspended); if it is
+  running, a flag stays that ends the next sleep or event wait at once.
+  `Q$Sleep` reports remaining time and signal. A process in system state is
+  not preempted; when a service blocks, it leaves the CPU and its state
+  stays on its kernel stack.
+- **Signals:** queue per process (size from the init module, `Q$Sigrs`),
+  blocked with `Q$Sigmask`, cleared with `Q$Clrsigs`; one slot stays
+  reserved for the signals below 32.
+- **Scheduler:** aging with a maximum age; processes below the minimum
+  priority do not run (except in system state); both can be changed with
+  `Q$Setsys`.
+- **Module directory:** nodes in the Q9 layout (globals `+0x74`, address
+  tree `+0x78`), subdirectories, current and alternative directory per
+  process.
+- **Events, locks, alarms, semaphores:** records in the Q9 layout (events:
+  table at globals `+0x70`, size from the init module).
+- **Debugger interface:** a child started with `Q$Dfork` waits in state
+  `d` for its debugger; its registers are in the register buffer of the
+  debugger (layout of the register frame). `Q$Dexec` lets it run: mode 1
+  with INT3 at up to 16 addresses (only while the child runs), modes 2/3
+  with single step, breakpoint list and counter. It stops at a breakpoint,
+  the end of the counter, an exception, a signal, `Q$Chain`, `Q$Exit` and
+  `Q$Fork`. `Q$Dexit` ends it, `Q$Dattach` takes over a running process.
 
-## Vorläufig oder offen
+## Provisional or open
 
-- **Kein Speicherschutz:** Ring 3 verhindert privilegierte Befehle, aber
-  ohne Paging kann jeder Prozess jeden Speicher lesen und schreiben;
-  Zeigerargumente werden nicht geprüft.
-- **Dienste mit gesperrten Interrupts:** Interrupt-Routinen laufen auf dem
-  Kernel-Stack des unterbrochenen Prozesses; Alarme werden direkt im Takt
-  abgearbeitet. `Q$Sleep(1)` aus dem Systemzustand schläft deshalb einen
-  Tick statt nur die Zeitscheibe abzugeben.
-- **Threads:** Der Exit-Status eines nicht gelösten Threads wird nicht
-  aufgehoben; die Thread-Tabelle der Prozessdaten wird nicht geführt.
-- **Debugger:** Segmentregister werden nicht aus dem Puffer übernommen,
-  Threads lassen sich nicht übernehmen; wird der wartende Debugger durch
-  ein Signal geweckt, hält auch das Kind an.
-- **Teilweise gefüllt:** Systemglobals und Deskriptor enthalten nur die
-  Felder aus `q9x86_osglob.h` und `q9x86_osproc.h`.
-- **Einzelheiten:** `Q$Cmpnam` meldet bei Platzhaltern als Differenz nur
-  1; `Q$Load` gibt den ungenutzten Rest des Blocks nicht zurück;
-  `Q$Srqmem` ignoriert den Speichertyp; höchstens 32 Moduldirectories,
-  deren Rechte beim Suchen nicht geprüft werden.
-- **Kernel als ELF-Image**, noch kein Q9-Modul mit eigener Boot-Vorkette.
+The places in the code are marked with `[PROVISIONAL]`.
 
-## Nächste Schritte
+- **No memory protection:** ring 3 prevents privileged instructions, but
+  without paging every process can read and write all memory; pointer
+  arguments are not checked.
+- **Services with interrupts disabled:** interrupt routines run on the
+  kernel stack of the interrupted process; alarms are handled directly in
+  the clock tick. `Q$Sleep(1)` from system state therefore sleeps one tick
+  instead of only giving up the time slice.
+- **Threads:** the exit status of a thread that is not detached is not
+  kept; the thread table of the process data is not maintained. `Q$Chain`
+  fails with `QErr$TState` while other threads are alive.
+- **Debugger:** segment registers are not taken from the buffer, threads
+  cannot be taken over, processes already debugged are refused; when the
+  waiting debugger is woken by a signal, the child stops too.
+- **Exceptions in system state:** the exception entry of a module
+  (`Q$Strap` for system-state callers) is not served.
+- **Partly filled:** system globals and descriptor hold only the fields of
+  `q9x86_osglob.h` and `q9x86_osproc.h`; the static storage field of the
+  process data is used as base for trap handlers without memory of their
+  own.
+- **Details:** `Q$Cmpnam` reports only 1 as difference with wildcards;
+  `Q$Load` does not return the unused rest of the block; `Q$Srqmem`
+  ignores the memory type; `Q$Retpd` accepts only descriptors from
+  `Q$Allprc`; `Q$Nproc` puts a caller that still runs back into the active
+  queue; at most 32 module directories, whose permissions are not checked
+  when searching.
+- **Kernel as ELF image**, not yet a Q9 module with its own boot loader.
 
-1. Gemeinsamen Code mit dem 68k-Kernel nach `kernel/kernel_common`
-   ziehen.
-2. Threads und die Debugger-Schnittstelle mit echten Nutzern erproben.
-3. Paging und Speicherschutz.
-4. Boot von Platte: Kernel als Q9-Modul mit eigener Boot-Vorkette.
-5. Interrupts während der Dienste freigeben, Alarme im Systemprozess.
+## Next steps
+
+1. Move common code with the 68k kernel to `kernel/kernel_common`.
+2. Try threads and the debugger interface with real users.
+3. Paging and memory protection.
+4. Boot from disk: kernel as Q9 module with its own boot loader.
+5. Enable interrupts during services, alarms in the system process.

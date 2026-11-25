@@ -4,7 +4,7 @@
 // Description:  x86 CPU interface: port I/O, interrupt flag control, segment selectors, trap
 //               frame, GDT/IDT/PIC/PIT services.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Register frame offsets by name (q9x86_frame.h)                           | cla
+// 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_CPU_H
@@ -228,7 +229,7 @@ uint32_t Q9X_NativeService(uint32_t routine, uint32_t data, uint8_t *block,
 uint32_t Q9X_NativeModuleEntry(uint32_t entry, void *statics, void *globals);
 
 /* Call an interrupt routine installed with Q$Irq: EAX = eax_value, EBX =
- * statics, stack: register frame, vector. Returns EAX (0xB0 = not mine). */
+ * statics, stack: register frame, vector. Returns EAX (Q9_ERR_NOTME = not mine). */
 uint32_t Q9X_NativeIrq(uint32_t entry, uint32_t statics, uint32_t eax_value,
                        void *frame, uint32_t vector);
 
