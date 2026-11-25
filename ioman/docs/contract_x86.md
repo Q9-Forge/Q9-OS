@@ -68,6 +68,7 @@ and `include/q9fman_x86.h`.
 | Close | on every `Q$Close` the IOMan first lowers `open_count`, then calls the close entry of the file manager; the file manager frees its own resources (SCF: a 256-byte buffer per open) when the count is zero; the IOMan releases the path descriptor only then | fixed (milestone 1 with `scf`; otherwise 256 bytes leak per path) |
 | `Q$GIOProc` | process ID 0 means the calling process (SCF calls it that way in its close entry) | fixed (milestone 1 with `scf`) |
 | `Q$GetStt` `SS_DEVTYPE` (0x2F) | answered by the IOMan itself, not by the file manager: the parameter points to two u16, device type and device class from the path descriptor; all other codes go to the file manager | fixed (child program `echo` asks for it on its paths; SCF does not know the code) |
+| `Q$Dup` | handled by the IOMan alone (no file manager entry is called): the new local number refers to the same system path, `open_count` rises by one; edition 1 takes the lowest free number, edition 2 the wanted one (a path open there is closed first) | fixed (test module `q9iot`) |
 | Callback | `Q9_PathCom.callback` with the codes `Q9_IOCB_*` when `Q9_PD_CALLBACK` is set | not needed for the first milestone; **open** for later file managers |
 
 ## 6. File manager ↔ driver
@@ -83,6 +84,16 @@ With our kernel, our IOMan and the **existing** modules `scf`, `picsub`,
 path. **Reached** (PR #15): `q9io` writes `q9io: hello through SCF`, the test
 ends without a memory leak and behaves like the existing IOMan.
 
+## 8. Tests
+
+`kernel/kernel_x86/run_qemu_orig.sh` with `<ioman> scf picsub sc16550 t1`:
+
+- `q9io` – open, write, close
+- `q9io` with `Q9X_PARAMS="echo hello from echo"` and the modules `echo csl` – child program on three inherited paths
+- `q9iot` with `Q9X_INPUT="hello\rxyz"` – open, `Q$Dup`, `Q$WritLn`, `Q$GetStt`/`Q$SetStt`, `Q$ReadLn`, `Q$Write`, `Q$Read`, two closes; every step is printed with its error number
+
+All three end with TEST PASS and the same output as with the existing IOMan.
+
 ## Open items – overview
 
 1. ~~Parameter blocks of the I/O services~~ – settled, see section 2
@@ -93,3 +104,4 @@ ends without a memory leak and behaves like the existing IOMan.
 6. Role of the thread fields in `Q9_IoProc`
 7. Locks: owner field (process ID or descriptor pointer) and use by the IOMan
 8. ~~Callback needed for the first milestone?~~ – no, see section 5
+9. `Q$GetStt` with the path option code (`SS_PATHOPT`, 0) on `/t1` returns `QErr$Param` (0xE1) with any buffer size, with our IOMan **and** the existing one: find out what the file manager expects in the option block

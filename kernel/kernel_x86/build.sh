@@ -59,7 +59,7 @@ q9x86_initmod q9x86_sysmod q9x86_irqtab q9x86_event q9x86_lock q9x86_info
 q9x86_mdnode q9x86_load q9x86_alarm q9x86_sema q9x86_debug"
 s_sources="q9x86_entry q9x86_isr q9x86_native"
 modules="init q9sysmod sysgo q9child q9crash q9priv q9super q9sig q9lock
-q9klock q9ilock q9event q9io q9sub q9chain q9trap q9thread q9dbgt"
+q9klock q9ilock q9event q9io q9iot q9sub q9chain q9trap q9thread q9dbgt"
 
 mkdir -p "$outdir/obj" "$outdir/mod"
 cd "$srcdir"

@@ -28,7 +28,7 @@
 #define ERR_MEMFUL  0xCFU       // no memory
 #define ERR_UNKSVC  0xD0U       // unknown service
 #define ERR_BPNAM   0xD7U       // bad path name
-#define ERR_PARAM   0x38U       // bad parameter
+#define ERR_PARAM   0xE1U       // bad parameter
 
 #define OD_ID       0x04U       // process descriptor: process ID
 #define OD_DATA     0x14U       // process descriptor: process data record
@@ -471,6 +471,53 @@ static uint32_t svc_path_op(Q9IOX_State *st, uint8_t *block, uint8_t *proc, uint
 }
 
 //-------------------------------------------------------------------------------------------------
+// Function:     svc_dup
+// Description:  Q$Dup: a second local path number for an open path. Edition 1 takes the lowest
+//               free number, edition 2 the wanted one (a path open there is closed first).
+// Parameter:    Q9IOX_State *st                  state
+//               uint8_t *block                   Q$Dup block
+//               uint8_t *proc                    process descriptor of the caller
+// Return:       uint32_t                         error number
+//-------------------------------------------------------------------------------------------------
+static uint32_t svc_dup(Q9IOX_State *st, uint8_t *block, uint8_t *proc)
+{
+    Q9_IoProc *iop = iop_get(proc);
+    Q9_PathCom *pd = path_of(st, proc, get32(block, Q9_IO_DUP_PATH));
+    uint32_t local;
+
+    if (iop == 0)
+        return ERR_MEMFUL;
+    if (pd == 0)
+        return ERR_BPNUM;
+    if (get16(block, Q9_PB_EDITION) >= 2U) {
+        local = get32(block, Q9_IO_DUP_DUP2_PATH);
+        if (local >= Q9_NUM_PATHS)
+            return ERR_BPNUM;
+        if (iop->paths[local] == pd->id)
+            return ERR_OK;              // already that path
+        if (iop->paths[local] != 0U) {
+            uint8_t close_block[Q9_IO_CLOSE_SIZE];
+
+            memset(close_block, 0, sizeof(close_block));
+            put16(close_block, Q9_PB_CODE, Q9_IO_CLOSE);
+            put16(close_block, Q9_PB_EDITION, Q9X_SVC_EDITION);
+            put32(close_block, Q9_PB_PARAM_SIZE, Q9_IO_CLOSE_SIZE);
+            put32(close_block, Q9_IO_CLOSE_PATH, local);
+            (void)close_path(st, iop, local, close_block);
+        }
+    } else {
+        for (local = 0U; local < Q9_NUM_PATHS && iop->paths[local] != 0U; ++local)
+            ;
+        if (local >= Q9_NUM_PATHS)
+            return ERR_PTHFUL;
+    }
+    iop->paths[local] = pd->id;
+    ++pd->open_count;
+    put32(block, Q9_IO_DUP_NEW_PATH, local);
+    return ERR_OK;
+}
+
+//-------------------------------------------------------------------------------------------------
 // Function:     svc_getstat
 // Description:  Q$GetStt: status codes that belong to every device are answered here, all others
 //               go to the file manager.
@@ -601,6 +648,8 @@ uint32_t q9iox_service(Q9IOX_State *st, uint8_t *block, uint8_t *proc, void *fra
         return svc_path_op(st, block, proc, Q9_FM_WRITLN);
     case Q9_IO_SEEK:
         return svc_path_op(st, block, proc, Q9_FM_SEEK);
+    case Q9_IO_DUP:
+        return svc_dup(st, block, proc);
     case Q9_IO_GETSTAT:
         return svc_getstat(st, block, proc);
     case Q9_IO_SETSTAT:
@@ -643,7 +692,7 @@ uint32_t q9iox_init(Q9IOX_State *st, uint8_t *globals)
     static const uint16_t codes[] = {
         Q9_IO_OPEN, Q9_IO_CREATE, Q9_IO_CLOSE, Q9_IO_READ, Q9_IO_READLN, Q9_IO_WRITE,
         Q9_IO_WRITLN, Q9_IO_SEEK, Q9_IO_GETSTAT, Q9_IO_SETSTAT, Q9_IO_IOFORK, Q9_IO_IOEXIT,
-        Q9_IO_GIOPROC, Q9_IO_GETPD
+        Q9_IO_GIOPROC, Q9_IO_GETPD, Q9_IO_DUP
     };
     uint32_t n = sizeof(codes) / sizeof(codes[0]);
     uint8_t b[Q9X_PB_MAXSIZE];

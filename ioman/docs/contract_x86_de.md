@@ -68,6 +68,7 @@ Die Datenstrukturen stehen in `include/q9io_x86.h`,
 | Schließen | Bei jedem `Q$Close` senkt der IOMan zuerst `open_count` und ruft dann den Close-Einstieg des Dateimanagers; der Dateimanager gibt bei Zähler 0 seine eigenen Mittel frei (SCF: 256-Byte-Puffer je Open); erst dann gibt der IOMan den Pfaddeskriptor frei | fest (Meilenstein 1 mit `scf`; sonst bleiben je Pfad 256 Byte liegen) |
 | `Q$GIOProc` | Prozess-ID 0 bedeutet den aufrufenden Prozess (so ruft SCF ihn in seinem Close-Einstieg) | fest (Meilenstein 1 mit `scf`) |
 | `Q$GetStt` `SS_DEVTYPE` (0x2F) | beantwortet der IOMan selbst, nicht der Dateimanager: Der Parameter zeigt auf zwei u16, Gerätetyp und Geräteklasse aus dem Pfaddeskriptor; alle anderen Codes gehen an den Dateimanager | fest (Kindprogramm `echo` fragt ihn auf seinen Pfaden ab; SCF kennt den Code nicht) |
+| `Q$Dup` | erledigt der IOMan allein (kein Dateimanager-Einstieg): Die neue lokale Nummer verweist auf denselben Systempfad, `open_count` steigt um eins; Edition 1 nimmt die niedrigste freie Nummer, Edition 2 die gewünschte (ein dort offener Pfad wird vorher geschlossen) | fest (Testmodul `q9iot`) |
 | Rückruf | `Q9_PathCom.callback` mit den Codes `Q9_IOCB_*`, wenn `Q9_PD_CALLBACK` gesetzt ist | für den ersten Meilenstein nicht nötig; **offen** für spätere Dateimanager |
 
 ## 6. Dateimanager ↔ Treiber
@@ -83,6 +84,16 @@ Mit unserem Kernel, unserem IOMan und den **vorhandenen** Modulen `scf`,
 und schließt den Pfad. **Erreicht** (PR #15): `q9io` schreibt `q9io: hello through SCF`,
 der Test endet ohne Speicherleck und verhält sich wie der vorhandene IOMan.
 
+## 8. Tests
+
+`kernel/kernel_x86/run_qemu_orig.sh` mit `<ioman> scf picsub sc16550 t1`:
+
+- `q9io` – Öffnen, Schreiben, Schließen
+- `q9io` mit `Q9X_PARAMS="echo hello from echo"` und den Modulen `echo csl` – Kindprogramm auf drei geerbten Pfaden
+- `q9iot` mit `Q9X_INPUT="hello\rxyz"` – Öffnen, `Q$Dup`, `Q$WritLn`, `Q$GetStt`/`Q$SetStt`, `Q$ReadLn`, `Q$Write`, `Q$Read`, zweimal Schließen; jeder Schritt wird mit seiner Fehlernummer ausgegeben
+
+Alle drei enden mit TEST PASS und derselben Ausgabe wie mit dem vorhandenen IOMan.
+
 ## Offene Punkte – Übersicht
 
 1. ~~Parameterblöcke der I/O-Dienste~~ – geklärt, siehe Abschnitt 2
@@ -93,3 +104,4 @@ der Test endet ohne Speicherleck und verhält sich wie der vorhandene IOMan.
 6. Rolle der Thread-Felder in `Q9_IoProc`
 7. Sperren: Besitzerfeld (Prozess-ID oder Deskriptor-Zeiger) und Benutzung durch den IOMan
 8. ~~Rückruf (`callback`) im ersten Meilenstein nötig?~~ – nein, siehe Abschnitt 5
+9. `Q$GetStt` mit dem Pfadoptionscode (`SS_PATHOPT`, 0) auf `/t1` liefert bei jeder Puffergröße `QErr$Param` (0xE1), mit unserem **und** dem vorhandenen IOMan: klären, was der Dateimanager im Optionsblock erwartet
