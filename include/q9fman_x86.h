@@ -7,10 +7,14 @@
 //               by the share field of the module header. Every entry gets two parameters: the
 //               parameter block of the caller and the path descriptor (Q9_PathCom), for Attach
 //               and Detach the device table entry (Q9_DevList) instead.
-//               How the two parameters are passed is still open (see the contract between kernel
-//               and I/O manager); the entries are therefore declared as plain addresses.
+//               Calling convention: parameter block in EAX, the second parameter on the stack,
+//               result (error number) in EAX, EBX = global static data of the file manager
+//               (Q9_DevList.fm_globals). Preserved registers are not defined: the caller saves
+//               everything except EAX. The entries are absolute addresses; since they do not
+//               follow the C calling convention of the host compiler, they are declared as plain
+//               addresses and called through an assembler glue routine.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -19,6 +23,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version                                                          | cla
+// 26-11-25| 0.11| Calling convention of the entries documented                             | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9FMAN_X86_H

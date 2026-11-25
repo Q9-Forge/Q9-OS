@@ -8,7 +8,7 @@
 //               interface (existing x86 modules depend on them) and must not change; the offset
 //               checks at the end of the file guard them.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -18,6 +18,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version                                                          | cla
 // 26-11-25| 0.11| Owner type and module header from q9module_x86.h; descriptor note        | cla
+// 26-11-25| 0.12| Sync word of the I/O process descriptor                                  | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9IO_X86_H
@@ -98,6 +99,10 @@ typedef struct Q9_Lock {
 #define Q9_IOEXIT_KEEP_PATHS 0x80000000U
 
 #define Q9_NUM_PATHS    32U     // entries of the path table of a process
+
+// Identification code in Q9_IoProc.sync ("IoIo"). Q9_DevList.sync is not used by file
+// managers; the I/O manager may leave it at 0.
+#define Q9_IOPROC_SYNC  0x496F496FU
 
 // Save area that the I/O manager callback may use.
 typedef struct {

@@ -41,7 +41,7 @@ and `include/q9fman_x86.h`.
 | `Q$Iofork` (132) | the kernel calls it in system state for every new process: parent ID (+12), child ID (+16), number of paths to inherit (+20) | fixed (`q9x86_task.c`, `Q9X_IOFORK_*`) |
 | `Q$Ioexit` (133) | at process end: process ID (+12), first path to close (+16); bit 31 = keep the paths (`Q$Chain`) | fixed (`Q9X_IOEXIT_*`, `Q9_IOEXIT_KEEP_PATHS`) |
 | I/O data of the process | pointer to the `Q9_IoProc` in the process data record at `+0x24`; it belongs to the IOMan | fixed (`Q9X_PDA_IO`) |
-| Who sets the pointer? | the IOMan in `Q$Iofork`, released in `Q$Ioexit` | **open**: confirm |
+| Who sets the pointer? | the IOMan in `Q$Iofork` (it creates the `Q9_IoProc`), released in `Q$Ioexit`; the kernel never writes the field | fixed (observed: `Q$GIOProc` returns the pointer found in the process data record at `+0x24`; kernel code does not touch `Q9X_PDA_IO`) |
 | Threads | `Q9_IoProc.path_threads` per path | **open**: role with threads |
 
 ## 4. Devices and paths (inside the IOMan)
@@ -50,7 +50,7 @@ and `include/q9fman_x86.h`.
 |---|---|---|
 | Device list | doubly linked list of `Q9_DevList` in the static storage of the IOMan | **open**: confirm it is not in the system globals |
 | Path table | system-wide table of path descriptors, size from section 1 | fixed (principle), layout internal |
-| Sync words | identification codes in `Q9_DevList.sync` and `Q9_IoProc.sync` | **open**: define the values |
+| Sync words | `Q9_IoProc.sync` = `0x496F496F` ("IoIo", `Q9_IOPROC_SYNC`); the existing IOMan leaves `Q9_DevList.sync` at 0, so file managers do not rely on it | fixed (observed with `ioman`/`scf`) |
 | Locks | `Q9_DevList.lock` and `Q9_PathCom.lock` are 16-byte lock records like those of the kernel (`Q$CrLk` … `Q$RelLk`, 134–137) | **open**: the kernel keeps the owner's process ID at `+4`, `Q9_Lock` declares a process descriptor pointer there – align; how the IOMan uses them |
 | Device descriptor | I/O part `Q9_DevDesc` at the `exec` offset of the descriptor; constants of file manager and driver follow | fixed (`q9io_x86.h`) |
 | Static storage | the IOMan allocates the static storage of file manager, driver and logical unit and fills it with `Q$InitData` | fixed (principle) |
@@ -60,9 +60,10 @@ and `include/q9fman_x86.h`.
 
 | Item | Definition | Status |
 |---|---|---|
-| Dispatch table | in the static storage of the file manager at the `share` offset: count, then up to 16 entries in the order of `q9fman_x86.h` | fixed |
+| Dispatch table | in the static storage of the file manager (`fm_static`) at the `share` offset: count, then up to 16 **absolute** entry addresses in the order of `q9fman_x86.h` | fixed (manual; observed with `scf`: `share` = 0, count 16, addresses inside the module) |
 | Parameters | two: the caller's parameter block and the path descriptor; for Attach/Detach the device table entry | fixed |
-| Calling convention | stack (cdecl) or registers | **open**: prove before code is written |
+| Calling convention | 1st parameter (parameter block) in EAX, 2nd parameter (path descriptor or device table entry) on the stack; result (error number) in EAX; EBX = global static data of the file manager (`fm_globals`) | fixed (Ultra C Processor Guide, chapter "Pentium and 80x86": "Register Usage", "Passing Arguments to Functions") |
+| Preserved registers | not documented; the IOMan saves everything except EAX before the call and restores ESP itself afterwards | fixed (precaution as in `Q9X_NativeService`) |
 | Callback | `Q9_PathCom.callback` with the codes `Q9_IOCB_*` when `Q9_PD_CALLBACK` is set | **open**: needed for the first milestone? |
 
 ## 6. File manager ↔ driver
@@ -73,18 +74,18 @@ our own file managers.
 
 ## 7. First milestone
 
-With our kernel, our IOMan and the **existing** modules `scf`, `sc16550`
-and `t1`: the test module `q9io` opens `/t1`, writes a line and closes the
-path. Of the open items this needs: parameter blocks (2), calling
-convention (5), sync words (4) and the confirmation of section 3.
+With our kernel, our IOMan and the **existing** modules `scf`, `picsub`,
+`sc16550` and `t1`: the test module `q9io` opens `/t1`, writes a line and closes the
+path. It still needs the parameter blocks (`include/q9iosvc_x86.h`, PR #14); all
+other items for it are settled.
 
 ## Open items – overview
 
 1. Parameter blocks of the I/O services → `include/q9iosvc_x86.h`
-2. Calling convention of the file manager entries
-3. Sync words of device table entry and I/O process descriptor
+2. ~~Calling convention of the file manager entries~~ – settled, see section 5
+3. ~~Sync words~~ – settled, see section 4
 4. Confirm where device list and path table live
-5. Who sets and releases the I/O pointer in the process data record
+5. ~~Who sets the I/O pointer~~ – settled, see section 3
 6. Role of the thread fields in `Q9_IoProc`
 7. Locks: owner field (process ID or descriptor pointer) and use by the IOMan
 8. Callback needed for the first milestone?
