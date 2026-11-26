@@ -5,7 +5,7 @@
 //               stacking and restoring the process frames; one frame too many or too few sends the
 //               process anywhere.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-26| 0.11| Return frame cases: switch inside the routine, link word, Q$SigReset     | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include <stdio.h>
@@ -37,13 +38,16 @@ static unsigned char g_cells[0x200];
 #define Q9M_PROCDESC_SIGVEC_OFF    0x28UL
 #define Q9M_PROCDESC_SIGDAT_OFF    0x30UL
 #define Q9M_PROCDESC_ICPTDEPTH_OFF 0x38UL
+#define Q9M_PROCDESC_ICPTFRAME_OFF 0x40UL
 
 // The frame keeps its REAL size (15 registers of 4 bytes plus 8 bytes exception frame):
 // Q9M_Set/GetFrameReg work byte by byte and fit on any host.
 static unsigned long g_frameRegs[32][15];
 static unsigned char g_stack[2048];
 
-#define STACKTOP ((Q9_u32)(unsigned long)(g_stack + sizeof g_stack))
+// 16 bytes of slack at the top: the host reads a 32-bit cell as unsigned long (8 bytes), and the
+// PC of the top frame must not be read from behind the stack.
+#define STACKTOP ((Q9_u32)(unsigned long)(g_stack + sizeof g_stack - 16))
 
 // Copies of the two frame accessors of q9m68k_firstproc.c (byte by byte, as in the kernel).
 //-------------------------------------------------------------------------------------------------
@@ -74,6 +78,12 @@ Q9_u32 Q9M_GetFrameReg(Q9_u32 frameBase, Q9_u32 regIndex)
     return ((Q9_u32)p[0] << 24) | ((Q9_u32)p[1] << 16)
          | ((Q9_u32)p[2] << 8) | (Q9_u32)p[3];
 }
+
+// The link word holds a 32-bit stack address on the 68k; host addresses are wider, so the test
+// stores it relative to its stack (0 stays 0), still in the same 4 bytes on the stack.
+#define Q9M_TEST_STACKBASE ((Q9_u32)(unsigned long)g_stack)
+#define Q9M_IcptSetLink(frame, value)     Q9M_SetFrameReg((frame) - 4UL, 0UL, (value) ? (value) - Q9M_TEST_STACKBASE + 1UL : 0UL)
+#define Q9M_IcptGetLink(frame)     (Q9M_GetFrameReg((frame) - 4UL, 0UL) ?      Q9M_GetFrameReg((frame) - 4UL, 0UL) + Q9M_TEST_STACKBASE - 1UL : 0UL)
 
 #include "q9m68k_icpt.c"
 
@@ -168,8 +178,10 @@ int main(void)
     check("a signal is delivered",
           (Q9_u32)Q9M_IcptDeliver(DESC, 3), 1);
     icptFrame = Q9M_GetU32(DESC + Q9M_PROCDESC_SAVEDSP_OFF);
-    check("the new frame is exactly one frame deeper",
-          mainFrame - icptFrame, Q9M_FAKEFRAME_SIZE);
+    check("the new frame lies one frame and the link word deeper",
+          mainFrame - icptFrame, Q9M_ICPT_FRAME_GAP);
+    check("the main program frame is the return frame",
+          Q9M_GetU32(DESC + Q9M_PROCDESC_ICPTFRAME_OFF), mainFrame);
     check("the depth is 1", Q9M_GetU32(DESC + Q9M_PROCDESC_ICPTDEPTH_OFF), 1);
 
     // What the routine finds: signal code and data area.
@@ -200,6 +212,34 @@ int main(void)
           Q9M_GetU32(DESC + Q9M_PROCDESC_SAVEDSP_OFF), mainFrame);
     check("the depth is 0 again",
           Q9M_GetU32(DESC + Q9M_PROCDESC_ICPTDEPTH_OFF), 0);
+    check("and no return frame is left",
+          Q9M_GetU32(DESC + Q9M_PROCDESC_ICPTFRAME_OFF), 0);
+
+    // The routine is switched away (timer, blocking call) with data on its stack: the saved SP
+    // then lies deeper than the routine's frame. Q$RTE must still find the main program.
+    mainFrame = setup();
+    Q9M_IcptDeliver(DESC, 3);
+    Q9M_SetU32(DESC + Q9M_PROCDESC_SAVEDSP_OFF,
+               Q9M_GetU32(DESC + Q9M_PROCDESC_SAVEDSP_OFF) - 40UL);
+    err = 0;
+    check("Q$RTE after a switch inside the routine returns",
+          (Q9_u32)Q9M_IcptReturn(DESC, &err), 1);
+    check("to the main program frame, not to saved SP + 68",
+          Q9M_GetU32(DESC + Q9M_PROCDESC_SAVEDSP_OFF), mainFrame);
+
+    // The same with a second signal delivered while the routine is switched away.
+    mainFrame = setup();
+    Q9M_IcptDeliver(DESC, 3);
+    icptFrame = Q9M_GetU32(DESC + Q9M_PROCDESC_SAVEDSP_OFF) - 40UL;
+    Q9M_SetU32(DESC + Q9M_PROCDESC_SAVEDSP_OFF, icptFrame);
+    Q9M_IcptDeliver(DESC, 4);
+    err = 0;
+    Q9M_IcptReturn(DESC, &err);
+    check("nested: the first Q$RTE returns to the switched routine",
+          Q9M_GetU32(DESC + Q9M_PROCDESC_SAVEDSP_OFF), icptFrame);
+    Q9M_IcptReturn(DESC, &err);
+    check("nested: the second to the main program",
+          Q9M_GetU32(DESC + Q9M_PROCDESC_SAVEDSP_OFF), mainFrame);
 
     // Nesting: a signal during the routine
     mainFrame = setup();
@@ -208,9 +248,9 @@ int main(void)
     Q9M_IcptDeliver(DESC, 4);
     check("a second signal stacks another frame",
           Q9M_GetU32(DESC + Q9M_PROCDESC_ICPTDEPTH_OFF), 2);
-    check("again exactly one frame deeper",
+    check("again one frame and the link word deeper",
           icptFrame - Q9M_GetU32(DESC + Q9M_PROCDESC_SAVEDSP_OFF),
-          Q9M_FAKEFRAME_SIZE);
+          Q9M_ICPT_FRAME_GAP);
     check("with the new signal code",
           Q9M_GetFrameReg(Q9M_GetU32(DESC + Q9M_PROCDESC_SAVEDSP_OFF), 1), 4);
 
@@ -268,6 +308,8 @@ int main(void)
     Q9M_IcptReset(DESC);
     check("Q$SigReset clears the context stack",
           Q9M_GetU32(DESC + Q9M_PROCDESC_ICPTDEPTH_OFF), 0);
+    check("and the return frame",
+          Q9M_GetU32(DESC + Q9M_PROCDESC_ICPTFRAME_OFF), 0);
     err = 0;
     check("afterwards a Q$RTE is refused",
           (Q9_u32)Q9M_IcptReturn(DESC, &err), 0);

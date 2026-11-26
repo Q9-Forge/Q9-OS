@@ -6,7 +6,7 @@
 //               the new program continues with the same input and output. The new program gets
 //               the same registers as after Q$Fork.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-26| 0.11| Q$Chain also drops open intercept frames                                 | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Q$Chain   in:  D0.w = type/language (or 0), D1.l = additional memory, D2.l = parameter size,
@@ -86,6 +87,10 @@ extern void   Q9M_AlarmCleanupProcess(Q9_u32 desc);
 #endif
 #ifndef Q9M_PROCDESC_MODHDR_OFF
 #define Q9M_PROCDESC_MODHDR_OFF    0x38UL
+#endif
+#ifndef Q9M_PROCDESC_ICPTDEPTH_OFF
+#define Q9M_PROCDESC_ICPTDEPTH_OFF 0x1CCUL  // intercept nesting depth (q9m68k_icpt.c)
+#define Q9M_PROCDESC_ICPTFRAME_OFF 0x1D8UL  // frame the next Q$RTE returns to
 #endif
 #ifndef Q9M_PROCDESC_PRIORITY_OFF
 #define Q9M_PROCDESC_PRIORITY_OFF  0x18UL
@@ -265,10 +270,12 @@ int Q9M_ProcChain(Q9_u16 typeLang, Q9_u32 addMem, Q9_u32 paramSize,
     Q9M_SetU8(desc + Q9M_PROCDESC_PRIORITY_OFF,   (Q9_u8)priority);
 
     // Intercept and pending signal belonged to the old program: the routine points to code
-    // that is about to disappear.
+    // that is about to disappear, and open intercept frames lie on the old stack.
     Q9M_SetU16(desc + Q9M_PROCDESC_SIGNAL_OFF, 0U);
     Q9M_SetU32(desc + Q9M_PROCDESC_SIGVEC_OFF, 0UL);
     Q9M_SetU32(desc + Q9M_PROCDESC_SIGDAT_OFF, 0UL);
+    Q9M_SetU32(desc + Q9M_PROCDESC_ICPTDEPTH_OFF, 0UL);
+    Q9M_SetU32(desc + Q9M_PROCDESC_ICPTFRAME_OFF, 0UL);
 
     return 1;
 }

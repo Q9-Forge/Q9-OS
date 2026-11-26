@@ -66,7 +66,9 @@ die byteweise gleich sind, bis auf gleich lange Textänderungen (englische Meldu
 
 ## Offene Punkte
 
-- **Task-Code** (deskriptorbasierte Tasks) des vorherigen Kernels ist noch nicht übernommen.
+- **Bewusst nicht übernommen:** die nie gemergten Trace-Hilfen des vorherigen Repositorys
+  (`q9trace_desc.c/.h`, ein Trace-Kommando in C, `q9kernel_offsets.h`); sie sind durch
+  `tests/modules/trace.a`, `tools/q9trace_decode.py` und die Belegungsprüfungen im Bau ersetzt.
 - **Nicht übernommen:** `mbr.c`, `q9ident.c`, `q9moduleheader.c/.h/.a` mit Test, `q9sysglob.a`
   (nicht im Bau).
 - **Aus Kompatibilitätsgründen beibehaltene Namen:** Modulname `q9kernel`; die Systemglobal-Namen
@@ -75,8 +77,6 @@ die byteweise gleich sind, bis auf gleich lange Textänderungen (englische Meldu
 - **Textänderungen:** einige Ausgaben des Kernels und der Testprogramme sind jetzt englisch (z. B.
   „Hello from Q9-OS“, die Meldungen und Namen `Q$...` von `trace`); Skripte außerhalb dieses Ordners,
   die nach den alten Texten suchen, müssen angepasst werden.
-- **Register-Prüfung im Testboot:** `Q$Q9Dbg` liefert Werte in `D2`, die die Register-Prüfung meldet
-  (`!R`); `Q9M_RegChkExempt` sollte sie aufführen.
 - **Kandidaten für `kernel_common/`** (Teile mit x86-Gegenstück; wird gemeinsam entschieden, bis dahin
   bleiben sie hier):
 

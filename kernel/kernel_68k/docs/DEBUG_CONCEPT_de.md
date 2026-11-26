@@ -228,5 +228,3 @@ jeder Meldung.
 - Beschreibungstabelle je Callcode aus einer Quelle für Kernel und Werkzeug.
 - Zeitverhalten: Konsolenausgabe verändert das Zeitverhalten stark; für Zeitfehler nur den Ringpuffer
   verwenden.
-- Testboot (`Q9M_BOOT=test`): die Register-Prüfung meldet `D2`-Änderungen von `Q$Q9Dbg` (die
-  Unterfunktionen liefern Werte in `D2`); `Q9M_RegChkExempt` sollte sie aufführen.

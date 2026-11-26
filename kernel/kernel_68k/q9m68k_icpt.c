@@ -5,7 +5,7 @@
 //               (callcode $63). Q$Icpt itself (registering the routine) is in
 //               q9m68k_procsleep.c.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-26| 0.11| Q$RTE returns to the frame recorded at delivery (not saved SP + 68)      | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Q$Icpt      in:  A0 = intercept routine, A6 = data area;  out: D0 = number of pending signals
@@ -24,16 +25,20 @@
 //
 // Delivery needs no extra memory: a process that is not running has its full state on its own
 // stack (registers and exception frame, 68 bytes), and the saved stack pointer in the
-// descriptor points to it. Delivery puts a second such frame below it that enters the
-// intercept routine, and points the saved stack pointer there:
+// descriptor points to it. Delivery puts a link word and a second such frame below it that
+// enters the intercept routine, and points the saved stack pointer there:
 //
 //      higher addresses
-//      [ frame of the interrupted main program ]   <- old saved SP
+//      [ frame of the interrupted main program ]   <- old saved SP = return frame
+//      [ link: previous return frame (4 bytes) ]
 //      [ frame of the intercept routine        ]   <- new saved SP
 //      lower addresses (the stack grows down)
 //
-// Q$RTE moves the saved SP back by one frame. A counter of nested intercepts in the descriptor
-// tells whether there is a frame to return from at all.
+// The routine starts right below the link word. The return frame is kept in the descriptor:
+// the saved SP cannot tell it, because every process switch inside the routine (timer, a
+// blocking call) overwrites the saved SP with a deeper value. Q$RTE takes the return frame
+// from the descriptor and the previous one from the link word (nested intercepts). A counter
+// of nested intercepts tells whether there is a frame to return from at all.
 //
 // Limit: only a process that is not running gets the frame. The running process has its state
 // in the CPU registers; a signal to it is stored and delivered at the next process switch. A
@@ -65,6 +70,10 @@ extern Q9_u32 Q9M_GetFrameReg(Q9_u32 frameBase, Q9_u32 index);
 #ifndef Q9M_PROCDESC_ICPTDEPTH_OFF
 #define Q9M_PROCDESC_ICPTDEPTH_OFF 0x1CCUL
 #endif
+// Frame the next Q$RTE returns to (0 = none); a kernel field in the descriptor.
+#ifndef Q9M_PROCDESC_ICPTFRAME_OFF
+#define Q9M_PROCDESC_ICPTFRAME_OFF 0x1D8UL
+#endif
 
 // Frame layout, the same as in q9m68k_firstproc.c (a difference here once crashed Q$Chain).
 #ifndef Q9M_PROCDESC_REGSAVE_SIZE
@@ -80,6 +89,17 @@ extern Q9_u32 Q9M_GetFrameReg(Q9_u32 frameBase, Q9_u32 index);
 #endif
 #ifndef Q9M_FAKEFRAME_SIZE
 #define Q9M_FAKEFRAME_SIZE (Q9M_PROCDESC_REGSAVE_SIZE + Q9M_EXCFRAME_SIZE)
+#endif
+// Link word above the routine's frame, and the room a delivery needs below the saved SP
+// (Q9M_IcptFrameGap in q9m68k_entry.a must match). The link word lies on the process stack and
+// is accessed like a frame register (exactly 4 bytes, also in the host tests).
+#define Q9M_ICPT_LINK_SIZE 4UL
+#ifndef Q9M_IcptSetLink
+#define Q9M_IcptSetLink(frame, value) Q9M_SetFrameReg((frame) - Q9M_ICPT_LINK_SIZE, 0UL, (value))
+#define Q9M_IcptGetLink(frame)        Q9M_GetFrameReg((frame) - Q9M_ICPT_LINK_SIZE, 0UL)
+#endif
+#ifndef Q9M_ICPT_FRAME_GAP
+#define Q9M_ICPT_FRAME_GAP (Q9M_FAKEFRAME_SIZE + Q9M_ICPT_LINK_SIZE)
 #endif
 #ifndef Q9M_INITIAL_SR
 #define Q9M_INITIAL_SR 0x2000U
@@ -111,11 +131,12 @@ static void   Q9M_SetU16(Q9_u32 addr, Q9_u16 value) { *(volatile Q9_u16 *)addr =
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9M_IcptDeliver
-// Description:  Puts an intercept frame below the saved state of a process. The frame takes
-//               the registers of the main program and sets only D1 (signal) and A6 (data
-//               area). The signal counts as taken: it is cleared in the descriptor, otherwise
-//               the next Q$RTE would run the routine twice for it. The caller must make sure
-//               that desc is not the running process.
+// Description:  Puts a link word and an intercept frame below the saved state of a process
+//               and records that state as the return frame. The frame takes the registers of
+//               the main program and sets only D1 (signal) and A6 (data area). The signal counts
+//               as taken: it is cleared in the descriptor, otherwise the next Q$RTE would run
+//               the routine twice for it. The caller must make sure that desc is not the
+//               running process.
 // Parameter:    Q9_u32 desc                      process descriptor
 //               Q9_u16 signal                    signal code
 // Return:       int                              1 if delivered; 0 if the process has no
@@ -136,8 +157,10 @@ int Q9M_IcptDeliver(Q9_u32 desc, Q9_u16 signal)
     if (oldFrame == 0UL)
         return 0;                    // no saved state
 
-    // Below the old frame, which must stay intact until Q$RTE takes it back.
-    newFrame = oldFrame - Q9M_FAKEFRAME_SIZE;
+    // Below the old frame, which must stay intact until Q$RTE takes it back; the link word in
+    // between keeps the previous return frame for nested intercepts.
+    newFrame = oldFrame - Q9M_ICPT_FRAME_GAP;
+    Q9M_IcptSetLink(oldFrame, Q9M_GetU32(desc + Q9M_PROCDESC_ICPTFRAME_OFF));
 
     {
         Q9_u32 i;
@@ -155,6 +178,7 @@ int Q9M_IcptDeliver(Q9_u32 desc, Q9_u16 signal)
     Q9M_SetU16(newFrame + Q9M_PROCDESC_REGSAVE_SIZE + Q9M_EXCFRAME_FMTVEC_OFF, 0U);
 
     Q9M_SetU32(desc + Q9M_PROCDESC_SAVEDSP_OFF, newFrame);
+    Q9M_SetU32(desc + Q9M_PROCDESC_ICPTFRAME_OFF, oldFrame);
     Q9M_SetU32(desc + Q9M_PROCDESC_ICPTDEPTH_OFF,
                Q9M_GetU32(desc + Q9M_PROCDESC_ICPTDEPTH_OFF) + 1UL);
 
@@ -164,12 +188,12 @@ int Q9M_IcptDeliver(Q9_u32 desc, Q9_u16 signal)
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9M_IcptPop
-// Description:  The part of Q$RTE that removes the top frame, without delivering a further
-//               signal. The kernel path needs it separately: a new frame would be built at
-//               (old saved SP - 68), where the stack of the intercept routine and the C call
+// Description:  The part of Q$RTE that returns to the recorded frame, without delivering a
+//               further signal. The kernel path needs it separately: a new frame would be built
+//               below the return frame, where the stack of the intercept routine and the C call
 //               chain of Q$RTE are still in use. Q9M_SysFRTE (q9m68k_entry.a) therefore
-//               delivers only after it has switched to the stack of the main program with 68
-//               bytes of room below (Q9M_SysRTERedeliverImpl).
+//               delivers only after it has switched to the stack of the main program with room
+//               below (Q9M_SysRTERedeliverImpl).
 // Parameter:    Q9_u32 desc                      process descriptor
 //               Q9_u16 *outError                 receives the error number
 // Return:       int                              1 ok; 0 if there was no intercept to return
@@ -186,13 +210,15 @@ int Q9M_IcptPop(Q9_u32 desc, Q9_u16 *outError)
     }
 
     depth = Q9M_GetU32(desc + Q9M_PROCDESC_ICPTDEPTH_OFF);
-    if (depth == 0UL) {
+    frame = Q9M_GetU32(desc + Q9M_PROCDESC_ICPTFRAME_OFF);
+    if (depth == 0UL || frame == 0UL) {
         *outError = (Q9_u16)Q9M_E_BPADDR;
         return 0;
     }
 
-    frame = Q9M_GetU32(desc + Q9M_PROCDESC_SAVEDSP_OFF) + Q9M_FAKEFRAME_SIZE;
+    // Not the saved SP + 68: a process switch inside the routine has moved the saved SP.
     Q9M_SetU32(desc + Q9M_PROCDESC_SAVEDSP_OFF, frame);
+    Q9M_SetU32(desc + Q9M_PROCDESC_ICPTFRAME_OFF, Q9M_IcptGetLink(frame));
     Q9M_SetU32(desc + Q9M_PROCDESC_ICPTDEPTH_OFF, depth - 1UL);
     return 1;
 }
@@ -232,6 +258,7 @@ void Q9M_IcptReset(Q9_u32 desc)
     if (desc == 0UL)
         return;
     Q9M_SetU32(desc + Q9M_PROCDESC_ICPTDEPTH_OFF, 0UL);
+    Q9M_SetU32(desc + Q9M_PROCDESC_ICPTFRAME_OFF, 0UL);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -259,8 +286,8 @@ void Q9M_SysRTEImpl(void)
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9M_SysRTERedeliverImpl
 // Description:  Called by Q9M_SysFRTE after it has switched to the stack of the main program:
-//               delivers a further pending signal (new frame at saved SP - 68, kept free by
-//               Q9M_IcptFrameGap).
+//               delivers a further pending signal (link word and frame below the saved SP, kept
+//               free by Q9M_IcptFrameGap).
 // Parameter:    none
 // Return:       void
 //-------------------------------------------------------------------------------------------------

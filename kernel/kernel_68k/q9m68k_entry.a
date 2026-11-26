@@ -5,7 +5,7 @@
 *               trap dispatcher, service entries (register interface to the C parts), exception
 *               and interrupt handlers, scheduler switch, diagnosis output and test processes.
 * Owner:        cla / afoe
-* Version:      0.10
+* Version:      0.11
 *
 * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 *
@@ -14,6 +14,7 @@
 * Date    | Ver.| Description                                                              | By
 *---------+-----+--------------------------------------------------------------------------+------
 * 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+* 26-11-26| 0.11| Q$RTE returns to the frame recorded at delivery (not saved SP + 68)      | cla
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * Registers at entry (set by the boot ROM): D0 total RAM size, D1 CPU type, D3 boot flags,
@@ -300,7 +301,7 @@ Q9M_IOpenScratch_PastName equ $1368      * Q9_u32, (a0) out
 Q9M_IOpenScratch_PathNum  equ $136C      * Q9_u32, d0.w out (0 = failure)
 Q9M_IOpenScratch_Error    equ $1374      * Q9_u32, d1.w out on error
 Q9M_DispatchCallCode      equ $1370      * Q9_u16: callcode of the running trap, written by Q9M_TrapDispatch on every trap; read by the entries and q9m68k_dbg.c (low byte at +1)
-Q9M_IcptFrameGap          equ 68         * = Q9M_FAKEFRAME_SIZE (q9m68k_icpt.c): size of an intercept frame
+Q9M_IcptFrameGap          equ 72         * = Q9M_ICPT_FRAME_GAP (q9m68k_icpt.c): intercept frame and link word
 * Register preservation check, development kernel only (see Q9M_RegChkReturn).
 Q9M_RegChkSnap            equ $2440      * 15 x Q9_u32: D0-D7/A0-A6 of the caller at handler entry
 Q9M_RegChkSP              equ $247C      * Q9_u32: SP at entry (= hardware frame address; key against nesting)
@@ -830,12 +831,14 @@ Q9M_RegChkNext:
 * 0-7, A0-A6 = 8-14). End = $FFFF.
 Q9M_RegChkExempt:
         dc.w    $00,$0400               * Q$Link:    A2 = module header
+        dc.w    $0c,$0004               * Q$ID:      D2 = priority
         dc.w    $15,$000c               * Q$Time:    D2 (day of week), D3 (ticks)
         dc.w    $21,$0400               * Q$TLink:   A2 = module header
         dc.w    $27,$0004               * Q$SetSys:  D2 = value
         dc.w    $28,$0400               * Q$SRqMem:  A2 = block
         dc.w    $5c,$0400               * Q$SRqCMem: A2 = block
         dc.w    $8d,$0004               * Q$GetStt:  SS.Size (code 2) returns its result in D2
+        dc.w    $7f,$0004               * Q$Q9Dbg:   D2 = result of the sub function
         dc.w    $80,$0400               * Q$Attach:  A2 = device table entry
         dc.w    $72,$001c               * test service $72 (os9p2.a): D2-D4 = counters (uaccttest.a), not a kernel service
         dc.w    $73,$0204               * test service $73 (os9p2.a): D2 (bit mask), A1 (frame write-back) (iomvtest.a)
@@ -3757,8 +3760,8 @@ Q9M_SysFWait:
         bra     Q9M_SysFWait_SwitchTo
 
 * Signal pending with an intercept routine: deliver instead of blocking, like Q$Sleep. Save the
-* registers, set the saved SP, leave 68 bytes below the frame (the routine's frame is built
-* there) and call the C part. D0/D1 = 0 in the saved frame: no child ended.
+* registers, set the saved SP, leave Q9M_IcptFrameGap bytes below the frame (the routine's frame
+* is built there) and call the C part. D0/D1 = 0 in the saved frame: no child ended.
 Q9M_SysFWait_Signal:
         addq.l  #4,sp                    * drop the jsr return address, as in the blocking path
         movem.l d0-d7/a0-a6,-(sp)
@@ -3912,8 +3915,8 @@ Q9M_SysFSleep_Block:
         movea.l Q9_D_Proc,a0
         move.l  sp,Q9M_PROCDESC_SAVEDSP_OFF(a0)   * update the saved SP: the registers are on its own stack
 
-* Room for an intercept frame below the saved SP (Q9M_IcptDeliver builds 68 bytes at saved SP -
-* 68); without it the C call chain ran in that area and the frame overwrote its return address.
+* Room for an intercept frame below the saved SP (Q9M_IcptDeliver builds it with its link word in
+* the Q9M_IcptFrameGap bytes below); without it the C call chain ran in that area and the frame overwrote its return address.
         lea     -Q9M_IcptFrameGap(sp),sp
         lea     Q9M_CRuntimeData(pc),a6              * A6 for the C call
         Q9M_FARCALL     Q9M_SysSleepImpl                        * -> Q9M_SleepScratch_Next = next descriptor or 0
@@ -4948,7 +4951,7 @@ Q9M_SysFChain_Fail:
 * Description:  Q$RTE (callcode $1E): ends the intercept routine and continues the main program;
 *               further pending signals run the routine again. Switches to another frame of the
 *               same process with rte (Q9M_SysRTEImpl already set the saved SP). A still pending
-*               signal is delivered here, with 68 bytes below the main frame, once the routine's
+*               signal is delivered here, with room below the main frame, once the routine's
 *               stack is dead. Without an open intercept it returns with carry.
 * Parameter:    -
 * Return:       rte into the main program or the routine; error: carry and D1.w
@@ -4968,7 +4971,7 @@ Q9M_SysFRTE:
         movea.l Q9_D_Proc,a0
         movea.l Q9M_PROCDESC_SAVEDSP_OFF(a0),sp
 * The SP is on the main program's frame now and the routine's stack is dead: a still pending
-* signal is delivered here, with 68 bytes of room below the frame.
+* signal is delivered here, with Q9M_IcptFrameGap bytes of room below the frame.
         tst.w   $26(a0)                     * P$Signal
         beq.s   Q9M_SysFRTE_Resume
         lea     -Q9M_IcptFrameGap(sp),sp

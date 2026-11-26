@@ -7,8 +7,11 @@
 *               Q9M_IcptReturn finds the pending signal and delivers it at once: the new frame lies
 *               at (old saved SP - 68), where the stack of the still running routine and the C call
 *               chain of Q$RTE are. Same error class as in icptsleep.a.
+*               The routine for 33 then sleeps with 4 bytes on its stack before its Q$RTE: the
+*               process switch moves the saved SP deeper, and Q$RTE must still return to the
+*               main program (it once took saved SP + 68 and ran into garbage).
 * Owner:        cla / afoe
-* Version:      0.10
+* Version:      0.11
 *
 * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 *
@@ -17,6 +20,7 @@
 * Date    | Ver.| Description                                                              | By
 *---------+-----+--------------------------------------------------------------------------+------
 * 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+* 26-11-26| 0.11| Routine for 33 sleeps with data on its stack before Q$RTE                | cla
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * Expected output (one line each):
@@ -28,6 +32,7 @@ Q9Prgrm                 equ     1               * program module
 Q9Objct                 equ     1               * machine code
 Q9M_RteEdition          equ     1
 Q9M_RteStackSize        equ     $1000
+Q9M_RteSleepTicks       equ     2               * sleep inside the routine for 33
 
         psect   icptrte,(Q9Prgrm<<8)!Q9Objct,(0<<8)!1,Q9M_RteEdition,Q9M_RteStackSize,Q9M_RteStart
 
@@ -98,6 +103,11 @@ Q9M_RteHandler33:
         moveq   #1,d0
         trap    #0
         dc.w    $008c                            * Q$WritLn "h33"
+        move.l  d0,-(sp)                        * something on the routine's stack
+        moveq   #Q9M_RteSleepTicks,d0
+        trap    #0
+        dc.w    $0a                              * Q$Sleep: process switch inside the routine
+        addq.l  #4,sp
         trap    #0
         dc.w    $1e                              * Q$RTE
 
