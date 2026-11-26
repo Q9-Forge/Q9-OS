@@ -6,7 +6,7 @@
 #               code, checks that the linked image holds no absolute relocations and finishes the
 #               module header with q9x86_modfix.
 # Owner:        cla / afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -15,6 +15,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-25| 0.10| Initial version                                                          | cla
+# 26-11-26| 0.11| Source q9ioman_x86_alias.c (alias list)                                  | afoe
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Environment: CC (clang), LD (ld.lld), HOSTCC (cc), OUT (default ./build)
@@ -38,7 +39,7 @@ cflags="$target -std=c11 -O2 -ffreestanding -fpie -fvisibility=hidden -fno-jump-
 objs=""
 "$CC" $target -I"$here" -I"$repo/include" -c "$here/q9ioman_x86_entry.S" -o "$OUT/entry.o"
 objs="$OUT/entry.o"
-for f in q9ioman_x86 q9ioman_x86_dev; do
+for f in q9ioman_x86 q9ioman_x86_dev q9ioman_x86_alias; do
     "$CC" $cflags -c "$here/$f.c" -o "$OUT/$f.o"
     objs="$objs $OUT/$f.o"
 done

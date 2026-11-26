@@ -5,7 +5,7 @@
 # Description:  Build the Q9-OS x86 kernel image (ELF32, Multiboot) and the test boot file with
 #               clang and ld.lld.
 # Owner:        cla / afoe
-# Version:      0.13
+# Version:      0.17
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -17,6 +17,10 @@
 # 26-11-25| 0.11| Test module q9iot for the I/O manager path services                      | cla
 # 26-11-26| 0.12| Test module q9iod for the disk services                                  | cla
 # 26-11-26| 0.13| Test module q9iol for the locks of the I/O manager                       | afoe
+# 26-11-26| 0.14| Test module q9iosv for the service tables of the I/O manager            | afoe
+# 26-11-26| 0.15| Test module q9iothr for the thread fields of the I/O process descriptor | afoe
+# 26-11-26| 0.16| Test module q9ioal for the alias list of the I/O manager                 | afoe
+# 26-11-26| 0.17| Test module q9iocf for Q$Config (path table size)                        | afoe
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh build.sh [output-directory]            (default: ./build)
@@ -62,7 +66,7 @@ q9x86_initmod q9x86_sysmod q9x86_irqtab q9x86_event q9x86_lock q9x86_info
 q9x86_mdnode q9x86_load q9x86_alarm q9x86_sema q9x86_debug"
 s_sources="q9x86_entry q9x86_isr q9x86_native"
 modules="init q9sysmod sysgo q9child q9crash q9priv q9super q9sig q9lock
-q9klock q9ilock q9event q9io q9iot q9iod q9iol q9sub q9chain q9trap q9thread q9dbgt"
+q9klock q9ilock q9event q9io q9iot q9iod q9iol q9iosv q9iothr q9ioal q9iocf q9sub q9chain q9trap q9thread q9dbgt"
 
 mkdir -p "$outdir/obj" "$outdir/mod"
 cd "$srcdir"

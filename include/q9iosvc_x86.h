@@ -8,7 +8,7 @@
 //               support #pragma pack, a structure; both are checked against each other. Numbers
 //               and layouts are part of the Q9 interface and must not change.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -17,6 +17,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version                                                          | cla
+// 26-11-26| 0.11| Q$RdAlst: the whole list, count in/out (observed)                         | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9IOSVC_X86_H
@@ -140,8 +141,8 @@
 #define Q9_IO_OPEN_SIZE              22
 
 // Q9_IO_RDALST
-#define Q9_IO_RDALST_BUFFER          12    // u32 buffer for one alias element
-#define Q9_IO_RDALST_COUNT           16    // u32 size of the buffer
+#define Q9_IO_RDALST_BUFFER          12    // u32 buffer for the alias list ("name\0target\0" ...)
+#define Q9_IO_RDALST_COUNT           16    // u32 in: size of the buffer; out: bytes of the list
 #define Q9_IO_RDALST_SIZE            20
 
 // Q9_IO_READ
@@ -342,8 +343,8 @@ typedef struct {
 // Q9_IO_RDALST
 typedef struct {
     Q9_SvcHeader hdr;
-    char *buffer;                   // buffer for one alias element
-    uint32_t count;                 // size of the buffer
+    char *buffer;                   // buffer for the alias list ("name\0target\0" ...)
+    uint32_t count;                 // in: size of the buffer; out: bytes of the list
 } Q9_IoRdAlstBlock;
 
 // Q9_IO_READ

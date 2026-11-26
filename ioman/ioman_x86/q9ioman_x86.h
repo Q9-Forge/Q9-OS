@@ -6,7 +6,7 @@
 //               clang as position-independent code without global variables; all mutable state
 //               lives in Q9IOX_State, which the assembler entries pass in as a pointer.
 // Owner:        cla / afoe
-// Version:      0.13
+// Version:      0.16
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -18,6 +18,9 @@
 // 26-11-25| 0.11| Named constants instead of numbers (service records, editions, devtype)  | cla
 // 26-11-26| 0.12| Kernel lock for the device (Q$CrLk), path lock prepared like a kernel lock| cla
 // 26-11-26| 0.13| Relative names, Q$ChgDir, Q$MakDir, Q$Delete, Q$Attach, Q$Detach; device users| cla
+// 26-11-26| 0.14| Service records for two tables (user and system state)                   | afoe
+// 26-11-26| 0.15| Alias list                                                               | afoe
+// 26-11-26| 0.16| 52 service records (Q$Config)                                            | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9IOMAN_X86_H
@@ -25,10 +28,10 @@
 
 #define Q9IOX_STATE_SIZE    1024    // static storage of the module (header field data)
 #define Q9IOX_MAX_PATHS     64      // system paths; number 0 is not used
-#define Q9IOX_MAX_SERVICES  24      // service records registered with Q$SSvc
+#define Q9IOX_MAX_SERVICES  52      // service records registered with Q$SSvc (both tables)
 #define Q9IOX_SVC_RECORD    14      // size of one service record (Q9X_SVCREC_SIZE)
-#define Q9IOX_EDITION_MIN   1U      // block editions accepted by the I/O services, and the
-#define Q9IOX_EDITION_MAX   2U      // edition of the blocks the I/O manager builds itself (min)
+#define Q9IOX_EDITION_MIN   1U      // block edition accepted by the I/O services (Q$Dup also
+                                    // takes edition 2), and of the blocks the I/O manager builds
 
 #ifndef __ASSEMBLER__
 #include <stddef.h>
@@ -44,6 +47,7 @@
 typedef struct {
     uint8_t *globals;                       // system globals
     Q9_DevList *devices;                    // attached devices (list)
+    Q9_AliasList *aliases;                  // alias list (system-wide), first element
     Q9_PathCom *paths[Q9IOX_MAX_PATHS];     // system path number -> path descriptor
     uint8_t records[Q9IOX_MAX_SERVICES * Q9IOX_SVC_RECORD];   // service records
 } Q9IOX_State;
@@ -64,9 +68,14 @@ Q9_ModuleHeader *q9iox_link(const char *name, uint16_t type_lang);
 void q9iox_unlink(Q9_ModuleHeader *module);
 uint32_t q9iox_initdata(Q9_ModuleHeader *module, void *data);
 
+// alias list (q9ioman_x86_alias.c)
+uint32_t q9iox_alias_define(Q9IOX_State *st, const char *alias, const char *real);
+void q9iox_alias_read(Q9IOX_State *st, uint8_t *buffer, uint32_t *count);
+uint32_t q9iox_alias_resolve(Q9IOX_State *st, const char *name, char **resolved);
+
 // devices (q9ioman_x86_dev.c)
 uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t mode,
-                      Q9_DevList **dev);
+                      uint32_t me, Q9_DevList **dev);
 uint32_t q9iox_detach(Q9IOX_State *st, Q9_DevList *dev);
 uint32_t q9iox_fm_call(Q9_DevList *dev, uint32_t index, void *block, void *arg);
 void q9iox_lock_init(Q9_Lock *lock);

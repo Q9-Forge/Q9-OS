@@ -6,7 +6,7 @@
 //               driver and logical unit, attach it through the file manager and detach it again;
 //               calls into the file manager entries.
 // Owner:        cla / afoe
-// Version:      0.13
+// Version:      0.14
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -18,6 +18,7 @@
 // 26-11-25| 0.11| Named constants instead of numbers (service records, editions, devtype)  | cla
 // 26-11-26| 0.12| Kernel lock for the device (Q$CrLk), path lock prepared like a kernel lock| cla
 // 26-11-26| 0.13| Relative names, Q$ChgDir, Q$MakDir, Q$Delete, Q$Attach, Q$Detach; device users| cla
+// 26-11-26| 0.14| Device cur_process: caller from attach until the next detach            | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_x86.h"
@@ -192,11 +193,15 @@ static uint32_t fm_attach(Q9_DevList *dev, uint16_t mode)
 //               const char *name                 device name (not terminated)
 //               uint32_t len                     its length
 //               uint16_t mode                    access mode of the request
+//               uint32_t me                      process ID of the caller: kept in
+//                                                Q9_DevList.cur_process from the attach entry on
+//                                                until the next detach (as the existing I/O
+//                                                manager does)
 //               Q9_DevList **dev                 receives the device table entry
 // Return:       uint32_t                         error number
 //-------------------------------------------------------------------------------------------------
 uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t mode,
-                      Q9_DevList **dev)
+                      uint32_t me, Q9_DevList **dev)
 {
     char buf[NAME_MAX + 1U];
     Q9_DevList *d;
@@ -209,6 +214,7 @@ uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t 
         if (name_equal(name, len, module_name(d->desc_module))) {
             // Known device: one more user, and the file manager sees the attach again.
             ++d->intended_users;
+            d->cur_process = me;
             error = fm_attach(d, mode);
             if (error != ERR_OK) {
                 --d->intended_users;
@@ -276,6 +282,7 @@ uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t 
         return ERR_MEMFUL;
     }
     d->intended_users = 1U;
+    d->cur_process = me;
 
     // attach through the file manager with an attach block of our own
     error = fm_attach(d, mode);
@@ -294,7 +301,7 @@ uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t 
 //-------------------------------------------------------------------------------------------------
 // Function:     q9iox_detach
 // Description:  Give back one user of a device: the file manager sees the detach, the user count
-//               (intended_users) goes down. With no user and no open path left the device ends:
+//               (intended_users) goes down and Q9_DevList.cur_process is cleared. With no user and no open path left the device ends:
 //               it leaves the device list and its storage and module links are released. A
 //               device without users but with open paths keeps one user (QErr$DevBsy).
 // Parameter:    Q9IOX_State *st                  state
@@ -312,6 +319,7 @@ uint32_t q9iox_detach(Q9IOX_State *st, Q9_DevList *dev)
     *(uint32_t *)(void *)(block + Q9_PB_PARAM_SIZE) = Q9_IO_DETACH_SIZE;
     *(uint32_t *)(void *)(block + Q9_IO_DETACH_DEV) = (uint32_t)(uintptr_t)dev;
     error = q9iox_fm_call(dev, Q9_FM_DETACH, block, dev);
+    dev->cur_process = 0U;
 
     if (dev->intended_users > 0U)
         --dev->intended_users;
