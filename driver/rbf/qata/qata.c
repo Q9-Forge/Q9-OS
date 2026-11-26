@@ -7,7 +7,7 @@
 //               logical sectors by deblocking and setting the PIO mode.
 //               Based on the public ATA/ATAPI and CF+ specifications.
 // Owner:        cla / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -18,10 +18,11 @@
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Named constants for ATA, sector and MBR values                           | cla
 // 26-11-25| 0.12| Long line wrapped                                                        | cla
+// 26-11-26| 0.13| File manager area 140 bytes (drive table), SS_VARSECT, stack 704       | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #defmodul NAME qata
-#defmodul STACK 576
+#defmodul STACK 704
 #defmodul TYPE DRIVER rbf
 #defmodul ENTRY init qata_init
 #defmodul ENTRY read qata_read
@@ -48,6 +49,7 @@ typedef unsigned long u32;
 #define Q9_SS_SIZE      2           // size of the medium in sectors
 #define Q9_SS_RESET     3           // reset the device
 #define Q9_SS_DEVNM     14          // device name
+#define Q9_SS_VARSECT   68          // variable sector size: report it
 
 // Offsets in the RBF path descriptor
 #define Q9_PD_DEV       4           // device table entry
@@ -55,6 +57,7 @@ typedef unsigned long u32;
 #define Q9_PD_BUF       14          // sector buffer
 #define Q9_PD_DTB       72          // drive table
 #define Q9_PD_SCTSIZ    200         // logical sector size
+#define Q9_PD_SSIZE     148         // word: sector size, set for Q9_SS_VARSECT
 
 // Offset of D2 in the register frame of the caller
 #define Q9_REG_D2       8
@@ -137,7 +140,7 @@ struct qata_cfg {
 
 // Static storage of the driver
 struct qata_stat {
-    u8 rbf_hdr[16];  // owned by the file manager (port .. paths)
+    u8 rbf_hdr[140]; // owned by the file manager: port .. drive table ($36 + 84)
     u32 port;
     u8 bus16;
     u8 stride;
@@ -644,6 +647,10 @@ modul driver int qata_getstat(void *pd, void *stp, int code, int unused)
     regs = *(u8 **)((u8 *)pd + Q9_PD_RGS);
     if (code == Q9_SS_SIZE) {
         *(u32 *)(regs + Q9_REG_D2) = st->size;
+        return 0;
+    }
+    if (code == Q9_SS_VARSECT) {
+        *(u16 *)((u8 *)pd + Q9_PD_SSIZE) = SECTOR_SIZE;
         return 0;
     }
     return Q9_ERR_UNKSVC;
