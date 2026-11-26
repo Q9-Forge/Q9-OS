@@ -1,0 +1,113 @@
+#!/usr/bin/expect -f
+#--------------------------------------------------------------------------------------------------
+# File:         login_test.exp
+#
+# Description:  login, tsmon and su on the minimal image: password without echo, account
+#               without password, wrong name and password, login through tsmon, su with and
+#               without password.
+# Owner:        cla / afoe
+# Version:      0.10
+#
+# This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+#
+# Edition History
+#---------+-----+--------------------------------------------------------------------------+------
+# Date    | Ver.| Description                                                              | By
+#---------+-----+--------------------------------------------------------------------------+------
+# 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
+#---------+-----+--------------------------------------------------------------------------+------
+#
+# Usage: login_test.exp <emulator root> <image> <log file>
+# Needs: image from mk_minimal_image.sh (SYS/password: super with password "q9", guest without);
+#        the shell may be q9sh ("$ ") or bash ("bash# ", "bash$ ").
+# Exit:  0 all checks passed, 1 a check failed (the message names it)
+
+set tag LOGIN-TEST
+source [file join [file dirname [info script]] common.tcl]
+
+#--------------------------------------------------------------------------------------------------
+# Function:     prompt
+# Description:  Waits for any shell prompt.
+# Parameter:    tag     name of the step for the failure message
+# Return:       -
+#--------------------------------------------------------------------------------------------------
+proc prompt {step} {
+    expect -re {[$#] $} {} timeout { quit 1 "FAIL prompt $step" }
+}
+prompt boot
+
+# 1. name and password; the password must not be echoed
+send -s "login\r"
+expect "User name?: " {} timeout { quit 1 "FAIL name prompt" }
+send -s "super\r"
+expect "Password: " {} timeout { quit 1 "FAIL password prompt" }
+send -s "q9\r"
+expect {
+    -re {q9\r?\n} { quit 1 "FAIL password echoed" }
+    -re {[$#] $} {}
+    timeout { quit 1 "FAIL no shell after super" }
+}
+send -s "echo zz-super\r"
+expect -re {\nzz-super\r} {} timeout { quit 1 "FAIL shell of super" }
+prompt "shell of super"
+send -s "exit\r"
+prompt "after super"
+
+# 2. account without password, name as parameter
+send -s "login guest\r"
+expect {
+    "Password: " { quit 1 "FAIL guest asked for a password" }
+    -re {[$#] $} {}
+    timeout { quit 1 "FAIL no shell after guest" }
+}
+send -s "exit\r"
+prompt "after guest"
+
+# 3. wrong password, then unknown names: three tries
+send -s "login super\r"
+expect "Password: " {} timeout { quit 1 "FAIL password prompt 3" }
+send -s "xx\r"
+expect "name or password wrong" {} timeout { quit 1 "FAIL wrong password accepted" }
+expect "User name?: " {} timeout { quit 1 "FAIL second try" }
+send -s "nobody\r"
+expect "name or password wrong" {} timeout { quit 1 "FAIL unknown name" }
+expect "User name?: " {} timeout { quit 1 "FAIL third try" }
+send -s "nobody\r"
+expect "name or password wrong" {} timeout { quit 1 "FAIL unknown name 3" }
+prompt "after three tries"
+
+# 4. tsmon: key -> login -> shell -> exit -> waits again; ESC ends it
+send -s "tsmon /term\r"
+after 1000
+send "\r"
+expect "User name?: " {} timeout { quit 1 "FAIL tsmon did not start login" }
+send -s "guest\r"
+prompt "tsmon shell"
+send -s "exit\r"
+after 1500
+send "\x1b"
+prompt "after tsmon"
+
+# 5. su: as guest create /dd/gu, as super (through su) /dd/su
+send -s "login guest\r"
+prompt "guest for su"
+send -s "copy /dd/SYS/startup /dd/gu\r"
+prompt "guest copy"
+send -s "su super , q9\r"
+prompt "su shell"
+send -s "copy /dd/SYS/startup /dd/su\r"
+prompt "su copy"
+send -s "exit\r"
+prompt "back to guest"
+send -s "su super\r"
+expect "Password: " {} timeout { quit 1 "FAIL su password prompt" }
+send -s "q9\r"
+prompt "su asked"
+send -s "exit\r"
+prompt "back to guest 2"
+send -s "su super xx\r"
+expect "su: name or password wrong" {} timeout { quit 1 "FAIL su wrong password accepted" }
+prompt "after wrong su"
+send -s "exit\r"
+prompt "after su part"
+quit 0 "OK"

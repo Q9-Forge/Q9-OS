@@ -1,0 +1,145 @@
+#!/usr/bin/expect -f
+#--------------------------------------------------------------------------------------------------
+# File:         script_test.exp
+#
+# Description:  Procedure files and bash scripts on the minimal image: startup in procedure-file
+#               syntax through q9sh, redirection forms, environment and its inheritance, options
+#               -x/-nx/-t, procedure files by name, profile, mkdatmod round trip, bash script.
+# Owner:        cla / afoe
+# Version:      0.10
+#
+# This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+#
+# Edition History
+#---------+-----+--------------------------------------------------------------------------+------
+# Date    | Ver.| Description                                                              | By
+#---------+-----+--------------------------------------------------------------------------+------
+# 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
+#---------+-----+--------------------------------------------------------------------------+------
+#
+# Usage: script_test.exp <emulator root> <image> <log file>
+# Needs: image prepared by script_test.sh (/dd/SCR, SYS/startup = startup.q9sh), with bash.
+# Exit:  0 all checks passed, 1 a check failed (the message names it)
+
+set tag SCRIPT-TEST
+source [file join [file dirname [info script]] common.tcl]
+
+#--------------------------------------------------------------------------------------------------
+# Function:     sp
+# Description:  Waits for the prompt "S> " of the console bash.
+# Parameter:    step    name of the step for the failure message
+# Return:       -
+#--------------------------------------------------------------------------------------------------
+proc sp {step} {
+    expect -re {S> $} {} timeout { quit 1 "FAIL prompt $step" }
+}
+
+#--------------------------------------------------------------------------------------------------
+# Function:     run
+# Description:  Sends a command, waits for the expected output and the prompt.
+# Parameter:    cmd     command line, want  output pattern, step  name of the step
+# Return:       -
+#--------------------------------------------------------------------------------------------------
+proc run {cmd want step} {
+    send -s "$cmd\r"
+    expect -re $want {} timeout { quit 1 "FAIL $step" }
+    sp $step
+}
+
+# 1. startup in procedure-file syntax ran through q9sh, then the console bash
+expect "startup-q9sh done" {} timeout { quit 1 "FAIL startup in procedure-file syntax" }
+expect -re {bash# $} {} timeout { quit 1 "FAIL console bash" }
+send -s "PS1='S> '\r"
+sp "set PS1"
+run {list /dd/TMP/stsub.out} {\nsub ran\r} "procedure file by name in startup"
+
+# 2. redirection forms
+send -s "q9sh /dd/SCR/redir; echo rs=\$?\r"
+expect -re {\nrs=0\r} {} timeout { quit 1 "FAIL redir file" }
+sp redir
+run {list /dd/TMP/r1; echo end} {\none\r\ntwo\r\nend} "> and >+ (no 'again')"
+run {list /dd/TMP/r2} {\nfour\r} ">- overwrites"
+run {list /dd/TMP/r3 | grep none} {none} ">>- is the error output"
+run {list /dd/TMP/r4; echo end} {\none\r\ntwo\r\nend} ">>>- output and errors"
+run {list /dd/TMP/r5} {\nPiPe-in\r} "pipe with redirection"
+
+# 3. environment
+send -s "q9sh /dd/SCR/envt\r"
+expect -re {g=hallo gone=\r} {} timeout { quit 1 "FAIL environment to bash" }
+sp envt
+run {list /dd/TMP/e1 | grep GREETING} {GREETING=hallo} "setenv/printenv"
+send -s "list /dd/TMP/e1; echo end\r"
+expect {
+    -re {GONE=} { quit 1 "FAIL unsetenv" }
+    -re {\nend\r} {}
+    timeout { quit 1 "FAIL list e1" }
+}
+sp unsetenv
+run {list /dd/TMP/e2 | grep GREETING} {GREETING=hallo} "child shell inherits"
+run {list /dd/TMP/e2 | grep USER} {USER=super} "environment from bash"
+
+# 4. options
+send -s "q9sh /dd/SCR/abort\r"
+expect {
+    -re {\na2\r} { quit 1 "FAIL -x did not stop" }
+    -re {S> $} {}
+    timeout { quit 1 "FAIL abort file" }
+}
+send -s "q9sh /dd/SCR/noabort\r"
+expect -re {\nb2\r} {} timeout { quit 1 "FAIL -nx" }
+sp noabort
+send -s "q9sh /dd/SCR/topt\r"
+expect -re {\necho tt\r\ntt\r} {} timeout { quit 1 "FAIL -t" }
+sp topt
+
+# 5. interactive q9sh: procedure file by name (data directory), profile, own environment
+send -s "q9sh\r"
+expect -re {\n\$ $} {} timeout { quit 1 "FAIL q9sh prompt" }
+send -s "chd /dd/SCR\r"
+expect -re {\$ $}
+send -s "chdsub\r"
+expect -re {\$ $}
+send -s "list chdsub\r"
+expect -re {\n\* chdsub:} {} timeout { quit 1 "FAIL chd in a procedure file reached the caller" }
+expect -re {\$ $}
+send -s "profile setp\r"
+expect -re {\$ $}
+send -s "list password\r"
+expect -re {\nsuper,} {} timeout { quit 1 "FAIL profile chd" }
+expect -re {\$ $}
+send -s "printenv\r"
+expect -re {PX=yes} {} timeout { quit 1 "FAIL profile setenv" }
+expect -re {\$ $}
+send -s "/dd/SCR/envleak\r"
+expect -re {\$ $}
+send -s "printenv; echo pe-end\r"
+expect {
+    -re {LEAK=} { quit 1 "FAIL setenv of a child shell reached the caller" }
+    -re {\npe-end\r} {}
+    timeout { quit 1 "FAIL printenv after envleak" }
+}
+expect -re {\$ $}
+send -s "exit\r"
+sp "back from q9sh"
+
+# 6. mkdatmod: pack, ident, unpack, compare
+send -s "mkdatmod -tp=68k /dd/SYS/password /dd/TMP/pwmod; ident /dd/TMP/pwmod\r"
+expect -re {password} {} timeout { quit 1 "FAIL mkdatmod/ident" }
+sp mkdatmod
+send -s "mkdatmod -r /dd/TMP/pwmod /dd/TMP/pwback\r"
+sp mkdatmod-r1
+send -s "cmp /dd/SYS/password /dd/TMP/pwback; echo md=\$?\r"
+expect -re {md=0\r} {} timeout { quit 1 "FAIL mkdatmod -r round trip" }
+sp mkdatmod-r
+
+# 7. bash script
+send -s "bash /dd/SCR/coll.sh hello xray two; echo rc=\$?\r"
+expect -re {hi hello} {} timeout { quit 1 "FAIL bash function" }
+expect -re {args=3} {} timeout { quit 1 "FAIL bash \$#" }
+expect -re {case-x} {} timeout { quit 1 "FAIL bash case" }
+expect -re {a:hello\r\na:xray\r\na:two} {} timeout { quit 1 "FAIL bash while/shift" }
+expect -re {bt=sub} {} timeout { quit 1 "FAIL bash command substitution" }
+expect -re {hd:line1} {} timeout { quit 1 "FAIL bash here document" }
+expect -re {rc=3} {} timeout { quit 1 "FAIL bash exit status" }
+sp "bash script"
+quit 0 "OK"
