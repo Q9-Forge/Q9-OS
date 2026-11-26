@@ -5,7 +5,7 @@
 //               processes, anonymous ("/pipe") or named ("/pipe/name"). Entered through
 //               q9pipe_68k_entry.a as q9pipe_dispatch().
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-26| 0.11| No longer writes the process descriptor at 726 (debugger field)         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Design:
@@ -55,7 +56,6 @@ typedef unsigned long u32;
 // Process descriptor
 #define P_ID            0           // process ID
 #define P_SIGNAL        38          // pending signal
-#define P_IOQN          726         // next process in the I/O queue
 
 // Device table entry, driver static storage, path descriptor
 #define V_STAT          4           // device table: static storage
@@ -194,9 +194,10 @@ static void wake(u32 slot)
 //-------------------------------------------------------------------------------------------------
 // Function:     block
 // Description:  Sleeps until the other side changes the pipe. A process that finds the slot
-//               taken sleeps SLEEP_POLL ticks instead. The path is released while sleeping and
-//               the I/O queue of the process is woken: reader and writer of an anonymous pipe
-//               share one path descriptor, so the other side must get through the I/O manager.
+//               taken sleeps SLEEP_POLL ticks instead. The path is released while sleeping:
+//               reader and writer of an anonymous pipe share one path descriptor, so the other
+//               side must get through. The I/O queue (Q$IOQu) belongs to the I/O manager; the
+//               process descriptor has no field for it.
 // Parameter:    struct pipe_ctx *c               call context
 //               u32 slot                         PB_RPID or PB_WPID of the pipe block
 // Return:       long                             0, or the deadly signal that ended the sleep
@@ -206,17 +207,9 @@ static long block(struct pipe_ctx *c, u32 slot)
     u32 r[5];
     u32 sig;
     u32 pid;
-    u32 next;
 
     pid = W(c->proc + P_ID);
     W(c->pd + PD_CPR) = 0;
-    next = W(c->proc + P_IOQN);
-    if (next != 0) {
-        W(c->proc + P_IOQN) = 0;
-        r[K_D0] = next;
-        r[K_D1] = SIG_WAKE;
-        q9pipe_k_send(r);
-    }
     if (W(slot) == 0 || W(slot) == pid) {
         W(slot) = (u16)pid;
         r[K_D0] = SLEEP_FOREVER;
