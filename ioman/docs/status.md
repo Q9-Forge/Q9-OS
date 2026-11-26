@@ -21,11 +21,22 @@ As of 2026-11-26. "Emulator" means checked by `tests/q9ioman_68k_emutest.a` on t
 | `Q$MakDir`, `Q$Delete` | done | name entry of the file manager; not in a test yet |
 | `Q$SGetSt` | open | system-wide status; purpose and contract to be defined |
 
-`Q$Load` is done: every module of the file is entered with `Q$VModul`, the first is linked
-(image test: programs are loaded from `/dd/CMDS`). `Q$GetStt` `SS_OPT` and `SS_DEVNM` are
-answered by the manager before the file manager is called. At start the manager opens the console
-of the init module as paths 0/1/2 and changes to the system device (data) and its `CMDS`
-(execution). `Q$PErr` prints "ERROR #ggg:nnn" on the error path and, with a message file, the
+`Q$Load` is done: it always searches the execution directory (the shell passes `$80` without
+the execution bit); every module of the file is entered with `Q$VModul`, the first is linked
+(image test: programs are loaded from `/dd/CMDS`). `Q$GetStt` `SS_OPT` is answered by the
+manager before the file manager is called; `SS_DEVNM` is answered by the manager only and not
+passed on (the file managers do not know it). Every file manager call carries its service number
+in the high word of `R$a7` (`$3C`) of the frame, where the file managers read it; the manager sets
+it for the call and restores the caller's value afterwards (its own frames for directories and
+`Q$Load` had no or another number there).
+
+System start: after `Q$SSvc` the entry opens the console of the init module as paths 0/1/2 and
+changes to the system device (data and execution directory) through real service calls, so the
+file managers get a frame built by the kernel. Errors there are not fatal; the start program
+reports them. The test build skips the system start (the emulator test counts the users of `term`
+and `dd` from zero). Checked by the login test with the reference boot file
+(`kernel/kernel_68k/tools/ioman_login_test.sh`, both kernel variants): `/dd` stays attached, the
+CF driver banner appears once instead of after every command. `Q$PErr` prints "ERROR #ggg:nnn" on the error path and, with a message file, the
 matching line and its continuation lines. `Q$IOQu` keeps its own queue table (waiter, owner);
 the owner wakes its waiters when it leaves a service of the manager. `Q$IODel` refuses a module
 the device table uses. All three are checked by `tests/q9ioman_68k_svctest.c` in the emulator
