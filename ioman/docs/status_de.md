@@ -43,10 +43,19 @@ Besitzer); der Besitzer weckt seine Wartenden, wenn er einen Dienst des Managers
 weist ein Modul ab, das die Gerätetabelle nutzt. Alle drei prüft `tests/q9ioman_68k_svctest.c` im
 Emulator (das echte Warten von `Q$IOQu` nur über die Image-Tests).
 
+## Wie im Original beibehalten
+
+- **Verzeichnisgeräte bleiben angemeldet.** `Q$ChgDir` gibt dem neuen Verzeichnisgerät einen
+  Benutzer und behält den des alten; `Q$Fork` kopiert die Verzeichnisfelder (`$148..$167`) ohne
+  eigenen Benutzer, und das Prozessende rührt sie nicht an. Ein Gerät, das einmal Verzeichnis war,
+  wird deshalb nie beendet. So arbeitet das Referenzsystem: Der Referenzkernel kopiert die 32 Bytes
+  beim Fork und greift sonst nicht darauf zu, und `I$ChgDir` des Referenz-I/O-Managers erhöht
+  `V$USRS` des neuen Geräts (gesättigt bei `$FFFF`) und senkt das alte nie (geprüft an der
+  68k-Referenz-Bootdatei). Eine genaue Zählung der Verzeichnisbenutzer bräuchte einen neuen Fork-
+  und Exit-Haken zwischen Kernel und Manager; nicht geplant.
+
 ## Offene Punkte
 
-- Ein Prozess bekommt bei `Q$Fork` Kopien der Verzeichnisfelder ohne eigenen Gerätebenutzer;
-  `Q$ChgDir` behält deshalb den Benutzer des alten Verzeichnisses (Geräte werden dadurch nie beendet).
 - Größe der Gerätetabelle aus dem Init-Modul statt fester 16 Einträge.
 - Sperren: Die Tabellen sind nicht gegen Verdrängung geschützt. Aufrufe müssen serialisiert bleiben,
   bis der Kernel eine Sperre anbietet; verschachtelte Aufrufe aus einem Backend (Wiedereintritt) sind
