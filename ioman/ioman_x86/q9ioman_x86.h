@@ -6,7 +6,7 @@
 //               clang as position-independent code without global variables; all mutable state
 //               lives in Q9IOX_State, which the assembler entries pass in as a pointer.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version                                                          | cla
 // 26-11-25| 0.11| Named constants instead of numbers (service records, editions, devtype)  | cla
+// 26-11-26| 0.12| Kernel lock for the device (Q$CrLk), path lock prepared like a kernel lock| cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9IOMAN_X86_H
@@ -67,6 +68,9 @@ uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t 
                       Q9_DevList **dev);
 uint32_t q9iox_detach(Q9IOX_State *st, Q9_DevList *dev);
 uint32_t q9iox_fm_call(Q9_DevList *dev, uint32_t index, void *block, void *arg);
+void q9iox_lock_init(Q9_Lock *lock);
+Q9_Lock *q9iox_crlk(void);
+void q9iox_dellk(Q9_Lock *lock);
 
 // small helpers (q9ioman_x86.c); the compiler may also call memset and memcpy
 void *memset(void *d, int c, size_t n);

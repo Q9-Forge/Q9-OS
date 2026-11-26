@@ -6,7 +6,7 @@
 //               driver and logical unit, attach it through the file manager and detach it again;
 //               calls into the file manager entries.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version                                                          | cla
 // 26-11-25| 0.11| Named constants instead of numbers (service records, editions, devtype)  | cla
+// 26-11-26| 0.12| Kernel lock for the device (Q$CrLk), path lock prepared like a kernel lock| cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_x86.h"
@@ -32,13 +33,13 @@
 #define LOCK_RING   0x4CU       // kernel lock record: an empty waiter ring points to record - 0x4C
 
 //-------------------------------------------------------------------------------------------------
-// Function:     lock_init
+// Function:     q9iox_lock_init
 // Description:  Prepare an embedded lock record the way the kernel builds a free one: its own
 //               address, no owner, an empty waiter ring.
 // Parameter:    Q9_Lock *lock                    lock record
 // Return:       Nothing.
 //-------------------------------------------------------------------------------------------------
-static void lock_init(Q9_Lock *lock)
+void q9iox_lock_init(Q9_Lock *lock)
 {
     struct Q9_ProcDesc *head = (struct Q9_ProcDesc *)(void *)((uint8_t *)lock - LOCK_RING);
 
@@ -119,6 +120,8 @@ static void release(Q9_DevList *dev)
     q9iox_unlink(dev->drv_module);
     q9iox_unlink(dev->fm_module);
     q9iox_unlink(dev->desc_module);
+    if (dev->lock_id != 0)
+        q9iox_dellk(dev->lock_id);
     q9iox_free(dev, sizeof(Q9_DevList));
 }
 
@@ -214,8 +217,13 @@ uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t 
     d->dev_class = dd->dev_class;
     d->fm_globals = (uint32_t)(uintptr_t)d->fm_static + d->fm_module->dbias;
     d->drv_globals = (uint32_t)(uintptr_t)d->drv_static + d->drv_module->dbias;
-    d->lock_id = &d->lock;
-    lock_init(&d->lock);
+    // The device lock is a kernel lock of its own; file managers queue on it through
+    // Q$AcqLk. The embedded record stays empty (observed with the existing I/O manager).
+    d->lock_id = q9iox_crlk();
+    if (d->lock_id == 0) {
+        release(d);
+        return ERR_MEMFUL;
+    }
     d->intended_users = 1U;
 
     // attach through the file manager with an attach block of our own

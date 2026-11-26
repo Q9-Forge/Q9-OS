@@ -7,7 +7,7 @@
 //               numbers 0..31 of its I/O process descriptor, which map to system path numbers
 //               1..Q9IOX_MAX_PATHS-1 of the path table.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -17,6 +17,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version                                                          | cla
 // 26-11-25| 0.11| Named constants instead of numbers (service records, editions, devtype)  | cla
+// 26-11-26| 0.12| Kernel lock for the device (Q$CrLk), path lock prepared like a kernel lock| cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_x86.h"
@@ -217,6 +218,37 @@ void q9iox_unlink(Q9_ModuleHeader *module)
 }
 
 //-------------------------------------------------------------------------------------------------
+// Function:     q9iox_crlk
+// Description:  Create a kernel lock (Q$CrLk).
+// Parameter:    -
+// Return:       Q9_Lock *                        lock, or 0 when the kernel has no memory
+//-------------------------------------------------------------------------------------------------
+Q9_Lock *q9iox_crlk(void)
+{
+    uint8_t b[Q9X_PB_MAXSIZE];
+
+    kblock(b, Q9_SVC_CRLK);
+    if (q9iox_kcall(b) != ERR_OK)
+        return 0;
+    return (Q9_Lock *)(uintptr_t)get32(b, Q9X_LK_ID);
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     q9iox_dellk
+// Description:  Delete a kernel lock (Q$DelLk).
+// Parameter:    Q9_Lock *lock                    lock from q9iox_crlk
+// Return:       Nothing.
+//-------------------------------------------------------------------------------------------------
+void q9iox_dellk(Q9_Lock *lock)
+{
+    uint8_t b[Q9X_PB_MAXSIZE];
+
+    kblock(b, Q9_SVC_DELLK);
+    put32(b, Q9X_LK_ID, (uint32_t)(uintptr_t)lock);
+    (void)q9iox_kcall(b);
+}
+
+//-------------------------------------------------------------------------------------------------
 // Function:     q9iox_initdata
 // Description:  Initialize the static storage of a module from its header (Q$InitData).
 // Parameter:    Q9_ModuleHeader *module          module
@@ -407,7 +439,7 @@ static uint32_t svc_open(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int cre
     pd->type = dev->type;
     pd->dev_class = dev->dev_class;
     pd->cur_process = get32(proc, OD_ID);
-    pd->lock.id = &pd->lock;
+    q9iox_lock_init(&pd->lock);
     pd->state = Q9_PD_SYSTATE;
     pd->dev_next = dev->paths;
     dev->paths = pd;

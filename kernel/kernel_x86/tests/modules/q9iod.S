@@ -1,0 +1,459 @@
+//-------------------------------------------------------------------------------------------------
+// File:         q9iod.S
+//
+// Description:  Test module "q9iod" (user state) for the disk services of the I/O manager on the
+//               RAM disk "/r0" (file manager rbf): attach (keeps the RAM disk alive), create and
+//               write a file, read it back, make a directory, change into it and back to the root,
+//               create, open and delete a file by a relative name, delete the first file by a
+//               relative name, check that it is gone, detach. Every
+//               step is reported on the kernel console with its error number ("q9iod: <step> 00
+//               <value>"); the process ends with the error number of the first failing step that
+//               must succeed, 0 when all pass.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-26| 0.10| Initial version                                                          | cla
+//---------+-----+--------------------------------------------------------------------------+------
+
+#include "q9x86_svcnum.h"
+#include "modmac.inc"
+
+/* I/O calls and their packed blocks (Q9/x86). */
+#define Q9_IO_ATTACH     150
+#define Q9_IO_CHGDIR     151
+#define Q9_IO_CLOSE      152
+#define Q9_IO_CREATE     153
+#define Q9_IO_DELETE     154
+#define Q9_IO_DETACH     155
+#define Q9_IO_MAKDIR     158
+#define Q9_IO_OPEN       159
+#define Q9_IO_READLN     161
+#define Q9_IO_WRITLN     165
+#define NAME_NAME    12         /* open, create, makdir, chgdir, delete, attach: u32 name */
+#define NAME_MODE    16         /* u16 access mode */
+#define OPEN_PATH    18         /* open, create: out u32 path number */
+#define OPEN_SIZE    22
+#define CREATE_PERM  22         /* create: u32 permissions */
+#define CREATE_INIT  26         /* create: u32 initial size */
+#define CREATE_SIZE  30
+#define MAKDIR_PERM  18         /* makdir: u32 permissions */
+#define MAKDIR_INIT  22         /* makdir: u32 initial size */
+#define MAKDIR_SIZE  26
+#define CHGDIR_SIZE  18
+#define DELETE_SIZE  18
+#define ATTACH_DEV   18         /* attach: out u32 device table entry */
+#define ATTACH_SIZE  22
+#define DETACH_DEV   12         /* detach: u32 device table entry */
+#define DETACH_SIZE  16
+#define RW_PATH      12         /* readln, writln: u32 path number */
+#define RW_BUF       16         /* u32 buffer */
+#define RW_COUNT     20         /* in/out: u32 byte count */
+#define RW_SIZE      24
+#define CLOSE_PATH   12
+#define CLOSE_SIZE   16
+#define MODE_READ    1          /* access mode: read */
+#define MODE_WRITE   2          /* access mode: write */
+#define MODE_UPDATE  3          /* read and write */
+#define PERM_RW      0x0303     /* owner and public read and write */
+#define PERM_DIR     0x0777     /* directory: read, write and search for owner, group and public */
+#define ERR_PNNF     0xd8       /* expected error: path name not found */
+
+/* Work area on the stack (EDI). */
+#define W_BLOCK      0          /* parameter block, 40 bytes */
+#define W_PATH       40         /* path of the current step */
+#define W_RESULT     44         /* error of the first failing step */
+#define W_DEV        48         /* device table entry from Q$Attach */
+#define W_MSG        64         /* report line, 32 bytes */
+#define W_BUF        96         /* read buffer, 64 bytes */
+#define W_SIZE       160
+#define BUF_SIZE     64
+
+    Q9X_MODHDR 1, 1, 0x80, 0, 1, 0, 4096
+
+mod_name:
+    .asciz "q9iod"
+dev_name:
+    .asciz "/r0"
+file_abs:
+    .asciz "/r0/q9file"
+dir_abs:
+    .asciz "/r0/q9dir"
+file_rel:
+    .asciz "q9rel"
+file_root:
+    .asciz "q9file"
+txt_line:
+    .ascii "q9iod disk line\r"
+    .equ TXT_LINE_LEN, . - txt_line
+txt_prefix:
+    .ascii "q9iod: "
+    .equ TXT_PREFIX_LEN, . - txt_prefix
+// step names, 8 characters each
+st_attach: .ascii "attach  "
+st_detach: .ascii "detach  "
+st_create: .ascii "create  "
+st_writln: .ascii "writln  "
+st_close:  .ascii "close   "
+st_open:   .ascii "open    "
+st_readln: .ascii "readln  "
+st_makdir: .ascii "makdir  "
+st_chgdir: .ascii "chgdir  "
+st_crrel:  .ascii "crrel   "
+st_oprel:  .ascii "oprel   "
+st_delrel: .ascii "delrel  "
+st_chdup:  .ascii "chdroot "
+st_delabs: .ascii "delete  "
+st_gone:   .ascii "gone    "
+hex:       .ascii "0123456789abcdef"
+
+    .balign 4
+//-------------------------------------------------------------------------------------------------
+// Function:     iocall
+// Description:  Issue an I/O call with the block at EDI.
+// Parameter:    EAX                              function code
+//               EDX                              block size
+//               EDI                              parameter block
+// Return:       EAX - error code; ECX destroyed
+//-------------------------------------------------------------------------------------------------
+iocall:
+    movw %ax, Q9X_PB_CODE(%edi)
+    movw $Q9X_SVC_EDITION, Q9X_PB_EDITION(%edi)
+    movl $0, Q9X_PB_ERROR(%edi)
+    movl %edx, Q9X_PB_PARAMSIZE(%edi)
+    movl %edi, %eax
+    movl %edi, %ecx
+    int $Q9X_SVC_VECTOR
+    movl Q9X_PB_ERROR(%edi), %eax
+    ret
+
+//-------------------------------------------------------------------------------------------------
+// Function:     report
+// Description:  Print "q9iod: <step> <error> <value>" on the kernel console and keep the first
+//               error as the exit status.
+// Parameter:    EAX                              error number of the step
+//               EDX                              offset of the step name from "base"
+//               ECX                              value shown after the error (count, path)
+//               ESI                              run address of "base"
+// Return:       EAX - the error number of the step; other registers except ECX/EDX kept
+//-------------------------------------------------------------------------------------------------
+report:
+    pushl %eax
+    pushl %ebx
+    pushl %ebp
+    movl %eax, %ebp
+    cmpl $0, W_RESULT(%edi)
+    jne rep_text
+    movl %eax, W_RESULT(%edi)
+rep_text:
+    leal W_MSG(%edi), %ebx
+    pushl %ecx
+    pushl %esi
+    pushl %edi
+    leal (txt_prefix - base)(%esi), %esi
+    movl %ebx, %edi
+    movl $TXT_PREFIX_LEN, %ecx
+    rep movsb
+    popl %edi
+    popl %esi
+    movl (%esi, %edx), %eax
+    movl %eax, TXT_PREFIX_LEN(%ebx)
+    movl 4(%esi, %edx), %eax
+    movl %eax, TXT_PREFIX_LEN + 4(%ebx)
+    popl %ecx
+    leal TXT_PREFIX_LEN + 8(%ebx), %edx
+    movl %ebp, %eax
+    call hex2
+    movb $' ', (%edx)
+    incl %edx
+    movl %ecx, %eax
+    call hex2
+    movb $'\n', (%edx)
+    incl %edx
+    subl %ebx, %edx
+    Q9X_SVC Q9_SVC_Q9_CONWRITE, %ebx, %edx, $0, $0
+    popl %ebp
+    popl %ebx
+    popl %eax
+    ret
+
+//-------------------------------------------------------------------------------------------------
+// Function:     hex2
+// Description:  Store the low byte of EAX as two hex digits.
+// Parameter:    EAX                              value
+//               EDX                              destination, advanced by 2
+// Return:       Nothing; EAX destroyed
+//-------------------------------------------------------------------------------------------------
+hex2:
+    pushl %ebx
+    movl %eax, %ebx
+    shrl $4, %eax
+    andl $15, %eax
+    movb (hex - base)(%esi, %eax), %al
+    movb %al, (%edx)
+    movl %ebx, %eax
+    andl $15, %eax
+    movb (hex - base)(%esi, %eax), %al
+    movb %al, 1(%edx)
+    addl $2, %edx
+    popl %ebx
+    ret
+
+//-------------------------------------------------------------------------------------------------
+// Function:     name_call
+// Description:  A service whose block starts with a name and a mode (open, create, makdir,
+//               chgdir, delete, attach); the other fields are cleared.
+// Parameter:    EAX                              function code
+//               EBX                              offset of the name from "base"
+//               ECX                              access mode
+//               EDX                              block size
+// Return:       EAX - error code
+//-------------------------------------------------------------------------------------------------
+name_call:
+    pushl %eax
+    pushl %edx
+    movl $0, OPEN_PATH(%edi)
+    movl $0, CREATE_PERM(%edi)
+    movl $0, CREATE_INIT(%edi)
+    leal (%esi, %ebx), %edx
+    movl %edx, NAME_NAME(%edi)
+    movw %cx, NAME_MODE(%edi)
+    popl %edx
+    popl %eax
+    jmp iocall
+
+//-------------------------------------------------------------------------------------------------
+// Function:     rw
+// Description:  Read or write a line through the current path.
+// Parameter:    EAX                              function code
+//               ECX                              buffer
+//               EDX                              byte count
+// Return:       EAX - error code; the transferred count is at RW_COUNT(%edi)
+//-------------------------------------------------------------------------------------------------
+rw:
+    movl W_PATH(%edi), %ebx
+    movl %ebx, RW_PATH(%edi)
+    movl %ecx, RW_BUF(%edi)
+    movl %edx, RW_COUNT(%edi)
+    movl $RW_SIZE, %edx
+    jmp iocall
+
+//-------------------------------------------------------------------------------------------------
+// Function:     close
+// Description:  Close the current path and report it.
+// Parameter:    -
+// Return:       EAX - error code
+//-------------------------------------------------------------------------------------------------
+close:
+    movl W_PATH(%edi), %ebx
+    movl %ebx, CLOSE_PATH(%edi)
+    movl $Q9_IO_CLOSE, %eax
+    movl $CLOSE_SIZE, %edx
+    call iocall
+    xorl %ecx, %ecx
+    movl $(st_close - base), %edx
+    jmp report
+
+//-------------------------------------------------------------------------------------------------
+// Function:     mod_entry
+// Description:  Process entry: run all steps, report each one and end with the first error.
+// Parameter:    EAX                              fork parameter record
+//               EBX                              static data
+// Return:       Never; ends with Q$Exit.
+//-------------------------------------------------------------------------------------------------
+mod_entry:
+    call base
+base:
+    popl %esi
+    subl $W_SIZE, %esp
+    movl %esp, %edi
+    movl $0, W_RESULT(%edi)
+
+    // attach and detach the device
+    movl $Q9_IO_ATTACH, %eax
+    movl $(dev_name - base), %ebx
+    movl $MODE_UPDATE, %ecx
+    movl $ATTACH_SIZE, %edx
+    call name_call
+    movl ATTACH_DEV(%edi), %ecx
+    movl %ecx, W_DEV(%edi)
+    movl $(st_attach - base), %edx
+    call report
+    testl %eax, %eax
+    jz attached
+    movl $0, W_DEV(%edi)
+attached:
+
+    // create a file and write a line
+    movl $Q9_IO_CREATE, %eax
+    movl $(file_abs - base), %ebx
+    movl $MODE_WRITE, %ecx
+    movl $CREATE_SIZE, %edx
+    movl $PERM_RW, CREATE_PERM(%edi)
+    call name_call_perm
+    movl OPEN_PATH(%edi), %ecx
+    movl %ecx, W_PATH(%edi)
+    movl $(st_create - base), %edx
+    call report
+    testl %eax, %eax
+    jnz no_detach
+    movl $Q9_IO_WRITLN, %eax
+    leal (txt_line - base)(%esi), %ecx
+    movl $TXT_LINE_LEN, %edx
+    call rw
+    movl RW_COUNT(%edi), %ecx
+    movl $(st_writln - base), %edx
+    call report
+    call close
+
+    // open it again and read the line back
+    movl $Q9_IO_OPEN, %eax
+    movl $(file_abs - base), %ebx
+    movl $MODE_READ, %ecx
+    movl $OPEN_SIZE, %edx
+    call name_call
+    movl OPEN_PATH(%edi), %ecx
+    movl %ecx, W_PATH(%edi)
+    movl $(st_open - base), %edx
+    call report
+    testl %eax, %eax
+    jnz no_read
+    movl $Q9_IO_READLN, %eax
+    leal W_BUF(%edi), %ecx
+    movl $BUF_SIZE, %edx
+    call rw
+    movl RW_COUNT(%edi), %ecx
+    movl $(st_readln - base), %edx
+    call report
+    call close
+no_read:
+
+    // make a directory and change into it
+    leal (dir_abs - base)(%esi), %edx
+    movl %edx, NAME_NAME(%edi)
+    movw $MODE_UPDATE, NAME_MODE(%edi)
+    movl $PERM_RW, MAKDIR_PERM(%edi)
+    movl $0, MAKDIR_INIT(%edi)
+    movl $Q9_IO_MAKDIR, %eax
+    movl $MAKDIR_SIZE, %edx
+    call iocall
+    xorl %ecx, %ecx
+    movl $(st_makdir - base), %edx
+    call report
+    movl $Q9_IO_CHGDIR, %eax
+    movl $(dir_abs - base), %ebx
+    movl $MODE_UPDATE, %ecx
+    movl $CHGDIR_SIZE, %edx
+    call name_call
+    xorl %ecx, %ecx
+    movl $(st_chgdir - base), %edx
+    call report
+
+    // back to the root of the device
+    movl $Q9_IO_CHGDIR, %eax
+    movl $(dev_name - base), %ebx
+    movl $MODE_UPDATE, %ecx
+    movl $CHGDIR_SIZE, %edx
+    call name_call
+    xorl %ecx, %ecx
+    movl $(st_chdup - base), %edx
+    call report
+    // relative name: create, open, delete
+    movl $Q9_IO_CREATE, %eax
+    movl $(file_rel - base), %ebx
+    movl $MODE_WRITE, %ecx
+    movl $CREATE_SIZE, %edx
+    movl $PERM_RW, CREATE_PERM(%edi)
+    call name_call_perm
+    movl OPEN_PATH(%edi), %ecx
+    movl %ecx, W_PATH(%edi)
+    movl $(st_crrel - base), %edx
+    call report
+    testl %eax, %eax
+    jnz no_rel
+    call close
+    movl $Q9_IO_OPEN, %eax
+    movl $(file_rel - base), %ebx
+    movl $MODE_READ, %ecx
+    movl $OPEN_SIZE, %edx
+    call name_call
+    movl OPEN_PATH(%edi), %ecx
+    movl %ecx, W_PATH(%edi)
+    movl $(st_oprel - base), %edx
+    call report
+    testl %eax, %eax
+    jnz no_rel
+    call close
+no_rel:
+    movl $Q9_IO_DELETE, %eax
+    movl $(file_rel - base), %ebx
+    movl $MODE_WRITE, %ecx
+    movl $DELETE_SIZE, %edx
+    call name_call
+    xorl %ecx, %ecx
+    movl $(st_delrel - base), %edx
+    call report
+
+    // delete the first file by a relative name, check that it is gone
+    movl $Q9_IO_DELETE, %eax
+    movl $(file_root - base), %ebx
+    movl $MODE_WRITE, %ecx
+    movl $DELETE_SIZE, %edx
+    call name_call
+    xorl %ecx, %ecx
+    movl $(st_delabs - base), %edx
+    call report
+    movl $Q9_IO_OPEN, %eax
+    movl $(file_abs - base), %ebx
+    movl $MODE_READ, %ecx
+    movl $OPEN_SIZE, %edx
+    call name_call
+    movl %eax, %ecx                             // shown as value; not counted as failure
+    xorl %eax, %eax
+    cmpl $ERR_PNNF, %ecx
+    je gone_ok
+    movl $1, %eax
+gone_ok:
+    movl $(st_gone - base), %edx
+    call report
+
+    // detach the device again (it stayed attached so that the RAM disk keeps its files)
+    movl W_DEV(%edi), %ecx
+    testl %ecx, %ecx
+    jz no_detach
+    movl %ecx, DETACH_DEV(%edi)
+    movl $Q9_IO_DETACH, %eax
+    movl $DETACH_SIZE, %edx
+    call iocall
+    xorl %ecx, %ecx
+    movl $(st_detach - base), %edx
+    call report
+no_detach:
+done:
+    movl W_RESULT(%edi), %ebx
+    Q9X_EXIT %ebx
+
+//-------------------------------------------------------------------------------------------------
+// Function:     name_call_perm
+// Description:  Like name_call, but keeps the permissions already stored at CREATE_PERM.
+// Parameter:    as name_call
+// Return:       EAX - error code
+//-------------------------------------------------------------------------------------------------
+name_call_perm:
+    pushl %eax
+    pushl %edx
+    movl $0, OPEN_PATH(%edi)
+    movl $0, CREATE_INIT(%edi)
+    leal (%esi, %ebx), %edx
+    movl %edx, NAME_NAME(%edi)
+    movw %cx, NAME_MODE(%edi)
+    popl %edx
+    popl %eax
+    jmp iocall
+
+mod_end:
