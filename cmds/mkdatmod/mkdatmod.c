@@ -4,7 +4,7 @@
 // Description:  mkdatmod packs a file into a data module of the Q9-System, or takes the module
 //               header and footer off again (-r). Header parity and CRC are computed here.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-26| 0.11| Own wording of the help lines -n and -r                                  | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Usage:   mkdatmod [-tp=68k] [-to=osk] [-n=<name>] [-b=<k>] [-r] <in> <out>
@@ -148,8 +149,8 @@ static void usage(void)
     printf("Function: Packages up a file into a Q9 data module\n");
     printf("Options:\n");
     printf("   -b[=]<size>[k|K] Size of the copy buffer (accepted, ignored)\n");
-    printf("   -n[=]<name>      Name of data module (default = in-file name)\n");
-    printf("   -r               Reverse operation (take off module header/footer)\n");
+    printf("   -n[=]<name>      module name (default: name of the input file)\n");
+    printf("   -r               unpack: strip module header and CRC again\n");
     printf("   -to[=]<name>     Target operating system: osk or os9 (Q9-System 68k)\n");
     printf("   -tp[=]<name>     Target processor: 68k family only\n");
 }
