@@ -61,6 +61,11 @@ path.
 
 ## Kept as in the original
 
+- **No locks; system state is not preempted.** The manager's tables have no locks of their
+  own, like the reference manager's. The 68k kernel does not switch away from a process inside
+  a service (contract item 8 in `kernel/kernel_68k/docs/KERNEL_IOMAN_CONTRACT.md`); another
+  process can only enter the manager while the first one sleeps (`Q$Sleep`, `Q$IOQu`), and those
+  points are handled (path busy marks, I/O queue, re-entrance from a backend).
 - **Directory devices stay attached.** `Q$ChgDir` gives the new directory device one user and
   keeps the user of the old one; `Q$Fork` copies the directory fields (`$148..$167`) without a
   user of its own, and process end does not touch them. A device that once served as a directory
@@ -72,8 +77,6 @@ path.
 
 ## Open items
 
-- Locking: the tables are not protected against preemption. Calls must stay serialized until
-  the kernel offers a lock; nested calls from a backend (re-entrance) are already handled.
 - x86 binding of the manager.
 
 ## Design questions

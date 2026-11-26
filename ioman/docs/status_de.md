@@ -63,6 +63,12 @@ Datei). Der Abschnitt `par` des Emulatortests lässt zwei Prozesse abwechselnd e
 
 ## Wie im Original beibehalten
 
+- **Keine Sperren; der Systemzustand wird nicht verdrängt.** Die Tabellen des Managers haben wie
+  beim Referenz-Manager keine eigenen Sperren. Der 68k-Kernel schaltet nicht von einem Prozess weg,
+  der in einem Dienst steckt (Punkt 8 in `kernel/kernel_68k/docs/KERNEL_IOMAN_CONTRACT_de.md`); ein
+  anderer Prozess kommt nur in den Manager, während der erste schläft (`Q$Sleep`, `Q$IOQu`), und
+  diese Stellen sind behandelt (Belegtmarken der Pfade, I/O-Warteschlange, Wiedereintritt aus einem
+  Backend).
 - **Verzeichnisgeräte bleiben angemeldet.** `Q$ChgDir` gibt dem neuen Verzeichnisgerät einen
   Benutzer und behält den des alten; `Q$Fork` kopiert die Verzeichnisfelder (`$148..$167`) ohne
   eigenen Benutzer, und das Prozessende rührt sie nicht an. Ein Gerät, das einmal Verzeichnis war,
@@ -74,9 +80,6 @@ Datei). Der Abschnitt `par` des Emulatortests lässt zwei Prozesse abwechselnd e
 
 ## Offene Punkte
 
-- Sperren: Die Tabellen sind nicht gegen Verdrängung geschützt. Aufrufe müssen serialisiert bleiben,
-  bis der Kernel eine Sperre anbietet; verschachtelte Aufrufe aus einem Backend (Wiedereintritt) sind
-  schon behandelt.
 - x86-Anbindung des Managers.
 
 ## Entwurfsfragen

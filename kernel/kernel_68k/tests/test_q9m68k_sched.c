@@ -4,7 +4,7 @@
 // Description:  Host test of q9m68k_sched.c. Current process, queue heads and slice cell are
 //               redirected to test buffers before the include.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-26| 0.11| No switch inside a manager service                                       | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include <stdio.h>
@@ -38,6 +39,7 @@ static unsigned char g_fakeGlobals[0x2000];
 #define Q9M_READYQ_PREV_OFF     0x48UL
 
 #define Q9M_TEST_DESC_SIZE      96UL  // must be > Q9M_READYQ_PREV_OFF+8
+#define Q9M_PROCDESC_PREEMPT_OFF 0x50UL // pre-emption counter (kernel: $3AC), inside the test size
 
 // Q9M_AlarmTick and Q9M_ClockTick (own test suites) are called once per tick; counting stubs.
 static int g_alarmTicks;
@@ -206,6 +208,20 @@ int main(void)
     checkU32("Q9_D_PROC points to p1 now", Q9M_GetU32(Q9_D_PROC), p1);
     checkU16("p3 went back into the queue with age = priority (10)",
              Q9M_GetU16(p3 + Q9M_PROCDESC_AGE_OFF), 10);
+
+    // Case 6b: p1 runs inside a manager service (pre-emption counter > 0), its slice is over and
+    // p2/p3 are ready: no switch, the slice stays 0; once the service is over the next tick
+    // switches.
+    Q9M_SetU32(p1 + Q9M_PROCDESC_PREEMPT_OFF, 1UL);
+    Q9M_SetU16(Q9M_SCHED_SLICE_ADDR, 0);
+    checkU32("reschedule inside a manager service -> no switch (0)", Q9M_SchedReschedule(), 0);
+    checkU32("... Q9_D_PROC still p1", Q9M_GetU32(Q9_D_PROC), p1);
+    checkU16("... slice stays 0", Q9M_GetU16(Q9M_SCHED_SLICE_ADDR), 0);
+    Q9M_SetU32(p1 + Q9M_PROCDESC_PREEMPT_OFF, 0UL);
+    picked = Q9M_SchedReschedule();
+    checkU32("after the service the next tick switches", picked != 0 && picked != p1, 1);
+    Q9M_SetU16(Q9M_SCHED_SLICE_ADDR, 0);
+    Q9M_SetU32(Q9_D_PROC, p1);
 
     // Case 7: only ONE process ready (empty queue): reschedule returns 0 (no switch), the slice
     // is reloaded anyway.

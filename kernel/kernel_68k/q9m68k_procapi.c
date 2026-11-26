@@ -5,7 +5,7 @@
 //               Q$CpyMem, Q$GPrDsc, Q$AProc, Q$GPrDBT, and the mapping between process ids and
 //               descriptors. The register bridges are in q9m68k_entry.a.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-26| 0.11| Q$AProc: no immediate switch inside a manager service                   | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Q$GProcP  in:  D0.w = process id           out: A1 = process descriptor
@@ -31,6 +32,7 @@
 #include "q9m68k_config.h"
 
 extern void Q9M_SchedInsert(unsigned long desc);                               // q9m68k_sched.c
+extern int Q9M_SchedHoldSwitch(unsigned long current);                         // q9m68k_sched.c
 extern void Q9M_SchedSetPriority(unsigned long desc, unsigned short priority); // q9m68k_sched.c
 
 typedef unsigned long  Q9_u32;
@@ -577,7 +579,8 @@ int Q9M_ProcAProc(Q9_u32 desc, Q9_u16 *outError)
 // Function:     Q9M_SysAProcImpl
 // Description:  Bridge for Q$AProc. A higher priority than the current process marks an
 //               immediate switch; the assembler side saves the running frame and completes the
-//               switch after the return from C.
+//               switch after the return from C. Inside a manager service the switch waits for
+//               the first tick after the service (system state is not preempted).
 // Parameter:    none
 // Return:       void
 //-------------------------------------------------------------------------------------------------
@@ -591,7 +594,8 @@ void Q9M_SysAProcImpl(void)
         Q9_u32 current = Q9M_GetU32(Q9_D_PROC);
         if (current != 0 && current != desc &&
             Q9M_GetU8(desc + Q9M_PROCDESC_PRIORITY_OFF) >
-            Q9M_GetU8(current + Q9M_PROCDESC_PRIORITY_OFF))
+            Q9M_GetU8(current + Q9M_PROCDESC_PRIORITY_OFF) &&
+            !Q9M_SchedHoldSwitch(current))   // inside a manager service: next tick after it
             Q9M_SetU32(Q9M_APROC_SCRATCH_PREEMPT, 1UL);
         Q9M_SetU32(Q9M_APROC_SCRATCH_SUCCESS, 1UL);
     } else {

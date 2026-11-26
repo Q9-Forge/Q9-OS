@@ -4,7 +4,7 @@
 // Description:  Preemptive scheduler: active (ready) queue with priority and age, wait queue,
 //               sleep queue, the tick work and the choice of the next process.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-26| 0.11| No switch while the process is inside a manager service (P$Preempt)     | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Rules:
@@ -23,6 +24,11 @@
 // - Tick = 10 ms (board timer), time slice = Q9M_SCHED_TSLICE ticks (2).
 // - Q$AProc can hand the CPU to a process of higher priority at once (Q9M_SchedCommitPreempt);
 //   preemption on wake-up from sleep, wait or signals is not done yet.
+// - System state is not preempted, as in OS-9: while the running process is inside a service
+//   of the I/O manager or a file manager (pre-emption counter at $3AC > 0, raised by the trap
+//   path around every external service and by the file managers around driver calls), the
+//   switch waits; the slice stays 0, so the first tick after the service switches. The
+//   managers, file managers and drivers rely on this instead of locks (Q9M_SchedHoldSwitch).
 //
 // Saving and restoring the registers at a tick is done in assembler (Q9M_TimerIRQHandler,
 // q9m68k_entry.a); this file only touches the current process cell and the queues. There is no
@@ -67,6 +73,9 @@ typedef unsigned char  Q9_u8;
 #define Q9M_PROCDESC_STATE_OFF    0x1DUL   // low byte of the state word: state letter (high byte stays 0)
 #define Q9M_PROCDESC_PRIORITY_OFF 0x19UL   // low byte of the priority word
 #define Q9M_PROCDESC_AGE_OFF      0x1AUL   // age (word)
+#ifndef Q9M_PROCDESC_PREEMPT_OFF
+#define Q9M_PROCDESC_PREEMPT_OFF  0x3ACUL  // Q9_u32: pre-emption counter (manager services)
+#endif
 #ifndef Q9M_PROCDESC_SLEEPTICKS_OFF
 #define Q9M_PROCDESC_SLEEPTICKS_OFF 0x1C4UL   // see q9m68k_firstproc.c
 #endif
@@ -369,6 +378,29 @@ static Q9_u32 Q9M_SchedPickHighestAge(void)
 }
 
 //-------------------------------------------------------------------------------------------------
+// Function:     Q9M_SchedHoldSwitch
+// Description:  Tells whether a switch away from the running process must wait because it is
+//               inside a service of the I/O manager or a file manager (pre-emption counter at
+//               $3AC > 0). Then the slice is set to 0, so the first tick after the service
+//               switches. Ended and idle processes never hold.
+// Parameter:    Q9_u32 current                   running process, 0 = none
+// Return:       int                              1 = no switch now, 0 = a switch may happen
+//-------------------------------------------------------------------------------------------------
+int Q9M_SchedHoldSwitch(Q9_u32 current)
+{
+    Q9_u8 state;
+
+    if (current == 0)
+        return 0;
+    state = Q9M_GetU8(current + Q9M_PROCDESC_STATE_OFF);
+    if (state == Q9M_PROCDESC_STATE_ZOMBIE || state == Q9M_PROCDESC_STATE_IDLE ||
+        Q9M_GetU32(current + Q9M_PROCDESC_PREEMPT_OFF) == 0UL)
+        return 0;
+    Q9M_SetU16(Q9M_SCHED_SLICE_ADDR, 0);
+    return 1;
+}
+
+//-------------------------------------------------------------------------------------------------
 // Function:     Q9M_SchedReschedule
 // Description:  Called once per tick by Q9M_TimerIRQHandler after it has saved the registers of
 //               the interrupted process and its stack pointer. Ages the queue, counts down the
@@ -400,6 +432,8 @@ Q9_u32 Q9M_SchedReschedule(void)
         Q9M_SetU16(Q9M_SCHED_SLICE_ADDR, (Q9_u16)(slice - 1));
         return 0;
     }
+    if (Q9M_SchedHoldSwitch(current))
+        return 0;               // inside a manager service: switch after it
 
     {
         Q9_u32 next = Q9M_SchedPickHighestAge();
