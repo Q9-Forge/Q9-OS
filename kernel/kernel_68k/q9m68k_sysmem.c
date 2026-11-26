@@ -5,7 +5,7 @@
 //               top of the arena (q9m68k_arena.c), the owner table that returns a process's
 //               blocks at Q$Exit, and Q$Trans (callcode $60).
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-26| 0.11| Q9M_SysSRqMemUntrack: blocks of system code are not owned by a process   | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Q$SRqMem  in:  D0.l = bytes wanted (-1 = the largest free block as a whole)
@@ -25,8 +26,11 @@
 //                A0 = block
 //           out: D0.l = size, A0 = address (translated)
 //
-// - Blocks of a process are noted in a fixed table of 32 entries and returned at Q$Exit.
-//   Callers in system state without a current process own their blocks themselves.
+// - Blocks of a process are noted in a fixed table of 32 entries and returned at Q$Exit. Only
+//   a TRAP from user state makes the current process the owner (the entry calls
+//   Q9M_SysSRqMemUntrack otherwise): system code (file managers, drivers, the I/O manager)
+//   allocates for the system, and such blocks must outlive the process that was current.
+//   Callers in system state own their blocks themselves.
 // - Q$SRtMem does not validate the pointer (there is no hidden allocation header); a bad
 //   pointer damages the free list as a direct C call would.
 // - Blocks always start on an even boundary (granularity 16).
@@ -305,6 +309,22 @@ void Q9M_SysSRqMemImpl(void)
         Q9M_SetU16(Q9M_SRQMEM_SCRATCH_ERROR, error);
         Q9M_SetU16(Q9M_SRQMEM_SCRATCH_SUCCESS, 0);
     }
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9M_SysSRqMemUntrack
+// Description:  Takes the block just granted by Q9M_SysSRqMemImpl out of the owner table: the
+//               caller was system code, the block belongs to the system (q9m68k_entry.a,
+//               Q9M_SysFSRqMem / Q9M_SysFSRqCMem).
+// Parameter:    none (block and size from the scratch cells)
+// Return:       void
+//-------------------------------------------------------------------------------------------------
+void Q9M_SysSRqMemUntrack(void)
+{
+#if !defined(Q9M_TEST_HOST)
+    Q9M_ProcMemTrackRemove(Q9M_GetU32(Q9M_SRQMEM_SCRATCH_ADDR),
+                           Q9M_GetU32(Q9M_SRQMEM_SCRATCH_SIZEOUT));
+#endif
 }
 
 void Q9M_SysSRtMemImpl(void)
