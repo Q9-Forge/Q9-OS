@@ -4,7 +4,7 @@
 // Description:  Functions of the 68k module that the assembler entry and the test build use:
 //               module start, service dispatcher, resident device table and test services.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-26| 0.11| Second init step q9ioman_68k_start                                       | cla
+// 26-11-26| 0.12| Device table size from M$DevCnt of the init module                      | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9IOMAN_68K_TARGET_H
@@ -21,12 +22,17 @@
 
 #include "q9ioman_68k_devtab.h"
 
-#define Q9IOMAN_TARGET_DEVICES 16   // entries of the resident device table
+// Device table: M$DevCnt of the init module gives the number of entries; without the module
+// or with 0 there, the default of the reference I/O manager applies.
+#define Q9IOMAN_TARGET_INIT_DEVCNT  0x36UL  // init module: M$DevCnt (word)
+#define Q9IOMAN_TARGET_DEVICES_DEF  32      // entries if the init module names none
+#define Q9IOMAN_TARGET_DEV_SIZE     32UL    // bytes per entry (fixed layout, q9ioman_68k_devtab.h)
 
 Q9IOMAN_Status q9ioman_68k_init(void);
 int q9ioman_68k_wants_start(void);
 Q9IOMAN_Status q9ioman_68k_call(Q9IOMAN_u16 callcode, unsigned char *frame);
 Q9IOMAN_DevEntry *q9ioman_68k_devices(void);
+Q9IOMAN_u16 q9ioman_68k_device_count(void);
 
 #ifdef Q9IOMAN_TEST_BACKEND
 // Test build only (q9ioman_68k_test.c, q9ioman_68k_testsvc.a): backend "/q9t" whose reads

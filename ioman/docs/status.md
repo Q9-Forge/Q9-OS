@@ -55,7 +55,6 @@ the device table uses. All three are checked by `tests/q9ioman_68k_svctest.c` in
 
 ## Open items
 
-- Size of the device table from the init module instead of a fixed 16 entries.
 - Locking: the tables are not protected against preemption. Calls must stay serialized until
   the kernel offers a lock; nested calls from a backend (re-entrance) are already handled.
 - Waiting for a busy device or path (wake-up through the static storage fields +4..+8).

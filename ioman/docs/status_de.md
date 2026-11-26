@@ -56,7 +56,6 @@ Emulator (das echte Warten von `Q$IOQu` nur über die Image-Tests).
 
 ## Offene Punkte
 
-- Größe der Gerätetabelle aus dem Init-Modul statt fester 16 Einträge.
 - Sperren: Die Tabellen sind nicht gegen Verdrängung geschützt. Aufrufe müssen serialisiert bleiben,
   bis der Kernel eine Sperre anbietet; verschachtelte Aufrufe aus einem Backend (Wiedereintritt) sind
   schon behandelt.

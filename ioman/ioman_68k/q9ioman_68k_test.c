@@ -165,7 +165,7 @@ Q9IOMAN_u32 q9ioman_68k_test_attach(unsigned char *frame)
     error = 0;
     name = (const char *)(Q9IOMAN_Addr)q9ioman_frame_read32(frame, Q9IOMAN_R_A0);
     mode = (Q9IOMAN_u16)(q9ioman_frame_read32(frame, Q9IOMAN_R_D0) & 0xffUL);
-    if (q9ioman_68k_attach(q9ioman_68k_devices(), Q9IOMAN_TARGET_DEVICES, name, mode,
+    if (q9ioman_68k_attach(q9ioman_68k_devices(), q9ioman_68k_device_count(), name, mode,
                            (Q9IOMAN_Addr)frame, &e, &error) != Q9IOMAN_OK)
         return error != 0 ? error : Q9_ERR_PARAM;
     q9ioman_frame_write32(frame, Q9IOMAN_R_A2, (Q9IOMAN_u32)(Q9IOMAN_Addr)e);
@@ -188,7 +188,7 @@ Q9IOMAN_u32 q9ioman_68k_test_detach(unsigned char *frame)
 
     error = 0;
     e = (Q9IOMAN_DevEntry *)(Q9IOMAN_Addr)q9ioman_frame_read32(frame, Q9IOMAN_R_A2);
-    if (q9ioman_68k_detach(q9ioman_68k_devices(), Q9IOMAN_TARGET_DEVICES, e,
+    if (q9ioman_68k_detach(q9ioman_68k_devices(), q9ioman_68k_device_count(), e,
                            (Q9IOMAN_Addr)frame, &error) != Q9IOMAN_OK)
         return error != 0 ? error : Q9_ERR_PARAM;
     q9ioman_frame_write32(frame, Q9IOMAN_R_D2, e->users);
