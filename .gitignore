@@ -8,6 +8,8 @@
 *.ilk
 *.map
 *.exp
+# ... but not the expect scripts of the kernel tests
+!kernel/kernel_68k/tools/*.exp
 
 # Precompiled Headers
 *.gch

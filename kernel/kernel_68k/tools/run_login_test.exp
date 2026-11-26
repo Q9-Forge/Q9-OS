@@ -1,0 +1,154 @@
+#!/usr/bin/expect -f
+#--------------------------------------------------------------------------------------------------
+# File:         run_login_test.exp
+#
+# Description:  Boots a test image with the real start process (sysgo -> startup -> tsmon ->
+#               login), logs on and runs commands between unique markers. Every step waits
+#               READING with expect, never with sleep, while the emulator produces output (the pty
+#               buffer would fill and the emulator would drop characters). Markers are zq9b<n> ...
+#               zq9e<n> (letters and digits only) and count only at the start of a line: the
+#               terminal echo of the typed line starts with "echo", the command output with "zq9".
+# Owner:        cla / afoe
+# Version:      0.10
+#
+# This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+#
+# Edition History
+#---------+-----+--------------------------------------------------------------------------+------
+# Date    | Ver.| Description                                                              | By
+#---------+-----+--------------------------------------------------------------------------+------
+# 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+#---------+-----+--------------------------------------------------------------------------+------
+#
+# Usage: run_login_test.exp <flux root> <image> <log file>
+# Environment: Q9_TEST_TIMEOUT (seconds per wait step, default 90), Q9M_LOGIN_PAUSE (seconds
+#              before every input, default 1), Q9M_EMU (own emulator copy)
+# Exit: 0 = all steps reached, 2 = boot/login hangs, 3 = commands hang ("LOGIN-TEST: ..." in the log)
+#--------------------------------------------------------------------------------------------------
+
+set flux  [lindex $argv 0]
+set image [lindex $argv 1]
+set logfile [lindex $argv 2]
+set timeout 90
+if {[info exists env(Q9_TEST_TIMEOUT)]} { set timeout $env(Q9_TEST_TIMEOUT) }
+set user q9test
+# Send character by character with a pause: the emulator feeds whole lines faster than the
+# serial interface of the kernel takes them.
+set send_slow {1 0.04}
+set pause_s [expr {[info exists ::env(Q9M_LOGIN_PAUSE)] ? $::env(Q9M_LOGIN_PAUSE) : 1}]
+
+log_file -noappend $logfile
+# Q9M_EMU: own emulator copy (kernel_regress.sh creates it under another name), so a
+# "pkill q9.exe" of other sessions on this machine does not end the run.
+set emu "$flux/build/macos/q9.exe"
+if {[info exists env(Q9M_EMU)]} { set emu $env(Q9M_EMU) }
+spawn "$emu" --rom "$flux/local_images/roms/romimage.dev.running.BIN" --cf $image
+
+#--------------------------------------------------------------------------------------------------
+# Function:     fail
+# Description:  Reports the failure, requests the debug dump, ends the emulator and exits.
+# Parameter:    code    exit code, msg  message
+# Return:       does not return
+#--------------------------------------------------------------------------------------------------
+proc fail {code msg} {
+    puts "\nLOGIN-TEST: ERROR: $msg"
+    catch {send "\x1e"}
+    expect -timeout 2 eof
+    catch {exec kill -TERM [exp_pid]}
+    exit $code
+}
+
+# 1. Boot up to tsmon.
+expect {
+    -re {devices online}  {}
+    timeout               { fail 2 "no 'devices online' (tsmon) after ${timeout}s" }
+    eof                   { fail 2 "emulator ended during the boot" }
+}
+# 2. tsmon waits for Return, then login starts.
+send -s "\r"
+expect {
+    -re {User name\?:}    {}
+    timeout               { fail 2 "no 'User name?:' after Return" }
+    eof                   { fail 2 "emulator ended before the login" }
+}
+send -s "$user\r"
+expect {
+    -re {logged on}       {}
+    -re {Who\?}           { fail 2 "login does not know the user $user (Who?)" }
+    timeout               { fail 2 "no 'logged on' after the login" }
+    eof                   { fail 2 "emulator ended at the login" }
+}
+
+# Wait for the first prompt: right after "logged on" the shell is still starting, and
+# characters typed early get lost.
+expect {
+    -re {\n\$ }          {}
+    timeout               { fail 2 "no shell prompt after the login" }
+    eof                   { fail 2 "emulator ended before the prompt" }
+}
+
+#--------------------------------------------------------------------------------------------------
+# Function:     run
+# Description:  Sends a command when the previous one has returned its prompt (typing while a
+#               command runs loses characters). With a marker, waits for exactly that output line
+#               and then the next prompt: a child shell ("mshell <loop") writes its own "$ " before
+#               every output, and those prompts must not be taken as "done" for later commands.
+# Parameter:    cmd     command line, marker  output line to wait for (optional)
+# Return:       -
+#--------------------------------------------------------------------------------------------------
+proc run {cmd {marker ""}} {
+    expect -timeout $::pause_s eof
+    send -s "$cmd\r"
+    if {$marker eq ""} {
+        set pat {\n\$ }
+    } else {
+        set pat "\n${marker}\r?\n(.*?\n)?\\\$ "
+    }
+    expect {
+        -re $pat              {}
+        timeout               { fail 3 "no prompt after '$cmd'" }
+        eof                   { fail 3 "emulator ended after '$cmd'" }
+    }
+}
+
+#--------------------------------------------------------------------------------------------------
+# Function:     block
+# Description:  Runs a command between the markers zq9b<n> and zq9e<n>.
+# Parameter:    n       block number, cmd  command line
+# Return:       -
+#--------------------------------------------------------------------------------------------------
+proc block {n cmd} {
+    run "echo zq9b$n" "zq9b$n"
+    run $cmd
+    run "echo zq9e$n" "zq9e$n"
+}
+
+block 1 "echo q9 regress ok"
+block 2 "pd"
+block 3 "dir /dd/SYS"
+block 4 "date"
+block 5 "icptsleep"
+block 6 "icptrte"
+block 7 "icptwait"
+block 8 "mshell <loop"
+block 9 "tlinkerr"
+block 10 "dbgtest"
+block 11 "semtest"
+block 12 "alarmtest"
+block 13 "p2test"
+block 14 "setsystest"
+block 15 "timetest"
+block 16 "irqtest"
+block 17 "sysdbgtest"
+block 18 "cmemtest"
+block 19 "uaccttest"
+block 20 "iomvtest"
+
+# 4. Request the debug dump (Ctrl-^), then end the emulator. Reading with a time limit
+#    instead of sleep lets the dump line arrive.
+send "\x1e"
+expect -timeout 3 eof
+catch {exec kill -TERM [exp_pid]}
+expect -timeout 3 eof
+puts "\nLOGIN-TEST: all steps reached"
+exit 0

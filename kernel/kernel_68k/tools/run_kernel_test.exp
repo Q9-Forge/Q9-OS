@@ -1,0 +1,51 @@
+#!/usr/bin/expect -f
+#--------------------------------------------------------------------------------------------------
+# File:         run_kernel_test.exp
+#
+# Description:  Runs a temporary kernel image in the emulator until one expected console marker
+#               appears, requests the debug dump (Ctrl-^, also after a timeout, so the state after
+#               the full test window is kept) and ends only this emulator.
+# Owner:        cla / afoe
+# Version:      0.10
+#
+# This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+#
+# Edition History
+#---------+-----+--------------------------------------------------------------------------+------
+# Date    | Ver.| Description                                                              | By
+#---------+-----+--------------------------------------------------------------------------+------
+# 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+#---------+-----+--------------------------------------------------------------------------+------
+#
+# Usage: run_kernel_test.exp <flux root> <image> <marker> <log file>
+# Environment: Q9_TEST_TIMEOUT (seconds, default 55), Q9M_EMU (own emulator copy)
+# Exit: 0 = marker seen, 1 = timeout or emulator ended ("kernel-test-result=..." on stdout)
+#--------------------------------------------------------------------------------------------------
+
+set flux    [lindex $argv 0]
+set image   [lindex $argv 1]
+set marker  [lindex $argv 2]
+set logfile [lindex $argv 3]
+set timeout 55
+if {[info exists env(Q9_TEST_TIMEOUT)]} { set timeout $env(Q9_TEST_TIMEOUT) }
+
+log_file -noappend $logfile
+set emu "$flux/build/macos/q9.exe"
+if {[info exists env(Q9M_EMU)]} { set emu $env(Q9M_EMU) }
+spawn "$emu" --rom "$flux/local_images/roms/romimage.dev.running.BIN" --cf $image
+expect {
+    -exact $marker { set result "marker" }
+    timeout        { set result "timeout" }
+    eof            { set result "eof" }
+}
+
+# The emulator has no reliable quit sequence in every boot state; it is a child of this script
+# and uses a throw-away image, so it is ended explicitly.
+if {![string equal $result "eof"]} {
+    send "\x1e"
+    sleep 1
+    catch {exec kill -TERM [exp_pid]}
+    expect eof
+}
+puts "kernel-test-result=$result"
+exit [expr {[string equal $result "marker"] ? 0 : 1}]
