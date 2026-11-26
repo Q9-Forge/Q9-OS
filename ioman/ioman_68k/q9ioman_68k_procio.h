@@ -2,7 +2,7 @@
 // File:         q9ioman_68k_procio.h
 //
 // Description:  Process services of the 68k I/O manager: relative names, Q$ChgDir, Q$MakDir,
-//               Q$Delete, Q$Load and the start of the system process (q9ioman_68k_procio.c).
+//               Q$Delete and Q$Load (q9ioman_68k_procio.c).
 // Owner:        cla / afoe
 // Version:      0.10
 //
@@ -37,6 +37,5 @@ Q9IOMAN_Status q9ioman_68k_chgdir(Q9IOMAN_DevPathTable *table, Q9IOMAN_Addr fram
                                   const Q9IOMAN_Caller *caller, Q9IOMAN_u16 *error);
 Q9IOMAN_Status q9ioman_68k_load(Q9IOMAN_DevPathTable *table, Q9IOMAN_Addr frame,
                                 const Q9IOMAN_Caller *caller, Q9IOMAN_u16 *error);
-void q9ioman_68k_start_system(Q9IOMAN_DevPathTable *table);
 
 #endif

@@ -14,7 +14,7 @@
 //                 others to the CPU-neutral manager.
 //               On failure the Q9 error number is in D1.w of the frame.
 // Owner:        cla / afoe
-// Version:      0.13
+// Version:      0.14
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -26,6 +26,7 @@
 // 26-11-24| 0.11| Device table, attach/detach and file manager paths                       | cla
 // 26-11-26| 0.12| Relative names, Q$ChgDir/MakDir/Delete/Load/Dup, start of the system     | cla
 // 26-11-26| 0.13| Q$PErr, Q$IOQu, Q$IODel; I/O queue woken after every service             | cla
+// 26-11-26| 0.14| System start in the entry; the test build skips it                       | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_68k.h"
@@ -88,15 +89,21 @@ Q9IOMAN_Status q9ioman_68k_init(void)
 }
 
 //-------------------------------------------------------------------------------------------------
-// Function:     q9ioman_68k_start
-// Description:  Second step of the initialization, called by the entry after the services are
-//               installed: console and directories of the system process.
+// Function:     q9ioman_68k_wants_start
+// Description:  Tells the entry whether to start the system process (console and directories,
+//               Q9IOMAN_StartSystem in q9ioman_68k_entry.a). The test build does not: there the
+//               test program itself is the start program and counts the users of "term" and
+//               "dd" from zero.
 // Parameter:    -
-// Return:       void
+// Return:       int                              1 = start the system process, 0 = do not
 //-------------------------------------------------------------------------------------------------
-void q9ioman_68k_start(void)
+int q9ioman_68k_wants_start(void)
 {
-    q9ioman_68k_start_system(&target_table);
+#ifdef Q9IOMAN_TEST_BACKEND
+    return 0;
+#else
+    return 1;
+#endif
 }
 
 //-------------------------------------------------------------------------------------------------

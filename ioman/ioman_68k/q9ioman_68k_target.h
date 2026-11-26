@@ -24,7 +24,7 @@
 #define Q9IOMAN_TARGET_DEVICES 16   // entries of the resident device table
 
 Q9IOMAN_Status q9ioman_68k_init(void);
-void q9ioman_68k_start(void);
+int q9ioman_68k_wants_start(void);
 Q9IOMAN_Status q9ioman_68k_call(Q9IOMAN_u16 callcode, unsigned char *frame);
 Q9IOMAN_DevEntry *q9ioman_68k_devices(void);
 

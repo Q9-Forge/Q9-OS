@@ -5,7 +5,7 @@
 *               manager, installs the I/O service entries with Q$SSvc and passes each call with
 *               its register frame to the C dispatcher; translates process path numbers.
 * Owner:        cla / afoe
-* Version:      0.13
+* Version:      0.14
 *
 * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 *
@@ -17,6 +17,7 @@
 * 26-11-24| 0.11| All path services, attach/detach, process path numbers                   | cla
 * 26-11-26| 0.12| Q$Dup, Q$ChgDir, Q$MakDir, Q$Delete, Q$Load                               | cla
 * 26-11-26| 0.13| Q$PErr, Q$IOQu, Q$IODel                                                  | cla
+* 26-11-26| 0.14| System start through service calls (kernel-built frames)                 | cla
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * Path numbers: a program sees process path numbers 0..31, the index into the path table of
@@ -30,7 +31,13 @@ Q9_ML_OBJECT    equ     1               language: object code
 Q9_MA_REENT     equ     $80             attribute: re-entrant
 Q9_MA_SUPER     equ     $20             attribute: system state
 
+Q9_SVC_LINK     equ     $00             Q$Link
+Q9_SVC_UNLINK   equ     $02             Q$UnLink
 Q9_SVC_SSVC     equ     $32             Q$SSvc
+Q9_MODE_UPDATE  equ     3               access mode read and write
+Q9_MODE_DIRS    equ     5               Q$ChgDir: data (read) and execution directory
+Q9_INIT_SYSDEV  equ     $40             init module: offset of the system device name
+Q9_INIT_CONSOLE equ     $42             init module: offset of the console name
 
 Q9_SVC_LOAD     equ     $01             Q$Load
 Q9_SVC_PERR     equ     $0f             Q$PErr
@@ -86,9 +93,11 @@ Q9IOMAN_Install:
         trap    #0
         dc.w    Q9_SVC_SSVC
         bcs.s   Q9IOMAN_EntryFail       D1.w holds the error of Q$SSvc
-        bsr     tc_q9ioman_68k_start    console and directories; the file managers need the
-*                                       services installed above (an SCF open attaches its
-*                                       echo device)
+        bsr     tc_q9ioman_68k_wants_start
+        tst.l   d0
+        beq.s   Q9IOMAN_NoStart         test build
+        bsr     Q9IOMAN_StartSystem
+Q9IOMAN_NoStart:
         movem.l (sp)+,a4/a6
         moveq   #0,d1
         andi    #$fe,ccr
@@ -97,6 +106,59 @@ Q9IOMAN_EntryFail:
         movem.l (sp)+,a4/a6
         ori     #1,ccr
         rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9IOMAN_StartSystem
+* Description:  Start of the system process: opens the console named in the init module as
+*               paths 0, 1 and 2 of the current process (the start process, which passes them on
+*               to the start module) and makes the system device of the init module its data
+*               and execution directory (the start module changes to its command directory
+*               itself). Real service calls: they come back to this manager with a register
+*               frame built by the kernel, which the file managers rely on; the services are
+*               installed at this point. Errors are not fatal: the start program reports them.
+* Parameter:    none
+* Return:       none (all registers preserved)
+*--------------------------------------------------------------------------------------------------
+Q9IOMAN_StartSystem:
+        movem.l d0-d2/a0-a2,-(sp)
+        moveq   #0,d0                   any module type
+        lea     Q9IOMAN_InitName(pc),a0
+        trap    #0
+        dc.w    Q9_SVC_LINK             A2 = init module header
+        bcs.s   Q9IOMAN_StartDone
+        moveq   #0,d0
+        move.w  Q9_INIT_CONSOLE(a2),d0
+        beq.s   Q9IOMAN_StartDirs       no console named
+        lea     0(a2,d0.l),a0
+        moveq   #Q9_MODE_UPDATE,d0
+        trap    #0
+        dc.w    Q9_IO_OPEN              D0.w = path (0 in a fresh process)
+        bcs.s   Q9IOMAN_StartDirs
+        move.w  d0,d2
+        trap    #0
+        dc.w    Q9_IO_DUP               standard output
+        bcs.s   Q9IOMAN_StartDirs
+        move.w  d2,d0
+        trap    #0
+        dc.w    Q9_IO_DUP               standard error
+Q9IOMAN_StartDirs:
+        moveq   #0,d0
+        move.w  Q9_INIT_SYSDEV(a2),d0
+        beq.s   Q9IOMAN_StartUnlink     no system device named
+        lea     0(a2,d0.l),a0
+        moveq   #Q9_MODE_DIRS,d0
+        trap    #0
+        dc.w    Q9_IO_CHGDIR
+Q9IOMAN_StartUnlink:
+        trap    #0
+        dc.w    Q9_SVC_UNLINK           A2 = init module header
+Q9IOMAN_StartDone:
+        movem.l (sp)+,d0-d2/a0-a2
+        rts
+
+Q9IOMAN_InitName:
+        dc.b    "init",0
+        align
 
 * Service table for Q$SSvc: service number, then the offset of the entry relative to the
 * service number word plus four; $ffff ends the table.

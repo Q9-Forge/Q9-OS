@@ -11,7 +11,7 @@
 //               test host; the path list is searched through the slots, never through the
 //               32-bit addresses stored in the descriptors.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -22,9 +22,13 @@
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-26| 0.11| Name entries on an attached device, Q$Dup, close with several users;      | cla
 // 26-11-26| 0.11| Q$GetStt SS_OPT and SS_DEVNM answered here                                | cla
+// 26-11-26| 0.12| File manager calls pass their service number; SS_DEVNM not forwarded     | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_68k_pathdesc.h"
+
+// Service number of file manager table entry 0 (Q$Create); entry n serves number $83 + n.
+#define PD_FM_FIRST 0x83UL
 
 //-------------------------------------------------------------------------------------------------
 // Function:     pd_set16 / pd_set32 / pd_get32
@@ -330,7 +334,8 @@ Q9IOMAN_Status q9ioman_68k_devpath_run(Q9IOMAN_DevPathTable *table, Q9IOMAN_DevE
     slot->pd = pd;
 
     entry = pd_manager_entry(dev, fm_index);
-    code = entry == 0 ? Q9_ERR_UNKSVC : q9ioman_68k_fm_call(entry, pd, frame);
+    code = entry == 0 ? Q9_ERR_UNKSVC
+                      : q9ioman_68k_fm_call(entry, pd, frame, PD_FM_FIRST + fm_index);
     if (code != 0) {
         pd_release(table, slot, frame);
         *error = (Q9IOMAN_u16)code;
@@ -446,9 +451,15 @@ Q9IOMAN_Status q9ioman_68k_devpath_call(Q9IOMAN_DevPathTable *table, Q9IOMAN_u16
         return Q9IOMAN_E_UNSUPPORTED_OPERATION;
     }
     pd_set_caller(slot->pd, frame, caller);
-    if (callcode == Q9IOMAN_IO_GETSTT)
+    if (callcode == Q9IOMAN_IO_GETSTT) {
         pd_answer_status(slot, frame);
-    code = q9ioman_68k_fm_call(entry, slot->pd, frame);
+        // SS_DEVNM is answered completely here; file managers do not know it.
+        if ((pd_get32(frame, Q9IOMAN_FRAME_D1) & 0xffffUL) == Q9IOMAN_SS_DEVNM) {
+            *error = 0;
+            return Q9IOMAN_OK;
+        }
+    }
+    code = q9ioman_68k_fm_call(entry, slot->pd, frame, callcode);
     *error = (Q9IOMAN_u16)code;
     return code == 0 ? Q9IOMAN_OK : Q9IOMAN_E_UNSUPPORTED_OPERATION;
 }
@@ -494,7 +505,7 @@ Q9IOMAN_Status q9ioman_68k_devpath_close(Q9IOMAN_DevPathTable *table, Q9IOMAN_u1
     if (entry != 0) {
         pd_set_caller(slot->pd, frame, caller);
         pd_set16(slot->pd, Q9IOMAN_PD_COUNT, 0);
-        code = q9ioman_68k_fm_call(entry, slot->pd, frame);
+        code = q9ioman_68k_fm_call(entry, slot->pd, frame, PD_FM_FIRST + Q9IOMAN_FM_CLOSE);
     }
     pd_release(table, slot, frame);
     *error = (Q9IOMAN_u16)code;

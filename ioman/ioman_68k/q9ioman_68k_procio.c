@@ -2,13 +2,13 @@
 // File:         q9ioman_68k_procio.c
 //
 // Description:  Services of the 68k I/O manager that work on a process and its directories:
-//               relative path names (data or execution directory of the caller), Q$ChgDir,
-//               Q$Load and the start of the system process (console as paths 0/1/2, data and
-//               execution directory on the system device). The directories are kept in the
+//               relative path names (data or execution directory of the caller), Q$ChgDir and
+//               Q$Load. The start of the system process (console, directories) is in
+//               q9ioman_68k_entry.a and uses these services. The directories are kept in the
 //               process descriptor: the device table entry here, the directory position in the
 //               file manager's part of the same block.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -17,21 +17,18 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-26| 0.10| Initial version                                                          | cla
+// 26-11-26| 0.11| System start moved to the entry (service calls)                          | cla
+// 26-11-26| 0.12| Q$Load always uses the execution directory                               | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_68k.h"
 #include "q9ioman_68k_pathdesc.h"
 #include "q9ioman_68k_procio.h"
 
-#define PIO_SG_INIT        0x20UL   // system globals: init module
 #define PIO_SG_CURPROC     0x4cUL   // system globals: current process descriptor
-#define PIO_INIT_SYSDEV    0x40UL   // init module: offset of the system device name
-#define PIO_INIT_CONSOLE   0x42UL   // init module: offset of the console name
 #define PIO_PD_DATA_DEV    0x148UL  // process descriptor: device of the data directory
 #define PIO_PD_EXEC_DEV    0x158UL  // process descriptor: device of the execution directory
 #define PIO_PD_PATHS       0x168UL  // process descriptor: path table (words)
-#define PIO_PATH_MARK      0x8000U  // path table word: path of the I/O manager
-#define PIO_STD_PATHS      3        // standard input, output and error output
 #define PIO_MODE_READ      0x01U    // access mode: read
 #define PIO_MODE_WRITE     0x02U    // access mode: write
 #define PIO_MODE_UPDATE    0x03U    // access mode: read and write
@@ -44,7 +41,6 @@
 #define PIO_MOD_MIN        0x30UL   // smallest module (header with parity)
 #define PIO_NAME_MAX       64       // longest device or path name built here
 #define PIO_FRAME_SIZE     72       // register frame (Q9IOMAN_R_SIZE; QCC needs a decimal size)
-#define PIO_CMDS           "/CMDS"  // execution directory below the system device
 
 //-------------------------------------------------------------------------------------------------
 // Function:     pio_get32 / pio_set32 / pio_get16 / pio_set16
@@ -412,8 +408,8 @@ static Q9IOMAN_Status pio_load_module(Q9IOMAN_DevPathTable *table, Q9IOMAN_u16 p
 
 //-------------------------------------------------------------------------------------------------
 // Function:     q9ioman_68k_load
-// Description:  Q$Load: opens a file (execution directory with the execution bit, else data
-//               directory), enters every module in it into the module directory and links the
+// Description:  Q$Load: opens a file (a relative name in the execution directory, whatever the
+//               caller's mode), enters every module in it into the module directory and links the
 //               first one. Output as for Q$Link: D0 type/language, D1 attributes/revision,
 //               A1 execution entry, A2 module; A0 behind the name.
 // Parameter:    Q9IOMAN_DevPathTable *table      path table
@@ -434,7 +430,9 @@ Q9IOMAN_Status q9ioman_68k_load(Q9IOMAN_DevPathTable *table, Q9IOMAN_Addr frame,
     Q9IOMAN_LinkInfo info;
     Q9IOMAN_u32 code;
 
-    mode = (Q9IOMAN_u16)(pio_get32(frame + Q9IOMAN_R_D0) & PIO_MODE_BITS);
+    // A module is always looked for in the execution directory: the caller's mode only says
+    // how to load it (the shell passes $80 without the execution bit).
+    mode = PIO_MODE_READ | PIO_MODE_EXEC;
     if ((mode & (PIO_MODE_READ | PIO_MODE_EXEC)) == 0)
         mode = (Q9IOMAN_u16)(mode | PIO_MODE_READ);
     mode = (Q9IOMAN_u16)(mode & ~PIO_MODE_WRITE);
@@ -471,113 +469,4 @@ Q9IOMAN_Status q9ioman_68k_load(Q9IOMAN_DevPathTable *table, Q9IOMAN_Addr frame,
     pio_set32(frame + Q9IOMAN_R_A2, (Q9IOMAN_u32)info.module);
     *error = 0;
     return Q9IOMAN_OK;
-}
-
-//-------------------------------------------------------------------------------------------------
-// Function:     pio_copy_name
-// Description:  Copies a zero-terminated name into a buffer and appends a suffix.
-// Parameter:    char *dst                        buffer of PIO_NAME_MAX bytes
-//               const char *src                  name
-//               const char *suffix               text to append (may be empty)
-// Return:       int                              1 if it fits, else 0
-//-------------------------------------------------------------------------------------------------
-static int pio_copy_name(char *dst, const char *src, const char *suffix)
-{
-    int n;
-
-    n = 0;
-    while (*src != 0) {
-        if (n >= PIO_NAME_MAX - 1)
-            return 0;
-        dst[n++] = *src++;
-    }
-    while (*suffix != 0) {
-        if (n >= PIO_NAME_MAX - 1)
-            return 0;
-        dst[n++] = *suffix++;
-    }
-    dst[n] = 0;
-    return 1;
-}
-
-//-------------------------------------------------------------------------------------------------
-// Function:     pio_start_chgdir
-// Description:  Changes a directory of the current process during the start of the system.
-// Parameter:    Q9IOMAN_DevPathTable *table      path table
-//               const char *name                 directory
-//               Q9IOMAN_u16 mode                 PIO_MODE_UPDATE or PIO_MODE_EXEC
-//               const Q9IOMAN_Caller *caller     system process
-// Return:       Q9IOMAN_Status                   Q9IOMAN_OK or the failure status
-//-------------------------------------------------------------------------------------------------
-static Q9IOMAN_Status pio_start_chgdir(Q9IOMAN_DevPathTable *table, const char *name,
-                                       Q9IOMAN_u16 mode, const Q9IOMAN_Caller *caller)
-{
-    unsigned char frame[PIO_FRAME_SIZE];
-    Q9IOMAN_u16 i;
-    Q9IOMAN_u16 error;
-
-    for (i = 0; i < PIO_FRAME_SIZE; ++i)
-        frame[i] = 0;
-    pio_set32((Q9IOMAN_Addr)frame + Q9IOMAN_R_D0, mode);
-    pio_set32((Q9IOMAN_Addr)frame + Q9IOMAN_R_A0, (Q9IOMAN_u32)(Q9IOMAN_Addr)name);
-    return q9ioman_68k_chgdir(table, (Q9IOMAN_Addr)frame, caller, &error);
-}
-
-//-------------------------------------------------------------------------------------------------
-// Function:     q9ioman_68k_start_system
-// Description:  Start of the system process (called from the I/O manager's initialization):
-//               opens the console of the init module as paths 0, 1 and 2 and changes the data
-//               directory to the system device and the execution directory to its CMDS
-//               directory (the device itself if there is none). Failures are left to the start
-//               program to report; the system keeps running.
-// Parameter:    Q9IOMAN_DevPathTable *table      path table
-// Return:       void
-//-------------------------------------------------------------------------------------------------
-void q9ioman_68k_start_system(Q9IOMAN_DevPathTable *table)
-{
-    unsigned char frame[PIO_FRAME_SIZE];
-    char name[PIO_NAME_MAX];
-    Q9IOMAN_Caller caller;
-    Q9IOMAN_Addr init;
-    Q9IOMAN_Addr proc;
-    Q9IOMAN_Addr console;
-    Q9IOMAN_Addr sysdev;
-    Q9IOMAN_u16 path;
-    Q9IOMAN_u16 error;
-    Q9IOMAN_u16 i;
-    Q9IOMAN_u16 off;
-
-    init = (Q9IOMAN_Addr)pio_get32(PIO_SG_INIT);
-    proc = pio_current();
-    if (init == 0 || proc == 0)
-        return;
-    caller.id = (Q9IOMAN_u16)(pio_get32(proc) >> 16);
-    caller.user = 0;
-
-    off = pio_get16(init + PIO_INIT_CONSOLE);
-    console = off != 0 ? init + off : 0;
-    if (console != 0 && *(const char *)console == '/') {
-        for (i = 0; i < PIO_FRAME_SIZE; ++i)
-            frame[i] = 0;
-        pio_set32((Q9IOMAN_Addr)frame + Q9IOMAN_R_D0, PIO_MODE_UPDATE);
-        pio_set32((Q9IOMAN_Addr)frame + Q9IOMAN_R_A0, (Q9IOMAN_u32)console);
-        path = 0;
-        if (q9ioman_68k_name_open(table, (const char *)console, PIO_MODE_UPDATE, 0,
-                                  (Q9IOMAN_Addr)frame, &caller, &path, &error) == Q9IOMAN_OK) {
-            for (i = 1; i < PIO_STD_PATHS; ++i)
-                q9ioman_68k_devpath_dup(table, path, &error);
-            for (i = 0; i < PIO_STD_PATHS; ++i)
-                pio_set16(proc + PIO_PD_PATHS + i + i, (Q9IOMAN_u16)(path | PIO_PATH_MARK));
-        }
-    }
-
-    off = pio_get16(init + PIO_INIT_SYSDEV);
-    sysdev = off != 0 ? init + off : 0;
-    if (sysdev == 0 || *(const char *)sysdev != '/')
-        return;
-    if (pio_start_chgdir(table, (const char *)sysdev, PIO_MODE_UPDATE, &caller) != Q9IOMAN_OK)
-        return;
-    if (!pio_copy_name(name, (const char *)sysdev, PIO_CMDS) ||
-        pio_start_chgdir(table, name, PIO_MODE_EXEC, &caller) != Q9IOMAN_OK)
-        pio_start_chgdir(table, (const char *)sysdev, PIO_MODE_EXEC, &caller);
 }
