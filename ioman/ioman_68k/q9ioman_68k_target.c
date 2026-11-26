@@ -14,7 +14,7 @@
 //                 others to the CPU-neutral manager.
 //               On failure the Q9 error number is in D1.w of the frame.
 // Owner:        cla / afoe
-// Version:      0.16
+// Version:      0.17
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -29,6 +29,7 @@
 // 26-11-26| 0.14| System start in the entry; the test build skips it                       | cla
 // 26-11-26| 0.15| Device table in system memory, size from M$DevCnt of the init module     | cla
 // 26-11-26| 0.16| Q$IOQu through registers (q9ioman_68k_ioqu_entry)                       | cla
+// 26-11-26| 0.17| Absolute open/create: D1 and SR restored after the backend attempt       | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_68k.h"
@@ -316,9 +317,16 @@ static Q9IOMAN_Status target_service(Q9IOMAN_u16 callcode, unsigned char *frame,
     if (callcode == Q9_IO_OPEN || callcode == Q9_IO_CREATE) {
         name = (const char *)(Q9IOMAN_Addr)q9ioman_frame_read32(frame, Q9IOMAN_R_A0);
         if (name != 0 && *name == '/') {
+            // A name no backend knows leaves the error in D1 and the carry in the frame; the
+            // file manager reads D1 (Q$Create: attributes), so both get the caller's values back.
+            Q9IOMAN_u32 d1 = q9ioman_frame_read32(frame, Q9IOMAN_R_D1);
+            Q9IOMAN_u16 sr = q9ioman_frame_read16(frame, Q9IOMAN_R_SR);
+
             status = q9ioman_68k_dispatch(callcode, manager, frame, q9ioman_68k_resolve_path, 0);
             if (status != Q9IOMAN_E_NOT_FOUND)
                 return status;
+            q9ioman_frame_write32(frame, Q9IOMAN_R_D1, d1);
+            q9ioman_frame_write16(frame, Q9IOMAN_R_SR, sr);
         }
         path = 0;
         status = q9ioman_68k_name_open(&target_table, name,

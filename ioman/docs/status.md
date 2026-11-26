@@ -3,22 +3,22 @@
 German version: [status_de.md](status_de.md)
 
 As of 2026-11-26. "Emulator" means checked by `tests/q9ioman_68k_emutest.a` on the 68k kernel
-(both kernel variants, 62 checks, run by `kernel/kernel_68k/tools/ioman_emu_test.sh`); "host" means checked by the host tests.
+(both kernel variants, 80 checks, run by `kernel/kernel_68k/tools/ioman_emu_test.sh`); "host" means checked by the host tests.
 
 ## Services received from the kernel
 
 | Service | Status | Notes |
 |---|---|---|
 | `Q$Open` | done | backends and file managers; process path = first free word; host, emulator |
-| `Q$Create` | done | same path as open (create entry of the file manager); host, not in the emulator test |
+| `Q$Create` | done | same path as open (create entry of the file manager); host, emulator (RBF) |
 | `Q$Read`, `Q$Write` | done | host; emulator for read (backend, RBF) |
 | `Q$ReadLn`, `Q$WritLn` | done | host; emulator for write line (SCF) |
-| `Q$Seek`, `Q$GetStt`, `Q$SetStt` | passed on | the manager forwards them; status formats belong to the file manager; host, not in the emulator test |
+| `Q$Seek`, `Q$GetStt`, `Q$SetStt` | passed on | the manager forwards them; status formats belong to the file manager; host, emulator (RBF: `SS_Pos`, `SS_Size` get and set) |
 | `Q$Close` | done | frees the process path; host, emulator; process exit closes open paths (emulator) |
 | `Q$Attach`, `Q$Detach` | done | device table, driver init/term, full undo on failure; host, emulator (test services) |
 | `Q$Dup` | done | user count in the path descriptor; close by the last user only; image test |
-| `Q$ChgDir` | done | file manager checks the directory; the manager keeps the device at `$148`/`$158` of the process; image test |
-| `Q$MakDir`, `Q$Delete` | done | name entry of the file manager; not in a test yet |
+| `Q$ChgDir` | done | file manager checks the directory; the manager keeps the device at `$148`/`$158` of the process; image test, emulator (relative create afterwards) |
+| `Q$MakDir`, `Q$Delete` | done | name entry of the file manager; emulator (RBF) |
 | `Q$SGetSt` | open | system-wide status; purpose and contract to be defined |
 
 `Q$Load` is done: it always searches the execution directory (the shell passes `$80` without
@@ -28,7 +28,10 @@ manager before the file manager is called; `SS_DEVNM` is answered by the manager
 passed on (the file managers do not know it). Every file manager call carries its service number
 in the high word of `R$a7` (`$3C`) of the frame, where the file managers read it; the manager sets
 it for the call and restores the caller's value afterwards (its own frames for directories and
-`Q$Load` had no or another number there).
+`Q$Load` had no or another number there). An absolute name is first offered to the backends;
+when none knows it, the manager restores `D1` and the status register of the frame before the
+file manager runs (the failed attempt had left its error there, and RBF takes the attributes of
+`Q$Create` from `D1`; found by the emulator test section `file`).
 
 System start: after `Q$SSvc` the entry opens the console of the init module as paths 0/1/2 and
 changes to the system device (data and execution directory) through real service calls, so the
