@@ -2,7 +2,7 @@
 
 Englische Originalfassung: [status.md](status.md)
 
-Stand 2026-11-25. „Emulator“ heißt geprüft durch `tests/q9ioman_68k_emutest.a` auf dem 68k-Kernel
+Stand 2026-11-26. „Emulator“ heißt geprüft durch `tests/q9ioman_68k_emutest.a` auf dem 68k-Kernel
 (beide Kernelvarianten, 59 Prüfungen, gestartet mit `kernel/kernel_68k/tools/ioman_emu_test.sh`);
 „Host“ heißt geprüft durch die Hosttests.
 
@@ -17,19 +17,22 @@ Stand 2026-11-25. „Emulator“ heißt geprüft durch `tests/q9ioman_68k_emutes
 | `Q$Seek`, `Q$GetStt`, `Q$SetStt` | weitergereicht | der Manager leitet sie weiter; die Statusformate gehören zum Dateimanager; Host, nicht im Emulatortest |
 | `Q$Close` | fertig | gibt den Prozesspfad frei; Host, Emulator; das Prozessende schließt offene Pfade (Emulator) |
 | `Q$Attach`, `Q$Detach` | fertig | Gerätetabelle, Treiber-Init/-Term, vollständige Rücknahme bei Fehlern; Host, Emulator (Testdienste) |
-| `Q$Dup` | offen | bearbeitet der Kernel, der Manager erfährt nichts davon; braucht einen Benutzerzähler je Pfad |
-| `Q$ChgDir` | offen | bearbeitet der Kernel (speichert den Namen); noch kein Dateimanageraufruf |
-| `Q$MakDir`, `Q$Delete` | offen | dekodiert und an ein Backend geleitet (Host); nicht als Einsprünge installiert, kein Dateimanageraufruf |
+| `Q$Dup` | fertig | Benutzerzähler im Pfaddeskriptor; Close erst durch den letzten Benutzer; Image-Test |
+| `Q$ChgDir` | fertig | der Dateimanager prüft das Verzeichnis; der Manager hält das Gerät bei `$148`/`$158` des Prozesses; Image-Test |
+| `Q$MakDir`, `Q$Delete` | fertig | Namenseinsprung des Dateimanagers; noch in keinem Test |
 | `Q$SGetSt` | offen | systemweiter Status; Zweck und Vertrag noch festzulegen |
 
-Weitere Dienste, die ein vollständiges System von der I/O-Seite braucht: `Q$Load` (Modul über das
-Dateisystem laden), `Q$PErr` (Fehlertext ausgeben), `Q$IOQu`/`Q$IODel` (I/O-Warteschlange). Keiner
+`Q$Load` ist fertig: Jedes Modul der Datei wird mit `Q$VModul` eingetragen, das erste gelinkt
+(Image-Test: Programme werden aus `/dd/CMDS` geladen). `Q$GetStt` `SS_OPT` und `SS_DEVNM`
+beantwortet der Manager, bevor er den Dateimanager ruft. Beim Start öffnet der Manager die Konsole
+des Init-Moduls als Pfade 0/1/2 und wechselt auf das Systemgerät (Daten) und dessen `CMDS`
+(Ausführung). Es fehlen noch `Q$PErr` (Fehlertext ausgeben), `Q$IOQu`/`Q$IODel` (I/O-Warteschlange). Keiner
 davon ist im Manager. Ob Kernel oder Manager sie bereitstellt, ist noch offen.
 
 ## Offene Punkte
 
-- Relative Pfadnamen und die Arbeitsverzeichnisse eines Prozesses (braucht `Q$ChgDir`).
-- `Q$Dup`: Benutzerzähler je Pfad, Close erst durch den letzten Benutzer.
+- Ein Prozess bekommt bei `Q$Fork` Kopien der Verzeichnisfelder ohne eigenen Gerätebenutzer;
+  `Q$ChgDir` behält deshalb den Benutzer des alten Verzeichnisses (Geräte werden dadurch nie beendet).
 - Größe der Gerätetabelle aus dem Init-Modul statt fester 16 Einträge.
 - Sperren: Die Tabellen sind nicht gegen Verdrängung geschützt. Aufrufe müssen serialisiert bleiben,
   bis der Kernel eine Sperre anbietet; verschachtelte Aufrufe aus einem Backend (Wiedereintritt) sind
