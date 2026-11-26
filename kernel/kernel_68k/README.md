@@ -56,7 +56,8 @@ tools/kernel_regress.sh                # full regression with the emulator (both
 The full regression builds the kernel, assembles throw-away images from a reference boot file and
 runs them in the emulator: login test with all test programs (`tools/login_shell_test.sh`), long
 and parallel runs with memory and resource balance (`tools/leak_test.sh`), interrupt injection with a
-1 ms tick, the own I/O manager of this repository (`tools/ioman_emu_test.sh`) and the probe tests
+1 ms tick, the own I/O manager of this repository (`tools/ioman_emu_test.sh` with its test build,
+`tools/ioman_login_test.sh`: the login test with the real build) and the probe tests
 (startup chain, manager path, trace, broken boot modules). It needs the emulator (`FLUX`), a reference
 boot file (`REFBOOT`), the os9 image tool and expect. Master images are never touched.
 

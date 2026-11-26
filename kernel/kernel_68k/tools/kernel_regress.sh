@@ -7,7 +7,7 @@
 #               so the stages run one after the other. The emulator is copied under another name,
 #               so a "pkill q9.exe" of another session on this machine cannot end the run.
 # Owner:        cla / afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -16,6 +16,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+# 26-11-26| 0.11| Stage: login test with the own I/O manager                               | cla
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: tools/kernel_regress.sh [--variant atomic|development|both] [--quick]
@@ -30,7 +31,8 @@
 #   7.  Q$TLink errors      tools/leak_test.sh 12 4 with tlinkerr
 #   8.  debugger calls      tools/leak_test.sh 8 2 with dbgtest
 #   9.  semaphores/alarms   tools/leak_test.sh with semtest (8/2) and alarmtest (3/1)
-#   10. own I/O manager     tools/ioman_emu_test.sh <variant>
+#   10. own I/O manager     tools/ioman_emu_test.sh <variant> (test build), then
+#                           tools/ioman_login_test.sh <variant> (login test with the real build)
 #   11. probes              startup_shell_test.sh, mgrpath_probe_test.sh, q9dbg_version_probe_test.sh,
 #                           malformed_boot_test.sh (default variant only)
 #   --quick: stage 1 only (no emulator, no Wine build).
@@ -107,6 +109,9 @@ if [ "$QUICK" = 0 ]; then
         bash "$HERE/leak_test.sh" 3 1
     for v in $vars; do
         stage "own I/O manager [$v]" bash "$HERE/ioman_emu_test.sh" "$v"
+    done
+    for v in $vars; do
+        stage "login test with the own I/O manager [$v]" bash "$HERE/ioman_login_test.sh" "$v"
     done
     for t in startup_shell_test.sh mgrpath_probe_test.sh q9dbg_version_probe_test.sh malformed_boot_test.sh; do
         stage "$t" bash "$HERE/$t"

@@ -57,7 +57,8 @@ Die volle Regression baut den Kernel, setzt aus einer Referenz-Bootdatei Wegwerf
 und lässt sie im Emulator laufen: Login-Test mit allen Testprogrammen (`tools/login_shell_test.sh`),
 Lang- und Parallelläufe mit Speicher- und Ressourcenbilanz (`tools/leak_test.sh`),
 Interrupt-Injektion mit 1-ms-Takt, der eigene I/O-Manager dieses Repositorys
-(`tools/ioman_emu_test.sh`) und die Sondentests (Startkette, Managerpfad, Trace, beschädigte
+(`tools/ioman_emu_test.sh` mit der Testfassung, `tools/ioman_login_test.sh`: der Login-Test mit dem
+echten Bau) und die Sondentests (Startkette, Managerpfad, Trace, beschädigte
 Bootmodule). Sie braucht den Emulator (`FLUX`), eine Referenz-Bootdatei (`REFBOOT`), das os9-Werkzeug
 für Abbilder und expect. Master-Abbilder werden nie angefasst.
 

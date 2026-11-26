@@ -6,7 +6,7 @@
 //               the new program continues with the same input and output. The new program gets
 //               the same registers as after Q$Fork.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-26| 0.11| Q$Chain also drops open intercept frames                                 | cla
+// 26-11-26| 0.12| Kernel stack reserve in the process memory                               | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Q$Chain   in:  D0.w = type/language (or 0), D1.l = additional memory, D2.l = parameter size,
@@ -115,6 +116,12 @@ extern void   Q9M_AlarmCleanupProcess(Q9_u32 desc);
 #ifndef Q9M_FAKEFRAME_SIZE
 #define Q9M_FAKEFRAME_SIZE (Q9M_PROCDESC_REGSAVE_SIZE + 8UL)
 #endif
+// Stack reserve for the kernel: service calls run on the stack of the calling process, but the
+// module header sizes only cover the program itself. Without it a program with a small stack
+// (sysgo) ran over the start of its block into the memory below (the idle process frame).
+#ifndef Q9M_PROC_KERNEL_STACK_RESERVE
+#define Q9M_PROC_KERNEL_STACK_RESERVE 4096UL   // a size, not a cell address
+#endif
 // Supervisor state, IPL 0: the timer must be able to interrupt the new program at once.
 #ifndef Q9M_INITIAL_SR
 #define Q9M_INITIAL_SR 0x2000U
@@ -191,7 +198,7 @@ int Q9M_ProcChain(Q9_u16 typeLang, Q9_u32 addMem, Q9_u32 paramSize,
     dataSize  = Q9M_ReadHdrU32BE(hdrAddr + Q9M_MH_MEM);
     stackSize = Q9M_ReadHdrU32BE(hdrAddr + Q9M_MH_STACK);
     execOff   = Q9M_ReadHdrU32BE(hdrAddr + Q9M_MH_EXEC);
-    totalSize = dataSize + stackSize + addMem + paramSize;
+    totalSize = dataSize + stackSize + Q9M_PROC_KERNEL_STACK_RESERVE + addMem + paramSize;
 
     block = Q9M_AllocMem(totalSize);
     if (block == 0UL) {
