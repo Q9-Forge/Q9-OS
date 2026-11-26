@@ -3,7 +3,7 @@
 #
 # Description:  Top level of Q9-OS: builds the listed components.
 # Owner:        cla / afoe
-# Version:      0.11
+# Version:      0.12
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -13,13 +13,14 @@
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-25| 0.10| Initial version                                                          | cla
 # 26-11-26| 0.11| File managers added (manager/)                                           | cla
+# 26-11-26| 0.12| User-state programs added (cmds/)                                        | cla
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Targets: all (default), test, clean. Configuration AQQ: macOS arm64 host, QCC for Q9/68k.
 # Q9SDK must point to the Q9 SDK; qmake takes the toolchain profile from there.
 
 [global]
-SUBDIRS = manager driver
+SUBDIRS = manager driver cmds
 
 [AQQ]
 all:
