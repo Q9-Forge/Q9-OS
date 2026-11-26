@@ -11,7 +11,7 @@
 //               test host; the path list is searched through the slots, never through the
 //               32-bit addresses stored in the descriptors.
 // Owner:        cla / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -23,6 +23,7 @@
 // 26-11-26| 0.11| Name entries on an attached device, Q$Dup, close with several users;      | cla
 // 26-11-26| 0.11| Q$GetStt SS_OPT and SS_DEVNM answered here                                | cla
 // 26-11-26| 0.12| File manager calls pass their service number; SS_DEVNM not forwarded     | cla
+// 26-11-26| 0.13| Path busy: wait for PD_CPR, free it after the call (reference manager)   | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_68k_pathdesc.h"
@@ -127,6 +128,48 @@ static void pd_set_caller(Q9IOMAN_Addr pd, Q9IOMAN_Addr frame, const Q9IOMAN_Cal
     pd_set16(pd, Q9IOMAN_PD_CPROC, caller->id);
     pd_set16(pd, Q9IOMAN_PD_LPROC, caller->id);
     pd_set32(pd, Q9IOMAN_PD_FRAME, (Q9IOMAN_u32)frame);
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     pd_fm_call
+// Description:  Calls a file manager entry for a path as the reference manager does: while
+//               another process is inside a call on the same path (PD_CPR set, e.g. a path
+//               shared through Q$Fork or Q$Dup), the caller waits for it with Q$IOQu; then the
+//               path is marked with the caller for the time of the call (PD_CPR, PD_LProc,
+//               frame) and PD_CPR is freed afterwards. File managers rely on PD_CPR being set
+//               only during a call: RBF waits on it for record locks of other paths. An owner
+//               that no longer exists (killed inside a call) is replaced.
+// Parameter:    Q9IOMAN_Addr pd                  path descriptor
+//               Q9IOMAN_Addr entry               file manager entry
+//               Q9IOMAN_Addr frame               caller's register frame
+//               const Q9IOMAN_Caller *caller     calling process
+//               Q9IOMAN_u32 callcode             service run
+// Return:       Q9IOMAN_u32                      0 or the Q9 error number
+//-------------------------------------------------------------------------------------------------
+static Q9IOMAN_u32 pd_fm_call(Q9IOMAN_Addr pd, Q9IOMAN_Addr entry, Q9IOMAN_Addr frame,
+                              const Q9IOMAN_Caller *caller, Q9IOMAN_u32 callcode)
+{
+    Q9IOMAN_u16 owner;
+    Q9IOMAN_u16 code;
+    Q9IOMAN_u32 result;
+    int gone;
+
+    for (;;) {
+        owner = (Q9IOMAN_u16)(pd_get32(pd, Q9IOMAN_PD_CPROC) >> 16);
+        if (owner == 0 || owner == caller->id)
+            break;
+        gone = 0;
+        code = q9ioman_68k_wait_owner(owner, caller->id, &gone);
+        if (code != 0)
+            return code;
+        if (gone)
+            break;
+    }
+    pd_set_caller(pd, frame, caller);
+    result = q9ioman_68k_fm_call(entry, pd, frame, callcode);
+    if ((Q9IOMAN_u16)(pd_get32(pd, Q9IOMAN_PD_CPROC) >> 16) == caller->id)
+        pd_set16(pd, Q9IOMAN_PD_CPROC, 0);
+    return result;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -325,7 +368,6 @@ Q9IOMAN_Status q9ioman_68k_devpath_run(Q9IOMAN_DevPathTable *table, Q9IOMAN_DevE
     pd_set32(pd, Q9IOMAN_PD_DEVICE, (Q9IOMAN_u32)(Q9IOMAN_Addr)dev);
     pd_set32(pd, Q9IOMAN_PD_USER, caller->user);
     pd_set16(pd, Q9IOMAN_PD_COUNT, 1);
-    pd_set_caller(pd, frame, caller);
     pd_copy_options(pd, dev->descriptor);
 
     // New paths go to the head of the device's list.
@@ -335,7 +377,7 @@ Q9IOMAN_Status q9ioman_68k_devpath_run(Q9IOMAN_DevPathTable *table, Q9IOMAN_DevE
 
     entry = pd_manager_entry(dev, fm_index);
     code = entry == 0 ? Q9_ERR_UNKSVC
-                      : q9ioman_68k_fm_call(entry, pd, frame, PD_FM_FIRST + fm_index);
+                      : pd_fm_call(pd, entry, frame, caller, PD_FM_FIRST + fm_index);
     if (code != 0) {
         pd_release(table, slot, frame);
         *error = (Q9IOMAN_u16)code;
@@ -450,7 +492,6 @@ Q9IOMAN_Status q9ioman_68k_devpath_call(Q9IOMAN_DevPathTable *table, Q9IOMAN_u16
         *error = Q9_ERR_UNKSVC;
         return Q9IOMAN_E_UNSUPPORTED_OPERATION;
     }
-    pd_set_caller(slot->pd, frame, caller);
     if (callcode == Q9IOMAN_IO_GETSTT) {
         pd_answer_status(slot, frame);
         // SS_DEVNM is answered completely here; file managers do not know it.
@@ -459,7 +500,7 @@ Q9IOMAN_Status q9ioman_68k_devpath_call(Q9IOMAN_DevPathTable *table, Q9IOMAN_u16
             return Q9IOMAN_OK;
         }
     }
-    code = q9ioman_68k_fm_call(entry, slot->pd, frame, callcode);
+    code = pd_fm_call(slot->pd, entry, frame, caller, callcode);
     *error = (Q9IOMAN_u16)code;
     return code == 0 ? Q9IOMAN_OK : Q9IOMAN_E_UNSUPPORTED_OPERATION;
 }
@@ -503,9 +544,8 @@ Q9IOMAN_Status q9ioman_68k_devpath_close(Q9IOMAN_DevPathTable *table, Q9IOMAN_u1
     code = 0;
     entry = pd_manager_entry(slot->device, Q9IOMAN_FM_CLOSE);
     if (entry != 0) {
-        pd_set_caller(slot->pd, frame, caller);
         pd_set16(slot->pd, Q9IOMAN_PD_COUNT, 0);
-        code = q9ioman_68k_fm_call(entry, slot->pd, frame, PD_FM_FIRST + Q9IOMAN_FM_CLOSE);
+        code = pd_fm_call(slot->pd, entry, frame, caller, PD_FM_FIRST + Q9IOMAN_FM_CLOSE);
     }
     pd_release(table, slot, frame);
     *error = (Q9IOMAN_u16)code;

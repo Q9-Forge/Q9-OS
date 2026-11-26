@@ -5,7 +5,7 @@
 *               module link and unlink, system memory, calls into driver and file manager
 *               entries. Linked next to the device files that call them.
 * Owner:        cla / afoe
-* Version:      0.13
+* Version:      0.14
 *
 * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 *
@@ -17,6 +17,7 @@
 * 26-11-26| 0.11| Q$VModul and Q$Link with all results (for Q$Load)                         | cla
 * 26-11-26| 0.12| Q$Sleep and Q$Send (for Q$IOQu)                                          | cla
 * 26-11-26| 0.13| File manager calls carry their service number in the frame               | cla
+* 26-11-26| 0.14| Q$GProcP (for Q$IOQu: does the owner still exist)                        | cla
 *---------+-----+--------------------------------------------------------------------------+------
 
 Q9_SVC_LINK     equ     $00             Q$Link
@@ -26,9 +27,11 @@ Q9_SVC_SRTMEM   equ     $29             Q$SRtMem
 Q9_SVC_VMODUL   equ     $2e             Q$VModul
 Q9_SVC_SEND     equ     $08             Q$Send
 Q9_SVC_SLEEP    equ     $0a             Q$Sleep
+Q9_SVC_GPROCP   equ     $37             Q$GProcP
 Q9_ERR_MEMFUL   equ     $cf             no memory
 Q9_ERR_UNKSVC   equ     $d0             unknown service
 Q9_ERR_MNF      equ     $dd             module not found
+Q9_ERR_IPRCID   equ     $e0             illegal process id
 Q9_SG_CURPROC   equ     $004c           system globals: current process descriptor
 Q9_R_CALLCODE   equ     $3c             register frame: service number (high word of R$a7)
 LINK_TYLANG     equ     0               Q9IOMAN_LinkInfo: type/language
@@ -187,6 +190,22 @@ tc_q9ioman_68k_sleep:
         dc.w    Q9_SVC_SLEEP
         bcc     Q9IOMAN_AdapterOk
         moveq   #0,d3
+        bra     Q9IOMAN_AdapterFail
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9ioman_68k_gprocp
+* Description:  Q$GProcP: D0.w = process id; tells whether the process exists.
+* Parameter:    u32 pid                          process id               (8(a5))
+* Return:       D0 = 0 if the process exists, else the error number (default Q9_ERR_IPRCID)
+*--------------------------------------------------------------------------------------------------
+tc_q9ioman_68k_gprocp:
+        link    a5,#0
+        movem.l d2-d7/a2-a6,-(sp)
+        move.l  8(a5),d0
+        trap    #0
+        dc.w    Q9_SVC_GPROCP
+        bcc     Q9IOMAN_AdapterOk
+        move.w  #Q9_ERR_IPRCID,d3
         bra     Q9IOMAN_AdapterFail
 
 *--------------------------------------------------------------------------------------------------

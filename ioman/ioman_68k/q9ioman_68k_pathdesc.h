@@ -101,4 +101,9 @@ Q9IOMAN_Status q9ioman_68k_devpath_run(Q9IOMAN_DevPathTable *table, Q9IOMAN_DevE
 Q9IOMAN_Status q9ioman_68k_devpath_dup(Q9IOMAN_DevPathTable *table, Q9IOMAN_u16 path,
                                        Q9IOMAN_u16 *error);
 
+// Implemented in q9ioman_68k_svc.c: waits once for a process that is inside a file manager call
+// on a path. Returns 0 to look at the path again, else the Q9 error number (a deadly signal,
+// as the reference manager reports it); *gone = 1 if the owner no longer exists.
+Q9IOMAN_u16 q9ioman_68k_wait_owner(Q9IOMAN_u16 owner, Q9IOMAN_u16 self, int *gone);
+
 #endif

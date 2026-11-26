@@ -5,7 +5,7 @@
 *               manager, installs the I/O service entries with Q$SSvc and passes each call with
 *               its register frame to the C dispatcher; translates process path numbers.
 * Owner:        cla / afoe
-* Version:      0.14
+* Version:      0.15
 *
 * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 *
@@ -18,6 +18,7 @@
 * 26-11-26| 0.12| Q$Dup, Q$ChgDir, Q$MakDir, Q$Delete, Q$Load                               | cla
 * 26-11-26| 0.13| Q$PErr, Q$IOQu, Q$IODel                                                  | cla
 * 26-11-26| 0.14| System start through service calls (kernel-built frames)                 | cla
+* 26-11-26| 0.15| Q$IOQu through registers: file managers call it without a frame          | cla
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * Path numbers: a program sees process path numbers 0..31, the index into the path table of
@@ -283,14 +284,33 @@ Q9IOMAN_Load:
 Q9IOMAN_PErr:
         move.w  #Q9_SVC_PERR,d0
         bra     Q9IOMAN_DeviceSvc
-Q9IOMAN_IOQu:
-        move.w  #Q9_SVC_IOQU,d0
-        bra     Q9IOMAN_DeviceSvc
 Q9IOMAN_IODel:
         move.w  #Q9_SVC_IODEL,d0
         bra     Q9IOMAN_DeviceSvc
 Q9IOMAN_Detach:
         move.w  #Q9_IO_DETACH,d0
+        bra     Q9IOMAN_DeviceSvc
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9IOMAN_IOQu
+* Description:  Q$IOQu. File managers (SCF, RBF, the pipe manager) call it in system state
+*               directly through the dispatch table, not through the trap: there is no frame of
+*               this call, A5 still points to the frame of the user call they serve. So the
+*               process to wait for comes from the register D0.w, nothing is read from or
+*               written to a frame, and all registers are preserved (as the reference manager
+*               does). A call through the trap passes the same registers.
+* Parameter:    D0.w                             process to wait for
+* Return:       all registers unchanged, carry clear
+*--------------------------------------------------------------------------------------------------
+Q9IOMAN_IOQu:
+        movem.l d0-d7/a0-a6,-(sp)
+        andi.l  #$ffff,d0
+        move.l  d0,-(sp)
+        bsr     tc_q9ioman_68k_ioqu_entry
+        addq.l  #4,sp
+        movem.l (sp)+,d0-d7/a0-a6
+        andi    #$fe,ccr
+        rts
 
 *--------------------------------------------------------------------------------------------------
 * Function:     Q9IOMAN_DeviceSvc

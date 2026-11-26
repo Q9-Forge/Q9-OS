@@ -14,7 +14,7 @@
 //                 others to the CPU-neutral manager.
 //               On failure the Q9 error number is in D1.w of the frame.
 // Owner:        cla / afoe
-// Version:      0.15
+// Version:      0.16
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -28,6 +28,7 @@
 // 26-11-26| 0.13| Q$PErr, Q$IOQu, Q$IODel; I/O queue woken after every service             | cla
 // 26-11-26| 0.14| System start in the entry; the test build skips it                       | cla
 // 26-11-26| 0.15| Device table in system memory, size from M$DevCnt of the init module     | cla
+// 26-11-26| 0.16| Q$IOQu through registers (q9ioman_68k_ioqu_entry)                       | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_68k.h"
@@ -256,9 +257,6 @@ Q9IOMAN_Status q9ioman_68k_call(Q9IOMAN_u16 callcode, unsigned char *frame)
         caller.user = target_read_long(proc + TARGET_PD_USER);
     }
     error = 0;
-    if (callcode == Q9_SVC_IOQU)
-        return q9ioman_68k_ioqu(q9ioman_frame_read16(frame, Q9IOMAN_R_D0 + 2), caller.id,
-                                &error);
     if (callcode == Q9_SVC_PERR) {
         q9ioman_68k_perr(&target_table, q9ioman_frame_read16(frame, Q9IOMAN_R_D0 + 2),
                          q9ioman_frame_read16(frame, Q9IOMAN_R_D1 + 2), &caller);
@@ -268,6 +266,30 @@ Q9IOMAN_Status q9ioman_68k_call(Q9IOMAN_u16 callcode, unsigned char *frame)
     // The caller has left its file manager call: wake those queued behind it (Q$IOQu).
     q9ioman_68k_ioq_wake(caller.id);
     return status;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     q9ioman_68k_ioqu_entry
+// Description:  Q$IOQu from Q9IOMAN_IOQu (q9ioman_68k_entry.a), which takes the process from the
+//               register D0.w: file managers call the service without a frame of its own. Like
+//               the reference manager the caller first wakes the processes queued behind
+//               itself, then waits for the given process.
+// Parameter:    Q9IOMAN_u32 owner                process to wait for
+// Return:       void
+//-------------------------------------------------------------------------------------------------
+void q9ioman_68k_ioqu_entry(Q9IOMAN_u32 owner)
+{
+    Q9IOMAN_Addr proc;
+    Q9IOMAN_u16 self;
+    Q9IOMAN_u16 error;
+
+    proc = (Q9IOMAN_Addr)target_read_long(TARGET_SG_CURPROC);
+    if (proc == 0)
+        return;
+    self = (Q9IOMAN_u16)(target_read_long(proc) >> 16);
+    q9ioman_68k_ioq_wake(self);
+    error = 0;
+    q9ioman_68k_ioqu((Q9IOMAN_u16)owner, self, &error);
 }
 
 //-------------------------------------------------------------------------------------------------
