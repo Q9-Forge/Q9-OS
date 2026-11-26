@@ -22,11 +22,22 @@ Stand 2026-11-26. „Emulator“ heißt geprüft durch `tests/q9ioman_68k_emutes
 | `Q$MakDir`, `Q$Delete` | fertig | Namenseinsprung des Dateimanagers; noch in keinem Test |
 | `Q$SGetSt` | offen | systemweiter Status; Zweck und Vertrag noch festzulegen |
 
-`Q$Load` ist fertig: Jedes Modul der Datei wird mit `Q$VModul` eingetragen, das erste gelinkt
-(Image-Test: Programme werden aus `/dd/CMDS` geladen). `Q$GetStt` `SS_OPT` und `SS_DEVNM`
-beantwortet der Manager, bevor er den Dateimanager ruft. Beim Start öffnet der Manager die Konsole
-des Init-Moduls als Pfade 0/1/2 und wechselt auf das Systemgerät (Daten) und dessen `CMDS`
-(Ausführung). `Q$PErr` gibt „ERROR #ggg:nnn“ auf dem Fehlerpfad aus und mit Meldungsdatei die
+`Q$Load` ist fertig: Es sucht immer im Ausführungsverzeichnis (die Shell übergibt `$80` ohne
+Ausführungsbit); jedes Modul der Datei wird mit `Q$VModul` eingetragen, das erste gelinkt
+(Image-Test: Programme werden aus `/dd/CMDS` geladen). `Q$GetStt` `SS_OPT` beantwortet der
+Manager, bevor er den Dateimanager ruft; `SS_DEVNM` beantwortet nur der Manager und reicht es nicht
+weiter (die Dateimanager kennen es nicht). Jeder Aufruf eines Dateimanagers trägt seine
+Dienstnummer im oberen Wort von `R$a7` (`$3C`) des Rahmens, wo die Dateimanager sie lesen; der
+Manager setzt sie für den Aufruf und stellt danach den Wert des Aufrufers wieder her (seine eigenen
+Rahmen für Verzeichnisse und `Q$Load` hatten dort keine oder eine andere Nummer).
+
+Systemstart: Nach `Q$SSvc` öffnet der Einsprung die Konsole des Init-Moduls als Pfade 0/1/2 und
+wechselt auf das Systemgerät (Daten- und Ausführungsverzeichnis), und zwar über echte Dienstaufrufe,
+damit die Dateimanager einen vom Kernel gebauten Rahmen bekommen. Fehler dabei sind nicht fatal;
+das Startprogramm meldet sie. Die Testfassung lässt den Systemstart aus (der Emulatortest zählt die
+Benutzer von `term` und `dd` ab null). Geprüft durch den Login-Test mit der Referenz-Bootdatei
+(`kernel/kernel_68k/tools/ioman_login_test.sh`, beide Kernelvarianten): `/dd` bleibt angemeldet,
+das Banner des CF-Treibers erscheint einmal statt nach jedem Kommando. `Q$PErr` gibt „ERROR #ggg:nnn“ auf dem Fehlerpfad aus und mit Meldungsdatei die
 passende Zeile samt Fortsetzungszeilen. `Q$IOQu` führt eine eigene Warteschlangentabelle (Wartender,
 Besitzer); der Besitzer weckt seine Wartenden, wenn er einen Dienst des Managers verlässt. `Q$IODel`
 weist ein Modul ab, das die Gerätetabelle nutzt. Alle drei prüft `tests/q9ioman_68k_svctest.c` im
