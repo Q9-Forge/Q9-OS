@@ -6,7 +6,7 @@
 //               manager fills its common part, chains it into the device's path list and
 //               forwards the path services to the file manager entries.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-26| 0.11| Name entries on an attached device, Q$Dup, close with several users      | cla
+// 26-11-26| 0.12| Q$GetStt SS_OPT and SS_DEVNM answered by the I/O manager                 | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9IOMAN_68K_PATHDESC_H
@@ -41,6 +42,16 @@
 #define Q9IOMAN_PD_COUNT   0x1aUL   // word: number of users of this path
 #define Q9IOMAN_PD_LPROC   0x1cUL   // word: last process
 #define Q9IOMAN_PD_OPTIONS 0x80UL   // device options copied from the descriptor
+#define Q9IOMAN_PD_OPTION_MAX 128UL // room for options (Q9IOMAN_PD_SIZE - Q9IOMAN_PD_OPTIONS)
+
+// Q$GetStt codes the I/O manager answers itself, and what it needs for them
+#define Q9IOMAN_IO_GETSTT  0x8DU    // Q$GetStt
+#define Q9IOMAN_SS_OPT     0UL      // option section of the path descriptor
+#define Q9IOMAN_SS_DEVNM   14UL     // device name
+#define Q9IOMAN_DEVNM_MAX  32UL     // longest device name with its zero byte
+#define Q9IOMAN_MOD_NAME   0x0cUL   // module header: offset of the name offset
+#define Q9IOMAN_FRAME_D1   0x04UL   // register frame: D1 (status code in the low word)
+#define Q9IOMAN_FRAME_A0   0x20UL   // register frame: A0 (caller's buffer)
 
 // File manager table index = service number - $83.
 #define Q9IOMAN_FM_CREATE 0U

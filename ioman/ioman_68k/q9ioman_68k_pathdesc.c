@@ -20,7 +20,8 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
-// 26-11-26| 0.11| Name entries on an attached device, Q$Dup, close with several users      | cla
+// 26-11-26| 0.11| Name entries on an attached device, Q$Dup, close with several users;      | cla
+// 26-11-26| 0.11| Q$GetStt SS_OPT and SS_DEVNM answered here                                | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_68k_pathdesc.h"
@@ -135,18 +136,21 @@ static void pd_set_caller(Q9IOMAN_Addr pd, Q9IOMAN_Addr frame, const Q9IOMAN_Cal
 static void pd_copy_options(Q9IOMAN_Addr pd, Q9IOMAN_Addr descriptor)
 {
     Q9IOMAN_DeviceDesc desc;
-    const unsigned char *src = (const unsigned char *)descriptor;
-    unsigned char *dst = (unsigned char *)pd;
+    const unsigned char *src;
+    unsigned char *dst;
     Q9IOMAN_u32 n;
     Q9IOMAN_u32 i;
 
+    src = (const unsigned char *)descriptor;
+    dst = (unsigned char *)pd + Q9IOMAN_PD_OPTIONS;
     if (q9ioman_68k_parse_descriptor(src, q9ioman_68k_module_size(src), &desc) != Q9IOMAN_OK)
         return;
-    n = desc.option_size;
-    if (n > Q9IOMAN_PD_SIZE - Q9IOMAN_PD_OPTIONS)
-        n = Q9IOMAN_PD_SIZE - Q9IOMAN_PD_OPTIONS;
+    n = (Q9IOMAN_u32)desc.option_size;
+    if (n > Q9IOMAN_PD_OPTION_MAX)
+        n = Q9IOMAN_PD_OPTION_MAX;
+    src = src + desc.options_offset;
     for (i = 0; i < n; ++i)
-        dst[Q9IOMAN_PD_OPTIONS + i] = src[desc.options_offset + i];
+        dst[i] = src[i];
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -374,6 +378,40 @@ static Q9IOMAN_DevPath *pd_lookup(Q9IOMAN_DevPathTable *table, Q9IOMAN_u16 path)
 }
 
 //-------------------------------------------------------------------------------------------------
+// Function:     pd_answer_status
+// Description:  The part of Q$GetStt the I/O manager answers itself before the file manager is
+//               called: SS_OPT copies the option section of the path descriptor, SS_DEVNM the
+//               device name (descriptor module name, zero-terminated) into the caller's buffer
+//               (A0). The file managers rely on this and only add their own fields.
+// Parameter:    Q9IOMAN_DevPath *slot            open path
+//               Q9IOMAN_Addr frame               caller's register frame
+// Return:       void
+//-------------------------------------------------------------------------------------------------
+static void pd_answer_status(Q9IOMAN_DevPath *slot, Q9IOMAN_Addr frame)
+{
+    const unsigned char *src;
+    unsigned char *dst;
+    Q9IOMAN_u32 code;
+    Q9IOMAN_u32 i;
+
+    code = pd_get32(frame, Q9IOMAN_FRAME_D1) & 0xffffUL;
+    dst = (unsigned char *)(Q9IOMAN_Addr)pd_get32(frame, Q9IOMAN_FRAME_A0);
+    if (dst == 0)
+        return;
+    if (code == Q9IOMAN_SS_OPT) {
+        src = (const unsigned char *)slot->pd + Q9IOMAN_PD_OPTIONS;
+        for (i = 0; i < Q9IOMAN_PD_OPTION_MAX; ++i)
+            dst[i] = src[i];
+    } else if (code == Q9IOMAN_SS_DEVNM) {
+        src = (const unsigned char *)slot->device->descriptor;
+        src = src + pd_get32(slot->device->descriptor, Q9IOMAN_MOD_NAME);
+        for (i = 0; i < Q9IOMAN_DEVNM_MAX - 1 && src[i] != 0; ++i)
+            dst[i] = src[i];
+        dst[i] = 0;
+    }
+}
+
+//-------------------------------------------------------------------------------------------------
 // Function:     q9ioman_68k_devpath_call
 // Description:  Forwards Seek, Read, Write, ReadLn, WritLn, GetStt or SetStt to the file
 //               manager. Results go back through the caller's register frame.
@@ -408,6 +446,8 @@ Q9IOMAN_Status q9ioman_68k_devpath_call(Q9IOMAN_DevPathTable *table, Q9IOMAN_u16
         return Q9IOMAN_E_UNSUPPORTED_OPERATION;
     }
     pd_set_caller(slot->pd, frame, caller);
+    if (callcode == Q9IOMAN_IO_GETSTT)
+        pd_answer_status(slot, frame);
     code = q9ioman_68k_fm_call(entry, slot->pd, frame);
     *error = (Q9IOMAN_u16)code;
     return code == 0 ? Q9IOMAN_OK : Q9IOMAN_E_UNSUPPORTED_OPERATION;
