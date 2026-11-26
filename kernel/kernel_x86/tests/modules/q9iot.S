@@ -8,7 +8,7 @@
 //               error number ("q9iot: <step> 00"); the process ends with the error number of the
 //               first failing step, 0 when all steps pass. Input comes from COM1 (Q9X_INPUT).
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -17,6 +17,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version                                                          | cla
+// 26-11-26| 0.11| Path option buffer of 420 bytes, the size of the SCF path options        | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
@@ -60,9 +61,11 @@
 #define W_OPTPB      52         /* option block: u32 size, u32 buffer */
 #define W_MSG        64         /* report line, 32 bytes */
 #define W_BUF        96         /* read buffer, 64 bytes */
-#define W_OPT        160        /* path options, 128 bytes */
-#define W_SIZE       288
-#define OPT_SIZE     128
+#define W_OPT        160        /* path options, 512 bytes */
+#define W_SIZE       672
+/* Size of the SCF path options (scf_path_opts). SCF rejects a smaller buffer with QErr$Param
+   (it needs at least 0x1A2 bytes) and writes the copied size back into the option block. */
+#define OPT_SIZE     420
 
     Q9X_MODHDR 1, 1, 0x80, 0, 1, 0, 4096
 
