@@ -830,12 +830,14 @@ Q9M_RegChkNext:
 * 0-7, A0-A6 = 8-14). End = $FFFF.
 Q9M_RegChkExempt:
         dc.w    $00,$0400               * Q$Link:    A2 = module header
+        dc.w    $0c,$0004               * Q$ID:      D2 = priority
         dc.w    $15,$000c               * Q$Time:    D2 (day of week), D3 (ticks)
         dc.w    $21,$0400               * Q$TLink:   A2 = module header
         dc.w    $27,$0004               * Q$SetSys:  D2 = value
         dc.w    $28,$0400               * Q$SRqMem:  A2 = block
         dc.w    $5c,$0400               * Q$SRqCMem: A2 = block
         dc.w    $8d,$0004               * Q$GetStt:  SS.Size (code 2) returns its result in D2
+        dc.w    $7f,$0004               * Q$Q9Dbg:   D2 = result of the sub function
         dc.w    $80,$0400               * Q$Attach:  A2 = device table entry
         dc.w    $72,$001c               * test service $72 (os9p2.a): D2-D4 = counters (uaccttest.a), not a kernel service
         dc.w    $73,$0204               * test service $73 (os9p2.a): D2 (bit mask), A1 (frame write-back) (iomvtest.a)

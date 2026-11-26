@@ -221,5 +221,3 @@ must get back unchanged (`D2`–`D7`, `A2`–`A6`, minus the documented outputs 
 - File id filter: the exact status call of the file manager that returns the descriptor sector.
 - Description table per callcode from one source for kernel and tool.
 - Timing: console output changes the timing a lot; for timing errors use the ring buffer only.
-- Test boot (`Q9M_BOOT=test`): the register check reports `D2` changes of `Q$Q9Dbg` (sub functions
-  return values in `D2`); `Q9M_RegChkExempt` should list them.

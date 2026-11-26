@@ -65,7 +65,12 @@ that are byte identical, apart from equal-length text changes (English messages,
 
 ## Open points
 
-- **Task code** (descriptor based tasks) of the previous kernel is not taken over yet.
+- **Not taken over on purpose:** the never merged trace helpers of the previous repository
+  (`q9trace_desc.c/.h`, a C trace command, `q9kernel_offsets.h`); they are superseded by
+  `tests/modules/trace.a`, `tools/q9trace_decode.py` and the layout checks of the build.
+- **Rare hang with a 1 ms tick:** the login test under interrupt injection hangs in about one of six
+  runs in an intercept test program (`icptrte`, `icptsleep`: a signal arrives while the intercept
+  routine still runs). Seen with the previous kernel as well; not found yet.
 - **Not taken over:** `mbr.c`, `q9ident.c`, `q9moduleheader.c/.h/.a` with its test, `q9sysglob.a`
   (not part of the build).
 - **Names kept for compatibility:** module name `q9kernel`; the system global names `Q9_D_*`; the
@@ -74,8 +79,6 @@ that are byte identical, apart from equal-length text changes (English messages,
 - **Text changes:** some outputs of the kernel and the test programs are English now (e.g.
   "Hello from Q9-OS", the `trace` messages and names `Q$...`); scripts outside this folder that look
   for the old texts must be adapted.
-- **Register check in the test boot:** `Q$Q9Dbg` returns values in `D2`, which the register check
-  reports (`!R`); `Q9M_RegChkExempt` should list them.
 - **Candidates for `kernel_common/`** (parts with an x86 counterpart; decided together, until then
   they stay here):
 
