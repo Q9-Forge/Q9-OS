@@ -148,6 +148,7 @@ static int sim_inits;
 static int sim_terms;
 static int sim_fm_calls;
 static Q9IOMAN_Addr sim_fm_entry;
+static unsigned sim_cproc_at_call;         // PD_CPR while the file manager runs
 static unsigned long sim_count_at_call;
 static unsigned long sim_port_at_init;
 
@@ -224,6 +225,16 @@ Q9IOMAN_u32 q9ioman_68k_unlink(Q9IOMAN_Addr module)
     return Q9_ERR_MNF;
 }
 
+// Path busy wait (q9ioman_68k_svc.c on the target): the host runs one process, so an owner
+// other than the caller counts as gone.
+Q9IOMAN_u16 q9ioman_68k_wait_owner(Q9IOMAN_u16 owner, Q9IOMAN_u16 self, int *gone)
+{
+    (void)owner;
+    (void)self;
+    *gone = 1;
+    return 0;
+}
+
 Q9IOMAN_u32 q9ioman_68k_alloc(Q9IOMAN_u32 size, Q9IOMAN_Addr *address, Q9IOMAN_u32 *granted)
 {
     int i;
@@ -281,6 +292,7 @@ Q9IOMAN_u32 q9ioman_68k_fm_call(Q9IOMAN_Addr entry, Q9IOMAN_Addr path_desc, Q9IO
     ++sim_fm_calls;
     sim_fm_entry = entry;
     sim_count_at_call = get16((const unsigned char *)path_desc, Q9IOMAN_PD_COUNT);
+    sim_cproc_at_call = get16((const unsigned char *)path_desc, Q9IOMAN_PD_CPROC);
     return sim_fm_error;
 }
 
@@ -489,7 +501,8 @@ static void test_paths(void)
     pd1 = (const unsigned char *)slots[0].pd;
     expect("descriptor number and mode", get16(pd1, Q9IOMAN_PD_NUMBER) == 33 &&
                                          pd1[Q9IOMAN_PD_MODE] == 1);
-    expect("descriptor caller", get16(pd1, Q9IOMAN_PD_CPROC) == 7 &&
+    expect("descriptor caller", sim_cproc_at_call == 7 &&
+                                get16(pd1, Q9IOMAN_PD_CPROC) == 0 &&
                                 get16(pd1, Q9IOMAN_PD_LPROC) == 7 &&
                                 get32(pd1, Q9IOMAN_PD_FRAME) == 0x1000 &&
                                 get32(pd1, Q9IOMAN_PD_USER) == 0x00010002UL);
@@ -515,7 +528,9 @@ static void test_paths(void)
     expect("read forwarded",
            q9ioman_68k_devpath_call(&t, p1, 0x89, 0x2000, &caller, &error) == Q9IOMAN_OK &&
            sim_fm_entry == fm + FM_TABLE + 0x20 + 8 * 6);
-    expect("read refreshes caller", get16(pd1, Q9IOMAN_PD_CPROC) == 9 &&
+    expect("read refreshes caller", sim_cproc_at_call == 9 &&
+                                    get16(pd1, Q9IOMAN_PD_CPROC) == 0 &&
+                                    get16(pd1, Q9IOMAN_PD_LPROC) == 9 &&
                                     get32(pd1, Q9IOMAN_PD_FRAME) == 0x2000);
     sim_fm_error = 0xd3;
     expect("file manager error passed on",

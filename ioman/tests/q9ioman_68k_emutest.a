@@ -7,7 +7,7 @@
 *               line "<section> <key>=<hex>" directly on DUART channel A; the expected lines
 *               are listed in q9ioman_68k_emutest.py.
 * Owner:        cla / afoe
-* Version:      0.10
+* Version:      0.11
 *
 * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 *
@@ -16,6 +16,7 @@
 * Date    | Ver.| Description                                                              | By
 *---------+-----+--------------------------------------------------------------------------+------
 * 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+* 26-11-26| 0.11| Section par: two children use /dd at the same time                        | cla
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * Sections:
@@ -25,9 +26,11 @@
 *   term  /term through the file manager SCF and the console driver
 *   rbf   /dd/SYS/motd through the file manager RBF; the image holds "q9 rbf ok",CR
 *   exit  a child exits with an open path; the kernel must close it
+*   par   two children open, read and close /dd/SYS/motd in turns, giving up the CPU between
+*         the calls, so both hold a path on the device at the same time
 *
 * The program is linked as "sysgo". Started with the parameter "c" it plays the child of the
-* exit section.
+* exit section, with "p" a child of the par section.
 
 Q9_MT_PROGRAM   equ     1               module type: program
 Q9_ML_OBJECT    equ     1               language: object code
@@ -65,6 +68,7 @@ ET_TERM_PORT    equ     $fffff000       port of the console descriptor
 ET_NIL_PORT     equ     $ff000000       port of the "nil" descriptor
 ET_STD_MARK     equ     $7ffe           placeholder for the standard paths 0..2
 ET_BUF_SIZE     equ     48
+ET_PAR_ROUNDS   equ     8               par: open/read/close rounds of each child
 
         psect   q9iotest,(Q9_MT_PROGRAM<<8)!Q9_ML_OBJECT,(Q9_MA_REENT<<8)!1,1,$800,ET_Start
 
@@ -76,7 +80,8 @@ ET_Unused:
 *--------------------------------------------------------------------------------------------------
 * Function:     ET_Start
 * Description:  Program entry. With the parameter "c" it opens the RBF file, reads from it and
-*               exits without closing the path; otherwise it runs all sections and then sleeps.
+*               exits without closing the path; with "p" it runs ET_ParChild; otherwise it runs
+*               all sections and then sleeps.
 * Parameter:    A5                               parameter string
 *               D5                               parameter size
 * Return:       never (the child exits with status 0 or the error of the open)
@@ -84,6 +89,8 @@ ET_Unused:
 ET_Start:
         cmpi.l  #2,d5
         bcs.s   ET_Main
+        cmpi.b  #$70,(a5)                       "p"
+        beq     ET_ParChild
         cmpi.b  #$63,(a5)                       "c"
         bne.s   ET_Main
         moveq   #1,d0
@@ -419,6 +426,53 @@ ET_RbDone:
         bsr     ET_Say
 ET_ExDone:
 
+* --- par: two children use /dd at the same time ---
+        bsr     ET_Regs
+        moveq   #0,d5                           D5 = forks started
+        moveq   #0,d7                           D7 = OR of all fork errors and exit states
+ET_PaFork:
+        moveq   #0,d0
+        moveq   #0,d1
+        moveq   #ET_ParParamEnd-ET_ParParam,d2
+        moveq   #0,d3
+        moveq   #0,d4
+        lea     ET_Self(pc),a0
+        lea     ET_ParParam(pc),a1
+        trap    #0
+        dc.w    Q9_SVC_FORK
+        bcs.s   ET_PaForkBad
+        addq.w  #1,d5
+        bra.s   ET_PaForkNext
+ET_PaForkBad:
+        or.b    d1,d7
+ET_PaForkNext:
+        cmpi.w  #1,d5
+        bls.s   ET_PaForkMore
+        bra.s   ET_PaForked
+ET_PaForkMore:
+        tst.b   d7
+        beq.s   ET_PaFork                       until two children run or a fork failed
+ET_PaForked:
+        move.l  d7,d1
+        lea     ET_TxPaFork(pc),a0
+        bsr     ET_Say
+ET_PaWait:
+        tst.w   d5
+        beq.s   ET_PaWaited
+        trap    #0
+        dc.w    Q9_SVC_WAIT                     D1.w = exit status of a child
+        or.b    d1,d7
+        subq.w  #1,d5
+        bra.s   ET_PaWait
+ET_PaWaited:
+        move.l  d7,d1
+        lea     ET_TxPaSt(pc),a0
+        bsr     ET_Say
+        lea     ET_DevDD(pc),a0
+        bsr     ET_Users
+        lea     ET_TxPaUsers(pc),a0
+        bsr     ET_Say
+
 * --- restore the standard paths, final line, idle ---
         bsr     ET_Regs
         lea     ET_BUF_SIZE(sp),sp
@@ -432,6 +486,59 @@ ET_Idle:
         trap    #0
         dc.w    Q9_SVC_SLEEP
         bra.s   ET_Idle
+
+*--------------------------------------------------------------------------------------------------
+* Function:     ET_ParChild
+* Description:  Child of the par section: ET_PAR_ROUNDS times open /dd/SYS/motd, read it and
+*               close it, with Q$Sleep 1 (give up the CPU) after the open and after the read, so
+*               the other child's calls fall between them. Checks the bytes read.
+* Parameter:    none
+* Return:       never; exit status 0, the error of a failed call, or $EE for wrong data
+*--------------------------------------------------------------------------------------------------
+ET_ParChild:
+        lea     -32(sp),sp
+        moveq   #ET_PAR_ROUNDS-1,d7
+ET_PcRound:
+        moveq   #1,d0
+        lea     ET_RbfName(pc),a0
+        trap    #0
+        dc.w    Q9_IO_OPEN
+        bcs.s   ET_PcExit
+        move.w  d0,d6
+        bsr.s   ET_PcYield
+        move.w  d6,d0
+        moveq   #32,d1
+        movea.l sp,a0
+        trap    #0
+        dc.w    Q9_IO_READ
+        bcs.s   ET_PcExit
+        cmpi.l  #ET_RbExpectEnd-ET_RbExpect,d1
+        bne.s   ET_PcBad
+        movea.l sp,a0
+        lea     ET_RbExpect(pc),a1
+        moveq   #ET_RbExpectEnd-ET_RbExpect-1,d0
+ET_PcCmp:
+        cmpm.b  (a0)+,(a1)+
+        bne.s   ET_PcBad
+        dbra    d0,ET_PcCmp
+        bsr.s   ET_PcYield
+        move.w  d6,d0
+        trap    #0
+        dc.w    Q9_IO_CLOSE
+        bcs.s   ET_PcExit
+        dbra    d7,ET_PcRound
+        moveq   #0,d1
+        bra.s   ET_PcExit
+ET_PcBad:
+        move.w  #$ee,d1
+ET_PcExit:
+        trap    #0
+        dc.w    Q9_SVC_EXIT
+ET_PcYield:
+        moveq   #1,d0
+        trap    #0
+        dc.w    Q9_SVC_SLEEP
+        rts
 
 *--------------------------------------------------------------------------------------------------
 * Function:     ET_AttRun
@@ -737,6 +844,8 @@ ET_HelloEnd:
 ET_Self:        dc.b    "sysgo",0
 ET_ChildParam:  dc.b    "c",$0d
 ET_ChildParamEnd:
+ET_ParParam:    dc.b    "p",$0d
+ET_ParParamEnd:
 ET_DevTerm:     dc.b    "term",0
 ET_DevNone:     dc.b    "nodev",0
 ET_DevNil:      dc.b    "nil",0
@@ -795,6 +904,9 @@ ET_TxRbUsers:   dc.b    "rbf users=",0
 ET_TxExFork:    dc.b    "exit fork cc=",0
 ET_TxExSt:      dc.b    "exit st=",0
 ET_TxExUsers:   dc.b    "exit users=",0
+ET_TxPaFork:    dc.b    "par fork err=",0
+ET_TxPaSt:      dc.b    "par st=",0
+ET_TxPaUsers:   dc.b    "par users=",0
 ET_TxDone:      dc.b    "done ",0
 
         endsect
