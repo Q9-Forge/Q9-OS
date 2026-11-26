@@ -45,7 +45,7 @@ Die Datenstrukturen stehen in `include/q9io_x86.h`,
 | `Q$Ioexit` (133) | beim Prozessende: Prozess-ID (+12), erster zu schließender Pfad (+16); Bit 31 = Pfade behalten (`Q$Chain`) | fest (`Q9X_IOEXIT_*`, `Q9_IOEXIT_KEEP_PATHS`) |
 | I/O-Daten des Prozesses | Zeiger auf den `Q9_IoProc` im Prozessdatensatz bei `+0x24`; er gehört dem IOMan | fest (`Q9X_PDA_IO`) |
 | Wer setzt den Zeiger? | der IOMan in `Q$Iofork` (er legt den `Q9_IoProc` an), Freigabe in `Q$Ioexit`; der Kernel schreibt das Feld nie | fest (beobachtet: `Q$GIOProc` liefert denselben Zeiger, der im Prozessdatensatz bei `+0x24` steht; Kernel-Code liest/schreibt `Q9X_PDA_IO` nicht) |
-| Threads | `Q9_IoProc.path_threads` je Pfad | **offen**: Rolle bei Threads klären |
+| Threads | Die Threads eines Prozesses teilen seinen I/O-Prozessdeskriptor: Ein Pfad, den ein Thread öffnet, steht in derselben Pfadtabelle und kann von jedem Thread geschlossen werden. `Q9_IoProc.path_threads[]`, `exec_dir_thread` und `data_dir_thread` („representative process threads“ im Original) bleiben 0 | fest (`q9iothr`: Auch nach `Q$Open` und `Q$ChgDir` eines zweiten Threads setzt der vorhandene IOMan keines der Felder) |
 
 ## 4. Geräte und Pfade (im IOMan)
 
@@ -108,6 +108,7 @@ der Test endet ohne Speicherleck und verhält sich wie der vorhandene IOMan.
 - `q9iol` (Systemzustand) mit `Q9X_INPUT='hello\r'` und `Q9X_INPUT_DELAY=4`, mit `Q9X_PARAMS=s` als Gegenprobe über einen zweiten eigenen Pfad – Pfadsperre und `cur_process` während und nach einem Dateimanager-Aufruf, der schläft; Gerätesperren
 
 - `q9iosv` – Dienst-Tabellen: Dienste nur für den Systemzustand aus dem Benutzerzustand, `Q$CIOProc`, `Q$SGetSt`, Blockedition 2 bei `Q$Close`; das Kind `q9iol t<n>` prüft im Systemzustand `Q$TranPN`, `Q$GIOProc` und `Q$IODel`
+- `q9iothr` – Thread-Felder: ein zweiter Thread öffnet einen Pfad (mit `Q9X_PARAMS=d` und den Modulen `rbf ram r0`: wechselt das Ausführungsverzeichnis); `Q$CIOProc` zeigt die Felder
 
 `ioman/ioman_x86/run_compare.sh` (mit `Q9X_ORIG_DIR`) lässt alle Tests mit beiden IOMans laufen und vergleicht die Schrittzeilen. Alle enden mit TEST PASS und derselben Ausgabe wie mit dem vorhandenen IOMan; ausgenommen sind nur die Zeilen des bewusst nicht angebotenen Rückrufs (Punkt 8).
 
@@ -118,7 +119,7 @@ der Test endet ohne Speicherleck und verhält sich wie der vorhandene IOMan.
 3. ~~Sync-Wörter~~ – geklärt, siehe Abschnitt 4
 4. ~~Lage von Geräteliste und Pfadtabelle bestätigen~~ – geklärt, siehe Abschnitt 4 (`Q$GetDL`, `Q$GetPD`)
 5. ~~Wer den I/O-Zeiger setzt~~ – geklärt, siehe Abschnitt 3
-6. Rolle der Thread-Felder in `Q9_IoProc`
+6. ~~Rolle der Thread-Felder in `Q9_IoProc`~~ – sie bleiben 0, wie beim vorhandenen IOMan, siehe Abschnitt 3
 7. ~~Sperren: Besitzerfeld und das Nehmen der Sperren um Dateimanager-Aufrufe~~ – Prozess-ID; der IOMan hält die Pfadsperre während jedes Dateimanager-Aufrufs, siehe Abschnitt 4
 8. ~~Rückruf (`callback`)~~ – bewusst nicht angeboten: Keiner der vorhandenen Dateimanager nutzt ihn (Maschinencode von `cdfm`, `nullfm`, `pcf`, `pipeman`, `pkman`, `rbf`, `scf`, `spf`), siehe Abschnitt 5. Neu zu prüfen, sobald ein Dateimanager ihn verwendet
 9. ~~`Q$GetStt` mit dem Pfadoptionscode auf `/t1` liefert `QErr$Param`~~ – geklärt, siehe Abschnitt 5 (`SS_PATHOPT`): Der Code ist 0, der Block wie angenommen; SCF verlangt einen Puffer von mindestens 0x1A2 Byte, getestet waren nur 1 … 128. Das `0xB2` von rbf ist `E_BUF2SMALL`: rbf verlangt mindestens 88 Byte

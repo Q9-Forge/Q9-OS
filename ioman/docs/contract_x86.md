@@ -45,7 +45,7 @@ and `include/q9fman_x86.h`.
 | `Q$Ioexit` (133) | at process end: process ID (+12), first path to close (+16); bit 31 = keep the paths (`Q$Chain`) | fixed (`Q9X_IOEXIT_*`, `Q9_IOEXIT_KEEP_PATHS`) |
 | I/O data of the process | pointer to the `Q9_IoProc` in the process data record at `+0x24`; it belongs to the IOMan | fixed (`Q9X_PDA_IO`) |
 | Who sets the pointer? | the IOMan in `Q$Iofork` (it creates the `Q9_IoProc`), released in `Q$Ioexit`; the kernel never writes the field | fixed (observed: `Q$GIOProc` returns the pointer found in the process data record at `+0x24`; kernel code does not touch `Q9X_PDA_IO`) |
-| Threads | `Q9_IoProc.path_threads` per path | **open**: role with threads |
+| Threads | The threads of a process share its I/O process descriptor: a path a thread opens is in the same path table and any thread can close it. `Q9_IoProc.path_threads[]`, `exec_dir_thread` and `data_dir_thread` ("representative process threads" in the original) stay 0 | fixed (`q9iothr`: the existing IOMan sets none of the fields, also after `Q$Open` and `Q$ChgDir` of a second thread) |
 
 ## 4. Devices and paths (inside the IOMan)
 
@@ -108,6 +108,7 @@ ends without a memory leak and behaves like the existing IOMan.
 - `q9iol` (system state) with `Q9X_INPUT='hello\r'` and `Q9X_INPUT_DELAY=4`, with `Q9X_PARAMS=s` as a cross-check through a second path of its own – path lock and `cur_process` during and after a file manager call that sleeps; device locks
 
 - `q9iosv` – service tables: services for system state only called from user state, `Q$CIOProc`, `Q$SGetSt`, block edition 2 for `Q$Close`; the child `q9iol t<n>` checks `Q$TranPN`, `Q$GIOProc` and `Q$IODel` in system state
+- `q9iothr` – thread fields: a second thread opens a path (with `Q9X_PARAMS=d` and the modules `rbf ram r0`: changes the execution directory); `Q$CIOProc` shows the fields
 
 `ioman/ioman_x86/run_compare.sh` (with `Q9X_ORIG_DIR`) runs all tests with both IOMans and compares the step lines. All end with TEST PASS and the same output as with the existing IOMan; only the lines of the deliberately not offered callback (item 8) are left out.
 
@@ -118,7 +119,7 @@ ends without a memory leak and behaves like the existing IOMan.
 3. ~~Sync words~~ – settled, see section 4
 4. ~~Confirm where device list and path table live~~ – settled, see section 4 (`Q$GetDL`, `Q$GetPD`)
 5. ~~Who sets the I/O pointer~~ – settled, see section 3
-6. Role of the thread fields in `Q9_IoProc`
+6. ~~Role of the thread fields in `Q9_IoProc`~~ – they stay 0, as with the existing IOMan, see section 3
 7. ~~Locks: owner field and taking the locks around file manager calls~~ – process ID; the IOMan holds the path lock during every file manager call, see section 4
 8. ~~Callback~~ – deliberately not offered: none of the existing file managers uses it (machine code of `cdfm`, `nullfm`, `pcf`, `pipeman`, `pkman`, `rbf`, `scf`, `spf`), see section 5. To be checked again once a file manager uses it
 9. ~~`Q$GetStt` with the path option code on `/t1` returns `QErr$Param`~~ – settled, see section 5 (`SS_PATHOPT`): the code is 0 and the block is as assumed; SCF needs a buffer of at least 0x1A2 bytes, only 1 … 128 had been tried. rbf's `0xB2` is `E_BUF2SMALL`: rbf needs at least 88 bytes
