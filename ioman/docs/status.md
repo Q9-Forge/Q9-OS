@@ -42,10 +42,19 @@ the owner wakes its waiters when it leaves a service of the manager. `Q$IODel` r
 the device table uses. All three are checked by `tests/q9ioman_68k_svctest.c` in the emulator
 (the real wait of `Q$IOQu` only through the image tests).
 
+## Kept as in the original
+
+- **Directory devices stay attached.** `Q$ChgDir` gives the new directory device one user and
+  keeps the user of the old one; `Q$Fork` copies the directory fields (`$148..$167`) without a
+  user of its own, and process end does not touch them. A device that once served as a directory
+  is therefore never ended. This is how the reference system works: the reference kernel copies
+  the 32 bytes at fork and has no other access to them, and the reference I/O manager's
+  `I$ChgDir` raises `V$USRS` of the new device (saturating at `$FFFF`) and never lowers the old
+  one (checked against the 68k reference boot file). Counting directory users exactly would need a
+  new fork and exit hook between kernel and manager; not planned.
+
 ## Open items
 
-- A process gets copies of the directory fields at `Q$Fork` without a device user of its own;
-  `Q$ChgDir` therefore keeps the user of the old directory (devices are never ended by it).
 - Size of the device table from the init module instead of a fixed 16 entries.
 - Locking: the tables are not protected against preemption. Calls must stay serialized until
   the kernel offers a lock; nested calls from a backend (re-entrance) are already handled.
