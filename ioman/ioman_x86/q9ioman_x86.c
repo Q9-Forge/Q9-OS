@@ -7,7 +7,7 @@
 //               numbers 0..31 of its I/O process descriptor, which map to system path numbers
 //               1..Q9IOX_MAX_PATHS-1 of the path table.
 // Owner:        cla / afoe
-// Version:      0.13
+// Version:      0.14
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -19,6 +19,7 @@
 // 26-11-25| 0.11| Named constants instead of numbers (service records, editions, devtype)  | cla
 // 26-11-26| 0.12| Kernel lock for the device (Q$CrLk), path lock prepared like a kernel lock| cla
 // 26-11-26| 0.13| Relative names, Q$ChgDir, Q$MakDir, Q$Delete, Q$Attach, Q$Detach; device users| cla
+// 26-11-26| 0.14| Q$GetDL                                                                  | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_x86.h"
@@ -901,6 +902,10 @@ uint32_t q9iox_service(Q9IOX_State *st, uint8_t *block, uint8_t *proc, void *fra
         put32(block, Q9_IO_GIOPROC_IOP, (uint32_t)(uintptr_t)*slot);
         return ERR_OK;
     }
+    case Q9_IO_GETDL:
+        // the device list: first entry, the others through Q9_DevList.next
+        put32(block, Q9_IO_GETDL_DEV, (uint32_t)(uintptr_t)st->devices);
+        return ERR_OK;
     case Q9_IO_GETPD: {
         uint32_t sys = get32(block, Q9_IO_GETPD_PATH);
         if (sys == 0U || sys >= Q9IOX_MAX_PATHS || st->paths[sys] == 0)
@@ -927,7 +932,7 @@ uint32_t q9iox_init(Q9IOX_State *st, uint8_t *globals)
         Q9_IO_OPEN, Q9_IO_CREATE, Q9_IO_CLOSE, Q9_IO_READ, Q9_IO_READLN, Q9_IO_WRITE,
         Q9_IO_WRITLN, Q9_IO_SEEK, Q9_IO_GETSTAT, Q9_IO_SETSTAT, Q9_IO_IOFORK, Q9_IO_IOEXIT,
         Q9_IO_GIOPROC, Q9_IO_GETPD, Q9_IO_DUP, Q9_IO_CHGDIR, Q9_IO_MAKDIR, Q9_IO_DELETE,
-        Q9_IO_ATTACH, Q9_IO_DETACH
+        Q9_IO_ATTACH, Q9_IO_DETACH, Q9_IO_GETDL
     };
     uint32_t n = sizeof(codes) / sizeof(codes[0]);
     uint8_t b[Q9X_PB_MAXSIZE];

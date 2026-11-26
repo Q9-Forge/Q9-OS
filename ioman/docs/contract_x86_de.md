@@ -48,10 +48,10 @@ Die Datenstrukturen stehen in `include/q9io_x86.h`,
 
 | Punkt | Festlegung | Status |
 |---|---|---|
-| Geräteliste | doppelt verkettete Liste von `Q9_DevList`, im statischen Speicher des IOMan | **offen**: bestätigen, dass sie nicht in den Systemglobalen liegt |
+| Geräteliste | doppelt verkettete Liste von `Q9_DevList` im statischen Speicher des IOMan; Programme holen sie mit `Q$GetDL` (147: erster Eintrag bei +12, die übrigen über `next`) | fest (`q9iod`: das angemeldete Gerät wird mit beiden IOMans über `Q$GetDL` gefunden) |
 | Pfadtabelle | systemweite Tabelle der Pfaddeskriptoren, Größe nach Abschnitt 1 | fest (Grundsatz), Layout intern |
 | Sync-Wörter | `Q9_IoProc.sync` = `0x496F496F` („IoIo“, `Q9_IOPROC_SYNC`); `Q9_DevList.sync` setzt der vorhandene IOMan nicht (0) – Dateimanager verlassen sich also nicht darauf | fest (beobachtet mit `ioman`/`scf`) |
-| Sperren | `Q9_DevList.lock` und `Q9_PathCom.lock` sind Sperrsätze zu 16 Byte wie die des Kernels (`Q$CrLk` … `Q$RelLk`, 134–137) | **offen**: Der Kernel führt bei `+4` die Prozess-ID des Besitzers, `Q9_Lock` deklariert dort einen Prozessdeskriptor-Zeiger – abgleichen; Benutzung durch den IOMan klären |
+| Sperren | `Q9_DevList.lock` und `Q9_PathCom.lock` sind Sperrsätze zu 16 Byte wie die des Kernels (`Q$CrLk` … `Q$RelLk`, 134–137); der Besitzer bei `+4` ist eine Prozess-ID (`Q9_Lock.owner` ist `Q9_ProcessId`); das Gerät nutzt die Kernel-Sperre in `lock_id`, die Pfadsperre wird leer vorbereitet; der IOMan nimmt beide selbst noch nicht (Aufrufe bleiben serialisiert) | fest (Aufbau); das Nehmen der Sperren um Dateimanager-Aufrufe folgt mit gleichzeitiger I/O |
 | Gerätedeskriptor | I/O-Teil `Q9_DevDesc` am `exec`-Offset des Deskriptors; danach Konstanten von Dateimanager und Treiber | fest (`q9io_x86.h`) |
 | Statischer Speicher | IOMan legt den statischen Speicher von Dateimanager, Treiber und logischer Einheit an (Größe `data` des Moduls) und füllt ihn mit `Q$InitData`; `fm_globals`/`drv_globals` = Blockanfang, `fm_static`/`drv_static`/`unit_static` = Anfang + `share` des Moduls (beim Dateimanager seine Einsprungtabelle); danach ruft der IOMan einmal den `exec`-Einsprung des Dateimanagers (EBX = Globals, kein Argument, EAX = 0 bereit); den Treiber initialisiert der Dateimanager in seinem Attach-Einsprung | fest (Meilenstein 2 mit `rbf`/`ram`: ohne den `exec`-Aufruf liefert rbf beim Attach keine Fehlernummer; `ram` hat `share` = 4) |
 | Gerätebenutzer | `intended_users` zählt Benutzer (jedes `Q$Attach`, jeder Pfad); `use_count` zählt offene Pfade. Jedes Attach eines bekannten Geräts ruft den Attach-Einsprung erneut, jede Freigabe den Detach-Einsprung; das Gerät endet, wenn `intended_users` ohne offene Pfade 0 wird. Eine RAM-Disk behält ihre Dateien deshalb nur, solange jemand sie hält (`Q$Attach`) | fest (Meilenstein 2) |
@@ -107,9 +107,9 @@ Alle drei enden mit TEST PASS und derselben Ausgabe wie mit dem vorhandenen IOMa
 1. ~~Parameterblöcke der I/O-Dienste~~ – geklärt, siehe Abschnitt 2
 2. ~~Aufrufkonvention der Dateimanager-Einstiege~~ – geklärt, siehe Abschnitt 5
 3. ~~Sync-Wörter~~ – geklärt, siehe Abschnitt 4
-4. Lage von Geräteliste und Pfadtabelle bestätigen
+4. ~~Lage von Geräteliste und Pfadtabelle bestätigen~~ – geklärt, siehe Abschnitt 4 (`Q$GetDL`, `Q$GetPD`)
 5. ~~Wer den I/O-Zeiger setzt~~ – geklärt, siehe Abschnitt 3
 6. Rolle der Thread-Felder in `Q9_IoProc`
-7. Sperren: Besitzerfeld (Prozess-ID oder Deskriptor-Zeiger) und Benutzung durch den IOMan
+7. ~~Sperren: Besitzerfeld (Prozess-ID oder Deskriptor-Zeiger)~~ – Prozess-ID, siehe Abschnitt 4; das Nehmen der Sperren um Dateimanager-Aufrufe ist noch offen
 8. ~~Rückruf (`callback`) im ersten Meilenstein nötig?~~ – nein, siehe Abschnitt 5
-9. `Q$GetStt` mit dem Pfadoptionscode (`SS_PATHOPT`, 0) auf `/t1` liefert bei jeder Puffergröße `QErr$Param` (0xE1), mit unserem **und** dem vorhandenen IOMan: klären, was der Dateimanager im Optionsblock erwartet
+9. `Q$GetStt` mit dem Pfadoptionscode (`SS_PATHOPT`, 0) auf `/t1` liefert `QErr$Param` (0xE1) mit unserem IOMan **und** dem vorhandenen. Ausgeschlossen: Puffergröße (1 … 128), Reihenfolge der beiden Blockfelder, ein direkter Pufferzeiger, der Kernel-Hook für Pufferprüfungen (während des Aufrufs scheitert kein Kerneldienst). SCF selbst lehnt ab; nächster Schritt: derselbe Aufruf auf `/r0` (rbf)
