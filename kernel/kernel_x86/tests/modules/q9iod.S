@@ -12,7 +12,7 @@
 //               <value>"); the process ends with the error number of the first failing step that
 //               must succeed, 0 when all pass.
 // Owner:        cla / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -23,6 +23,7 @@
 // 26-11-26| 0.10| Initial version                                                          | cla
 // 26-11-26| 0.11| Device list through Q$GetDL                                              | cla
 // 26-11-26| 0.12| Path options of a file (rbf needs at least 88 bytes)                     | afoe
+// 26-11-26| 0.13| Attach shows 01 for a device table entry instead of its address        | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
@@ -302,6 +303,9 @@ base:
     call name_call
     movl ATTACH_DEV(%edi), %ecx
     movl %ecx, W_DEV(%edi)
+    testl %ecx, %ecx                            // shown as 01 when an entry came back (its
+    setnz %cl                                   // address differs between I/O managers)
+    movzbl %cl, %ecx
     movl $(st_attach - base), %edx
     call report
     testl %eax, %eax

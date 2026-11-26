@@ -1,0 +1,89 @@
+#!/bin/sh
+#-------------------------------------------------------------------------------------------------
+# File:         run_compare.sh
+#
+# Description:  Compare the x86 I/O manager of this repository with the existing one: every I/O
+#               test module runs in QEMU (kernel/kernel_x86/run_qemu_orig.sh) once with the
+#               existing "ioman" from Q9X_ORIG_DIR and once with ours; the step lines of the test
+#               modules ("q9io...: <step> <error> <value>") must match, except for the known
+#               differences below (decided in ioman/docs/contract_x86.md).
+# Owner:        cla / afoe
+# Version:      0.10
+#
+# This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+#
+# Edition History
+#---------+-----+--------------------------------------------------------------------------+------
+# Date    | Ver.| Description                                                              | By
+#---------+-----+--------------------------------------------------------------------------+------
+# 26-11-26| 0.10| Initial version                                                          | afoe
+#---------+-----+--------------------------------------------------------------------------+------
+#
+# Usage: Q9X_ORIG_DIR=/path/to/the/modules sh run_compare.sh [test...]
+#   Tests: q9io q9io-echo q9iot q9iod q9iol q9iol-s q9iosv (default: all).
+#   Q9X_COMPARE_WORK is the work directory (default /tmp/q9ioxc); keep it short, QEMU's monitor
+#   socket path must stay below 104 bytes. Exit status: number of tests whose output differs
+#   or that do not end with TEST PASS.
+
+set -u
+
+[ -n "${Q9X_ORIG_DIR:-}" ] || { echo "set Q9X_ORIG_DIR" >&2; exit 2; }
+here=$(cd "$(dirname "$0")" && pwd)
+kernel=$(cd "$here/../../kernel/kernel_x86" && pwd)
+work=${Q9X_COMPARE_WORK:-/tmp/q9ioxc}
+mkdir -p "$work"
+
+sh "$here/build.sh" > "$work/build.log" 2>&1 || { tail -20 "$work/build.log"; exit 1; }
+own=$here/build/ioman
+
+# test: name, first process, parameters, COM1 input, input delay, modules after the I/O manager
+spec() {
+    case "$1" in
+        q9io)      echo "q9io|q9 test|||scf picsub sc16550 t1" ;;
+        q9io-echo) echo "q9io|echo hello from echo|||scf picsub sc16550 t1 echo csl" ;;
+        q9iot)     echo 'q9iot|q9 test|hello\rxyz||scf picsub sc16550 t1' ;;
+        q9iod)     echo "q9iod|q9 test|||rbf ram r0" ;;
+        q9iol)     echo 'q9iol|q9 test|hello\r|4|scf picsub sc16550 t1' ;;
+        q9iol-s)   echo 'q9iol|s|hello\r|4|scf picsub sc16550 t1' ;;
+        q9iosv)    echo "q9iosv|q9 test|||scf picsub sc16550 t1" ;;
+        *)         return 1 ;;
+    esac
+}
+
+# run: test, I/O manager, work directory; prints the step lines to <dir>.steps
+run() {
+    IFS='|' read -r first params input delay modules <<EOF
+$(spec "$1")
+EOF
+    # shellcheck disable=SC2086
+    (cd "$kernel" && Q9X_PARAMS="$params" Q9X_INPUT="$input" Q9X_INPUT_DELAY="${delay:-3}" \
+        Q9X_WORK="$3" Q9X_QEMU_TIMEOUT=40 \
+        sh run_qemu_orig.sh "$first" "$2" $modules > "$3.log" 2>&1)
+    grep -a -o -E "q9io[a-z]*: .*|TEST (PASS|FAIL)|hello from echo" "$3/serial.log" 2>/dev/null \
+        | grep -a -v -E "$known" > "$3.steps"
+}
+
+# Known differences: steps whose lines are left out of the comparison.
+# - pdstate, callback (q9iol): contract item 8, the callback is not offered (no file manager uses it)
+known='^q9iol: (pdstate |callback)'
+
+tests=${*:-"q9io q9io-echo q9iot q9iod q9iol q9iol-s q9iosv"}
+failed=0
+n=0
+for t in $tests; do
+    spec "$t" > /dev/null || { echo "unknown test '$t'" >&2; exit 2; }
+    n=$((n + 1))
+    run "$t" ioman "$work/r$n"
+    run "$t" "$own" "$work/o$n"
+    if ! grep -q "TEST PASS" "$work/r$n.steps" || ! grep -q "TEST PASS" "$work/o$n.steps"; then
+        echo "$t: no TEST PASS (logs in $work/r$n, $work/o$n)"
+        failed=$((failed + 1))
+    elif diff "$work/r$n.steps" "$work/o$n.steps" > "$work/d$n.txt"; then
+        echo "$t: same as the existing I/O manager"
+    else
+        echo "$t: differs (< existing, > ours):"
+        sed -n 's/^[<>] /    &/p' "$work/d$n.txt"
+        failed=$((failed + 1))
+    fi
+done
+exit "$failed"
