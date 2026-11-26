@@ -1,0 +1,114 @@
+#!/usr/bin/expect -f
+#--------------------------------------------------------------------------------------------------
+# File:         run_pipe_test.exp
+#
+# Description:  Boots a test image with the real start process (sysgo -> startup -> tsmon ->
+#               login), logs on and runs shell pipelines between unique markers zq9b<n> ...
+#               zq9e<n>. Every step waits reading with expect, never with sleep, so the pty buffer
+#               of the emulator never fills.
+# Owner:        cla / afoe
+# Version:      0.10
+#
+# This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+#
+# Edition History
+#---------+-----+--------------------------------------------------------------------------+------
+# Date    | Ver.| Description                                                              | By
+#---------+-----+--------------------------------------------------------------------------+------
+# 26-11-26| 0.10| Initial version                                                          | cla
+#---------+-----+--------------------------------------------------------------------------+------
+#
+# Usage: run_pipe_test.exp <emulator root> <image> <log file>
+# Environment: Q9_TEST_TIMEOUT (seconds per wait step, default 90)
+# Exit: 0 = all steps reached, 2 = boot/login hangs, 3 = a command hangs
+#       ("PIPE-TEST: ..." in the log)
+#--------------------------------------------------------------------------------------------------
+
+set flux    [lindex $argv 0]
+set image   [lindex $argv 1]
+set logfile [lindex $argv 2]
+set timeout 90
+if {[info exists env(Q9_TEST_TIMEOUT)]} { set timeout $env(Q9_TEST_TIMEOUT) }
+# The serial interface takes characters slower than the emulator would feed a whole line.
+set send_slow {1 0.04}
+
+log_file -noappend $logfile
+set rom "$flux/local_images/roms/romimage.dev.running.BIN"
+spawn "$flux/build/macos/q9.exe" --rom $rom --cf $image
+
+#--------------------------------------------------------------------------------------------------
+# Function:     fail
+# Description:  Reports the failure, ends the emulator and exits.
+# Parameter:    code    exit code, msg  message
+# Return:       does not return
+#--------------------------------------------------------------------------------------------------
+proc fail {code msg} {
+    puts "\nPIPE-TEST: ERROR: $msg"
+    catch {exec kill -TERM [exp_pid]}
+    exit $code
+}
+
+expect {
+    -re {devices online}  {}
+    timeout               { fail 2 "no 'devices online' after ${timeout}s" }
+    eof                   { fail 2 "emulator ended during the boot" }
+}
+send -s "\r"
+expect {
+    -re {User name\?:}    {}
+    timeout               { fail 2 "no 'User name?:'" }
+    eof                   { fail 2 "emulator ended before the login" }
+}
+send -s "q9test\r"
+expect {
+    -re {logged on}       {}
+    timeout               { fail 2 "no 'logged on'" }
+    eof                   { fail 2 "emulator ended at the login" }
+}
+expect {
+    -re {\n\$ }           {}
+    timeout               { fail 2 "no shell prompt after the login" }
+    eof                   { fail 2 "emulator ended before the prompt" }
+}
+
+#--------------------------------------------------------------------------------------------------
+# Function:     run
+# Description:  Sends a command after a short quiet phase and waits for the next prompt, or with
+#               a marker for exactly that output line and then the prompt.
+# Parameter:    cmd     command line, marker  output line to wait for (optional)
+# Return:       -
+#--------------------------------------------------------------------------------------------------
+proc run {cmd {marker ""}} {
+    expect -timeout 1 eof
+    send -s "$cmd\r"
+    if {$marker eq ""} {
+        set pat {\n\$ }
+    } else {
+        set pat "\n${marker}\r?\n(.*?\n)?\\\$ "
+    }
+    expect {
+        -re $pat              {}
+        timeout               { fail 3 "no prompt after '$cmd'" }
+        eof                   { fail 3 "emulator ended after '$cmd'" }
+    }
+}
+
+#--------------------------------------------------------------------------------------------------
+# Function:     block
+# Description:  Runs a command between the markers zq9b<n> and zq9e<n>.
+# Parameter:    n       block number, cmd  command line
+# Return:       -
+#--------------------------------------------------------------------------------------------------
+proc block {n cmd} {
+    run "echo zq9b$n" "zq9b$n"
+    run $cmd
+    run "echo zq9e$n" "zq9e$n"
+}
+
+block 1 "echo q9pipeok ! grep q9pipeok"
+block 2 "dir /dd/CMDS ! grep echo"
+block 3 "dump /dd/CMDS/grep ! count -l"
+block 4 "list /dd/SYS/password ! grep q9test ! count -l"
+
+catch {exec kill -TERM [exp_pid]}
+exit 0

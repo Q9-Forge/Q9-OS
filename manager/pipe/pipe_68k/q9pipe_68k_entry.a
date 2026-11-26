@@ -33,7 +33,10 @@ R_D1            equ     4               register frame of the caller: D1
 ARG_REGS        equ     48              adapters: offset of the argument after 11 saved registers
 ARGS_DISPATCH   equ     20              q9pipe_dispatch: five long arguments
 
-        psect   pipeman,(Q9_MT_FLMGR<<8)!Q9_ML_OBJECT,((Q9_MA_REENT!Q9_MA_SUPER)<<8)!0,1,0,PipeEntTab
+PIPE_TYLAN      equ     (Q9_MT_FLMGR<<8)!Q9_ML_OBJECT           type and language
+PIPE_ATTREV     equ     ((Q9_MA_REENT!Q9_MA_SUPER)<<8)!0        attributes and revision
+
+        psect   pipeman,PIPE_TYLAN,PIPE_ATTREV,1,0,PipeEntTab
 
 *--------------------------------------------------------------------------------------------------
 * Entry table: 13 word offsets relative to the table, in the order Create, Open, MakDir, ChgDir,
