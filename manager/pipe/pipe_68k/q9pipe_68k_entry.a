@@ -1,0 +1,184 @@
+*--------------------------------------------------------------------------------------------------
+* File:         q9pipe_68k_entry.a
+*
+* Description:  Module header, entry table and register adapters of the pipe file manager
+*               (pipeman) between the file manager interface and the C code in q9pipe.c. Holds no
+*               logic of its own.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*
+* Calling convention of QCC: C functions carry the prefix "tc_", take their arguments on the
+* stack (first argument pushed first) and return in D0. They use D0/D1/A0/A1 and A5 as frame
+* pointer. Prototypes in C must not say "extern", which selects another convention.
+
+Q9_MT_FLMGR     equ     13              module type: file manager
+Q9_ML_OBJECT    equ     1               language: object code
+Q9_MA_REENT     equ     $80             attribute: re-entrant
+Q9_MA_SUPER     equ     $20             attribute: runs in system state
+Q9_SVC_SEND     equ     $0008           Q$Send
+Q9_SVC_SLEEP    equ     $000A           Q$Sleep
+Q9_SVC_PRSNAM   equ     $0010           Q$PrsNam
+Q9_SVC_SRQMEM   equ     $0028           Q$SRqMem
+Q9_SVC_SRTMEM   equ     $0029           Q$SRtMem
+R_D1            equ     4               register frame of the caller: D1
+ARG_REGS        equ     48              adapters: offset of the argument after 11 saved registers
+ARGS_DISPATCH   equ     20              q9pipe_dispatch: five long arguments
+
+PIPE_TYLAN      equ     (Q9_MT_FLMGR<<8)!Q9_ML_OBJECT           type and language
+PIPE_ATTREV     equ     ((Q9_MA_REENT!Q9_MA_SUPER)<<8)!0        attributes and revision
+
+        psect   pipeman,PIPE_TYLAN,PIPE_ATTREV,1,0,PipeEntTab
+
+*--------------------------------------------------------------------------------------------------
+* Entry table: 13 word offsets relative to the table, in the order Create, Open, MakDir, ChgDir,
+* Delete, Seek, Read, Write, ReadLn, WritLn, GetStat, SetStat, Close. Each entry loads its
+* number (OP_* in q9pipe.c) and goes to PipeCommon.
+*--------------------------------------------------------------------------------------------------
+PipeEntTab:
+        dc.w    PipeEnt0-PipeEntTab
+        dc.w    PipeEnt1-PipeEntTab
+        dc.w    PipeEnt2-PipeEntTab
+        dc.w    PipeEnt3-PipeEntTab
+        dc.w    PipeEnt4-PipeEntTab
+        dc.w    PipeEnt5-PipeEntTab
+        dc.w    PipeEnt6-PipeEntTab
+        dc.w    PipeEnt7-PipeEntTab
+        dc.w    PipeEnt8-PipeEntTab
+        dc.w    PipeEnt9-PipeEntTab
+        dc.w    PipeEnt10-PipeEntTab
+        dc.w    PipeEnt11-PipeEntTab
+        dc.w    PipeEnt12-PipeEntTab
+
+PipeEnt0:
+        moveq   #0,d0
+        bra     PipeCommon
+PipeEnt1:
+        moveq   #1,d0
+        bra     PipeCommon
+PipeEnt2:
+        moveq   #2,d0
+        bra     PipeCommon
+PipeEnt3:
+        moveq   #3,d0
+        bra     PipeCommon
+PipeEnt4:
+        moveq   #4,d0
+        bra     PipeCommon
+PipeEnt5:
+        moveq   #5,d0
+        bra     PipeCommon
+PipeEnt6:
+        moveq   #6,d0
+        bra     PipeCommon
+PipeEnt7:
+        moveq   #7,d0
+        bra     PipeCommon
+PipeEnt8:
+        moveq   #8,d0
+        bra     PipeCommon
+PipeEnt9:
+        moveq   #9,d0
+        bra     PipeCommon
+PipeEnt10:
+        moveq   #10,d0
+        bra     PipeCommon
+PipeEnt11:
+        moveq   #11,d0
+        bra     PipeCommon
+PipeEnt12:
+        moveq   #12,d0
+        bra     PipeCommon
+
+*--------------------------------------------------------------------------------------------------
+* Function:     PipeCommon
+* Description:  Calls q9pipe_dispatch(op, pd, proc, regs, glob). All registers except D0/D1 are
+*               kept for the caller.
+* Parameter:    D0 = entry number, A1 = path descriptor, A4 = process descriptor,
+*               A5 = register frame of the caller, A6 = system globals
+* Return:       Carry and D1.w = error number on error; on success D1 = D1 of the frame
+*--------------------------------------------------------------------------------------------------
+PipeCommon:
+        movem.l d2-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        move.l  a1,-(sp)
+        move.l  a4,-(sp)
+        move.l  a5,-(sp)
+        move.l  a6,-(sp)
+        bsr     tc_q9pipe_dispatch
+        lea     ARGS_DISPATCH(sp),sp
+        movem.l (sp)+,d2-d7/a0-a6
+        move.l  d0,d1
+        bne     PipeCommonErr
+        move.l  R_D1(a5),d1
+        andi    #$fe,ccr
+        rts
+PipeCommonErr:
+        ori     #1,ccr
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9pipe_k_prsnam, tc_q9pipe_k_srqmem, tc_q9pipe_k_srtmem, tc_q9pipe_k_sleep,
+*               tc_q9pipe_k_send
+* Description:  Kernel services for the C code: load D0, D1, A0, A1, A2 from the block, call the
+*               service and store the registers back on success.
+* Parameter:    unsigned long r[5]               register block D0, D1, A0, A1, A2
+* Return:       D0 = 0 with r updated, or the error number (r unchanged)
+*--------------------------------------------------------------------------------------------------
+tc_q9pipe_k_prsnam:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_REGS(sp),a3
+        movem.l (a3),d0-d1/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_PRSNAM
+        bra     PipeKDone
+tc_q9pipe_k_srqmem:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_REGS(sp),a3
+        movem.l (a3),d0-d1/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_SRQMEM
+        bra     PipeKDone
+tc_q9pipe_k_srtmem:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_REGS(sp),a3
+        movem.l (a3),d0-d1/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_SRTMEM
+        bra     PipeKDone
+tc_q9pipe_k_sleep:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_REGS(sp),a3
+        movem.l (a3),d0-d1/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_SLEEP
+        bra     PipeKDone
+tc_q9pipe_k_send:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_REGS(sp),a3
+        movem.l (a3),d0-d1/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_SEND
+        bra     PipeKDone
+PipeKDone:
+        bcs     PipeKErr
+        movea.l ARG_REGS(sp),a3
+        movem.l d0-d1/a0-a2,(a3)
+        moveq   #0,d0
+        bra     PipeKOut
+PipeKErr:
+        moveq   #0,d0
+        move.w  d1,d0
+PipeKOut:
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+        endsect
