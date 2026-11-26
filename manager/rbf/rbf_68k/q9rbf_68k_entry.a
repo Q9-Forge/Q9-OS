@@ -1,0 +1,230 @@
+*--------------------------------------------------------------------------------------------------
+* File:         q9rbf_68k_entry.a
+*
+* Description:  Module header, entry table and register adapters of the RBF file manager (disk
+*               files) between the file manager interface and the C code in q9rbf.c. Holds no
+*               logic of its own.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*
+* Calling convention of QCC: C functions carry the prefix "tc_", take their arguments on the
+* stack (first argument pushed first) and return in D0. They use D0/D1/A0/A1 and A5 as frame
+* pointer. Prototypes in C must not say "extern", which selects another convention.
+
+Q9_MT_FLMGR     equ     13              module type: file manager
+Q9_ML_OBJECT    equ     1               language: object code
+Q9_MA_REENT     equ     $80             attribute: re-entrant
+Q9_MA_SUPER     equ     $20             attribute: runs in system state
+Q9_SVC_PRSNAM   equ     $0010           Q$PrsNam
+Q9_SVC_TIME     equ     $0015           Q$Time
+Q9_SVC_SRQMEM   equ     $0028           Q$SRqMem
+Q9_SVC_SRTMEM   equ     $0029           Q$SRtMem
+Q9_SVC_SLEEP    equ     $000A           Q$Sleep
+Q9_SVC_IOQU     equ     $002B           Q$IOQu
+R_D1            equ     4               register frame of the caller: D1
+ARGS_DISPATCH   equ     20              q9rbf_dispatch: five long arguments
+ARG_REGS        equ     48              q9rbf_k_*: register block, after 11 saved registers
+ARG_GLOB        equ     48              q9rbf_drvcall: system globals
+ARG_FRAME       equ     52              q9rbf_drvcall: register frame of the caller
+ARG_PROC        equ     56              q9rbf_drvcall: process descriptor
+ARG_D2          equ     60              q9rbf_drvcall: D2 (LSN)
+ARG_D0          equ     64              q9rbf_drvcall: D0 (sector count or status code)
+ARG_STAT        equ     68              q9rbf_drvcall: static storage of the driver
+ARG_PD          equ     72              q9rbf_drvcall: path descriptor
+ARG_ROUTINE     equ     76              q9rbf_drvcall: driver routine
+ERR_FLAG_BIT    equ     31              q9rbf_drvcall: marks an error result
+RBF_TYLAN       equ     (Q9_MT_FLMGR<<8)!Q9_ML_OBJECT           type and language
+RBF_ATTREV      equ     ((Q9_MA_REENT!Q9_MA_SUPER)<<8)!0        attributes and revision
+
+        psect   rbf,RBF_TYLAN,RBF_ATTREV,1,0,RbfEntTab
+
+*--------------------------------------------------------------------------------------------------
+* Entry table: 13 word offsets relative to the table, in the order Create, Open, MakDir, ChgDir,
+* Delete, Seek, Read, Write, ReadLn, WritLn, GetStat, SetStat, Close. Each entry loads its
+* number (OP_* in q9rbf.c) and goes to RbfCommon.
+*--------------------------------------------------------------------------------------------------
+RbfEntTab:
+        dc.w    RbfEnt0-RbfEntTab
+        dc.w    RbfEnt1-RbfEntTab
+        dc.w    RbfEnt2-RbfEntTab
+        dc.w    RbfEnt3-RbfEntTab
+        dc.w    RbfEnt4-RbfEntTab
+        dc.w    RbfEnt5-RbfEntTab
+        dc.w    RbfEnt6-RbfEntTab
+        dc.w    RbfEnt7-RbfEntTab
+        dc.w    RbfEnt8-RbfEntTab
+        dc.w    RbfEnt9-RbfEntTab
+        dc.w    RbfEnt10-RbfEntTab
+        dc.w    RbfEnt11-RbfEntTab
+        dc.w    RbfEnt12-RbfEntTab
+
+RbfEnt0:
+        moveq   #0,d0
+        bra     RbfCommon
+RbfEnt1:
+        moveq   #1,d0
+        bra     RbfCommon
+RbfEnt2:
+        moveq   #2,d0
+        bra     RbfCommon
+RbfEnt3:
+        moveq   #3,d0
+        bra     RbfCommon
+RbfEnt4:
+        moveq   #4,d0
+        bra     RbfCommon
+RbfEnt5:
+        moveq   #5,d0
+        bra     RbfCommon
+RbfEnt6:
+        moveq   #6,d0
+        bra     RbfCommon
+RbfEnt7:
+        moveq   #7,d0
+        bra     RbfCommon
+RbfEnt8:
+        moveq   #8,d0
+        bra     RbfCommon
+RbfEnt9:
+        moveq   #9,d0
+        bra     RbfCommon
+RbfEnt10:
+        moveq   #10,d0
+        bra     RbfCommon
+RbfEnt11:
+        moveq   #11,d0
+        bra     RbfCommon
+RbfEnt12:
+        moveq   #12,d0
+        bra     RbfCommon
+
+*--------------------------------------------------------------------------------------------------
+* Function:     RbfCommon
+* Description:  Calls q9rbf_dispatch(op, pd, proc, regs, glob). All registers except D0/D1 are
+*               kept for the caller.
+* Parameter:    D0 = entry number, A1 = path descriptor, A4 = process descriptor,
+*               A5 = register frame of the caller, A6 = system globals
+* Return:       Carry and D1.w = error number on error; on success D1 = D1 of the frame
+*--------------------------------------------------------------------------------------------------
+RbfCommon:
+        movem.l d2-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        move.l  a1,-(sp)
+        move.l  a4,-(sp)
+        move.l  a5,-(sp)
+        move.l  a6,-(sp)
+        bsr     tc_q9rbf_dispatch
+        lea     ARGS_DISPATCH(sp),sp
+        movem.l (sp)+,d2-d7/a0-a6
+        move.l  d0,d1
+        bne     RbfCommonErr
+        move.l  R_D1(a5),d1
+        andi    #$fe,ccr
+        rts
+RbfCommonErr:
+        ori     #1,ccr
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9rbf_drvcall
+* Description:  Calls a driver routine with D0 = sector count or status code, D2 = LSN,
+*               A1 = path descriptor, A2 = static storage, A4 = process, A5 = register frame of
+*               the caller, A6 = system globals.
+* Parameter:    u32 routine, pd, stat, d0, d2, proc, regs, glob   (see ARG_* above)
+* Return:       D0 = 0, or bit ERR_FLAG_BIT set with the error number of the driver in the low word
+*--------------------------------------------------------------------------------------------------
+tc_q9rbf_drvcall:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_ROUTINE(sp),a0
+        movea.l ARG_PD(sp),a1
+        movea.l ARG_STAT(sp),a2
+        move.l  ARG_D0(sp),d0
+        move.l  ARG_D2(sp),d2
+        movea.l ARG_PROC(sp),a4
+        movea.l ARG_FRAME(sp),a5
+        movea.l ARG_GLOB(sp),a6
+        jsr     (a0)
+        bcs     RbfDrvErr
+        moveq   #0,d0
+        bra     RbfDrvOut
+RbfDrvErr:
+        moveq   #0,d0
+        move.w  d1,d0
+        bset    #ERR_FLAG_BIT,d0
+RbfDrvOut:
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9rbf_k_prsnam, tc_q9rbf_k_srqmem, tc_q9rbf_k_srtmem, tc_q9rbf_k_sleep,
+*               tc_q9rbf_k_time, tc_q9rbf_k_ioqu
+* Description:  Kernel services for the C code: load D0, D1, A0, A1, A2 from the block, call the
+*               service and store the registers back on success.
+* Parameter:    unsigned long r[5]               register block D0, D1, A0, A1, A2
+* Return:       D0 = 0 with r updated, or the error number (r unchanged)
+*--------------------------------------------------------------------------------------------------
+tc_q9rbf_k_prsnam:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_REGS(sp),a3
+        movem.l (a3),d0-d1/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_PRSNAM
+        bra     RbfKDone
+tc_q9rbf_k_srqmem:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_REGS(sp),a3
+        movem.l (a3),d0-d1/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_SRQMEM
+        bra     RbfKDone
+tc_q9rbf_k_srtmem:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_REGS(sp),a3
+        movem.l (a3),d0-d1/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_SRTMEM
+        bra     RbfKDone
+tc_q9rbf_k_sleep:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_REGS(sp),a3
+        movem.l (a3),d0-d1/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_SLEEP
+        bra     RbfKDone
+tc_q9rbf_k_time:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_REGS(sp),a3
+        movem.l (a3),d0-d1/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_TIME
+        bra     RbfKDone
+tc_q9rbf_k_ioqu:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_REGS(sp),a3
+        movem.l (a3),d0-d1/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_IOQU
+        bra     RbfKDone
+RbfKDone:
+        bcs     RbfKErr
+        movea.l ARG_REGS(sp),a3
+        movem.l d0-d1/a0-a2,(a3)
+        moveq   #0,d0
+        bra     RbfKOut
+RbfKErr:
+        moveq   #0,d0
+        move.w  d1,d0
+RbfKOut:
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+        endsect

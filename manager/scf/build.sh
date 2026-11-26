@@ -1,0 +1,42 @@
+#!/bin/sh
+#--------------------------------------------------------------------------------------------------
+# File:         build.sh
+#
+# Description:  Builds the SCF file manager module scf (terminals) with the QCC chain: C part
+#               scf_68k/q9scf.c, entry scf_68k/q9scf_68k_entry.a.
+# Owner:        cla / afoe
+# Version:      0.10
+#
+# This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+#
+# Edition History
+#---------+-----+--------------------------------------------------------------------------+------
+# Date    | Ver.| Description                                                              | By
+#---------+-----+--------------------------------------------------------------------------+------
+# 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
+#---------+-----+--------------------------------------------------------------------------+------
+#
+# Environment:
+#   Q9SDK    Q9 SDK directory (required)
+#   Q9CMDS   directory with qcpp qcir qir68k qo68k qr68k ql68k (default: $Q9SDK/macOS/ARM64/CMDS)
+#   OUT      output directory (default: ./build)
+# The module gets the owner 0.0: the I/O manager accepts modules of the system group only.
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+if [ -z "$Q9SDK" ]; then
+    echo "Set Q9SDK to the Q9 SDK directory" >&2
+    exit 1
+fi
+Q9CMDS=${Q9CMDS:-$Q9SDK/macOS/ARM64/CMDS}
+OUT=${OUT:-$here/build}
+mkdir -p "$OUT"
+
+# C part (-part: no module header, it comes from the entry file)
+"$Q9CMDS/qcpp" "$here/scf_68k/q9scf.c" "$OUT/q9scf.i"
+"$Q9CMDS/qcir" "@$OUT/q9scf.i" > "$OUT/q9scf.ir"
+"$Q9CMDS/qir68k" "$OUT/q9scf.ir" "$OUT/q9scf.s68" -os9 -part
+"$Q9CMDS/qo68k" "$OUT/q9scf.s68" "$OUT/q9scf_o.s68"
+"$Q9CMDS/qr68k" "$OUT/q9scf_o.s68" "$OUT/q9scf.r"
+"$Q9CMDS/qr68k" "$here/scf_68k/q9scf_68k_entry.a" "$OUT/q9scf_68k_entry.r"
+"$Q9CMDS/ql68k" "$OUT/q9scf_68k_entry.r" "$OUT/q9scf.r" -O="$OUT/scf" -n=scf -gu=0.0
+echo "module: $OUT/scf ($(wc -c < "$OUT/scf" | tr -d ' ') bytes)"

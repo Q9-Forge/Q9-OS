@@ -8,7 +8,7 @@ German version: [README_de.md](README_de.md)
 | Directory | Drivers |
 |---|---|
 | `rbf/` | `qata` – ATA/CompactFlash |
-| `scf/` | none yet |
+| `scf/` | `sc68681` (68681 DUART, console), `null` (pipes, /nil) |
 
 ## Adding a driver
 

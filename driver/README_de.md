@@ -8,7 +8,7 @@ English version: [README.md](README.md)
 | Ordner | Treiber |
 |---|---|
 | `rbf/` | `qata` – ATA/CompactFlash |
-| `scf/` | noch keine |
+| `scf/` | `sc68681` (68681-DUART, Konsole), `null` (Pipes, /nil) |
 
 ## Einen Treiber hinzufügen
 
