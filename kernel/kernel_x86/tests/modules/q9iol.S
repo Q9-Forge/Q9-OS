@@ -11,12 +11,14 @@
 //               own), waits for the child and looks at the path again when no call is running.
 //               With the parameter "t<n>" (forked by q9iosv) it checks instead, for the user-state
 //               process n, the system-state services Q$TranPN (its path 0 and a path that is not
-//               open), Q$GIOProc and Q$IODel (for "scf", which a device uses, and for itself).
+//               open), Q$GIOProc and Q$IODel (for "scf", which a device uses, and for itself), and
+//               reports the process in Q9_DevList.cur_process of /t1 after each of Q$Attach,
+//               Q$Detach, Q$Open and Q$Close of its own.
 //               Every step is reported on the kernel console ("q9iol: <step> <error> <value>"); the
 //               process ends with the error number of the first failing step, 0 when all pass.
 //               Input comes from COM1 (Q9X_INPUT, sent after Q9X_INPUT_DELAY seconds).
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -26,6 +28,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-26| 0.10| Initial version                                                          | afoe
 // 26-11-26| 0.11| Mode "t<n>": Q$TranPN, Q$GIOProc and Q$IODel in system state            | afoe
+// 26-11-26| 0.12| Mode "t<n>": Q9_DevList.cur_process after attach, detach, open, close  | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
@@ -33,6 +36,8 @@
 
 /* I/O calls and their packed blocks (Q9/x86). */
 #define Q9_IO_GETPD      129
+#define Q9_IO_ATTACH     150
+#define Q9_IO_DETACH     155
 #define Q9_IO_IODEL      130
 #define Q9_IO_GIOPROC    140
 #define Q9_IO_TRANPN     142
@@ -60,6 +65,12 @@
 #define GIOP_SIZE    20
 #define IODEL_MODULE 12         /* iodel: u32 module header */
 #define IODEL_SIZE   16
+#define ATT_NAME     12         /* attach: u32 device name */
+#define ATT_MODE     16         /* u16 access mode */
+#define ATT_DEV      18         /* out: u32 device table entry */
+#define ATT_SIZE     22
+#define DET_DEV      12         /* detach: u32 device table entry */
+#define DET_SIZE     16
 #define IOP_SYNC     0x496F496F /* Q9_IoProc.sync ("IoIo") */
 #define CLOSE_PATH   12
 #define CLOSE_SIZE   16
@@ -85,6 +96,7 @@
 #define W_PD         48         /* its path descriptor */
 #define W_WPATH      52         /* path the parent writes through */
 #define W_PARAM      56         /* parameter for the child: "c<n>" */
+#define W_DEV        60         /* t<n>: device table entry of /t1 */
 #define W_MSG        64         /* report line, 32 bytes */
 #define W_BUF        96         /* read buffer, 64 bytes */
 #define W_SIZE       160
@@ -127,6 +139,15 @@ st_trp5:   .ascii "t-tranp5"
 st_giop:   .ascii "t-giopro"
 st_iodel:  .ascii "t-iodel "
 st_iodelo: .ascii "t-iodelo"
+st_dcp1:   .ascii "t-devcp1"
+st_tatt:   .ascii "t-attach"
+st_dcp2:   .ascii "t-devcp2"
+st_tdet:   .ascii "t-detach"
+st_dcp3:   .ascii "t-devcp3"
+st_topen:  .ascii "t-open  "
+st_dcp4:   .ascii "t-devcp4"
+st_tclose: .ascii "t-close "
+st_dcp5:   .ascii "t-devcp5"
 hex:       .ascii "0123456789abcdef"
 
     .balign 4
@@ -522,6 +543,78 @@ iodel_report:
     xorl %ecx, %ecx
     movl $(st_iodelo - base), %edx
     call report
+
+    // Q9_DevList.cur_process of /t1: as left by process n, then after own calls
+    movl %ebp, TRPN_PROC(%edi)
+    movl $0, TRPN_LOCAL(%edi)
+    movl $Q9_IO_TRANPN, %eax
+    movl $TRPN_SIZE, %edx
+    call iocall
+    testl %eax, %eax
+    jnz done
+    movl TRPN_SYS(%edi), %ecx
+    movl %ecx, GETPD_PATH(%edi)
+    movl $Q9_IO_GETPD, %eax
+    movl $GETPD_SIZE, %edx
+    call iocall
+    testl %eax, %eax
+    jnz done
+    movl GETPD_PD(%edi), %edx
+    movl PD_DEV(%edx), %edx
+    movl %edx, W_DEV(%edi)
+    movl $(st_dcp1 - base), %edx
+    call devcproc
+    leal (dev_name - base)(%esi), %edx
+    movl %edx, ATT_NAME(%edi)
+    movw $MODE_UPDATE, ATT_MODE(%edi)
+    movl $0, ATT_DEV(%edi)
+    movl $Q9_IO_ATTACH, %eax
+    movl $ATT_SIZE, %edx
+    call iocall
+    xorl %ecx, %ecx
+    movl $(st_tatt - base), %edx
+    call report
+    movl $(st_dcp2 - base), %edx
+    call devcproc
+    movl W_DEV(%edi), %ecx
+    movl %ecx, DET_DEV(%edi)
+    movl $Q9_IO_DETACH, %eax
+    movl $DET_SIZE, %edx
+    call iocall
+    xorl %ecx, %ecx
+    movl $(st_tdet - base), %edx
+    call report
+    movl $(st_dcp3 - base), %edx
+    call devcproc
+    call open_t1
+    pushl %ecx                                  // system path number
+    xorl %ecx, %ecx
+    movl $(st_topen - base), %edx
+    call report
+    movl $(st_dcp4 - base), %edx
+    call devcproc
+    popl %ecx
+    movl %ecx, CLOSE_PATH(%edi)
+    movl $Q9_IO_CLOSE, %eax
+    movl $CLOSE_SIZE, %edx
+    call iocall
+    xorl %ecx, %ecx
+    movl $(st_tclose - base), %edx
+    call report
+    movl $(st_dcp5 - base), %edx
+    call devcproc
     jmp done
+
+//-------------------------------------------------------------------------------------------------
+// Function:     devcproc
+// Description:  Report Q9_DevList.cur_process of the device in W_DEV.
+// Parameter:    EDX                              offset of the step name
+// Return:       Nothing; EAX, ECX, EDX destroyed
+//-------------------------------------------------------------------------------------------------
+devcproc:
+    movl W_DEV(%edi), %ecx
+    movl DEV_CPROC(%ecx), %ecx
+    xorl %eax, %eax
+    jmp report
 
 mod_end:

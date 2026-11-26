@@ -67,7 +67,7 @@ uint32_t q9iox_initdata(Q9_ModuleHeader *module, void *data);
 
 // devices (q9ioman_x86_dev.c)
 uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t mode,
-                      Q9_DevList **dev);
+                      uint32_t me, Q9_DevList **dev);
 uint32_t q9iox_detach(Q9IOX_State *st, Q9_DevList *dev);
 uint32_t q9iox_fm_call(Q9_DevList *dev, uint32_t index, void *block, void *arg);
 void q9iox_lock_init(Q9_Lock *lock);

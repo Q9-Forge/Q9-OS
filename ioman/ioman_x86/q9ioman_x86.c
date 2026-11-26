@@ -9,7 +9,7 @@
 //               system path numbers directly. Every file manager call on a path runs with the path
 //               lock held; data buffers of user-state callers are checked with Q$ChkMem first.
 // Owner:        cla / afoe
-// Version:      0.17
+// Version:      0.18
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -25,6 +25,7 @@
 // 26-11-26| 0.15| Path lock around file manager calls; system path numbers in system state | afoe
 // 26-11-26| 0.16| Q$ChkMem of data buffers; Q9_PD_SYSTATE set for each call by its caller | afoe
 // 26-11-26| 0.17| Two service tables; Q$TranPN, Q$CIOProc, Q$SGetSt, Q$IODel               | afoe
+// 26-11-26| 0.18| Device cur_process: caller from attach until the next detach            | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_x86.h"
@@ -611,7 +612,7 @@ static uint32_t open_pd(Q9IOX_State *st, uint8_t *proc, const char *name, uint16
         dev_name = q9iox_desc_name(dir->dev);
         dev_len = q9iox_strlen(dev_name);
     }
-    error = q9iox_attach(st, dev_name, dev_len, mode, &dev);
+    error = q9iox_attach(st, dev_name, dev_len, mode, get32(proc, OD_ID), &dev);
     if (error != ERR_OK)
         return error;
 
@@ -830,9 +831,10 @@ static uint32_t svc_chgdir(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int s
 //               and return its device table entry.
 // Parameter:    Q9IOX_State *st                  state
 //               uint8_t *block                   Q$Attach block
+//               uint8_t *proc                    process descriptor of the caller
 // Return:       uint32_t                         error number
 //-------------------------------------------------------------------------------------------------
-static uint32_t svc_attach(Q9IOX_State *st, uint8_t *block)
+static uint32_t svc_attach(Q9IOX_State *st, uint8_t *block, uint8_t *proc)
 {
     const char *name = (const char *)(uintptr_t)get32(block, Q9_IO_ATTACH_NAME);
     Q9_DevList *dev;
@@ -844,7 +846,8 @@ static uint32_t svc_attach(Q9IOX_State *st, uint8_t *block)
         ++name;
     for (len = 0U; name[len] != '\0' && name[len] != Q9_PATH_DELIM; ++len)
         ;
-    error = q9iox_attach(st, name, len, get16(block, Q9_IO_ATTACH_MODE), &dev);
+    error = q9iox_attach(st, name, len, get16(block, Q9_IO_ATTACH_MODE), get32(proc, OD_ID),
+                         &dev);
     if (error == ERR_OK)
         put32(block, Q9_IO_ATTACH_DEV, (uint32_t)(uintptr_t)dev);
     return error;
@@ -1267,7 +1270,7 @@ uint32_t q9iox_service(Q9IOX_State *st, uint8_t *block, uint8_t *proc, void *fra
     case Q9_IO_DELETE:
         return svc_name(st, block, proc, Q9_FM_DELETE, sys);
     case Q9_IO_ATTACH:
-        return svc_attach(st, block);
+        return svc_attach(st, block, proc);
     case Q9_IO_DETACH:
         return svc_detach(st, block);
     case Q9_IO_IOFORK:
