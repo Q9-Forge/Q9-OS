@@ -6,7 +6,7 @@
 //               clang as position-independent code without global variables; all mutable state
 //               lives in Q9IOX_State, which the assembler entries pass in as a pointer.
 // Owner:        cla / afoe
-// Version:      0.13
+// Version:      0.14
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -18,6 +18,7 @@
 // 26-11-25| 0.11| Named constants instead of numbers (service records, editions, devtype)  | cla
 // 26-11-26| 0.12| Kernel lock for the device (Q$CrLk), path lock prepared like a kernel lock| cla
 // 26-11-26| 0.13| Relative names, Q$ChgDir, Q$MakDir, Q$Delete, Q$Attach, Q$Detach; device users| cla
+// 26-11-26| 0.14| Service records for two tables (user and system state)                   | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9IOMAN_X86_H
@@ -25,10 +26,10 @@
 
 #define Q9IOX_STATE_SIZE    1024    // static storage of the module (header field data)
 #define Q9IOX_MAX_PATHS     64      // system paths; number 0 is not used
-#define Q9IOX_MAX_SERVICES  24      // service records registered with Q$SSvc
+#define Q9IOX_MAX_SERVICES  48      // service records registered with Q$SSvc (both tables)
 #define Q9IOX_SVC_RECORD    14      // size of one service record (Q9X_SVCREC_SIZE)
-#define Q9IOX_EDITION_MIN   1U      // block editions accepted by the I/O services, and the
-#define Q9IOX_EDITION_MAX   2U      // edition of the blocks the I/O manager builds itself (min)
+#define Q9IOX_EDITION_MIN   1U      // block edition accepted by the I/O services (Q$Dup also
+                                    // takes edition 2), and of the blocks the I/O manager builds
 
 #ifndef __ASSEMBLER__
 #include <stddef.h>
