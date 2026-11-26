@@ -27,7 +27,9 @@ die bis dahin gelinkten Module wieder frei.
 
 ## Gerätetabelle
 
-16 Einträge zu je 32 Byte. Dateimanager lesen den Eintrag über den Pfaddeskriptor, deshalb liegen die
+Die Tabelle liegt im Systemspeicher und wird beim Modulstart angelegt: `M$DevCnt` (`$36`) des
+Init-Moduls gibt die Zahl der Einträge; ohne Init-Modul oder mit 0 dort sind es 32, die Vorgabe des
+Referenz-I/O-Managers. Jeder Eintrag hat 32 Byte. Dateimanager lesen den Eintrag über den Pfaddeskriptor, deshalb liegen die
 ersten Felder fest:
 
 | Offset | Feld |

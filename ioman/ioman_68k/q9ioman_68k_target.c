@@ -14,7 +14,7 @@
 //                 others to the CPU-neutral manager.
 //               On failure the Q9 error number is in D1.w of the frame.
 // Owner:        cla / afoe
-// Version:      0.14
+// Version:      0.15
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -27,6 +27,7 @@
 // 26-11-26| 0.12| Relative names, Q$ChgDir/MakDir/Delete/Load/Dup, start of the system     | cla
 // 26-11-26| 0.13| Q$PErr, Q$IOQu, Q$IODel; I/O queue woken after every service             | cla
 // 26-11-26| 0.14| System start in the entry; the test build skips it                       | cla
+// 26-11-26| 0.15| Device table in system memory, size from M$DevCnt of the init module     | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_68k.h"
@@ -39,8 +40,10 @@
 #define TARGET_SG_CURPROC 0x4cUL    // system globals: current process descriptor
 #define TARGET_PD_USER    0x14UL    // process descriptor: group/user
 
-// Resident tables. Their sizes have no U suffix (see Q9IOMAN_DEVPATH_COUNT).
-static Q9IOMAN_DevEntry target_devices[Q9IOMAN_TARGET_DEVICES];
+// Resident tables. The path table size has no U suffix (see Q9IOMAN_DEVPATH_COUNT); the device
+// table comes from system memory at module start (q9ioman_68k_init).
+static Q9IOMAN_DevEntry *target_devices;
+static Q9IOMAN_u16 target_device_count;
 static Q9IOMAN_DevPath target_paths[Q9IOMAN_DEVPATH_COUNT];
 static Q9IOMAN_DevPathTable target_table;
 
@@ -55,7 +58,7 @@ static Q9IOMAN_Status target_service(Q9IOMAN_u16 callcode, unsigned char *frame,
 // Function:     q9ioman_68k_devices
 // Description:  Gives the resident device table (used by the test services).
 // Parameter:    none
-// Return:       Q9IOMAN_DevEntry *               first of Q9IOMAN_TARGET_DEVICES entries
+// Return:       Q9IOMAN_DevEntry *               first of q9ioman_68k_device_count() entries
 //-------------------------------------------------------------------------------------------------
 Q9IOMAN_DevEntry *q9ioman_68k_devices(void)
 {
@@ -63,24 +66,71 @@ Q9IOMAN_DevEntry *q9ioman_68k_devices(void)
 }
 
 //-------------------------------------------------------------------------------------------------
+// Function:     q9ioman_68k_device_count
+// Description:  Number of entries of the device table.
+// Parameter:    none
+// Return:       Q9IOMAN_u16                      entries
+//-------------------------------------------------------------------------------------------------
+Q9IOMAN_u16 q9ioman_68k_device_count(void)
+{
+    return target_device_count;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     target_init_devcnt
+// Description:  Number of device table entries: M$DevCnt of the init module, or
+//               Q9IOMAN_TARGET_DEVICES_DEF if the module is missing or names 0 (as the reference
+//               I/O manager does).
+// Parameter:    none
+// Return:       Q9IOMAN_u16                      entries, at least 1
+//-------------------------------------------------------------------------------------------------
+static Q9IOMAN_u16 target_init_devcnt(void)
+{
+    Q9IOMAN_LinkInfo info;
+    const unsigned char *b;
+    Q9IOMAN_u16 count;
+
+    count = Q9IOMAN_TARGET_DEVICES_DEF;
+    if (q9ioman_68k_link_info("init", &info) != 0)
+        return count;
+    b = (const unsigned char *)(info.module + Q9IOMAN_TARGET_INIT_DEVCNT);
+    if (b[0] != 0 || b[1] != 0)
+        count = (Q9IOMAN_u16)(((Q9IOMAN_u16)b[0] << 8) | b[1]);
+    q9ioman_68k_unlink(info.module);
+    return count;
+}
+
+//-------------------------------------------------------------------------------------------------
 // Function:     q9ioman_68k_init
-// Description:  Module start: initializes the resident manager and both tables; a test build
-//               also registers the test backend.
+// Description:  Module start: initializes the resident manager, takes the device table from
+//               system memory (size from the init module) and sets up both tables; a test
+//               build also registers the test backend.
 // Parameter:    none
 // Return:       Q9IOMAN_Status                   Q9IOMAN_OK or the failing status
 //-------------------------------------------------------------------------------------------------
 Q9IOMAN_Status q9ioman_68k_init(void)
 {
     Q9IOMAN_Status status;
+    Q9IOMAN_Addr block;
+    Q9IOMAN_u32 granted;
+    Q9IOMAN_u16 count;
 
     status = q9ioman_system_init();
     if (status != Q9IOMAN_OK)
         return status;
-    q9ioman_68k_devtab_init(target_devices, Q9IOMAN_TARGET_DEVICES);
+    count = target_init_devcnt();
+    block = 0;
+    granted = 0;
+    if (q9ioman_68k_alloc((Q9IOMAN_u32)count * Q9IOMAN_TARGET_DEV_SIZE, &block, &granted) != 0 ||
+        block == 0)
+        return Q9IOMAN_E_NO_PATH_SLOTS;
+    target_devices = (Q9IOMAN_DevEntry *)block;
+    target_device_count = count;
+    q9ioman_68k_devtab_init(target_devices, target_device_count);
     target_table.slots = target_paths;
     target_table.slot_count = Q9IOMAN_DEVPATH_COUNT;
     target_table.devices = target_devices;
-    target_table.device_count = Q9IOMAN_TARGET_DEVICES;
+    target_table.device_count = target_device_count;
     q9ioman_68k_devpath_init(&target_table);
 #ifdef Q9IOMAN_TEST_BACKEND
     status = q9ioman_68k_test_init(q9ioman_system_manager());
@@ -155,7 +205,7 @@ static Q9IOMAN_Status target_device_service(Q9IOMAN_u16 callcode, unsigned char 
     error = 0;
     if (callcode == Q9_IO_DETACH) {
         entry = (Q9IOMAN_DevEntry *)(Q9IOMAN_Addr)q9ioman_frame_read32(frame, Q9IOMAN_R_A2);
-        status = q9ioman_68k_detach(target_devices, Q9IOMAN_TARGET_DEVICES, entry,
+        status = q9ioman_68k_detach(target_devices, target_device_count, entry,
                                     (Q9IOMAN_Addr)frame, &error);
         return status == Q9IOMAN_OK ? status : target_fail(frame, status, error);
     }
@@ -163,7 +213,7 @@ static Q9IOMAN_Status target_device_service(Q9IOMAN_u16 callcode, unsigned char 
     if (name != 0 && *name == '/')
         ++name;
     entry = 0;
-    status = q9ioman_68k_attach(target_devices, Q9IOMAN_TARGET_DEVICES, name,
+    status = q9ioman_68k_attach(target_devices, target_device_count, name,
                                 (Q9IOMAN_u16)(q9ioman_frame_read32(frame, Q9IOMAN_R_D0) & 0xffUL),
                                 (Q9IOMAN_Addr)frame, &entry, &error);
     if (status != Q9IOMAN_OK)

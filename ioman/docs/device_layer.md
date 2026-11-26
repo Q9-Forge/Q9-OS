@@ -28,7 +28,9 @@ On any error it unlinks what it has linked so far.
 
 ## Device table
 
-16 entries of 32 bytes each. File managers read the entry through the path descriptor, so the
+The table lives in system memory, taken at module start: `M$DevCnt` (`$36`) of the init
+module gives the number of entries; without the init module or with 0 there it has 32 entries,
+the default of the reference I/O manager. Every entry has 32 bytes. File managers read the entry through the path descriptor, so the
 first fields are fixed:
 
 | Offset | Field |
