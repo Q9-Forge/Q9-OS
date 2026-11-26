@@ -837,6 +837,7 @@ Q9M_RegChkExempt:
         dc.w    $15,$000c               * Q$Time:    D2 (day of week), D3 (ticks)
         dc.w    $21,$0400               * Q$TLink:   A2 = module header
         dc.w    $27,$0004               * Q$SetSys:  D2 = value
+        dc.w    $2e,$0400               * Q$VModul:  A2 = directory entry
         dc.w    $28,$0400               * Q$SRqMem:  A2 = block
         dc.w    $5c,$0400               * Q$SRqCMem: A2 = block
         dc.w    $8d,$0004               * Q$GetStt:  SS.Size (code 2) returns its result in D2
