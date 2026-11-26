@@ -7,9 +7,9 @@
 //               sees local numbers 0..31 of its I/O process descriptor, which map to system path
 //               numbers 1..Q9IOX_MAX_PATHS-1 of the path table; a caller in system state uses the
 //               system path numbers directly. Every file manager call on a path runs with the path
-//               lock held.
+//               lock held; buffers of user-state callers are checked with Q$ChkMem first.
 // Owner:        cla / afoe
-// Version:      0.15
+// Version:      0.16
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -23,6 +23,7 @@
 // 26-11-26| 0.13| Relative names, Q$ChgDir, Q$MakDir, Q$Delete, Q$Attach, Q$Detach; device users| cla
 // 26-11-26| 0.14| Q$GetDL                                                                  | cla
 // 26-11-26| 0.15| Path lock around file manager calls; system path numbers in system state | afoe
+// 26-11-26| 0.16| Q$ChkMem of the buffers of user-state callers                            | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_x86.h"
@@ -47,6 +48,11 @@
 #define Q9_IO_DUP_EDITION_DUP2 2U   // Q$Dup block edition that carries the wanted path number
 #define PDA_IO      0x24U       // process data record: I/O process descriptor
 #define CS_RPL_MASK 3U          // privilege level of a code selector (0 = system state)
+#define CHK_READ    1U          // Q$ChkMem mode: the range is read (data to write out)
+#define CHK_UPDATE  3U          // Q$ChkMem mode: the range is read and written (data read in)
+#define SS_PATHOPT  0x00U       // status code: path options, block {u32 size, buffer}
+#define POPT_SIZE   0U          // path option block: u32 size of the buffer
+#define POPT_BUFFER 4U          // path option block: u32 buffer
 
 // ---- small helpers ----------------------------------------------------------------------------
 
@@ -302,6 +308,28 @@ static void lock_release(Q9_Lock *lock)
     kblock(b, Q9_SVC_RELLK);
     put32(b, Q9X_LK_ID, (uint32_t)(uintptr_t)lock);
     (void)q9iox_kcall(b);
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     check_memory
+// Description:  Ask the kernel whether a process may access a memory range (Q$ChkMem).
+// Parameter:    uint8_t *proc                    process descriptor
+//               uint32_t addr                    start of the range
+//               uint32_t size                    its size
+//               uint16_t mode                    CHK_READ or CHK_UPDATE
+// Return:       uint32_t                         error number
+//-------------------------------------------------------------------------------------------------
+static uint32_t check_memory(uint8_t *proc, uint32_t addr, uint32_t size, uint16_t mode)
+{
+    uint8_t b[Q9X_PB_MAXSIZE];
+
+    _Static_assert(Q9X_CHKMEM_BLOCK <= Q9X_PB_MAXSIZE, "Q$ChkMem block fits");
+    kblock(b, Q9_SVC_CHKMEM);
+    put32(b, Q9X_CHKMEM_SIZE, size);
+    put16(b, Q9X_CHKMEM_MODE, mode);
+    put32(b, Q9X_CHKMEM_ADDR, addr);
+    put32(b, Q9X_CHKMEM_PROC, (uint32_t)(uintptr_t)proc);
+    return q9iox_kcall(b);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -820,10 +848,46 @@ static uint32_t svc_close(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int sy
 }
 
 //-------------------------------------------------------------------------------------------------
+// Function:     check_buffers
+// Description:  Check the buffers a user-state caller hands to a file manager entry, as the
+//               existing I/O manager does before the call: the data buffer of read and write
+//               (read: CHK_UPDATE, write: CHK_READ, with the byte count) and the buffer of the
+//               path options (Q$GetStt/Q$SetStt SS_PATHOPT, CHK_UPDATE, with the size in the
+//               option block). Other status codes are not checked.
+// Parameter:    uint8_t *block                   parameter block of the caller
+//               uint8_t *proc                    process descriptor of the caller
+//               uint32_t index                   file manager entry (Q9_FM_*)
+// Return:       uint32_t                         error number of Q$ChkMem, or ERR_OK
+//-------------------------------------------------------------------------------------------------
+static uint32_t check_buffers(uint8_t *block, uint8_t *proc, uint32_t index)
+{
+    const uint8_t *opt;
+
+    switch (index) {
+    case Q9_FM_READ:
+    case Q9_FM_READLN:
+        return check_memory(proc, get32(block, Q9_IO_READ_BUFFER),
+                            get32(block, Q9_IO_READ_COUNT), CHK_UPDATE);
+    case Q9_FM_WRITE:
+    case Q9_FM_WRITLN:
+        return check_memory(proc, get32(block, Q9_IO_WRITE_BUFFER),
+                            get32(block, Q9_IO_WRITE_COUNT), CHK_READ);
+    case Q9_FM_GETSTAT:
+    case Q9_FM_SETSTAT:
+        opt = (const uint8_t *)(uintptr_t)get32(block, Q9_IO_GETSTAT_PARAM);
+        if (get16(block, Q9_IO_GETSTAT_CODE) != SS_PATHOPT || opt == 0)
+            return ERR_OK;
+        return check_memory(proc, get32(opt, POPT_BUFFER), get32(opt, POPT_SIZE), CHK_UPDATE);
+    default:
+        return ERR_OK;
+    }
+}
+
+//-------------------------------------------------------------------------------------------------
 // Function:     svc_path_op
 // Description:  Services that work on an open path (read, write, lines, seek, status): pass the
 //               caller's block and the path descriptor to the file manager entry, with the path
-//               lock held.
+//               lock held; the buffers of a caller in user state are checked first.
 // Parameter:    Q9IOX_State *st                  state
 //               uint8_t *block                   parameter block (path number at Q9_IO_READ_PATH)
 //               uint8_t *proc                    process descriptor of the caller
@@ -835,9 +899,12 @@ static uint32_t svc_path_op(Q9IOX_State *st, uint8_t *block, uint8_t *proc, uint
                             int sys)
 {
     Q9_PathCom *pd = path_of(st, proc, get32(block, Q9_IO_READ_PATH), sys);
+    uint32_t error;
 
     if (pd == 0)
         return ERR_BPNUM;
+    if (!sys && (error = check_buffers(block, proc, index)) != ERR_OK)
+        return error;
     return path_call(pd, get32(proc, OD_ID), index, block);
 }
 
