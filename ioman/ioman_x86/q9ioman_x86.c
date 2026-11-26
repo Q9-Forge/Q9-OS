@@ -7,7 +7,7 @@
 //               numbers 0..31 of its I/O process descriptor, which map to system path numbers
 //               1..Q9IOX_MAX_PATHS-1 of the path table.
 // Owner:        cla / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -18,6 +18,7 @@
 // 26-11-25| 0.10| Initial version                                                          | cla
 // 26-11-25| 0.11| Named constants instead of numbers (service records, editions, devtype)  | cla
 // 26-11-26| 0.12| Kernel lock for the device (Q$CrLk), path lock prepared like a kernel lock| cla
+// 26-11-26| 0.13| Relative names, Q$ChgDir, Q$MakDir, Q$Delete, Q$Attach, Q$Detach; device users| cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_x86.h"
@@ -31,6 +32,7 @@
 #define ERR_UNKSVC  0xD0U       // unknown service
 #define ERR_BPNAM   0xD7U       // bad path name
 #define ERR_PARAM   0xE1U       // bad parameter
+#define Q9_MODE_EXEC 0x04U      // access mode bit: execution directory
 
 #define OD_ID       0x04U       // process descriptor: process ID
 #define OD_DATA     0x14U       // process descriptor: process data record
@@ -374,65 +376,80 @@ static void path_release(Q9IOX_State *st, Q9_PathCom *pd)
         --dev->use_count;
     q9iox_free(pd->name, pd->name_size);
     q9iox_free(pd, dev->pd_size);
-    if (dev->use_count == 0U)
-        (void)q9iox_detach(st, dev);
+    (void)q9iox_detach(st, dev);        // every path holds one user of its device
 }
 
 //-------------------------------------------------------------------------------------------------
-// Function:     svc_open
-// Description:  Q$Open: attach the device named by the path, set up a path descriptor, let the
-//               file manager open it and hand out a local path number.
+// Function:     open_pd
+// Description:  Set up a path descriptor for a name and call one name entry of the file manager
+//               with the caller's block. An absolute name ("/dev/...") attaches the device "dev";
+//               a relative name uses the device of the default directory of the caller (execution
+//               directory with the execution bit in the mode, else data directory) and points
+//               Q9_PathCom.dir_path at that directory. The name is handed over unchanged; the file
+//               manager resolves it.
 // Parameter:    Q9IOX_State *st                  state
-//               uint8_t *block                   Q$Open block
 //               uint8_t *proc                    process descriptor of the caller
-//               int create                       1 for Q$Create
+//               const char *name                 path name
+//               uint16_t mode                    access mode
+//               uint32_t index                   file manager entry (Q9_FM_*)
+//               uint8_t *block                   caller's block, passed to the entry
+//               Q9_PathCom **out                 receives the descriptor (open on success)
 // Return:       uint32_t                         error number
 //-------------------------------------------------------------------------------------------------
-static uint32_t svc_open(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int create)
+static uint32_t open_pd(Q9IOX_State *st, uint8_t *proc, const char *name, uint16_t mode,
+                        uint32_t index, uint8_t *block, Q9_PathCom **out)
 {
-    const char *name = (const char *)(uintptr_t)get32(block, Q9_IO_OPEN_NAME);
-    uint16_t mode = get16(block, Q9_IO_OPEN_MODE);
     Q9_IoProc *iop = iop_get(proc);
+    Q9_PathCom *dir = 0;
     Q9_DevList *dev;
     Q9_PathCom *pd;
-    uint32_t len, dev_len, sys, local, error;
+    const char *dev_name;
+    uint32_t len, dev_len, sys, error;
 
+    *out = 0;
     if (iop == 0)
         return ERR_MEMFUL;
-    if (name == 0 || name[0] != Q9_PATH_DELIM)
-        return ERR_BPNAM;               // relative names need a default directory (later)
-    for (local = 0U; local < Q9_NUM_PATHS && iop->paths[local] != 0U; ++local)
-        ;
+    if (name == 0 || name[0] == '\0')
+        return ERR_BPNAM;
     for (sys = 1U; sys < Q9IOX_MAX_PATHS && st->paths[sys] != 0; ++sys)
         ;
-    if (local >= Q9_NUM_PATHS || sys >= Q9IOX_MAX_PATHS)
+    if (sys >= Q9IOX_MAX_PATHS)
         return ERR_PTHFUL;
 
     len = q9iox_strlen(name);
-    for (dev_len = 1U; dev_len < len && name[dev_len] != Q9_PATH_DELIM; ++dev_len)
-        ;
-    error = q9iox_attach(st, name + 1, dev_len - 1U, mode, &dev);
+    if (name[0] == Q9_PATH_DELIM) {
+        for (dev_len = 1U; dev_len < len && name[dev_len] != Q9_PATH_DELIM; ++dev_len)
+            ;
+        dev_name = name + 1;
+        dev_len = dev_len - 1U;
+    } else {
+        uint32_t d = (mode & Q9_MODE_EXEC) != 0U ? iop->exec_dir : iop->data_dir;
+        if (d == 0U || d >= Q9IOX_MAX_PATHS || (dir = st->paths[d]) == 0)
+            return ERR_BPNAM;
+        dev_name = q9iox_desc_name(dir->dev);
+        dev_len = q9iox_strlen(dev_name);
+    }
+    error = q9iox_attach(st, dev_name, dev_len, mode, &dev);
     if (error != ERR_OK)
         return error;
 
     pd = q9iox_alloc(dev->pd_size);
     if (pd == 0) {
-        if (dev->use_count == 0U)
-            (void)q9iox_detach(st, dev);
+        (void)q9iox_detach(st, dev);
         return ERR_MEMFUL;
     }
     pd->name_size = len + 1U;
     pd->name = q9iox_alloc(pd->name_size);
     if (pd->name == 0) {
         q9iox_free(pd, dev->pd_size);
-        if (dev->use_count == 0U)
-            (void)q9iox_detach(st, dev);
+        (void)q9iox_detach(st, dev);
         return ERR_MEMFUL;
     }
     memcpy(pd->name, name, pd->name_size);
     pd->name_part = pd->name;            // file managers parse the full name themselves
     pd->id = sys;
     pd->dev = dev;
+    pd->dir_path = dir;
     pd->owner.value = get32(proc, OD_ID) != 0U ? iop->owner.value : 0U;
     pd->mode = mode;
     pd->open_count = 1U;
@@ -446,14 +463,174 @@ static uint32_t svc_open(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int cre
     ++dev->use_count;
     st->paths[sys] = pd;
 
-    error = q9iox_fm_call(dev, create ? Q9_FM_CREATE : Q9_FM_OPEN, block, pd);
+    error = q9iox_fm_call(dev, index, block, pd);
     if (error != ERR_OK) {
         path_release(st, pd);
         return error;
     }
-    iop->paths[local] = sys;
+    *out = pd;
+    return ERR_OK;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_open
+// Description:  Q$Open and Q$Create: open a path through the file manager and hand out a local
+//               path number.
+// Parameter:    Q9IOX_State *st                  state
+//               uint8_t *block                   Q$Open or Q$Create block
+//               uint8_t *proc                    process descriptor of the caller
+//               int create                       1 for Q$Create
+// Return:       uint32_t                         error number
+//-------------------------------------------------------------------------------------------------
+static uint32_t svc_open(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int create)
+{
+    Q9_IoProc *iop = iop_get(proc);
+    Q9_PathCom *pd;
+    uint32_t local, error;
+
+    if (iop == 0)
+        return ERR_MEMFUL;
+    for (local = 0U; local < Q9_NUM_PATHS && iop->paths[local] != 0U; ++local)
+        ;
+    if (local >= Q9_NUM_PATHS)
+        return ERR_PTHFUL;
+    error = open_pd(st, proc, (const char *)(uintptr_t)get32(block, Q9_IO_OPEN_NAME),
+                    get16(block, Q9_IO_OPEN_MODE), create ? Q9_FM_CREATE : Q9_FM_OPEN, block,
+                    &pd);
+    if (error != ERR_OK)
+        return error;
+    iop->paths[local] = pd->id;
     put32(block, Q9_IO_OPEN_PATH, local);
     return ERR_OK;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_name
+// Description:  Q$MakDir and Q$Delete: a path is set up only for the file manager entry and
+//               released again whatever the result.
+// Parameter:    Q9IOX_State *st                  state
+//               uint8_t *block                   Q$MakDir or Q$Delete block (name +12, mode +16)
+//               uint8_t *proc                    process descriptor of the caller
+//               uint32_t index                   Q9_FM_MAKDIR or Q9_FM_DELETE
+// Return:       uint32_t                         error number of the file manager
+//-------------------------------------------------------------------------------------------------
+static uint32_t svc_name(Q9IOX_State *st, uint8_t *block, uint8_t *proc, uint32_t index)
+{
+    Q9_PathCom *pd;
+    uint32_t error;
+
+    error = open_pd(st, proc, (const char *)(uintptr_t)get32(block, Q9_IO_MAKDIR_NAME),
+                    get16(block, Q9_IO_MAKDIR_MODE), index, block, &pd);
+    if (error == ERR_OK)
+        path_release(st, pd);
+    return error;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     system_close
+// Description:  Close one image of a system path (default directories): lower open_count, call
+//               the close entry, release the descriptor at zero.
+// Parameter:    Q9IOX_State *st                  state
+//               uint32_t sys                     system path number (0 = none)
+// Return:       Nothing.
+//-------------------------------------------------------------------------------------------------
+static void system_close(Q9IOX_State *st, uint32_t sys)
+{
+    uint8_t block[Q9_IO_CLOSE_SIZE];
+    Q9_PathCom *pd;
+
+    if (sys == 0U || sys >= Q9IOX_MAX_PATHS || (pd = st->paths[sys]) == 0)
+        return;
+    memset(block, 0, sizeof(block));
+    put16(block, Q9_PB_CODE, Q9_IO_CLOSE);
+    put16(block, Q9_PB_EDITION, Q9X_SVC_EDITION);
+    put32(block, Q9_PB_PARAM_SIZE, Q9_IO_CLOSE_SIZE);
+    if (pd->open_count > 0U)
+        --pd->open_count;
+    (void)q9iox_fm_call(pd->dev, Q9_FM_CLOSE, block, pd);
+    if (pd->open_count == 0U)
+        path_release(st, pd);
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_chgdir
+// Description:  Q$ChgDir: open a path to the directory through the chgdir entry of the file
+//               manager and keep it as the execution directory (execution bit in the mode) or
+//               the data directory; the previous one is closed.
+// Parameter:    Q9IOX_State *st                  state
+//               uint8_t *block                   Q$ChgDir block
+//               uint8_t *proc                    process descriptor of the caller
+// Return:       uint32_t                         error number
+//-------------------------------------------------------------------------------------------------
+static uint32_t svc_chgdir(Q9IOX_State *st, uint8_t *block, uint8_t *proc)
+{
+    Q9_IoProc *iop = iop_get(proc);
+    uint16_t mode = get16(block, Q9_IO_CHGDIR_MODE);
+    Q9_PathCom *pd;
+    uint32_t error, old;
+
+    if (iop == 0)
+        return ERR_MEMFUL;
+    error = open_pd(st, proc, (const char *)(uintptr_t)get32(block, Q9_IO_CHGDIR_NAME), mode,
+                    Q9_FM_CHGDIR, block, &pd);
+    if (error != ERR_OK)
+        return error;
+    if ((mode & Q9_MODE_EXEC) != 0U) {
+        old = iop->exec_dir;
+        iop->exec_dir = pd->id;
+    } else {
+        old = iop->data_dir;
+        iop->data_dir = pd->id;
+    }
+    system_close(st, old);
+    return ERR_OK;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_attach
+// Description:  Q$Attach: attach the device named in the block (with or without a leading '/')
+//               and return its device table entry.
+// Parameter:    Q9IOX_State *st                  state
+//               uint8_t *block                   Q$Attach block
+// Return:       uint32_t                         error number
+//-------------------------------------------------------------------------------------------------
+static uint32_t svc_attach(Q9IOX_State *st, uint8_t *block)
+{
+    const char *name = (const char *)(uintptr_t)get32(block, Q9_IO_ATTACH_NAME);
+    Q9_DevList *dev;
+    uint32_t len, error;
+
+    if (name == 0)
+        return ERR_BPNAM;
+    if (name[0] == Q9_PATH_DELIM)
+        ++name;
+    for (len = 0U; name[len] != '\0' && name[len] != Q9_PATH_DELIM; ++len)
+        ;
+    error = q9iox_attach(st, name, len, get16(block, Q9_IO_ATTACH_MODE), &dev);
+    if (error == ERR_OK)
+        put32(block, Q9_IO_ATTACH_DEV, (uint32_t)(uintptr_t)dev);
+    return error;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     svc_detach
+// Description:  Q$Detach: give back one user of a device from Q$Attach.
+// Parameter:    Q9IOX_State *st                  state
+//               uint8_t *block                   Q$Detach block
+// Return:       uint32_t                         error number
+//-------------------------------------------------------------------------------------------------
+static uint32_t svc_detach(Q9IOX_State *st, uint8_t *block)
+{
+    Q9_DevList *want = (Q9_DevList *)(uintptr_t)get32(block, Q9_IO_DETACH_DEV);
+    Q9_DevList *d;
+
+    for (d = st->devices; d != 0 && d != want; d = d->next)
+        ;
+    if (d == 0)
+        return ERR_PARAM;
+    if (d->paths != 0 && d->use_count > d->intended_users)
+        d->intended_users = d->use_count;
+    return q9iox_detach(st, d);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -613,6 +790,15 @@ static uint32_t svc_iofork(Q9IOX_State *st, uint8_t *block)
             ++st->paths[sys]->open_count;
         }
     }
+    // The default directories are inherited as further images of the parent's paths.
+    if (piop->exec_dir != 0U && st->paths[piop->exec_dir] != 0) {
+        iop->exec_dir = piop->exec_dir;
+        ++st->paths[iop->exec_dir]->open_count;
+    }
+    if (piop->data_dir != 0U && st->paths[piop->data_dir] != 0) {
+        iop->data_dir = piop->data_dir;
+        ++st->paths[iop->data_dir]->open_count;
+    }
     return ERR_OK;
 }
 
@@ -645,6 +831,8 @@ static uint32_t svc_ioexit(Q9IOX_State *st, uint8_t *block)
         put32(close_block, Q9_IO_CLOSE_PATH, i);
         (void)close_path(st, *slot, i, close_block);
     }
+    system_close(st, (*slot)->exec_dir);
+    system_close(st, (*slot)->data_dir);
     q9iox_free(*slot, sizeof(Q9_IoProc));
     *slot = 0;
     return ERR_OK;
@@ -690,6 +878,16 @@ uint32_t q9iox_service(Q9IOX_State *st, uint8_t *block, uint8_t *proc, void *fra
         return svc_getstat(st, block, proc);
     case Q9_IO_SETSTAT:
         return svc_path_op(st, block, proc, Q9_FM_SETSTAT);
+    case Q9_IO_CHGDIR:
+        return svc_chgdir(st, block, proc);
+    case Q9_IO_MAKDIR:
+        return svc_name(st, block, proc, Q9_FM_MAKDIR);
+    case Q9_IO_DELETE:
+        return svc_name(st, block, proc, Q9_FM_DELETE);
+    case Q9_IO_ATTACH:
+        return svc_attach(st, block);
+    case Q9_IO_DETACH:
+        return svc_detach(st, block);
     case Q9_IO_IOFORK:
         return svc_iofork(st, block);
     case Q9_IO_IOEXIT:
@@ -728,7 +926,8 @@ uint32_t q9iox_init(Q9IOX_State *st, uint8_t *globals)
     static const uint16_t codes[] = {
         Q9_IO_OPEN, Q9_IO_CREATE, Q9_IO_CLOSE, Q9_IO_READ, Q9_IO_READLN, Q9_IO_WRITE,
         Q9_IO_WRITLN, Q9_IO_SEEK, Q9_IO_GETSTAT, Q9_IO_SETSTAT, Q9_IO_IOFORK, Q9_IO_IOEXIT,
-        Q9_IO_GIOPROC, Q9_IO_GETPD, Q9_IO_DUP
+        Q9_IO_GIOPROC, Q9_IO_GETPD, Q9_IO_DUP, Q9_IO_CHGDIR, Q9_IO_MAKDIR, Q9_IO_DELETE,
+        Q9_IO_ATTACH, Q9_IO_DETACH
     };
     uint32_t n = sizeof(codes) / sizeof(codes[0]);
     uint8_t b[Q9X_PB_MAXSIZE];

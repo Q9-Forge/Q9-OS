@@ -6,7 +6,7 @@
 //               clang as position-independent code without global variables; all mutable state
 //               lives in Q9IOX_State, which the assembler entries pass in as a pointer.
 // Owner:        cla / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -17,6 +17,7 @@
 // 26-11-25| 0.10| Initial version                                                          | cla
 // 26-11-25| 0.11| Named constants instead of numbers (service records, editions, devtype)  | cla
 // 26-11-26| 0.12| Kernel lock for the device (Q$CrLk), path lock prepared like a kernel lock| cla
+// 26-11-26| 0.13| Relative names, Q$ChgDir, Q$MakDir, Q$Delete, Q$Attach, Q$Detach; device users| cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9IOMAN_X86_H
@@ -24,7 +25,7 @@
 
 #define Q9IOX_STATE_SIZE    1024    // static storage of the module (header field data)
 #define Q9IOX_MAX_PATHS     64      // system paths; number 0 is not used
-#define Q9IOX_MAX_SERVICES  16      // service records registered with Q$SSvc
+#define Q9IOX_MAX_SERVICES  24      // service records registered with Q$SSvc
 #define Q9IOX_SVC_RECORD    14      // size of one service record (Q9X_SVCREC_SIZE)
 #define Q9IOX_EDITION_MIN   1U      // block editions accepted by the I/O services, and the
 #define Q9IOX_EDITION_MAX   2U      // edition of the blocks the I/O manager builds itself (min)
@@ -69,6 +70,8 @@ uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t 
 uint32_t q9iox_detach(Q9IOX_State *st, Q9_DevList *dev);
 uint32_t q9iox_fm_call(Q9_DevList *dev, uint32_t index, void *block, void *arg);
 void q9iox_lock_init(Q9_Lock *lock);
+const char *q9iox_desc_name(Q9_DevList *dev);
+uint32_t q9iox_initcall(void *entry, void *globals);
 Q9_Lock *q9iox_crlk(void);
 void q9iox_dellk(Q9_Lock *lock);
 

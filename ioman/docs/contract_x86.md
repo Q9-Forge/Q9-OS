@@ -53,7 +53,9 @@ and `include/q9fman_x86.h`.
 | Sync words | `Q9_IoProc.sync` = `0x496F496F` ("IoIo", `Q9_IOPROC_SYNC`); the existing IOMan leaves `Q9_DevList.sync` at 0, so file managers do not rely on it | fixed (observed with `ioman`/`scf`) |
 | Locks | `Q9_DevList.lock` and `Q9_PathCom.lock` are 16-byte lock records like those of the kernel (`Q$CrLk` … `Q$RelLk`, 134–137) | **open**: the kernel keeps the owner's process ID at `+4`, `Q9_Lock` declares a process descriptor pointer there – align; how the IOMan uses them |
 | Device descriptor | I/O part `Q9_DevDesc` at the `exec` offset of the descriptor; constants of file manager and driver follow | fixed (`q9io_x86.h`) |
-| Static storage | the IOMan allocates the static storage of file manager, driver and logical unit and fills it with `Q$InitData` | fixed (principle) |
+| Static storage | the IOMan allocates the static storage of file manager, driver and logical unit (size `data` of the module) and fills it with `Q$InitData`; `fm_globals`/`drv_globals` = start of the block, `fm_static`/`drv_static`/`unit_static` = start + `share` of the module (for the file manager: its dispatch table); then the IOMan calls the `exec` entry of the file manager once (EBX = globals, no argument, EAX = 0 ready); the driver is initialised by the file manager in its attach entry | fixed (milestone 2 with `rbf`/`ram`: without the `exec` call rbf returns no error number from attach; `ram` has `share` = 4) |
+| Device users | `intended_users` counts users (every `Q$Attach`, every path); `use_count` counts open paths. Every attach of a known device calls the attach entry again, every release calls the detach entry; the device ends when `intended_users` reaches 0 without open paths. A RAM disk therefore keeps its files only while someone holds it (`Q$Attach`) | fixed (milestone 2) |
+| Device lock | `lock_id` points to a lock of its own (here from `Q$CrLk`); the embedded `lock` stays empty | fixed (as observed with the existing IOMan) |
 | Non-sharable devices | mode bit "non-sharable" without "directory": only one open path | fixed (principle) |
 
 ## 5. IOMan ↔ file manager
@@ -70,6 +72,11 @@ and `include/q9fman_x86.h`.
 | `Q$GetStt` `SS_DEVTYPE` (0x2F) | answered by the IOMan itself, not by the file manager: the parameter points to two u16, device type and device class from the path descriptor; all other codes go to the file manager | fixed (child program `echo` asks for it on its paths; SCF does not know the code) |
 | `Q$Dup` | handled by the IOMan alone (no file manager entry is called): the new local number refers to the same system path, `open_count` rises by one; edition 1 takes the lowest free number, edition 2 the wanted one (a path open there is closed first) | fixed (test module `q9iot`) |
 | Callback | `Q9_PathCom.callback` with the codes `Q9_IOCB_*` when `Q9_PD_CALLBACK` is set | not needed for the first milestone; **open** for later file managers |
+| Relative names | a name without `/` uses the default directory of the caller: `Q9_IoProc.exec_dir` with the execution bit (4) in the mode, else `data_dir`; the device of that path is attached again by its descriptor name, `Q9_PathCom.dir_path` points at the directory path; the name goes to the file manager unchanged; no default directory: `QErr$BPNam` | fixed (test module `q9iod`) |
+| `Q$ChgDir` | path through the chgdir entry of the file manager, kept open as `exec_dir` (execution bit) or `data_dir`; the previous one is closed | fixed (`q9iod`) |
+| `Q$MakDir`, `Q$Delete` | path set up only for the makdir/delete entry with the caller's block, released again whatever the result | fixed (`q9iod`) |
+| `Q$Attach`, `Q$Detach` | user services: attach returns the device table entry at +18; detach gives back one user (with open paths first `intended_users` = `use_count`) | fixed (`q9iod`) |
+| `Q$IOFork`, `Q$IOExit` | the child inherits `exec_dir`/`data_dir` as further images (`open_count` + 1); at exit they are closed like the paths | fixed |
 
 ## 6. File manager ↔ driver
 
@@ -91,6 +98,7 @@ ends without a memory leak and behaves like the existing IOMan.
 - `q9io` – open, write, close
 - `q9io` with `Q9X_PARAMS="echo hello from echo"` and the modules `echo csl` – child program on three inherited paths
 - `q9iot` with `Q9X_INPUT="hello\rxyz"` – open, `Q$Dup`, `Q$WritLn`, `Q$GetStt`/`Q$SetStt`, `Q$ReadLn`, `Q$Write`, `Q$Read`, two closes; every step is printed with its error number
+- `q9iod` with the modules `rbf ram r0` – RAM disk: `Q$Attach`, create/write/read a file, `Q$MakDir`, `Q$ChgDir`, create/open/delete by relative names, `Q$Delete`, `Q$Detach` (milestone 2)
 
 All three end with TEST PASS and the same output as with the existing IOMan.
 

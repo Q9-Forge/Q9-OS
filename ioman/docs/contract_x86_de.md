@@ -53,7 +53,9 @@ Die Datenstrukturen stehen in `include/q9io_x86.h`,
 | Sync-Wörter | `Q9_IoProc.sync` = `0x496F496F` („IoIo“, `Q9_IOPROC_SYNC`); `Q9_DevList.sync` setzt der vorhandene IOMan nicht (0) – Dateimanager verlassen sich also nicht darauf | fest (beobachtet mit `ioman`/`scf`) |
 | Sperren | `Q9_DevList.lock` und `Q9_PathCom.lock` sind Sperrsätze zu 16 Byte wie die des Kernels (`Q$CrLk` … `Q$RelLk`, 134–137) | **offen**: Der Kernel führt bei `+4` die Prozess-ID des Besitzers, `Q9_Lock` deklariert dort einen Prozessdeskriptor-Zeiger – abgleichen; Benutzung durch den IOMan klären |
 | Gerätedeskriptor | I/O-Teil `Q9_DevDesc` am `exec`-Offset des Deskriptors; danach Konstanten von Dateimanager und Treiber | fest (`q9io_x86.h`) |
-| Statischer Speicher | IOMan legt den statischen Speicher von Dateimanager, Treiber und logischer Einheit an und füllt ihn mit `Q$InitData` | fest (Grundsatz) |
+| Statischer Speicher | IOMan legt den statischen Speicher von Dateimanager, Treiber und logischer Einheit an (Größe `data` des Moduls) und füllt ihn mit `Q$InitData`; `fm_globals`/`drv_globals` = Blockanfang, `fm_static`/`drv_static`/`unit_static` = Anfang + `share` des Moduls (beim Dateimanager seine Einsprungtabelle); danach ruft der IOMan einmal den `exec`-Einsprung des Dateimanagers (EBX = Globals, kein Argument, EAX = 0 bereit); den Treiber initialisiert der Dateimanager in seinem Attach-Einsprung | fest (Meilenstein 2 mit `rbf`/`ram`: ohne den `exec`-Aufruf liefert rbf beim Attach keine Fehlernummer; `ram` hat `share` = 4) |
+| Gerätebenutzer | `intended_users` zählt Benutzer (jedes `Q$Attach`, jeder Pfad); `use_count` zählt offene Pfade. Jedes Attach eines bekannten Geräts ruft den Attach-Einsprung erneut, jede Freigabe den Detach-Einsprung; das Gerät endet, wenn `intended_users` ohne offene Pfade 0 wird. Eine RAM-Disk behält ihre Dateien deshalb nur, solange jemand sie hält (`Q$Attach`) | fest (Meilenstein 2) |
+| Gerätesperre | `lock_id` zeigt auf eine eigene Sperre (hier aus `Q$CrLk`); die eingebettete `lock` bleibt leer | fest (wie beim vorhandenen IOMan beobachtet) |
 | Nicht teilbare Geräte | Modusbit „non-sharable“ ohne „directory“: nur ein offener Pfad | fest (Grundsatz) |
 
 ## 5. IOMan ↔ Dateimanager
@@ -70,6 +72,11 @@ Die Datenstrukturen stehen in `include/q9io_x86.h`,
 | `Q$GetStt` `SS_DEVTYPE` (0x2F) | beantwortet der IOMan selbst, nicht der Dateimanager: Der Parameter zeigt auf zwei u16, Gerätetyp und Geräteklasse aus dem Pfaddeskriptor; alle anderen Codes gehen an den Dateimanager | fest (Kindprogramm `echo` fragt ihn auf seinen Pfaden ab; SCF kennt den Code nicht) |
 | `Q$Dup` | erledigt der IOMan allein (kein Dateimanager-Einstieg): Die neue lokale Nummer verweist auf denselben Systempfad, `open_count` steigt um eins; Edition 1 nimmt die niedrigste freie Nummer, Edition 2 die gewünschte (ein dort offener Pfad wird vorher geschlossen) | fest (Testmodul `q9iot`) |
 | Rückruf | `Q9_PathCom.callback` mit den Codes `Q9_IOCB_*`, wenn `Q9_PD_CALLBACK` gesetzt ist | für den ersten Meilenstein nicht nötig; **offen** für spätere Dateimanager |
+| Relative Namen | ein Name ohne `/` nutzt das Standardverzeichnis des Aufrufers: `Q9_IoProc.exec_dir` mit dem Ausführungsbit (4) im Modus, sonst `data_dir`; das Gerät dieses Pfads wird über den Namen seines Deskriptors erneut angemeldet, `Q9_PathCom.dir_path` zeigt auf den Verzeichnispfad; der Name geht unverändert an den Dateimanager; ohne Standardverzeichnis: `QErr$BPNam` | fest (Testmodul `q9iod`) |
+| `Q$ChgDir` | Pfad über den ChgDir-Einsprung des Dateimanagers, bleibt offen als `exec_dir` (Ausführungsbit) oder `data_dir`; das bisherige wird geschlossen | fest (`q9iod`) |
+| `Q$MakDir`, `Q$Delete` | Pfad nur für den MakDir-/Delete-Einsprung mit dem Block des Aufrufers, danach in jedem Fall wieder freigegeben | fest (`q9iod`) |
+| `Q$Attach`, `Q$Detach` | Benutzerdienste: Attach liefert den Gerätetabelleneintrag bei +18; Detach gibt einen Benutzer zurück (bei offenen Pfaden zuerst `intended_users` = `use_count`) | fest (`q9iod`) |
+| `Q$IOFork`, `Q$IOExit` | das Kind erbt `exec_dir`/`data_dir` als weitere Abbilder (`open_count` + 1); beim Ende werden sie wie die Pfade geschlossen | fest |
 
 ## 6. Dateimanager ↔ Treiber
 
@@ -91,6 +98,7 @@ der Test endet ohne Speicherleck und verhält sich wie der vorhandene IOMan.
 - `q9io` – Öffnen, Schreiben, Schließen
 - `q9io` mit `Q9X_PARAMS="echo hello from echo"` und den Modulen `echo csl` – Kindprogramm auf drei geerbten Pfaden
 - `q9iot` mit `Q9X_INPUT="hello\rxyz"` – Öffnen, `Q$Dup`, `Q$WritLn`, `Q$GetStt`/`Q$SetStt`, `Q$ReadLn`, `Q$Write`, `Q$Read`, zweimal Schließen; jeder Schritt wird mit seiner Fehlernummer ausgegeben
+- `q9iod` mit den Modulen `rbf ram r0` – RAM-Disk: `Q$Attach`, Datei anlegen/schreiben/lesen, `Q$MakDir`, `Q$ChgDir`, Anlegen/Öffnen/Löschen über relative Namen, `Q$Delete`, `Q$Detach` (Meilenstein 2)
 
 Alle drei enden mit TEST PASS und derselben Ausgabe wie mit dem vorhandenen IOMan.
 
