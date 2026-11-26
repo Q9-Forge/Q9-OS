@@ -70,6 +70,7 @@ and `include/q9fman_x86.h`.
 | Close | on every `Q$Close` the IOMan first lowers `open_count`, then calls the close entry of the file manager; the file manager frees its own resources (SCF: a 256-byte buffer per open) when the count is zero; the IOMan releases the path descriptor only then | fixed (milestone 1 with `scf`; otherwise 256 bytes leak per path) |
 | `Q$GIOProc` | process ID 0 means the calling process (SCF calls it that way in its close entry) | fixed (milestone 1 with `scf`) |
 | `Q$GetStt` `SS_DEVTYPE` (0x2F) | answered by the IOMan itself, not by the file manager: the parameter points to two u16, device type and device class from the path descriptor; all other codes go to the file manager | fixed (child program `echo` asks for it on its paths; SCF does not know the code) |
+| `Q$GetStt`/`Q$SetStt` `SS_PATHOPT` (0) | go to the file manager; the parameter points to `{u32 size, pointer to buffer}` (`gs_popt_pb`). The file manager needs at least the size of its options and writes the copied size back into the first field: SCF 0x1A2 bytes (below that `QErr$Param`, 0xE1), rbf 88 bytes (below that 0xB2, "buffer too small") | fixed (`q9iot` with 420 bytes, `q9iod` with 128 bytes, with both IOMans; limits 0x1A2/0x1A1 and 88/87 checked) |
 | `Q$Dup` | handled by the IOMan alone (no file manager entry is called): the new local number refers to the same system path, `open_count` rises by one; edition 1 takes the lowest free number, edition 2 the wanted one (a path open there is closed first) | fixed (test module `q9iot`) |
 | Callback | `Q9_PathCom.callback` with the codes `Q9_IOCB_*` when `Q9_PD_CALLBACK` is set | not needed for the first milestone; **open** for later file managers |
 | Relative names | a name without `/` uses the default directory of the caller: `Q9_IoProc.exec_dir` with the execution bit (4) in the mode, else `data_dir`; the device of that path is attached again by its descriptor name, `Q9_PathCom.dir_path` points at the directory path; the name goes to the file manager unchanged; no default directory: `QErr$BPNam` | fixed (test module `q9iod`) |
@@ -98,7 +99,7 @@ ends without a memory leak and behaves like the existing IOMan.
 - `q9io` – open, write, close
 - `q9io` with `Q9X_PARAMS="echo hello from echo"` and the modules `echo csl` – child program on three inherited paths
 - `q9iot` with `Q9X_INPUT="hello\rxyz"` – open, `Q$Dup`, `Q$WritLn`, `Q$GetStt`/`Q$SetStt`, `Q$ReadLn`, `Q$Write`, `Q$Read`, two closes; every step is printed with its error number
-- `q9iod` with the modules `rbf ram r0` – RAM disk: `Q$Attach`, create/write/read a file, `Q$MakDir`, `Q$ChgDir`, create/open/delete by relative names, `Q$Delete`, `Q$Detach` (milestone 2)
+- `q9iod` with the modules `rbf ram r0` – RAM disk: `Q$Attach`, create/write/read a file, its path options, `Q$MakDir`, `Q$ChgDir`, create/open/delete by relative names, `Q$Delete`, `Q$Detach` (milestone 2)
 
 All three end with TEST PASS and the same output as with the existing IOMan.
 
@@ -112,4 +113,4 @@ All three end with TEST PASS and the same output as with the existing IOMan.
 6. Role of the thread fields in `Q9_IoProc`
 7. ~~Locks: owner field (process ID or descriptor pointer)~~ – process ID, see section 4; taking the locks around file manager calls is still open
 8. ~~Callback needed for the first milestone?~~ – no, see section 5
-9. `Q$GetStt` with the path option code (`SS_PATHOPT`, 0) on `/t1` returns `QErr$Param` (0xE1) with our IOMan **and** the existing one. Ruled out: buffer size (1 … 128), order of the two block fields, a direct buffer pointer, the kernel hook for buffer checks (no kernel service fails during the call). SCF itself refuses it. On a file of `/r0` rbf answers `0xB2`, again with both IOMans. A 4-byte aligned parameter pointer (+0x14) changes nothing; a second `Q$Open` shows that the existing IOMan returns the path at +0x12, so the blocks are packed as in `q9iosvc_x86.h`. Probably the path option code of this system is not 0; to be found out with a program that reads its own options
+9. ~~`Q$GetStt` with the path option code on `/t1` returns `QErr$Param`~~ – settled, see section 5 (`SS_PATHOPT`): the code is 0 and the block is as assumed; SCF needs a buffer of at least 0x1A2 bytes, only 1 … 128 had been tried. rbf's `0xB2` is `E_BUF2SMALL`: rbf needs at least 88 bytes

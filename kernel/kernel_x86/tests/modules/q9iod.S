@@ -4,14 +4,15 @@
 // Description:  Test module "q9iod" (user state) for the disk services of the I/O manager on the
 //               RAM disk "/r0" (file manager rbf): attach (keeps the RAM disk alive), find it in the
 //               device list (Q$GetDL), create and
-//               write a file, read it back, make a directory, change into it and back to the root,
+//               write a file, open it again and read its path options (Q$GetStt with the path
+//               option code; value = copied size), read the line back, make a directory, change into it and back to the root,
 //               create, open and delete a file by a relative name, delete the first file by a
 //               relative name, check that it is gone, detach. Every
 //               step is reported on the kernel console with its error number ("q9iod: <step> 00
 //               <value>"); the process ends with the error number of the first failing step that
 //               must succeed, 0 when all pass.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -21,6 +22,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-26| 0.10| Initial version                                                          | cla
 // 26-11-26| 0.11| Device list through Q$GetDL                                              | cla
+// 26-11-26| 0.12| Path options of a file (rbf needs at least 88 bytes)                     | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
@@ -34,6 +36,7 @@
 #define Q9_IO_DELETE     154
 #define Q9_IO_DETACH     155
 #define Q9_IO_GETDL      147
+#define Q9_IO_GETSTAT    157
 #define Q9_IO_MAKDIR     158
 #define Q9_IO_OPEN       159
 #define Q9_IO_READLN     161
@@ -60,6 +63,11 @@
 #define RW_BUF       16         /* u32 buffer */
 #define RW_COUNT     20         /* in/out: u32 byte count */
 #define RW_SIZE      24
+#define STT_PATH     12         /* getstat: u32 path number */
+#define STT_CODE     16         /* u16 status code */
+#define STT_PARAM    18         /* u32 parameter block of the code */
+#define STT_SIZE     22
+#define SS_PATHOPT   0x00       /* status code: path options */
 #define CLOSE_PATH   12
 #define CLOSE_SIZE   16
 #define MODE_READ    1          /* access mode: read */
@@ -76,8 +84,13 @@
 #define W_DEV        48         /* device table entry from Q$Attach */
 #define W_MSG        64         /* report line, 32 bytes */
 #define W_BUF        96         /* read buffer, 64 bytes */
-#define W_SIZE       160
+#define W_OPTPB      160        /* option block: u32 size, u32 buffer */
+#define W_OPT        168        /* path options, 128 bytes */
+#define W_SIZE       296
 #define BUF_SIZE     64
+/* Buffer for the rbf path options (rbf_path_opts, 88 bytes). rbf rejects a smaller buffer with
+   0xB2 (buffer too small) and writes the copied size back into the option block. */
+#define OPT_SIZE     128
 
     Q9X_MODHDR 1, 1, 0x80, 0, 1, 0, 4096
 
@@ -116,6 +129,7 @@ st_delrel: .ascii "delrel  "
 st_chdup:  .ascii "chdroot "
 st_delabs: .ascii "delete  "
 st_gone:   .ascii "gone    "
+st_gsopt:  .ascii "getstat "
 hex:       .ascii "0123456789abcdef"
 
     .balign 4
@@ -352,6 +366,21 @@ getdl_report:
     call report
     testl %eax, %eax
     jnz no_read
+    // path options of the file
+    movl $OPT_SIZE, W_OPTPB(%edi)
+    leal W_OPT(%edi), %edx
+    movl %edx, W_OPTPB + 4(%edi)
+    movl W_PATH(%edi), %edx
+    movl %edx, STT_PATH(%edi)
+    movw $SS_PATHOPT, STT_CODE(%edi)
+    leal W_OPTPB(%edi), %edx
+    movl %edx, STT_PARAM(%edi)
+    movl $Q9_IO_GETSTAT, %eax
+    movl $STT_SIZE, %edx
+    call iocall
+    movl W_OPTPB(%edi), %ecx
+    movl $(st_gsopt - base), %edx
+    call report
     movl $Q9_IO_READLN, %eax
     leal W_BUF(%edi), %ecx
     movl $BUF_SIZE, %edx
