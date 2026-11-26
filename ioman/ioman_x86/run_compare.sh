@@ -20,7 +20,7 @@
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: Q9X_ORIG_DIR=/path/to/the/modules sh run_compare.sh [test...]
-#   Tests: q9io q9io-echo q9iot q9iod q9iol q9iol-s q9iosv (default: all).
+#   Tests: q9io q9io-echo q9iot q9iod q9iol q9iol-s q9iosv q9iothr q9iothr-d (default: all).
 #   Q9X_COMPARE_WORK is the work directory (default /tmp/q9ioxc); keep it short, QEMU's monitor
 #   socket path must stay below 104 bytes. Exit status: number of tests whose output differs
 #   or that do not end with TEST PASS.
@@ -46,6 +46,8 @@ spec() {
         q9iol)     echo 'q9iol|q9 test|hello\r|4|scf picsub sc16550 t1' ;;
         q9iol-s)   echo 'q9iol|s|hello\r|4|scf picsub sc16550 t1' ;;
         q9iosv)    echo "q9iosv|q9 test|||scf picsub sc16550 t1" ;;
+        q9iothr)   echo "q9iothr|q9 test|||scf picsub sc16550 t1" ;;
+        q9iothr-d) echo "q9iothr|d|||rbf ram r0" ;;
         *)         return 1 ;;
     esac
 }
@@ -67,7 +69,7 @@ EOF
 # - pdstate, callback (q9iol): contract item 8, the callback is not offered (no file manager uses it)
 known='^q9iol: (pdstate |callback)'
 
-tests=${*:-"q9io q9io-echo q9iot q9iod q9iol q9iol-s q9iosv"}
+tests=${*:-"q9io q9io-echo q9iot q9iod q9iol q9iol-s q9iosv q9iothr q9iothr-d"}
 failed=0
 n=0
 for t in $tests; do

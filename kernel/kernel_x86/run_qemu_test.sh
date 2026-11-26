@@ -5,7 +5,7 @@
 # Description:  Build the test kernel, boot it in QEMU with the test boot file and check exit
 #               status and serial log.
 # Owner:        cla / afoe
-# Version:      0.14
+# Version:      0.15
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -18,6 +18,7 @@
 # 26-11-26| 0.12| Expect 20 modules (test module q9iod added)                              | cla
 # 26-11-26| 0.13| Expect 21 modules (test module q9iol added)                              | afoe
 # 26-11-26| 0.14| Expect 22 modules (test module q9iosv added)                             | afoe
+# 26-11-26| 0.15| Expect 23 modules (test module q9iothr added)                            | afoe
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh run_qemu_test.sh [output-directory]    (default: ./build)
@@ -72,7 +73,7 @@ expect() {
 }
 
 expect 1 "Q9X: selftest passed"
-expect 1 "Q9X: 22 module(s) in directory"
+expect 1 "Q9X: 23 module(s) in directory"
 expect 1 "q9sysmod: services registered"
 expect 1 "Q9X: system module 'q9sysmod' started"
 expect 1 "Q9X: system module 'nosuchmod' not found, skipped"
