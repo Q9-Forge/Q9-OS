@@ -7,7 +7,7 @@
 //               sees local numbers 0..31 of its I/O process descriptor, which map to system path
 //               numbers 1..Q9IOX_MAX_PATHS-1 of the path table; a caller in system state uses the
 //               system path numbers directly. Every file manager call on a path runs with the path
-//               lock held; buffers of user-state callers are checked with Q$ChkMem first.
+//               lock held; data buffers of user-state callers are checked with Q$ChkMem first.
 // Owner:        cla / afoe
 // Version:      0.16
 //
@@ -23,7 +23,7 @@
 // 26-11-26| 0.13| Relative names, Q$ChgDir, Q$MakDir, Q$Delete, Q$Attach, Q$Detach; device users| cla
 // 26-11-26| 0.14| Q$GetDL                                                                  | cla
 // 26-11-26| 0.15| Path lock around file manager calls; system path numbers in system state | afoe
-// 26-11-26| 0.16| Q$ChkMem of the buffers of user-state callers                            | afoe
+// 26-11-26| 0.16| Q$ChkMem of data buffers; Q9_PD_SYSTATE set for each call by its caller | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_x86.h"
@@ -50,9 +50,6 @@
 #define CS_RPL_MASK 3U          // privilege level of a code selector (0 = system state)
 #define CHK_READ    1U          // Q$ChkMem mode: the range is read (data to write out)
 #define CHK_UPDATE  3U          // Q$ChkMem mode: the range is read and written (data read in)
-#define SS_PATHOPT  0x00U       // status code: path options, block {u32 size, buffer}
-#define POPT_SIZE   0U          // path option block: u32 size of the buffer
-#define POPT_BUFFER 4U          // path option block: u32 buffer
 
 // ---- small helpers ----------------------------------------------------------------------------
 
@@ -435,20 +432,41 @@ static Q9_PathCom *path_of(Q9IOX_State *st, uint8_t *proc, uint32_t number, int 
 }
 
 //-------------------------------------------------------------------------------------------------
+// Function:     caller_state
+// Description:  Record the caller of a file manager call in the path descriptor: its process ID
+//               in cur_process and its state in the Q9_PD_SYSTATE bit.
+// Parameter:    Q9_PathCom *pd                   path descriptor
+//               uint32_t me                      process ID of the caller
+//               int sys                          1: caller in system state
+// Return:       Nothing.
+//-------------------------------------------------------------------------------------------------
+static void caller_state(Q9_PathCom *pd, uint32_t me, int sys)
+{
+    pd->cur_process = me;
+    if (sys)
+        pd->state |= Q9_PD_SYSTATE;
+    else
+        pd->state &= ~Q9_PD_SYSTATE;
+}
+
+//-------------------------------------------------------------------------------------------------
 // Function:     path_call
 // Description:  Call a file manager entry for a path with the path lock (Q9_PathCom.lock) held, as
 //               the existing I/O manager does: another process that uses the same path waits until
 //               the entry returns, also when the file manager sleeps inside it (SCF waiting for
 //               input). A lock the caller already owns (nested call on the same path) is neither
 //               taken nor released again. Q9_PathCom.cur_process names the caller and keeps that
-//               value after the call.
+//               value after the call; Q9_PD_SYSTATE in Q9_PathCom.state tells the file manager
+//               whether the request comes from system state (SCF checks the buffers of a request
+//               from user state itself).
 // Parameter:    Q9_PathCom *pd                   path descriptor
 //               uint32_t me                      process ID of the caller (0: no locking)
+//               int sys                          1: caller in system state
 //               uint32_t index                   file manager entry (Q9_FM_*)
 //               uint8_t *block                   block passed to the entry
 // Return:       uint32_t                         error number of the entry, or of the lock wait
 //-------------------------------------------------------------------------------------------------
-static uint32_t path_call(Q9_PathCom *pd, uint32_t me, uint32_t index, uint8_t *block)
+static uint32_t path_call(Q9_PathCom *pd, uint32_t me, int sys, uint32_t index, uint8_t *block)
 {
     int taken = 0;
     uint32_t error;
@@ -459,7 +477,7 @@ static uint32_t path_call(Q9_PathCom *pd, uint32_t me, uint32_t index, uint8_t *
             return error;
         taken = 1;
     }
-    pd->cur_process = me;
+    caller_state(pd, me, sys);
     error = q9iox_fm_call(pd->dev, index, block, pd);
     if (taken)
         lock_release(&pd->lock);
@@ -507,11 +525,12 @@ static void path_release(Q9IOX_State *st, Q9_PathCom *pd)
 //               uint16_t mode                    access mode
 //               uint32_t index                   file manager entry (Q9_FM_*)
 //               uint8_t *block                   caller's block, passed to the entry
+//               int sys_caller                   1: caller in system state
 //               Q9_PathCom **out                 receives the descriptor (open on success)
 // Return:       uint32_t                         error number
 //-------------------------------------------------------------------------------------------------
 static uint32_t open_pd(Q9IOX_State *st, uint8_t *proc, const char *name, uint16_t mode,
-                        uint32_t index, uint8_t *block, Q9_PathCom **out)
+                        uint32_t index, uint8_t *block, int sys_caller, Q9_PathCom **out)
 {
     Q9_IoProc *iop = iop_get(proc);
     Q9_PathCom *dir = 0;
@@ -570,14 +589,13 @@ static uint32_t open_pd(Q9IOX_State *st, uint8_t *proc, const char *name, uint16
     pd->type = dev->type;
     pd->dev_class = dev->dev_class;
     q9iox_lock_init(&pd->lock);
-    pd->state = Q9_PD_SYSTATE;
     pd->dev_next = dev->paths;
     dev->paths = pd;
     ++dev->use_count;
     st->paths[sys] = pd;
 
     // File managers walk the paths of the device (dev->paths), so the new path is locked as well.
-    error = path_call(pd, get32(proc, OD_ID), index, block);
+    error = path_call(pd, get32(proc, OD_ID), sys_caller, index, block);
     if (error != ERR_OK) {
         path_release(st, pd);
         return error;
@@ -613,7 +631,7 @@ static uint32_t svc_open(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int cre
     }
     error = open_pd(st, proc, (const char *)(uintptr_t)get32(block, Q9_IO_OPEN_NAME),
                     get16(block, Q9_IO_OPEN_MODE), create ? Q9_FM_CREATE : Q9_FM_OPEN, block,
-                    &pd);
+                    sys, &pd);
     if (error != ERR_OK)
         return error;
     if (sys) {
@@ -633,15 +651,17 @@ static uint32_t svc_open(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int cre
 //               uint8_t *block                   Q$MakDir or Q$Delete block (name +12, mode +16)
 //               uint8_t *proc                    process descriptor of the caller
 //               uint32_t index                   Q9_FM_MAKDIR or Q9_FM_DELETE
+//               int sys                          1: caller in system state
 // Return:       uint32_t                         error number of the file manager
 //-------------------------------------------------------------------------------------------------
-static uint32_t svc_name(Q9IOX_State *st, uint8_t *block, uint8_t *proc, uint32_t index)
+static uint32_t svc_name(Q9IOX_State *st, uint8_t *block, uint8_t *proc, uint32_t index,
+                         int sys)
 {
     Q9_PathCom *pd;
     uint32_t error;
 
     error = open_pd(st, proc, (const char *)(uintptr_t)get32(block, Q9_IO_MAKDIR_NAME),
-                    get16(block, Q9_IO_MAKDIR_MODE), index, block, &pd);
+                    get16(block, Q9_IO_MAKDIR_MODE), index, block, sys, &pd);
     if (error == ERR_OK)
         path_release(st, pd);
     return error;
@@ -657,10 +677,12 @@ static uint32_t svc_name(Q9IOX_State *st, uint8_t *block, uint8_t *proc, uint32_
 // Parameter:    Q9IOX_State *st                  state
 //               Q9_PathCom *pd                   path descriptor
 //               uint32_t me                      process ID of the caller
+//               int sys                          1: caller in system state
 //               uint8_t *block                   block for the file manager (Q$Close layout)
 // Return:       uint32_t                         error number
 //-------------------------------------------------------------------------------------------------
-static uint32_t close_image(Q9IOX_State *st, Q9_PathCom *pd, uint32_t me, uint8_t *block)
+static uint32_t close_image(Q9IOX_State *st, Q9_PathCom *pd, uint32_t me, int sys,
+                            uint8_t *block)
 {
     int taken = 0;
     uint32_t error;
@@ -673,7 +695,7 @@ static uint32_t close_image(Q9IOX_State *st, Q9_PathCom *pd, uint32_t me, uint8_
     }
     if (pd->open_count > 0U)
         --pd->open_count;
-    pd->cur_process = me;
+    caller_state(pd, me, sys);
     error = q9iox_fm_call(pd->dev, Q9_FM_CLOSE, block, pd);
     if (taken)
         lock_release(&pd->lock);
@@ -704,9 +726,10 @@ static void close_block(uint8_t *block, uint32_t path)
 // Parameter:    Q9IOX_State *st                  state
 //               uint32_t sys                     system path number (0 = none)
 //               uint32_t me                      process ID of the caller
+//               int sys_caller                   1: caller in system state
 // Return:       Nothing.
 //-------------------------------------------------------------------------------------------------
-static void system_close(Q9IOX_State *st, uint32_t sys, uint32_t me)
+static void system_close(Q9IOX_State *st, uint32_t sys, uint32_t me, int sys_caller)
 {
     uint8_t block[Q9_IO_CLOSE_SIZE];
     Q9_PathCom *pd;
@@ -714,7 +737,7 @@ static void system_close(Q9IOX_State *st, uint32_t sys, uint32_t me)
     if (sys == 0U || sys >= Q9IOX_MAX_PATHS || (pd = st->paths[sys]) == 0)
         return;
     close_block(block, sys);
-    (void)close_image(st, pd, me, block);
+    (void)close_image(st, pd, me, sys_caller, block);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -725,9 +748,10 @@ static void system_close(Q9IOX_State *st, uint32_t sys, uint32_t me)
 // Parameter:    Q9IOX_State *st                  state
 //               uint8_t *block                   Q$ChgDir block
 //               uint8_t *proc                    process descriptor of the caller
+//               int sys                          1: caller in system state
 // Return:       uint32_t                         error number
 //-------------------------------------------------------------------------------------------------
-static uint32_t svc_chgdir(Q9IOX_State *st, uint8_t *block, uint8_t *proc)
+static uint32_t svc_chgdir(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int sys)
 {
     Q9_IoProc *iop = iop_get(proc);
     uint16_t mode = get16(block, Q9_IO_CHGDIR_MODE);
@@ -737,7 +761,7 @@ static uint32_t svc_chgdir(Q9IOX_State *st, uint8_t *block, uint8_t *proc)
     if (iop == 0)
         return ERR_MEMFUL;
     error = open_pd(st, proc, (const char *)(uintptr_t)get32(block, Q9_IO_CHGDIR_NAME), mode,
-                    Q9_FM_CHGDIR, block, &pd);
+                    Q9_FM_CHGDIR, block, sys, &pd);
     if (error != ERR_OK)
         return error;
     if ((mode & Q9_MODE_EXEC) != 0U) {
@@ -747,7 +771,7 @@ static uint32_t svc_chgdir(Q9IOX_State *st, uint8_t *block, uint8_t *proc)
         old = iop->data_dir;
         iop->data_dir = pd->id;
     }
-    system_close(st, old, get32(proc, OD_ID));
+    system_close(st, old, get32(proc, OD_ID), sys);
     return ERR_OK;
 }
 
@@ -805,11 +829,12 @@ static uint32_t svc_detach(Q9IOX_State *st, uint8_t *block)
 //               Q9_IoProc *iop                   I/O process descriptor
 //               uint32_t local                   local path number
 //               uint32_t me                      process ID of the caller
+//               int sys_caller                   1: caller in system state
 //               uint8_t *block                   block for the file manager (Q$Close layout)
 // Return:       uint32_t                         error number
 //-------------------------------------------------------------------------------------------------
 static uint32_t close_path(Q9IOX_State *st, Q9_IoProc *iop, uint32_t local, uint32_t me,
-                           uint8_t *block)
+                           int sys_caller, uint8_t *block)
 {
     uint32_t sys = iop->paths[local];
     Q9_PathCom *pd;
@@ -817,7 +842,7 @@ static uint32_t close_path(Q9IOX_State *st, Q9_IoProc *iop, uint32_t local, uint
     if (sys == 0U || sys >= Q9IOX_MAX_PATHS || (pd = st->paths[sys]) == 0)
         return ERR_BPNUM;
     iop->paths[local] = 0U;
-    return close_image(st, pd, me, block);
+    return close_image(st, pd, me, sys_caller, block);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -839,21 +864,20 @@ static uint32_t svc_close(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int sy
     if (sys) {
         if ((pd = path_of(st, proc, number, 1)) == 0)
             return ERR_BPNUM;
-        return close_image(st, pd, get32(proc, OD_ID), block);
+        return close_image(st, pd, get32(proc, OD_ID), 1, block);
     }
     iop = iop_get(proc);
     if (iop == 0 || number >= Q9_NUM_PATHS)
         return ERR_BPNUM;
-    return close_path(st, iop, number, get32(proc, OD_ID), block);
+    return close_path(st, iop, number, get32(proc, OD_ID), 0, block);
 }
 
 //-------------------------------------------------------------------------------------------------
 // Function:     check_buffers
-// Description:  Check the buffers a user-state caller hands to a file manager entry, as the
-//               existing I/O manager does before the call: the data buffer of read and write
-//               (read: CHK_UPDATE, write: CHK_READ, with the byte count) and the buffer of the
-//               path options (Q$GetStt/Q$SetStt SS_PATHOPT, CHK_UPDATE, with the size in the
-//               option block). Other status codes are not checked.
+// Description:  Check the data buffer a user-state caller hands to a read or write entry, as the
+//               existing I/O manager does before the call (read: CHK_UPDATE, write: CHK_READ, with
+//               the byte count). Status parameters are left to the file manager: with
+//               Q9_PD_SYSTATE clear, SCF checks the path option buffer itself.
 // Parameter:    uint8_t *block                   parameter block of the caller
 //               uint8_t *proc                    process descriptor of the caller
 //               uint32_t index                   file manager entry (Q9_FM_*)
@@ -861,8 +885,6 @@ static uint32_t svc_close(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int sy
 //-------------------------------------------------------------------------------------------------
 static uint32_t check_buffers(uint8_t *block, uint8_t *proc, uint32_t index)
 {
-    const uint8_t *opt;
-
     switch (index) {
     case Q9_FM_READ:
     case Q9_FM_READLN:
@@ -872,12 +894,6 @@ static uint32_t check_buffers(uint8_t *block, uint8_t *proc, uint32_t index)
     case Q9_FM_WRITLN:
         return check_memory(proc, get32(block, Q9_IO_WRITE_BUFFER),
                             get32(block, Q9_IO_WRITE_COUNT), CHK_READ);
-    case Q9_FM_GETSTAT:
-    case Q9_FM_SETSTAT:
-        opt = (const uint8_t *)(uintptr_t)get32(block, Q9_IO_GETSTAT_PARAM);
-        if (get16(block, Q9_IO_GETSTAT_CODE) != SS_PATHOPT || opt == 0)
-            return ERR_OK;
-        return check_memory(proc, get32(opt, POPT_BUFFER), get32(opt, POPT_SIZE), CHK_UPDATE);
     default:
         return ERR_OK;
     }
@@ -905,7 +921,7 @@ static uint32_t svc_path_op(Q9IOX_State *st, uint8_t *block, uint8_t *proc, uint
         return ERR_BPNUM;
     if (!sys && (error = check_buffers(block, proc, index)) != ERR_OK)
         return error;
-    return path_call(pd, get32(proc, OD_ID), index, block);
+    return path_call(pd, get32(proc, OD_ID), sys, index, block);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -944,7 +960,7 @@ static uint32_t svc_dup(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int sys)
             uint8_t cb[Q9_IO_CLOSE_SIZE];
 
             close_block(cb, local);
-            (void)close_path(st, iop, local, get32(proc, OD_ID), cb);
+            (void)close_path(st, iop, local, get32(proc, OD_ID), 0, cb);
         }
     } else {
         for (local = 0U; local < Q9_NUM_PATHS && iop->paths[local] != 0U; ++local)
@@ -1063,10 +1079,10 @@ static uint32_t svc_ioexit(Q9IOX_State *st, uint8_t *block, uint8_t *proc)
         if ((*slot)->paths[i] == 0U)
             continue;
         close_block(cb, i);
-        (void)close_path(st, *slot, i, me, cb);
+        (void)close_path(st, *slot, i, me, 1, cb);
     }
-    system_close(st, (*slot)->exec_dir, me);
-    system_close(st, (*slot)->data_dir, me);
+    system_close(st, (*slot)->exec_dir, me, 1);
+    system_close(st, (*slot)->data_dir, me, 1);
     q9iox_free(*slot, sizeof(Q9_IoProc));
     *slot = 0;
     return ERR_OK;
@@ -1110,11 +1126,11 @@ uint32_t q9iox_service(Q9IOX_State *st, uint8_t *block, uint8_t *proc, void *fra
     case Q9_IO_SETSTAT:
         return svc_path_op(st, block, proc, Q9_FM_SETSTAT, sys);
     case Q9_IO_CHGDIR:
-        return svc_chgdir(st, block, proc);
+        return svc_chgdir(st, block, proc, sys);
     case Q9_IO_MAKDIR:
-        return svc_name(st, block, proc, Q9_FM_MAKDIR);
+        return svc_name(st, block, proc, Q9_FM_MAKDIR, sys);
     case Q9_IO_DELETE:
-        return svc_name(st, block, proc, Q9_FM_DELETE);
+        return svc_name(st, block, proc, Q9_FM_DELETE, sys);
     case Q9_IO_ATTACH:
         return svc_attach(st, block);
     case Q9_IO_DETACH:
