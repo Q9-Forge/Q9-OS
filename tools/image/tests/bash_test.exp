@@ -1,0 +1,131 @@
+#!/usr/bin/expect -f
+#--------------------------------------------------------------------------------------------------
+# File:         bash_test.exp
+#
+# Description:  bash 1.12 as account and console shell on the minimal image: console
+#               environment, SYS/startup in bash syntax, login, environment, directories,
+#               redirection, pipes, external commands, control structures, background jobs, a
+#               script file, su and exit.
+# Owner:        cla / afoe
+# Version:      0.10
+#
+# This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+#
+# Edition History
+#---------+-----+--------------------------------------------------------------------------+------
+# Date    | Ver.| Description                                                              | By
+#---------+-----+--------------------------------------------------------------------------+------
+# 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
+#---------+-----+--------------------------------------------------------------------------+------
+#
+# Usage: bash_test.exp <emulator root> <image> <log file>
+# Needs: image from mk_minimal_image.sh with bash (then sysgo, super/q9 and guest use bash).
+# Exit:  0 all checks passed, 1 a check failed (the message names it)
+
+set tag BASH-TEST
+source [file join [file dirname [info script]] common.tcl]
+
+#--------------------------------------------------------------------------------------------------
+# Function:     con
+# Description:  Waits for the prompt of the console bash (runs as super).
+# Parameter:    step    name of the step for the failure message
+# Return:       -
+#--------------------------------------------------------------------------------------------------
+proc con {step} {
+    expect -re {bash# $} {} timeout { quit 1 "FAIL console bash prompt $step" }
+}
+
+#--------------------------------------------------------------------------------------------------
+# Function:     bp
+# Description:  Waits for the prompt "B> " of the login bash.
+# Parameter:    step    name of the step for the failure message
+# Return:       -
+#--------------------------------------------------------------------------------------------------
+proc bp {step} {
+    expect -re {B> $} {} timeout { quit 1 "FAIL bash prompt $step" }
+}
+
+#--------------------------------------------------------------------------------------------------
+# Function:     run
+# Description:  Sends a command, waits for the expected output and the prompt.
+# Parameter:    cmd     command line, want  output pattern, step  name of the step
+# Return:       -
+#--------------------------------------------------------------------------------------------------
+proc run {cmd want step} {
+    send -s "$cmd\r"
+    expect -re $want {} timeout { quit 1 "FAIL $step" }
+    bp $step
+}
+con boot
+
+# 0. console: bash from sysgo with its environment; startup is in bash syntax
+send -s "echo \"c=\$SHELL \$USER \$HOME \$PATH\"\r"
+expect -re {c=bash super /dd /dd/CMDS} {} timeout { quit 1 "FAIL console environment" }
+con "console env"
+send -s "bash /dd/SYS/startup; echo su=\$?\r"
+expect -re {su=0} {} timeout { quit 1 "FAIL startup in bash syntax" }
+con "startup"
+
+# 1. login starts bash with its environment
+send -s "login super\r"
+expect "Password: " {} timeout { quit 1 "FAIL password prompt" }
+send -s "q9\r"
+expect -re {bash# $} {} timeout { quit 1 "FAIL no bash after login" }
+send -s "PS1='B> '\r"
+bp "set PS1"
+run {echo "v=$BASH_VERSION u=$USER s=$SHELL h=$HOME p=$PATH"} \
+    {v= *1\.12[^\r\n]* u=super s=bash h=/dd p=/dd/CMDS} environment
+run {pwd} {\n/dd\r} pwd
+
+# 2. directories
+run {cd /dd/SYS; pwd} {\n/dd/SYS\r} "cd"
+run {cd ..; pwd} {\n/dd\r} "cd .."
+
+# 3. redirection, reading a file with a built-in loop
+send -s "echo abc > /dd/TMP/b1; echo def >> /dd/TMP/b1\r"
+bp redirect
+run {while read l; do echo "<$l>"; done < /dd/TMP/b1} {<abc>\r\n<def>} "read loop"
+
+# 4. external commands, arguments and exit status
+run {list /dd/TMP/b1} {abc\r\ndef} "external list"
+run {list /dd/TMP/none; echo st=$?} {st=[1-9]} "exit status"
+
+# 5. pipes
+run {echo abcxyz | tr x Q} {abcQyz} "pipe"
+run {list /dd/TMP/b1 | grep def | tr d D} {Def} "pipe 3"
+
+# 6. control structures
+run {for i in 1 2 3; do echo n$i; done} {n1\r\nn2\r\nn3} "for loop"
+run {x=5; if [ $x = 5 ]; then echo yes; else echo no; fi} {yes} "if/test"
+
+# 7. background job; "wait: Unknown error 0" is a known quirk of this bash port,
+#    "/nil: ..." would mean the job got no null input
+send -s "sleep 1 & wait; echo done-bg\r"
+expect {
+    -re {nil: } { quit 1 "FAIL background job without /nil" }
+    -re {\ndone-bg\r} {}
+    timeout { quit 1 "FAIL background job" }
+}
+bp background
+run {list /nil; echo nil=$?} {nil=0} "/nil reads empty"
+
+# 8. script file
+send -s "echo 'echo script-arg=\$1' > /dd/TMP/s1\r"
+bp "write script"
+run {bash /dd/TMP/s1 hi} {script-arg=hi} "script file"
+
+# 9. su from bash, exit back
+send -s "su guest\r"
+expect -re {bash\$ $} {} timeout { quit 1 "FAIL su to guest" }
+send -s "PS1='G> '\r"
+expect -re {G> $} {} timeout { quit 1 "FAIL guest prompt" }
+send -s "echo who=\$USER\r"
+expect -re {who=guest} {} timeout { quit 1 "FAIL su environment" }
+expect -re {G> $} {} timeout { quit 1 "FAIL guest prompt 2" }
+send -s "exit\r"
+bp "back from su"
+
+# 10. exit ends the login, back to the console bash
+send -s "exit\r"
+con "after exit"
+quit 0 "OK"
