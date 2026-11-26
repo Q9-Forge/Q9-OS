@@ -32,6 +32,7 @@ and `include/q9fman_x86.h`.
 | Installation | at start the IOMan installs its services with `Q$SSvc` in the tables for user and system state | fixed (`Q$SSvc` in the kernel) |
 | Calling a service routine | EAX = parameter block, EBX = data pointer of the routine, on the stack the process descriptor and the caller's register frame; result: error number in EAX; every register except ESP and EBP may change | fixed (`Q9X_NativeService`) |
 | Without IOMan | I/O services return `QErr$UnkSvc` (0xD0) | fixed (test module `q9io`) |
+| Path numbers in system state | callers in system state (privilege 0 in the code selector of the register frame; system modules, file managers, the kernel itself) use system path numbers: `Q$Open`/`Q$Create` return the number in the path table, read, write, status and `Q$Close` take it; `Q$Dup` returns the same number with one more image. User state: local numbers 0 … 31 from `Q9_IoProc.paths` | fixed (`q9iol` in system state: the existing IOMan returns path 1 there instead of 0, a child without inherited paths reaches it through that number) |
 | Parameter blocks | layout per service (`Q$Open`: name, mode, path returned …), packed to 2 bytes | fixed (`include/q9iosvc_x86.h` with field check; used by `ioman_x86`) |
 
 ## 3. Processes
@@ -51,7 +52,7 @@ and `include/q9fman_x86.h`.
 | Device list | doubly linked list of `Q9_DevList` in the static storage of the IOMan; programs get it with `Q$GetDL` (147: first entry at +12, the others through `next`) | fixed (`q9iod`: the attached device is found through `Q$GetDL` with both IOMans) |
 | Path table | system-wide table of path descriptors, size from section 1 | fixed (principle), layout internal |
 | Sync words | `Q9_IoProc.sync` = `0x496F496F` ("IoIo", `Q9_IOPROC_SYNC`); the existing IOMan leaves `Q9_DevList.sync` at 0, so file managers do not rely on it | fixed (observed with `ioman`/`scf`) |
-| Locks | `Q9_DevList.lock` and `Q9_PathCom.lock` are 16-byte lock records like those of the kernel (`Q$CrLk` … `Q$RelLk`, 134–137); the owner at `+4` is a process ID (`Q9_Lock.owner` is `Q9_ProcessId`); the device uses the kernel lock in `lock_id`, the path lock is prepared empty; the IOMan does not take either itself yet (calls stay serialized) | fixed (layout); taking the locks around file manager calls follows with concurrent I/O |
+| Locks | `Q9_DevList.lock` and `Q9_PathCom.lock` are 16-byte lock records like those of the kernel (`Q$CrLk` … `Q$RelLk`, 134–137); the owner at `+4` is a process ID (`Q9_Lock.owner` is `Q9_ProcessId`); the device uses the kernel lock in `lock_id`. The IOMan holds `Q9_PathCom.lock` during every file manager call on the path (open, create, `Q$ChgDir`, `Q$MakDir`, `Q$Delete`, read, write, status, close) with `Q$AcqLk`/`Q$RelLk`; a second process on the same path waits, also when the file manager sleeps inside the call. A lock the caller already holds (nested call) is neither taken again nor released. `Q9_PathCom.cur_process` names the caller and keeps that value afterwards. The IOMan does not take the device locks for path calls. When a process ends while it sleeps inside a file manager call, `Q$IOExit` hands its path locks on first | fixed (`q9iol`: while the child waits in `ReadLn` the path lock belongs to the child, afterwards it is free; device locks free; both as with the existing IOMan, which also sleeps and wakes for it) |
 | Device descriptor | I/O part `Q9_DevDesc` at the `exec` offset of the descriptor; constants of file manager and driver follow | fixed (`q9io_x86.h`) |
 | Static storage | the IOMan allocates the static storage of file manager, driver and logical unit (size `data` of the module) and fills it with `Q$InitData`; `fm_globals`/`drv_globals` = start of the block, `fm_static`/`drv_static`/`unit_static` = start + `share` of the module (for the file manager: its dispatch table); then the IOMan calls the `exec` entry of the file manager once (EBX = globals, no argument, EAX = 0 ready); the driver is initialised by the file manager in its attach entry | fixed (milestone 2 with `rbf`/`ram`: without the `exec` call rbf returns no error number from attach; `ram` has `share` = 4) |
 | Device users | `intended_users` counts users (every `Q$Attach`, every path); `use_count` counts open paths. Every attach of a known device calls the attach entry again, every release calls the detach entry; the device ends when `intended_users` reaches 0 without open paths. A RAM disk therefore keeps its files only while someone holds it (`Q$Attach`) | fixed (milestone 2) |
@@ -72,7 +73,7 @@ and `include/q9fman_x86.h`.
 | `Q$GetStt` `SS_DEVTYPE` (0x2F) | answered by the IOMan itself, not by the file manager: the parameter points to two u16, device type and device class from the path descriptor; all other codes go to the file manager | fixed (child program `echo` asks for it on its paths; SCF does not know the code) |
 | `Q$GetStt`/`Q$SetStt` `SS_PATHOPT` (0) | go to the file manager; the parameter points to `{u32 size, pointer to buffer}` (`gs_popt_pb`). The file manager needs at least the size of its options and writes the copied size back into the first field: SCF 0x1A2 bytes (below that `QErr$Param`, 0xE1), rbf 88 bytes (below that 0xB2, "buffer too small") | fixed (`q9iot` with 420 bytes, `q9iod` with 128 bytes, with both IOMans; limits 0x1A2/0x1A1 and 88/87 checked) |
 | `Q$Dup` | handled by the IOMan alone (no file manager entry is called): the new local number refers to the same system path, `open_count` rises by one; edition 1 takes the lowest free number, edition 2 the wanted one (a path open there is closed first) | fixed (test module `q9iot`) |
-| Callback | `Q9_PathCom.callback` with the codes `Q9_IOCB_*` when `Q9_PD_CALLBACK` is set | not needed for the first milestone; **open** for later file managers |
+| Callback | `Q9_PathCom.callback` with the codes `Q9_IOCB_*` when `Q9_PD_CALLBACK` is set; with it a file manager gives up the path lock while it waits for another lock | **open**: the existing IOMan sets `state` = 3 (`Q9_PD_SYSTATE` + `Q9_PD_CALLBACK`) and enters a callback (`q9iol`); ours sets only `Q9_PD_SYSTATE`, file managers then work without the callback |
 | Relative names | a name without `/` uses the default directory of the caller: `Q9_IoProc.exec_dir` with the execution bit (4) in the mode, else `data_dir`; the device of that path is attached again by its descriptor name, `Q9_PathCom.dir_path` points at the directory path; the name goes to the file manager unchanged; no default directory: `QErr$BPNam` | fixed (test module `q9iod`) |
 | `Q$ChgDir` | path through the chgdir entry of the file manager, kept open as `exec_dir` (execution bit) or `data_dir`; the previous one is closed | fixed (`q9iod`) |
 | `Q$MakDir`, `Q$Delete` | path set up only for the makdir/delete entry with the caller's block, released again whatever the result | fixed (`q9iod`) |
@@ -101,7 +102,9 @@ ends without a memory leak and behaves like the existing IOMan.
 - `q9iot` with `Q9X_INPUT="hello\rxyz"` – open, `Q$Dup`, `Q$WritLn`, `Q$GetStt`/`Q$SetStt`, `Q$ReadLn`, `Q$Write`, `Q$Read`, two closes; every step is printed with its error number
 - `q9iod` with the modules `rbf ram r0` – RAM disk: `Q$Attach`, create/write/read a file, its path options, `Q$MakDir`, `Q$ChgDir`, create/open/delete by relative names, `Q$Delete`, `Q$Detach` (milestone 2)
 
-All three end with TEST PASS and the same output as with the existing IOMan.
+- `q9iol` (system state) with `Q9X_INPUT='hello\r'` and `Q9X_INPUT_DELAY=4`, with `Q9X_PARAMS=s` as a cross-check through a second path of its own – path lock and `cur_process` during and after a file manager call that sleeps; device locks
+
+All end with TEST PASS and the same output as with the existing IOMan (for `q9iol` except open items 8 and 10).
 
 ## Open items – overview
 
@@ -111,6 +114,9 @@ All three end with TEST PASS and the same output as with the existing IOMan.
 4. ~~Confirm where device list and path table live~~ – settled, see section 4 (`Q$GetDL`, `Q$GetPD`)
 5. ~~Who sets the I/O pointer~~ – settled, see section 3
 6. Role of the thread fields in `Q9_IoProc`
-7. ~~Locks: owner field (process ID or descriptor pointer)~~ – process ID, see section 4; taking the locks around file manager calls is still open
-8. ~~Callback needed for the first milestone?~~ – no, see section 5
+7. ~~Locks: owner field and taking the locks around file manager calls~~ – process ID; the IOMan holds the path lock during every file manager call, see section 4
+8. Callback: not needed for the first milestones; the existing IOMan offers it though (`Q9_PD_CALLBACK`), see section 5
 9. ~~`Q$GetStt` with the path option code on `/t1` returns `QErr$Param`~~ – settled, see section 5 (`SS_PATHOPT`): the code is 0 and the block is as assumed; SCF needs a buffer of at least 0x1A2 bytes, only 1 … 128 had been tried. rbf's `0xB2` is `E_BUF2SMALL`: rbf needs at least 88 bytes
+10. `Q9_DevList.cur_process`: the existing IOMan enters the process that opened the path there (`q9iol`: 2); ours leaves the field at 0
+11. Services for system state only: the existing IOMan does not know `Q$GIOProc` (140) and `Q$TranPN` (142) in user state (`QErr$UnkSvc`); ours enters all services in both tables
+12. Buffer check: before every file manager call with a buffer the existing IOMan calls `Q$ChkMem` (6) for the caller's buffer; ours does not check
