@@ -26,8 +26,11 @@ Stand 2026-11-26. „Emulator“ heißt geprüft durch `tests/q9ioman_68k_emutes
 (Image-Test: Programme werden aus `/dd/CMDS` geladen). `Q$GetStt` `SS_OPT` und `SS_DEVNM`
 beantwortet der Manager, bevor er den Dateimanager ruft. Beim Start öffnet der Manager die Konsole
 des Init-Moduls als Pfade 0/1/2 und wechselt auf das Systemgerät (Daten) und dessen `CMDS`
-(Ausführung). Es fehlen noch `Q$PErr` (Fehlertext ausgeben), `Q$IOQu`/`Q$IODel` (I/O-Warteschlange). Keiner
-davon ist im Manager. Ob Kernel oder Manager sie bereitstellt, ist noch offen.
+(Ausführung). `Q$PErr` gibt „ERROR #ggg:nnn“ auf dem Fehlerpfad aus und mit Meldungsdatei die
+passende Zeile samt Fortsetzungszeilen. `Q$IOQu` führt eine eigene Warteschlangentabelle (Wartender,
+Besitzer); der Besitzer weckt seine Wartenden, wenn er einen Dienst des Managers verlässt. `Q$IODel`
+weist ein Modul ab, das die Gerätetabelle nutzt. Alle drei prüft `tests/q9ioman_68k_svctest.c` im
+Emulator (das echte Warten von `Q$IOQu` nur über die Image-Tests).
 
 ## Offene Punkte
 

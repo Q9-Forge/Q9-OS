@@ -57,5 +57,7 @@ typedef struct {
 
 Q9IOMAN_u32 q9ioman_68k_vmodul(Q9IOMAN_Addr module, Q9IOMAN_u32 size);
 Q9IOMAN_u32 q9ioman_68k_link_info(const char *name, Q9IOMAN_LinkInfo *info);
+Q9IOMAN_u32 q9ioman_68k_sleep(Q9IOMAN_u32 ticks);
+Q9IOMAN_u32 q9ioman_68k_send(Q9IOMAN_u32 pid, Q9IOMAN_u32 signal);
 
 #endif

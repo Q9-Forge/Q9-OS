@@ -25,8 +25,11 @@ As of 2026-11-26. "Emulator" means checked by `tests/q9ioman_68k_emutest.a` on t
 (image test: programs are loaded from `/dd/CMDS`). `Q$GetStt` `SS_OPT` and `SS_DEVNM` are
 answered by the manager before the file manager is called. At start the manager opens the console
 of the init module as paths 0/1/2 and changes to the system device (data) and its `CMDS`
-(execution). Still missing: `Q$PErr` (print an error text), `Q$IOQu`/`Q$IODel` (I/O queue). None of them
-is in the manager yet. Whether the kernel or the manager provides them is still open.
+(execution). `Q$PErr` prints "ERROR #ggg:nnn" on the error path and, with a message file, the
+matching line and its continuation lines. `Q$IOQu` keeps its own queue table (waiter, owner);
+the owner wakes its waiters when it leaves a service of the manager. `Q$IODel` refuses a module
+the device table uses. All three are checked by `tests/q9ioman_68k_svctest.c` in the emulator
+(the real wait of `Q$IOQu` only through the image tests).
 
 ## Open items
 

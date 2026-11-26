@@ -58,7 +58,8 @@ endif
 # the CPU-neutral manager last.
 TARGET_SRC := $(FIRST_SRC) $(HOST_SRC) $(DEVICE_SRC)
 
-TARGET_ROF := $(TARGET_ASM) build/q9ioman_68k_procio.r build/q9ioman_68k_pathdesc.r \
+TARGET_ROF := $(TARGET_ASM) build/q9ioman_68k_procio.r build/q9ioman_68k_svc.r \
+              build/q9ioman_68k_pathdesc.r \
               build/q9ioman_68k_devtab.r build/q9ioman_68k_bind.r build/q9ioman_68k_module.r \
               build/q9ioman_68k_kernel.r build/q9ioman_68k_runtime.r \
               $(patsubst %.c,build/%.r,$(notdir $(FIRST_SRC) $(HOST_SRC)))
