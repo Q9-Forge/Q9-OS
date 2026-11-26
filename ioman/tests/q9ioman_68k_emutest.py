@@ -6,7 +6,7 @@
 #               expected line must be present. Prints one result line per check.
 #               Usage: q9ioman_68k_emutest.py <console log> [label]; exit code 0 = all passed.
 # Owner:        cla / afoe
-# Version:      0.11
+# Version:      0.12
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -16,12 +16,13 @@
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 # 26-11-26| 0.11| Section par                                                              | cla
+# 26-11-26| 0.12| Section file                                                             | cla
 #---------+-----+--------------------------------------------------------------------------+------
 
 import re
 import sys
 
-SECTIONS = r'(q9t|bind|att [nt]|term|rbf|exit|par|done) '
+SECTIONS = r'(q9t|bind|att [nt]|term|rbf|exit|par|file|done) '
 
 ATTACH_CHECKS = [
     ('cc=00', 'attach without error (driver init)'),
@@ -82,6 +83,24 @@ EXPECTED = [
     ('par fork err=00', 'two children started'),
     ('par st=00', 'both children: 8 rounds open/read/close on /dd while the other one runs'),
     ('par users=01', 'nothing left attached to "dd" after both children'),
+    ('file md cc=00', 'make directory /dd/ET'),
+    ('file cr cc=00', 'create /dd/ET/data'),
+    ('file wr n=0B', 'write 11 bytes'),
+    ('file pos=0B', 'GetStt SS_Pos: position after the write'),
+    ('file sk cc=00', 'seek to 0'),
+    ('file rd n=0B', 'read returns the 11 bytes'),
+    ('file rd ok=01', 'data = written text'),
+    ('file sz=0B', 'GetStt SS_Size: file size 11'),
+    ('file ss cc=00', 'SetStt SS_Size 4'),
+    ('file sz2=04', 'GetStt SS_Size: file size 4'),
+    ('file cl cc=00', 'close without error'),
+    ('file cr2 err=DA', 'create of an existing name: E$CEF'),
+    ('file dl err=00', 'delete /dd/ET/data'),
+    ('file gone err=D8', 'open after delete: E$PNNF'),
+    ('file users=01', 'nothing left attached to "dd"'),
+    ('file cd cc=00', 'change the data directory to /dd/ET'),
+    ('file rel cc=00', 'create "rel" relative to the data directory'),
+    ('file abs cc=00', 'open it as /dd/ET/rel'),
     ('done 00', 'end of the test program'),
 ]
 

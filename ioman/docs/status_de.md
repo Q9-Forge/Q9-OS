@@ -3,7 +3,7 @@
 Englische Originalfassung: [status.md](status.md)
 
 Stand 2026-11-26. „Emulator“ heißt geprüft durch `tests/q9ioman_68k_emutest.a` auf dem 68k-Kernel
-(beide Kernelvarianten, 62 Prüfungen, gestartet mit `kernel/kernel_68k/tools/ioman_emu_test.sh`);
+(beide Kernelvarianten, 80 Prüfungen, gestartet mit `kernel/kernel_68k/tools/ioman_emu_test.sh`);
 „Host“ heißt geprüft durch die Hosttests.
 
 ## Dienste, die der Manager vom Kernel bekommt
@@ -11,15 +11,15 @@ Stand 2026-11-26. „Emulator“ heißt geprüft durch `tests/q9ioman_68k_emutes
 | Dienst | Stand | Hinweise |
 |---|---|---|
 | `Q$Open` | fertig | Backends und Dateimanager; Prozesspfad = erstes freies Wort; Host, Emulator |
-| `Q$Create` | fertig | gleicher Weg wie Open (Create-Einsprung des Dateimanagers); Host, nicht im Emulatortest |
+| `Q$Create` | fertig | gleicher Weg wie Open (Create-Einsprung des Dateimanagers); Host, Emulator (RBF) |
 | `Q$Read`, `Q$Write` | fertig | Host; Emulator für Read (Backend, RBF) |
 | `Q$ReadLn`, `Q$WritLn` | fertig | Host; Emulator für WritLn (SCF) |
-| `Q$Seek`, `Q$GetStt`, `Q$SetStt` | weitergereicht | der Manager leitet sie weiter; die Statusformate gehören zum Dateimanager; Host, nicht im Emulatortest |
+| `Q$Seek`, `Q$GetStt`, `Q$SetStt` | weitergereicht | der Manager leitet sie weiter; die Statusformate gehören zum Dateimanager; Host, Emulator (RBF: `SS_Pos`, `SS_Size` lesen und setzen) |
 | `Q$Close` | fertig | gibt den Prozesspfad frei; Host, Emulator; das Prozessende schließt offene Pfade (Emulator) |
 | `Q$Attach`, `Q$Detach` | fertig | Gerätetabelle, Treiber-Init/-Term, vollständige Rücknahme bei Fehlern; Host, Emulator (Testdienste) |
 | `Q$Dup` | fertig | Benutzerzähler im Pfaddeskriptor; Close erst durch den letzten Benutzer; Image-Test |
-| `Q$ChgDir` | fertig | der Dateimanager prüft das Verzeichnis; der Manager hält das Gerät bei `$148`/`$158` des Prozesses; Image-Test |
-| `Q$MakDir`, `Q$Delete` | fertig | Namenseinsprung des Dateimanagers; noch in keinem Test |
+| `Q$ChgDir` | fertig | der Dateimanager prüft das Verzeichnis; der Manager hält das Gerät bei `$148`/`$158` des Prozesses; Image-Test, Emulator (danach Create mit relativem Namen) |
+| `Q$MakDir`, `Q$Delete` | fertig | Namenseinsprung des Dateimanagers; Emulator (RBF) |
 | `Q$SGetSt` | offen | systemweiter Status; Zweck und Vertrag noch festzulegen |
 
 `Q$Load` ist fertig: Es sucht immer im Ausführungsverzeichnis (die Shell übergibt `$80` ohne
@@ -29,7 +29,11 @@ Manager, bevor er den Dateimanager ruft; `SS_DEVNM` beantwortet nur der Manager 
 weiter (die Dateimanager kennen es nicht). Jeder Aufruf eines Dateimanagers trägt seine
 Dienstnummer im oberen Wort von `R$a7` (`$3C`) des Rahmens, wo die Dateimanager sie lesen; der
 Manager setzt sie für den Aufruf und stellt danach den Wert des Aufrufers wieder her (seine eigenen
-Rahmen für Verzeichnisse und `Q$Load` hatten dort keine oder eine andere Nummer).
+Rahmen für Verzeichnisse und `Q$Load` hatten dort keine oder eine andere Nummer). Einen absoluten
+Namen bekommen zuerst die Backends angeboten; kennt ihn keines, stellt der Manager `D1` und das
+Statusregister des Rahmens wieder her, bevor der Dateimanager läuft (der gescheiterte Versuch hatte
+seinen Fehler dort hinterlassen, und RBF nimmt die Attribute von `Q$Create` aus `D1`; gefunden durch
+den Abschnitt `file` des Emulatortests).
 
 Systemstart: Nach `Q$SSvc` öffnet der Einsprung die Konsole des Init-Moduls als Pfade 0/1/2 und
 wechselt auf das Systemgerät (Daten- und Ausführungsverzeichnis), und zwar über echte Dienstaufrufe,
