@@ -2,7 +2,8 @@
 // File:         q9iod.S
 //
 // Description:  Test module "q9iod" (user state) for the disk services of the I/O manager on the
-//               RAM disk "/r0" (file manager rbf): attach (keeps the RAM disk alive), create and
+//               RAM disk "/r0" (file manager rbf): attach (keeps the RAM disk alive), find it in the
+//               device list (Q$GetDL), create and
 //               write a file, read it back, make a directory, change into it and back to the root,
 //               create, open and delete a file by a relative name, delete the first file by a
 //               relative name, check that it is gone, detach. Every
@@ -10,7 +11,7 @@
 //               <value>"); the process ends with the error number of the first failing step that
 //               must succeed, 0 when all pass.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -19,6 +20,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-26| 0.10| Initial version                                                          | cla
+// 26-11-26| 0.11| Device list through Q$GetDL                                              | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
@@ -31,6 +33,7 @@
 #define Q9_IO_CREATE     153
 #define Q9_IO_DELETE     154
 #define Q9_IO_DETACH     155
+#define Q9_IO_GETDL      147
 #define Q9_IO_MAKDIR     158
 #define Q9_IO_OPEN       159
 #define Q9_IO_READLN     161
@@ -51,6 +54,8 @@
 #define ATTACH_SIZE  22
 #define DETACH_DEV   12         /* detach: u32 device table entry */
 #define DETACH_SIZE  16
+#define GETDL_DEV    12         /* getdl: out u32 first device table entry */
+#define GETDL_SIZE   16
 #define RW_PATH      12         /* readln, writln: u32 path number */
 #define RW_BUF       16         /* u32 buffer */
 #define RW_COUNT     20         /* in/out: u32 byte count */
@@ -97,6 +102,7 @@ txt_prefix:
 // step names, 8 characters each
 st_attach: .ascii "attach  "
 st_detach: .ascii "detach  "
+st_getdl:  .ascii "getdl   "
 st_create: .ascii "create  "
 st_writln: .ascii "writln  "
 st_close:  .ascii "close   "
@@ -288,6 +294,29 @@ base:
     jz attached
     movl $0, W_DEV(%edi)
 attached:
+
+    // the device list holds the attached device (value 01)
+    movl $0, GETDL_DEV(%edi)
+    movl $Q9_IO_GETDL, %eax
+    movl $GETDL_SIZE, %edx
+    call iocall
+    xorl %ecx, %ecx
+    movl GETDL_DEV(%edi), %ebx
+    testl %ebx, %ebx
+    jz getdl_report
+    movl W_DEV(%edi), %edx
+dl_walk:
+    cmpl %edx, %ebx
+    je dl_found
+    movl 4(%ebx), %ebx                          // Q9_DevList.next
+    testl %ebx, %ebx
+    jnz dl_walk
+    jmp getdl_report
+dl_found:
+    movl $1, %ecx
+getdl_report:
+    movl $(st_getdl - base), %edx
+    call report
 
     // create a file and write a line
     movl $Q9_IO_CREATE, %eax

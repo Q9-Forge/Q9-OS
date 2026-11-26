@@ -8,7 +8,7 @@
 //               interface (existing x86 modules depend on them) and must not change; the offset
 //               checks at the end of the file guard them.
 // Owner:        cla / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -19,6 +19,7 @@
 // 26-11-25| 0.10| Initial version                                                          | cla
 // 26-11-25| 0.11| Owner type and module header from q9module_x86.h; descriptor note        | cla
 // 26-11-25| 0.12| Sync word of the I/O process descriptor                                  | cla
+// 26-11-26| 0.13| Lock owner is a process ID                                               | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9IO_X86_H
@@ -40,7 +41,7 @@ struct Q9_PathCom;
 // Queue lock of the kernel, embedded in device table entries and path descriptors.
 typedef struct Q9_Lock {
     struct Q9_Lock *id;                 // the lock's own address (its ID)
-    struct Q9_ProcDesc *owner;          // process holding the lock, 0 = free
+    Q9_ProcessId owner;                 // ID of the process holding the lock, 0 = free
     struct Q9_ProcDesc *queue_next;     // first process waiting for the lock
     struct Q9_ProcDesc *queue_prev;     // last process waiting for the lock
 } Q9_Lock;
