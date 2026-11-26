@@ -79,6 +79,12 @@ path.
    belongs to the system, not to the process that is current: only a TRAP from user state makes
    the current process the owner (returned at its `Q$Exit`). Device static storage, path
    descriptors and buffers therefore survive the process during whose call they were requested.
+8. System state is not preempted, as in OS-9: while a process is inside an external service
+   (pre-emption counter `$3AC` of the process descriptor > 0; the trap path raises it around
+   the handler, the file managers around driver calls), the timer does not switch away from it
+   and `Q$AProc` does not switch at once; the switch follows at the first tick after the
+   service. The manager, the file managers and the drivers therefore need no locks of their
+   own; they give up the CPU only by sleeping (`Q$Sleep`, `Q$IOQu`) or by ending the service.
 
 ## 6. Check against the generated 68k code
 

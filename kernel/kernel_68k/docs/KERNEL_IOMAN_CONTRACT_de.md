@@ -80,6 +80,12 @@ gewöhnliches `Q$Close` abgesetzt.
    den aktuellen Prozess zum Besitzer (Rückgabe bei seinem `Q$Exit`). Statische Gerätedaten,
    Pfaddeskriptoren und Puffer überleben deshalb den Prozess, während dessen Aufruf sie angefordert
    wurden.
+8. Der Systemzustand wird wie bei OS-9 nicht verdrängt: Solange ein Prozess in einem externen
+   Dienst steckt (Verdrängungszähler `$3AC` des Prozessdeskriptors > 0; der Trap-Pfad erhöht ihn um
+   den Handler, die Dateimanager um Treiberaufrufe), schaltet der Timer nicht von ihm weg und
+   `Q$AProc` schaltet nicht sofort um; die Umschaltung folgt beim ersten Tick nach dem Dienst. Der
+   Manager, die Dateimanager und die Treiber brauchen deshalb keine eigenen Sperren; sie geben die
+   CPU nur durch Schlafen (`Q$Sleep`, `Q$IOQu`) oder durch das Ende des Dienstes ab.
 
 ## 6. Prüfung gegen den erzeugten 68k-Code
 

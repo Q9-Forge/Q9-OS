@@ -4,7 +4,7 @@
 // Description:  Host test of q9m68k_procapi.c (process lookup, Q$GProcP, Q$ID, Q$SPrior, Q$SUser,
 //               Q$CpyMem, Q$GPrDsc, Q$AProc, Q$GPrDBT).
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-26| 0.11| Q$AProc inside a manager service                                         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include <stdio.h>
@@ -81,6 +82,18 @@ void Q9M_SchedInsert(unsigned long desc)
 {
     g_schedInsertCalls++;
     g_schedInsertLast = desc;
+}
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9M_SchedHoldSwitch
+// Description:  Stub: returns g_schedHold (1 = the running process is inside a manager service).
+// Parameter:    unsigned long current
+// Return:       int
+//-------------------------------------------------------------------------------------------------
+static int g_schedHold;
+int Q9M_SchedHoldSwitch(unsigned long current)
+{
+    (void)current;
+    return g_schedHold;
 }
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9M_SchedSetPriority
@@ -431,6 +444,23 @@ int main(void)
         Q9M_SysAProcImpl();
         check("Q$AProc bridge reports success in full cell width",
               Q9M_GetU32(Q9M_APROC_SCRATCH_SUCCESS), 1);
+        // Higher priority than the running process: switch at once, unless the running process
+        // is inside a manager service (system state is not preempted).
+        Q9M_SetU32(Q9_D_PROC, first);
+        *(Q9_u8 *)(first + Q9M_PROCDESC_PRIORITY_OFF) = 10;
+        *(Q9_u8 *)(second + Q9M_PROCDESC_PRIORITY_OFF) = 20;
+        Q9M_SetU32(Q9M_APROC_SCRATCH_DESC, second);
+        Q9M_SysAProcImpl();
+        check("Q$AProc bridge: higher priority switches at once",
+              Q9M_GetU32(Q9M_APROC_SCRATCH_PREEMPT), 1);
+        g_schedHold = 1;
+        Q9M_SysAProcImpl();
+        check("Q$AProc bridge: no immediate switch inside a manager service",
+              Q9M_GetU32(Q9M_APROC_SCRATCH_PREEMPT), 0);
+        check("... the process is queued all the same",
+              Q9M_GetU32(Q9M_APROC_SCRATCH_SUCCESS), 1);
+        g_schedHold = 0;
+        Q9M_SetU32(Q9_D_PROC, 0);
         Q9M_SetU32(Q9M_APROC_SCRATCH_DESC, 0);
         Q9M_SysAProcImpl();
         check("Q$AProc bridge reports the null pointer as failure",
