@@ -1,0 +1,7 @@
+* envt: environment commands and inheritance
+setenv GREETING hallo
+setenv GONE x
+unsetenv GONE
+printenv >-/dd/TMP/e1
+/dd/SCR/envsub
+bash /dd/SCR/showenv.sh

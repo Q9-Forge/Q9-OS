@@ -1,0 +1,1258 @@
+//-------------------------------------------------------------------------------------------------
+// File:         q9sh.c
+//
+// Description:  Shell of the Q9-System for procedure files: runs commands with parameters, I/O
+//               redirection, pipes, background jobs, command lists, environment variables and
+//               procedure files.
+// Owner:        cla / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
+//---------+-----+--------------------------------------------------------------------------+------
+//
+// Syntax (one line):
+//   cmd [args]            run a program or a procedure file
+//   a ; b                 run one after the other
+//   a &                   run in the background, print "+pid"
+//   a ! b ! c             pipe the output of each into the next
+//   <f >f >-f >+f         stdin; stdout create / overwrite / append
+//   >>f >>-f >>+f         stderr (same modifiers)
+//   >>>f <>f <>>>f        stdout+stderr; stdin+stdout; all three
+//   "..." '...'           group words (quotes go to the program)
+//   #nK ^n                memory / priority modifiers: accepted, ignored
+//   * text                comment
+//   -opts                 shell options (t/nt echo, x/nx abort on error, p/np/p=str prompt;
+//                         e, l, v accepted)
+// Built-ins: chd/cd, chx, echo, setenv, unsetenv, printenv, set, profile, w, wait, kill, ex,
+//            exit/logout.
+//
+// Design:
+//   - Command lookup: module directory, execution directory, PATH; a file there that is no
+//     module, or a file in the data directory, is a procedure file and runs in a child q9sh
+//     (so chd and setenv in it do not reach the caller; profile does).
+//   - The environment comes from the parent's argument block (lib/q9param.c), found next to the
+//     stack: the start code puts argv[0] right below the parameter area. The kernel is flat, so
+//     the search may read a little past the block without harm.
+//   - -x (abort on error) acts only when the input is not a terminal, i.e. in procedure files
+//     and startup.
+//   - No wildcards and no variable substitution.
+
+#include "../lib/q9os.h"
+
+#define LINE_MAX        256         // longest command line
+#define MAX_STAGES      8           // commands in one pipeline
+#define MAX_ENV         24          // environment variables
+#define ENV_LEN         96          // size of one "NAME=value" entry
+#define PAR_MAX         2048        // size of the argument block for children
+#define PROMPT_MAX      40          // size of the prompt buffer
+#define OPT_BUF         128         // size of the path options buffer
+#define NUM_BUF         12          // buffer of put_num
+#define NUM_LAST        11          // index of the terminating zero in NUM_BUF
+#define MAX_REDIR       3           // redirections per command
+#define STD_PATHS       3           // standard paths stdin, stdout, stderr
+#define FORK_PATHS      3           // paths passed on to a child
+#define NAME_SCAN_MAX   64          // longest program name in the argument block
+
+#define Q9_ERR_MEMFUL   207         // no memory
+#define Q9_ERR_CEF      218         // file exists already
+#define Q9_ERR_BNAM     235         // bad name (argument block too long)
+
+#define PATH_STDIN      0
+#define PATH_STDOUT     1
+#define PATH_STDERR     2
+
+#define REDIR_IN        1           // redirection mask: stdin
+#define REDIR_OUT       2           // stdout
+#define REDIR_ERR       4           // stderr
+#define REDIR_OUTERR    6           // stdout and stderr
+
+#define FILE_ATTR       0x1b        // attributes of created files: owner and public read/write
+#define PARAM_MARK      0xFC        // first byte of the argument block marker
+#define PARAM_HDR       6           // marker size: mark, zero, 4-byte offset of the name
+#define CHAR_CR         13          // line end
+#define CHAR_QUOTE      39          // single quote
+
+static char g_line[LINE_MAX];
+static char g_env[MAX_ENV][ENV_LEN];    // "NAME=value"
+static char *g_envp[MAX_ENV];
+static long g_nenv;
+static char g_par[PAR_MAX];             // argument block for children
+static char g_prompt[PROMPT_MAX];
+static char g_pname[LINE_MAX];          // path name buffer
+static int g_echo;                      // -t
+static int g_abort;                     // -x
+static int g_tty;                       // input is a terminal
+static int g_quit;                      // leave the input loop
+static long g_status;                   // status of the last command
+
+//-------------------------------------------------------------------------------------------------
+// Function:     len
+// Description:  Length of a zero-terminated string.
+// Parameter:    char *s                          string
+// Return:       long                             number of characters
+//-------------------------------------------------------------------------------------------------
+static long len(char *s)
+{
+    long n;
+
+    n = 0;
+    while (s[n] != 0) {
+        n = n + 1;
+    }
+    return n;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     same
+// Description:  Compares two zero-terminated strings.
+// Parameter:    char *a, char *b                 strings
+// Return:       int                              1 if equal, else 0
+//-------------------------------------------------------------------------------------------------
+static int same(char *a, char *b)
+{
+    long i;
+
+    for (i = 0; a[i] != 0 || b[i] != 0; i = i + 1) {
+        if (a[i] != b[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     copy
+// Description:  Copies a string with a size limit; the result is always zero-terminated.
+// Parameter:    char *d                          target
+//               char *s                          source
+//               long max                         size of the target
+// Return:       -
+//-------------------------------------------------------------------------------------------------
+static void copy(char *d, char *s, long max)
+{
+    long i;
+
+    i = 0;
+    while (s[i] != 0 && i < max - 1) {
+        d[i] = s[i];
+        i = i + 1;
+    }
+    d[i] = 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     put
+// Description:  Writes a text (without line end) to a path.
+// Parameter:    long path                        path number
+//               char *s                          text
+// Return:       -
+//-------------------------------------------------------------------------------------------------
+static void put(long path, char *s)
+{
+    q9_write(path, s, len(s));
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     put_num
+// Description:  Writes a decimal number (its absolute value) to a path.
+// Parameter:    long path                        path number
+//               long v                           number
+// Return:       -
+//-------------------------------------------------------------------------------------------------
+static void put_num(long path, long v)
+{
+    char buf[NUM_BUF];
+    long i;
+    long d;
+
+    i = NUM_LAST;
+    buf[i] = 0;
+    if (v < 0) {
+        v = -v;
+    }
+    for (;;) {
+        d = 0;
+        while (v >= 10) {
+            v = v - 10;
+            d = d + 1;
+        }
+        i = i - 1;
+        buf[i] = (char)('0' + v);
+        v = d;
+        if (v == 0 || i == 0) {
+            break;
+        }
+    }
+    put(path, buf + i);
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     put_cr
+// Description:  Ends a line on a path (CR; the terminal file manager adds the line feed).
+// Parameter:    long path                        path number
+// Return:       -
+//-------------------------------------------------------------------------------------------------
+static void put_cr(long path)
+{
+    char cr[1];
+
+    cr[0] = CHAR_CR;
+    q9_writln(path, cr, 1);
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     complain
+// Description:  Prints "q9sh: <what> <name> - error <n>" on the error path.
+// Parameter:    char *what                       action
+//               char *name                       object of the action
+//               long err                         error number
+// Return:       -
+//-------------------------------------------------------------------------------------------------
+static void complain(char *what, char *name, long err)
+{
+    put(PATH_STDERR, "q9sh: ");
+    put(PATH_STDERR, what);
+    put(PATH_STDERR, " ");
+    put(PATH_STDERR, name);
+    put(PATH_STDERR, " - error ");
+    put_num(PATH_STDERR, err);
+    put_cr(PATH_STDERR);
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     is_space
+// Description:  Tests for blank or tab.
+// Parameter:    char c                           character
+// Return:       int                              1 for blank or tab, else 0
+//-------------------------------------------------------------------------------------------------
+static int is_space(char c)
+{
+    return (c == ' ' || c == '\t') ? 1 : 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     skip
+// Description:  Skips blanks and tabs.
+// Parameter:    char *p                          text
+// Return:       char *                           first other character
+//-------------------------------------------------------------------------------------------------
+static char *skip(char *p)
+{
+    while (is_space(*p)) {
+        p = p + 1;
+    }
+    return p;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     word
+// Description:  Cuts the next word out of the text (zero-terminates it); quoted parts belong to
+//               the word.
+// Parameter:    char *p                          start of the word
+// Return:       char *                           address behind the word
+//-------------------------------------------------------------------------------------------------
+static char *word(char *p)
+{
+    char q;
+
+    q = 0;
+    while (*p != 0) {
+        if (q != 0) {
+            if (*p == q) {
+                q = 0;
+            }
+        } else if (*p == '"' || *p == CHAR_QUOTE) {
+            q = *p;
+        } else if (is_space(*p)) {
+            break;
+        }
+        p = p + 1;
+    }
+    if (*p != 0) {
+        *p = 0;
+        p = p + 1;
+    }
+    return p;
+}
+
+//=================================================================================================
+// Environment
+//=================================================================================================
+
+//-------------------------------------------------------------------------------------------------
+// Function:     env_find
+// Description:  Looks up a variable.
+// Parameter:    char *name                       variable name
+// Return:       long                             index in g_env, or -1
+//-------------------------------------------------------------------------------------------------
+static long env_find(char *name)
+{
+    long i;
+    long k;
+
+    for (i = 0; i < g_nenv; i = i + 1) {
+        k = 0;
+        while (name[k] != 0 && g_env[i][k] == name[k]) {
+            k = k + 1;
+        }
+        if (name[k] == 0 && g_env[i][k] == '=') {
+            return i;
+        }
+    }
+    return -1;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     env_get
+// Description:  Value of a variable.
+// Parameter:    char *name                       variable name
+// Return:       char *                           value, or 0 if not set
+//-------------------------------------------------------------------------------------------------
+static char *env_get(char *name)
+{
+    long i;
+
+    i = env_find(name);
+    if (i < 0) {
+        return 0;
+    }
+    return g_env[i] + len(name) + 1;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     env_unset
+// Description:  Removes a variable.
+// Parameter:    char *name                       variable name
+// Return:       -
+//-------------------------------------------------------------------------------------------------
+static void env_unset(char *name)
+{
+    long i;
+
+    i = env_find(name);
+    if (i < 0) {
+        return;
+    }
+    g_nenv = g_nenv - 1;
+    while (i < g_nenv) {
+        copy(g_env[i], g_env[i + 1], ENV_LEN);
+        i = i + 1;
+    }
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     env_set
+// Description:  Sets a variable.
+// Parameter:    char *name                       variable name
+//               char *val                        value
+// Return:       -
+//-------------------------------------------------------------------------------------------------
+static void env_set(char *name, char *val)
+{
+    long i;
+    long n;
+
+    env_unset(name);
+    if (g_nenv == MAX_ENV || len(name) + len(val) + 2 > ENV_LEN) {
+        complain("can't setenv", name, 0);
+        return;
+    }
+    i = g_nenv;
+    copy(g_env[i], name, ENV_LEN);
+    n = len(g_env[i]);
+    g_env[i][n] = '=';
+    copy(g_env[i] + n + 1, val, ENV_LEN - n - 1);
+    g_nenv = g_nenv + 1;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     env_add
+// Description:  Takes over one "NAME=value" string from the parent.
+// Parameter:    char *s                          string (not terminated)
+//               long n                           its length
+// Return:       -
+//-------------------------------------------------------------------------------------------------
+static void env_add(char *s, long n)
+{
+    if (g_nenv == MAX_ENV || n >= ENV_LEN || n == 0) {
+        return;
+    }
+    copy(g_env[g_nenv], s, n + 1);
+    g_env[g_nenv][n] = 0;
+    g_nenv = g_nenv + 1;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     env_inherit
+// Description:  Reads the environment from the own argument block. Looks for the block marker
+//               PARAM_MARK, 0, L (4 bytes), where L is the offset of the program name from the
+//               block start and the name there (its last path component) is argv[0]. The
+//               environment lies between the end of the command line and the next zero byte,
+//               separated by blanks.
+// Parameter:    char *name                       argv[0]; the start code keeps it right below
+//                                                the parameter area
+// Return:       -
+//-------------------------------------------------------------------------------------------------
+static void env_inherit(char *name)
+{
+    unsigned char *p;
+    unsigned char *s;
+    unsigned char *e;
+    unsigned char *t;
+    long off;
+    long i;
+    long k;
+
+    p = (unsigned char *)name;
+    for (i = 0; i < PAR_MAX; i = i + 1) {
+        t = p + i;
+        if (t[0] != PARAM_MARK || t[1] != 0) {
+            continue;
+        }
+        off = ((long)t[2] << 24) | ((long)t[3] << 16) |
+              ((long)t[4] << 8) | (long)t[5];
+        if (off <= 0 || off > PAR_MAX) {
+            continue;
+        }
+        // the name there may be a path (a shell passes what it ran)
+        e = t + PARAM_HDR;
+        k = 0;
+        while (e[k] != 0 && k < NAME_SCAN_MAX) {
+            if (e[k] == '/') {
+                e = e + k + 1;
+                k = -1;
+            }
+            k = k + 1;
+        }
+        if (e[k] != 0) {
+            continue;
+        }
+        k = 0;
+        while (name[k] != 0 && e[k] == (unsigned char)name[k]) {
+            k = k + 1;
+        }
+        if (name[k] != 0 || e[k] != 0) {
+            continue;
+        }
+        s = t + PARAM_HDR - off;        // block start
+        if (s < p) {
+            continue;
+        }
+        // end of the command line: "args\0\r" or "\r" (the start code may have turned the CR
+        // into a zero byte)
+        while (s < t && *s != CHAR_CR && *s != 0) {
+            s = s + 1;
+        }
+        while (s < t && (*s == CHAR_CR || *s == 0)) {
+            s = s + 1;
+        }
+        while (s < t && *s != 0) {
+            e = s;
+            while (e < t && *e != ' ' && *e != 0) {
+                e = e + 1;
+            }
+            env_add((char *)s, (long)(e - s));
+            s = (*e == ' ') ? e + 1 : e;
+        }
+        return;
+    }
+}
+
+//=================================================================================================
+// Redirection
+//=================================================================================================
+
+//-------------------------------------------------------------------------------------------------
+// Function:     open_target
+// Description:  Opens the file of one redirection.
+// Parameter:    char *name                       path name
+//               int in                           stdin is among the targets
+//               int out                          stdout or stderr is among the targets
+//               char how                         0 create, '-' overwrite, '+' append
+// Return:       long                             path number or -(error number)
+//-------------------------------------------------------------------------------------------------
+static long open_target(char *name, int in, int out, char how)
+{
+    long p;
+
+    if (in != 0 && out == 0) {
+        return q9_open(name, Q9_READ);
+    }
+    if (in != 0) {
+        return q9_open(name, Q9_UPDATE);
+    }
+    if (how == '+') {
+        p = q9_open(name, Q9_UPDATE);
+        if (p >= 0) {
+            // A seek past the end extends a disk file, so read up to the end instead (fine for
+            // terminal devices too: they end at once or are not opened for update).
+            while (q9_read(p, g_pname, LINE_MAX) > 0) {
+                // skip the contents
+            }
+            return p;
+        }
+        if (p != -Q9_ERR_PNNF) {
+            return p;
+        }
+    } else if (how == '-') {
+        p = q9_create(name, Q9_WRITE, FILE_ATTR);
+        if (p != -Q9_ERR_CEF) {
+            return p;
+        }
+        q9_delete(name, Q9_WRITE);
+    }
+    return q9_create(name, Q9_WRITE, FILE_ATTR);
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     take_path
+// Description:  Makes a standard path refer to path p (p stays open).
+// Parameter:    long which                       standard path number
+//               long p                           path to use
+//               long *saved                      receives a copy of the old path (for restore)
+// Return:       -
+//-------------------------------------------------------------------------------------------------
+static void take_path(long which, long p, long *saved)
+{
+    *saved = q9_dup(which);
+    q9_close(which);
+    q9_dup(p);                          // lowest free number = which
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     restore
+// Description:  Undoes a redirection made by take_path.
+// Parameter:    long which                       standard path number
+//               long saved                       copy of the old path, or -1
+// Return:       -
+//-------------------------------------------------------------------------------------------------
+static void restore(long which, long saved)
+{
+    if (saved >= 0) {
+        q9_close(which);
+        q9_dup(saved);
+        q9_close(saved);
+    }
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     redir_word
+// Description:  Decodes a redirection word.
+// Parameter:    char *w                          word starting with '<' or '>'
+//               long *mask                       receives REDIR_IN/REDIR_OUT/REDIR_ERR bits
+//               char *how                        receives 0, '-' or '+'
+// Return:       char *                           path name inside the word, or 0 if it is no
+//                                                redirection
+//-------------------------------------------------------------------------------------------------
+static char *redir_word(char *w, long *mask, char *how)
+{
+    long n;
+
+    *mask = 0;
+    *how = 0;
+    if (*w == '<') {
+        *mask = REDIR_IN;
+        w = w + 1;
+    }
+    n = 0;
+    while (*w == '>') {
+        n = n + 1;
+        w = w + 1;
+    }
+    if (n == 1) {
+        *mask = *mask | REDIR_OUT;
+    } else if (n == 2) {
+        *mask = *mask | REDIR_ERR;
+    } else if (n == 3) {
+        *mask = *mask | REDIR_OUTERR;
+    } else if (n != 0) {
+        return 0;
+    }
+    if (*w == '-' || *w == '+') {
+        *how = *w;
+        w = w + 1;
+    }
+    if (*w == 0) {
+        return 0;
+    }
+    return w;
+}
+
+//=================================================================================================
+// Running programs
+//=================================================================================================
+
+//-------------------------------------------------------------------------------------------------
+// Function:     fork_it
+// Description:  Starts a module with argument block and environment (Q$Fork).
+// Parameter:    char *mod                        module name
+//               char *args                       arguments
+// Return:       long                             process ID, or -(error number)
+//-------------------------------------------------------------------------------------------------
+static long fork_it(char *mod, char *args)
+{
+    long n;
+    long i;
+
+    for (i = 0; i < g_nenv; i = i + 1) {
+        g_envp[i] = g_env[i];
+    }
+    n = q9_mkparam(g_par, PAR_MAX, mod, args, g_envp, g_nenv);
+    if (n < 0) {
+        return -Q9_ERR_BNAM;
+    }
+    return q9_fork(mod, g_par, n, FORK_PATHS);
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     base_name
+// Description:  Last component of a path.
+// Parameter:    char *s                          path name
+// Return:       char *                           start of the last component
+//-------------------------------------------------------------------------------------------------
+static char *base_name(char *s)
+{
+    char *b;
+
+    b = s;
+    while (*s != 0) {
+        if (*s == '/') {
+            b = s + 1;
+        }
+        s = s + 1;
+    }
+    return b;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     run_proc
+// Description:  Runs an open procedure file in a child q9sh.
+// Parameter:    long path                        the open file (closed here)
+// Return:       long                             process ID, or -(error number)
+//-------------------------------------------------------------------------------------------------
+static long run_proc(long path)
+{
+    long saved;
+    long pid;
+
+    take_path(PATH_STDIN, path, &saved);
+    q9_close(path);
+    pid = fork_it("q9sh", "");
+    restore(PATH_STDIN, saved);
+    return pid;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     try_load
+// Description:  Loads a module file; a file that is no module is opened as a procedure file.
+// Parameter:    char *file                       path name
+//               long mode                        Q9_EXEC (execution directory) or Q9_READ
+//               long *proc                       receives the open procedure file, or -1
+// Return:       long                             module address (>= 0) or -(error number)
+//-------------------------------------------------------------------------------------------------
+static long try_load(char *file, long mode, long *proc)
+{
+    long mod;
+    long p;
+
+    *proc = -1;
+    mod = q9_load(file, mode);
+    if (mod >= 0 || mod == -Q9_ERR_PNNF) {
+        return mod;
+    }
+    p = q9_open(file, mode | Q9_READ);
+    if (p >= 0) {
+        *proc = p;
+    }
+    return mod;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     start
+// Description:  Runs a command: module in memory, execution directory, PATH, then a procedure
+//               file in the data directory.
+// Parameter:    char *name                       command name or path
+//               char *args                       arguments
+// Return:       long                             process ID, or -(error number)
+//-------------------------------------------------------------------------------------------------
+static long start(char *name, char *args)
+{
+    long pid;
+    long mod;
+    long proc;
+    long err;
+    char *path;
+    char *d;
+    long n;
+
+    // Q$Fork itself loads from the execution directory: a missing file gives QErr$PNNF, a file
+    // that is no module another error
+    pid = fork_it(base_name(name), args);
+    if (pid >= 0 || pid == -Q9_ERR_MEMFUL) {
+        return pid;
+    }
+    // execution directory (or the path as given)
+    mod = try_load(name, (*name == '/') ? Q9_READ : Q9_EXEC, &proc);
+    err = mod;
+    // PATH
+    path = env_get("PATH");
+    while (mod == -Q9_ERR_PNNF && proc < 0 && path != 0 && *path != 0 &&
+           *name != '/') {
+        n = 0;
+        while (*path != 0 && *path != ':' && n < LINE_MAX - 2) {
+            g_pname[n] = *path;
+            n = n + 1;
+            path = path + 1;
+        }
+        if (*path == ':') {
+            path = path + 1;
+        }
+        g_pname[n] = '/';
+        copy(g_pname + n + 1, name, LINE_MAX - n - 1);
+        mod = try_load(g_pname, Q9_READ, &proc);
+    }
+    if (mod >= 0) {
+        d = base_name(name);
+        pid = fork_it(d, args);
+        q9_unlink(mod);
+        return pid;
+    }
+    // procedure file: found as a file that is no module, or in the data directory
+    if (proc < 0) {
+        proc = q9_open(name, Q9_READ);
+    }
+    if (proc >= 0) {
+        return run_proc(proc);
+    }
+    if (err == -Q9_ERR_PNNF && pid != -Q9_ERR_MNF && pid != -Q9_ERR_PNNF) {
+        return pid;
+    }
+    return (err == -Q9_ERR_PNNF) ? mod : err;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     wait_for
+// Description:  Waits until a given child has ended and keeps its status in g_status.
+// Parameter:    long pid                         process ID of the child
+// Return:       -
+//-------------------------------------------------------------------------------------------------
+static void wait_for(long pid)
+{
+    long got;
+    long st;
+
+    for (;;) {
+        st = 0;
+        got = q9_wait(&st);
+        if (got < 0) {
+            return;
+        }
+        if (got == pid) {
+            g_status = st & 0xffff;
+            return;
+        }
+    }
+}
+
+//=================================================================================================
+// Built-ins
+//=================================================================================================
+
+//-------------------------------------------------------------------------------------------------
+// Function:     set_opts
+// Description:  Applies shell options ("t", "nx", "p=str", with or without "-").
+// Parameter:    char *p                          option words (modified)
+// Return:       -
+//-------------------------------------------------------------------------------------------------
+static void set_opts(char *p)
+{
+    char *w;
+    int no;
+
+    for (;;) {
+        p = skip(p);
+        if (*p == 0) {
+            return;
+        }
+        w = p;
+        p = word(p);
+        if (*w == '-') {
+            w = w + 1;
+        }
+        no = 0;
+        if (*w == 'n') {
+            no = 1;
+            w = w + 1;
+        }
+        if (*w == 't') {
+            g_echo = !no;
+        } else if (*w == 'x') {
+            g_abort = !no;
+        } else if (*w == 'p') {
+            if (no != 0) {
+                g_prompt[0] = 0;
+            } else if (w[1] == '=') {
+                w = w + 2;
+                if (*w == '"') {
+                    w = w + 1;
+                    if (len(w) > 0 && w[len(w) - 1] == '"') {
+                        w[len(w) - 1] = 0;
+                    }
+                }
+                copy(g_prompt, w, PROMPT_MAX);
+            } else {
+                copy(g_prompt, "$ ", PROMPT_MAX);
+            }
+        }
+        // e, l, v: accepted without effect
+    }
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     echo_out
+// Description:  Prints the arguments without their quote characters.
+// Parameter:    char *s                          arguments
+// Return:       -
+//-------------------------------------------------------------------------------------------------
+static void echo_out(char *s)
+{
+    char c[1];
+
+    while (*s != 0) {
+        if (*s != '"' && *s != CHAR_QUOTE) {
+            c[0] = *s;
+            q9_write(PATH_STDOUT, c, 1);
+        }
+        s = s + 1;
+    }
+    put_cr(PATH_STDOUT);
+}
+
+static void run_input(long path);
+
+//-------------------------------------------------------------------------------------------------
+// Function:     builtin
+// Description:  Runs a built-in command.
+// Parameter:    char *name                       command name
+//               char *args                       arguments (modified)
+// Return:       int                              1 if name was a built-in, else 0
+//-------------------------------------------------------------------------------------------------
+static int builtin(char *name, char *args)
+{
+    long e;
+    long i;
+    char *v;
+
+    g_status = 0;
+    if (same(name, "chd") || same(name, "cd")) {
+        if (*args == 0) {
+            v = env_get("HOME");
+            args = (v != 0) ? v : "/dd";
+        }
+        e = q9_chgdir(args, Q9_UPDATE);
+        if (e < 0) {
+            complain("can't chd to", args, -e);
+            g_status = -e;
+        }
+    } else if (same(name, "chx")) {
+        if (*args != 0) {
+            e = q9_chgdir(args, Q9_EXEC);
+            if (e < 0) {
+                complain("can't chx to", args, -e);
+                g_status = -e;
+            }
+        }
+    } else if (same(name, "exit") || same(name, "logout")) {
+        q9_exit(0);
+    } else if (same(name, "echo")) {
+        echo_out(args);
+    } else if (same(name, "setenv")) {
+        v = word(args);
+        env_set(args, skip(v));
+    } else if (same(name, "unsetenv")) {
+        word(args);
+        env_unset(args);
+    } else if (same(name, "printenv")) {
+        for (i = 0; i < g_nenv; i = i + 1) {
+            put(PATH_STDOUT, g_env[i]);
+            put_cr(PATH_STDOUT);
+        }
+    } else if (same(name, "set")) {
+        set_opts(args);
+    } else if (*name == '-') {
+        set_opts(name);
+        set_opts(args);
+    } else if (same(name, "profile")) {
+        word(args);
+        e = q9_open(args, Q9_READ);
+        if (e < 0) {
+            complain("can't open", args, -e);
+            g_status = -e;
+        } else {
+            run_input(e);
+            q9_close(e);
+            g_quit = 0;
+        }
+    } else if (same(name, "w")) {
+        e = q9_wait(&i);
+    } else if (same(name, "wait")) {
+        while (q9_wait(&i) > 0) {
+            // all children
+        }
+    } else if (same(name, "kill")) {
+        e = 0;
+        v = args;
+        while (*v >= '0' && *v <= '9') {
+            e = e * 10 + (*v - '0');
+            v = v + 1;
+        }
+        e = q9_send(e, 0);
+        if (e < 0) {
+            complain("can't kill", args, -e);
+            g_status = -e;
+        }
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+//=================================================================================================
+// Command lines
+//=================================================================================================
+
+//-------------------------------------------------------------------------------------------------
+// Function:     stage
+// Description:  Runs one command of a pipeline with its redirections.
+// Parameter:    char *text                       command with arguments and redirections
+//                                                (modified)
+//               long in                          pipe path for stdin, or -1
+//               long out                         pipe path for stdout, or -1
+// Return:       long                             process ID, 0 for a built-in, or -(error)
+//-------------------------------------------------------------------------------------------------
+static long stage(char *text, long in, long out)
+{
+    char *p;
+    char *name;
+    char *args;
+    char *w;
+    char *rname[MAX_REDIR];
+    long rmask[MAX_REDIR];
+    char rhow[MAX_REDIR];
+    long nred;
+    long mask;
+    char how;
+    long saved[STD_PATHS];
+    long s0;
+    long s1;
+    long pid;
+    long e;
+    long f;
+    long i;
+    long k;
+    char *dst;
+    int ex;
+
+    nred = 0;
+    p = skip(text);
+    name = p;
+    p = word(p);
+    if (*name == 0) {
+        return 0;
+    }
+    ex = 0;
+    if (same(name, "ex")) {
+        ex = 1;
+        p = skip(p);
+        name = p;
+        p = word(p);
+    }
+    // separate redirections and modifiers from the arguments
+    args = p;
+    dst = p;
+    while (*p != 0) {
+        p = skip(p);
+        w = p;
+        p = word(p);
+        if ((w[0] == '<' || w[0] == '>') &&
+            redir_word(w, &mask, &how) != 0 && nred < MAX_REDIR) {
+            rname[nred] = redir_word(w, &rmask[nred], &rhow[nred]);
+            nred = nred + 1;
+        } else if (w[0] == '#' || w[0] == '^') {
+            // memory size / priority: ignored
+        } else if (*w != 0) {
+            if (dst != args) {
+                *dst = ' ';
+                dst = dst + 1;
+            }
+            i = 0;
+            while (w[i] != 0) {
+                *dst = w[i];
+                dst = dst + 1;
+                i = i + 1;
+            }
+        }
+    }
+    *dst = 0;
+
+    s0 = -1;
+    s1 = -1;
+    saved[PATH_STDIN] = -1;
+    saved[PATH_STDOUT] = -1;
+    saved[PATH_STDERR] = -1;
+    if (in >= 0) {
+        take_path(PATH_STDIN, in, &s0);
+    }
+    if (out >= 0) {
+        take_path(PATH_STDOUT, out, &s1);
+    }
+    e = 0;
+    for (k = 0; k < nred && e == 0; k = k + 1) {
+        f = open_target(rname[k], (int)(rmask[k] & REDIR_IN), (int)(rmask[k] & REDIR_OUTERR),
+                        rhow[k]);
+        if (f < 0) {
+            e = -f;
+            complain("can't redirect to", rname[k], e);
+        } else {
+            for (i = 0; i < STD_PATHS; i = i + 1) {
+                if ((rmask[k] & (1 << i)) != 0 && saved[i] < 0) {
+                    take_path(i, f, &saved[i]);
+                }
+            }
+            q9_close(f);
+        }
+    }
+    if (e != 0) {
+        pid = -e;
+    } else if (builtin(name, args) != 0) {
+        pid = 0;
+    } else {
+        pid = start(name, args);
+    }
+    for (i = PATH_STDERR; i >= 0; i = i - 1) {
+        restore(i, saved[i]);
+    }
+    restore(PATH_STDOUT, s1);
+    restore(PATH_STDIN, s0);
+    if (pid < 0 && e == 0) {
+        complain("can't execute", name, -pid);
+    }
+    if (pid < 0) {
+        g_status = -pid;
+    }
+    if (ex != 0) {
+        if (pid > 0) {
+            wait_for(pid);
+        }
+        q9_exit(g_status);
+    }
+    return pid;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     pipeline
+// Description:  Runs "a ! b ! c"; waits for the commands unless they run in the background.
+// Parameter:    char *text                       pipeline (modified)
+//               int background                   1: do not wait, print "+pid"
+// Return:       -
+//-------------------------------------------------------------------------------------------------
+static void pipeline(char *text, int background)
+{
+    char *part[MAX_STAGES];
+    long pids[MAX_STAGES];
+    long n;
+    long i;
+    long in;
+    long pp;
+    char *p;
+    char q;
+
+    n = 0;
+    part[n] = text;
+    n = n + 1;
+    q = 0;
+    for (p = text; *p != 0; p = p + 1) {
+        if (q != 0) {
+            if (*p == q) {
+                q = 0;
+            }
+        } else if (*p == '"' || *p == CHAR_QUOTE) {
+            q = *p;
+        } else if (*p == '!' && n < MAX_STAGES) {
+            *p = 0;
+            part[n] = p + 1;
+            n = n + 1;
+        }
+    }
+    in = -1;
+    for (i = 0; i < n; i = i + 1) {
+        pp = -1;
+        if (i + 1 < n) {
+            pp = q9_open("/pipe", Q9_UPDATE);
+            if (pp < 0) {
+                complain("can't open", "/pipe", -pp);
+                g_status = -pp;
+                break;
+            }
+        }
+        pids[i] = stage(part[i], in, pp);
+        if (in >= 0) {
+            q9_close(in);
+        }
+        in = pp;
+    }
+    if (in >= 0) {
+        q9_close(in);
+    }
+    n = i;
+    for (i = 0; i < n; i = i + 1) {
+        if (pids[i] > 0) {
+            if (background != 0) {
+                put(PATH_STDERR, "+");
+                put_num(PATH_STDERR, pids[i]);
+                put_cr(PATH_STDERR);
+            } else {
+                wait_for(pids[i]);
+            }
+        }
+    }
+    if (background != 0) {
+        g_status = 0;
+    }
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     run_line
+// Description:  Splits a line at ';' and '&' (outside quotes) and runs each part.
+// Parameter:    char *line                       command line (modified)
+// Return:       -
+//-------------------------------------------------------------------------------------------------
+static void run_line(char *line)
+{
+    char *p;
+    char *start_of;
+    char c;
+    char q;
+
+    p = skip(line);
+    if (*p == '*' || *p == 0) {
+        return;
+    }
+    start_of = p;
+    q = 0;
+    for (;;) {
+        c = *p;
+        if (q != 0 && c != 0) {
+            if (c == q) {
+                q = 0;
+            }
+        } else if (c == '"' || c == CHAR_QUOTE) {
+            q = c;
+        } else if (c == ';' || c == '&' || c == 0) {
+            *p = 0;
+            pipeline(start_of, (c == '&') ? 1 : 0);
+            if (c == 0 || g_quit != 0) {
+                return;
+            }
+            start_of = p + 1;
+        }
+        p = p + 1;
+    }
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     run_input
+// Description:  Reads and runs lines from a path until its end, or until an error with -x when
+//               the input is no terminal.
+// Parameter:    long path                        input path
+// Return:       -
+//-------------------------------------------------------------------------------------------------
+static void run_input(long path)
+{
+    char line[LINE_MAX];
+    long n;
+    long i;
+
+    for (;;) {
+        if (g_tty != 0 && path == PATH_STDIN && g_prompt[0] != 0) {
+            put(PATH_STDOUT, g_prompt);
+        }
+        n = q9_readln(path, line, LINE_MAX - 1);
+        if (n <= 0) {
+            break;
+        }
+        for (i = 0; i < n; i = i + 1) {
+            if (line[i] == CHAR_CR) {
+                break;
+            }
+        }
+        line[i] = CHAR_CR;
+        if (g_echo != 0 && i > 0) {
+            q9_writln(PATH_STDERR, line, i + 1);
+        }
+        line[i] = 0;
+        g_status = 0;
+        run_line(line);
+        if (g_status != 0 && g_abort != 0 && (g_tty == 0 || path != PATH_STDIN)) {
+            g_quit = 1;
+        }
+        if (g_quit != 0) {
+            break;
+        }
+    }
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     main
+// Description:  Takes options and a command line from the parameters; without a command line
+//               reads lines from standard input until its end.
+// Parameter:    int argc                         number of arguments
+//               char **argv                      arguments
+// Return:       int                              status of the last command
+//-------------------------------------------------------------------------------------------------
+int main(int argc, char **argv)
+{
+    char opt[OPT_BUF];
+    long i;
+    long n;
+
+    g_nenv = 0;
+    g_echo = 0;
+    g_abort = 1;
+    g_quit = 0;
+    g_status = 0;
+    copy(g_prompt, "$ ", PROMPT_MAX);
+    if (argc > 0) {
+        env_inherit(argv[0]);
+    }
+    g_tty = (q9_getopt(PATH_STDIN, opt) == 0 && opt[0] == 0) ? 1 : 0;
+
+    // parameters: options, then a command line to run
+    i = 1;
+    while (i < argc && argv[i][0] == '-') {
+        set_opts(argv[i]);
+        i = i + 1;
+    }
+    if (i < argc) {
+        n = 0;
+        while (i < argc) {
+            if (n > 0 && n < LINE_MAX - 1) {
+                g_line[n] = ' ';
+                n = n + 1;
+            }
+            copy(g_line + n, argv[i], LINE_MAX - n);
+            n = len(g_line);
+            i = i + 1;
+        }
+        run_line(g_line);
+        return (int)g_status;
+    }
+    run_input(PATH_STDIN);
+    return (int)((g_quit != 0) ? g_status : 0);
+}

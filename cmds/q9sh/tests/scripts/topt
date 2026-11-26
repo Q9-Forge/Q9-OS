@@ -1,0 +1,3 @@
+-t
+* topt: -t echoes each line before it runs
+echo tt

@@ -1,0 +1,2 @@
+* envleak: setenv in a child shell must not reach the caller
+setenv LEAK yes
