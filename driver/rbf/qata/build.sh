@@ -5,7 +5,7 @@
 # Description:  Builds the driver module qata with the QCC chain and the descriptor module q0
 #               (Q9 board, CF port $FFFFE000). The tests are in tests/ (tests/run_tests.sh).
 # Owner:        cla / afoe
-# Version:      0.11
+# Version:      0.12
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -15,6 +15,7 @@
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 # 26-11-25| 0.11| Test build moved to tests/run_tests.sh                                   | cla
+# 26-11-26| 0.12| Owner 0.0 (the I/O manager accepts system modules only)                  | cla
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Environment:
@@ -48,7 +49,7 @@ fi
 "$QIR68K" "$OUT/qata.ir" "$OUT/qata.s68" -os9
 "$Q9CMDS/qo68k" "$OUT/qata.s68" "$OUT/qata_o.s68"
 "$Q9CMDS/qr68k" "$OUT/qata_o.s68" "$OUT/qata.r"
-"$Q9CMDS/ql68k" "$OUT/qata.r" -O="$OUT/qata"
+"$Q9CMDS/ql68k" "$OUT/qata.r" -O="$OUT/qata" -gu=0.0
 echo "module: $OUT/qata ($(wc -c < "$OUT/qata") bytes)"
 
 # descriptor module for the CF port of the Q9 board

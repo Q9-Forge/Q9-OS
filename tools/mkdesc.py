@@ -6,7 +6,7 @@
 #               assembler: module header with parity and 24-bit CRC, path descriptor options
 #               (descriptor offset $48) and the constant block of the driver (DevCon field).
 # Owner:        cla / afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -15,6 +15,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+# 26-11-26| 0.11| Even module size (CRC included)                                          | cla
 #---------+-----+--------------------------------------------------------------------------+------
 """
 mkdesc.py -- builds an RBF device descriptor module for the Q9 68k system.
@@ -103,6 +104,9 @@ def build(name, driver, o):
     pos += len(name) + 1
     if pos & 1:
         tail += b"\0"
+        pos += 1
+    if (pos + 3) & 1:                    # even module size, or the next module in a boot
+        tail += b"\0"                    # file starts on an odd address
         pos += 1
     size = pos + 3
     tail += b"\0\0\0"
