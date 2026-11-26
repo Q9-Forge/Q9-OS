@@ -1,0 +1,89 @@
+*--------------------------------------------------------------------------------------------------
+* File:         q9ioman_68k_svctest.a
+*
+* Description:  Service calls for q9ioman_68k_svctest.c. Each returns the result or -(error number).
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-26| 0.10| Initial version                                                          | cla
+*---------+-----+--------------------------------------------------------------------------+------
+
+Q9_SVC_LINK     equ     $00             Q$Link
+Q9_SVC_ID       equ     $0c             Q$ID
+Q9_SVC_PERR     equ     $0f             Q$PErr
+Q9_SVC_IOQU     equ     $2b             Q$IOQu
+Q9_SVC_IODEL    equ     $33             Q$IODel
+Q9_IO_OPEN      equ     $84             Q$Open
+ARG1            equ     48              last argument after 11 saved registers
+ARG2            equ     52              argument before it
+
+        psect   svct_68k,0,0,1,0,0
+
+* Function:     tc_svct_perr (path, code) / tc_svct_open (name, mode) / tc_svct_link (name) /
+*               tc_svct_iodel (module) / tc_svct_ioqu (pid) / tc_svct_id ()
+* Description:  One service each; arguments on the stack, first pushed first.
+* Return:       D0 = result, or -(error number)
+tc_svct_perr:
+        movem.l d2-d7/a2-a6,-(sp)
+        move.l  ARG2(sp),d0
+        move.l  ARG1(sp),d1
+        trap    #0
+        dc.w    Q9_SVC_PERR
+        moveq   #0,d0
+        bra     SvctDone
+tc_svct_open:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG2(sp),a0
+        move.l  ARG1(sp),d0
+        trap    #0
+        dc.w    Q9_IO_OPEN
+        bcs     SvctErr
+        andi.l  #$ffff,d0
+        bra     SvctDone
+tc_svct_link:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG1(sp),a0
+        moveq   #0,d0
+        trap    #0
+        dc.w    Q9_SVC_LINK
+        bcs     SvctErr
+        move.l  a2,d0
+        bra     SvctDone
+tc_svct_iodel:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG1(sp),a0
+        trap    #0
+        dc.w    Q9_SVC_IODEL
+        bcs     SvctErr
+        moveq   #0,d0
+        bra     SvctDone
+tc_svct_ioqu:
+        movem.l d2-d7/a2-a6,-(sp)
+        move.l  ARG1(sp),d0
+        trap    #0
+        dc.w    Q9_SVC_IOQU
+        bcs     SvctErr
+        moveq   #0,d0
+        bra     SvctDone
+tc_svct_id:
+        movem.l d2-d7/a2-a6,-(sp)
+        trap    #0
+        dc.w    Q9_SVC_ID
+        bcs     SvctErr
+        andi.l  #$ffff,d0
+        bra     SvctDone
+SvctErr:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+SvctDone:
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+        endsect

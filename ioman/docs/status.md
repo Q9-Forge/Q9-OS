@@ -2,7 +2,7 @@
 
 German version: [status_de.md](status_de.md)
 
-As of 2026-11-25. "Emulator" means checked by `tests/q9ioman_68k_emutest.a` on the 68k kernel
+As of 2026-11-26. "Emulator" means checked by `tests/q9ioman_68k_emutest.a` on the 68k kernel
 (both kernel variants, 59 checks, run by `kernel/kernel_68k/tools/ioman_emu_test.sh`); "host" means checked by the host tests.
 
 ## Services received from the kernel
@@ -16,19 +16,25 @@ As of 2026-11-25. "Emulator" means checked by `tests/q9ioman_68k_emutest.a` on t
 | `Q$Seek`, `Q$GetStt`, `Q$SetStt` | passed on | the manager forwards them; status formats belong to the file manager; host, not in the emulator test |
 | `Q$Close` | done | frees the process path; host, emulator; process exit closes open paths (emulator) |
 | `Q$Attach`, `Q$Detach` | done | device table, driver init/term, full undo on failure; host, emulator (test services) |
-| `Q$Dup` | open | handled by the kernel, the manager is not told; needs a user count per path |
-| `Q$ChgDir` | open | handled by the kernel (stores the name); no file manager call yet |
-| `Q$MakDir`, `Q$Delete` | open | decoded and routed to a backend (host); not installed as entries, no file manager call |
+| `Q$Dup` | done | user count in the path descriptor; close by the last user only; image test |
+| `Q$ChgDir` | done | file manager checks the directory; the manager keeps the device at `$148`/`$158` of the process; image test |
+| `Q$MakDir`, `Q$Delete` | done | name entry of the file manager; not in a test yet |
 | `Q$SGetSt` | open | system-wide status; purpose and contract to be defined |
 
-Further services that a full system needs from the I/O side: `Q$Load` (load a module through
-the file system), `Q$PErr` (print an error text), `Q$IOQu`/`Q$IODel` (I/O queue). None of them
-is in the manager yet. Whether the kernel or the manager provides them is still open.
+`Q$Load` is done: every module of the file is entered with `Q$VModul`, the first is linked
+(image test: programs are loaded from `/dd/CMDS`). `Q$GetStt` `SS_OPT` and `SS_DEVNM` are
+answered by the manager before the file manager is called. At start the manager opens the console
+of the init module as paths 0/1/2 and changes to the system device (data) and its `CMDS`
+(execution). `Q$PErr` prints "ERROR #ggg:nnn" on the error path and, with a message file, the
+matching line and its continuation lines. `Q$IOQu` keeps its own queue table (waiter, owner);
+the owner wakes its waiters when it leaves a service of the manager. `Q$IODel` refuses a module
+the device table uses. All three are checked by `tests/q9ioman_68k_svctest.c` in the emulator
+(the real wait of `Q$IOQu` only through the image tests).
 
 ## Open items
 
-- Relative path names and the working directories of a process (needs `Q$ChgDir`).
-- `Q$Dup`: path user count, close only by the last user.
+- A process gets copies of the directory fields at `Q$Fork` without a device user of its own;
+  `Q$ChgDir` therefore keeps the user of the old directory (devices are never ended by it).
 - Size of the device table from the init module instead of a fixed 16 entries.
 - Locking: the tables are not protected against preemption. Calls must stay serialized until
   the kernel offers a lock; nested calls from a backend (re-entrance) are already handled.

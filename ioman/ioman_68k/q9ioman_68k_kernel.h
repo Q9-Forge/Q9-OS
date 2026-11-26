@@ -5,7 +5,7 @@
 //               assembler routines in q9ioman_68k_entry.a; host tests provide their own
 //               versions. All return 0 or the Q9 error number of the failed service.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-26| 0.11| Q$VModul and Q$Link with all results                                     | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9IOMAN_68K_KERNEL_H
@@ -45,5 +46,18 @@ Q9IOMAN_u32 q9ioman_68k_driver_call(Q9IOMAN_Addr entry, Q9IOMAN_Addr descriptor,
 // frame, A6 = 0; result carry and D1.w, other results in the frame.
 Q9IOMAN_u32 q9ioman_68k_fm_call(Q9IOMAN_Addr entry, Q9IOMAN_Addr path_desc,
                                 Q9IOMAN_Addr frame);
+
+// Results of q9ioman_68k_link_info (offsets used by q9ioman_68k_kernel.a).
+typedef struct {
+    Q9IOMAN_u32 tylang;             // +0 type/language
+    Q9IOMAN_u32 attrev;             // +4 attributes/revision
+    Q9IOMAN_Addr entry;             // +8 execution entry
+    Q9IOMAN_Addr module;            // +12 module
+} Q9IOMAN_LinkInfo;
+
+Q9IOMAN_u32 q9ioman_68k_vmodul(Q9IOMAN_Addr module, Q9IOMAN_u32 size);
+Q9IOMAN_u32 q9ioman_68k_link_info(const char *name, Q9IOMAN_LinkInfo *info);
+Q9IOMAN_u32 q9ioman_68k_sleep(Q9IOMAN_u32 ticks);
+Q9IOMAN_u32 q9ioman_68k_send(Q9IOMAN_u32 pid, Q9IOMAN_u32 signal);
 
 #endif

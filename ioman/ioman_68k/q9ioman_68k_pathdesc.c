@@ -11,7 +11,7 @@
 //               test host; the path list is searched through the slots, never through the
 //               32-bit addresses stored in the descriptors.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -20,6 +20,8 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-26| 0.11| Name entries on an attached device, Q$Dup, close with several users;      | cla
+// 26-11-26| 0.11| Q$GetStt SS_OPT and SS_DEVNM answered here                                | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_68k_pathdesc.h"
@@ -134,18 +136,21 @@ static void pd_set_caller(Q9IOMAN_Addr pd, Q9IOMAN_Addr frame, const Q9IOMAN_Cal
 static void pd_copy_options(Q9IOMAN_Addr pd, Q9IOMAN_Addr descriptor)
 {
     Q9IOMAN_DeviceDesc desc;
-    const unsigned char *src = (const unsigned char *)descriptor;
-    unsigned char *dst = (unsigned char *)pd;
+    const unsigned char *src;
+    unsigned char *dst;
     Q9IOMAN_u32 n;
     Q9IOMAN_u32 i;
 
+    src = (const unsigned char *)descriptor;
+    dst = (unsigned char *)pd + Q9IOMAN_PD_OPTIONS;
     if (q9ioman_68k_parse_descriptor(src, q9ioman_68k_module_size(src), &desc) != Q9IOMAN_OK)
         return;
-    n = desc.option_size;
-    if (n > Q9IOMAN_PD_SIZE - Q9IOMAN_PD_OPTIONS)
-        n = Q9IOMAN_PD_SIZE - Q9IOMAN_PD_OPTIONS;
+    n = (Q9IOMAN_u32)desc.option_size;
+    if (n > Q9IOMAN_PD_OPTION_MAX)
+        n = Q9IOMAN_PD_OPTION_MAX;
+    src = src + desc.options_offset;
     for (i = 0; i < n; ++i)
-        dst[Q9IOMAN_PD_OPTIONS + i] = src[desc.options_offset + i];
+        dst[i] = src[i];
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -222,10 +227,49 @@ Q9IOMAN_Status q9ioman_68k_devpath_open(Q9IOMAN_DevPathTable *table, const char 
                                         const Q9IOMAN_Caller *caller, Q9IOMAN_u16 *path,
                                         Q9IOMAN_u16 *error)
 {
-    Q9IOMAN_DevPath *slots;
-    Q9IOMAN_DevPath *slot;
     Q9IOMAN_DevEntry *dev;
     Q9IOMAN_Status status;
+
+    if (error == 0)
+        return Q9IOMAN_E_INVALID_ARGUMENT;
+    *error = Q9_ERR_PARAM;
+    if (table == 0 || table->slots == 0 || device == 0 || caller == 0 || path == 0)
+        return Q9IOMAN_E_INVALID_ARGUMENT;
+    dev = 0;
+    status = q9ioman_68k_attach(table->devices, table->device_count, device, mode, frame,
+                                &dev, error);
+    if (status != Q9IOMAN_OK)
+        return status;
+    return q9ioman_68k_devpath_run(table, dev, mode,
+                                   create ? Q9IOMAN_FM_CREATE : Q9IOMAN_FM_OPEN, frame, caller,
+                                   path, error);
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     q9ioman_68k_devpath_run
+// Description:  Builds a path descriptor on an attached device and calls one name entry of the
+//               file manager (create, open, make directory, change directory, delete). The
+//               caller hands over one user of the device: on failure the device is detached
+//               again. Open and create keep the path; for the other entries the descriptor is
+//               released at once and the device stays attached on success (change directory
+//               keeps that user for the new directory).
+// Parameter:    Q9IOMAN_DevPathTable *table      path table
+//               Q9IOMAN_DevEntry *dev            attached device
+//               Q9IOMAN_u16 mode                 access mode
+//               Q9IOMAN_u16 fm_index             file manager entry (Q9IOMAN_FM_*)
+//               Q9IOMAN_Addr frame               caller's register frame
+//               const Q9IOMAN_Caller *caller     calling process
+//               Q9IOMAN_u16 *path                receives the system path number (open, create)
+//               Q9IOMAN_u16 *error               receives the Q9 error number, 0 on success
+// Return:       Q9IOMAN_Status                   Q9IOMAN_OK or the failure status
+//-------------------------------------------------------------------------------------------------
+Q9IOMAN_Status q9ioman_68k_devpath_run(Q9IOMAN_DevPathTable *table, Q9IOMAN_DevEntry *dev,
+                                       Q9IOMAN_u16 mode, Q9IOMAN_u16 fm_index,
+                                       Q9IOMAN_Addr frame, const Q9IOMAN_Caller *caller,
+                                       Q9IOMAN_u16 *path, Q9IOMAN_u16 *error)
+{
+    Q9IOMAN_DevPath *slots;
+    Q9IOMAN_DevPath *slot;
     Q9IOMAN_Addr pd;
     Q9IOMAN_Addr entry;
     Q9IOMAN_u32 granted;
@@ -233,12 +277,13 @@ Q9IOMAN_Status q9ioman_68k_devpath_open(Q9IOMAN_DevPathTable *table, const char 
     Q9IOMAN_u32 i;
     Q9IOMAN_u16 limit;
     Q9IOMAN_u16 n;
+    Q9IOMAN_u16 ignored;
     unsigned char *bytes;
 
     if (error == 0)
         return Q9IOMAN_E_INVALID_ARGUMENT;
     *error = Q9_ERR_PARAM;
-    if (table == 0 || table->slots == 0 || device == 0 || caller == 0 || path == 0)
+    if (table == 0 || table->slots == 0 || dev == 0 || caller == 0)
         return Q9IOMAN_E_INVALID_ARGUMENT;
 
     slots = table->slots;
@@ -251,20 +296,12 @@ Q9IOMAN_Status q9ioman_68k_devpath_open(Q9IOMAN_DevPathTable *table, const char 
             break;
     }
     if (n == limit) {
+        q9ioman_68k_detach(table->devices, table->device_count, dev, frame, &ignored);
         *error = Q9_ERR_PTHFUL;
         return Q9IOMAN_E_NO_PATH_SLOTS;
     }
     slot->state = Q9IOMAN_DEV_PREPARING;
     slot->pd = 0;
-    slot->device = 0;
-
-    dev = 0;
-    status = q9ioman_68k_attach(table->devices, table->device_count, device, mode, frame,
-                                &dev, error);
-    if (status != Q9IOMAN_OK) {
-        slot->state = Q9IOMAN_DEV_FREE;
-        return status;
-    }
     slot->device = dev;
 
     pd = 0;
@@ -292,16 +329,27 @@ Q9IOMAN_Status q9ioman_68k_devpath_open(Q9IOMAN_DevPathTable *table, const char 
     pd_set32(dev->statics, Q9IOMAN_DEV_PATHS_OFF, (Q9IOMAN_u32)pd);
     slot->pd = pd;
 
-    entry = pd_manager_entry(dev, create ? Q9IOMAN_FM_CREATE : Q9IOMAN_FM_OPEN);
+    entry = pd_manager_entry(dev, fm_index);
     code = entry == 0 ? Q9_ERR_UNKSVC : q9ioman_68k_fm_call(entry, pd, frame);
     if (code != 0) {
         pd_release(table, slot, frame);
         *error = (Q9IOMAN_u16)code;
         return Q9IOMAN_E_UNSUPPORTED_OPERATION;
     }
+    if (fm_index != Q9IOMAN_FM_CREATE && fm_index != Q9IOMAN_FM_OPEN) {
+        // Name operation done: drop the descriptor, keep the device user.
+        pd_chain_remove(table, slot);
+        q9ioman_68k_free(Q9IOMAN_PD_SIZE, slot->pd);
+        slot->pd = 0;
+        slot->device = 0;
+        slot->state = Q9IOMAN_DEV_FREE;
+        *error = 0;
+        return Q9IOMAN_OK;
+    }
 
     slot->state = Q9IOMAN_DEV_READY;
-    *path = (Q9IOMAN_u16)(Q9IOMAN_DEVPATH_FIRST + n);
+    if (path != 0)
+        *path = (Q9IOMAN_u16)(Q9IOMAN_DEVPATH_FIRST + n);
     *error = 0;
     return Q9IOMAN_OK;
 }
@@ -327,6 +375,40 @@ static Q9IOMAN_DevPath *pd_lookup(Q9IOMAN_DevPathTable *table, Q9IOMAN_u16 path)
     slots = table->slots;
     s = &slots[index];
     return s->state == Q9IOMAN_DEV_READY ? s : 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     pd_answer_status
+// Description:  The part of Q$GetStt the I/O manager answers itself before the file manager is
+//               called: SS_OPT copies the option section of the path descriptor, SS_DEVNM the
+//               device name (descriptor module name, zero-terminated) into the caller's buffer
+//               (A0). The file managers rely on this and only add their own fields.
+// Parameter:    Q9IOMAN_DevPath *slot            open path
+//               Q9IOMAN_Addr frame               caller's register frame
+// Return:       void
+//-------------------------------------------------------------------------------------------------
+static void pd_answer_status(Q9IOMAN_DevPath *slot, Q9IOMAN_Addr frame)
+{
+    const unsigned char *src;
+    unsigned char *dst;
+    Q9IOMAN_u32 code;
+    Q9IOMAN_u32 i;
+
+    code = pd_get32(frame, Q9IOMAN_FRAME_D1) & 0xffffUL;
+    dst = (unsigned char *)(Q9IOMAN_Addr)pd_get32(frame, Q9IOMAN_FRAME_A0);
+    if (dst == 0)
+        return;
+    if (code == Q9IOMAN_SS_OPT) {
+        src = (const unsigned char *)slot->pd + Q9IOMAN_PD_OPTIONS;
+        for (i = 0; i < Q9IOMAN_PD_OPTION_MAX; ++i)
+            dst[i] = src[i];
+    } else if (code == Q9IOMAN_SS_DEVNM) {
+        src = (const unsigned char *)slot->device->descriptor;
+        src = src + pd_get32(slot->device->descriptor, Q9IOMAN_MOD_NAME);
+        for (i = 0; i < Q9IOMAN_DEVNM_MAX - 1 && src[i] != 0; ++i)
+            dst[i] = src[i];
+        dst[i] = 0;
+    }
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -364,6 +446,8 @@ Q9IOMAN_Status q9ioman_68k_devpath_call(Q9IOMAN_DevPathTable *table, Q9IOMAN_u16
         return Q9IOMAN_E_UNSUPPORTED_OPERATION;
     }
     pd_set_caller(slot->pd, frame, caller);
+    if (callcode == Q9IOMAN_IO_GETSTT)
+        pd_answer_status(slot, frame);
     code = q9ioman_68k_fm_call(entry, slot->pd, frame);
     *error = (Q9IOMAN_u16)code;
     return code == 0 ? Q9IOMAN_OK : Q9IOMAN_E_UNSUPPORTED_OPERATION;
@@ -389,6 +473,7 @@ Q9IOMAN_Status q9ioman_68k_devpath_close(Q9IOMAN_DevPathTable *table, Q9IOMAN_u1
     Q9IOMAN_DevPath *slot;
     Q9IOMAN_Addr entry;
     Q9IOMAN_u32 code;
+    Q9IOMAN_u16 count;
 
     if (error == 0)
         return Q9IOMAN_E_INVALID_ARGUMENT;
@@ -397,6 +482,13 @@ Q9IOMAN_Status q9ioman_68k_devpath_close(Q9IOMAN_DevPathTable *table, Q9IOMAN_u1
     if (slot == 0 || caller == 0)
         return Q9IOMAN_E_INVALID_PATH;
 
+    count =(Q9IOMAN_u16)(pd_get32(slot->pd, Q9IOMAN_PD_COUNT) >> 16);
+    if (count > 1) {
+        // Further users (Q$Dup) keep the path open.
+        pd_set16(slot->pd, Q9IOMAN_PD_COUNT, (Q9IOMAN_u32)(count - 1));
+        *error = 0;
+        return Q9IOMAN_OK;
+    }
     code = 0;
     entry = pd_manager_entry(slot->device, Q9IOMAN_FM_CLOSE);
     if (entry != 0) {
@@ -407,4 +499,35 @@ Q9IOMAN_Status q9ioman_68k_devpath_close(Q9IOMAN_DevPathTable *table, Q9IOMAN_u1
     pd_release(table, slot, frame);
     *error = (Q9IOMAN_u16)code;
     return code == 0 ? Q9IOMAN_OK : Q9IOMAN_E_UNSUPPORTED_OPERATION;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     q9ioman_68k_devpath_dup
+// Description:  Q$Dup on a file manager path: one more user of the same descriptor. The caller
+//               stores the system path number in a second word of the process path table.
+// Parameter:    Q9IOMAN_DevPathTable *table      path table
+//               Q9IOMAN_u16 path                 system path number
+//               Q9IOMAN_u16 *error               receives the Q9 error number, 0 on success
+// Return:       Q9IOMAN_Status                   Q9IOMAN_OK or the failure status
+//-------------------------------------------------------------------------------------------------
+Q9IOMAN_Status q9ioman_68k_devpath_dup(Q9IOMAN_DevPathTable *table, Q9IOMAN_u16 path,
+                                       Q9IOMAN_u16 *error)
+{
+    Q9IOMAN_DevPath *slot;
+    Q9IOMAN_u16 count;
+
+    if (error == 0)
+        return Q9IOMAN_E_INVALID_ARGUMENT;
+    *error = Q9_ERR_BPNUM;
+    slot = pd_lookup(table, path);
+    if (slot == 0)
+        return Q9IOMAN_E_INVALID_PATH;
+    count = (Q9IOMAN_u16)(pd_get32(slot->pd, Q9IOMAN_PD_COUNT) >> 16);
+    if (count == 0xffffU) {
+        *error = Q9_ERR_PTHFUL;
+        return Q9IOMAN_E_NO_PATH_SLOTS;
+    }
+    pd_set16(slot->pd, Q9IOMAN_PD_COUNT, (Q9IOMAN_u32)(count + 1));
+    *error = 0;
+    return Q9IOMAN_OK;
 }
