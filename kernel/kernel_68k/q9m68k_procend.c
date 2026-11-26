@@ -619,9 +619,9 @@ void Q9M_SysWaitImpl(void)
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9M_ProcWaitDeliver
 // Description:  Called by Q9M_SysFWait_Signal after the caller's registers and stack pointer
-//               are saved and 68 bytes are kept free below (Q9M_IcptFrameGap, as for Q$Sleep):
+//               are saved and room is kept free below (Q9M_IcptFrameGap, as for Q$Sleep):
 //               queues the caller again and delivers the pending signal (the intercept frame is
-//               built at saved SP - 68).
+//               built below the saved SP).
 // Parameter:    none
 // Return:       Q9_u32                           next process to run (0 = none), in D0
 //-------------------------------------------------------------------------------------------------

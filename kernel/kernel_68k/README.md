@@ -68,9 +68,6 @@ that are byte identical, apart from equal-length text changes (English messages,
 - **Not taken over on purpose:** the never merged trace helpers of the previous repository
   (`q9trace_desc.c/.h`, a C trace command, `q9kernel_offsets.h`); they are superseded by
   `tests/modules/trace.a`, `tools/q9trace_decode.py` and the layout checks of the build.
-- **Rare hang with a 1 ms tick:** the login test under interrupt injection hangs in about one of six
-  runs in an intercept test program (`icptrte`, `icptsleep`: a signal arrives while the intercept
-  routine still runs). Seen with the previous kernel as well; not found yet.
 - **Not taken over:** `mbr.c`, `q9ident.c`, `q9moduleheader.c/.h/.a` with its test, `q9sysglob.a`
   (not part of the build).
 - **Names kept for compatibility:** module name `q9kernel`; the system global names `Q9_D_*`; the

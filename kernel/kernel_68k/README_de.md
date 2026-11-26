@@ -69,9 +69,6 @@ die byteweise gleich sind, bis auf gleich lange Textänderungen (englische Meldu
 - **Bewusst nicht übernommen:** die nie gemergten Trace-Hilfen des vorherigen Repositorys
   (`q9trace_desc.c/.h`, ein Trace-Kommando in C, `q9kernel_offsets.h`); sie sind durch
   `tests/modules/trace.a`, `tools/q9trace_decode.py` und die Belegungsprüfungen im Bau ersetzt.
-- **Seltener Hänger mit 1-ms-Takt:** der Login-Test unter Interrupt-Injektion hängt in etwa einem
-  von sechs Läufen in einem Abfang-Testprogramm (`icptrte`, `icptsleep`: ein Signal trifft ein,
-  während die Abfangroutine noch läuft). Tritt auch mit dem vorherigen Kernel auf; noch nicht gefunden.
 - **Nicht übernommen:** `mbr.c`, `q9ident.c`, `q9moduleheader.c/.h/.a` mit Test, `q9sysglob.a`
   (nicht im Bau).
 - **Aus Kompatibilitätsgründen beibehaltene Namen:** Modulname `q9kernel`; die Systemglobal-Namen

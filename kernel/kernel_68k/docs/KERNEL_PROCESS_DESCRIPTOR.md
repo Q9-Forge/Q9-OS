@@ -38,6 +38,7 @@ descriptor (`D_ProcSz` / `Q9M_PROCDESC_SIZE`).
 | `$1CC` | 4 | `P$IcptDepth` | q9m68k_icpt.c | intercept nesting depth |
 | `$1D0` | 4 | `EvMin` | q9m68k_event.c | event wait range, lower bound |
 | `$1D4` | 4 | `EvMax` | q9m68k_event.c | event wait range, upper bound |
+| `$1D8` | 4 | `P$IcptFrame` | q9m68k_icpt.c; chain.c | frame the next Q$RTE returns to (0 = none) |
 | `$210` | 1 | `P$SigLvl` | q9m68k_procsleep.c; procend.c | signal mask level |
 | `$2C0` | 4 | `P$DbgReg` | q9m68k_firstproc.c; procend.c | debugger: register set frame |
 | `$2C4` | 4 | `P$DbgPar` | q9m68k_firstproc.c; procend.c | debugger: parent descriptor |
@@ -61,7 +62,7 @@ descriptor (`D_ProcSz` / `Q9M_PROCDESC_SIZE`).
 | `$08C`-`$147` | 188 | reserved trap area of the standard layout |
 | `$1A8`-`$1AF` | 8 | free for future extensions |
 | `$1BC`-`$1BF` | 4 | free for future extensions |
-| `$1D8`-`$20F` | 56 | free between event and signal fields |
+| `$1DC`-`$20F` | 52 | free between event and signal fields |
 | `$211`-`$2BF` | 175 | free before the debugger fields |
 | `$3C8`-`$3DF` | 24 | free behind the trap size table |
 | `$3E1`-`$3F7` | 23 | free for future extensions |

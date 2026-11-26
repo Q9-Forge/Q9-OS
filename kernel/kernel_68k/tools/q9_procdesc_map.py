@@ -57,6 +57,7 @@ FIELDS = [
     (0x1CC, 4, "P$IcptDepth", "q9m68k_icpt.c", "intercept nesting depth"),
     (0x1D0, 4, "EvMin", "q9m68k_event.c", "event wait range, lower bound"),
     (0x1D4, 4, "EvMax", "q9m68k_event.c", "event wait range, upper bound"),
+    (0x1D8, 4, "P$IcptFrame", "q9m68k_icpt.c; chain.c", "frame the next Q$RTE returns to (0 = none)"),
     (0x210, 1, "P$SigLvl", "q9m68k_procsleep.c; procend.c", "signal mask level"),
     (0x2C0, 4, "P$DbgReg", "q9m68k_firstproc.c; procend.c", "debugger: register set frame"),
     (0x2C4, 4, "P$DbgPar", "q9m68k_firstproc.c; procend.c", "debugger: parent descriptor"),
