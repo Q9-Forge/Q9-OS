@@ -1,0 +1,235 @@
+*--------------------------------------------------------------------------------------------------
+* File:         q9scf_68k_entry.a
+*
+* Description:  Module header, entry table and register adapters of the terminal file manager
+*               (scf) between the file manager interface and the C code in q9scf.c. Holds no
+*               logic of its own.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*
+* Calling convention of QCC: C functions carry the prefix "tc_", take their arguments on the
+* stack (first argument pushed first) and return in D0. They use D0/D1/A0/A1 and A5 as frame
+* pointer. Prototypes in C must not say "extern", which selects another convention.
+
+Q9_MT_FLMGR     equ     13              module type: file manager
+Q9_ML_OBJECT    equ     1               language: object code
+Q9_MA_REENT     equ     $80             attribute: re-entrant
+Q9_MA_SUPER     equ     $20             attribute: runs in system state
+Q9_SVC_PRSNAM   equ     $0010           Q$PrsNam
+Q9_SVC_SRQMEM   equ     $0028           Q$SRqMem
+Q9_SVC_SRTMEM   equ     $0029           Q$SRtMem
+Q9_SVC_IOQU     equ     $002B           Q$IOQu
+Q9_SVC_GPROCP   equ     $0037           Q$GProcP
+Q9_SVC_ATTACH   equ     $0080           Q$Attach
+Q9_SVC_DETACH   equ     $0081           Q$Detach
+R_D1            equ     4               register frame of the caller: D1
+ARG_REGS        equ     48              adapters: offset of the first argument after 11 saved regs
+ARG_2           equ     52              q9scf_drvcall: second argument from the top (regs)
+ARG_3           equ     56              q9scf_drvcall: proc
+ARG_4           equ     60              q9scf_drvcall: arg
+ARG_5           equ     64              q9scf_drvcall: static storage
+ARG_6           equ     68              q9scf_drvcall: path descriptor
+ARG_7           equ     72              q9scf_drvcall: routine
+ARGS_DISPATCH   equ     20              q9scf_dispatch: five long arguments
+DRV_ERR_BIT     equ     31              q9scf_drvcall: error flag in D0
+SCF_TYLAN       equ     (Q9_MT_FLMGR<<8)!Q9_ML_OBJECT           type and language
+SCF_ATTREV      equ     ((Q9_MA_REENT!Q9_MA_SUPER)<<8)!0        attributes and revision
+
+        psect   scf,SCF_TYLAN,SCF_ATTREV,1,0,ScfEntTab
+
+*--------------------------------------------------------------------------------------------------
+* Entry table: 13 word offsets relative to the table, in the order Create, Open, MakDir, ChgDir,
+* Delete, Seek, Read, Write, ReadLn, WritLn, GetStat, SetStat, Close. Each entry loads its
+* number (OP_* in q9scf.c) and goes to ScfCommon.
+*--------------------------------------------------------------------------------------------------
+ScfEntTab:
+        dc.w    ScfEnt0-ScfEntTab
+        dc.w    ScfEnt1-ScfEntTab
+        dc.w    ScfEnt2-ScfEntTab
+        dc.w    ScfEnt3-ScfEntTab
+        dc.w    ScfEnt4-ScfEntTab
+        dc.w    ScfEnt5-ScfEntTab
+        dc.w    ScfEnt6-ScfEntTab
+        dc.w    ScfEnt7-ScfEntTab
+        dc.w    ScfEnt8-ScfEntTab
+        dc.w    ScfEnt9-ScfEntTab
+        dc.w    ScfEnt10-ScfEntTab
+        dc.w    ScfEnt11-ScfEntTab
+        dc.w    ScfEnt12-ScfEntTab
+
+ScfEnt0:
+        moveq   #0,d0
+        bra     ScfCommon
+ScfEnt1:
+        moveq   #1,d0
+        bra     ScfCommon
+ScfEnt2:
+        moveq   #2,d0
+        bra     ScfCommon
+ScfEnt3:
+        moveq   #3,d0
+        bra     ScfCommon
+ScfEnt4:
+        moveq   #4,d0
+        bra     ScfCommon
+ScfEnt5:
+        moveq   #5,d0
+        bra     ScfCommon
+ScfEnt6:
+        moveq   #6,d0
+        bra     ScfCommon
+ScfEnt7:
+        moveq   #7,d0
+        bra     ScfCommon
+ScfEnt8:
+        moveq   #8,d0
+        bra     ScfCommon
+ScfEnt9:
+        moveq   #9,d0
+        bra     ScfCommon
+ScfEnt10:
+        moveq   #10,d0
+        bra     ScfCommon
+ScfEnt11:
+        moveq   #11,d0
+        bra     ScfCommon
+ScfEnt12:
+        moveq   #12,d0
+        bra     ScfCommon
+
+*--------------------------------------------------------------------------------------------------
+* Function:     ScfCommon
+* Description:  Calls q9scf_dispatch(op, pd, proc, regs, glob). All registers except D0/D1 are
+*               kept for the caller.
+* Parameter:    D0 = entry number, A1 = path descriptor, A4 = process descriptor,
+*               A5 = register frame of the caller, A6 = system globals
+* Return:       Carry and D1.w = error number on error; on success D1 = D1 of the frame
+*--------------------------------------------------------------------------------------------------
+ScfCommon:
+        movem.l d2-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        move.l  a1,-(sp)
+        move.l  a4,-(sp)
+        move.l  a5,-(sp)
+        move.l  a6,-(sp)
+        bsr     tc_q9scf_dispatch
+        lea     ARGS_DISPATCH(sp),sp
+        movem.l (sp)+,d2-d7/a0-a6
+        move.l  d0,d1
+        bne     ScfCommonErr
+        move.l  R_D1(a5),d1
+        andi    #$fe,ccr
+        rts
+ScfCommonErr:
+        ori     #1,ccr
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9scf_drvcall
+* Description:  Calls a driver routine with D0 = arg, A1 = path descriptor, A2 = static storage,
+*               A4 = process, A5 = register frame of the caller, A6 = system globals.
+* Parameter:    u32 routine, u32 pd, u32 stat, long arg, u32 proc, u32 regs, u32 glob
+* Return:       D0 = low byte of the driver's D0 on success; on error bit 31 set and the
+*               driver's error number in the low word
+*--------------------------------------------------------------------------------------------------
+tc_q9scf_drvcall:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_7(sp),a0
+        movea.l ARG_6(sp),a1
+        movea.l ARG_5(sp),a2
+        move.l  ARG_4(sp),d0
+        movea.l ARG_3(sp),a4
+        movea.l ARG_2(sp),a5
+        movea.l ARG_REGS(sp),a6
+        jsr     (a0)
+        bcs     ScfDrvErr
+        andi.l  #$ff,d0
+        bra     ScfDrvOut
+ScfDrvErr:
+        moveq   #0,d0
+        move.w  d1,d0
+        bset    #DRV_ERR_BIT,d0
+ScfDrvOut:
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9scf_k_prsnam, tc_q9scf_k_gprocp, tc_q9scf_k_attach, tc_q9scf_k_detach,
+*               tc_q9scf_k_srqmem, tc_q9scf_k_srtmem, tc_q9scf_k_ioqu
+* Description:  Kernel services for the C code: load D0, D1, A0, A1, A2 from the block, call the
+*               service and store the registers back on success.
+* Parameter:    unsigned long r[5]               register block D0, D1, A0, A1, A2
+* Return:       D0 = 0 with r updated, or the error number (r unchanged)
+*--------------------------------------------------------------------------------------------------
+tc_q9scf_k_prsnam:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_REGS(sp),a3
+        movem.l (a3),d0-d1/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_PRSNAM
+        bra     ScfKDone
+tc_q9scf_k_gprocp:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_REGS(sp),a3
+        movem.l (a3),d0-d1/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_GPROCP
+        bra     ScfKDone
+tc_q9scf_k_attach:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_REGS(sp),a3
+        movem.l (a3),d0-d1/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_ATTACH
+        bra     ScfKDone
+tc_q9scf_k_detach:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_REGS(sp),a3
+        movem.l (a3),d0-d1/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_DETACH
+        bra     ScfKDone
+tc_q9scf_k_srqmem:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_REGS(sp),a3
+        movem.l (a3),d0-d1/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_SRQMEM
+        bra     ScfKDone
+tc_q9scf_k_srtmem:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_REGS(sp),a3
+        movem.l (a3),d0-d1/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_SRTMEM
+        bra     ScfKDone
+tc_q9scf_k_ioqu:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_REGS(sp),a3
+        movem.l (a3),d0-d1/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_IOQU
+        bra     ScfKDone
+ScfKDone:
+        bcs     ScfKErr
+        movea.l ARG_REGS(sp),a3
+        movem.l d0-d1/a0-a2,(a3)
+        moveq   #0,d0
+        bra     ScfKOut
+ScfKErr:
+        moveq   #0,d0
+        move.w  d1,d0
+ScfKOut:
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+        endsect

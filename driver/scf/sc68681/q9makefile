@@ -1,0 +1,30 @@
+#--------------------------------------------------------------------------------------------------
+# File:         q9makefile
+#
+# Description:  Serial driver sc68681 (68681 DUART, console): builds the module (build.sh).
+# Owner:        cla / afoe
+# Version:      0.10
+#
+# This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+#
+# Edition History
+#---------+-----+--------------------------------------------------------------------------+------
+# Date    | Ver.| Description                                                              | By
+#---------+-----+--------------------------------------------------------------------------+------
+# 26-11-26| 0.10| Initial version                                                          | cla
+#---------+-----+--------------------------------------------------------------------------+------
+#
+# Targets: all (default), test, clean. Configuration AQQ: macOS arm64 host, QCC for Q9/68k.
+# Q9SDK must point to the Q9 SDK; qmake takes the toolchain profile from there.
+
+[global]
+SUBDIRS =
+
+[AQQ]
+all:
+	sh build.sh
+
+test:
+
+clean:
+	rm -rf build
