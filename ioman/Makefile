@@ -4,7 +4,7 @@
 # Description:  Builds the Q9 I/O manager: host regression tests (make test) and the 68k system
 #               module "ioman" with the Q9 C toolchain (make module, needs Q9_SDK).
 # Owner:        cla / afoe
-# Version:      0.11
+# Version:      0.12
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -14,6 +14,7 @@
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 # 26-11-24| 0.11| 68k device layer, device tests, test build, peephole code generation     | cla
+# 26-11-26| 0.12| q9ioman_68k_procio.c; link order for a module over 32 KB                 | cla
 #---------+-----+--------------------------------------------------------------------------+------
 
 CC     ?= cc
@@ -51,13 +52,16 @@ TARGET_ASM += build/q9ioman_68k_testsvc.r
 FIRST_SRC  += ioman_68k/q9ioman_68k_test.c
 endif
 
-# Branches between the files are 16 bit. The entry and the test services reach the target
-# and test code, so those files are linked first; runtime helpers and kernel adapters sit in
-# the middle, next to the device files that call them.
+# Branches between the files are 16 bit and the module is larger than 32 KB, so the order
+# matters: the device and process files first (the entry reaches them), then the kernel
+# adapters and runtime helpers they call, the target code in the middle (it calls both ends),
+# the CPU-neutral manager last.
 TARGET_SRC := $(FIRST_SRC) $(HOST_SRC) $(DEVICE_SRC)
 
-TARGET_ROF := $(TARGET_ASM) $(patsubst %.c,build/%.r,$(notdir $(FIRST_SRC) $(HOST_SRC))) \
-              build/q9ioman_68k_runtime.r build/q9ioman_68k_kernel.r $(patsubst %.c,build/%.r,$(notdir $(DEVICE_SRC)))
+TARGET_ROF := $(TARGET_ASM) build/q9ioman_68k_procio.r build/q9ioman_68k_pathdesc.r \
+              build/q9ioman_68k_devtab.r build/q9ioman_68k_bind.r build/q9ioman_68k_module.r \
+              build/q9ioman_68k_kernel.r build/q9ioman_68k_runtime.r \
+              $(patsubst %.c,build/%.r,$(notdir $(FIRST_SRC) $(HOST_SRC)))
 
 vpath %.c ioman_68k
 

@@ -5,7 +5,7 @@
 *               manager, installs the I/O service entries with Q$SSvc and passes each call with
 *               its register frame to the C dispatcher; translates process path numbers.
 * Owner:        cla / afoe
-* Version:      0.11
+* Version:      0.12
 *
 * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 *
@@ -15,6 +15,7 @@
 *---------+-----+--------------------------------------------------------------------------+------
 * 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 * 26-11-24| 0.11| All path services, attach/detach, process path numbers                   | cla
+* 26-11-26| 0.12| Q$Dup, Q$ChgDir, Q$MakDir, Q$Delete, Q$Load                               | cla
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * Path numbers: a program sees process path numbers 0..31, the index into the path table of
@@ -30,10 +31,15 @@ Q9_MA_SUPER     equ     $20             attribute: system state
 
 Q9_SVC_SSVC     equ     $32             Q$SSvc
 
+Q9_SVC_LOAD     equ     $01             Q$Load
 Q9_IO_ATTACH    equ     $80
 Q9_IO_DETACH    equ     $81
+Q9_IO_DUP       equ     $82
 Q9_IO_CREATE    equ     $83
 Q9_IO_OPEN      equ     $84
+Q9_IO_MAKDIR    equ     $85
+Q9_IO_CHGDIR    equ     $86
+Q9_IO_DELETE    equ     $87
 Q9_IO_SEEK      equ     $88
 Q9_IO_READ      equ     $89
 Q9_IO_WRITE     equ     $8a
@@ -52,6 +58,7 @@ Q9_R_A0         equ     $20             register frame: A0
 Q9_SG_CURPROC   equ     $004c           system globals: current process descriptor
 Q9_PD_PATHS     equ     $0168           process descriptor: path table (32 words)
 Q9_PD_NPATHS    equ     32
+Q9_PATH_NUMBER  equ     $7fff           path table word without the ownership mark
 
         psect   q9ioman,(Q9_MT_SYSTEM<<8)!Q9_ML_OBJECT,((Q9_MA_REENT!Q9_MA_SUPER)<<8)!0,1,0,Q9IOMAN_Entry
 
@@ -75,6 +82,9 @@ Q9IOMAN_Install:
         trap    #0
         dc.w    Q9_SVC_SSVC
         bcs.s   Q9IOMAN_EntryFail       D1.w holds the error of Q$SSvc
+        bsr     tc_q9ioman_68k_start    console and directories; the file managers need the
+*                                       services installed above (an SCF open attaches its
+*                                       echo device)
         movem.l (sp)+,a4/a6
         moveq   #0,d1
         andi    #$fe,ccr
@@ -123,6 +133,21 @@ Q9IOMAN_SvAttach:
 Q9IOMAN_SvDetach:
         dc.w    Q9_IO_DETACH
         dc.w    Q9IOMAN_Detach-Q9IOMAN_SvDetach-4
+Q9IOMAN_SvDup:
+        dc.w    Q9_IO_DUP
+        dc.w    Q9IOMAN_Dup-Q9IOMAN_SvDup-4
+Q9IOMAN_SvMakDir:
+        dc.w    Q9_IO_MAKDIR
+        dc.w    Q9IOMAN_MakDir-Q9IOMAN_SvMakDir-4
+Q9IOMAN_SvChgDir:
+        dc.w    Q9_IO_CHGDIR
+        dc.w    Q9IOMAN_ChgDir-Q9IOMAN_SvChgDir-4
+Q9IOMAN_SvDelete:
+        dc.w    Q9_IO_DELETE
+        dc.w    Q9IOMAN_Delete-Q9IOMAN_SvDelete-4
+Q9IOMAN_SvLoad:
+        dc.w    Q9_SVC_LOAD
+        dc.w    Q9IOMAN_Load-Q9IOMAN_SvLoad-4
         dc.w    $ffff
 
 *--------------------------------------------------------------------------------------------------
@@ -166,12 +191,27 @@ Q9IOMAN_SetStt:
 Q9IOMAN_Attach:
         move.w  #Q9_IO_ATTACH,d0
         bra     Q9IOMAN_DeviceSvc
+Q9IOMAN_Dup:
+        bra     Q9IOMAN_DupSvc
+Q9IOMAN_MakDir:
+        move.w  #Q9_IO_MAKDIR,d0
+        bra     Q9IOMAN_DeviceSvc
+Q9IOMAN_ChgDir:
+        move.w  #Q9_IO_CHGDIR,d0
+        bra     Q9IOMAN_DeviceSvc
+Q9IOMAN_Delete:
+        move.w  #Q9_IO_DELETE,d0
+        bra     Q9IOMAN_DeviceSvc
+Q9IOMAN_Load:
+        move.w  #Q9_SVC_LOAD,d0
+        bra     Q9IOMAN_DeviceSvc
 Q9IOMAN_Detach:
         move.w  #Q9_IO_DETACH,d0
 
 *--------------------------------------------------------------------------------------------------
 * Function:     Q9IOMAN_DeviceSvc
-* Description:  Attach and detach: no path number, all results in the frame.
+* Description:  Services without a path number (attach, detach, change directory, make
+*               directory, delete, load); all results in the frame.
 * Parameter:    D0.w                             service number
 *               A5                               register frame
 * Return:       see the service entries
@@ -212,6 +252,57 @@ Q9IOMAN_NoSlot:
         bra     Q9IOMAN_Exit
 Q9IOMAN_GotSlot:
         move.w  Q9_R_D0+2(a5),(a1)
+        moveq   #0,d0
+        move.w  d2,d0
+        move.l  d0,Q9_R_D0(a5)
+        moveq   #0,d0
+        bra     Q9IOMAN_Exit
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9IOMAN_DupSvc
+* Description:  Q$Dup: the C code adds a user to the path; the system path number then goes into
+*               the first free word of the process path table, whose index the caller gets. A
+*               full table gives the user back.
+* Parameter:    A5                               register frame (D0.w = process path number)
+* Return:       see the service entries
+*--------------------------------------------------------------------------------------------------
+Q9IOMAN_DupSvc:
+        movem.l d2-d7/a3-a5,-(sp)
+        moveq   #0,d2
+        move.w  Q9_R_D0+2(a5),d2
+        cmpi.w  #Q9_PD_NPATHS,d2
+        bcc     Q9IOMAN_BadPath
+        bsr     Q9IOMAN_SlotAddr
+        beq     Q9IOMAN_BadPath
+        move.w  (a1),d5
+        andi.w  #Q9_PATH_NUMBER,d5      system path number
+        beq     Q9IOMAN_BadPath
+        move.w  d5,Q9_R_D0+2(a5)
+        move.w  #Q9_IO_DUP,d0
+        bsr     Q9IOMAN_CallC
+        tst.l   d0
+        beq.s   Q9IOMAN_DupFind0
+        move.w  d2,Q9_R_D0+2(a5)        caller keeps its own path number
+        bra     Q9IOMAN_Exit
+Q9IOMAN_DupFind0:
+        moveq   #0,d2
+Q9IOMAN_DupFind:
+        bsr     Q9IOMAN_SlotAddr
+        beq.s   Q9IOMAN_DupFull
+        tst.w   (a1)
+        beq.s   Q9IOMAN_DupGot
+        addq.w  #1,d2
+        cmpi.w  #Q9_PD_NPATHS,d2
+        bcs.s   Q9IOMAN_DupFind
+Q9IOMAN_DupFull:
+        move.w  d5,Q9_R_D0+2(a5)
+        move.w  #Q9_IO_CLOSE,d0
+        bsr     Q9IOMAN_CallC           gives the added user back
+        move.l  #Q9_ERR_PTHFUL,Q9_R_D1(a5)
+        moveq   #1,d0
+        bra     Q9IOMAN_Exit
+Q9IOMAN_DupGot:
+        move.w  d5,(a1)
         moveq   #0,d0
         move.w  d2,d0
         move.l  d0,Q9_R_D0(a5)

@@ -6,12 +6,14 @@
 //               service:
 //               - Q$Attach / Q$Detach go to the device table.
 //               - Q$Open / Q$Create try the registered backends first; a name "/dev..." that
-//                 no backend owns is opened through the file manager of device "dev".
-//               - Path services on numbers 33 .. 62 go to the file manager, all others to the
-//                 CPU-neutral manager.
+//                 no backend owns is opened through the file manager of device "dev", a
+//                 relative name on the data or execution directory of the caller.
+//               - Q$ChgDir, Q$MakDir, Q$Delete and Q$Load go to q9ioman_68k_procio.c.
+//               - Path services on numbers 33 .. 62 (also Q$Dup) go to the file manager, all
+//                 others to the CPU-neutral manager.
 //               On failure the Q9 error number is in D1.w of the frame.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -21,10 +23,12 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-24| 0.11| Device table, attach/detach and file manager paths                       | cla
+// 26-11-26| 0.12| Relative names, Q$ChgDir/MakDir/Delete/Load/Dup, start of the system     | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_68k.h"
 #include "q9ioman_68k_pathdesc.h"
+#include "q9ioman_68k_procio.h"
 #include "q9ioman_68k_target.h"
 #include "q9ioman_system.h"
 
@@ -75,6 +79,18 @@ Q9IOMAN_Status q9ioman_68k_init(void)
     status = q9ioman_68k_test_init(q9ioman_system_manager());
 #endif
     return status;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     q9ioman_68k_start
+// Description:  Second step of the initialization, called by the entry after the services are
+//               installed: console and directories of the system process.
+// Parameter:    -
+// Return:       void
+//-------------------------------------------------------------------------------------------------
+void q9ioman_68k_start(void)
+{
+    q9ioman_68k_start_system(&target_table);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -174,24 +190,42 @@ Q9IOMAN_Status q9ioman_68k_call(Q9IOMAN_u16 callcode, unsigned char *frame)
     error = 0;
 
     if (callcode == Q9_IO_OPEN || callcode == Q9_IO_CREATE) {
-        status = q9ioman_68k_dispatch(callcode, manager, frame, q9ioman_68k_resolve_path, 0);
         name = (const char *)(Q9IOMAN_Addr)q9ioman_frame_read32(frame, Q9IOMAN_R_A0);
-        if (status != Q9IOMAN_E_NOT_FOUND || name == 0 || *name != '/')
-            return status;
+        if (name != 0 && *name == '/') {
+            status = q9ioman_68k_dispatch(callcode, manager, frame, q9ioman_68k_resolve_path, 0);
+            if (status != Q9IOMAN_E_NOT_FOUND)
+                return status;
+        }
         path = 0;
-        status = q9ioman_68k_devpath_open(&target_table, name + 1,
-                                          (Q9IOMAN_u16)(q9ioman_frame_read32(frame,
-                                                                             Q9IOMAN_R_D0) &
-                                                        0xffUL),
-                                          callcode == Q9_IO_CREATE, (Q9IOMAN_Addr)frame,
-                                          &caller, &path, &error);
+        status = q9ioman_68k_name_open(&target_table, name,
+                                       (Q9IOMAN_u16)(q9ioman_frame_read32(frame, Q9IOMAN_R_D0) &
+                                                     0xffUL),
+                                       callcode == Q9_IO_CREATE, (Q9IOMAN_Addr)frame, &caller,
+                                       &path, &error);
         if (status != Q9IOMAN_OK)
             return target_fail(frame, status, error);
         q9ioman_frame_write32(frame, Q9IOMAN_R_D0, path);
         return Q9IOMAN_OK;
     }
+    if (callcode == Q9_IO_CHGDIR || callcode == Q9_IO_MAKDIR || callcode == Q9_IO_DELETE ||
+        callcode == Q9_SVC_LOAD) {
+        if (callcode == Q9_IO_CHGDIR)
+            status = q9ioman_68k_chgdir(&target_table, (Q9IOMAN_Addr)frame, &caller, &error);
+        else if (callcode == Q9_SVC_LOAD)
+            status = q9ioman_68k_load(&target_table, (Q9IOMAN_Addr)frame, &caller, &error);
+        else
+            status = q9ioman_68k_name_service(&target_table,
+                                              callcode == Q9_IO_MAKDIR ? Q9IOMAN_FM_MAKDIR
+                                                                       : Q9IOMAN_FM_DELETE,
+                                              (Q9IOMAN_Addr)frame, &caller, &error);
+        return status == Q9IOMAN_OK ? status : target_fail(frame, status, error);
+    }
 
     path = q9ioman_frame_read16(frame, Q9IOMAN_R_D0 + 2);
+    if (callcode == Q9_IO_DUP) {
+        status = q9ioman_68k_devpath_dup(&target_table, path, &error);
+        return status == Q9IOMAN_OK ? status : target_fail(frame, status, error);
+    }
     if (!q9ioman_68k_is_devpath(path))
         return q9ioman_68k_dispatch(callcode, manager, frame, q9ioman_68k_resolve_path, 0);
 

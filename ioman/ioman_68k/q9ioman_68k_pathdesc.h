@@ -6,7 +6,7 @@
 //               manager fills its common part, chains it into the device's path list and
 //               forwards the path services to the file manager entries.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-26| 0.11| Name entries on an attached device, Q$Dup, close with several users      | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9IOMAN_68K_PATHDESC_H
@@ -44,6 +45,9 @@
 // File manager table index = service number - $83.
 #define Q9IOMAN_FM_CREATE 0U
 #define Q9IOMAN_FM_OPEN   1U
+#define Q9IOMAN_FM_MAKDIR 2U
+#define Q9IOMAN_FM_CHGDIR 3U
+#define Q9IOMAN_FM_DELETE 4U
 #define Q9IOMAN_FM_CLOSE  12U
 
 // One slot; pd = 0 while no descriptor is allocated.
@@ -79,5 +83,11 @@ Q9IOMAN_Status q9ioman_68k_devpath_call(Q9IOMAN_DevPathTable *table, Q9IOMAN_u16
 Q9IOMAN_Status q9ioman_68k_devpath_close(Q9IOMAN_DevPathTable *table, Q9IOMAN_u16 path,
                                          Q9IOMAN_Addr frame, const Q9IOMAN_Caller *caller,
                                          Q9IOMAN_u16 *error);
+Q9IOMAN_Status q9ioman_68k_devpath_run(Q9IOMAN_DevPathTable *table, Q9IOMAN_DevEntry *dev,
+                                       Q9IOMAN_u16 mode, Q9IOMAN_u16 fm_index,
+                                       Q9IOMAN_Addr frame, const Q9IOMAN_Caller *caller,
+                                       Q9IOMAN_u16 *path, Q9IOMAN_u16 *error);
+Q9IOMAN_Status q9ioman_68k_devpath_dup(Q9IOMAN_DevPathTable *table, Q9IOMAN_u16 path,
+                                       Q9IOMAN_u16 *error);
 
 #endif
