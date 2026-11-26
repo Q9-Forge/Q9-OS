@@ -5,7 +5,7 @@
 *               trap dispatcher, service entries (register interface to the C parts), exception
 *               and interrupt handlers, scheduler switch, diagnosis output and test processes.
 * Owner:        cla / afoe
-* Version:      0.13
+* Version:      0.14
 *
 * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 *
@@ -17,6 +17,8 @@
 * 26-11-26| 0.11| Q$RTE returns to the frame recorded at delivery (not saved SP + 68)      | cla
 * 26-11-26| 0.12| Q$Dup of an I/O manager path counts the user in Q9M_MgrRefs              | cla
 * 26-11-26| 0.13| Q$ChgDir: access mode bits, relative names                               | cla
+* 26-11-26| 0.14| Q$SRqMem/Q$SRqCMem: only a TRAP from user state gives the block to the    | cla
+*         |     | process (system code allocates for the system)                           |
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * Registers at entry (set by the boot ROM): D0 total RAM size, D1 CPU type, D3 boot flags,
@@ -4272,7 +4274,28 @@ Q9M_SysFSRqMem_FrameDone:
         move.l  a6,-(sp)                    * save the incoming A6 (0 for a direct external call)
         lea     Q9M_CRuntimeData(pc),a6       * switch A6 for the C call
         move.l  d0,Q9M_SRqMemScratch_SizeIn
+* Owner of the block: only a TRAP from user state (supervisor bit clear in the saved SR at 56(sp),
+* behind the 52 bytes saved here and the return address) gives it to the current process, which
+* gets it back at Q$Exit. System code (file managers, drivers, the I/O manager: through the TRAP
+* in system state or directly through the table) allocates for the system; such a block must
+* outlive the process that happened to be current (static storage of a device, path
+* descriptors, buffers).
+        moveq   #0,d2
+        tst.l   Q9M_SRqMemFrameScratch
+        bne.s   Q9M_SysFSRqMem_Owner
+        move.w  56(sp),d2
+        andi.w  #$2000,d2
+        seq     d2
+        andi.l  #1,d2                         * D2 = 1: the process owns the block
+Q9M_SysFSRqMem_Owner:
+        move.l  d2,-(sp)
         Q9M_FARCALL     Q9M_SysSRqMemImpl
+        move.l  (sp)+,d2
+        bne.s   Q9M_SysFSRqMem_Kept
+        tst.w   Q9M_SRqMemScratch_Success
+        beq.s   Q9M_SysFSRqMem_Kept
+        Q9M_FARCALL     Q9M_SysSRqMemUntrack
+Q9M_SysFSRqMem_Kept:
         movea.l (sp)+,a6                        * restore the incoming A6 (needed by external callers)
         movem.l (sp)+,d1/a0-a1                 * restore D1/A0/A1 unchanged
         movem.l (sp)+,d2-d7/a3-a5
@@ -4326,9 +4349,30 @@ Q9M_SysFSRqCMem_FrameDone:
         movem.l d2-d7/a3-a5,-(sp)
         movem.l d1/a0-a1,-(sp)
         move.l  a6,-(sp)
-        lea     Q9M_CRuntimeData(pc),a6
+        lea     Q9M_CRuntimeData(pc),a6       * switch A6 for the C call
         move.l  d0,Q9M_SRqMemScratch_SizeIn
+* Owner of the block: only a TRAP from user state (supervisor bit clear in the saved SR at 56(sp),
+* behind the 52 bytes saved here and the return address) gives it to the current process, which
+* gets it back at Q$Exit. System code (file managers, drivers, the I/O manager: through the TRAP
+* in system state or directly through the table) allocates for the system; such a block must
+* outlive the process that happened to be current (static storage of a device, path
+* descriptors, buffers).
+        moveq   #0,d2
+        tst.l   Q9M_SRqCMemFrameScratch
+        bne.s   Q9M_SysFSRqCMem_Owner
+        move.w  56(sp),d2
+        andi.w  #$2000,d2
+        seq     d2
+        andi.l  #1,d2                         * D2 = 1: the process owns the block
+Q9M_SysFSRqCMem_Owner:
+        move.l  d2,-(sp)
         Q9M_FARCALL     Q9M_SysSRqMemImpl
+        move.l  (sp)+,d2
+        bne.s   Q9M_SysFSRqCMem_Kept
+        tst.w   Q9M_SRqMemScratch_Success
+        beq.s   Q9M_SysFSRqCMem_Kept
+        Q9M_FARCALL     Q9M_SysSRqMemUntrack
+Q9M_SysFSRqCMem_Kept:
         movea.l (sp)+,a6
         movem.l (sp)+,d1/a0-a1
         movem.l (sp)+,d2-d7/a3-a5

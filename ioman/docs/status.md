@@ -3,7 +3,7 @@
 German version: [status_de.md](status_de.md)
 
 As of 2026-11-26. "Emulator" means checked by `tests/q9ioman_68k_emutest.a` on the 68k kernel
-(both kernel variants, 59 checks, run by `kernel/kernel_68k/tools/ioman_emu_test.sh`); "host" means checked by the host tests.
+(both kernel variants, 62 checks, run by `kernel/kernel_68k/tools/ioman_emu_test.sh`); "host" means checked by the host tests.
 
 ## Services received from the kernel
 
@@ -36,11 +36,25 @@ file managers get a frame built by the kernel. Errors there are not fatal; the s
 reports them. The test build skips the system start (the emulator test counts the users of `term`
 and `dd` from zero). Checked by the login test with the reference boot file
 (`kernel/kernel_68k/tools/ioman_login_test.sh`, both kernel variants): `/dd` stays attached, the
-CF driver banner appears once instead of after every command. `Q$PErr` prints "ERROR #ggg:nnn" on the error path and, with a message file, the
-matching line and its continuation lines. `Q$IOQu` keeps its own queue table (waiter, owner);
-the owner wakes its waiters when it leaves a service of the manager. `Q$IODel` refuses a module
-the device table uses. All three are checked by `tests/q9ioman_68k_svctest.c` in the emulator
-(the real wait of `Q$IOQu` only through the image tests).
+CF driver banner appears once instead of after every command.
+
+`Q$PErr` prints "ERROR #ggg:nnn" on the error path and, with a message file, the matching line
+and its continuation lines. `Q$IODel` refuses a module the device table uses. `Q$IOQu` keeps its
+own queue table (waiter, owner); the owner wakes its waiters when it leaves a service of the
+manager, and a waiter whose owner no longer exists returns. SCF, RBF and the pipe manager call
+`Q$IOQu` in system state directly through the dispatch table, without a frame of this call (A5
+is still the frame of the user call they serve): the entry takes the process from the register
+`D0.w`, keeps all registers and touches no frame. All three are checked by
+`tests/q9ioman_68k_svctest.c` in the emulator.
+
+Waiting: a busy device is the file manager's business (RBF and SCF wait on `V_BUSY` of the
+static storage with `Q$IOQu`). A busy path is the manager's, as in the reference manager: before
+every file manager call it waits while another process is inside a call on the same path
+(`PD_CPR`, a path shared through `Q$Fork`/`Q$Dup`), then marks the path with the caller
+(`PD_CPR`, `PD_LProc`) and frees `PD_CPR` after the call; RBF relies on `PD_CPR` being set only
+during a call (record locks of other paths on the same file). The emulator test section `par`
+lets two processes open, read and close a file on `/dd` in turns while the other one holds its
+path.
 
 ## Kept as in the original
 
@@ -57,7 +71,6 @@ the device table uses. All three are checked by `tests/q9ioman_68k_svctest.c` in
 
 - Locking: the tables are not protected against preemption. Calls must stay serialized until
   the kernel offers a lock; nested calls from a backend (re-entrance) are already handled.
-- Waiting for a busy device or path (wake-up through the static storage fields +4..+8).
 - x86 binding of the manager.
 
 ## Design questions

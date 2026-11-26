@@ -69,6 +69,17 @@ gewöhnliches `Q$Close` abgesetzt.
 5. C-Funktionen ruft der Kernel mit `Q9M_FARCALL` (registerneutral; einen `bsr` auf eine C-Funktion
    weist `build.sh` ab). Ein in C geschriebener Manager wird über eine Einsprungtabelle mit einer
    Registerschnittstelle wie bei einem Treiber angebunden (A1, A2, D0, D2 → Carry/D1.w).
+6. Dienste, die Systemcode direkt über die System-Dispatch-Tabelle aufruft (`pea`, `move.l
+   code*4(a3),-(sp)`, `rts`), bekommen keinen eigenen Rahmen: A5 ist, was der Aufrufer gerade hat,
+   meist der Rahmen des Benutzeraufrufs, den er bedient. Die Referenz-Dateimanager SCF, RBF und der
+   Pipe-Manager tun das mit `Q$IOQu` ($2B); ein solcher Dienst nimmt seine Eingaben aus den
+   Registern, darf keinen Rahmen schreiben und erhält alle Register. (Ihre übrigen Aufrufe des
+   Managers, `Q$Attach`, `Q$Detach`, `Q$Write`, `Q$WritLn`, laufen über den TRAP.)
+7. Speicher aus `Q$SRqMem`/`Q$SRqCMem`, den der Manager, ein Dateimanager oder ein Treiber anfordert,
+   gehört dem System, nicht dem gerade aktuellen Prozess: Nur ein TRAP aus dem Benutzerzustand macht
+   den aktuellen Prozess zum Besitzer (Rückgabe bei seinem `Q$Exit`). Statische Gerätedaten,
+   Pfaddeskriptoren und Puffer überleben deshalb den Prozess, während dessen Aufruf sie angefordert
+   wurden.
 
 ## 6. Prüfung gegen den erzeugten 68k-Code
 

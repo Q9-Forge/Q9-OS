@@ -33,6 +33,7 @@ int q9ioman_68k_wants_start(void);
 Q9IOMAN_Status q9ioman_68k_call(Q9IOMAN_u16 callcode, unsigned char *frame);
 Q9IOMAN_DevEntry *q9ioman_68k_devices(void);
 Q9IOMAN_u16 q9ioman_68k_device_count(void);
+void q9ioman_68k_ioqu_entry(Q9IOMAN_u32 owner);
 
 #ifdef Q9IOMAN_TEST_BACKEND
 // Test build only (q9ioman_68k_test.c, q9ioman_68k_testsvc.a): backend "/q9t" whose reads

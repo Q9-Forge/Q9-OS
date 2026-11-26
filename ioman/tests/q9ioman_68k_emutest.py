@@ -6,7 +6,7 @@
 #               expected line must be present. Prints one result line per check.
 #               Usage: q9ioman_68k_emutest.py <console log> [label]; exit code 0 = all passed.
 # Owner:        cla / afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -15,12 +15,13 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+# 26-11-26| 0.11| Section par                                                              | cla
 #---------+-----+--------------------------------------------------------------------------+------
 
 import re
 import sys
 
-SECTIONS = r'(q9t|bind|att [nt]|term|rbf|exit|done) '
+SECTIONS = r'(q9t|bind|att [nt]|term|rbf|exit|par|done) '
 
 ATTACH_CHECKS = [
     ('cc=00', 'attach without error (driver init)'),
@@ -78,6 +79,9 @@ EXPECTED = [
     ('exit fork cc=00', 'child started'),
     ('exit st=00', 'child exits with status 0'),
     ('exit users=01', 'process exit closed the open path'),
+    ('par fork err=00', 'two children started'),
+    ('par st=00', 'both children: 8 rounds open/read/close on /dd while the other one runs'),
+    ('par users=01', 'nothing left attached to "dd" after both children'),
     ('done 00', 'end of the test program'),
 ]
 

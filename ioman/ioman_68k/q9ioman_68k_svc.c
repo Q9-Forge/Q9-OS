@@ -4,12 +4,13 @@
 // Description:  System services of the 68k I/O manager that are not path services:
 //               Q$IOQu   the caller waits until the process that holds a device has left its
 //                        file manager call; the queue is a table of this manager (waiter, owner),
-//                        woken at the end of every service of the owner.
+//                        woken at the end of every service of the owner. A waiter whose owner
+//                        no longer exists returns at once (as the reference manager does).
 //               Q$IODel  tells whether a module is still used by the device table.
 //               Q$PErr   prints "ERROR #ggg:nnn" on the error path of the caller, followed by
 //                        the text of a message file if the caller passes a path to one.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -18,6 +19,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-26| 0.10| Initial version                                                          | cla
+// 26-11-26| 0.11| Q$IOQu: no wait for an owner that has ended; path busy wait               | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_68k.h"
@@ -33,6 +35,7 @@
 #define SVC_SIG_WAKE       1        // wake-up signal
 #define SVC_SIG_DEADLY_END 32       // signals below this number (except wake-up) end a wait
 #define SVC_QUEUE          32       // entries of the I/O queue
+#define SVC_POLL_TICKS     8        // Q$IOQu: longest sleep before the owner is checked again
 #define SVC_FRAME_SIZE     72       // register frame (Q9IOMAN_R_SIZE; QCC needs a decimal size)
 #define SVC_LINE_MAX       82       // message line: 80 characters, CR, zero
 #define SVC_KEY_LEN        7        // "ggg:nnn" at the start of a message line
@@ -85,7 +88,10 @@ static void svc_set32(Q9IOMAN_Addr at, Q9IOMAN_u32 value)
 //-------------------------------------------------------------------------------------------------
 // Function:     q9ioman_68k_ioqu
 // Description:  Q$IOQu: queues the caller behind the owner and sleeps until the owner wakes it
-//               (q9ioman_68k_ioq_wake) or a deadly signal arrives.
+//               (q9ioman_68k_ioq_wake), a deadly signal arrives or the owner has ended. An owner
+//               that ends after its last service never wakes anyone, so the sleep is limited to
+//               SVC_POLL_TICKS and the owner is looked up again after each one; an owner that
+//               does not exist at the call is not waited for at all.
 // Parameter:    Q9IOMAN_u16 owner                process id the caller waits for (D0.w)
 //               Q9IOMAN_u16 self                 process id of the caller
 //               Q9IOMAN_u16 *error               receives the Q9 error number
@@ -99,7 +105,7 @@ Q9IOMAN_Status q9ioman_68k_ioqu(Q9IOMAN_u16 owner, Q9IOMAN_u16 self, Q9IOMAN_u16
     Q9IOMAN_u16 i;
 
     *error = 0;
-    if (owner == 0 || owner == self)
+    if (owner == 0 || owner == self || q9ioman_68k_gprocp(owner) != 0)
         return Q9IOMAN_OK;
     e = 0;
     for (i = 0; i < SVC_QUEUE; ++i) {
@@ -117,14 +123,47 @@ Q9IOMAN_Status q9ioman_68k_ioqu(Q9IOMAN_u16 owner, Q9IOMAN_u16 self, Q9IOMAN_u16
     e->owner = owner;
     proc = (Q9IOMAN_Addr)svc_get32(SVC_SG_CURPROC);
     while (e->waiter == self) {
-        q9ioman_68k_sleep(0);
+        q9ioman_68k_sleep(SVC_POLL_TICKS);
+        if (e->waiter != self)
+            break;
+        if (q9ioman_68k_gprocp(owner) != 0)
+            break;
         sig = proc != 0 ? svc_get16(proc + SVC_PD_SIGNAL) : 0;
-        if (e->waiter == self && sig != 0 && sig != SVC_SIG_WAKE && sig < SVC_SIG_DEADLY_END)
+        if (sig != 0 && sig != SVC_SIG_WAKE && sig < SVC_SIG_DEADLY_END)
             break;
     }
     if (e->waiter == self)
         e->waiter = 0;
     return Q9IOMAN_OK;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     q9ioman_68k_wait_owner
+// Description:  One wait of the path busy loop (pd_fm_call): queues the caller behind the
+//               process inside a call on the path. The owner wakes it when it leaves its service.
+// Parameter:    Q9IOMAN_u16 owner                process in the call (PD_CPR)
+//               Q9IOMAN_u16 self                 calling process
+//               int *gone                        set to 1 if the owner no longer exists
+// Return:       Q9IOMAN_u16                      0 = look at the path again, else the deadly
+//                                                signal as error number
+//-------------------------------------------------------------------------------------------------
+Q9IOMAN_u16 q9ioman_68k_wait_owner(Q9IOMAN_u16 owner, Q9IOMAN_u16 self, int *gone)
+{
+    Q9IOMAN_Addr proc;
+    Q9IOMAN_u16 sig;
+    Q9IOMAN_u16 ignored;
+
+    *gone = 0;
+    if (q9ioman_68k_gprocp(owner) != 0) {
+        *gone = 1;
+        return 0;
+    }
+    q9ioman_68k_ioqu(owner, self, &ignored);
+    proc = (Q9IOMAN_Addr)svc_get32(SVC_SG_CURPROC);
+    sig = proc != 0 ? svc_get16(proc + SVC_PD_SIGNAL) : 0;
+    if (sig != 0 && sig != SVC_SIG_WAKE && sig < SVC_SIG_DEADLY_END)
+        return sig;
+    return 0;
 }
 
 //-------------------------------------------------------------------------------------------------

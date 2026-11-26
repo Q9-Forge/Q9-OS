@@ -69,6 +69,16 @@ path.
 5. C functions are called from the kernel with `Q9M_FARCALL` (register neutral; `build.sh` refuses a
    `bsr` to a C function). A manager written in C is bound through an entry table with a register
    interface like a driver (A1, A2, D0, D2 → carry/D1.w).
+6. Services that system code calls directly through the system dispatch table (`pea`, `move.l
+   code*4(a3),-(sp)`, `rts`) get no frame of their own: A5 is whatever the caller had, usually
+   the frame of the user call it serves. The reference file managers SCF, RBF and the pipe
+   manager do this with `Q$IOQu` ($2B); such a service takes its input from the registers, must
+   not write a frame and keeps all registers. (Their other calls of the manager, `Q$Attach`,
+   `Q$Detach`, `Q$Write`, `Q$WritLn`, go through the TRAP.)
+7. Memory from `Q$SRqMem`/`Q$SRqCMem` that the manager, a file manager or a driver requests
+   belongs to the system, not to the process that is current: only a TRAP from user state makes
+   the current process the owner (returned at its `Q$Exit`). Device static storage, path
+   descriptors and buffers therefore survive the process during whose call they were requested.
 
 ## 6. Check against the generated 68k code
 

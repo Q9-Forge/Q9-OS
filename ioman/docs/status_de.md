@@ -3,7 +3,7 @@
 Englische Originalfassung: [status.md](status.md)
 
 Stand 2026-11-26. „Emulator“ heißt geprüft durch `tests/q9ioman_68k_emutest.a` auf dem 68k-Kernel
-(beide Kernelvarianten, 59 Prüfungen, gestartet mit `kernel/kernel_68k/tools/ioman_emu_test.sh`);
+(beide Kernelvarianten, 62 Prüfungen, gestartet mit `kernel/kernel_68k/tools/ioman_emu_test.sh`);
 „Host“ heißt geprüft durch die Hosttests.
 
 ## Dienste, die der Manager vom Kernel bekommt
@@ -37,11 +37,25 @@ damit die Dateimanager einen vom Kernel gebauten Rahmen bekommen. Fehler dabei s
 das Startprogramm meldet sie. Die Testfassung lässt den Systemstart aus (der Emulatortest zählt die
 Benutzer von `term` und `dd` ab null). Geprüft durch den Login-Test mit der Referenz-Bootdatei
 (`kernel/kernel_68k/tools/ioman_login_test.sh`, beide Kernelvarianten): `/dd` bleibt angemeldet,
-das Banner des CF-Treibers erscheint einmal statt nach jedem Kommando. `Q$PErr` gibt „ERROR #ggg:nnn“ auf dem Fehlerpfad aus und mit Meldungsdatei die
-passende Zeile samt Fortsetzungszeilen. `Q$IOQu` führt eine eigene Warteschlangentabelle (Wartender,
-Besitzer); der Besitzer weckt seine Wartenden, wenn er einen Dienst des Managers verlässt. `Q$IODel`
-weist ein Modul ab, das die Gerätetabelle nutzt. Alle drei prüft `tests/q9ioman_68k_svctest.c` im
-Emulator (das echte Warten von `Q$IOQu` nur über die Image-Tests).
+das Banner des CF-Treibers erscheint einmal statt nach jedem Kommando.
+
+`Q$PErr` gibt „ERROR #ggg:nnn“ auf dem Fehlerpfad aus und mit Meldungsdatei die passende Zeile
+samt Fortsetzungszeilen. `Q$IODel` weist ein Modul ab, das die Gerätetabelle nutzt. `Q$IOQu` führt
+eine eigene Warteschlangentabelle (Wartender, Besitzer); der Besitzer weckt seine Wartenden, wenn
+er einen Dienst des Managers verlässt, und ein Wartender, dessen Besitzer nicht mehr existiert,
+kehrt zurück. SCF, RBF und der Pipe-Manager rufen `Q$IOQu` im Systemzustand direkt über die
+Dispatch-Tabelle auf, ohne eigenen Rahmen (A5 ist noch der Rahmen des Benutzeraufrufs, den sie
+bedienen): Der Einsprung nimmt den Prozess aus dem Register `D0.w`, erhält alle Register und rührt
+keinen Rahmen an. Alle drei prüft `tests/q9ioman_68k_svctest.c` im Emulator.
+
+Warten: Ein belegtes Gerät ist Sache des Dateimanagers (RBF und SCF warten mit `Q$IOQu` auf
+`V_BUSY` der statischen Daten). Ein belegter Pfad ist wie beim Referenz-Manager Sache des
+Managers: Vor jedem Dateimanageraufruf wartet er, solange ein anderer Prozess in einem Aufruf auf
+demselben Pfad steckt (`PD_CPR`, ein über `Q$Fork`/`Q$Dup` geteilter Pfad), trägt dann den
+Aufrufer ein (`PD_CPR`, `PD_LProc`) und gibt `PD_CPR` nach dem Aufruf frei; RBF verlässt sich
+darauf, dass `PD_CPR` nur während eines Aufrufs gesetzt ist (Satzsperren anderer Pfade auf dieselbe
+Datei). Der Abschnitt `par` des Emulatortests lässt zwei Prozesse abwechselnd eine Datei auf `/dd`
+öffnen, lesen und schließen, während der andere seinen Pfad hält.
 
 ## Wie im Original beibehalten
 
@@ -59,8 +73,6 @@ Emulator (das echte Warten von `Q$IOQu` nur über die Image-Tests).
 - Sperren: Die Tabellen sind nicht gegen Verdrängung geschützt. Aufrufe müssen serialisiert bleiben,
   bis der Kernel eine Sperre anbietet; verschachtelte Aufrufe aus einem Backend (Wiedereintritt) sind
   schon behandelt.
-- Warten auf ein belegtes Gerät oder einen belegten Pfad (Wecken über die Felder +4..+8 des
-  statischen Speichers).
 - x86-Anbindung des Managers.
 
 ## Entwurfsfragen
