@@ -1,0 +1,2 @@
+* envsub: a child shell sees the environment of the caller
+printenv >-/dd/TMP/e2

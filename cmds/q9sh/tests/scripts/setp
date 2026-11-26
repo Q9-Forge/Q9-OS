@@ -1,0 +1,3 @@
+* setp: run with "profile", so its changes stay in the shell
+setenv PX yes
+chd /dd/SYS

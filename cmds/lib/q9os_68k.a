@@ -1,0 +1,619 @@
+*--------------------------------------------------------------------------------------------------
+* File:         q9os_68k.a
+*
+* Description:  User-state service library of the Q9-System for C programs: one small function
+*               per service (prototypes in q9os.h).
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*
+* Calling convention of QCC: C functions carry the prefix "tc_", take their arguments on the
+* stack (first argument pushed first) and return in D0. Every function here returns the result
+* value, or the negative error number when the service sets the carry.
+
+Q9_SVC_LINK     equ     $0000           Q$Link
+Q9_SVC_LOAD     equ     $0001           Q$Load
+Q9_SVC_UNLINK   equ     $0002           Q$UnLink
+Q9_SVC_FORK     equ     $0003           Q$Fork
+Q9_SVC_WAIT     equ     $0004           Q$Wait
+Q9_SVC_EXIT     equ     $0006           Q$Exit
+Q9_SVC_SEND     equ     $0008           Q$Send
+Q9_SVC_SLEEP    equ     $000A           Q$Sleep
+Q9_SVC_SUSER    equ     $001C           Q$SUser
+Q9_SVC_DUP      equ     $0082           Q$Dup
+Q9_SVC_CREATE   equ     $0083           Q$Create
+Q9_SVC_OPEN     equ     $0084           Q$Open
+Q9_SVC_MAKDIR   equ     $0085           Q$MakDir
+Q9_SVC_CHGDIR   equ     $0086           Q$ChgDir
+Q9_SVC_DELETE   equ     $0087           Q$Delete
+Q9_SVC_SEEK     equ     $0088           Q$Seek
+Q9_SVC_READ     equ     $0089           Q$Read
+Q9_SVC_WRITE    equ     $008A           Q$Write
+Q9_SVC_READLN   equ     $008B           Q$ReadLn
+Q9_SVC_WRITLN   equ     $008C           Q$WritLn
+Q9_SVC_GETSTT   equ     $008D           Q$GetStt
+Q9_SVC_SETSTT   equ     $008E           Q$SetStt
+Q9_SVC_CLOSE    equ     $008F           Q$Close
+Q9_SS_OPT       equ     0               status code: path options
+ARG_LAST        equ     48              stack offset of the last argument (below it: 11 saved
+ARG_LAST1       equ     52              registers, return address); ARG_LAST1 to
+ARG_LAST2       equ     56              ARG_LAST3 count back towards the first argument
+ARG_LAST3       equ     60              (see ARG_LAST)
+
+        psect   q9os_a,0,0,1,0,0
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9_open
+* Description:  Open a path.
+* Parameter:    name
+*               mode
+* Return:       D0 = path, or the negative error number
+*--------------------------------------------------------------------------------------------------
+tc_q9_open:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_LAST1(sp),a0
+        move.l  ARG_LAST(sp),d0
+        trap    #0
+        dc.w    Q9_SVC_OPEN
+        bcs     Q9osErr_open
+        andi.l  #$ffff,d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+Q9osErr_open:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9_create
+* Description:  Create a file.
+* Parameter:    name
+*               mode
+*               attr
+* Return:       D0 = path, or the negative error number
+*--------------------------------------------------------------------------------------------------
+tc_q9_create:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_LAST2(sp),a0
+        move.l  ARG_LAST1(sp),d0
+        move.l  ARG_LAST(sp),d1
+        trap    #0
+        dc.w    Q9_SVC_CREATE
+        bcs     Q9osErr_create
+        andi.l  #$ffff,d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+Q9osErr_create:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9_close
+* Description:  Close a path.
+* Parameter:    path
+* Return:       D0 = 0, or the negative error number
+*--------------------------------------------------------------------------------------------------
+tc_q9_close:
+        movem.l d2-d7/a2-a6,-(sp)
+        move.l  ARG_LAST(sp),d0
+        trap    #0
+        dc.w    Q9_SVC_CLOSE
+        bcs     Q9osErr_close
+        moveq   #0,d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+Q9osErr_close:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9_dup
+* Description:  Duplicate a path.
+* Parameter:    path
+* Return:       D0 = new path, or the negative error number
+*--------------------------------------------------------------------------------------------------
+tc_q9_dup:
+        movem.l d2-d7/a2-a6,-(sp)
+        move.l  ARG_LAST(sp),d0
+        trap    #0
+        dc.w    Q9_SVC_DUP
+        bcs     Q9osErr_dup
+        andi.l  #$ffff,d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+Q9osErr_dup:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9_read
+* Description:  Read.
+* Parameter:    path
+*               buf
+*               n
+* Return:       D0 = bytes, or the negative error number
+*--------------------------------------------------------------------------------------------------
+tc_q9_read:
+        movem.l d2-d7/a2-a6,-(sp)
+        move.l  ARG_LAST2(sp),d0
+        movea.l ARG_LAST1(sp),a0
+        move.l  ARG_LAST(sp),d1
+        trap    #0
+        dc.w    Q9_SVC_READ
+        bcs     Q9osErr_read
+        move.l  d1,d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+Q9osErr_read:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9_readln
+* Description:  Read a line.
+* Parameter:    path
+*               buf
+*               n
+* Return:       D0 = bytes, or the negative error number
+*--------------------------------------------------------------------------------------------------
+tc_q9_readln:
+        movem.l d2-d7/a2-a6,-(sp)
+        move.l  ARG_LAST2(sp),d0
+        movea.l ARG_LAST1(sp),a0
+        move.l  ARG_LAST(sp),d1
+        trap    #0
+        dc.w    Q9_SVC_READLN
+        bcs     Q9osErr_readln
+        move.l  d1,d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+Q9osErr_readln:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9_write
+* Description:  Write.
+* Parameter:    path
+*               buf
+*               n
+* Return:       D0 = bytes, or the negative error number
+*--------------------------------------------------------------------------------------------------
+tc_q9_write:
+        movem.l d2-d7/a2-a6,-(sp)
+        move.l  ARG_LAST2(sp),d0
+        movea.l ARG_LAST1(sp),a0
+        move.l  ARG_LAST(sp),d1
+        trap    #0
+        dc.w    Q9_SVC_WRITE
+        bcs     Q9osErr_write
+        move.l  d1,d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+Q9osErr_write:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9_writln
+* Description:  Write a line.
+* Parameter:    path
+*               buf
+*               n
+* Return:       D0 = bytes, or the negative error number
+*--------------------------------------------------------------------------------------------------
+tc_q9_writln:
+        movem.l d2-d7/a2-a6,-(sp)
+        move.l  ARG_LAST2(sp),d0
+        movea.l ARG_LAST1(sp),a0
+        move.l  ARG_LAST(sp),d1
+        trap    #0
+        dc.w    Q9_SVC_WRITLN
+        bcs     Q9osErr_writln
+        move.l  d1,d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+Q9osErr_writln:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9_seek
+* Description:  Seek.
+* Parameter:    path
+*               pos
+* Return:       D0 = 0, or the negative error number
+*--------------------------------------------------------------------------------------------------
+tc_q9_seek:
+        movem.l d2-d7/a2-a6,-(sp)
+        move.l  ARG_LAST1(sp),d0
+        move.l  ARG_LAST(sp),d1
+        trap    #0
+        dc.w    Q9_SVC_SEEK
+        bcs     Q9osErr_seek
+        moveq   #0,d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+Q9osErr_seek:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9_chgdir
+* Description:  Change directory.
+* Parameter:    name
+*               mode
+* Return:       D0 = 0, or the negative error number
+*--------------------------------------------------------------------------------------------------
+tc_q9_chgdir:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_LAST1(sp),a0
+        move.l  ARG_LAST(sp),d0
+        trap    #0
+        dc.w    Q9_SVC_CHGDIR
+        bcs     Q9osErr_chgdir
+        moveq   #0,d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+Q9osErr_chgdir:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9_delete
+* Description:  Delete a file.
+* Parameter:    name
+*               mode
+* Return:       D0 = 0, or the negative error number
+*--------------------------------------------------------------------------------------------------
+tc_q9_delete:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_LAST1(sp),a0
+        move.l  ARG_LAST(sp),d0
+        trap    #0
+        dc.w    Q9_SVC_DELETE
+        bcs     Q9osErr_delete
+        moveq   #0,d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+Q9osErr_delete:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9_makdir
+* Description:  Make a directory.
+* Parameter:    name
+*               mode
+*               attr
+* Return:       D0 = 0, or the negative error number
+*--------------------------------------------------------------------------------------------------
+tc_q9_makdir:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_LAST2(sp),a0
+        move.l  ARG_LAST1(sp),d0
+        move.l  ARG_LAST(sp),d1
+        trap    #0
+        dc.w    Q9_SVC_MAKDIR
+        bcs     Q9osErr_makdir
+        moveq   #0,d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+Q9osErr_makdir:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9_getopt
+* Description:  Path options (Q$GetStt SS_OPT).
+* Parameter:    path
+*               buf128
+* Return:       D0 = 0, or the negative error number
+*--------------------------------------------------------------------------------------------------
+tc_q9_getopt:
+        movem.l d2-d7/a2-a6,-(sp)
+        move.l  ARG_LAST1(sp),d0
+        movea.l ARG_LAST(sp),a0
+        moveq   #Q9_SS_OPT,d1
+        trap    #0
+        dc.w    Q9_SVC_GETSTT
+        bcs     Q9osErr_getopt
+        moveq   #0,d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+Q9osErr_getopt:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9_fork
+* Description:  Fork.
+* Parameter:    name
+*               params
+*               size
+*               paths
+* Return:       D0 = pid, or the negative error number
+*--------------------------------------------------------------------------------------------------
+tc_q9_fork:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_LAST3(sp),a0
+        movea.l ARG_LAST2(sp),a1
+        move.l  ARG_LAST1(sp),d2
+        move.l  ARG_LAST(sp),d3
+        moveq   #0,d0
+        moveq   #0,d1
+        moveq   #0,d4
+        trap    #0
+        dc.w    Q9_SVC_FORK
+        bcs     Q9osErr_fork
+        andi.l  #$ffff,d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+Q9osErr_fork:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9_wait
+* Description:  Wait for a child.
+* Parameter:    int *status
+* Return:       D0 = pid, or the negative error number
+*--------------------------------------------------------------------------------------------------
+tc_q9_wait:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_LAST(sp),a1
+        move.l  a1,-(sp)
+        trap    #0
+        dc.w    Q9_SVC_WAIT
+        movea.l (sp)+,a1
+        bcs     Q9osErr_wait
+        cmpa.w  #0,a1
+        beq     Q9osWaitNo
+        move.l  d1,(a1)
+Q9osWaitNo:
+        andi.l  #$ffff,d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+Q9osErr_wait:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9_load
+* Description:  Load a module file.
+* Parameter:    name
+*               mode
+* Return:       D0 = module, or the negative error number
+*--------------------------------------------------------------------------------------------------
+tc_q9_load:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_LAST1(sp),a0
+        move.l  ARG_LAST(sp),d0
+        trap    #0
+        dc.w    Q9_SVC_LOAD
+        bcs     Q9osErr_load
+        move.l  a2,d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+Q9osErr_load:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9_link
+* Description:  Link a module.
+* Parameter:    name
+*               type
+* Return:       D0 = module, or the negative error number
+*--------------------------------------------------------------------------------------------------
+tc_q9_link:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_LAST1(sp),a0
+        move.l  ARG_LAST(sp),d0
+        trap    #0
+        dc.w    Q9_SVC_LINK
+        bcs     Q9osErr_link
+        move.l  a2,d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+Q9osErr_link:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9_unlink
+* Description:  Unlink a module.
+* Parameter:    module
+* Return:       D0 = 0, or the negative error number
+*--------------------------------------------------------------------------------------------------
+tc_q9_unlink:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_LAST(sp),a2
+        trap    #0
+        dc.w    Q9_SVC_UNLINK
+        bcs     Q9osErr_unlink
+        moveq   #0,d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+Q9osErr_unlink:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9_sleep
+* Description:  Sleep.
+* Parameter:    ticks
+* Return:       D0 = 0, or the negative error number
+*--------------------------------------------------------------------------------------------------
+tc_q9_sleep:
+        movem.l d2-d7/a2-a6,-(sp)
+        move.l  ARG_LAST(sp),d0
+        trap    #0
+        dc.w    Q9_SVC_SLEEP
+        bcs     Q9osErr_sleep
+        moveq   #0,d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+Q9osErr_sleep:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9_send
+* Description:  Send a signal.
+* Parameter:    pid
+*               signal
+* Return:       D0 = 0, or the negative error number
+*--------------------------------------------------------------------------------------------------
+tc_q9_send:
+        movem.l d2-d7/a2-a6,-(sp)
+        move.l  ARG_LAST1(sp),d0
+        move.l  ARG_LAST(sp),d1
+        trap    #0
+        dc.w    Q9_SVC_SEND
+        bcs     Q9osErr_send
+        moveq   #0,d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+Q9osErr_send:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9_exit
+* Description:  Exit.
+* Parameter:    status
+* Return:       does not return; D0 = negative error number if the service fails
+*--------------------------------------------------------------------------------------------------
+tc_q9_exit:
+        movem.l d2-d7/a2-a6,-(sp)
+        move.l  ARG_LAST(sp),d1
+        trap    #0
+        dc.w    Q9_SVC_EXIT
+        bcs     Q9osErr_exit
+        moveq   #0,d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+Q9osErr_exit:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9_setopt
+* Description:  Set path options (Q$SetStt SS_OPT).
+* Parameter:    path
+*               buf128
+* Return:       D0 = 0, or the negative error number
+*--------------------------------------------------------------------------------------------------
+tc_q9_setopt:
+        movem.l d2-d7/a2-a6,-(sp)
+        move.l  ARG_LAST1(sp),d0
+        movea.l ARG_LAST(sp),a0
+        moveq   #Q9_SS_OPT,d1
+        trap    #0
+        dc.w    Q9_SVC_SETSTT
+        bcs     Q9osErr_setopt
+        moveq   #0,d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+Q9osErr_setopt:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     tc_q9_suser
+* Description:  Set the user ID (Q$SUser).
+* Parameter:    group << 16 | user
+* Return:       D0 = 0, or the negative error number
+*--------------------------------------------------------------------------------------------------
+tc_q9_suser:
+        movem.l d2-d7/a2-a6,-(sp)
+        move.l  ARG_LAST(sp),d1
+        trap    #0
+        dc.w    Q9_SVC_SUSER
+        bcs     Q9osErr_suser
+        moveq   #0,d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+Q9osErr_suser:
+        moveq   #0,d0
+        move.w  d1,d0
+        neg.l   d0
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+        endsect
+

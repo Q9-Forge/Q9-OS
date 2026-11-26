@@ -23,6 +23,7 @@ English version: [README.md](README.md)
 - `driver/` — Gerätetreiber, nach Dateimanager geordnet (`rbf/qata`: ATA/CF)
 - `include/` — gemeinsame Schnittstellen-Definitionen (`q9io_x86.h`: I/O-Schnittstelle)
 - `tools/` — Hilfsprogramme (`mkdesc.py`: Gerätedeskriptoren)
+- `cmds/` — Programme im Benutzerzustand: sysgo, q9sh, tsmon, login, su, tmode, xmode, mkdatmod
 
 CPU-unabhängiger Code kommt nach `kernel_common/`, `ioman_common/` usw.;
 CPU-Abhängiges, in C oder Assembler, bleibt in den CPU-Verzeichnissen

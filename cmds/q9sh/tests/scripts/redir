@@ -1,0 +1,10 @@
+* redir: redirection forms of q9sh
+-nx
+echo one >/dd/TMP/r1
+echo two >+/dd/TMP/r1
+echo again >/dd/TMP/r1
+echo three >-/dd/TMP/r2
+echo four >-/dd/TMP/r2
+list /dd/TMP/none >>-/dd/TMP/r3
+list /dd/TMP/r1 >>>-/dd/TMP/r4
+echo pipe-in ! tr p P >-/dd/TMP/r5

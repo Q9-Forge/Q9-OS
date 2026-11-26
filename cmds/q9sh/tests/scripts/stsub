@@ -1,0 +1,2 @@
+* stsub: procedure file called by name from startup.q9sh
+echo sub ran >-/dd/TMP/stsub.out

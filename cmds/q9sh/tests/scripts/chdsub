@@ -1,0 +1,2 @@
+* chdsub: chd in a procedure file does not reach the caller
+chd /dd/SYS

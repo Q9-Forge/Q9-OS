@@ -1,0 +1,5 @@
+-nx
+* noabort: with -nx the file runs on after an error
+echo b1
+list /dd/TMP/none
+echo b2

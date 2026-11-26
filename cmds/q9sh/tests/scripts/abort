@@ -1,0 +1,4 @@
+* abort: -x is the default, the file stops at the first error
+echo a1
+list /dd/TMP/none
+echo a2
