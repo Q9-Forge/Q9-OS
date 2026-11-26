@@ -131,8 +131,10 @@ so wie mit dem vorhandenen:
   Pipe in der Shell (`echo … ! count`), Ausgabeumleitung, `copy`, `del` und `list` auf der Platte –
   gleiche Ausgabe wie mit dem vorhandenen IOMan, gleicher Speicherrest am Ende;
 - mit der unveränderten Startzeile und dem SPF-Netzwerk (NE2000 `ne2k_isa,iobase=0x340,irq=9`,
-  `Q9X_HOSTFWD=2323:23,2121:21`): FTP von außen mit Anmeldung, `SYST`, `PWD`, `QUIT`; Telnet bis
-  zur Anmeldeaufforderung.
+  `Q9X_HOSTFWD=2323:23,2121:21` und `pkman pkdvr pk telnetd telnetdc ftpd ftpdc login` im
+  Bootfile): Telnet von außen mit Anmeldung, `procs`, `dir` und Abmeldung auf einem Pseudoterminal;
+  FTP mit Anmeldung, `SYST`, `PWD`, `LIST` und `RETR` im aktiven Modus (`SYS/motd` kommt mit
+  derselben Prüfsumme an) – Ausgaben wie mit dem vorhandenen IOMan bis auf Zeitwerte.
 
 ## Offene Punkte – Übersicht
 

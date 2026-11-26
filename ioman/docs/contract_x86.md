@@ -131,8 +131,10 @@ existing one:
   `/dd/SYS`, `pd`, a pipe in the shell (`echo … ! count`), output redirection, `copy`, `del` and
   `list` on the disk – the same output as with the existing IOMan, the same memory left at the end;
 - with the unchanged start line and the SPF network (NE2000 `ne2k_isa,iobase=0x340,irq=9`,
-  `Q9X_HOSTFWD=2323:23,2121:21`): FTP from outside with login, `SYST`, `PWD`, `QUIT`; telnet up to
-  the login prompt.
+  `Q9X_HOSTFWD=2323:23,2121:21` and `pkman pkdvr pk telnetd telnetdc ftpd ftpdc login` in the
+  boot file): telnet from outside with login, `procs`, `dir` and logout on a pseudo terminal; FTP
+  with login, `SYST`, `PWD`, `LIST` and `RETR` in active mode (`SYS/motd` arrives with the same
+  checksum) – output as with the existing IOMan except for time values.
 
 ## Open items – overview
 
