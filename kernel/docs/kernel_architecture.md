@@ -251,3 +251,22 @@ Order:
 
 The P0 items are settled before larger parts move into `kernel_common/`. P1 items may be refined
 while parts move, but no single CPU implementation decides them on its own.
+
+## 22. Candidates for kernel_common
+
+Parts that exist in both kernels. Which version is the base is decided per part, together;
+until then nothing is copied twice.
+
+| 68k part | Task | x86 counterpart |
+|---|---|---|
+| `arena` | system memory, free list | `q9x86_arena` |
+| `sysmem`, `mem` | `Q$SRqMem`/`Q$SRtMem`, process memory | `q9x86_arena`, `q9x86_svc` |
+| `alarm` | alarms | `q9x86_alarm` |
+| `event` | events | `q9x86_event` |
+| `sema` | semaphores | `q9x86_sema` |
+| `sched`, `procsleep` | queues, sleep, wake-up | `q9x86_sched` |
+| `moddir`, `modsearch` | module directory, search | `q9x86_moddir`, `q9x86_mdnode` |
+| `modcheck` | module header and checksum | `q9x86_modcheck` |
+| `initext` | init module, extension modules | `q9x86_initmod` |
+| `procapi`, `procend`, `nproc`, `chain` | fork, exit, wait, chain | `q9x86_proc`, `q9x86_task`, `q9x86_load` |
+| `debug`, `trace`, `ringbuf` | diagnostic output | `q9x86_debug`, `q9x86_fmt` |

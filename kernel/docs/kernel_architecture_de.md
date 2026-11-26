@@ -263,3 +263,22 @@ Reihenfolge:
 
 Die P0-Punkte werden entschieden, bevor größere Teile nach `kernel_common/` wandern. P1-Punkte
 dürfen beim Umzug verfeinert werden, aber keine einzelne CPU-Umsetzung entscheidet sie allein.
+
+## 22. Kandidaten für kernel_common
+
+Teile, die es in beiden Kerneln gibt. Welche Fassung die Grundlage ist, wird je Teil gemeinsam
+entschieden; bis dahin wird nichts doppelt übertragen.
+
+| 68k-Teil | Aufgabe | x86-Gegenstück |
+|---|---|---|
+| `arena` | Systemspeicher, Freiliste | `q9x86_arena` |
+| `sysmem`, `mem` | `Q$SRqMem`/`Q$SRtMem`, Prozessspeicher | `q9x86_arena`, `q9x86_svc` |
+| `alarm` | Alarme | `q9x86_alarm` |
+| `event` | Ereignisse | `q9x86_event` |
+| `sema` | Semaphore | `q9x86_sema` |
+| `sched`, `procsleep` | Warteschlangen, Schlafen, Aufwecken | `q9x86_sched` |
+| `moddir`, `modsearch` | Moduldirectory, Suche | `q9x86_moddir`, `q9x86_mdnode` |
+| `modcheck` | Modulkopf und Prüfsumme | `q9x86_modcheck` |
+| `initext` | Init-Modul, Erweiterungsmodule | `q9x86_initmod` |
+| `procapi`, `procend`, `nproc`, `chain` | Fork, Exit, Wait, Chain | `q9x86_proc`, `q9x86_task`, `q9x86_load` |
+| `debug`, `trace`, `ringbuf` | Diagnoseausgabe | `q9x86_debug`, `q9x86_fmt` |
