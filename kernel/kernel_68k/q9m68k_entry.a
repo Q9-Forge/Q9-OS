@@ -5,7 +5,7 @@
 *               trap dispatcher, service entries (register interface to the C parts), exception
 *               and interrupt handlers, scheduler switch, diagnosis output and test processes.
 * Owner:        cla / afoe
-* Version:      0.11
+* Version:      0.13
 *
 * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 *
@@ -15,6 +15,8 @@
 *---------+-----+--------------------------------------------------------------------------+------
 * 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 * 26-11-26| 0.11| Q$RTE returns to the frame recorded at delivery (not saved SP + 68)      | cla
+* 26-11-26| 0.12| Q$Dup of an I/O manager path counts the user in Q9M_MgrRefs              | cla
+* 26-11-26| 0.13| Q$ChgDir: access mode bits, relative names                               | cla
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * Registers at entry (set by the boot ROM): D0 total RAM size, D1 CPU type, D3 boot flags,
@@ -5866,7 +5868,9 @@ Q9M_SysFISeek_NoBackend:
 * Function:     Q9M_SysFIDup
 * Description:  Q$Dup (callcode $82): duplicates a path entry of the current process into the
 *               lowest free slot. The entry holds the path number, not a pointer; native pool
-*               descriptors get their reference count raised (released by Q$Close).
+*               descriptors get their reference count raised (released by Q$Close). An I/O
+*               manager path (bit 15) is copied as in Q$Fork: Q9M_MgrRefs counts the extra user,
+*               so Q$Close of a copy only counts down and the last user really closes.
 * Parameter:    D0.w path number
 * Return:       D0.w new path number, carry clear; else carry and D1.w
 *--------------------------------------------------------------------------------------------------
@@ -5893,6 +5897,22 @@ Q9M_SysFIDup_FindFree:
         rts
 Q9M_SysFIDup_Store:
         move.w  d1,(a0)
+        btst    #15,d1
+        beq.s   Q9M_SysFIDup_Native
+        andi.w  #$003f,d1                      * manager descriptor number
+        movea.l #Q9M_MgrRefs,a1
+        adda.w  d1,a1
+        cmpi.b  #255,(a1)
+        beq.s   Q9M_SysFIDup_RefFull
+        addq.b  #1,(a1)
+        bra.s   Q9M_SysFIDup_NoRef
+Q9M_SysFIDup_RefFull:
+        clr.w   (a0)
+        move.w  #$00c8,d1                      * no further user can be counted
+        movem.l (sp)+,d2-d3/a0-a1
+        ori     #1,ccr
+        rts
+Q9M_SysFIDup_Native:
         cmpi.w  #3,d1
         bcs     Q9M_SysFIDup_NoRef
         moveq   #0,d3
@@ -5970,49 +5990,106 @@ Q9M_SysFIClose_BadPath:
 *******************************************************************************
 *--------------------------------------------------------------------------------------------------
 * Function:     Q9M_SysFIChgDir
-* Description:  Native Q$ChgDir (callcode $86): D0 = 3 sets the data directory, D0 = 1 the
-*               execution directory; the zero-terminated path (at most 15 characters) goes into
-*               P$DIO at $148 / $158 of the current process. Device resolution is a separate
-*               layer. Debug cell $154190: 1 entered, 2 success, 3 refused.
-* Parameter:    D0.w selector, A0 path
+* Description:  Native Q$ChgDir (callcode $86): D0.b access mode selects the directories: read or
+*               write (bits 0/1) the data directory, execute (bit 2) the execution directory.
+*               The name goes into P$DIO at $148 (data) / $158 (execution) of the current
+*               process, at most 15 characters. A relative name is appended to the current
+*               directory of the same kind. Whether the directory exists is not checked yet.
+*               Debug cell $154190: 1 entered, 2 success, 3 refused.
+* Parameter:    D0.b access mode, A0 path name (ends at a control character or space)
 * Return:       carry clear; else carry and D1.w = $D8 (path not found)
 *--------------------------------------------------------------------------------------------------
 Q9M_SysFIChgDir:
         move.l  #1,($154190).l                  * diagnosis: handler entered
-        movem.l d2-d4/a0-a1,-(sp)
-        moveq   #0,d2
+        movem.l d2/a1,-(sp)
+        move.l  a0,d2
+        beq.s   Q9M_SysFIChgDir_BadPath
+        cmpi.b  #' ',(a0)
+        bls.s   Q9M_SysFIChgDir_BadPath        * empty name
         move.w  d0,d2
-        cmpi.w  #1,d2
-        beq.s   Q9M_SysFIChgDir_Exec
-        cmpi.w  #3,d2
-        bne.s   Q9M_SysFIChgDir_BadPath
-        movea.l Q9_D_Proc,a1
-        adda.l  #$148,a1                       * P$DIO data directory
-        bra.s   Q9M_SysFIChgDir_Copy
-Q9M_SysFIChgDir_Exec:
+        andi.w  #7,d2
+        beq.s   Q9M_SysFIChgDir_BadPath        * no directory selected
+        btst    #2,d2
+        beq.s   Q9M_SysFIChgDir_Data
         movea.l Q9_D_Proc,a1
         adda.l  #$158,a1                       * P$DIO execution directory
-Q9M_SysFIChgDir_Copy:
-        move.l  a0,d4
-        beq.s   Q9M_SysFIChgDir_BadPath
-        tst.b   (a0)
-        beq.s   Q9M_SysFIChgDir_BadPath
-        moveq   #15,d3                         * leave room for the NUL byte
-Q9M_SysFIChgDir_CopyLoop:
-        move.b  (a0)+,d4
-        move.b  d4,(a1)+
+        bsr.s   Q9M_ChgDirSet
+        bcs.s   Q9M_SysFIChgDir_BadPath
+Q9M_SysFIChgDir_Data:
+        andi.w  #3,d2
         beq.s   Q9M_SysFIChgDir_Ok
-        dbra    d3,Q9M_SysFIChgDir_CopyLoop
-        bra.s   Q9M_SysFIChgDir_BadPath
+        movea.l Q9_D_Proc,a1
+        adda.l  #$148,a1                       * P$DIO data directory
+        bsr.s   Q9M_ChgDirSet
+        bcs.s   Q9M_SysFIChgDir_BadPath
 Q9M_SysFIChgDir_Ok:
         move.l  #2,($154190).l                  * diagnosis: handler succeeded
-        movem.l (sp)+,d2-d4/a0-a1
+        movem.l (sp)+,d2/a1
         andi    #$fe,ccr
         rts
 Q9M_SysFIChgDir_BadPath:
         move.l  #3,($154190).l                  * diagnosis: handler refused
-        movem.l (sp)+,d2-d4/a0-a1
+        movem.l (sp)+,d2/a1
         move.w  #$00d8,d1                     * $D8: path not found
+        ori     #1,ccr
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_ChgDirSet
+* Description:  Sets one directory field of P$DIO: an absolute name ("/...") replaces it, a
+*               relative one is appended with "/". The field stays unchanged on failure.
+* Parameter:    A0 name, A1 directory field (16 bytes, zero terminated)
+* Return:       carry clear; carry set if the result is longer than 15 characters or a relative
+*               name has no directory to start from
+*--------------------------------------------------------------------------------------------------
+Q9M_ChgDirSet:
+        movem.l d3-d4/a0/a2,-(sp)
+        movea.l a0,a2
+        moveq   #0,d3                         * D3 = length of the name
+Q9M_ChgDirSet_NameLen:
+        cmpi.b  #' ',(a2)+
+        bls.s   Q9M_ChgDirSet_NameEnd
+        addq.l  #1,d3
+        bra.s   Q9M_ChgDirSet_NameLen
+Q9M_ChgDirSet_NameEnd:
+        cmpi.b  #'/',(a0)
+        beq.s   Q9M_ChgDirSet_Absolute
+        movea.l a1,a2
+        moveq   #0,d4                         * D4 = length of the current directory
+Q9M_ChgDirSet_DirLen:
+        tst.b   (a2)+
+        beq.s   Q9M_ChgDirSet_DirEnd
+        addq.l  #1,d4
+        cmpi.l  #16,d4
+        bcs.s   Q9M_ChgDirSet_DirLen
+        bra.s   Q9M_ChgDirSet_Fail             * field not terminated
+Q9M_ChgDirSet_DirEnd:
+        subq.l  #1,a2                         * A2 = its terminating zero
+        tst.l   d4
+        beq.s   Q9M_ChgDirSet_Fail             * relative name without a directory
+        add.l   d3,d4
+        addq.l  #1,d4                         * old + "/" + name
+        cmpi.l  #15,d4
+        bhi.s   Q9M_ChgDirSet_Fail
+        move.b  #'/',(a2)+
+        bra.s   Q9M_ChgDirSet_Copy
+Q9M_ChgDirSet_Absolute:
+        cmpi.l  #15,d3
+        bhi.s   Q9M_ChgDirSet_Fail
+        movea.l a1,a2
+Q9M_ChgDirSet_Copy:
+        subq.l  #1,d3
+        bmi.s   Q9M_ChgDirSet_Term
+Q9M_ChgDirSet_CopyLoop:
+        move.b  (a0)+,(a2)+
+        dbra    d3,Q9M_ChgDirSet_CopyLoop
+Q9M_ChgDirSet_Term:
+        clr.b   (a2)
+        movem.l (sp)+,d3-d4/a0/a2
+        andi    #$fe,ccr
+        rts
+Q9M_ChgDirSet_Fail:
+        movem.l (sp)+,d3-d4/a0/a2
         ori     #1,ccr
         rts
 
