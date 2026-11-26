@@ -6,7 +6,7 @@
 //               driver and logical unit, attach it through the file manager and detach it again;
 //               calls into the file manager entries.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,8 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version                                                          | cla
 // 26-11-25| 0.11| Named constants instead of numbers (service records, editions, devtype)  | cla
+// 26-11-26| 0.12| Kernel lock for the device (Q$CrLk), path lock prepared like a kernel lock| cla
+// 26-11-26| 0.13| Relative names, Q$ChgDir, Q$MakDir, Q$Delete, Q$Attach, Q$Detach; device users| cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_x86.h"
@@ -27,18 +29,19 @@
 #define ERR_UNKSVC  0xD0U       // unknown service (file manager has no such entry)
 #define ERR_MNF     0xDDU       // module not found
 #define ERR_BMID    0xCDU       // bad module
+#define ERR_DEVBSY  0xFAU       // device busy
 #define NAME_MAX    32U         // longest device name
 
 #define LOCK_RING   0x4CU       // kernel lock record: an empty waiter ring points to record - 0x4C
 
 //-------------------------------------------------------------------------------------------------
-// Function:     lock_init
+// Function:     q9iox_lock_init
 // Description:  Prepare an embedded lock record the way the kernel builds a free one: its own
 //               address, no owner, an empty waiter ring.
 // Parameter:    Q9_Lock *lock                    lock record
 // Return:       Nothing.
 //-------------------------------------------------------------------------------------------------
-static void lock_init(Q9_Lock *lock)
+void q9iox_lock_init(Q9_Lock *lock)
 {
     struct Q9_ProcDesc *head = (struct Q9_ProcDesc *)(void *)((uint8_t *)lock - LOCK_RING);
 
@@ -111,14 +114,17 @@ static uint32_t alloc_static(Q9_ModuleHeader *m, void **data)
 //-------------------------------------------------------------------------------------------------
 static void release(Q9_DevList *dev)
 {
-    if (dev->fm_module != 0)
-        q9iox_free(dev->fm_static, dev->fm_module->data);
-    if (dev->drv_module != 0)
-        q9iox_free(dev->drv_static, dev->drv_module->data);
-    q9iox_free(dev->unit_static, dev->unit_static_size);
+    if (dev->fm_module != 0 && dev->fm_globals != 0U)
+        q9iox_free((void *)(uintptr_t)dev->fm_globals, dev->fm_module->data);
+    if (dev->drv_module != 0 && dev->drv_globals != 0U)
+        q9iox_free((void *)(uintptr_t)dev->drv_globals, dev->drv_module->data);
+    if (dev->unit_static != 0)
+        q9iox_free((uint8_t *)dev->unit_static - dev->desc_module->share, dev->unit_static_size);
     q9iox_unlink(dev->drv_module);
     q9iox_unlink(dev->fm_module);
     q9iox_unlink(dev->desc_module);
+    if (dev->lock_id != 0)
+        q9iox_dellk(dev->lock_id);
     q9iox_free(dev, sizeof(Q9_DevList));
 }
 
@@ -138,10 +144,43 @@ uint32_t q9iox_fm_call(Q9_DevList *dev, uint32_t index, void *block, void *arg)
 
     if (dev->fm_static == 0)
         return ERR_UNKSVC;
-    table = (Q9_FmDispatch *)(void *)((uint8_t *)dev->fm_static + dev->fm_module->share);
+    table = (Q9_FmDispatch *)dev->fm_static;
     if (index >= table->count || table->entry[index] == 0)
         return ERR_UNKSVC;
     return q9iox_fmcall(table->entry[index], (void *)(uintptr_t)dev->fm_globals, block, arg);
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     q9iox_desc_name
+// Description:  Name of the device descriptor module of a device (to attach it again).
+// Parameter:    Q9_DevList *dev                  device table entry
+// Return:       const char *                     zero-terminated module name
+//-------------------------------------------------------------------------------------------------
+const char *q9iox_desc_name(Q9_DevList *dev)
+{
+    return module_name(dev->desc_module);
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     fm_attach
+// Description:  Call the attach entry of the file manager with an attach block of our own.
+// Parameter:    Q9_DevList *dev                  device table entry
+//               uint16_t mode                    access mode of the request
+// Return:       uint32_t                         error number of the file manager
+//-------------------------------------------------------------------------------------------------
+static uint32_t fm_attach(Q9_DevList *dev, uint16_t mode)
+{
+    uint8_t block[Q9_IO_ATTACH_SIZE];
+
+    memset(block, 0, sizeof(block));
+    *(uint16_t *)(void *)(block + Q9_PB_CODE) = Q9_IO_ATTACH;
+    *(uint16_t *)(void *)(block + Q9_PB_EDITION) = Q9IOX_EDITION_MIN;
+    *(uint32_t *)(void *)(block + Q9_PB_PARAM_SIZE) = Q9_IO_ATTACH_SIZE;
+    *(uint32_t *)(void *)(block + Q9_IO_ATTACH_NAME) =
+        (uint32_t)(uintptr_t)module_name(dev->desc_module);
+    *(uint16_t *)(void *)(block + Q9_IO_ATTACH_MODE) = mode;
+    *(uint32_t *)(void *)(block + Q9_IO_ATTACH_DEV) = (uint32_t)(uintptr_t)dev;
+    return q9iox_fm_call(dev, Q9_FM_ATTACH, block, dev);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -163,11 +202,18 @@ uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t 
     Q9_DevList *d;
     Q9_ModuleHeader *desc;
     const Q9_DevDesc *dd;
-    uint8_t block[Q9_IO_ATTACH_SIZE];
+    void *block_start;
     uint32_t error;
 
     for (d = st->devices; d != 0; d = d->next) {
         if (name_equal(name, len, module_name(d->desc_module))) {
+            // Known device: one more user, and the file manager sees the attach again.
+            ++d->intended_users;
+            error = fm_attach(d, mode);
+            if (error != ERR_OK) {
+                --d->intended_users;
+                return error;
+            }
             *dev = d;
             return ERR_OK;
         }
@@ -193,12 +239,22 @@ uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t 
         release(d);
         return ERR_MNF;
     }
-    error = alloc_static(d->fm_module, &d->fm_static);
-    if (error == ERR_OK)
-        error = alloc_static(d->drv_module, &d->drv_static);
+    // Static storage: the globals pointer is the start of the block, the static pointer the
+    // start plus the share offset of the module (for the file manager its dispatch table).
+    error = alloc_static(d->fm_module, &block_start);
+    d->fm_globals = (uint32_t)(uintptr_t)block_start;
+    d->fm_static = block_start != 0 ? (uint8_t *)block_start + d->fm_module->share : 0;
+    if (error == ERR_OK && block_start != 0)
+        error = q9iox_initcall((uint8_t *)d->fm_module + d->fm_module->exec, block_start);
+    if (error == ERR_OK) {
+        error = alloc_static(d->drv_module, &block_start);
+        d->drv_globals = (uint32_t)(uintptr_t)block_start;
+        d->drv_static = block_start != 0 ? (uint8_t *)block_start + d->drv_module->share : 0;
+    }
     if (error == ERR_OK) {
         d->unit_static_size = desc->data;
-        error = alloc_static(desc, &d->unit_static);
+        error = alloc_static(desc, &block_start);
+        d->unit_static = block_start != 0 ? (uint8_t *)block_start + desc->share : 0;
     }
     if (error != ERR_OK) {
         release(d);
@@ -212,21 +268,17 @@ uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t 
     d->pd_size = dd->pd_size < sizeof(Q9_PathCom) ? (uint16_t)sizeof(Q9_PathCom) : dd->pd_size;
     d->type = dd->type;
     d->dev_class = dd->dev_class;
-    d->fm_globals = (uint32_t)(uintptr_t)d->fm_static + d->fm_module->dbias;
-    d->drv_globals = (uint32_t)(uintptr_t)d->drv_static + d->drv_module->dbias;
-    d->lock_id = &d->lock;
-    lock_init(&d->lock);
+    // The device lock is a kernel lock of its own; file managers queue on it through
+    // Q$AcqLk. The embedded record stays empty (observed with the existing I/O manager).
+    d->lock_id = q9iox_crlk();
+    if (d->lock_id == 0) {
+        release(d);
+        return ERR_MEMFUL;
+    }
     d->intended_users = 1U;
 
     // attach through the file manager with an attach block of our own
-    memset(block, 0, sizeof(block));
-    *(uint16_t *)(void *)(block + Q9_PB_CODE) = Q9_IO_ATTACH;
-    *(uint16_t *)(void *)(block + Q9_PB_EDITION) = Q9IOX_EDITION_MIN;
-    *(uint32_t *)(void *)(block + Q9_PB_PARAM_SIZE) = Q9_IO_ATTACH_SIZE;
-    *(uint32_t *)(void *)(block + Q9_IO_ATTACH_NAME) = (uint32_t)(uintptr_t)module_name(desc);
-    *(uint16_t *)(void *)(block + Q9_IO_ATTACH_MODE) = mode;
-    *(uint32_t *)(void *)(block + Q9_IO_ATTACH_DEV) = (uint32_t)(uintptr_t)d;
-    error = q9iox_fm_call(d, Q9_FM_ATTACH, block, d);
+    error = fm_attach(d, mode);
     if (error != ERR_OK) {
         release(d);
         return error;
@@ -241,11 +293,13 @@ uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t 
 
 //-------------------------------------------------------------------------------------------------
 // Function:     q9iox_detach
-// Description:  Detach a device without open paths: call the detach entry of the file manager,
-//               remove the entry from the device list and release it.
+// Description:  Give back one user of a device: the file manager sees the detach, the user count
+//               (intended_users) goes down. With no user and no open path left the device ends:
+//               it leaves the device list and its storage and module links are released. A
+//               device without users but with open paths keeps one user (QErr$DevBsy).
 // Parameter:    Q9IOX_State *st                  state
 //               Q9_DevList *dev                  device table entry
-// Return:       uint32_t                         error number of the file manager
+// Return:       uint32_t                         error number
 //-------------------------------------------------------------------------------------------------
 uint32_t q9iox_detach(Q9IOX_State *st, Q9_DevList *dev)
 {
@@ -259,6 +313,14 @@ uint32_t q9iox_detach(Q9IOX_State *st, Q9_DevList *dev)
     *(uint32_t *)(void *)(block + Q9_IO_DETACH_DEV) = (uint32_t)(uintptr_t)dev;
     error = q9iox_fm_call(dev, Q9_FM_DETACH, block, dev);
 
+    if (dev->intended_users > 0U)
+        --dev->intended_users;
+    if (dev->intended_users != 0U)
+        return error;
+    if (dev->paths != 0) {
+        dev->intended_users = 1U;
+        return ERR_DEVBSY;
+    }
     if (dev->prev != 0)
         dev->prev->next = dev->next;
     else if (st->devices == dev)

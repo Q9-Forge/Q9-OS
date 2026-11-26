@@ -6,7 +6,7 @@
 //               the call into a file manager entry. The C part gets the static storage of the
 //               module as its first argument.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version                                                          | cla
+// 26-11-26| 0.11| Initialization call of a file manager (exec)                             | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_x86.h"
@@ -118,6 +119,36 @@ q9iox_kcall:
     movl %fs:0, %ebx                    /* system globals */
     call *OG_SYSCALL(%ebx)
     popl %ebx
+    ret
+
+//-------------------------------------------------------------------------------------------------
+// Function:     q9iox_initcall
+// Description:  Call the initialization entry (exec) of a file manager once after its static
+//               storage is set up: no argument, EBX = global static data, result in EAX. All
+//               other registers are saved here.
+// Parameter:    8(%ebp)                          entry address
+//               12(%ebp)                         global static data of the file manager
+// Return:       EAX - error number of the entry, 0 = ready
+//-------------------------------------------------------------------------------------------------
+    .globl q9iox_initcall
+    .hidden q9iox_initcall
+q9iox_initcall:
+    pushl %ebp
+    movl %esp, %ebp
+    pushl %ebx
+    pushl %ecx
+    pushl %edx
+    pushl %esi
+    pushl %edi
+    movl 12(%ebp), %ebx
+    call *8(%ebp)
+    leal -20(%ebp), %esp                /* whatever the entry left on the stack */
+    popl %edi
+    popl %esi
+    popl %edx
+    popl %ecx
+    popl %ebx
+    popl %ebp
     ret
 
 //-------------------------------------------------------------------------------------------------
