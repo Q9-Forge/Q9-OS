@@ -44,8 +44,9 @@ Q9IOMAN_u32 q9ioman_68k_driver_call(Q9IOMAN_Addr entry, Q9IOMAN_Addr descriptor,
                                     Q9IOMAN_Addr statics, Q9IOMAN_Addr frame);
 // Calls a file manager entry: A1 = path descriptor, A4 = current process, A5 = register
 // frame, A6 = 0; result carry and D1.w, other results in the frame.
+// callcode is the service run (stored in the frame for the file manager while it runs).
 Q9IOMAN_u32 q9ioman_68k_fm_call(Q9IOMAN_Addr entry, Q9IOMAN_Addr path_desc,
-                                Q9IOMAN_Addr frame);
+                                Q9IOMAN_Addr frame, Q9IOMAN_u32 callcode);
 
 // Results of q9ioman_68k_link_info (offsets used by q9ioman_68k_kernel.a).
 typedef struct {

@@ -273,8 +273,10 @@ Q9IOMAN_u32 q9ioman_68k_driver_call(Q9IOMAN_Addr entry, Q9IOMAN_Addr descriptor,
     return Q9_ERR_UNKSVC;
 }
 
-Q9IOMAN_u32 q9ioman_68k_fm_call(Q9IOMAN_Addr entry, Q9IOMAN_Addr path_desc, Q9IOMAN_Addr frame)
+Q9IOMAN_u32 q9ioman_68k_fm_call(Q9IOMAN_Addr entry, Q9IOMAN_Addr path_desc, Q9IOMAN_Addr frame,
+                                Q9IOMAN_u32 callcode)
 {
+    (void)callcode;
     (void)frame;
     ++sim_fm_calls;
     sim_fm_entry = entry;
