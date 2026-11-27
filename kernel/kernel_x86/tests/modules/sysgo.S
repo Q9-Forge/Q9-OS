@@ -4,7 +4,7 @@
 // Description:  Test start-up module "sysgo": first process of the boot test (user state).
 //               Exercises fork, wait, exit status, system memory, error returns and signals.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-27| 0.11| Q$Chkmem with a real block: own stack yes, kernel image no             | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
@@ -113,6 +114,8 @@ msg_error:
     .equ USEMA_FORK, 40                 /* usema_checks: fork block offset */
     .equ USEMA_AREA, 80
     .equ NC_AREA, 40                    /* block area of name_checks */
+    .equ KERNEL_IMAGE, 0x00100000       /* start of the kernel image (1 MiB) */
+    .equ ERR_BPADDR, 0xD2               /* QErr$BPAddr: bad address */
     .equ IC_BUF, 64                     /* info_checks: block at 0, */
     .equ IC_BUF2, 160                   /* a 96-byte and an 80-byte buffer */
     .equ IC_AREA, 240
@@ -2233,9 +2236,35 @@ base:
     Q9X_SVC Q9_SVC_FINDPD, $1, $0, $0, $0    /* system state only, too */
     cmpl $0xD0, %eax
     jne failed
-    Q9X_SVC Q9_SVC_CHKMEM, $16, $0, %esp, $0 /* no memory protection yet */
+    /* Q$Chkmem (block: u32 size, u16 mode, u32 address, u32 process
+     * descriptor, 0 = the caller): the own stack may be read and written,
+     * the kernel image (no module, not own memory) not even read. */
+    subl $Q9X_PB_MAXSIZE, %esp
+    movw $Q9_SVC_CHKMEM, Q9X_PB_CODE(%esp)
+    movw $Q9X_SVC_EDITION, Q9X_PB_EDITION(%esp)
+    movl $0, Q9X_PB_ERROR(%esp)
+    movl $Q9X_PB_MAXSIZE, Q9X_PB_PARAMSIZE(%esp)
+    movl $16, Q9X_CHKMEM_SIZE(%esp)
+    movw $3, Q9X_CHKMEM_MODE(%esp)
+    movl %esp, Q9X_CHKMEM_ADDR(%esp)    /* the block itself: own stack */
+    movl $0, Q9X_CHKMEM_PROC(%esp)
+    movl %esp, %eax
+    movl %esp, %ecx
+    int $Q9X_SVC_VECTOR
+    movl Q9X_PB_ERROR(%esp), %eax
     testl %eax, %eax
-    jnz failed
+    jnz chkmem_done
+    movw $1, Q9X_CHKMEM_MODE(%esp)
+    movl $KERNEL_IMAGE, Q9X_CHKMEM_ADDR(%esp)
+    movl $0, Q9X_PB_ERROR(%esp)
+    movl %esp, %eax
+    movl %esp, %ecx
+    int $Q9X_SVC_VECTOR
+    movl Q9X_PB_ERROR(%esp), %eax
+    cmpl $ERR_BPADDR, %eax
+chkmem_done:
+    leal Q9X_PB_MAXSIZE(%esp), %esp     /* keeps the flags */
+    jne failed
 
     /* Step 3b: system globals. Q$Getsys reads the tick rate; Q$Setsys
      * changes the maximum age, Q$Getsys sees the new value, then the old

@@ -23,7 +23,7 @@
 #
 # Usage: Q9X_ORIG_DIR=/path/to/the/modules sh run_compare.sh [test...]
 #   Tests: q9io q9io-echo q9iot q9iod q9iol q9iol-s q9iosv q9iothr q9iothr-d q9ioal q9iocf q9iogs
-#   q9iopp q9iodl q9iodl-s (default: all). q9iodl needs an OS-9000 disk image in Q9X_COMPARE_DISK
+#   q9iopp q9iodl q9iodl-s q9iomp (default: all). q9iodl needs an OS-9000 disk image in Q9X_COMPARE_DISK
 #   (used as a snapshot, never changed) and is left out without it.
 #   Q9X_COMPARE_WORK is the work directory (default /tmp/q9ioxc); keep it short, QEMU's monitor
 #   socket path must stay below 104 bytes. Exit status: number of tests whose output differs
@@ -59,6 +59,7 @@ spec() {
         q9iopp)    echo "q9iopp|q9 test|||pipeman pipe" ;;
         q9iodl)    echo "q9iodl|q9 test|||picsub rbf rb1003 h0|disk" ;;
         q9iodl-s)  echo "q9iodl|s|||picsub csl sysmbuf mbinstall spf spf_rx spip ip0" ;;
+        q9iomp)    echo 'q9iomp|q9 test|hello\rxyz\r||scf picsub sc16550 t1' ;;
         *)         return 1 ;;
     esac
 }
@@ -80,10 +81,11 @@ EOF
 
 # Known differences: steps whose lines are left out of the comparison.
 # - pdstate, callback (q9iol): contract item 8, the callback is not offered (no file manager uses it)
-known='^q9iol: (pdstate |callback)'
+# - ciop-mod (q9iomp): our I/O manager checks the buffer of Q$CIOProc, the existing one does not
+known='^q9iol: (pdstate |callback)|^q9iomp: ciop-mod'
 
 tests=${*:-"q9io q9io-echo q9iot q9iod q9iol q9iol-s q9iosv q9iothr q9iothr-d q9ioal q9iocf q9iogs
-q9iopp q9iodl q9iodl-s"}
+q9iopp q9iodl q9iodl-s q9iomp"}
 failed=0
 n=0
 for t in $tests; do
