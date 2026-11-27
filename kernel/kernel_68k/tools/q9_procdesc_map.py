@@ -34,7 +34,7 @@ DESC_SIZE = 0x400
 FIELDS = [
     (0x000, 2, "P$ID", "q9m68k_firstproc.c", "process id (1-based)"),
     (0x008, 4, "P$sp", "q9m68k_firstproc.c; entry.a", "saved kernel stack pointer (SavedSP)"),
-    (0x00C, 4, "P$usp", "(reserved, USER_STATE_PLAN.md step 2)", "saved user stack pointer"),
+    (0x00C, 4, "P$usp", "q9m68k_firstproc.c; chain.c; icpt.c; entry.a", "saved user stack pointer (program in user mode)"),
     (0x014, 4, "P$User", "q9m68k_firstproc.c", "group/user number"),
     (0x018, 2, "P$Prior", "q9m68k_sched.c; firstproc.c", "priority (1..255)"),
     (0x01A, 2, "P$Age", "q9m68k_sched.c", "age for the scheduler"),

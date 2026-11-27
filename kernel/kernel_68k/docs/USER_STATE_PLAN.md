@@ -60,8 +60,8 @@ emulator test, and is merged on its own.
 | Step | State |
 |---|---|
 | 1 | done (PR #55) |
-| 2 | done: programs run in user mode (emulator test section `user`) |
-| 3 | open |
+| 2 | done: programs run in user mode (emulator test section `user`, PR #56) |
+| 3 | done, except the stack size from the init module (see below) |
 
 Step 2 in detail: `Q9M_ProcFork` builds the start frame at the top of the system stack with
 SR = `$0000` and sets `P$usp`; `Q$Chain` builds it in the new block and `Q9M_SysFChain` copies it
@@ -70,3 +70,16 @@ to the top of the system stack at the end. Every place that leaves a process sav
 grows by the user stack pointer of the main program (gap 76 bytes), which `Q$RTE` restores. The
 debugger reports A7 from `P$usp` for a program in user mode. The timer frame check accepts a
 user-mode frame inside the system stack.
+
+Step 3 in detail: an exception in a program without its own handler ends the process with exit
+status 100 + vector number through the exit stub (`Q9M_ExcTrap`; the reference kernel does the
+same with `addi.w #$64`); a fault in supervisor mode still halts with the diagnosis. A TRAP from
+user mode is user state by the supervisor bit; the substitute of contract item 10 is left only
+for callers in supervisor mode (services, and kernel processes at their top level, which count
+as user state like programs). Fork and chain no longer add the 4 KB service reserve to the
+program block. The development kernel checks the guard long when a descriptor is freed and
+stops with trace operation `$30` if it is broken.
+
+Left open: the system stack size is fixed (`$2000` descriptor, 7 KB stack, more than the 1500
+bytes of the reference init); taking it from the init module needs a measured minimum for the C
+kernel first.

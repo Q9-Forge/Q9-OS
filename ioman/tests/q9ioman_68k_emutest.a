@@ -21,6 +21,7 @@
 * 26-11-27| 0.13| Section file: Q$SGetSt on the system path number                         | cla
 * 26-11-27| 0.14| Section sys: I/O calls from system state (test service $78)              | cla
 * 26-11-27| 0.15| Section user: the program runs in user mode (privilege violation)        | cla
+* 26-11-27| 0.16| Section user: a violation without handler ends the process (status 108)  | cla
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * Sections:
@@ -38,10 +39,11 @@
 *   sys   the test service $78 opens, duplicates, reads and closes /dd/SYS/motd from system
 *         state: system path numbers, the process path table stays untouched
 *   user  the program runs in user mode: "move sr" raises a privilege violation, which the
-*         handler entered with Q$STrap catches
+*         handler entered with Q$STrap catches; a child ("v") without handler is ended by the
+*         kernel with exit status 100 + vector = 108, as under OS-9
 *
 * The program is linked as "sysgo". Started with the parameter "c" it plays the child of the
-* exit section, with "p" a child of the par section.
+* exit section, with "p" a child of the par section, with "v" the child of the user section.
 
 Q9_MT_PROGRAM   equ     1               module type: program
 Q9_ML_OBJECT    equ     1               language: object code
@@ -120,6 +122,8 @@ ET_Start:
         bcs.s   ET_Main
         cmpi.b  #$70,(a5)                       "p"
         beq     ET_ParChild
+        cmpi.b  #$76,(a5)                       "v"
+        beq     ET_ViolChild
         cmpi.b  #$63,(a5)                       "c"
         bne.s   ET_Main
         moveq   #1,d0
@@ -134,6 +138,14 @@ ET_Start:
         dc.w    Q9_IO_READ
         moveq   #0,d1
 ET_ChildExit:
+        trap    #0
+        dc.w    Q9_SVC_EXIT
+
+* Child of the user section: a privileged instruction without a handler. The kernel ends the
+* process; the exit below is reached only in supervisor mode.
+ET_ViolChild:
+        move.w  sr,d0
+        moveq   #0,d1
         trap    #0
         dc.w    Q9_SVC_EXIT
 
@@ -767,6 +779,22 @@ ET_UserPriv:
 ET_UserSay:
         lea     ET_TxUserPriv(pc),a0
         bsr     ET_Say
+* A child without handler: the kernel ends it with exit status 100 + 8.
+        moveq   #0,d0
+        moveq   #0,d1
+        moveq   #ET_ViolParamEnd-ET_ViolParam,d2
+        moveq   #0,d3
+        moveq   #0,d4
+        lea     ET_Self(pc),a0
+        lea     ET_ViolParam(pc),a1
+        trap    #0
+        dc.w    Q9_SVC_FORK
+        bcs.s   ET_UserKillSay                  D1 = fork error
+        trap    #0
+        dc.w    Q9_SVC_WAIT                     D1.w = exit status of the child
+ET_UserKillSay:
+        lea     ET_TxUserKill(pc),a0
+        bsr     ET_Say
 ET_UserDone:
 
 * --- restore the standard paths, final line, idle ---
@@ -1160,6 +1188,8 @@ ET_HelloEnd:
 ET_Self:        dc.b    "sysgo",0
 ET_ChildParam:  dc.b    "c",$0d
 ET_ChildParamEnd:
+ET_ViolParam:   dc.b    "v",$0d
+ET_ViolParamEnd:
 ET_ParParam:    dc.b    "p",$0d
 ET_ParParamEnd:
 ET_FiDir:       dc.b    "/dd/ET",0
@@ -1267,6 +1297,7 @@ ET_TrapTable:
         dc.w    -1
 ET_TxUserErr:   dc.b    "user strap err=",0
 ET_TxUserPriv:  dc.b    "user priv=",0
+ET_TxUserKill:  dc.b    "user kill st=",0
 ET_TxDone:      dc.b    "done ",0
 
         endsect
