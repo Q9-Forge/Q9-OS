@@ -6,7 +6,7 @@
 //               driver and logical unit, attach it through the file manager and detach it again;
 //               calls into the file manager entries.
 // Owner:        cla / afoe
-// Version:      0.14
+// Version:      0.17
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -19,6 +19,10 @@
 // 26-11-26| 0.12| Kernel lock for the device (Q$CrLk), path lock prepared like a kernel lock| cla
 // 26-11-26| 0.13| Relative names, Q$ChgDir, Q$MakDir, Q$Delete, Q$Attach, Q$Detach; device users| cla
 // 26-11-26| 0.14| Device cur_process: caller from attach until the next detach            | afoe
+// 26-11-26| 0.15| Devices without a driver (pipe)                                          | afoe
+// 26-11-27| 0.16| One static storage per file manager module, shared by its devices      | afoe
+// 26-11-27| 0.17| Driver static storage shared by devices of one driver at one port;      | afoe
+//         |     | logical unit storage shared by devices with the same unit as well       |
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_x86.h"
@@ -107,19 +111,84 @@ static uint32_t alloc_static(Q9_ModuleHeader *m, void **data)
 }
 
 //-------------------------------------------------------------------------------------------------
+// Function:     fm_user
+// Description:  Another device in the device list that uses the same file manager module (and so
+//               the same static storage of the file manager).
+// Parameter:    Q9IOX_State *st                  state
+//               Q9_DevList *dev                  device table entry (not counted itself)
+// Return:       Q9_DevList *                     such a device, or 0
+//-------------------------------------------------------------------------------------------------
+static Q9_DevList *fm_user(Q9IOX_State *st, Q9_DevList *dev)
+{
+    Q9_DevList *d;
+
+    for (d = st->devices; d != 0; d = d->next) {
+        if (d != dev && d->fm_module == dev->fm_module)
+            return d;
+    }
+    return 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     drv_user
+// Description:  Another device in the device list that uses the same driver module at the same
+//               port (and so the same static storage of the driver: one controller, or the pseudo
+//               terminals of pkdvr, whose master and slave meet there).
+// Parameter:    Q9IOX_State *st                  state
+//               Q9_DevList *dev                  device table entry (not counted itself)
+// Return:       Q9_DevList *                     such a device, or 0
+//-------------------------------------------------------------------------------------------------
+static Q9_DevList *drv_user(Q9IOX_State *st, Q9_DevList *dev)
+{
+    Q9_DevList *d;
+
+    if (dev->drv_module == 0)
+        return 0;
+    for (d = st->devices; d != 0; d = d->next) {
+        if (d != dev && d->drv_module == dev->drv_module && d->port == dev->port)
+            return d;
+    }
+    return 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     lu_user
+// Description:  Another device in the device list that is the same logical unit: same driver, port
+//               and unit number. Such devices share the static storage of the logical unit (as
+//               with the existing I/O manager: the master and slave descriptors of a pkman pseudo
+//               terminal meet there).
+// Parameter:    Q9IOX_State *st                  state
+//               Q9_DevList *dev                  device table entry (not counted itself)
+// Return:       Q9_DevList *                     such a device, or 0
+//-------------------------------------------------------------------------------------------------
+static Q9_DevList *lu_user(Q9IOX_State *st, Q9_DevList *dev)
+{
+    Q9_DevList *d;
+
+    for (d = st->devices; d != 0; d = d->next) {
+        if (d != dev && d->drv_module == dev->drv_module && d->port == dev->port &&
+            d->unit == dev->unit && d->unit_static != 0)
+            return d;
+    }
+    return 0;
+}
+
+//-------------------------------------------------------------------------------------------------
 // Function:     release
-// Description:  Give back everything a device table entry holds: static storage, module links and
-//               the entry itself.
-// Parameter:    Q9_DevList *dev                  device table entry
+// Description:  Give back everything a device table entry holds: static storage (that of the file
+//               manager and of the driver only when no other device in the list shares it), module
+//               links and the entry itself. The entry is no longer (or not yet) in the device list.
+// Parameter:    Q9IOX_State *st                  state
+//               Q9_DevList *dev                  device table entry
 // Return:       Nothing.
 //-------------------------------------------------------------------------------------------------
-static void release(Q9_DevList *dev)
+static void release(Q9IOX_State *st, Q9_DevList *dev)
 {
-    if (dev->fm_module != 0 && dev->fm_globals != 0U)
+    if (dev->fm_module != 0 && dev->fm_globals != 0U && fm_user(st, dev) == 0)
         q9iox_free((void *)(uintptr_t)dev->fm_globals, dev->fm_module->data);
-    if (dev->drv_module != 0 && dev->drv_globals != 0U)
+    if (dev->drv_module != 0 && dev->drv_globals != 0U && drv_user(st, dev) == 0)
         q9iox_free((void *)(uintptr_t)dev->drv_globals, dev->drv_module->data);
-    if (dev->unit_static != 0)
+    if (dev->unit_static != 0 && lu_user(st, dev) == 0)
         q9iox_free((uint8_t *)dev->unit_static - dev->desc_module->share, dev->unit_static_size);
     q9iox_unlink(dev->drv_module);
     q9iox_unlink(dev->fm_module);
@@ -187,7 +256,7 @@ static uint32_t fm_attach(Q9_DevList *dev, uint16_t mode)
 //-------------------------------------------------------------------------------------------------
 // Function:     q9iox_attach
 // Description:  Find an attached device by its descriptor name or attach it: link the device
-//               descriptor, its file manager and driver, allocate their static storage, fill the
+//               descriptor, its file manager and driver (if the descriptor names one), allocate their static storage, fill the
 //               device table entry and call the attach entry of the file manager.
 // Parameter:    Q9IOX_State *st                  state
 //               const char *name                 device name (not terminated)
@@ -240,36 +309,54 @@ uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t 
     }
     d->desc_module = desc;
     d->fm_module = q9iox_link((const char *)desc + dd->fm_name, (uint16_t)(Q9_MT_FILEMAN << 8));
-    d->drv_module = q9iox_link((const char *)desc + dd->drv_name, (uint16_t)(Q9_MT_DEVDRVR << 8));
-    if (d->fm_module == 0 || d->drv_module == 0) {
-        release(d);
+    // A descriptor without a driver name (pipes: pipeman needs no driver) has no driver.
+    d->drv_module = dd->drv_name != 0U
+        ? q9iox_link((const char *)desc + dd->drv_name, (uint16_t)(Q9_MT_DEVDRVR << 8)) : 0;
+    if (d->fm_module == 0 || (dd->drv_name != 0U && d->drv_module == 0)) {
+        release(st, d);
         return ERR_MNF;
     }
     // Static storage: the globals pointer is the start of the block, the static pointer the
-    // start plus the share offset of the module (for the file manager its dispatch table).
-    error = alloc_static(d->fm_module, &block_start);
-    d->fm_globals = (uint32_t)(uintptr_t)block_start;
-    d->fm_static = block_start != 0 ? (uint8_t *)block_start + d->fm_module->share : 0;
-    if (error == ERR_OK && block_start != 0)
-        error = q9iox_initcall((uint8_t *)d->fm_module + d->fm_module->exec, block_start);
-    if (error == ERR_OK) {
+    // start plus the share offset of the module (for the file manager its dispatch table). The
+    // file manager has one static storage for all its devices, set up and initialized with the
+    // first one (as with the existing I/O manager; SPF keeps its global state there). Devices of
+    // one driver at one port share the static storage of the driver; the logical unit has its
+    // own per device.
+    error = ERR_OK;
+    if (fm_user(st, d) != 0) {
+        d->fm_globals = fm_user(st, d)->fm_globals;
+        d->fm_static = fm_user(st, d)->fm_static;
+    } else {
+        error = alloc_static(d->fm_module, &block_start);
+        d->fm_globals = (uint32_t)(uintptr_t)block_start;
+        d->fm_static = block_start != 0 ? (uint8_t *)block_start + d->fm_module->share : 0;
+        if (error == ERR_OK && block_start != 0)
+            error = q9iox_initcall((uint8_t *)d->fm_module + d->fm_module->exec, block_start);
+    }
+    d->port = dd->port;                 // needed to find a driver static storage to share
+    if (error == ERR_OK && d->drv_module != 0 && drv_user(st, d) != 0) {
+        d->drv_globals = drv_user(st, d)->drv_globals;
+        d->drv_static = drv_user(st, d)->drv_static;
+    } else if (error == ERR_OK && d->drv_module != 0) {
         error = alloc_static(d->drv_module, &block_start);
         d->drv_globals = (uint32_t)(uintptr_t)block_start;
         d->drv_static = block_start != 0 ? (uint8_t *)block_start + d->drv_module->share : 0;
     }
-    if (error == ERR_OK) {
+    d->unit = dd->unit;                 // needed to find a logical unit to share
+    if (error == ERR_OK && lu_user(st, d) != 0) {
+        d->unit_static_size = lu_user(st, d)->unit_static_size;
+        d->unit_static = lu_user(st, d)->unit_static;
+    } else if (error == ERR_OK) {
         d->unit_static_size = desc->data;
         error = alloc_static(desc, &block_start);
         d->unit_static = block_start != 0 ? (uint8_t *)block_start + desc->share : 0;
     }
     if (error != ERR_OK) {
-        release(d);
+        release(st, d);
         return error;
     }
 
     d->sync = 0U;                       // not used by file managers (see the contract)
-    d->port = dd->port;
-    d->unit = dd->unit;
     d->mode = dd->mode;
     d->pd_size = dd->pd_size < sizeof(Q9_PathCom) ? (uint16_t)sizeof(Q9_PathCom) : dd->pd_size;
     d->type = dd->type;
@@ -278,7 +365,7 @@ uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t 
     // Q$AcqLk. The embedded record stays empty (observed with the existing I/O manager).
     d->lock_id = q9iox_crlk();
     if (d->lock_id == 0) {
-        release(d);
+        release(st, d);
         return ERR_MEMFUL;
     }
     d->intended_users = 1U;
@@ -287,7 +374,7 @@ uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t 
     // attach through the file manager with an attach block of our own
     error = fm_attach(d, mode);
     if (error != ERR_OK) {
-        release(d);
+        release(st, d);
         return error;
     }
     d->next = st->devices;
@@ -335,6 +422,6 @@ uint32_t q9iox_detach(Q9IOX_State *st, Q9_DevList *dev)
         st->devices = dev->next;
     if (dev->next != 0)
         dev->next->prev = dev->prev;
-    release(dev);
+    release(st, dev);
     return error;
 }
