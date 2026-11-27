@@ -5,7 +5,7 @@
 //               kernel file includes it. Variant and allocator must be chosen explicitly with
 //               -D (no silent default, so the wrong variant is never built by accident).
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-27| 0.11| Process descriptor size $2000 with the system stack; one definition      | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Kernel variant (one of):
@@ -92,5 +93,21 @@
 #else
 #define Q9M_MEMTRACE_COMPILETIME 0
 #endif
+
+// Process descriptor: the fields lie in $000..$3FF, the system stack of the process in the rest
+// of the block, from Q9M_PROCDESC_SYSSTK_OFF up to the end (grows down from the end). The guard
+// long "Jimi" at its lowest address shows a stack overflow, as in the reference kernel. The pool
+// uses the shift for process id <-> address; size and shift must agree (checked in
+// q9m68k_procapi.c). Host tests may define smaller sizes before the include.
+#ifndef Q9M_PROCDESC_SIZE
+#define Q9M_PROCDESC_SIZE        0x2000UL
+#endif
+#ifndef Q9M_PROCDESC_SHIFT
+#define Q9M_PROCDESC_SHIFT       13UL      // $2000 = 1 << 13
+#endif
+#ifndef Q9M_PROCDESC_SYSSTK_OFF
+#define Q9M_PROCDESC_SYSSTK_OFF  0x400UL   // lowest address of the system stack (guard long)
+#endif
+#define Q9M_SYSSTK_GUARD         0x4A696D69UL  // "Jimi"
 
 #endif // Q9KERNEL_CONFIG_H

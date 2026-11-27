@@ -6,7 +6,7 @@
 //               deferred start for Q$UAcct. Scheduler, module directory and memory are small local
 //               stubs (tested in their own suites).
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-26| 0.11| Expected fork sizes include the kernel stack reserve                     | cla
+// 26-11-27| 0.12| Pool for the $2000 descriptor; system stack guard                        | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include <stdio.h>
@@ -984,7 +985,7 @@ int main(void)
     // Q$AllPrc (callcode $4B) and Q$DelPrc ($4C): take a descriptor from the pool or give it
     // back, without touching any other resources.
     {
-        static unsigned char prcPool[4 * 0x400];
+        static unsigned char prcPool[4 * Q9M_PROCDESC_SIZE];
         Q9_u32 prcBase = (Q9_u32)(unsigned long)prcPool;
         Q9_u32 desc = 0;
         Q9_u32 first;
@@ -998,6 +999,8 @@ int main(void)
         checkU32("Q$AllPrc returns a descriptor",
                  (Q9_u32)Q9M_ProcAllPrc(&desc, &err), 1);
         checkU32("Q$AllPrc reports no error", (Q9_u32)err, 0);
+        checkU32("Q$AllPrc sets the system stack guard",
+                 Q9M_GetU32(desc + Q9M_PROCDESC_SYSSTK_OFF), Q9M_SYSSTK_GUARD);
         checkU32("Q$AllPrc takes it from the pool", (Q9_u32)(desc >= prcBase), 1);
         first = desc;
 
@@ -1007,9 +1010,11 @@ int main(void)
             Q9_u32 nonzero = 0;
             for (i = 0; i < Q9M_PROCDESC_SIZE; ++i) {
                 Q9_u8 b = Q9M_GetU8(desc + i);
-                // The process id takes offset 0..1, the state byte is at Q9M_PROCDESC_STATE_OFF;
-                // Q$AllPrc sets both, everything else must be 0.
-                if (b != 0 && i > 1 && i != Q9M_PROCDESC_STATE_OFF)
+                // The process id takes offset 0..1, the state byte is at Q9M_PROCDESC_STATE_OFF,
+                // the system stack guard at Q9M_PROCDESC_SYSSTK_OFF; Q$AllPrc sets them,
+                // everything else must be 0.
+                if (b != 0 && i > 1 && i != Q9M_PROCDESC_STATE_OFF &&
+                    (i < Q9M_PROCDESC_SYSSTK_OFF || i >= Q9M_PROCDESC_SYSSTK_OFF + 4UL))
                     nonzero++;
             }
             checkU32("Q$AllPrc clears the descriptor except state and id",

@@ -5,7 +5,7 @@
 //               user dispatch tables (SYSDIS, USRDIS), module directory, process descriptor
 //               pool, path descriptor pool. The sizes come from the init module.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-27| 0.11| Descriptor size from q9m68k_config.h                                     | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Init module fields used: $38 number of processes, $3A number of paths, $62 module directory
@@ -59,7 +60,7 @@ extern Q9_u32 Q9M_AllocMem(Q9_u32 requestedSize);
 #define Q9M_INIT_OFF_PATHS    0x3AUL   // init module: number of paths
 #define Q9M_INIT_OFF_MDIRSZ   0x62UL   // init module: module directory size
 
-#define Q9M_PROCDESC_SIZE     0x400UL
+// Q9M_PROCDESC_SIZE: q9m68k_config.h (fields and system stack of a process)
 #define Q9M_PATHDESC_SIZE     256UL
 
 // Kernel cells after Q9M_CpuCount ($1200, q9m68k_cinit.c). They are 8 bytes apart, so they do

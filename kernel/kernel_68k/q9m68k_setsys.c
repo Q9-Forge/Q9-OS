@@ -5,7 +5,7 @@
 //               reads variable $7C (minimum increment for its memory allocator) when it first
 //               grows its heap; without a value it would divide by zero.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-27| 0.11| D_ProcSz = Q9M_PROCDESC_SIZE                                             | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Q$SetSys  in:  D0.l = variable (offset in the system globals), D1.w = size (1, 2 or 4; 0 is
@@ -26,6 +27,8 @@
 // - Only a super user (group 0) may write ($A4 otherwise). Writable are the minimum priority,
 //   the maximum age and the three Q9 values below; another known variable gives $E1.
 // - The list of variables and their state is in docs/KERNEL_SETSYS_VARIABLES.md.
+
+#include "q9m68k_config.h"
 
 typedef unsigned long Q9_u32;
 
@@ -63,7 +66,7 @@ static void   Q9M_SetU32(Q9_u32 addr, Q9_u32 value) { *(volatile Q9_u32 *)addr =
 #define Q9M_SETSYS_VAR_MAXAGE          0x560UL   // maximum age (word), writable
 #define Q9M_SETSYS_VAR_PROCSZ          0x3E2UL   // size of a process descriptor (word)
 #define Q9M_SETSYS_VAR_TSLICE_HDR      0x42EUL   // time slice (q9m68k_sysglob.h); $76 is an older code for it
-#define Q9M_SETSYS_PROCSZ_VALUE        0x400UL
+#define Q9M_SETSYS_PROCSZ_VALUE        Q9M_PROCDESC_SIZE
 #define Q9M_SETSYS_USER_OFF            0x14UL    // process descriptor: group in the high word
 #define Q9M_ERR_PERMIT                 0x00A4UL  // no permission
 #define Q9M_ERR_PARAM                  0x00E1UL  // bad parameter

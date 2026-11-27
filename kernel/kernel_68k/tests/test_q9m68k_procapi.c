@@ -4,7 +4,7 @@
 // Description:  Host test of q9m68k_procapi.c (process lookup, Q$GProcP, Q$ID, Q$SPrior, Q$SUser,
 //               Q$CpyMem, Q$GPrDsc, Q$AProc, Q$GPrDBT).
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-26| 0.11| Q$AProc inside a manager service                                         | cla
+// 26-11-27| 0.12| Buffers for the $2000 descriptor                                         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include <stdio.h>
@@ -22,9 +23,9 @@
 static unsigned char g_globals[0x600];
 // Four pool slots; must be >= 4 * Q9M_PROCDESC_SIZE. The constant comes with the include below,
 // so a generous literal here plus a compile time check right after the include.
-static unsigned char g_pool[4 * 0x400];
+static unsigned char g_pool[4 * 0x2000];
 // Larger than a descriptor, to prove the length limit of Q$GPrDsc.
-static unsigned char g_bigBuf[0x400 + 16];
+static unsigned char g_bigBuf[0x2000 + 16];
 
 // Q9_u32 fields need separate distances on the 64-bit host.
 #define Q9_D_PROC                    ((unsigned long)(g_globals + 0x000))

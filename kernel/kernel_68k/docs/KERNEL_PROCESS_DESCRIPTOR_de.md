@@ -3,9 +3,11 @@
 Englische Originalfassung mit der vollständigen Tabelle:
 [KERNEL_PROCESS_DESCRIPTOR.md](KERNEL_PROCESS_DESCRIPTOR.md)
 
-Jeder Prozess hat einen Deskriptor von 1024 Byte (`$400`, `D_ProcSz` / `Q9M_PROCDESC_SIZE`) mit den
-Standardfeldern und den Q9-Erweiterungen (Grenzen des Primärspeichers, Schlafticks, Trap-Tabelle,
-Debugger-Zellen).
+Jeder Prozess hat einen Deskriptor von `$2000` Byte (`D_ProcSz` / `Q9M_PROCDESC_SIZE`,
+q9m68k_config.h). Die ersten `$400` Byte enthalten die Standardfelder und die Q9-Erweiterungen
+(Grenzen des Primärspeichers, Schlafticks, Trap-Tabelle, Debugger-Zellen); der Rest,
+`$400`..`$1FFF`, ist der Systemstack des Prozesses mit dem Wächter-Langwort „Jimi“ bei `$400`
+(siehe [USER_STATE_PLAN_de.md](USER_STATE_PLAN_de.md)).
 
 Die Tabelle wird von `tools/q9_procdesc_map.py --write docs/KERNEL_PROCESS_DESCRIPTOR.md` erzeugt und
 bei jedem Bau geprüft (`--check --doc`): kein Feld überlappt ein anderes, alle Felder liegen im

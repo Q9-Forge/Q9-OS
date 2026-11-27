@@ -4,7 +4,7 @@
 // Description:  End of a process: Q$Exit (callcode $06), Q$Wait (callcode $04) and Q$DExit
 //               (release of a debugged child).
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-27| 0.11| Descriptor size from q9m68k_config.h                                     | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Q$Exit    in:  D1.w = status for the parent;  never returns.
@@ -134,9 +135,7 @@ extern void   Q9M_ModDirResTotals(Q9_u32 *outLinks, Q9_u32 *outEntries); // q9m6
 #endif
 #define Q9M_E_PRCABT               0x00E4U    // process aborted: a debugged child called Q$Exit
 
-#ifndef Q9M_PROCDESC_SIZE
-#define Q9M_PROCDESC_SIZE 0x400UL  // see q9m68k_tables.c
-#endif
+// Q9M_PROCDESC_SIZE: q9m68k_config.h
 #ifndef Q9M_PROCPOOL_BASE_ADDR
 #define Q9M_PROCPOOL_BASE_ADDR 0x1204UL
 #endif
