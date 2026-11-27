@@ -3,7 +3,7 @@
 German version: [status_de.md](status_de.md)
 
 As of 2026-11-27. "Emulator" means checked by `tests/q9ioman_68k_emutest.a` on the 68k kernel
-(both kernel variants, 89 checks, run by `kernel/kernel_68k/tools/ioman_emu_test.sh`); "host" means checked by the host tests.
+(both kernel variants, 90 checks, run by `kernel/kernel_68k/tools/ioman_emu_test.sh`); "host" means checked by the host tests.
 
 ## Services received from the kernel
 

@@ -89,8 +89,9 @@ gewöhnliches `Q$Close` abgesetzt.
 9. `Q$SGetSt` ($92) bekommt in `D0.w` eine Systempfadnummer, keinen Prozesspfad. Hat der Manager
    den Dienst angemeldet, gibt der Trap-Pfad jeden Aufruf an ihn weiter, ohne die Pfadtabelle des
    Prozesses anzusehen; der eigene Handler des Kernels gilt nur, solange kein Manager ihn anmeldet.
-10. Systemzustand. OS-9 erkennt ihn am Supervisor-Bit des Aufrufers; hier läuft jeder Prozess im
-    Supervisor-Modus, deshalb gilt ein TRAP als Aufruf aus dem Systemzustand, wenn der Aufrufer
+10. Systemzustand. OS-9 erkennt ihn am Supervisor-Bit des Aufrufers. Programme laufen im
+    Benutzermodus (docs/USER_STATE_PLAN_de.md, Schritt 2), der Trap-Pfad nimmt aber bis Schritt 3
+    noch den bisherigen Ersatz: Ein TRAP gilt als Aufruf aus dem Systemzustand, wenn der Aufrufer
     selbst ein Dienst ist: ein eigener Kernel-Handler (verschachtelter TRAP) oder ein externer
     (Verdrängungszähler `$3AC` > 0). Ein solcher TRAP läuft über die System-Dispatch-Tabelle
     (Datenzeiger aus ihrer zweiten Hälfte). Seine I/O-Dienste tragen Systempfadnummern: Der Kernel

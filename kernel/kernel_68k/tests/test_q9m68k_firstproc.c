@@ -6,7 +6,7 @@
 //               deferred start for Q$UAcct. Scheduler, module directory and memory are small local
 //               stubs (tested in their own suites).
 // Owner:        cla / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -17,6 +17,7 @@
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-26| 0.11| Expected fork sizes include the kernel stack reserve                     | cla
 // 26-11-27| 0.12| Pool for the $2000 descriptor; system stack guard                        | cla
+// 26-11-27| 0.13| Programs start in user mode: SR, frame on the system stack, P$usp        | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include <stdio.h>
@@ -67,6 +68,7 @@ static unsigned char g_fakeMgrRefsF[64];  // manager reference counts
 #define Q9M_PROCDESC_EXITSTATUS_OFF 0x50UL
 #define Q9M_PROCDESC_ALLOCBASE_OFF  0x60UL
 #define Q9M_PROCDESC_ALLOCSIZE_OFF  0x68UL
+#define Q9M_PROCDESC_USP_OFF        0x70UL   // P$usp ($0C on the target)
 // Q$UAcct: marker table of the services installed by Q$SSvc and the three hand-over cells.
 static unsigned char g_fakeSsvcExt[256];
 #define Q9M_SSVC_EXTERNAL_BASE  ((unsigned long)g_fakeSsvcExt)
@@ -516,7 +518,11 @@ int main(void)
             checkU32("C1: D6.l == total size (memory + stack + reserve + add. memory + params)",
                      d6val, totalSize);
 
-            checkU32("C1: SR == $2000", (Q9_u32)*(unsigned short *)(sp + Q9M_PROCDESC_REGSAVE_SIZE + 0x00), 0x2000);
+            checkU32("C1: SR == $0000 (user mode)", (Q9_u32)*(unsigned short *)(sp + Q9M_PROCDESC_REGSAVE_SIZE + 0x00), 0x0000);
+            checkU32("C1: start frame at the top of the system stack in the descriptor",
+                     sp, desc + Q9M_PROCDESC_SIZE - Q9M_PROCDESC_REGSAVE_SIZE - 8UL);
+            checkU32("C1: P$usp == parameter start (A5)",
+                     (Q9_u32)(unsigned int)Q9M_GetU32(desc + Q9M_PROCDESC_USP_OFF), a5val);
             checkU32("C1: PC == fakeHdr + exec offset (low 32 bits, see above)",
                      (Q9_u32)*(unsigned int *)(sp + Q9M_PROCDESC_REGSAVE_SIZE + 0x02),
                      (Q9_u32)(unsigned int)((unsigned long)fakeHdr + 0x40));
@@ -933,16 +939,18 @@ int main(void)
         checkU32("register buffer: no trace bit in SR", (Q9_u32)(((registerImage[64] << 8) | registerImage[65]) & 0x8000), 0UL);
         {
             unsigned long cf = Q9M_GetU32(debugBase + Q9M_PROCDESC_SAVEDSP_OFF);
-            checkU32("register buffer: A7 = frame + 60 + 8 (format 0)", getBE32((unsigned long)registerImage + 60), (Q9_u32)(unsigned int)(cf + 68UL));
-            // Format 2 frame (trace on 68020/030): 12-byte hardware frame
+            checkU32("register buffer: A7 = P$usp (child in user mode)", getBE32((unsigned long)registerImage + 60),
+                     (Q9_u32)(unsigned int)Q9M_GetU32(debugBase + Q9M_PROCDESC_USP_OFF));
+            // Format 2 frame (trace on 68020/030): 12-byte hardware frame; supervisor mode, so A7
+            // comes from the stack above the frame
             putBE16((unsigned char *)cf, 66, 0x2024);
-            Q9M_SetU8(cf + 60, (Q9_u8)0x80);  // set the trace bit again: the stop must clear it
+            Q9M_SetU8(cf + 60, (Q9_u8)0xA0);  // trace bit again (the stop must clear it), supervisor
             Q9M_SetU32(debugBase + Q9M_PROCDESC_DBGINSTR_OFF, 1);
             Q9M_SetU8(debugBase + Q9M_PROCDESC_STATE_OFF, 'a');
             Q9M_SetU8((Q9_u32)(unsigned long)debugParent + Q9M_PROCDESC_STATE_OFF, 'w');
             Q9M_SetU32(Q9_D_PROC, debugBase);
             checkU32("trace stop with a format 2 frame picks the debugger", Q9M_ProcDebugTrace(cf), (Q9_u32)(unsigned long)debugParent);
-            checkU32("register buffer: A7 = frame + 60 + 12 (format 2)", getBE32((unsigned long)registerImage + 60), (Q9_u32)(unsigned int)(cf + 72UL));
+            checkU32("register buffer: A7 = frame + 60 + 12 (format 2, supervisor)", getBE32((unsigned long)registerImage + 60), (Q9_u32)(unsigned int)(cf + 72UL));
             checkU32("total count is 3 now", getBE32((unsigned long)parentFramePtr + 0), 3UL);
         }
 

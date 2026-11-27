@@ -6,7 +6,7 @@
 //               the new program continues with the same input and output. The new program gets
 //               the same registers as after Q$Fork.
 // Owner:        cla / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -17,6 +17,7 @@
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-26| 0.11| Q$Chain also drops open intercept frames                                 | cla
 // 26-11-26| 0.12| Kernel stack reserve in the process memory                               | cla
+// 26-11-27| 0.13| New program in user mode (USP, frame moved to the system stack)          | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Q$Chain   in:  D0.w = type/language (or 0), D1.l = additional memory, D2.l = parameter size,
@@ -230,6 +231,10 @@ int Q9M_ProcChain(Q9_u16 typeLang, Q9_u32 addMem, Q9_u32 paramSize,
     for (i = 0UL; i < paramSize; i++)
         Q9M_SetU8(spBoundary + i, Q9M_GetU8(paramPtr + i));
 
+    // The start frame is built below the parameters for now: the kernel still runs on the
+    // system stack of this process, where the frame belongs. Q9M_SysFChain (q9m68k_entry.a)
+    // copies it to the top of the system stack once nothing there is needed any more. The
+    // program runs in user mode with its stack pointer (USP) at spBoundary.
     frameBase = spBoundary - Q9M_FAKEFRAME_SIZE;
 
     // Without a priority from the caller the process keeps its own.
@@ -257,7 +262,7 @@ int Q9M_ProcChain(Q9_u16 typeLang, Q9_u32 addMem, Q9_u32 paramSize,
     Q9M_SetFrameReg(frameBase, 14, block + Q9M_A6_BIAS);    // a6 = data area + $8000
 
     Q9M_SetU16(frameBase + Q9M_PROCDESC_REGSAVE_SIZE + Q9M_EXCFRAME_SR_OFF,
-               Q9M_INITIAL_SR);
+               Q9M_USER_SR);
     Q9M_SetU32(frameBase + Q9M_PROCDESC_REGSAVE_SIZE + Q9M_EXCFRAME_PC_OFF,
                entryPC);
     Q9M_SetU16(frameBase + Q9M_PROCDESC_REGSAVE_SIZE + Q9M_EXCFRAME_FMTVEC_OFF, 0);
@@ -273,6 +278,7 @@ int Q9M_ProcChain(Q9_u16 typeLang, Q9_u32 addMem, Q9_u32 paramSize,
     Q9M_SetU32(desc + Q9M_PROCDESC_ALLOCBASE_OFF, block);
     Q9M_SetU32(desc + Q9M_PROCDESC_ALLOCSIZE_OFF, totalSize);
     Q9M_SetU32(desc + Q9M_PROCDESC_SAVEDSP_OFF,   frameBase);
+    Q9M_SetU32(desc + Q9M_PROCDESC_USP_OFF,       spBoundary);
     Q9M_SetU32(desc + Q9M_PROCDESC_ENTRYPC_OFF,   entryPC);
     Q9M_SetU8(desc + Q9M_PROCDESC_PRIORITY_OFF,   (Q9_u8)priority);
 

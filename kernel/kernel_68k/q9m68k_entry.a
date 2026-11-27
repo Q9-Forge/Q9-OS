@@ -5,7 +5,7 @@
 *               trap dispatcher, service entries (register interface to the C parts), exception
 *               and interrupt handlers, scheduler switch, diagnosis output and test processes.
 * Owner:        cla / afoe
-* Version:      0.16
+* Version:      0.17
 *
 * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 *
@@ -21,6 +21,7 @@
 *         |     | process (system code allocates for the system)                           |
 * 26-11-27| 0.15| Q$SGetSt ($92) goes to the I/O manager when it installed the service    | cla
 * 26-11-27| 0.16| I/O calls from system state: system table, system path numbers (OS-9)   | cla
+* 26-11-27| 0.17| Programs in user mode: USP saved/loaded at every switch (P$usp)          | cla
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * Registers at entry (set by the boot ROM): D0 total RAM size, D1 CPU type, D3 boot flags,
@@ -83,6 +84,10 @@ Q9M_NATIVE_READ_SCRATCH_OK    equ $1F4C
 
 * Offset of the saved SP in the process descriptor (Q9M_PROCDESC_SAVEDSP_OFF in C).
 Q9M_PROCDESC_SAVEDSP_OFF equ $08      * saved SP (P$sp)
+* Saved user stack pointer (P$usp) and descriptor size (Q9M_PROCDESC_USP_OFF/_SIZE in
+* q9m68k_config.h): the system stack of a process ends at the end of its descriptor.
+Q9M_PROCDESC_USP_OFF equ $0C          * saved USP (P$usp)
+Q9M_PROCDESC_SIZE    equ $2000        * descriptor with its system stack
 
 * Offset of the state byte (Q9M_PROCDESC_STATE_OFF in C).
 Q9M_PROCDESC_STATE_OFF equ $1D      * low byte of P$State ($1C)
@@ -309,7 +314,7 @@ Q9M_IOpenScratch_PastName equ $1368      * Q9_u32, (a0) out
 Q9M_IOpenScratch_PathNum  equ $136C      * Q9_u32, d0.w out (0 = failure)
 Q9M_IOpenScratch_Error    equ $1374      * Q9_u32, d1.w out on error
 Q9M_DispatchCallCode      equ $1370      * Q9_u16: callcode of the running trap, written by Q9M_TrapDispatch on every trap; read by the entries and q9m68k_dbg.c (low byte at +1)
-Q9M_IcptFrameGap          equ 72         * = Q9M_ICPT_FRAME_GAP (q9m68k_icpt.c): intercept frame and link word
+Q9M_IcptFrameGap          equ 76         * = Q9M_ICPT_FRAME_GAP (q9m68k_icpt.c): intercept frame and two link words
 * Register preservation check, development kernel only (see Q9M_RegChkReturn).
 Q9M_RegChkSnap            equ $2440      * 15 x Q9_u32: D0-D7/A0-A6 of the caller at handler entry
 Q9M_RegChkSP              equ $247C      * Q9_u32: SP at entry (= hardware frame address; key against nesting)
@@ -2410,6 +2415,7 @@ Q9M_IOManPutChar:
 Q9M_SchedRun:
         movea.l Q9_D_Proc,a0            * A0 = process chosen by Q9M_SchedFirstPick
         movea.l Q9M_PROCDESC_SAVEDSP_OFF(a0),sp   * switch to its prepared start frame
+        bsr     Q9M_ResumeTrapFlag        * its user stack pointer (and trap flag)
         movem.l (sp)+,d0-d7/a0-a6         * load its register set
         rte                              * SR/PC from the frame: the process starts
 
@@ -2487,6 +2493,7 @@ Q9M_TimerIRQHandler:
         addq.l  #1,Q9M_RaceRingIdx
         movea.l Q9_D_Proc,a0                    * A0 = current process descriptor
         move.l  sp,Q9M_PROCDESC_SAVEDSP_OFF(a0)   * update its saved SP: the registers are on its own stack now
+        bsr     Q9M_UspSave                  * its user stack pointer
 * Q9M_InTrapPath is global but describes the interrupted process; it is saved per process so a
 * process preempted inside a service call resumes with its own state.
         move.w  Q9M_InTrapPath,Q9M_PROCDESC_RESUMETRAP_OFF(a0)
@@ -2512,12 +2519,21 @@ Q9M_TimerIRQHandler:
         movea.l Q9M_PROCDESC_SAVEDSP_OFF(a0),sp      * switch to the stack of the new process
 Q9M_TimerIRQ_Resume:
         bsr     Q9M_ResumeTrapFlag                     * restore its trap path flag
-* Frame check before movem/rte consumes it: SR at SP+$3C, PC at SP+$3E. Without the supervisor
-* bit ($2000) the frame is corrupt: the first hit logs PC, tick count, descriptor and frame
-* address to the race ring (no panic, so the run continues).
+* Frame check before movem/rte consumes it: SR at SP+$3C, PC at SP+$3E. A frame of supervisor
+* code, or of a program in user mode lying in its system stack, is valid; otherwise the frame is
+* corrupt: the first hit logs PC, tick count, descriptor and frame address to the race ring (no
+* panic, so the run continues).
         move.w  $3c(sp),d7
         andi.w  #$2000,d7
         bne.s   Q9M_TimerIRQ_FrameOK
+* User mode: valid only inside the system stack of the process (descriptor + $400 .. end).
+        move.l  sp,d7
+        sub.l   a0,d7
+        cmpi.l  #$400,d7
+        bcs.s   Q9M_TimerIRQ_FrameBad
+        cmpi.l  #Q9M_PROCDESC_SIZE-68,d7
+        bls.s   Q9M_TimerIRQ_FrameOK
+Q9M_TimerIRQ_FrameBad:
         tst.b   Q9M_FrameLoggedOnce
         bne.s   Q9M_TimerIRQ_FrameOK           * logged once already: spare the ring
         move.b  #1,Q9M_FrameLoggedOnce
@@ -2591,6 +2607,26 @@ Q9M_TimerIRQ_Handled:
 Q9M_ResumeTrapFlag:
         move.w  Q9M_PROCDESC_RESUMETRAP_OFF(a0),Q9M_InTrapPath
         clr.w   Q9M_PROCDESC_RESUMETRAP_OFF(a0)
+* Every switch into a process passes here: its user stack pointer goes back into USP (a program
+* in user mode continues on it; for kernel processes in supervisor mode it is unused).
+        move.l  a1,-(sp)
+        movea.l Q9M_PROCDESC_USP_OFF(a0),a1
+        move.l  a1,usp
+        movea.l (sp)+,a1
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_UspSave
+* Description:  Saves USP in P$usp of the process that is left. Called at every place that
+*               stores the saved SP of a process which stops running.
+* Parameter:    A0 descriptor of the process that is left
+* Return:       - (all registers kept; CCR undefined)
+*--------------------------------------------------------------------------------------------------
+Q9M_UspSave:
+        move.l  a1,-(sp)
+        move.l  usp,a1
+        move.l  a1,Q9M_PROCDESC_USP_OFF(a0)
+        movea.l (sp)+,a1
         rts
 
 *--------------------------------------------------------------------------------------------------
@@ -3748,6 +3784,7 @@ Q9M_SysDExec:
         andi.w  #$fffe,60(sp)
         movea.l Q9M_DExecScratch_Parent,a0
         move.l  sp,Q9M_PROCDESC_SAVEDSP_OFF(a0)
+        bsr     Q9M_UspSave                  * its user stack pointer
         movea.l Q9M_DExecScratch_Next,a0
         movea.l Q9M_PROCDESC_SAVEDSP_OFF(a0),sp
         bsr     Q9M_ResumeTrapFlag          * the selected debug context restores its own flag
@@ -3774,6 +3811,7 @@ Q9M_TraceHandler:
         movem.l d0-d7/a0-a6,-(sp)
         movea.l Q9_D_Proc,a0
         move.l  sp,Q9M_PROCDESC_SAVEDSP_OFF(a0)
+        bsr     Q9M_UspSave                  * its user stack pointer
         move.l  sp,d0
         lea     Q9M_CRuntimeData(pc),a6
         Q9M_FARCALL     Q9M_ProcDebugTrace
@@ -3828,6 +3866,7 @@ Q9M_SysFWait:
 
         movea.l Q9_D_Proc,a0
         move.l  sp,Q9M_PROCDESC_SAVEDSP_OFF(a0)   * update the saved SP: the registers are on its own stack
+        bsr     Q9M_UspSave                  * its user stack pointer
         move.b  #'w',Q9M_PROCDESC_STATE_OFF(a0)    * state 'w' (waiting)
 
         move.l  a0,d0
@@ -3855,6 +3894,7 @@ Q9M_SysFWait_Signal:
         clr.l   4(sp)
         movea.l Q9_D_Proc,a0
         move.l  sp,Q9M_PROCDESC_SAVEDSP_OFF(a0)
+        bsr     Q9M_UspSave                  * its user stack pointer
         lea     -Q9M_IcptFrameGap(sp),sp
         lea     Q9M_CRuntimeData(pc),a6
         Q9M_FARCALL     Q9M_ProcWaitDeliver      * -> D0 = next descriptor or 0
@@ -4005,6 +4045,7 @@ Q9M_SysFSleep_Block:
 
         movea.l Q9_D_Proc,a0
         move.l  sp,Q9M_PROCDESC_SAVEDSP_OFF(a0)   * update the saved SP: the registers are on its own stack
+        bsr     Q9M_UspSave                  * its user stack pointer
 
 * Room for an intercept frame below the saved SP (Q9M_IcptDeliver builds it with its link word in
 * the Q9M_IcptFrameGap bytes below); without it the C call chain ran in that area and the frame overwrote its return address.
@@ -4941,6 +4982,7 @@ Q9M_SysFSema_Wait:
 
         movea.l Q9_D_Proc,a0
         move.l  sp,Q9M_PROCDESC_SAVEDSP_OFF(a0)  * saved SP: only now it may be queued
+        bsr     Q9M_UspSave                  * its user stack pointer
 
         lea     Q9M_CRuntimeData(pc),a6
         movea.l Q9M_SemaWaitImplPtr,a1
@@ -5057,10 +5099,22 @@ Q9M_SysFChain_Success:
         tst.w   Q9M_InTrapPath
         beq     Q9M_SysFChain_NoFrame
 
-* No way back from here: the descriptor points to the new program. Switch to its stack, only then
-* release the old block.
+* No way back from here: the descriptor points to the new program. Its start frame was built in
+* the new block; it goes to the top of the system stack of the process, the place every switch
+* and the next exception in user mode use. That area still holds the frame of this call, which
+* is not needed any more; the copy uses no stack. Only then the old block is released.
         movea.l Q9_D_Proc,a0
-        movea.l Q9M_PROCDESC_SAVEDSP_OFF(a0),sp
+        movea.l Q9M_PROCDESC_SAVEDSP_OFF(a0),a1      * frame in the new block
+        lea     Q9M_PROCDESC_SIZE-68(a0),a2          * top of the system stack
+        moveq   #16,d0                                * 17 longs = 68 bytes
+Q9M_SysFChain_CopyFrame:
+        move.l  (a1)+,(a2)+
+        dbra    d0,Q9M_SysFChain_CopyFrame
+        lea     Q9M_PROCDESC_SIZE-68(a0),a1
+        move.l  a1,Q9M_PROCDESC_SAVEDSP_OFF(a0)
+        movea.l a1,sp
+        movea.l Q9M_PROCDESC_USP_OFF(a0),a1
+        move.l  a1,usp                                * user stack of the new program
         lea     Q9M_CRuntimeData(pc),a6
         movea.l Q9M_ChainReleaseImplPtr,a1
         jsr     (a1)          * safe now: new stack
@@ -5175,6 +5229,7 @@ Q9M_SysFEvent_Wait:
 
         movea.l Q9_D_Proc,a0
         move.l  sp,Q9M_PROCDESC_SAVEDSP_OFF(a0)
+        bsr     Q9M_UspSave                  * its user stack pointer
 
         lea     Q9M_CRuntimeData(pc),a6
         movea.l Q9M_EventWaitImplPtr,a1
@@ -5218,6 +5273,7 @@ Q9M_SysFNProc:
 
         movea.l Q9_D_Proc,a0
         move.l  sp,Q9M_PROCDESC_SAVEDSP_OFF(a0)
+        bsr     Q9M_UspSave                  * its user stack pointer
 
         lea     Q9M_CRuntimeData(pc),a6
         movea.l Q9M_NProcImplPtr,a1
@@ -6664,6 +6720,7 @@ Q9M_SysFAProc:
         movem.l d0-d7/a0-a6,-(sp)
         movea.l Q9_D_Proc,a0
         move.l  sp,Q9M_PROCDESC_SAVEDSP_OFF(a0)
+        bsr     Q9M_UspSave                  * its user stack pointer
         move.l  Q9M_AProcScratch_Desc,d0
         move.l  a6,-(sp)
         lea     Q9M_CRuntimeData(pc),a6
