@@ -4,7 +4,7 @@
 // Description:  Host test of q9m68k_ssvc.c (Q$SSvc). The dispatch table pointers are redirected to
 //               test buffers before the include.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-27| 0.11| System-state manager table ($80xx entries, plain entry as fallback)      | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include <stdio.h>
@@ -32,6 +33,8 @@ static unsigned char g_ssvcExternal[256];
 // hence the reserve at the end.
 static unsigned char g_mgrTable[19 * 4 + 8];
 #define Q9M_SSVC_MGR_TABLE_ADDR ((unsigned long)g_mgrTable)
+static unsigned char g_mgrSysTable[19 * 4 + 8];
+#define Q9M_SSVC_MGR_SYS_TABLE_ADDR ((unsigned long)g_mgrSysTable)
 
 #define Q9_D_SYSDIS ((unsigned long)(g_fakeGlobals + 0x000))
 #define Q9_D_USRDIS ((unsigned long)(g_fakeGlobals + 0x008))
@@ -230,7 +233,8 @@ int main(void)
 
     // C2e: the manager table lists every I/O code twice, first the user state entry ($0084...)
     // and later the system state entry ($8084...), which is only the inner half (no path table
-    // translation). The manager cells must keep the USER state routines.
+    // translation). The manager cells must keep the USER state routines; the system-state table
+    // gets the $80xx routines.
     {
         static unsigned char ioTable2[28];
         Q9_u32 b = (Q9_u32)(unsigned long)ioTable2;
@@ -254,6 +258,34 @@ int main(void)
         checkU32("C2e: table[$84] = user Q$Open", Q9M_GetU32(Q9M_SSVC_MGR_TABLE_ADDR + 0x04UL * 4UL), userOpen);
         checkU32("C2e: table[$89] = user Q$Read", Q9M_GetU32(Q9M_SSVC_MGR_TABLE_ADDR + 0x09UL * 4UL), userRead);
         checkU32("C2e: table[$8F] = user Q$Close", Q9M_GetU32(Q9M_SSVC_MGR_TABLE_ADDR + 0x0FUL * 4UL), userClose);
+        checkU32("C2e: system table[$84] = system Q$Open",
+                 Q9M_GetU32(Q9M_SSVC_MGR_SYS_TABLE_ADDR + 0x04UL * 4UL), b + 12UL + 300UL + 4UL);
+        checkU32("C2e: system table[$89] = system Q$Read",
+                 Q9M_GetU32(Q9M_SSVC_MGR_SYS_TABLE_ADDR + 0x09UL * 4UL), b + 16UL + 304UL + 4UL);
+        checkU32("C2e: system table[$8F] = system Q$Close",
+                 Q9M_GetU32(Q9M_SSVC_MGR_SYS_TABLE_ADDR + 0x0FUL * 4UL), b + 20UL + 308UL + 4UL);
+    }
+
+    // C2f: a service listed only once ($92) serves both states; a later plain entry does not
+    // replace a system-state routine installed before it.
+    {
+        static unsigned char ioTable3[16];
+        Q9_u32 b = (Q9_u32)(unsigned long)ioTable3;
+
+        memset(g_mgrSysTable, 0, sizeof(g_mgrSysTable));
+        putEntry(b,        0x0092U, 100U);
+        putEntry(b + 4UL,  0x808DU, 200U);
+        putEntry(b + 8UL,  0x008DU, 300U);
+        putEnd(b + 12UL);
+        Q9M_ProcSSvc(b, dataPtr);
+        checkU32("C2f: system table[$92] = plain entry",
+                 Q9M_GetU32(Q9M_SSVC_MGR_SYS_TABLE_ADDR + 0x12UL * 4UL), b + 100UL + 4UL);
+        checkU32("C2f: system table[$8D] keeps the $808D routine",
+                 Q9M_GetU32(Q9M_SSVC_MGR_SYS_TABLE_ADDR + 0x0DUL * 4UL), b + 4UL + 200UL + 4UL);
+        checkU32("C2f: user table[$8D] = plain entry",
+                 Q9M_GetU32(Q9M_SSVC_MGR_TABLE_ADDR + 0x0DUL * 4UL), b + 8UL + 300UL + 4UL);
+        checkU32("C2f: system data pointer for $8D",
+                 Q9M_GetU32(sysdisBase + 0x400UL + 0x8DUL * 4UL), dataPtr);
     }
 
     // Case 3: empty table (end at once) changes nothing; compared with a copy read before.

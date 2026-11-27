@@ -3,7 +3,7 @@
 German version: [status_de.md](status_de.md)
 
 As of 2026-11-27. "Emulator" means checked by `tests/q9ioman_68k_emutest.a` on the 68k kernel
-(both kernel variants, 83 checks, run by `kernel/kernel_68k/tools/ioman_emu_test.sh`); "host" means checked by the host tests.
+(both kernel variants, 89 checks, run by `kernel/kernel_68k/tools/ioman_emu_test.sh`); "host" means checked by the host tests.
 
 ## Services received from the kernel
 
@@ -32,6 +32,17 @@ it for the call and restores the caller's value afterwards (its own frames for d
 when none knows it, the manager restores `D1` and the status register of the frame before the
 file manager runs (the failed attempt had left its error there, and RBF takes the attributes of
 `Q$Create` from `D1`; found by the emulator test section `file`).
+
+I/O calls from system state work on system path numbers, as in the reference manager: besides
+the plain entries (process path numbers, user state) the manager installs second entries
+`$8082`..`$808F` (dup, create, open, seek, read, write, read line, write line, get and set
+status, close). They pass the number in `D0.w` on unchanged and never touch the process path
+table; open and create return the system path number, dup adds a user to the same path and
+returns its number, close ends one user. The kernel takes them for a TRAP from system state
+(contract item 10 in `kernel/kernel_68k/docs/KERNEL_IOMAN_CONTRACT.md`): file managers and
+drivers calling the manager, and the kernel closing the paths of an ending process. Checked by
+the emulator test section `sys` (test service `$78`), and with the reference manager's own
+second entries by the login tests.
 
 System start: after `Q$SSvc` the entry opens the console of the init module as paths 0/1/2 and
 changes to the system device (data and execution directory) through real service calls, so the
@@ -78,11 +89,10 @@ path.
 ## Open items
 
 - x86 binding of the manager.
-- **I/O calls from system state.** The reference manager installs a second entry for system
-  state (`$8082`..`$808F`); checked for `Q$GetStt`, it takes a system path number in `D0.w`
-  and skips the process path table. This manager has one entry for both states, which always
-  reads a process path. Code that calls I/O services in system state with system path numbers
-  therefore does not work yet. Found while adding `Q$SGetSt`.
+- **Access mode on read and write.** The reference manager refuses `Q$Read`/`Q$ReadLn` on a
+  path opened without read or execute permission, and `Q$Write`/`Q$WritLn` without write
+  permission, with `E$BMode`, before the file manager runs. This manager does not check the mode
+  for file manager paths yet.
 
 ## Design decisions for the first release
 

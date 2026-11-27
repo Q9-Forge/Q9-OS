@@ -3,7 +3,7 @@
 Englische Originalfassung: [status.md](status.md)
 
 Stand 2026-11-27. „Emulator“ heißt geprüft durch `tests/q9ioman_68k_emutest.a` auf dem 68k-Kernel
-(beide Kernelvarianten, 83 Prüfungen, gestartet mit `kernel/kernel_68k/tools/ioman_emu_test.sh`);
+(beide Kernelvarianten, 89 Prüfungen, gestartet mit `kernel/kernel_68k/tools/ioman_emu_test.sh`);
 „Host“ heißt geprüft durch die Hosttests.
 
 ## Dienste, die der Manager vom Kernel bekommt
@@ -34,6 +34,17 @@ Namen bekommen zuerst die Backends angeboten; kennt ihn keines, stellt der Manag
 Statusregister des Rahmens wieder her, bevor der Dateimanager läuft (der gescheiterte Versuch hatte
 seinen Fehler dort hinterlassen, und RBF nimmt die Attribute von `Q$Create` aus `D1`; gefunden durch
 den Abschnitt `file` des Emulatortests).
+
+I/O-Aufrufe aus dem Systemzustand arbeiten wie beim Referenz-Manager mit Systempfadnummern:
+Neben den einfachen Einsprüngen (Prozesspfadnummern, Benutzerzustand) meldet der Manager zweite
+Einsprünge `$8082`..`$808F` an (Dup, Create, Open, Seek, Read, Write, ReadLn, WritLn, GetStt,
+SetStt, Close). Sie reichen die Nummer in `D0.w` unverändert weiter und rühren die Pfadtabelle
+des Prozesses nie an; Open und Create liefern die Systempfadnummer, Dup gibt demselben Pfad einen
+Benutzer mehr und liefert seine Nummer, Close beendet einen Benutzer. Der Kernel nimmt sie bei
+einem TRAP aus dem Systemzustand (Punkt 10 in `kernel/kernel_68k/docs/KERNEL_IOMAN_CONTRACT_de.md`):
+Dateimanager und Treiber, die den Manager rufen, und der Kernel beim Schließen der Pfade eines
+endenden Prozesses. Geprüft durch den Abschnitt `sys` des Emulatortests (Testdienst `$78`) und
+mit den eigenen zweiten Einsprüngen des Referenz-Managers durch die Login-Tests.
 
 Systemstart: Nach `Q$SSvc` öffnet der Einsprung die Konsole des Init-Moduls als Pfade 0/1/2 und
 wechselt auf das Systemgerät (Daten- und Ausführungsverzeichnis), und zwar über echte Dienstaufrufe,
@@ -81,12 +92,10 @@ Datei). Der Abschnitt `par` des Emulatortests lässt zwei Prozesse abwechselnd e
 ## Offene Punkte
 
 - x86-Anbindung des Managers.
-- **I/O-Aufrufe aus dem Systemzustand.** Der Referenz-Manager meldet für den Systemzustand einen
-  zweiten Einsprung an (`$8082`..`$808F`); geprüft an `Q$GetStt` nimmt er in `D0.w` eine
-  Systempfadnummer und übergeht die Pfadtabelle des Prozesses. Dieser Manager hat einen Einsprung
-  für beide Zustände, der immer einen Prozesspfad liest. Code, der I/O-Dienste im Systemzustand
-  mit Systempfadnummern ruft, funktioniert deshalb noch nicht. Gefunden beim Einbau von
-  `Q$SGetSt`.
+- **Zugriffsmodus bei Read und Write.** Der Referenz-Manager weist `Q$Read`/`Q$ReadLn` auf einem
+  Pfad ohne Lese- oder Ausführungsrecht und `Q$Write`/`Q$WritLn` ohne Schreibrecht mit
+  `E$BMode` ab, bevor der Dateimanager läuft. Dieser Manager prüft den Modus bei
+  Dateimanagerpfaden noch nicht.
 
 ## Entwurfsentscheidungen für das erste Release
 

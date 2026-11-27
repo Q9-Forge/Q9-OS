@@ -18,12 +18,13 @@
 # 26-11-26| 0.11| Section par                                                              | cla
 # 26-11-26| 0.12| Section file                                                             | cla
 # 26-11-27| 0.13| Section file: Q$SGetSt                                                   | cla
+# 26-11-27| 0.14| Section sys                                                              | cla
 #---------+-----+--------------------------------------------------------------------------+------
 
 import re
 import sys
 
-SECTIONS = r'(q9t|bind|att [nt]|term|rbf|exit|par|file|done) '
+SECTIONS = r'(q9t|bind|att [nt]|term|rbf|exit|par|file|sys|done) '
 
 ATTACH_CHECKS = [
     ('cc=00', 'attach without error (driver init)'),
@@ -105,6 +106,12 @@ EXPECTED = [
     ('file cd cc=00', 'change the data directory to /dd/ET'),
     ('file rel cc=00', 'create "rel" relative to the data directory'),
     ('file abs cc=00', 'open it as /dd/ET/rel'),
+    ('sys rd n=0A', 'system state: read returns the 10 bytes of /dd/SYS/motd'),
+    ('sys rd ok=01', 'system state: content matches'),
+    ('sys sp=01', 'system state: open returns a system path number (33 and up)'),
+    ('sys dup=01', 'system state: dup returns the same system path'),
+    ('sys pp=00', 'system state: the process path table is not touched'),
+    ('sys users=02', 'system state: both closes ended the path ("dd" keeps the data directory user of the file section, plus the own one of the check)'),
     ('done 00', 'end of the test program'),
 ]
 

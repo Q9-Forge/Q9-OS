@@ -5,7 +5,7 @@
 //               empty queues, arena, exception table, MMU gate, init module, kernel tables,
 //               module directory, service dispatch tables, first processes, scheduler start.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-27| 0.11| Clears the system-state manager routine table                            | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // - The system globals start at address 0 in this kernel, so the offsets of q9m68k_sysglob.h are
@@ -311,10 +312,12 @@ void Q9M_CInit(void)
     Q9M_PutU32(0x1F74UL, 0UL); // manager open routine (optional)
     Q9M_PutU32(0x1F78UL, 0UL); // manager read routine (optional)
     Q9M_PutU32(0x1F7CUL, 0UL); // manager close routine (optional)
-    {   // clear the manager routine table $1F94..$1FDF ($80..$92)
+    {   // clear the manager routine tables $1F94..$1FDF and $211C..$2167 ($80..$92)
         Q9_u32 mgrOff;
-        for (mgrOff = 0UL; mgrOff < 19UL * 4UL; mgrOff += 4UL)
+        for (mgrOff = 0UL; mgrOff < 19UL * 4UL; mgrOff += 4UL) {
             Q9M_PutU32(0x1F94UL + mgrOff, 0UL);
+            Q9M_PutU32(0x211CUL + mgrOff, 0UL);
+        }
     }
     Q9M_PutU32(0x1F14UL, 0UL); // no console input signal requested
     Q9M_PutU32(0x1F1CUL, 0UL); // console owned by the kernel until Q9M_SysStartProc switches

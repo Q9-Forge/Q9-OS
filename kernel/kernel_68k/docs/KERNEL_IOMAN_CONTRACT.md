@@ -88,6 +88,15 @@ path.
 9. `Q$SGetSt` ($92) takes a system path number in `D0.w`, not a process path. When the manager
    installs it, the trap path passes every call to the manager without looking at the process
    path table; the kernel's own handler is used only while no manager has installed it.
+10. System state. OS-9 tells it by the supervisor bit of the caller; here every process runs in
+    supervisor mode, so a TRAP counts as coming from system state when the caller is a service
+    itself: an own kernel handler (nested TRAP) or an external one (pre-emption counter `$3AC`
+    > 0). Such a TRAP goes through the system dispatch table (data pointer from its second
+    half). Its I/O services carry system path numbers: the kernel calls the manager's
+    system-state routine (the `$80xx` entry of the `Q$SSvc` table, else the plain one), does not
+    look at the process path table and tags nothing. A `Q$Close` of a descriptor with extra users
+    from `Q$Fork` only counts down, as on the process path. At process end the kernel closes each
+    manager path this way with its system path number and clears the process path word itself.
 
 ## 6. Check against the generated 68k code
 

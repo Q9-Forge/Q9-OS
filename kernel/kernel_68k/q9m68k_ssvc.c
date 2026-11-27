@@ -4,7 +4,7 @@
 // Description:  Q$SSvc (callcode $32, system state): installs service routines from a table,
 //               typically the first call of a system module such as the I/O manager.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-27| 0.11| I/O services: system-state routines ($80xx) kept for system state       | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Q$SSvc    in:  A1 = service table, A3 = data pointer passed in A3 to every routine installed
@@ -24,8 +25,9 @@
 // number. Each dispatch table has a second half at +$400 with one data pointer per service;
 // the dispatcher loads it into A3 before it enters the routine.
 //
-// Q$SSvc itself is entered in both tables by q9m68k_cinit.c, because the trap dispatcher always
-// uses the user-state table (system and user state processes are not separated yet).
+// Q$SSvc itself is entered in both tables by q9m68k_cinit.c. The trap dispatcher takes the
+// system-state table for a TRAP from system state (the caller is a service itself, see
+// Q9M_TrapDispatch); every process runs in supervisor mode, so the CPU state cannot tell.
 // Pointers are not validated; a bad table can only damage the dispatch tables.
 
 #include "q9m68k_config.h"
@@ -100,6 +102,11 @@ static int Q9M_IsKernelService(Q9_u32 code)
 #ifndef Q9M_SSVC_MGR_TABLE_ADDR
 #define Q9M_SSVC_MGR_TABLE_ADDR 0x1F94UL
 #endif
+// Manager routine per I/O service for a TRAP from system state (system path numbers), 19
+// entries ($211C..$2167): the $80xx entry of the service table, else its plain entry.
+#ifndef Q9M_SSVC_MGR_SYS_TABLE_ADDR
+#define Q9M_SSVC_MGR_SYS_TABLE_ADDR 0x211CUL
+#endif
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9M_ProcSSvc
@@ -137,16 +144,30 @@ void Q9M_ProcSSvc(Q9_u32 tablePtr, Q9_u32 dataPtr)
         routineAddr = entryAddr + signExtOffset + 4UL;
 
         if (Q9M_IsKernelService(realCode)) {
-            // Kernel slots stay as installed by the C initialization. Only the user-state entry
-            // may fill the manager cells: a manager lists each I/O service twice, the system-
-            // state entry ($80xx) later, and that one is only the inner half (it neither
-            // enters the process path table nor returns a process path number).
+            // Kernel slots stay as installed by the C initialization. A manager may list an
+            // I/O service twice: the plain entry serves user state (process path numbers), the
+            // system-state entry ($80xx) works on system path numbers (it neither enters the
+            // process path table nor returns a process path number). The trap path takes the
+            // system-state routine for a TRAP from system state; without one, the plain entry
+            // serves both.
+            if (realCode >= 0x80UL && realCode <= 0x92UL) {
+                Q9_u32 sysCell = Q9M_SSVC_MGR_SYS_TABLE_ADDR + (realCode - 0x80UL) * 4UL;
+
+                Q9M_SetU32(sysdisBase + 0x400UL + realCode * 4UL, dataPtr);
+                if (sysTrapOnly) {
+                    Q9M_SetU32(sysCell, routineAddr);
+                    entryAddr += 4UL;
+                    continue;
+                }
+                if (Q9M_GetU32(sysCell) == 0)
+                    Q9M_SetU32(sysCell, routineAddr);
+                Q9M_SetU32(Q9M_SSVC_MGR_TABLE_ADDR + (realCode - 0x80UL) * 4UL, routineAddr);
+                Q9M_SetU32(usrdisBase + 0x400UL + realCode * 4UL, dataPtr);
+            }
             if (sysTrapOnly) {
                 entryAddr += 4UL;
                 continue;
             }
-            if (realCode >= 0x80UL && realCode <= 0x92UL)
-                Q9M_SetU32(Q9M_SSVC_MGR_TABLE_ADDR + (realCode - 0x80UL) * 4UL, routineAddr);
             if (realCode == 0x84UL) {
                 // The kernel's open stays the default (e.g. for /term); the manager's routine and
                 // data pointer are kept for paths the kernel passes on to the manager.

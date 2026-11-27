@@ -6,7 +6,7 @@
 *               the C bodies in q9ioman_68k_test.c. Results are in the frame; an error is
 *               returned with carry set and the number in D1.w.
 * Owner:        cla / afoe
-* Version:      0.10
+* Version:      0.11
 *
 * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 *
@@ -15,16 +15,25 @@
 * Date    | Ver.| Description                                                              | By
 *---------+-----+--------------------------------------------------------------------------+------
 * 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+* 26-11-27| 0.11| Test service $78: I/O calls from system state                            | cla
 *---------+-----+--------------------------------------------------------------------------+------
 
 Q9_SVC_SSVC     equ     $32             Q$SSvc
+Q9_R_D0         equ     $00             register frame: D0
 Q9_R_D1         equ     $04             register frame: D1
+Q9_R_D2         equ     $08             register frame: D2
+Q9_R_A0         equ     $20             register frame: A0
+Q9_R_A1         equ     $24             register frame: A1
+Q9_IO_DUP       equ     $82
+Q9_IO_OPEN      equ     $84
+Q9_IO_READ      equ     $89
+Q9_IO_CLOSE     equ     $8f
 
         psect   q9ioman_68k_testsvc,0,0,1,0,0
 
 *--------------------------------------------------------------------------------------------------
 * Function:     tc_q9ioman_68k_test_install
-* Description:  C callable: installs the three test services.
+* Description:  C callable: installs the test services.
 * Parameter:    none
 * Return:       D0 = 0 or the error number of Q$SSvc
 *--------------------------------------------------------------------------------------------------
@@ -51,6 +60,9 @@ Q9IOMAN_TsAttach:
 Q9IOMAN_TsDetach:
         dc.w    $77
         dc.w    Q9IOMAN_TestDetach-Q9IOMAN_TsDetach-4
+Q9IOMAN_TsSysIO:
+        dc.w    $78
+        dc.w    Q9IOMAN_TestSysIO-Q9IOMAN_TsSysIO-4
         dc.w    $ffff
 
 *--------------------------------------------------------------------------------------------------
@@ -82,6 +94,71 @@ Q9IOMAN_TestExit:
         andi    #$fe,ccr
         rts
 Q9IOMAN_TestFail:
+        ori     #1,ccr
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9IOMAN_TestSysIO
+* Description:  Test service $78: I/O calls from system state, as a file manager makes them. A
+*               service is system state, so the nested calls carry system path numbers: open
+*               the file, duplicate the path (same number, one more user), read, close twice.
+* Parameter:    A5                               register frame: A0 = file name, A1 = buffer,
+*                                                D1.l = bytes to read
+* Return:       frame D0 = system path of the open, D2 = number returned by the dup,
+*               D1 = bytes read; carry set and D1 = error number on failure
+*--------------------------------------------------------------------------------------------------
+Q9IOMAN_TestSysIO:
+        movem.l d2-d7/a3-a5,-(sp)
+        movea.l Q9_R_A0(a5),a0
+        moveq   #1,d0                   read
+        trap    #0
+        dc.w    Q9_IO_OPEN
+        bcs.s   Q9IOMAN_SysIOFail
+        move.w  d0,d4                   D4 = system path
+        trap    #0
+        dc.w    Q9_IO_DUP
+        bcs.s   Q9IOMAN_SysIOClose1
+        move.w  d0,d5                   D5 = number from the dup
+        move.w  d4,d0
+        move.l  Q9_R_D1(a5),d1
+        movea.l Q9_R_A1(a5),a0
+        trap    #0
+        dc.w    Q9_IO_READ
+        bcs.s   Q9IOMAN_SysIOClose2
+        move.l  d1,d6                   D6 = bytes read
+        move.w  d4,d0
+        trap    #0
+        dc.w    Q9_IO_CLOSE             the user added by the dup
+        bcs.s   Q9IOMAN_SysIOClose1
+        move.w  d4,d0
+        trap    #0
+        dc.w    Q9_IO_CLOSE             the last user
+        bcs.s   Q9IOMAN_SysIOFail
+        moveq   #0,d0
+        move.w  d4,d0
+        move.l  d0,Q9_R_D0(a5)
+        moveq   #0,d0
+        move.w  d5,d0
+        move.l  d0,Q9_R_D2(a5)
+        move.l  d6,Q9_R_D1(a5)
+        move.l  d6,d1
+        movem.l (sp)+,d2-d7/a3-a5
+        andi    #$fe,ccr
+        rts
+Q9IOMAN_SysIOClose2:
+        move.l  d1,d6
+        move.w  d4,d0
+        trap    #0
+        dc.w    Q9_IO_CLOSE
+        move.l  d6,d1
+Q9IOMAN_SysIOClose1:
+        move.l  d1,d6
+        move.w  d4,d0
+        trap    #0
+        dc.w    Q9_IO_CLOSE
+        move.l  d6,d1
+Q9IOMAN_SysIOFail:
+        movem.l (sp)+,d2-d7/a3-a5
         ori     #1,ccr
         rts
 
