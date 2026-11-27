@@ -168,7 +168,11 @@ the system debugger (`Q$Sysdbg`).
   running, a flag stays that ends the next sleep or event wait at once.
   `Q$Sleep` reports remaining time and signal. A process in system state is
   not preempted; when a service blocks, it leaves the CPU and its state
-  stays on its kernel stack.
+  stays on its kernel stack. This also holds for a system-state process
+  that calls services through the service entry of the globals, without
+  `INT 0xFF` (counted in `Q9X_Process.sys_calls`): a pending switch waits
+  until it leaves its outermost service, a kill or signal until it is back
+  in its own code (test module `q9nopre`).
 - **Signals:** queue per process (size from the init module, `Q$Sigrs`),
   blocked with `Q$Sigmask`, cleared with `Q$Clrsigs`; one slot stays
   reserved for the signals below 32.

@@ -4,7 +4,7 @@
 // Description:  Process descriptor, process table and scheduler queues (portable part,
 //               host-testable).
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Named constants instead of numbers                                       | cla
+// 26-11-27| 0.12| sys_calls: services entered without INT (system state)                  | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_PROC_H
@@ -102,6 +103,9 @@ typedef struct Q9X_Process {
     uint8_t *os_data;           /* process data in the Q9 layout */
     uint32_t isr_depth;         /* interrupt nesting at the saved frame:
                                    1 = in its own code, >1 = system state */
+    uint32_t sys_calls;         /* services entered through the service
+                                   entry of the system globals (no INT)
+                                   and not yet left: > 0 = system state */
     uint8_t kill_pending;       /* end the process on return to its code */
     uint32_t kill_status;       /* exit status for the pending kill */
     uint8_t *ev_record;         /* event the process waits for, or NULL */

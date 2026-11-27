@@ -5,7 +5,7 @@
 //               enters Q9X_IsrDispatch, which calls the registered handler and performs a pending
 //               process switch.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-27| 0.11| Depth 1 inside a service entered through the globals is system state  | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_cpu.h"
@@ -110,7 +111,8 @@ Q9X_TrapHandler Q9X_TrapGetHandler(uint8_t vector)
 // Description:  C entry of every interrupt and exception. Unhandled exceptions and software
 //               interrupts terminate the running process (or panic when the kernel itself
 //               faulted); unhandled IRQs are counted. Process switches: a process in system state
-//               (nested dispatch, depth > 1) is not preempted; it only leaves the CPU when it
+//               (nested dispatch, depth > 1, or depth 1 inside a service entered through the
+//               service entry of the globals) is not preempted; it only leaves the CPU when it
 //               blocks, which the service entry signals through the reschedule vector. Everything
 //               else switches when the outermost dispatch returns. Before the current process
 //               resumes its own code, a pending kill or signal is carried out on its own stack.
@@ -124,6 +126,7 @@ Q9X_TrapFrame *Q9X_IsrDispatch(Q9X_TrapFrame *frame)
     int is_irq = vector >= Q9X_VEC_IRQ_BASE &&
         vector < Q9X_VEC_IRQ_BASE + Q9X_VEC_IRQ_COUNT;
     int handled;
+    int in_service;
 
     ++Q9X_g.isr_depth;
     if (is_irq)
@@ -171,10 +174,17 @@ Q9X_TrapFrame *Q9X_IsrDispatch(Q9X_TrapFrame *frame)
         frame = (Q9X_TrapFrame *)Q9X_g.frame_override;
         Q9X_g.frame_override = 0;
     }
-    if (Q9X_g.isr_depth == 1U)
+    /* Depth 1 is the process's own code, unless it is inside a service it
+     * entered through the service entry of the globals (no INT): then it
+     * is in system state like a nested dispatch. */
+    in_service = Q9X_g.sched.current != NULL &&
+        Q9X_g.sched.current->sys_calls != 0U;
+    if (Q9X_g.isr_depth == 1U && !in_service)
         Q9X_TaskUserReturn(frame);
     if (Q9X_g.sched.resched != 0U &&
-        (Q9X_g.isr_depth == 1U || vector == Q9X_VEC_RESCHED))
+        ((Q9X_g.isr_depth == 1U &&
+          (!in_service || Q9X_g.sched.current->state != Q9X_PROC_RUNNING)) ||
+         vector == Q9X_VEC_RESCHED))
         frame = Q9X_TaskSwitch(frame);
     --Q9X_g.isr_depth;
     return frame;
