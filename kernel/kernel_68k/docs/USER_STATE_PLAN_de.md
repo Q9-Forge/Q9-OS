@@ -62,6 +62,14 @@ Emulatortest des I/O-Managers und wird einzeln gemergt.
 
 | Schritt | Stand |
 |---|---|
-| 1 | in Arbeit |
-| 2 | offen |
+| 1 | fertig (PR #55) |
+| 2 | fertig: Programme laufen im Benutzermodus (Emulatortest-Abschnitt `user`) |
 | 3 | offen |
+
+Schritt 2 im Einzelnen: `Q9M_ProcFork` baut den Startrahmen oben auf dem Systemstack mit
+SR = `$0000` und setzt `P$usp`; `Q$Chain` baut ihn im neuen Block, und `Q9M_SysFChain` kopiert ihn
+am Ende nach oben auf den Systemstack. Jede Stelle, die einen Prozess verlässt, sichert USP
+(`Q9M_UspSave`), jede, die einen betritt, lädt ihn (`Q9M_ResumeTrapFlag`). Das Intercept-Link wächst
+um den Benutzerstackzeiger des Hauptprogramms (Abstand 76 Byte), den `Q$RTE` wiederherstellt. Der
+Debugger meldet A7 eines Programms im Benutzermodus aus `P$usp`. Die Rahmenprüfung im Timer
+akzeptiert einen Benutzermodus-Rahmen im Systemstack.

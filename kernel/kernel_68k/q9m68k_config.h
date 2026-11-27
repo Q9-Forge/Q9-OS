@@ -5,7 +5,7 @@
 //               kernel file includes it. Variant and allocator must be chosen explicitly with
 //               -D (no silent default, so the wrong variant is never built by accident).
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-27| 0.11| Process descriptor size $2000 with the system stack; one definition      | cla
+// 26-11-27| 0.12| P$usp and the user-mode start SR of programs                             | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Kernel variant (one of):
@@ -109,5 +110,13 @@
 #define Q9M_PROCDESC_SYSSTK_OFF  0x400UL   // lowest address of the system stack (guard long)
 #endif
 #define Q9M_SYSSTK_GUARD         0x4A696D69UL  // "Jimi"
+// Saved user stack pointer of a process that is not running (P$usp, as in the reference
+// kernel); the switch paths of q9m68k_entry.a save and load USP there.
+#ifndef Q9M_PROCDESC_USP_OFF
+#define Q9M_PROCDESC_USP_OFF     0x0CUL
+#endif
+// Status register of a program at its start: user mode, interrupt mask 0. Kernel processes
+// (idle, built-in test processes) keep Q9M_INITIAL_SR (supervisor).
+#define Q9M_USER_SR              0x0000U
 
 #endif // Q9KERNEL_CONFIG_H

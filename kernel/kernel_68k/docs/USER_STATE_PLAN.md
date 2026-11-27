@@ -59,6 +59,14 @@ emulator test, and is merged on its own.
 
 | Step | State |
 |---|---|
-| 1 | in progress |
-| 2 | open |
+| 1 | done (PR #55) |
+| 2 | done: programs run in user mode (emulator test section `user`) |
 | 3 | open |
+
+Step 2 in detail: `Q9M_ProcFork` builds the start frame at the top of the system stack with
+SR = `$0000` and sets `P$usp`; `Q$Chain` builds it in the new block and `Q9M_SysFChain` copies it
+to the top of the system stack at the end. Every place that leaves a process saves USP
+(`Q9M_UspSave`), every place that enters one loads it (`Q9M_ResumeTrapFlag`). The intercept link
+grows by the user stack pointer of the main program (gap 76 bytes), which `Q$RTE` restores. The
+debugger reports A7 from `P$usp` for a program in user mode. The timer frame check accepts a
+user-mode frame inside the system stack.

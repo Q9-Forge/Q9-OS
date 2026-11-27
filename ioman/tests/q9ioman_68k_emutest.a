@@ -20,6 +20,7 @@
 * 26-11-26| 0.12| Section file: makdir, create, write, seek, status, delete, chgdir          | cla
 * 26-11-27| 0.13| Section file: Q$SGetSt on the system path number                         | cla
 * 26-11-27| 0.14| Section sys: I/O calls from system state (test service $78)              | cla
+* 26-11-27| 0.15| Section user: the program runs in user mode (privilege violation)        | cla
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * Sections:
@@ -36,6 +37,8 @@
 *         file; then change the data directory to /dd/ET and create a file by a relative name
 *   sys   the test service $78 opens, duplicates, reads and closes /dd/SYS/motd from system
 *         state: system path numbers, the process path table stays untouched
+*   user  the program runs in user mode: "move sr" raises a privilege violation, which the
+*         handler entered with Q$STrap catches
 *
 * The program is linked as "sysgo". Started with the parameter "c" it plays the child of the
 * exit section, with "p" a child of the par section.
@@ -50,6 +53,7 @@ Q9_SVC_FORK     equ     $03             Q$Fork
 Q9_SVC_WAIT     equ     $04             Q$Wait
 Q9_SVC_EXIT     equ     $06             Q$Exit
 Q9_SVC_SLEEP    equ     $0a             Q$Sleep
+Q9_SVC_STRAP    equ     $0e             Q$STrap
 Q9_TS_BIND      equ     $75             test service: bind a device
 Q9_TS_ATTACH    equ     $76             test service: attach a device
 Q9_TS_DETACH    equ     $77             test service: detach a table entry
@@ -740,6 +744,31 @@ ET_SysOk:
         bsr     ET_Say
 ET_SysDone:
 
+* --- user: a program runs in user mode, so "move sr" is a privilege violation (vector 8) ---
+        suba.l  a0,a0                           handler on the current stack
+        lea     ET_TrapTable(pc),a1
+        trap    #0
+        dc.w    Q9_SVC_STRAP
+        scs     d6
+        move.l  d1,d5
+        tst.b   d6
+        beq.s   ET_UserTrapSet
+        move.w  d5,d1
+        lea     ET_TxUserErr(pc),a0
+        bsr     ET_Say
+        bra.s   ET_UserDone
+ET_UserTrapSet:
+        move.w  sr,d0                           privileged in user mode
+        moveq   #0,d1                           reached only in supervisor mode
+        bra.s   ET_UserSay
+ET_UserPriv:
+* Handler: entered by rte with the registers of the failing code, in its mode and on its stack.
+        moveq   #1,d1
+ET_UserSay:
+        lea     ET_TxUserPriv(pc),a0
+        bsr     ET_Say
+ET_UserDone:
+
 * --- restore the standard paths, final line, idle ---
         bsr     ET_Regs
         lea     ET_BUF_SIZE(sp),sp
@@ -1229,6 +1258,15 @@ ET_TxSysSp:     dc.b    "sys sp=",0
 ET_TxSysDup:    dc.b    "sys dup=",0
 ET_TxSysPp:     dc.b    "sys pp=",0
 ET_TxSysUsers:  dc.b    "sys users=",0
+* Q$STrap table: vector offset, distance from the pair + 4 to the handler; -1 ends it. Word
+* aligned: it follows byte strings.
+        align
+ET_TrapTable:
+        dc.w    8*4
+        dc.w    ET_UserPriv-ET_TrapTable-4
+        dc.w    -1
+ET_TxUserErr:   dc.b    "user strap err=",0
+ET_TxUserPriv:  dc.b    "user priv=",0
 ET_TxDone:      dc.b    "done ",0
 
         endsect

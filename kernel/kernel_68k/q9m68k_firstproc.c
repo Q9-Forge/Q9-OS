@@ -5,7 +5,7 @@
 //               initialized data, Q$UAcct hooks, debug fork/exec/trace (Q$DFork, Q$DExec),
 //               Q$AllPrc and Q$DelPrc.
 // Owner:        cla / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,7 @@
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-26| 0.11| Q$Fork: kernel stack reserve in the process memory                       | cla
 // 26-11-27| 0.12| Descriptor size from q9m68k_config.h; system stack guard                 | cla
+// 26-11-27| 0.13| Programs start in user mode (frame on the system stack, P$usp)           | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Every new process gets a start frame on its own stack, so the first start (Q9M_SchedRun) and
@@ -191,6 +192,24 @@ Q9_u32 Q9M_ProcFork(Q9_u16 typeLang, Q9_u32 addMem, Q9_u32 paramSize,
                     Q9_u16 *outError);
 
 //-------------------------------------------------------------------------------------------------
+// Function:     Q9M_DebugUserA7
+// Description:  A7 of a stopped process for the debugger: a program in user mode has it in
+//               P$usp; code in supervisor mode (kernel processes) on the stack above its frame.
+// Parameter:    Q9_u32 desc                      process descriptor
+//               Q9_u32 frame                     saved register set (status register at +60)
+//               Q9_u32 supervisorA7              A7 for code in supervisor mode
+// Return:       Q9_u32                           A7 of the process
+//-------------------------------------------------------------------------------------------------
+static Q9_u32 Q9M_DebugUserA7(Q9_u32 desc, Q9_u32 frame, Q9_u32 supervisorA7)
+{
+    Q9_u16 sr = (Q9_u16)((Q9M_GetU8(frame + 60UL) << 8) | Q9M_GetU8(frame + 61UL));
+
+    if ((sr & 0x2000U) != 0U)
+        return supervisorA7;
+    return Q9M_GetU32(desc + Q9M_PROCDESC_USP_OFF);
+}
+
+//-------------------------------------------------------------------------------------------------
 // Function:     Q9M_ProcDebugFork
 // Description:  Q$DFork: forks a child, publishes its 72-byte register image into the debugger's
 //               buffer (A7 derived from the stack after the restore) and parks the child as
@@ -234,7 +253,7 @@ Q9_u32 Q9M_ProcDebugFork(Q9_u16 typeLang, Q9_u32 addMem, Q9_u32 paramSize,
         Q9M_SetU8(registerBuffer + i, Q9M_GetU8(frame + i));
     for (i = 0; i < 4UL; ++i)
         Q9M_SetU8(registerBuffer + 60UL + i,
-                  (Q9_u8)((frame + 68UL) >> (24UL - i * 8UL)));
+                  (Q9_u8)(Q9M_DebugUserA7(desc, frame, frame + 68UL) >> (24UL - i * 8UL)));
     for (i = 0; i < 8UL; ++i)
         Q9M_SetU8(registerBuffer + 64UL + i, Q9M_GetU8(frame + 60UL + i));
     Q9M_SetU32(desc + Q9M_PROCDESC_DBGREG_OFF, registerBuffer);
@@ -695,14 +714,15 @@ Q9_u32 Q9M_ProcFork(Q9_u16 typeLang, Q9_u32 addMem, Q9_u32 paramSize,
         return 0;
     }
 
-    // After the restore of the start frame the real A7 ends exactly at spBoundary.
+    // The program runs in user mode: its stack pointer (USP) starts at spBoundary, the start
+    // frame lies at the top of the system stack in the descriptor.
     blockTop = block + totalSize;
     spBoundary = blockTop - paramSize;
 
     for (i = 0; i < paramSize; i++)
         Q9M_SetU8(spBoundary + i, Q9M_GetU8(paramPtr + i));
 
-    frameBase = spBoundary - Q9M_FAKEFRAME_SIZE;
+    frameBase = desc + Q9M_PROCDESC_SIZE - Q9M_FAKEFRAME_SIZE;
 
     priority = (priorityIn != 0) ? priorityIn
              : (Q9M_GetU32(Q9_D_PROC) != 0)
@@ -730,7 +750,7 @@ Q9_u32 Q9M_ProcFork(Q9_u16 typeLang, Q9_u32 addMem, Q9_u32 paramSize,
     Q9M_SetFrameReg(frameBase, 13, spBoundary); // A5 parameter start = initial A7
     Q9M_SetFrameReg(frameBase, 14, block + 0x8000UL); // A6 data + $8000 bias
 
-    Q9M_SetU16(frameBase + Q9M_PROCDESC_REGSAVE_SIZE + Q9M_EXCFRAME_SR_OFF, Q9M_INITIAL_SR);
+    Q9M_SetU16(frameBase + Q9M_PROCDESC_REGSAVE_SIZE + Q9M_EXCFRAME_SR_OFF, Q9M_USER_SR);
     Q9M_SetU32(frameBase + Q9M_PROCDESC_REGSAVE_SIZE + Q9M_EXCFRAME_PC_OFF, entryPC);
     Q9M_SetU16(frameBase + Q9M_PROCDESC_REGSAVE_SIZE + Q9M_EXCFRAME_FMTVEC_OFF, 0);
 
@@ -785,6 +805,7 @@ Q9_u32 Q9M_ProcFork(Q9_u16 typeLang, Q9_u32 addMem, Q9_u32 paramSize,
     Q9M_SetU32(desc + Q9M_PROCDESC_ALLOCBASE_OFF, block);
     Q9M_SetU32(desc + Q9M_PROCDESC_ALLOCSIZE_OFF, totalSize);
     Q9M_SetU32(desc + Q9M_PROCDESC_SAVEDSP_OFF, frameBase);
+    Q9M_SetU32(desc + Q9M_PROCDESC_USP_OFF, spBoundary);
     Q9M_SetU32(desc + Q9M_PROCDESC_ENTRYPC_OFF, entryPC);
 
     // Q$UAcct installed: the child is queued only after the accounting call.
@@ -1065,7 +1086,9 @@ static void Q9M_DebugSaveRegs(Q9_u32 child, Q9_u32 frameSP)
     sr = Q9M_GetU16(regbuf + 64UL);
     Q9M_SetU16(regbuf + 64UL, (Q9_u16)(sr & (Q9_u16)~0x8000U));
     Q9M_SetFrameReg(regbuf, 15UL,
-                    frameSP + 60UL + Q9M_DebugHwFrameSize(Q9M_ReadHdrU16BE(frameSP + 66UL)));
+                    Q9M_DebugUserA7(child, frameSP,
+                                    frameSP + 60UL +
+                                        Q9M_DebugHwFrameSize(Q9M_ReadHdrU16BE(frameSP + 66UL))));
 }
 
 //-------------------------------------------------------------------------------------------------

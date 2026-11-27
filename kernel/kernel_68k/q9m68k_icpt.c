@@ -5,7 +5,7 @@
 //               (callcode $63). Q$Icpt itself (registering the routine) is in
 //               q9m68k_procsleep.c.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-26| 0.11| Q$RTE returns to the frame recorded at delivery (not saved SP + 68)      | cla
+// 26-11-27| 0.12| Programs in user mode: second link word keeps the user stack pointer     | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Q$Icpt      in:  A0 = intercept routine, A6 = data area;  out: D0 = number of pending signals
@@ -31,10 +32,13 @@
 //      higher addresses
 //      [ frame of the interrupted main program ]   <- old saved SP = return frame
 //      [ link: previous return frame (4 bytes) ]
+//      [ link: user stack pointer (4 bytes)    ]
 //      [ frame of the intercept routine        ]   <- new saved SP
 //      lower addresses (the stack grows down)
 //
-// The routine starts right below the link word. The return frame is kept in the descriptor:
+// The frames lie on the system stack of the process. A program runs in user mode: the routine
+// starts in the mode of the main program and, in user mode, on the same user stack (P$usp);
+// Q$RTE gives the main program its user stack pointer back from the second link word. The return frame is kept in the descriptor:
 // the saved SP cannot tell it, because every process switch inside the routine (timer, a
 // blocking call) overwrites the saved SP with a deeper value. Q$RTE takes the return frame
 // from the descriptor and the previous one from the link word (nested intercepts). A counter
@@ -93,10 +97,14 @@ extern Q9_u32 Q9M_GetFrameReg(Q9_u32 frameBase, Q9_u32 index);
 // Link word above the routine's frame, and the room a delivery needs below the saved SP
 // (Q9M_IcptFrameGap in q9m68k_entry.a must match). The link word lies on the process stack and
 // is accessed like a frame register (exactly 4 bytes, also in the host tests).
-#define Q9M_ICPT_LINK_SIZE 4UL
+#define Q9M_ICPT_LINK_SIZE 8UL
 #ifndef Q9M_IcptSetLink
-#define Q9M_IcptSetLink(frame, value) Q9M_SetFrameReg((frame) - Q9M_ICPT_LINK_SIZE, 0UL, (value))
-#define Q9M_IcptGetLink(frame)        Q9M_GetFrameReg((frame) - Q9M_ICPT_LINK_SIZE, 0UL)
+#define Q9M_IcptSetLink(frame, value) Q9M_SetFrameReg((frame) - 4UL, 0UL, (value))
+#define Q9M_IcptGetLink(frame)        Q9M_GetFrameReg((frame) - 4UL, 0UL)
+#endif
+#ifndef Q9M_IcptSetUsp
+#define Q9M_IcptSetUsp(frame, value)  Q9M_SetFrameReg((frame) - 8UL, 0UL, (value))
+#define Q9M_IcptGetUsp(frame)         Q9M_GetFrameReg((frame) - 8UL, 0UL)
 #endif
 #ifndef Q9M_ICPT_FRAME_GAP
 #define Q9M_ICPT_FRAME_GAP (Q9M_FAKEFRAME_SIZE + Q9M_ICPT_LINK_SIZE)
@@ -161,6 +169,7 @@ int Q9M_IcptDeliver(Q9_u32 desc, Q9_u16 signal)
     // between keeps the previous return frame for nested intercepts.
     newFrame = oldFrame - Q9M_ICPT_FRAME_GAP;
     Q9M_IcptSetLink(oldFrame, Q9M_GetU32(desc + Q9M_PROCDESC_ICPTFRAME_OFF));
+    Q9M_IcptSetUsp(oldFrame, Q9M_GetU32(desc + Q9M_PROCDESC_USP_OFF));
 
     {
         Q9_u32 i;
@@ -171,8 +180,10 @@ int Q9M_IcptDeliver(Q9_u32 desc, Q9_u16 signal)
     Q9M_SetFrameReg(newFrame, Q9M_FRAMEREG_A6,
                     Q9M_GetU32(desc + Q9M_PROCDESC_SIGDAT_OFF));
 
+    // Mode of the main program (user or supervisor), interrupt mask 0.
     Q9M_SetU16(newFrame + Q9M_PROCDESC_REGSAVE_SIZE + Q9M_EXCFRAME_SR_OFF,
-               Q9M_INITIAL_SR);
+               (Q9_u16)(Q9M_GetU16(oldFrame + Q9M_PROCDESC_REGSAVE_SIZE + Q9M_EXCFRAME_SR_OFF) &
+                        0x2000U));
     Q9M_SetU32(newFrame + Q9M_PROCDESC_REGSAVE_SIZE + Q9M_EXCFRAME_PC_OFF,
                vector);
     Q9M_SetU16(newFrame + Q9M_PROCDESC_REGSAVE_SIZE + Q9M_EXCFRAME_FMTVEC_OFF, 0U);
@@ -218,6 +229,7 @@ int Q9M_IcptPop(Q9_u32 desc, Q9_u16 *outError)
 
     // Not the saved SP + 68: a process switch inside the routine has moved the saved SP.
     Q9M_SetU32(desc + Q9M_PROCDESC_SAVEDSP_OFF, frame);
+    Q9M_SetU32(desc + Q9M_PROCDESC_USP_OFF, Q9M_IcptGetUsp(frame));
     Q9M_SetU32(desc + Q9M_PROCDESC_ICPTFRAME_OFF, Q9M_IcptGetLink(frame));
     Q9M_SetU32(desc + Q9M_PROCDESC_ICPTDEPTH_OFF, depth - 1UL);
     return 1;
