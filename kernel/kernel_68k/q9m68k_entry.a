@@ -5,7 +5,7 @@
 *               trap dispatcher, service entries (register interface to the C parts), exception
 *               and interrupt handlers, scheduler switch, diagnosis output and test processes.
 * Owner:        cla / afoe
-* Version:      0.14
+* Version:      0.16
 *
 * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 *
@@ -20,6 +20,7 @@
 * 26-11-26| 0.14| Q$SRqMem/Q$SRqCMem: only a TRAP from user state gives the block to the    | cla
 *         |     | process (system code allocates for the system)                           |
 * 26-11-27| 0.15| Q$SGetSt ($92) goes to the I/O manager when it installed the service    | cla
+* 26-11-27| 0.16| I/O calls from system state: system table, system path numbers (OS-9)   | cla
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * Registers at entry (set by the boot ROM): D0 total RAM size, D1 CPU type, D3 boot flags,
@@ -89,6 +90,8 @@ Q9M_PROCDESC_STATE_OFF equ $1D      * low byte of P$State ($1C)
 * Pointer to the user dispatch table ($800 bytes, q9m68k_tables.c): always use the content
 * "Q9_D_USRDIS", never the address "#Q9_D_USRDIS".
 Q9_D_USRDIS     equ     $3a8
+* Pointer to the system dispatch table: used for a TRAP from system state (Q9M_TrapSysState).
+Q9_D_SYSDIS     equ     $3a4
 
 * Handler address while the caller registers D2-D7/A3-A5 are restored (A4 is overwritten in
 * that step). Not reentrant.
@@ -331,6 +334,8 @@ Q9M_FIRQStaticsPtr        equ $1F88      * Q9M_FIRQStatics base, set by C init
 Q9M_IdleProcDesc          equ $1F8C      * Q9_u32: permanent idle descriptor (Q9M_ProcCreateIdle, q9m68k_firstproc.c)
 Q9M_FrameLoggedOnce       equ $1F90      * Q9_u8: limits the extended frame check log to the first hit (diagnosis)
 Q9M_MgrRoutineTable       equ $1F94      * 19 x Q9_u32 ($1F94..$1FDF): I/O manager routine per I/O code $80..$92 (set by Q9M_ProcSSvc)
+Q9M_MgrSysRoutineTable    equ $211C      * 19 x Q9_u32 ($211C..$2167): I/O manager routine for system state per I/O code $80..$92 (Q9M_ProcSSvc)
+Q9M_TrapSysState          equ $2168      * Q9_u16: 1 = the current TRAP comes from system state (dispatcher; valid until the handler runs)
 
 * Q$GProcP and Q$ID scratch cells.
 Q9M_GProcPScratch_PID     equ $1380      * D0.w in
@@ -2651,7 +2656,26 @@ Q9M_DbgLogEntryImpl_Skip:
         addq.l  #2,38(sp)                   * advance the saved PC by 2 (behind the function code word)
         cmp.w   #256,d7
         bcc     Q9M_TrapUnknown
+* System state as in OS-9, where it is the supervisor bit of the caller. Here every process runs
+* in supervisor mode, so system state means: the caller is a service itself, i.e. an own handler
+* (Q9M_InTrapPath still 1 from the outer TRAP) or an external one (pre-emption counter $3AC of
+* the process > 0, raised by Q9M_TrapExtInvoke and by the file managers). Such a TRAP takes the
+* system dispatch table, and its I/O calls carry system path numbers.
+        clr.w   Q9M_TrapSysState
+        tst.w   Q9M_InTrapPath
+        bne.s   Q9M_TrapFromSystem
+        movea.l Q9_D_Proc,a4
+        cmpa.l  #0,a4
+        beq.s   Q9M_TrapFromUser
+        tst.l   $3ac(a4)
+        beq.s   Q9M_TrapFromUser
+Q9M_TrapFromSystem:
+        move.w  #1,Q9M_TrapSysState
+        movea.l Q9_D_SYSDIS,a4               * A4 = table base (pointer field)
+        bra.s   Q9M_TrapTableSet
+Q9M_TrapFromUser:
         movea.l Q9_D_USRDIS,a4               * A4 = table base (Q9_D_USRDIS is a pointer field)
+Q9M_TrapTableSet:
         add.w   d7,d7
         add.w   d7,d7                         * D7 = function code * 4 (table offset)
         movea.l 0(a4,d7.w),a4                  * A4 = registered handler (0 = none)
@@ -2680,6 +2704,16 @@ Q9M_DbgLogEntryImpl_Skip:
         tst.b   (a4)
         movea.l Q9M_TrapA4Save,a4                       * A4 back unchanged
         bne     Q9M_TrapCallExternal
+* I/O services from system state ($80..$92 kept as kernel slots) carry system path numbers and
+* go to the manager's system-state routine (Q9M_MgrSysRoutineTable); no process path table, no
+* tagging. Without a manager routine the native handler stays.
+        tst.w   Q9M_TrapSysState
+        beq.s   Q9M_TrapNotSysIO
+        cmpi.w  #$80,($1370).w
+        bcs.s   Q9M_TrapNotSysIO
+        cmpi.w  #$92,($1370).w
+        bls     Q9M_TrapSysIO
+Q9M_TrapNotSysIO:
 * Q$SGetSt ($92) takes a system path number, not a process path: it goes to the I/O manager
 * whenever the manager installed it (as in the reference system, where it is an IOMan service);
 * only without a manager entry the native handler stays.
@@ -2775,6 +2809,31 @@ Q9M_TrapMgrNotClose:
 Q9M_TrapCheckManagerPath_Own:
         movem.l (sp)+,d0-d1/a0-a1          * Q9M_TrapHandlerScratch = native handler, unchanged
         bra     Q9M_TrapOwnHandler
+* System state: D0.w is a system path number. A Q$Close of a descriptor with extra users from
+* Q$Fork (Q9M_MgrRefs) only counts down, as on the process path.
+Q9M_TrapSysIO:
+        movem.l d0-d1/a0-a1,-(sp)
+        cmpi.w  #$8f,($1370).w
+        bne.s   Q9M_TrapSysIONotClose
+        andi.w  #$003f,d0                  * descriptor number
+        movea.l #Q9M_MgrRefs,a0
+        adda.w  d0,a0
+        tst.b   (a0)
+        beq.s   Q9M_TrapSysIONotClose
+        subq.b  #1,(a0)
+        movem.l (sp)+,d0-d1/a0-a1
+        andi    #$fe,ccr                   * success
+        bra     Q9M_TrapAfterCall
+Q9M_TrapSysIONotClose:
+        move.w  ($1370).w,d0
+        subi.w  #$80,d0
+        lsl.w   #2,d0
+        movea.l #Q9M_MgrSysRoutineTable,a0
+        move.l  0(a0,d0.w),d1
+        beq.s   Q9M_TrapCheckManagerPath_Own
+        move.l  d1,Q9M_TrapHandlerScratch
+        movem.l (sp)+,d0-d1/a0-a1
+        bra     Q9M_TrapCallExternal
 Q9M_TrapOwnHandler:
 * Own handler: at entry the stack holds exactly [return][exception frame] and all caller
 * registers are unchanged. The handler is called memory indirect through
@@ -2813,13 +2872,21 @@ Q9M_TrapCallExternal:
         clr.l   $3c(sp)
         move.w  ($1370).w,$3c(sp)                 * R$a7 high word = current callcode
         move.w  d0,$3e(sp)                        * R$a7 low word = caller's D0.w (path index) for the later tagging
+        tst.w   Q9M_TrapSysState
+        beq.s   Q9M_TrapImageUser
+        move.w  #$ffff,$3e(sp)                    * system state: no process path, nothing to tag
+Q9M_TrapImageUser:
         move.w  72(sp),$40(sp)                    * R$sr from the exception frame
         move.l  74(sp),$42(sp)                    * R$pc
         move.w  78(sp),$46(sp)                    * R$fmt (format/vector)
         movea.l sp,a5                                 * A5 = image base
 * A3 = static data pointer of the service: Q$SSvc stores it in the second half of the dispatch
-* table.
+* table (of the table the call came through).
         movea.l Q9_D_USRDIS,a0
+        tst.w   Q9M_TrapSysState
+        beq.s   Q9M_TrapDataUser
+        movea.l Q9_D_SYSDIS,a0
+Q9M_TrapDataUser:
         move.w  ($1370).w,d7
         add.w   d7,d7
         add.w   d7,d7
@@ -2894,6 +2961,8 @@ Q9M_TrapExtInvoke:
 Q9M_TrapManagerPathBookkeeping:
 * Stack: 24 bytes movem + 4 bytes return -> saved SR at 28(SP).
         movem.l d0-d2/a0-a2,-(sp)
+        cmpi.w  #$ffff,$3e(a5)               * call from system state: no process path
+        beq     Q9M_TrapMgrBk_Done
         move.w  $3c(a5),d2
         cmpi.w  #$84,d2
         beq.s   Q9M_TrapMgrBk_New
@@ -3855,8 +3924,10 @@ Q9M_SysFExit_SwitchTo:
 * Function:     Q9M_ExitCloseMgrPaths
 * Description:  Closes every manager path (P$Path word with bit 15) of the ending process with
 *               Q$Close ($8F) through the manager; otherwise its path descriptor and the file
-*               lock stayed forever. A plain nested trap #0 from the exit handler. The extra
-*               user case (Q9M_MgrRefs) is handled by Q9M_TrapTryManagerPathIO. The loop counter
+*               lock stayed forever. A plain nested trap #0 from the exit handler, i.e. from
+*               system state: as in OS-9 it passes the system path number, and the process path
+*               word is cleared here. The extra user case (Q9M_MgrRefs) is handled by
+*               Q9M_TrapSysIO. The loop counter
 *               is on the stack (an external handler may change D2-D7). Skipped on the direct
 *               table path (Q9M_InTrapPath = 0: the manager itself calls Q$Exit). Close errors
 *               do not matter; Q9M_ProcReleasePaths clears the rest.
@@ -3868,25 +3939,29 @@ Q9M_ExitCloseMgrPaths:
         beq.s   Q9M_ExitClose_Done
         tst.l   Q9_D_Proc
         beq.s   Q9M_ExitClose_Done
-        movem.l d0/a0,-(sp)
+        movem.l d0-d1/a0,-(sp)
         clr.w   -(sp)                              * path index 0..31
 Q9M_ExitClose_Loop:
         move.w  (sp),d0
         add.w   d0,d0                              * word offset in P$Path
         movea.l Q9_D_Proc,a0
         adda.l  #$168,a0                           * P$Path
-        tst.w   0(a0,d0.w)
+        move.w  0(a0,d0.w),d1
         bpl.s   Q9M_ExitClose_Next                 * bit 15 clear: no manager path
-        move.w  (sp),d0                            * D0.w = path number (index)
+        clr.w   0(a0,d0.w)                         * the process path is gone
+        moveq   #0,d0
+        move.w  d1,d0
+        andi.w  #$7fff,d0                          * D0.w = system path number
         trap    #0
-        dc.w    $008f                               * Q$Close
+        dc.w    $008f                               * Q$Close from system state (exit handler)
+        move.w  #1,Q9M_InTrapPath                  * the nested trap cleared it on return; we are still in the exit trap
+*                                                    (and the next Q$Close must count as system state)
 Q9M_ExitClose_Next:
         addq.w  #1,(sp)
         cmpi.w  #32,(sp)
         bcs.s   Q9M_ExitClose_Loop
         addq.l  #2,sp
-        move.w  #1,Q9M_InTrapPath                  * the nested trap cleared it on return; we are still in the exit trap
-        movem.l (sp)+,d0/a0
+        movem.l (sp)+,d0-d1/a0
 Q9M_ExitClose_Done:
         rts
 

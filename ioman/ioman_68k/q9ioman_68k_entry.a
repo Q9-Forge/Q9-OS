@@ -20,6 +20,7 @@
 * 26-11-26| 0.14| System start through service calls (kernel-built frames)                 | cla
 * 26-11-26| 0.15| Q$IOQu through registers: file managers call it without a frame          | cla
 * 26-11-27| 0.16| Q$SGetSt (system path number, both tables)                               | cla
+* 26-11-27| 0.17| System-state entries $8082..$808F on system path numbers (reference)     | cla
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * Path numbers: a program sees process path numbers 0..31, the index into the path table of
@@ -229,6 +230,42 @@ Q9IOMAN_SvIOQu:
 Q9IOMAN_SvIODel:
         dc.w    Q9_SVC_IODEL
         dc.w    Q9IOMAN_IODel-Q9IOMAN_SvIODel-4
+* System state ($8000 + service): the caller passes and gets system path numbers; the process
+* path table is not used (as the reference manager's second entries). Attach, Detach, ChgDir,
+* MakDir, Delete and SGetSt have one entry for both states.
+Q9IOMAN_SvSysDup:
+        dc.w    $8000!Q9_IO_DUP
+        dc.w    Q9IOMAN_SysDup-Q9IOMAN_SvSysDup-4
+Q9IOMAN_SvSysCreate:
+        dc.w    $8000!Q9_IO_CREATE
+        dc.w    Q9IOMAN_SysCreate-Q9IOMAN_SvSysCreate-4
+Q9IOMAN_SvSysOpen:
+        dc.w    $8000!Q9_IO_OPEN
+        dc.w    Q9IOMAN_SysOpen-Q9IOMAN_SvSysOpen-4
+Q9IOMAN_SvSysSeek:
+        dc.w    $8000!Q9_IO_SEEK
+        dc.w    Q9IOMAN_SysSeek-Q9IOMAN_SvSysSeek-4
+Q9IOMAN_SvSysRead:
+        dc.w    $8000!Q9_IO_READ
+        dc.w    Q9IOMAN_SysRead-Q9IOMAN_SvSysRead-4
+Q9IOMAN_SvSysWrite:
+        dc.w    $8000!Q9_IO_WRITE
+        dc.w    Q9IOMAN_SysWrite-Q9IOMAN_SvSysWrite-4
+Q9IOMAN_SvSysReadLn:
+        dc.w    $8000!Q9_IO_READLN
+        dc.w    Q9IOMAN_SysReadLn-Q9IOMAN_SvSysReadLn-4
+Q9IOMAN_SvSysWritLn:
+        dc.w    $8000!Q9_IO_WRITLN
+        dc.w    Q9IOMAN_SysWritLn-Q9IOMAN_SvSysWritLn-4
+Q9IOMAN_SvSysGetStt:
+        dc.w    $8000!Q9_IO_GETSTT
+        dc.w    Q9IOMAN_SysGetStt-Q9IOMAN_SvSysGetStt-4
+Q9IOMAN_SvSysSetStt:
+        dc.w    $8000!Q9_IO_SETSTT
+        dc.w    Q9IOMAN_SysSetStt-Q9IOMAN_SvSysSetStt-4
+Q9IOMAN_SvSysClose:
+        dc.w    $8000!Q9_IO_CLOSE
+        dc.w    Q9IOMAN_SysClose-Q9IOMAN_SvSysClose-4
         dc.w    $ffff
 
 *--------------------------------------------------------------------------------------------------
@@ -298,6 +335,48 @@ Q9IOMAN_IODel:
         bra     Q9IOMAN_DeviceSvc
 Q9IOMAN_Detach:
         move.w  #Q9_IO_DETACH,d0
+        bra     Q9IOMAN_DeviceSvc
+
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9IOMAN_SysDup .. Q9IOMAN_SysClose
+* Description:  System-state entries. D0.w of the frame is a system path number and goes to the
+*               C code unchanged; open and create return the system path number in D0.w, dup
+*               adds a user to the same path and returns its number, close ends one user.
+* Parameter:    A5                               register frame of the caller
+* Return:       D0/D1/A0 from the frame; carry clear on success, set on failure
+*--------------------------------------------------------------------------------------------------
+Q9IOMAN_SysDup:
+        move.w  #Q9_IO_DUP,d0
+        bra     Q9IOMAN_DeviceSvc
+Q9IOMAN_SysCreate:
+        move.w  #Q9_IO_CREATE,d0
+        bra     Q9IOMAN_DeviceSvc
+Q9IOMAN_SysOpen:
+        move.w  #Q9_IO_OPEN,d0
+        bra     Q9IOMAN_DeviceSvc
+Q9IOMAN_SysSeek:
+        move.w  #Q9_IO_SEEK,d0
+        bra     Q9IOMAN_DeviceSvc
+Q9IOMAN_SysRead:
+        move.w  #Q9_IO_READ,d0
+        bra     Q9IOMAN_DeviceSvc
+Q9IOMAN_SysWrite:
+        move.w  #Q9_IO_WRITE,d0
+        bra     Q9IOMAN_DeviceSvc
+Q9IOMAN_SysReadLn:
+        move.w  #Q9_IO_READLN,d0
+        bra     Q9IOMAN_DeviceSvc
+Q9IOMAN_SysWritLn:
+        move.w  #Q9_IO_WRITLN,d0
+        bra     Q9IOMAN_DeviceSvc
+Q9IOMAN_SysGetStt:
+        move.w  #Q9_IO_GETSTT,d0
+        bra     Q9IOMAN_DeviceSvc
+Q9IOMAN_SysSetStt:
+        move.w  #Q9_IO_SETSTT,d0
+        bra     Q9IOMAN_DeviceSvc
+Q9IOMAN_SysClose:
+        move.w  #Q9_IO_CLOSE,d0
         bra     Q9IOMAN_DeviceSvc
 
 *--------------------------------------------------------------------------------------------------

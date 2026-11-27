@@ -12,7 +12,7 @@ English version: [README.md](README.md)
 |---|---|
 | `ioman_common/` | gemeinsamer Teil, vorerst leer (wird später entschieden) |
 | `ioman_68k/` | Kern (Pfadtabelle, Backend-Register, Weiterleitung, Abbildung auf die Fehlernummern `Q9_ERR_…`, residente Instanz) und 68k-Anbindung: Registerrahmen, Modul-Einstieg, Geräteschicht (siehe unten) |
-| `tests/` | Hosttests: `test_q9ioman.c` (Kern und Rahmen), `test_q9ioman_68k_device.c` (Geräteschicht, 88 Prüfungen); Emulatortest `q9ioman_68k_emutest.a` mit Prüfliste `q9ioman_68k_emutest.py` (83 Prüfungen) |
+| `tests/` | Hosttests: `test_q9ioman.c` (Kern und Rahmen), `test_q9ioman_68k_device.c` (Geräteschicht, 88 Prüfungen); Emulatortest `q9ioman_68k_emutest.a` mit Prüfliste `q9ioman_68k_emutest.py` (89 Prüfungen) |
 | `docs/` | [Kernel-Schnittstelle](docs/kernel_interface_de.md), [Geräteschicht](docs/device_layer_de.md), [Stand und offene Punkte](docs/status_de.md) |
 
 ### Dateien in `ioman_68k/`
@@ -57,11 +57,12 @@ Fertig und getestet:
   Detach ruft Treiber-Term; Fehler werden vollständig zurückgenommen
 - Pfade über Dateimanager (Systempfade 33–62): Pfaddeskriptor mit den Optionen des
   Deskriptors, Verkettung in der Pfadliste des Geräts, Weiterleitung aller Pfaddienste
-- Emulator (68k-Kernel, beide Varianten): 83/83 Prüfungen, u. a. Konsole über einen
+- Emulator (68k-Kernel, beide Varianten): 89/89 Prüfungen, u. a. Konsole über einen
   vorhandenen SCF-Dateimanager, Lesen einer Datei von `/dd` über RBF, Schließen offener
   Pfade beim Prozessende, zwei Prozesse gleichzeitig auf `/dd` sowie Namens-, Seek- und
   Statusdienste an einer eigenen Datei (Verzeichnis anlegen, Create, Delete, ChgDir,
-  `Q$SGetSt` über ihre Systempfadnummer)
+  `Q$SGetSt` über ihre Systempfadnummer) sowie I/O-Aufrufe aus dem Systemzustand über
+  Systempfadnummern
 
 Der Emulatortest läuft als erstes Programm (`sysgo`) eines Wegwerf-Bootabbilds zusammen mit
 dem Testmodul (`Q9_TEST_BACKEND=1`). `kernel/kernel_68k/tools/ioman_emu_test.sh` baut

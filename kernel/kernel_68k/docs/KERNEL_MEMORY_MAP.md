@@ -407,6 +407,8 @@ checks the gaps below.
 | `$002110` | 4 | `Q9M_DbgLogReturnPtr` | q9m68k_entry.a | Q9_u32, Q9M_DbgLogReturnImpl |
 | `$002114` | 4 | `Q9M_DbgSvcImplPtr` | q9m68k_entry.a | Q9_u32, Q9M_SysFQ9DbgImpl |
 | `$002118` | 4 | `Q9M_DbgRegsPtr` | q9m68k_entry.a; C: Q9DBG_A_REGS | Q9_u32: set by the trace hooks: stack address of the saved D0, D1, D2, |
+| `$00211C` | 76 | `Q9M_MgrSysRoutineTable` | q9m68k_entry.a; C: Q9M_SSVC_MGR_SYS_TABLE_ADDR | 19 x Q9_u32 ($211C..$2167): I/O manager routine for system state per I |
+| `$002168` | 2 | `Q9M_TrapSysState` | q9m68k_entry.a | Q9_u16: 1 = the current TRAP comes from system state (dispatcher; vali |
 | `$002200` | 512 | `Q9M_DbgScratch` | q9m68k_entry.a | 512-byte work area of the trace hooks (q9m68k_dbg.c) |
 | `$002400` | 4 | `Q9M_TCallScratch_TrapNum` | q9m68k_entry.a | Q9_u32 |
 | `$002404` | 4 | `Q9M_TCallScratch_ModPtr` | q9m68k_entry.a | Q9_u32 |
@@ -494,7 +496,7 @@ checks the gaps below.
 | `$150000`-`$1540BF` | 16576 | diagnostic |
 | `$0025AC`-`$003FFF` | 6740 | scratch |
 | `$001004`-`$0011FF` | 508 | scratch |
-| `$00211C`-`$0021FF` | 228 | scratch |
+| `$00216A`-`$0021FF` | 150 | scratch |
 | `$00248C`-`$0024FF` | 116 | scratch |
 | `$1540C4`-`$1540FF` | 60 | diagnostic |
 | `$0012F4`-`$001327` | 52 | scratch |

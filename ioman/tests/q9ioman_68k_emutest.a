@@ -19,6 +19,7 @@
 * 26-11-26| 0.11| Section par: two children use /dd at the same time                        | cla
 * 26-11-26| 0.12| Section file: makdir, create, write, seek, status, delete, chgdir          | cla
 * 26-11-27| 0.13| Section file: Q$SGetSt on the system path number                         | cla
+* 26-11-27| 0.14| Section sys: I/O calls from system state (test service $78)              | cla
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * Sections:
@@ -33,6 +34,8 @@
 *   file  /dd/ET through RBF: make the directory, create, write, seek back, read, file position
 *         and size (get and set), close, create the same name again, delete, open the deleted
 *         file; then change the data directory to /dd/ET and create a file by a relative name
+*   sys   the test service $78 opens, duplicates, reads and closes /dd/SYS/motd from system
+*         state: system path numbers, the process path table stays untouched
 *
 * The program is linked as "sysgo". Started with the parameter "c" it plays the child of the
 * exit section, with "p" a child of the par section.
@@ -50,6 +53,7 @@ Q9_SVC_SLEEP    equ     $0a             Q$Sleep
 Q9_TS_BIND      equ     $75             test service: bind a device
 Q9_TS_ATTACH    equ     $76             test service: attach a device
 Q9_TS_DETACH    equ     $77             test service: detach a table entry
+Q9_TS_SYSIO     equ     $78             test service: open/dup/read/close from system state
 Q9_IO_CREATE    equ     $83
 Q9_IO_OPEN      equ     $84
 Q9_IO_MAKDIR    equ     $85
@@ -687,6 +691,55 @@ ET_FiAbsSay:
         bsr     ET_SayCC
 ET_FiDone:
 
+* --- sys: I/O calls from system state through the test service ---
+        bsr     ET_Regs
+        movea.l a2,a1
+        clr.l   (a1)
+        moveq   #ET_BUF_SIZE,d1
+        lea     ET_RbfName(pc),a0
+        trap    #0
+        dc.w    Q9_TS_SYSIO                     D0 = system path, D2 = dup result, D1 = bytes
+        scs     d6
+        move.l  d1,d5
+        move.w  d0,d4
+        move.w  d2,d3
+        tst.b   d6
+        beq.s   ET_SysOk
+        move.w  d5,d1
+        lea     ET_TxSysErr(pc),a0
+        bsr     ET_Say
+        bra     ET_SysDone
+ET_SysOk:
+        move.l  d5,d1
+        lea     ET_TxSysRd(pc),a0
+        bsr     ET_Say
+        lea     ET_RbExpect(pc),a0
+        moveq   #10,d0
+        bsr     ET_Compare
+        lea     ET_TxSysOk(pc),a0
+        bsr     ET_Say
+        moveq   #0,d1
+        cmpi.w  #33,d4
+        scc     d1                              system path of a file manager (33 and up)
+        andi.l  #1,d1
+        lea     ET_TxSysSp(pc),a0
+        bsr     ET_Say
+        moveq   #0,d1
+        cmp.w   d3,d4
+        seq     d1                              the dup returns the same system path
+        andi.l  #1,d1
+        lea     ET_TxSysDup(pc),a0
+        bsr     ET_Say
+        moveq   #3,d7
+        bsr     ET_PathWord                     first free process path: still free
+        lea     ET_TxSysPp(pc),a0
+        bsr     ET_Say
+        lea     ET_DevDD(pc),a0
+        bsr     ET_Users
+        lea     ET_TxSysUsers(pc),a0
+        bsr     ET_Say
+ET_SysDone:
+
 * --- restore the standard paths, final line, idle ---
         bsr     ET_Regs
         lea     ET_BUF_SIZE(sp),sp
@@ -1169,6 +1222,13 @@ ET_TxFiUsers:   dc.b    "file users=",0
 ET_TxFiCd:      dc.b    "file cd cc=",0
 ET_TxFiRel:     dc.b    "file rel cc=",0
 ET_TxFiAbs:     dc.b    "file abs cc=",0
+ET_TxSysErr:    dc.b    "sys err=",0
+ET_TxSysRd:     dc.b    "sys rd n=",0
+ET_TxSysOk:     dc.b    "sys rd ok=",0
+ET_TxSysSp:     dc.b    "sys sp=",0
+ET_TxSysDup:    dc.b    "sys dup=",0
+ET_TxSysPp:     dc.b    "sys pp=",0
+ET_TxSysUsers:  dc.b    "sys users=",0
 ET_TxDone:      dc.b    "done ",0
 
         endsect

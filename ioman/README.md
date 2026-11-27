@@ -12,7 +12,7 @@ German version: [README_de.md](README_de.md)
 |---|---|
 | `ioman_common/` | shared part, empty for now (decided later) |
 | `ioman_68k/` | core (path table, backend registry, forwarding, mapping to the error numbers `Q9_ERR_…`, resident instance) and 68k binding: register frame, module entry, device layer (see below) |
-| `tests/` | host tests: `test_q9ioman.c` (core and frame), `test_q9ioman_68k_device.c` (device layer, 88 checks); emulator test `q9ioman_68k_emutest.a` with its check list `q9ioman_68k_emutest.py` (83 checks) |
+| `tests/` | host tests: `test_q9ioman.c` (core and frame), `test_q9ioman_68k_device.c` (device layer, 88 checks); emulator test `q9ioman_68k_emutest.a` with its check list `q9ioman_68k_emutest.py` (89 checks) |
 | `docs/` | [kernel interface](docs/kernel_interface.md), [device layer](docs/device_layer.md), [status and open items](docs/status.md) |
 
 ### Files in `ioman_68k/`
@@ -57,11 +57,12 @@ Done and tested:
   detach calls the driver term; failures are undone completely
 - paths through a file manager (system paths 33–62): path descriptor with the options of the
   descriptor, chained into the path list of the device, all path services forwarded
-- emulator (68k kernel, both variants): 83/83 checks, among them the console through an
+- emulator (68k kernel, both variants): 89/89 checks, among them the console through an
   existing SCF file manager, reading a file from `/dd` through RBF, closing open paths at
   process exit, two processes on `/dd` at the same time, and the name, seek and status
   services on a file of its own (make directory, create, delete, change directory,
-  `Q$SGetSt` on its system path number)
+  `Q$SGetSt` on its system path number) and I/O calls from system state on system path
+  numbers
 
 The emulator test runs as the first program (`sysgo`) of a throw-away boot image together
 with the test module (`Q9_TEST_BACKEND=1`). `kernel/kernel_68k/tools/ioman_emu_test.sh` builds
