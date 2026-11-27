@@ -74,7 +74,7 @@ Column "Header" is the status of the offset in `q9m68k_sysglob.h` (CHECKED = con
 | `D_ADDRLIM` | `$3DC` | ⬜ open C | highest address found at start | OPEN |
 | `D_COMPAT2` | `$3E0` | ✅ readable | real content of the system globals, set by the kernel at boot or while running | CHECKED |
 | `D_SNOOPD` | `$3E1` | ⬜ open C | nonzero if all data caches are coherent | OPEN |
-| `D_PROCSZ` | `$3E2` | ✅ readable (Q9 value) | constant $400 (size of the Q9 process descriptor) | OPEN |
+| `D_PROCSZ` | `$3E2` | ✅ readable (Q9 value) | constant $2000 (size of the Q9 process descriptor: fields $000..$3FF, system stack above) | OPEN |
 | `D_POLTBL` | `$3E4` | ⬜ open D | polling heads of autovector interrupts | OPEN |
 | `D_ARENA` | `$3FC` | ⬜ open F | arena control block; head/tail at +$8/+$C, self-referencing at boot | CHECKED |
 | `D_FREEMEM` | `$404` | ⬜ open F | head of the free list, part of the arena control block (+$8) | OPEN |

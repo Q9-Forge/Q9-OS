@@ -3,7 +3,7 @@
 //
 // Description:  Host test of q9m68k_setsys.c (Q$SetSys). Exit code 0 = all tests passed.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -12,6 +12,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-27| 0.11| D_ProcSz $2000                                                           | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include <stdio.h>
@@ -207,7 +208,7 @@ int main(void)
         // D_ProcSz
         ok = Q9M_ProcSetSys(0x3E2UL, Q9M_SETSYS_GETFLAG | 2UL, 0UL, &value, &error);
         checkU32("S-d: D_ProcSz readable", (unsigned long)ok, 1UL);
-        checkU32("C5-d: D_ProcSz = 0x400", value, 0x400UL);
+        checkU32("C5-d: D_ProcSz = 0x2000", value, 0x2000UL);
         ok = Q9M_ProcSetSys(0x3E2UL, 2UL, 1UL, &value, &error);
         checkU32("S-d: D_ProcSz cannot change ($E1)", error, 0xE1UL);
         // D_TSlice at the header offset is the same cell as $76

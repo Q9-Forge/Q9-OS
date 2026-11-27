@@ -5,7 +5,7 @@
 //               Q$CpyMem, Q$GPrDsc, Q$AProc, Q$GPrDBT, and the mapping between process ids and
 //               descriptors. The register bridges are in q9m68k_entry.a.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-26| 0.11| Q$AProc: no immediate switch inside a manager service                   | cla
+// 26-11-27| 0.12| Descriptor size and shift from q9m68k_config.h                           | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Q$GProcP  in:  D0.w = process id           out: A1 = process descriptor
@@ -48,15 +49,10 @@ typedef unsigned char  Q9_u8;
 #ifndef Q9M_PROCPOOL_COUNT_ADDR
 #define Q9M_PROCPOOL_COUNT_ADDR 0x1220UL
 #endif
-#ifndef Q9M_PROCDESC_SIZE
-#define Q9M_PROCDESC_SIZE 0x400UL
-#endif
+// Q9M_PROCDESC_SIZE and Q9M_PROCDESC_SHIFT: q9m68k_config.h
 // Shift instead of multiplication/division (no 32-bit helper on the early kernel path). One
 // derived constant, coupled to the size at compile time: if they ever disagree, the build fails
 // with a negative array size (C89, no static_assert needed).
-#ifndef Q9M_PROCDESC_SHIFT
-#define Q9M_PROCDESC_SHIFT 10UL   // $400 = 1 << 10
-#endif
 typedef char Q9M_ProcDescShiftMatchesSize[
     ((1UL << Q9M_PROCDESC_SHIFT) == Q9M_PROCDESC_SIZE) ? 1 : -1];
 #ifndef Q9M_PROCDESC_STATE_OFF

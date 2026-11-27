@@ -66,7 +66,7 @@ def put(cls, names, note=""):
 put("R", "INIT COMPAT SYSCONF MODDIR PROC SYSPRC FPROC SYSROM EXCJMP TOTRAM SYSDIS USRDIS COMPAT2 SYSDBG",
     "real content of the system globals, set by the kernel at boot or while running")
 put("R", "TICKS", "value of the Q9 tick counter (D_Ticks itself is not kept)")
-put("V", "PROCSZ", "constant $400 (size of the Q9 process descriptor)")
+put("V", "PROCSZ", "constant $2000 (size of the Q9 process descriptor: fields $000..$3FF, system stack above)")
 put("W", "TCKSEC", "Q9 value 100 (10 ms per tick); writable")
 put("W", "TSLICE", "Q9 value 2 ticks; writable; $76 is an older code of the same cell")
 put("W", "BLKSIZ", "Q9 value 4096, the growth size the C library asks for; writable")

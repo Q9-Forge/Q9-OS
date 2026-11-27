@@ -5,7 +5,7 @@
 //               initialized data, Q$UAcct hooks, debug fork/exec/trace (Q$DFork, Q$DExec),
 //               Q$AllPrc and Q$DelPrc.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-26| 0.11| Q$Fork: kernel stack reserve in the process memory                       | cla
+// 26-11-27| 0.12| Descriptor size from q9m68k_config.h; system stack guard                 | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Every new process gets a start frame on its own stack, so the first start (Q9M_SchedRun) and
@@ -298,9 +299,7 @@ Q9_u32 Q9M_ProcDebugFork(Q9_u16 typeLang, Q9_u32 addMem, Q9_u32 paramSize,
 #endif
 
 // Descriptor pool (q9m68k_tables.c), used for the process id.
-#ifndef Q9M_PROCDESC_SIZE
-#define Q9M_PROCDESC_SIZE 0x400UL
-#endif
+// Q9M_PROCDESC_SIZE: q9m68k_config.h
 #ifndef Q9M_PROCPOOL_BASE_ADDR
 #define Q9M_PROCPOOL_BASE_ADDR 0x1204UL
 #endif
@@ -368,10 +367,27 @@ Q9_u32 Q9M_GetFrameReg(Q9_u32 frameBase, Q9_u32 regIndex)
 }
 
 //-------------------------------------------------------------------------------------------------
+// Function:     Q9M_ProcStackGuardSet
+// Description:  Writes the guard long "Jimi" at the lowest address of the system stack in the
+//               descriptor (as the reference kernel). Host tests with descriptors smaller than
+//               the field part have no system stack.
+// Parameter:    Q9_u32 desc                      descriptor
+// Return:       void
+//-------------------------------------------------------------------------------------------------
+static void Q9M_ProcStackGuardSet(Q9_u32 desc)
+{
+#if Q9M_PROCDESC_SIZE > Q9M_PROCDESC_SYSSTK_OFF
+    Q9M_SetU32(desc + Q9M_PROCDESC_SYSSTK_OFF, Q9M_SYSSTK_GUARD);
+#else
+    (void)desc;
+#endif
+}
+
+//-------------------------------------------------------------------------------------------------
 // Function:     Q9M_ProcPoolAlloc
-// Description:  Takes a descriptor from the process free list. The development kernel resets
-//               the per-process trace depth ($3E0) of the slot (target only; host tests use
-//               smaller slots).
+// Description:  Takes a descriptor from the process free list and sets the guard of its system
+//               stack. The development kernel resets the per-process trace depth ($3E0) of the
+//               slot (target only; host tests use smaller slots).
 // Parameter:    none
 // Return:       Q9_u32                           descriptor, 0 if the pool is used up
 //-------------------------------------------------------------------------------------------------
@@ -386,6 +402,7 @@ static Q9_u32 Q9M_ProcPoolAlloc(void)
 #if defined(_OSK) && defined(Q9M_DEBUG)
     *(volatile unsigned char *)(head + 0x3E0UL) = 0;
 #endif
+    Q9M_ProcStackGuardSet(head);
     return head;
 }
 
@@ -1161,6 +1178,7 @@ int Q9M_ProcAllPrc(Q9_u32 *outDesc, Q9_u16 *outError)
 
     for (i = 0; i < Q9M_PROCDESC_SIZE; ++i)
         Q9M_SetU8(desc + i, 0);
+    Q9M_ProcStackGuardSet(desc);
 
     Q9M_SetU8(desc + Q9M_PROCDESC_STATE_OFF, Q9M_PROCDESC_STATE_WAITING);
     Q9M_SetU16(desc + Q9M_PROCDESC_ID_OFF, Q9M_ProcIdForDesc(desc));
