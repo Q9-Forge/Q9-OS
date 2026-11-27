@@ -85,6 +85,7 @@ and `include/q9fman_x86.h`.
 | Relative names | a name without `/` uses the default directory of the caller: `Q9_IoProc.exec_dir` with the execution bit (4) in the mode, else `data_dir`; the device of that path is attached again by its descriptor name, `Q9_PathCom.dir_path` points at the directory path; the name goes to the file manager unchanged; no default directory: `QErr$BPNam` | fixed (test module `q9iod`) |
 | `Q$ChgDir` | path through the chgdir entry of the file manager, kept open as `exec_dir` (execution bit) or `data_dir`; the previous one is closed | fixed (`q9iod`) |
 | `Q$MakDir`, `Q$Delete` | path set up only for the makdir/delete entry with the caller's block, released again whatever the result | fixed (`q9iod`) |
+| `Q$Create` of an existing name, `Q$Seek`, `SS_POS`, `SS_SIZE` | go to the file manager with the caller's block unchanged (mode and permissions included). rbf of OS-9000 creates an existing file again, empty, unless the mode has `FAM_NOCREATE` (0x400; then `E$CEF`, 0xDA); `SS_POS` and `SS_SIZE` take a block `{u32 value}`, `Q$SetStt` with `SS_SIZE` truncates | fixed (`q9iod`: position, seek, size, truncate to 4 bytes, both kinds of create, with both IOMans) |
 | `Q$Attach`, `Q$Detach` | user services: attach returns the device table entry at +18; detach gives back one user (with open paths first `intended_users` = `use_count`) | fixed (`q9iod`) |
 | `Q$IOFork`, `Q$IOExit` | the child inherits `exec_dir`/`data_dir` as further images (`open_count` + 1); at exit they are closed like the paths | fixed |
 
@@ -108,7 +109,7 @@ ends without a memory leak and behaves like the existing IOMan.
 - `q9io` – open, write, close
 - `q9io` with `Q9X_PARAMS="echo hello from echo"` and the modules `echo csl` – child program on three inherited paths
 - `q9iot` with `Q9X_INPUT="hello\rxyz"` – open, `Q$Dup`, `Q$WritLn`, `Q$GetStt`/`Q$SetStt`, `Q$ReadLn`, `Q$Write`, `Q$Read`, two closes; every step is printed with its error number
-- `q9iod` with the modules `rbf ram r0` – RAM disk: `Q$Attach`, create/write/read a file, its path options, `Q$MakDir`, `Q$ChgDir`, create/open/delete by relative names, `Q$Delete`, `Q$Detach` (milestone 2)
+- `q9iod` with the modules `rbf ram r0` – RAM disk: `Q$Attach`, create/write/read a file, its path options, position, `Q$Seek`, size and truncation, create of an existing name (with and without `FAM_NOCREATE`), `Q$MakDir`, `Q$ChgDir`, create/open/delete by relative names, `Q$Delete`, `Q$Detach` (milestone 2)
 
 - `q9iol` (system state) with `Q9X_INPUT='hello\r'` and `Q9X_INPUT_DELAY=4`, with `Q9X_PARAMS=s` as a cross-check through a second path of its own – path lock and `cur_process` during and after a file manager call that sleeps; device locks
 
