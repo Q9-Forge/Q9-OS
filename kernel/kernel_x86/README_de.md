@@ -197,9 +197,14 @@ Dateimanager, sowie die Dienstprogramme zum Anhalten von Prozessen
 
 Die Stellen im Code sind mit `[PROVISIONAL]` markiert.
 
-- **Kein Speicherschutz:** Ring 3 verhindert privilegierte Befehle, aber
-  ohne Paging kann jeder Prozess jeden Speicher lesen und schreiben;
-  Zeigerargumente werden nicht geprüft.
+- **Kein Speicherschutz in Hardware:** Ring 3 verhindert privilegierte
+  Befehle, aber ohne Paging kann jeder Prozess jeden Speicher lesen und
+  schreiben. `Q$Chkmem` prüft dagegen Bereiche: Ein Prozess im
+  Benutzerzustand darf seinen eigenen Speicher nutzen (Daten und Stack,
+  `Q$Srqmem`-Blöcke, Bibliotheksdaten, Stacks seiner Threads), jedes Modul
+  lesen und Datenmodule schreiben; der Systemzustand darf alles. I/O-Manager
+  und Dateimanager prüfen damit die Puffer, die ihnen ein Programm übergibt
+  (Testmodul `q9iomp`).
 - **Dienste mit gesperrten Interrupts:** Interrupt-Routinen laufen auf dem
   Kernel-Stack des unterbrochenen Prozesses; Alarme werden direkt im Takt
   abgearbeitet. `Q$Sleep(1)` aus dem Systemzustand schläft deshalb einen

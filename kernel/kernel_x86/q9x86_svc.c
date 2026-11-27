@@ -5,7 +5,7 @@
 //               disabled, so a call is atomic with respect to the scheduler. Function codes and
 //               parameter blocks follow Q9/x86 (q9x86_svcnum.h).
 // Owner:        cla / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,7 @@
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Named constants instead of numbers                                       | cla
 // 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
+// 26-11-27| 0.13| Q$Chkmem checks the memory of user-state processes                      | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_alarm.h"
@@ -43,6 +44,7 @@
 #define SLEEP_FRAC_ONE   256U           /* Q$Sleep: fractions per second */
 #define IO_SERVICE_FIRST 0x80U          /* lowest I/O service number (counted separately) */
 #define NAME_BUFFER      64U            /* longest module name + 1 */
+#define CHKMEM_WRITE     0x02U          /* Q$Chkmem mode bit: write access */
 
 /*
  * Note: all segments are flat and there is no memory protection yet, so
@@ -1556,18 +1558,111 @@ static uint32_t svc_findpd(uint8_t *block, void *context)
 }
 
 //-------------------------------------------------------------------------------------------------
+// Function:     in_range
+// Description:  Whether a memory range lies completely inside a block.
+// Parameter:    uint32_t addr                    start of the range
+//               uint32_t size                    its size (not 0)
+//               const void *base                 start of the block (NULL = no block)
+//               size_t length                    size of the block
+// Return:       int                              non-zero when inside
+//-------------------------------------------------------------------------------------------------
+static int in_range(uint32_t addr, uint32_t size, const void *base, size_t length)
+{
+    uint32_t start = (uint32_t)base;
+
+    return base != NULL && addr >= start && size <= length && addr - start <= length - size;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     process_owns
+// Description:  Whether a range lies in memory of a process or of its thread group: the data and
+//               stack block, blocks from Q$Srqmem (also library data) and thread stacks.
+// Parameter:    Q9X_Process *p                   process or thread
+//               uint32_t addr                    start of the range
+//               uint32_t size                    its size (not 0)
+// Return:       int                              non-zero when owned
+//-------------------------------------------------------------------------------------------------
+static int process_owns(Q9X_Process *p, uint32_t addr, uint32_t size)
+{
+    Q9X_Process *main = Q9X_TaskOwner(p);
+    uint32_t i;
+
+    if (in_range(addr, size, main->memory, main->memory_size))
+        return 1;
+    for (i = 0U; i < Q9X_PROC_MEMBLOCKS; ++i) {
+        if (in_range(addr, size, main->blocks[i].address, main->blocks[i].size))
+            return 1;
+    }
+    if (main->threads == 0U)
+        return in_range(addr, size, p->thread_stack, p->thread_stack_size);
+    for (i = 1U; i <= Q9X_g.procs.capacity; ++i) {
+        Q9X_Process *q = Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)i);
+
+        if (q != NULL && Q9X_TaskOwner(q) == main &&
+            in_range(addr, size, q->thread_stack, q->thread_stack_size))
+            return 1;
+    }
+    return 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     module_owns
+// Description:  Whether a range lies in a module of the module directory: any module may be read,
+//               only data modules written.
+// Parameter:    uint32_t addr                    start of the range
+//               uint32_t size                    its size (not 0)
+//               int write                        non-zero for write access
+// Return:       int                              non-zero when allowed
+//-------------------------------------------------------------------------------------------------
+static int module_owns(uint32_t addr, uint32_t size, int write)
+{
+    const Q9X_ModDir *dir = &Q9X_g.moddir;
+    uint32_t i;
+
+    for (i = 0U; i < dir->capacity; ++i) {
+        const Q9X_ModDirEntry *e = &dir->entries[i];
+
+        if (e->module != NULL && in_range(addr, size, e->module, e->info.size) &&
+            (!write || e->info.type == Q9X_MT_DATA))
+            return 1;
+    }
+    return 0;
+}
+
+//-------------------------------------------------------------------------------------------------
 // Function:     svc_chkmem
-// Description:  Q$Chkmem: check that a process may access a memory range. Without memory
-//               protection every range is accessible.
-// Parameter:    uint8_t *block                   parameter block of the call
+// Description:  Q$Chkmem: check that a process may access a memory range. A process in system
+//               state may access everything. A process in user state may access its own memory
+//               (data and stack, Q$Srqmem blocks, library data, the stacks of its threads), read
+//               every module and write data modules. There is no memory protection in hardware
+//               yet: the check keeps services (the I/O manager, file managers) from working with
+//               a pointer the caller may not use.
+// Parameter:    uint8_t *block                   parameter block (Q9X_CHKMEM_*; process
+//                                                descriptor 0 = the caller)
 //               void *context                    register frame of the caller
-// Return:       uint32_t                         Q9_ERR_OK or an error code
+// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_BPADDR or Q9_ERR_IPRCID
 //-------------------------------------------------------------------------------------------------
 static uint32_t svc_chkmem(uint8_t *block, void *context)
 {
-    (void)block;
+    uint32_t size = Q9X_PbGet32(block, Q9X_CHKMEM_SIZE);
+    uint32_t mode = Q9X_PbGet16(block, Q9X_CHKMEM_MODE);
+    uint32_t addr = Q9X_PbGet32(block, Q9X_CHKMEM_ADDR);
+    const uint8_t *desc = (const uint8_t *)Q9X_PbGet32(block, Q9X_CHKMEM_PROC);
+    Q9X_Process *p = Q9X_g.sched.current;
+
     (void)context;
-    return Q9_ERR_OK;
+    if (desc != NULL) {
+        uint32_t id = Q9X_PbGet32(desc, Q9X_OD_ID);
+
+        p = id > Q9X_PID_MAX ? NULL : Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)id);
+        if (p == NULL)
+            return Q9_ERR_IPRCID;
+    }
+    if (size == 0U || !p->user_state)
+        return Q9_ERR_OK;
+    if (process_owns(p, addr, size) || module_owns(addr, size, (mode & CHKMEM_WRITE) != 0U))
+        return Q9_ERR_OK;
+    return Q9_ERR_BPADDR;
 }
 
 //-------------------------------------------------------------------------------------------------

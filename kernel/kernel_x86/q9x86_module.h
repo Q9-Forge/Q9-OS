@@ -4,7 +4,7 @@
 // Description:  Q9/x86 module header validation and initialized-data relocation primitives (raw
 //               byte access, host-testable).
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Named constants instead of numbers                                       | cla
+// 26-11-27| 0.12| Module type of data modules (Q9X_MT_DATA)                               | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_MODULE_H
@@ -53,6 +54,7 @@
 #define Q9X_MT_ANY     0x00U   /* wildcard for directory searches */
 #define Q9X_MT_PROGRAM 0x01U   /* program module */
 #define Q9X_MT_SUBROUTINE 0x02U /* subroutine library (Q$Slink) */
+#define Q9X_MT_DATA       0x04U /* data module */
 #define Q9X_MT_TRAPLIB    0x0BU /* trap handler (Q$Tlink) */
 #define Q9X_MH_INIT    0x3CU   /* u32 offset to the init routine (trap handler) */
 #define Q9X_MH_TERM    0x40U   /* u32 offset to its term routine */

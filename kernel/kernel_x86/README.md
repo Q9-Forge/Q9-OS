@@ -192,9 +192,13 @@ the system debugger (`Q$Sysdbg`).
 
 The places in the code are marked with `[PROVISIONAL]`.
 
-- **No memory protection:** ring 3 prevents privileged instructions, but
-  without paging every process can read and write all memory; pointer
-  arguments are not checked.
+- **No memory protection in hardware:** ring 3 prevents privileged
+  instructions, but without paging every process can read and write all
+  memory. `Q$Chkmem` does check ranges, though: a process in user state may
+  use its own memory (data and stack, `Q$Srqmem` blocks, library data, the
+  stacks of its threads), read every module and write data modules; system
+  state may use everything. I/O manager and file managers check the buffers
+  a program hands them with it (test module `q9iomp`).
 - **Services with interrupts disabled:** interrupt routines run on the
   kernel stack of the interrupted process; alarms are handled directly in
   the clock tick. `Q$Sleep(1)` from system state therefore sleeps one tick
