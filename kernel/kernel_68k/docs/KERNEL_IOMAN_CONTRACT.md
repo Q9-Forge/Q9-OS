@@ -85,6 +85,9 @@ path.
    and `Q$AProc` does not switch at once; the switch follows at the first tick after the
    service. The manager, the file managers and the drivers therefore need no locks of their
    own; they give up the CPU only by sleeping (`Q$Sleep`, `Q$IOQu`) or by ending the service.
+9. `Q$SGetSt` ($92) takes a system path number in `D0.w`, not a process path. When the manager
+   installs it, the trap path passes every call to the manager without looking at the process
+   path table; the kernel's own handler is used only while no manager has installed it.
 
 ## 6. Check against the generated 68k code
 

@@ -17,6 +17,7 @@
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-26| 0.11| Name entries on an attached device, Q$Dup, close with several users      | cla
 // 26-11-26| 0.12| Q$GetStt SS_OPT and SS_DEVNM answered by the I/O manager                 | cla
+// 26-11-27| 0.13| Q$SGetSt on a system path number                                         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9IOMAN_68K_PATHDESC_H
@@ -91,6 +92,9 @@ Q9IOMAN_Status q9ioman_68k_devpath_open(Q9IOMAN_DevPathTable *table, const char 
 Q9IOMAN_Status q9ioman_68k_devpath_call(Q9IOMAN_DevPathTable *table, Q9IOMAN_u16 path,
                                         Q9IOMAN_u16 callcode, Q9IOMAN_Addr frame,
                                         const Q9IOMAN_Caller *caller, Q9IOMAN_u16 *error);
+Q9IOMAN_Status q9ioman_68k_devpath_sgetst(Q9IOMAN_DevPathTable *table, Q9IOMAN_u16 path,
+                                          Q9IOMAN_Addr frame, const Q9IOMAN_Caller *caller,
+                                          Q9IOMAN_u16 *error);
 Q9IOMAN_Status q9ioman_68k_devpath_close(Q9IOMAN_DevPathTable *table, Q9IOMAN_u16 path,
                                          Q9IOMAN_Addr frame, const Q9IOMAN_Caller *caller,
                                          Q9IOMAN_u16 *error);

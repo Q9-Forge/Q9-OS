@@ -19,6 +19,7 @@
 * 26-11-26| 0.13| Q$PErr, Q$IOQu, Q$IODel                                                  | cla
 * 26-11-26| 0.14| System start through service calls (kernel-built frames)                 | cla
 * 26-11-26| 0.15| Q$IOQu through registers: file managers call it without a frame          | cla
+* 26-11-27| 0.16| Q$SGetSt (system path number, both tables)                               | cla
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * Path numbers: a program sees process path numbers 0..31, the index into the path table of
@@ -60,6 +61,7 @@ Q9_IO_WRITLN    equ     $8c
 Q9_IO_GETSTT    equ     $8d
 Q9_IO_SETSTT    equ     $8e
 Q9_IO_CLOSE     equ     $8f
+Q9_IO_SGETST    equ     $92
 
 Q9_ERR_PTHFUL   equ     $c8             path table full
 Q9_ERR_BPNUM    equ     $c9             bad path number
@@ -212,6 +214,9 @@ Q9IOMAN_SvChgDir:
 Q9IOMAN_SvDelete:
         dc.w    Q9_IO_DELETE
         dc.w    Q9IOMAN_Delete-Q9IOMAN_SvDelete-4
+Q9IOMAN_SvSGetSt:
+        dc.w    Q9_IO_SGETST
+        dc.w    Q9IOMAN_SGetSt-Q9IOMAN_SvSGetSt-4
 Q9IOMAN_SvLoad:
         dc.w    Q9_SVC_LOAD
         dc.w    Q9IOMAN_Load-Q9IOMAN_SvLoad-4
@@ -230,7 +235,8 @@ Q9IOMAN_SvIODel:
 * Function:     Q9IOMAN_Open .. Q9IOMAN_Detach
 * Description:  Service entries. Each loads its service number into D0 and continues in the
 *               handler for its kind: name services (open, create), path services (all calls
-*               with a path number in D0.w) and device services (attach, detach).
+*               with a path number in D0.w) and device services (attach, detach). Q$SGetSt
+*               takes a system path number, so it skips the process path table.
 * Parameter:    A5                               register frame of the caller
 * Return:       D0/D1/A0 from the frame; carry clear on success, set on failure
 *--------------------------------------------------------------------------------------------------
@@ -277,6 +283,9 @@ Q9IOMAN_ChgDir:
         bra     Q9IOMAN_DeviceSvc
 Q9IOMAN_Delete:
         move.w  #Q9_IO_DELETE,d0
+        bra     Q9IOMAN_DeviceSvc
+Q9IOMAN_SGetSt:
+        move.w  #Q9_IO_SGETST,d0        D0.w of the frame is already a system path number
         bra     Q9IOMAN_DeviceSvc
 Q9IOMAN_Load:
         move.w  #Q9_SVC_LOAD,d0

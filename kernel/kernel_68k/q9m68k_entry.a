@@ -19,6 +19,7 @@
 * 26-11-26| 0.13| Q$ChgDir: access mode bits, relative names                               | cla
 * 26-11-26| 0.14| Q$SRqMem/Q$SRqCMem: only a TRAP from user state gives the block to the    | cla
 *         |     | process (system code allocates for the system)                           |
+* 26-11-27| 0.15| Q$SGetSt ($92) goes to the I/O manager when it installed the service    | cla
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * Registers at entry (set by the boot ROM): D0 total RAM size, D1 CPU type, D3 boot flags,
@@ -2679,6 +2680,16 @@ Q9M_DbgLogEntryImpl_Skip:
         tst.b   (a4)
         movea.l Q9M_TrapA4Save,a4                       * A4 back unchanged
         bne     Q9M_TrapCallExternal
+* Q$SGetSt ($92) takes a system path number, not a process path: it goes to the I/O manager
+* whenever the manager installed it (as in the reference system, where it is an IOMan service);
+* only without a manager entry the native handler stays.
+        cmpi.w  #$92,($1370).w
+        bne.s   Q9M_TrapNotSGetSt
+        tst.l   (Q9M_MgrRoutineTable+($92-$80)*4).l
+        beq     Q9M_TrapOwnHandler
+        move.l  (Q9M_MgrRoutineTable+($92-$80)*4).l,Q9M_TrapHandlerScratch
+        bra     Q9M_TrapCallExternal
+Q9M_TrapNotSGetSt:
 * Path based I/O calls ($82 Q$Dup, $88..$8F Seek/Read/Write/ReadLn/WritLn/GetStt/SetStt/Close)
 * check whether the path belongs to the I/O manager.
         cmpi.w  #$82,($1370).w

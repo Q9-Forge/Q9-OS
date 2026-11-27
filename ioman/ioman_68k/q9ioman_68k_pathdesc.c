@@ -24,6 +24,7 @@
 // 26-11-26| 0.11| Q$GetStt SS_OPT and SS_DEVNM answered here                                | cla
 // 26-11-26| 0.12| File manager calls pass their service number; SS_DEVNM not forwarded     | cla
 // 26-11-26| 0.13| Path busy: wait for PD_CPR, free it after the call (reference manager)   | cla
+// 26-11-27| 0.14| Q$SGetSt: SS_OPT and SS_DEVNM on a system path number (reference)       | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_68k_pathdesc.h"
@@ -503,6 +504,47 @@ Q9IOMAN_Status q9ioman_68k_devpath_call(Q9IOMAN_DevPathTable *table, Q9IOMAN_u16
     code = pd_fm_call(slot->pd, entry, frame, caller, callcode);
     *error = (Q9IOMAN_u16)code;
     return code == 0 ? Q9IOMAN_OK : Q9IOMAN_E_UNSUPPORTED_OPERATION;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     q9ioman_68k_devpath_sgetst
+// Description:  Q$SGetSt: Q$GetStt on a system path number, as the reference manager does it.
+//               Only SS_OPT and SS_DEVNM are known, both answered here; the file manager is
+//               not called, any other code is E$UnkSvc. SS_OPT is allowed only to the super
+//               user (group/user 0) and the process that opened the path (PD_OWN).
+// Parameter:    Q9IOMAN_DevPathTable *table      path table
+//               Q9IOMAN_u16 path                 system path number
+//               Q9IOMAN_Addr frame               caller's register frame (D1.w code, A0 buffer)
+//               const Q9IOMAN_Caller *caller     calling process
+//               Q9IOMAN_u16 *error               receives the Q9 error number, 0 on success
+// Return:       Q9IOMAN_Status                   Q9IOMAN_OK or the failure status
+//-------------------------------------------------------------------------------------------------
+Q9IOMAN_Status q9ioman_68k_devpath_sgetst(Q9IOMAN_DevPathTable *table, Q9IOMAN_u16 path,
+                                          Q9IOMAN_Addr frame, const Q9IOMAN_Caller *caller,
+                                          Q9IOMAN_u16 *error)
+{
+    Q9IOMAN_DevPath *slot;
+    Q9IOMAN_u32 code;
+
+    if (error == 0)
+        return Q9IOMAN_E_INVALID_ARGUMENT;
+    *error = Q9_ERR_BPNUM;
+    slot = pd_lookup(table, path);
+    if (slot == 0 || caller == 0)
+        return Q9IOMAN_E_INVALID_PATH;
+    code = pd_get32(frame, Q9IOMAN_FRAME_D1) & 0xffffUL;
+    if (code != Q9IOMAN_SS_OPT && code != Q9IOMAN_SS_DEVNM) {
+        *error = Q9_ERR_UNKSVC;
+        return Q9IOMAN_E_UNSUPPORTED_OPERATION;
+    }
+    if (code == Q9IOMAN_SS_OPT && caller->user != 0 &&
+        caller->user != pd_get32(slot->pd, Q9IOMAN_PD_USER)) {
+        *error = Q9_ERR_PERMIT;
+        return Q9IOMAN_E_UNSUPPORTED_OPERATION;
+    }
+    pd_answer_status(slot, frame);
+    *error = 0;
+    return Q9IOMAN_OK;
 }
 
 //-------------------------------------------------------------------------------------------------

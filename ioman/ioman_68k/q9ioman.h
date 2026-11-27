@@ -14,6 +14,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-24| 0.11| Status and error numbers for the 68k device layer                        | cla
+// 26-11-27| 0.12| E$Permit                                                                 | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9IOMAN_H
@@ -39,6 +40,7 @@ typedef enum {
 // Q9 error numbers returned to the caller of an I/O service. They are part of the Q9
 // interface (existing programs test them) and are the same on every CPU.
 #ifndef Q9_ERR_PTHFUL
+#define Q9_ERR_PERMIT  0xA4U   // only the owner or the super user may do this
 #define Q9_ERR_PTHFUL  0xC8U   // path table full
 #define Q9_ERR_BPNUM   0xC9U   // bad path number
 #define Q9_ERR_BMODE   0xCBU   // bad I/O mode
