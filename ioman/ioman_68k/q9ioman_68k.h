@@ -15,6 +15,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-24| 0.11| Q$Attach/Q$Detach numbers, more register frame offsets                   | cla
+// 26-11-27| 0.12| Q$SGetSt number                                                          | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9IOMAN_68K_H
@@ -38,6 +39,7 @@
 #define Q9_IO_GETSTT  0x8DU    // Q$GetStt
 #define Q9_IO_SETSTT  0x8EU    // Q$SetStt
 #define Q9_IO_CLOSE   0x8FU    // Q$Close
+#define Q9_IO_SGETST  0x92U    // Q$SGetSt (system path number)
 
 // Byte offsets in the 72-byte service register frame of the 68k kernel (big endian).
 #define Q9IOMAN_R_D0   0x00

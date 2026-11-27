@@ -18,6 +18,7 @@
 * 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 * 26-11-26| 0.11| Section par: two children use /dd at the same time                        | cla
 * 26-11-26| 0.12| Section file: makdir, create, write, seek, status, delete, chgdir          | cla
+* 26-11-27| 0.13| Section file: Q$SGetSt on the system path number                         | cla
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * Sections:
@@ -61,8 +62,11 @@ Q9_IO_WRITLN    equ     $8c
 Q9_IO_GETSTT    equ     $8d
 Q9_IO_SETSTT    equ     $8e
 Q9_IO_CLOSE     equ     $8f
+Q9_IO_SGETST    equ     $92
 Q9_SS_SIZE      equ     2               status code: file size (D2.l)
 Q9_SS_POS       equ     5               status code: file position (D2.l)
+Q9_SS_OPT       equ     0               status code: option section (128 bytes at A0)
+Q9_SS_DEVNM     equ     14              status code: device name (32 bytes at A0)
 
 Q9_LINK_DESC    equ     $0f00           link type: device descriptor
 Q9_LINK_FMGR    equ     $0d00           link type: file manager
@@ -82,6 +86,7 @@ ET_TERM_PORT    equ     $fffff000       port of the console descriptor
 ET_NIL_PORT     equ     $ff000000       port of the "nil" descriptor
 ET_STD_MARK     equ     $7ffe           placeholder for the standard paths 0..2
 ET_BUF_SIZE     equ     48
+ET_OPT_SIZE     equ     128             option section of a path descriptor (SS_Opt)
 ET_PAR_ROUNDS   equ     8               par: open/read/close rounds of each child
 ET_FILE_ATTR    equ     $1b             file: attributes pw pr w r
 ET_FILE_CUT     equ     4               file: size set with SS_Size
@@ -557,6 +562,47 @@ ET_FiCreated:
         dc.w    Q9_IO_GETSTT
         bsr     ET_D2
         lea     ET_TxFiSz(pc),a0
+        bsr     ET_Say
+* Q$SGetSt takes the system path number: SS_DevNm, SS_Opt (device type byte), SS_Size unknown.
+        bsr     ET_Regs
+        bsr     ET_PathWord
+        andi.w  #$7fff,d1
+        move.w  d1,d4                           D4 = system path number of the file
+        move.w  d4,d0
+        moveq   #Q9_SS_DEVNM,d1
+        movea.l a2,a0
+        clr.l   (a0)
+        trap    #0
+        dc.w    Q9_IO_SGETST
+        bcs.s   ET_FiSgDevDone                  D1 = error
+        lea     ET_DevDD(pc),a0
+        moveq   #3,d0
+        bsr     ET_Compare
+ET_FiSgDevDone:
+        lea     ET_TxFiSgDev(pc),a0
+        bsr     ET_Say
+        move.w  d4,d0
+        moveq   #Q9_SS_OPT,d1
+        lea     -ET_OPT_SIZE(sp),sp             SS_Opt fills 128 bytes, more than the read buffer
+        movea.l sp,a0
+        move.b  #$ff,(a0)
+        trap    #0
+        dc.w    Q9_IO_SGETST
+        bcs.s   ET_FiSgOptDone                  D1 = error
+        moveq   #0,d1
+        move.b  (sp),d1                         PD_DTP: 1 = RBF
+ET_FiSgOptDone:
+        lea     ET_OPT_SIZE(sp),sp
+        lea     ET_TxFiSgOpt(pc),a0
+        bsr     ET_Say
+        move.w  d4,d0
+        moveq   #Q9_SS_SIZE,d1
+        trap    #0
+        dc.w    Q9_IO_SGETST
+        bcs.s   ET_FiSgSzDone
+        moveq   #0,d1
+ET_FiSgSzDone:
+        lea     ET_TxFiSgSz(pc),a0
         bsr     ET_Say
         move.w  d7,d0
         moveq   #Q9_SS_SIZE,d1
@@ -1109,6 +1155,9 @@ ET_TxFiPos:     dc.b    "file pos=",0
 ET_TxFiSk:      dc.b    "file sk cc=",0
 ET_TxFiRd:      dc.b    "file rd n=",0
 ET_TxFiOk:      dc.b    "file rd ok=",0
+ET_TxFiSgDev:   dc.b    "file sg dev=",0
+ET_TxFiSgOpt:   dc.b    "file sg opt=",0
+ET_TxFiSgSz:    dc.b    "file sg sz err=",0
 ET_TxFiSz:      dc.b    "file sz=",0
 ET_TxFiSs:      dc.b    "file ss cc=",0
 ET_TxFiSz2:     dc.b    "file sz2=",0

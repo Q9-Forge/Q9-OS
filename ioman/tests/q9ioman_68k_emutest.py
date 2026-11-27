@@ -17,6 +17,7 @@
 # 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 # 26-11-26| 0.11| Section par                                                              | cla
 # 26-11-26| 0.12| Section file                                                             | cla
+# 26-11-27| 0.13| Section file: Q$SGetSt                                                   | cla
 #---------+-----+--------------------------------------------------------------------------+------
 
 import re
@@ -91,6 +92,9 @@ EXPECTED = [
     ('file rd n=0B', 'read returns the 11 bytes'),
     ('file rd ok=01', 'data = written text'),
     ('file sz=0B', 'GetStt SS_Size: file size 11'),
+    ('file sg dev=01', 'SGetSt SS_DevNm on the system path: "dd"'),
+    ('file sg opt=01', 'SGetSt SS_Opt: device type RBF'),
+    ('file sg sz err=D0', 'SGetSt of another code: E$UnkSvc (reference manager)'),
     ('file ss cc=00', 'SetStt SS_Size 4'),
     ('file sz2=04', 'GetStt SS_Size: file size 4'),
     ('file cl cc=00', 'close without error'),

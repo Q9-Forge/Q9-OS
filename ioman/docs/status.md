@@ -2,8 +2,8 @@
 
 German version: [status_de.md](status_de.md)
 
-As of 2026-11-26. "Emulator" means checked by `tests/q9ioman_68k_emutest.a` on the 68k kernel
-(both kernel variants, 80 checks, run by `kernel/kernel_68k/tools/ioman_emu_test.sh`); "host" means checked by the host tests.
+As of 2026-11-27. "Emulator" means checked by `tests/q9ioman_68k_emutest.a` on the 68k kernel
+(both kernel variants, 83 checks, run by `kernel/kernel_68k/tools/ioman_emu_test.sh`); "host" means checked by the host tests.
 
 ## Services received from the kernel
 
@@ -19,7 +19,7 @@ As of 2026-11-26. "Emulator" means checked by `tests/q9ioman_68k_emutest.a` on t
 | `Q$Dup` | done | user count in the path descriptor; close by the last user only; image test |
 | `Q$ChgDir` | done | file manager checks the directory; the manager keeps the device at `$148`/`$158` of the process; image test, emulator (relative create afterwards) |
 | `Q$MakDir`, `Q$Delete` | done | name entry of the file manager; emulator (RBF) |
-| `Q$SGetSt` | open | system-wide status; purpose and contract to be defined |
+| `Q$SGetSt` | done | `Q$GetStt` on a system path number, as in the reference manager: only `SS_Opt` (owner or super user, else `E$Permit`) and `SS_DevNm`, answered by the manager; the file manager is not called, any other code is `E$UnkSvc`; host, emulator |
 
 `Q$Load` is done: it always searches the execution directory (the shell passes `$80` without
 the execution bit); every module of the file is entered with `Q$VModul`, the first is linked
@@ -78,14 +78,20 @@ path.
 ## Open items
 
 - x86 binding of the manager.
+- **I/O calls from system state.** The reference manager installs a second entry for system
+  state (`$8082`..`$808F`); checked for `Q$GetStt`, it takes a system path number in `D0.w`
+  and skips the process path table. This manager has one entry for both states, which always
+  reads a process path. Code that calls I/O services in system state with system path numbers
+  therefore does not work yet. Found while adding `Q$SGetSt`.
 
-## Design questions
+## Design decisions for the first release
 
-- **Control commands:** through `Q$SetStt` with their own status codes, or through a
-  separate command channel? Current preference: `Q$SetStt` for control, `Q$Read`/`Q$Write`
-  only for data.
-- **Asynchronous I/O:** all calls are synchronous. Buffers and frames belong to the caller and
-  must stay valid until the call returns; the manager keeps no copies. Asynchronous calls
-  would need their own request lifetime, completion and cancel.
-- **Address checks:** buffers are passed as addresses. A real range and rights check needs
-  memory protection in the kernel.
+The first release does what OS-9 does; extensions and improvements come after it.
+
+- **Control commands:** through `Q$SetStt` with status codes, as in OS-9; `Q$Read`/`Q$Write`
+  only for data. No separate command channel.
+- **Asynchronous I/O:** none, as in OS-9. All calls are synchronous; a waiting driver lets its
+  process sleep until the interrupt wakes it. Buffers and frames belong to the caller and must
+  stay valid until the call returns; the manager keeps no copies.
+- **Address checks:** none, as in OS-9 without memory protection. Buffers are used as passed.
+  A range and rights check belongs to a kernel with memory protection.

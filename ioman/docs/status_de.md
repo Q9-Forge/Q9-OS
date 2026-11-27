@@ -2,8 +2,8 @@
 
 Englische Originalfassung: [status.md](status.md)
 
-Stand 2026-11-26. „Emulator“ heißt geprüft durch `tests/q9ioman_68k_emutest.a` auf dem 68k-Kernel
-(beide Kernelvarianten, 80 Prüfungen, gestartet mit `kernel/kernel_68k/tools/ioman_emu_test.sh`);
+Stand 2026-11-27. „Emulator“ heißt geprüft durch `tests/q9ioman_68k_emutest.a` auf dem 68k-Kernel
+(beide Kernelvarianten, 83 Prüfungen, gestartet mit `kernel/kernel_68k/tools/ioman_emu_test.sh`);
 „Host“ heißt geprüft durch die Hosttests.
 
 ## Dienste, die der Manager vom Kernel bekommt
@@ -20,7 +20,7 @@ Stand 2026-11-26. „Emulator“ heißt geprüft durch `tests/q9ioman_68k_emutes
 | `Q$Dup` | fertig | Benutzerzähler im Pfaddeskriptor; Close erst durch den letzten Benutzer; Image-Test |
 | `Q$ChgDir` | fertig | der Dateimanager prüft das Verzeichnis; der Manager hält das Gerät bei `$148`/`$158` des Prozesses; Image-Test, Emulator (danach Create mit relativem Namen) |
 | `Q$MakDir`, `Q$Delete` | fertig | Namenseinsprung des Dateimanagers; Emulator (RBF) |
-| `Q$SGetSt` | offen | systemweiter Status; Zweck und Vertrag noch festzulegen |
+| `Q$SGetSt` | fertig | `Q$GetStt` über eine Systempfadnummer, wie beim Referenz-Manager: nur `SS_Opt` (Besitzer oder Superuser, sonst `E$Permit`) und `SS_DevNm`, vom Manager beantwortet; der Dateimanager wird nicht gerufen, jeder andere Code ergibt `E$UnkSvc`; Host, Emulator |
 
 `Q$Load` ist fertig: Es sucht immer im Ausführungsverzeichnis (die Shell übergibt `$80` ohne
 Ausführungsbit); jedes Modul der Datei wird mit `Q$VModul` eingetragen, das erste gelinkt
@@ -81,13 +81,21 @@ Datei). Der Abschnitt `par` des Emulatortests lässt zwei Prozesse abwechselnd e
 ## Offene Punkte
 
 - x86-Anbindung des Managers.
+- **I/O-Aufrufe aus dem Systemzustand.** Der Referenz-Manager meldet für den Systemzustand einen
+  zweiten Einsprung an (`$8082`..`$808F`); geprüft an `Q$GetStt` nimmt er in `D0.w` eine
+  Systempfadnummer und übergeht die Pfadtabelle des Prozesses. Dieser Manager hat einen Einsprung
+  für beide Zustände, der immer einen Prozesspfad liest. Code, der I/O-Dienste im Systemzustand
+  mit Systempfadnummern ruft, funktioniert deshalb noch nicht. Gefunden beim Einbau von
+  `Q$SGetSt`.
 
-## Entwurfsfragen
+## Entwurfsentscheidungen für das erste Release
 
-- **Steuerbefehle:** über `Q$SetStt` mit eigenen Statuscodes oder über einen eigenen Befehlskanal?
-  Derzeitige Neigung: `Q$SetStt` für Steuerung, `Q$Read`/`Q$Write` nur für Daten.
-- **Asynchrone I/O:** Alle Aufrufe sind synchron. Puffer und Rahmen gehören dem Aufrufer und müssen
-  gültig bleiben, bis der Aufruf zurückkehrt; der Manager behält keine Kopien. Asynchrone Aufrufe
-  bräuchten eine eigene Lebensdauer der Anforderung, Abschlussmeldung und Abbruch.
-- **Adressprüfungen:** Puffer werden als Adressen übergeben. Eine echte Bereichs- und Rechteprüfung
-  braucht Speicherschutz im Kernel.
+Das erste Release macht, was OS-9 macht; Erweiterungen und Verbesserungen kommen danach.
+
+- **Steuerbefehle:** über `Q$SetStt` mit Statuscodes wie bei OS-9; `Q$Read`/`Q$Write` nur für
+  Daten. Kein eigener Befehlskanal.
+- **Asynchrone I/O:** keine, wie bei OS-9. Alle Aufrufe sind synchron; ein wartender Treiber
+  legt seinen Prozess schlafen, bis der Interrupt ihn weckt. Puffer und Rahmen gehören dem
+  Aufrufer und müssen gültig bleiben, bis der Aufruf zurückkehrt; der Manager behält keine Kopien.
+- **Adressprüfungen:** keine, wie bei OS-9 ohne Speicherschutz. Puffer werden so benutzt, wie sie
+  übergeben werden. Eine Bereichs- und Rechteprüfung gehört zu einem Kernel mit Speicherschutz.

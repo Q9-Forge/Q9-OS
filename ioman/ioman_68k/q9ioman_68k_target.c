@@ -30,6 +30,7 @@
 // 26-11-26| 0.15| Device table in system memory, size from M$DevCnt of the init module     | cla
 // 26-11-26| 0.16| Q$IOQu through registers (q9ioman_68k_ioqu_entry)                       | cla
 // 26-11-26| 0.17| Absolute open/create: D1 and SR restored after the backend attempt       | cla
+// 26-11-27| 0.18| Q$SGetSt                                                                 | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_68k.h"
@@ -356,6 +357,12 @@ static Q9IOMAN_Status target_service(Q9IOMAN_u16 callcode, unsigned char *frame,
     path = q9ioman_frame_read16(frame, Q9IOMAN_R_D0 + 2);
     if (callcode == Q9_IO_DUP) {
         status = q9ioman_68k_devpath_dup(&target_table, path, &error);
+        return status == Q9IOMAN_OK ? status : target_fail(frame, status, error);
+    }
+    if (callcode == Q9_IO_SGETST) {
+        // D0.w is already a system path number; backend paths have no path descriptor.
+        status = q9ioman_68k_devpath_sgetst(&target_table, path, (Q9IOMAN_Addr)frame, &caller,
+                                            &error);
         return status == Q9IOMAN_OK ? status : target_fail(frame, status, error);
     }
     if (!q9ioman_68k_is_devpath(path))

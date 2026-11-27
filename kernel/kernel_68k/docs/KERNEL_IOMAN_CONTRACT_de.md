@@ -86,6 +86,9 @@ gewöhnliches `Q$Close` abgesetzt.
    `Q$AProc` schaltet nicht sofort um; die Umschaltung folgt beim ersten Tick nach dem Dienst. Der
    Manager, die Dateimanager und die Treiber brauchen deshalb keine eigenen Sperren; sie geben die
    CPU nur durch Schlafen (`Q$Sleep`, `Q$IOQu`) oder durch das Ende des Dienstes ab.
+9. `Q$SGetSt` ($92) bekommt in `D0.w` eine Systempfadnummer, keinen Prozesspfad. Hat der Manager
+   den Dienst angemeldet, gibt der Trap-Pfad jeden Aufruf an ihn weiter, ohne die Pfadtabelle des
+   Prozesses anzusehen; der eigene Handler des Kernels gilt nur, solange kein Manager ihn anmeldet.
 
 ## 6. Prüfung gegen den erzeugten 68k-Code
 

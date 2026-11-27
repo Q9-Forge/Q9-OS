@@ -15,6 +15,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-27| 0.11| Q$SGetSt: codes, owner check, no file manager call                       | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include <stdio.h>
@@ -480,6 +481,7 @@ static void test_paths(void)
     const unsigned char *pd2;
     const unsigned char *statics;
     Q9IOMAN_Addr fm = (Q9IOMAN_Addr)mod_fm;
+    unsigned char sframe[0x48];
 
     sim_reset();
     q9ioman_68k_devtab_init(devices, 2);
@@ -543,6 +545,36 @@ static void test_paths(void)
     expect("unknown path rejected",
            q9ioman_68k_devpath_call(&t, 35, 0x89, 0x2000, &caller, &error) ==
                Q9IOMAN_E_INVALID_PATH && error == Q9_ERR_BPNUM);
+
+    // Q$SGetSt: frame with D1.w = status code and A0 = 0 (no buffer; only the checks matter).
+    memset(sframe, 0, sizeof(sframe));
+    sframe[Q9IOMAN_FRAME_D1 + 3] = (unsigned char)Q9IOMAN_SS_DEVNM;
+    sim_fm_entry = 0;
+    caller.user = 0x00030004UL;
+    expect("sgetst devnm for anyone",
+           q9ioman_68k_devpath_sgetst(&t, p1, (Q9IOMAN_Addr)sframe, &caller, &error) ==
+               Q9IOMAN_OK && error == 0);
+    sframe[Q9IOMAN_FRAME_D1 + 3] = (unsigned char)Q9IOMAN_SS_OPT;
+    expect("sgetst opt refused to another user",
+           q9ioman_68k_devpath_sgetst(&t, p1, (Q9IOMAN_Addr)sframe, &caller, &error) !=
+               Q9IOMAN_OK && error == Q9_ERR_PERMIT);
+    caller.user = 0x00010002UL;
+    expect("sgetst opt for the owner",
+           q9ioman_68k_devpath_sgetst(&t, p1, (Q9IOMAN_Addr)sframe, &caller, &error) ==
+               Q9IOMAN_OK && error == 0);
+    caller.user = 0;
+    expect("sgetst opt for the super user",
+           q9ioman_68k_devpath_sgetst(&t, p1, (Q9IOMAN_Addr)sframe, &caller, &error) ==
+               Q9IOMAN_OK && error == 0);
+    sframe[Q9IOMAN_FRAME_D1 + 3] = 2;               // SS_Size: file manager business
+    expect("sgetst other code unknown",
+           q9ioman_68k_devpath_sgetst(&t, p1, (Q9IOMAN_Addr)sframe, &caller, &error) !=
+               Q9IOMAN_OK && error == Q9_ERR_UNKSVC);
+    expect("sgetst unknown path",
+           q9ioman_68k_devpath_sgetst(&t, 35, (Q9IOMAN_Addr)sframe, &caller, &error) ==
+               Q9IOMAN_E_INVALID_PATH && error == Q9_ERR_BPNUM);
+    expect("sgetst never calls the file manager", sim_fm_entry == 0);
+    caller.user = 0x00010002UL;
 
     expect("close tail path",
            q9ioman_68k_devpath_close(&t, p1, 0x3000, &caller, &error) == Q9IOMAN_OK);
