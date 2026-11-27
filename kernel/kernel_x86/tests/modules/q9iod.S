@@ -5,14 +5,17 @@
 //               RAM disk "/r0" (file manager rbf): attach (keeps the RAM disk alive), find it in the
 //               device list (Q$GetDL), create and
 //               write a file, open it again and read its path options (Q$GetStt with the path
-//               option code; value = copied size), read the line back, make a directory, change into it and back to the root,
+//               option code; value = copied size), read the line back, open it for update (position,
+//               read, position, seek back, read, size, truncate to 4 bytes, size), create the same
+//               name again: refused with FAM_NOCREATE (E$CEF), without it created again with size
+//               0, make a directory, change into it and back to the root,
 //               create, open and delete a file by a relative name, delete the first file by a
 //               relative name, check that it is gone, detach. Every
 //               step is reported on the kernel console with its error number ("q9iod: <step> 00
 //               <value>"); the process ends with the error number of the first failing step that
 //               must succeed, 0 when all pass.
 // Owner:        cla / afoe
-// Version:      0.13
+// Version:      0.14
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -24,6 +27,7 @@
 // 26-11-26| 0.11| Device list through Q$GetDL                                              | cla
 // 26-11-26| 0.12| Path options of a file (rbf needs at least 88 bytes)                     | afoe
 // 26-11-26| 0.13| Attach shows 01 for a device table entry instead of its address        | afoe
+// 26-11-27| 0.14| Position, seek, size, truncate, second create of an existing name       | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
@@ -41,6 +45,8 @@
 #define Q9_IO_MAKDIR     158
 #define Q9_IO_OPEN       159
 #define Q9_IO_READLN     161
+#define Q9_IO_SEEK       162
+#define Q9_IO_SETSTAT    163
 #define Q9_IO_WRITLN     165
 #define NAME_NAME    12         /* open, create, makdir, chgdir, delete, attach: u32 name */
 #define NAME_MODE    16         /* u16 access mode */
@@ -64,25 +70,36 @@
 #define RW_BUF       16         /* u32 buffer */
 #define RW_COUNT     20         /* in/out: u32 byte count */
 #define RW_SIZE      24
-#define STT_PATH     12         /* getstat: u32 path number */
+#define STT_PATH     12         /* getstat, setstat: u32 path number */
 #define STT_CODE     16         /* u16 status code */
 #define STT_PARAM    18         /* u32 parameter block of the code */
 #define STT_SIZE     22
+#define SEEK_PATH    12         /* seek: u32 path number */
+#define SEEK_OFFSET  16         /* u32 new file position */
+#define SEEK_SIZE    20
 #define SS_PATHOPT   0x00       /* status code: path options */
+#define SS_SIZE      0x02       /* status code: file size ({u32 size}) */
+#define SS_POS       0x05       /* status code: file position ({u32 position}) */
+#define SEEK_TO      4          /* position for the seek step */
+#define TRUNC_TO     4          /* size after the truncate step */
 #define CLOSE_PATH   12
 #define CLOSE_SIZE   16
 #define MODE_READ    1          /* access mode: read */
 #define MODE_WRITE   2          /* access mode: write */
 #define MODE_UPDATE  3          /* read and write */
+#define MODE_NOCREATE 0x0400    /* create: refuse an existing file (FAM_NOCREATE); without it
+                                   rbf of OS-9000 creates the file again, empty */
 #define PERM_RW      0x0303     /* owner and public read and write */
 #define PERM_DIR     0x0777     /* directory: read, write and search for owner, group and public */
 #define ERR_PNNF     0xd8       /* expected error: path name not found */
+#define ERR_CEF      0xda       /* expected error: creating an existing file */
 
 /* Work area on the stack (EDI). */
 #define W_BLOCK      0          /* parameter block, 40 bytes */
 #define W_PATH       40         /* path of the current step */
 #define W_RESULT     44         /* error of the first failing step */
 #define W_DEV        48         /* device table entry from Q$Attach */
+#define W_STATPB     52         /* sub-block of SS_POS and SS_SIZE: u32 value */
 #define W_MSG        64         /* report line, 32 bytes */
 #define W_BUF        96         /* read buffer, 64 bytes */
 #define W_OPTPB      160        /* option block: u32 size, u32 buffer */
@@ -131,7 +148,19 @@ st_chdup:  .ascii "chdroot "
 st_delabs: .ascii "delete  "
 st_gone:   .ascii "gone    "
 st_gsopt:  .ascii "getstat "
-hex:       .ascii "0123456789abcdef"
+st_opupd:  .ascii "openupd "
+st_pos:    .ascii "pos     "
+st_rdline: .ascii "rdline  "
+st_posend: .ascii "posend  "
+st_seek:   .ascii "seek    "
+st_rdseek: .ascii "rdseek  "
+st_size:   .ascii "size    "
+st_trunc:  .ascii "truncate"
+st_size4:  .ascii "sizetrun"
+st_crdup:  .ascii "crdup   "
+st_recr:   .ascii "recreate"
+st_sizenew:.ascii "sizenew "
+hex:     .ascii "0123456789abcdef"
 
     .balign 4
 //-------------------------------------------------------------------------------------------------
@@ -395,6 +424,115 @@ getdl_report:
     call close
 no_read:
 
+    // open it for update: position, read, seek back, read again, size, truncate
+    movl $Q9_IO_OPEN, %eax
+    movl $(file_abs - base), %ebx
+    movl $MODE_UPDATE, %ecx
+    movl $OPEN_SIZE, %edx
+    call name_call
+    movl OPEN_PATH(%edi), %ecx
+    movl %ecx, W_PATH(%edi)
+    movl $(st_opupd - base), %edx
+    call report
+    testl %eax, %eax
+    jnz no_update
+    movl $(st_pos - base), %edx
+    call get_pos
+    movl $Q9_IO_READLN, %eax
+    leal W_BUF(%edi), %ecx
+    movl $BUF_SIZE, %edx
+    call rw
+    movl RW_COUNT(%edi), %ecx
+    movl $(st_rdline - base), %edx
+    call report
+    movl $(st_posend - base), %edx
+    call get_pos
+    movl W_PATH(%edi), %edx
+    movl %edx, SEEK_PATH(%edi)
+    movl $SEEK_TO, SEEK_OFFSET(%edi)
+    movl $Q9_IO_SEEK, %eax
+    movl $SEEK_SIZE, %edx
+    call iocall
+    xorl %ecx, %ecx
+    movl $(st_seek - base), %edx
+    call report
+    movl $Q9_IO_READLN, %eax
+    leal W_BUF(%edi), %ecx
+    movl $BUF_SIZE, %edx
+    call rw
+    movl RW_COUNT(%edi), %ecx
+    movl $(st_rdseek - base), %edx
+    call report
+    movl $Q9_IO_GETSTAT, %eax
+    movl $SS_SIZE, %ebx
+    movl $0, W_STATPB(%edi)
+    call status
+    movl W_STATPB(%edi), %ecx
+    movl $(st_size - base), %edx
+    call report
+    movl $Q9_IO_SETSTAT, %eax
+    movl $SS_SIZE, %ebx
+    movl $TRUNC_TO, W_STATPB(%edi)
+    call status
+    xorl %ecx, %ecx
+    movl $(st_trunc - base), %edx
+    call report
+    movl $Q9_IO_GETSTAT, %eax
+    movl $SS_SIZE, %ebx
+    movl $0, W_STATPB(%edi)
+    call status
+    movl W_STATPB(%edi), %ecx
+    movl $(st_size4 - base), %edx
+    call report
+    call close
+no_update:
+
+    // create of the existing name: refused with FAM_NOCREATE (E$CEF, shown as value) ...
+    movl $Q9_IO_CREATE, %eax
+    movl $(file_abs - base), %ebx
+    movl $(MODE_WRITE | MODE_NOCREATE), %ecx
+    movl $CREATE_SIZE, %edx
+    movl $PERM_RW, CREATE_PERM(%edi)
+    call name_call_perm
+    testl %eax, %eax
+    jnz crdup_refused
+    movl OPEN_PATH(%edi), %ecx                  // created anyway: close the path again
+    movl %ecx, W_PATH(%edi)
+    call close
+    xorl %eax, %eax
+crdup_refused:
+    movl %eax, %ecx
+    xorl %eax, %eax
+    cmpl $ERR_CEF, %ecx
+    je crdup_ok
+    movl $1, %eax
+crdup_ok:
+    movl $(st_crdup - base), %edx
+    call report
+    // ... without it the file is created again, empty
+    movl $Q9_IO_CREATE, %eax
+    movl $(file_abs - base), %ebx
+    movl $MODE_UPDATE, %ecx
+    movl $CREATE_SIZE, %edx
+    movl $PERM_RW, CREATE_PERM(%edi)
+    call name_call_perm
+    xorl %ecx, %ecx
+    movl $(st_recr - base), %edx
+    call report
+    testl %eax, %eax
+    jnz no_recreate
+    movl OPEN_PATH(%edi), %ecx
+    movl %ecx, W_PATH(%edi)
+    movl $Q9_IO_GETSTAT, %eax
+    movl $SS_SIZE, %ebx
+    movl $0xFF, W_STATPB(%edi)
+    call status
+    movl W_STATPB(%edi), %ecx
+    movl $(st_sizenew - base), %edx
+    call report
+    call close
+no_recreate:
+
     // make a directory and change into it
     leal (dir_abs - base)(%esi), %edx
     movl %edx, NAME_NAME(%edi)
@@ -517,5 +655,38 @@ name_call_perm:
     popl %edx
     popl %eax
     jmp iocall
+
+//-------------------------------------------------------------------------------------------------
+// Function:     status
+// Description:  Q$GetStt or Q$SetStt on the current path; the parameter of the code is the u32
+//               sub-block at W_STATPB.
+// Parameter:    EAX                              function code (Q9_IO_GETSTAT or Q9_IO_SETSTAT)
+//               EBX                              status code
+// Return:       EAX - error code; the sub-block value at W_STATPB(%edi)
+//-------------------------------------------------------------------------------------------------
+status:
+    movl W_PATH(%edi), %edx
+    movl %edx, STT_PATH(%edi)
+    movw %bx, STT_CODE(%edi)
+    leal W_STATPB(%edi), %edx
+    movl %edx, STT_PARAM(%edi)
+    movl $STT_SIZE, %edx
+    jmp iocall
+
+//-------------------------------------------------------------------------------------------------
+// Function:     get_pos
+// Description:  Report the file position of the current path (Q$GetStt SS_POS).
+// Parameter:    EDX                              offset of the step name from "base"
+// Return:       EAX - error code
+//-------------------------------------------------------------------------------------------------
+get_pos:
+    pushl %edx
+    movl $Q9_IO_GETSTAT, %eax
+    movl $SS_POS, %ebx
+    movl $0xFF, W_STATPB(%edi)
+    call status
+    movl W_STATPB(%edi), %ecx
+    popl %edx
+    jmp report
 
 mod_end:

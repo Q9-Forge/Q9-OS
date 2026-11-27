@@ -85,6 +85,7 @@ Die Datenstrukturen stehen in `include/q9io_x86.h`,
 | Relative Namen | ein Name ohne `/` nutzt das Standardverzeichnis des Aufrufers: `Q9_IoProc.exec_dir` mit dem Ausführungsbit (4) im Modus, sonst `data_dir`; das Gerät dieses Pfads wird über den Namen seines Deskriptors erneut angemeldet, `Q9_PathCom.dir_path` zeigt auf den Verzeichnispfad; der Name geht unverändert an den Dateimanager; ohne Standardverzeichnis: `QErr$BPNam` | fest (Testmodul `q9iod`) |
 | `Q$ChgDir` | Pfad über den ChgDir-Einsprung des Dateimanagers, bleibt offen als `exec_dir` (Ausführungsbit) oder `data_dir`; das bisherige wird geschlossen | fest (`q9iod`) |
 | `Q$MakDir`, `Q$Delete` | Pfad nur für den MakDir-/Delete-Einsprung mit dem Block des Aufrufers, danach in jedem Fall wieder freigegeben | fest (`q9iod`) |
+| `Q$Create` auf einen vorhandenen Namen, `Q$Seek`, `SS_POS`, `SS_SIZE` | gehen mit dem unveränderten Block des Aufrufers (samt Modus und Rechten) an den Dateimanager. rbf von OS-9000 legt eine vorhandene Datei leer neu an, außer der Modus enthält `FAM_NOCREATE` (0x400; dann `E$CEF`, 0xDA); `SS_POS` und `SS_SIZE` erwarten einen Block `{u32 Wert}`, `Q$SetStt` mit `SS_SIZE` kürzt | fest (`q9iod`: Position, Seek, Größe, Kürzen auf 4 Byte, beide Arten von Create, mit beiden IOMans) |
 | `Q$Attach`, `Q$Detach` | Benutzerdienste: Attach liefert den Gerätetabelleneintrag bei +18; Detach gibt einen Benutzer zurück (bei offenen Pfaden zuerst `intended_users` = `use_count`) | fest (`q9iod`) |
 | `Q$IOFork`, `Q$IOExit` | das Kind erbt `exec_dir`/`data_dir` als weitere Abbilder (`open_count` + 1); beim Ende werden sie wie die Pfade geschlossen | fest |
 
@@ -108,7 +109,7 @@ der Test endet ohne Speicherleck und verhält sich wie der vorhandene IOMan.
 - `q9io` – Öffnen, Schreiben, Schließen
 - `q9io` mit `Q9X_PARAMS="echo hello from echo"` und den Modulen `echo csl` – Kindprogramm auf drei geerbten Pfaden
 - `q9iot` mit `Q9X_INPUT="hello\rxyz"` – Öffnen, `Q$Dup`, `Q$WritLn`, `Q$GetStt`/`Q$SetStt`, `Q$ReadLn`, `Q$Write`, `Q$Read`, zweimal Schließen; jeder Schritt wird mit seiner Fehlernummer ausgegeben
-- `q9iod` mit den Modulen `rbf ram r0` – RAM-Disk: `Q$Attach`, Datei anlegen/schreiben/lesen, ihre Pfadoptionen, `Q$MakDir`, `Q$ChgDir`, Anlegen/Öffnen/Löschen über relative Namen, `Q$Delete`, `Q$Detach` (Meilenstein 2)
+- `q9iod` mit den Modulen `rbf ram r0` – RAM-Disk: `Q$Attach`, Datei anlegen/schreiben/lesen, ihre Pfadoptionen, Position, `Q$Seek`, Größe und Kürzen, Anlegen eines vorhandenen Namens (mit und ohne `FAM_NOCREATE`), `Q$MakDir`, `Q$ChgDir`, Anlegen/Öffnen/Löschen über relative Namen, `Q$Delete`, `Q$Detach` (Meilenstein 2)
 
 - `q9iol` (Systemzustand) mit `Q9X_INPUT='hello\r'` und `Q9X_INPUT_DELAY=4`, mit `Q9X_PARAMS=s` als Gegenprobe über einen zweiten eigenen Pfad – Pfadsperre und `cur_process` während und nach einem Dateimanager-Aufruf, der schläft; Gerätesperren
 
