@@ -20,6 +20,7 @@
 # 26-11-27| 0.13| Section file: Q$SGetSt                                                   | cla
 # 26-11-27| 0.14| Section sys                                                              | cla
 # 26-11-27| 0.15| Section user                                                             | cla
+# 26-11-27| 0.16| Section user: exception without handler ends the process                 | cla
 #---------+-----+--------------------------------------------------------------------------+------
 
 import re
@@ -114,6 +115,7 @@ EXPECTED = [
     ('sys pp=00', 'system state: the process path table is not touched'),
     ('sys users=02', 'system state: both closes ended the path ("dd" keeps the data directory user of the file section, plus the own one of the check)'),
     ('user priv=01', 'the program runs in user mode: "move sr" raises a privilege violation, caught by its Q$STrap handler'),
+    ('user kill st=6C', 'a privilege violation without handler ends the process with status 100 + 8 (OS-9)'),
     ('done 00', 'end of the test program'),
 ]
 

@@ -5,7 +5,7 @@
 //               initialized data, Q$UAcct hooks, debug fork/exec/trace (Q$DFork, Q$DExec),
 //               Q$AllPrc and Q$DelPrc.
 // Owner:        cla / afoe
-// Version:      0.13
+// Version:      0.14
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -17,6 +17,7 @@
 // 26-11-26| 0.11| Q$Fork: kernel stack reserve in the process memory                       | cla
 // 26-11-27| 0.12| Descriptor size from q9m68k_config.h; system stack guard                 | cla
 // 26-11-27| 0.13| Programs start in user mode (frame on the system stack, P$usp)           | cla
+// 26-11-27| 0.14| No service reserve in the program block                                  | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Every new process gets a start frame on its own stack, so the first start (Q9M_SchedRun) and
@@ -292,12 +293,8 @@ Q9_u32 Q9M_ProcDebugFork(Q9_u16 typeLang, Q9_u32 addMem, Q9_u32 paramSize,
 #define Q9M_EXCFRAME_SIZE          0x08UL
 #define Q9M_FAKEFRAME_SIZE  (Q9M_PROCDESC_REGSAVE_SIZE + Q9M_EXCFRAME_SIZE)  // 68
 #define Q9M_INITIAL_SR 0x2000U   // supervisor, IPL 0
-// Stack reserve for the kernel: service calls run on the stack of the calling process, but the
-// module header sizes only cover the program itself. Without it a program with a small stack
-// (sysgo) ran over the start of its block into the memory below (the idle process frame).
-#ifndef Q9M_PROC_KERNEL_STACK_RESERVE
-#define Q9M_PROC_KERNEL_STACK_RESERVE 4096UL   // a size, not a cell address
-#endif
+// Service calls of a program run on the system stack in its descriptor (user mode), so the
+// program block holds only what the module header asks for (no kernel reserve any more).
 
 // Module header offsets.
 #ifndef Q9M_MH_EXEC
@@ -682,7 +679,7 @@ Q9_u32 Q9M_ProcFork(Q9_u16 typeLang, Q9_u32 addMem, Q9_u32 paramSize,
     stackSize = Q9M_ReadHdrU32BE(hdrAddr + Q9M_MH_STACK);
     execOff   = Q9M_ReadHdrU32BE(hdrAddr + Q9M_MH_EXEC);
 
-    totalSize = dataSize + stackSize + Q9M_PROC_KERNEL_STACK_RESERVE + addMem + paramSize;
+    totalSize = dataSize + stackSize + addMem + paramSize;
 
     block = Q9M_AllocMem(totalSize);
     if (block == 0) {

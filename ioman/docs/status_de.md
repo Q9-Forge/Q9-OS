@@ -3,7 +3,7 @@
 Englische Originalfassung: [status.md](status.md)
 
 Stand 2026-11-27. „Emulator“ heißt geprüft durch `tests/q9ioman_68k_emutest.a` auf dem 68k-Kernel
-(beide Kernelvarianten, 90 Prüfungen, gestartet mit `kernel/kernel_68k/tools/ioman_emu_test.sh`);
+(beide Kernelvarianten, 91 Prüfungen, gestartet mit `kernel/kernel_68k/tools/ioman_emu_test.sh`);
 „Host“ heißt geprüft durch die Hosttests.
 
 ## Dienste, die der Manager vom Kernel bekommt

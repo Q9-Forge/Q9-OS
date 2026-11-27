@@ -18,7 +18,7 @@ of the process, with the guard long "Jimi" at $400 (see
 |---|---:|---|---|---|
 | `$000` | 2 | `P$ID` | q9m68k_firstproc.c | process id (1-based) |
 | `$008` | 4 | `P$sp` | q9m68k_firstproc.c; entry.a | saved kernel stack pointer (SavedSP) |
-| `$00C` | 4 | `P$usp` | (reserved, USER_STATE_PLAN.md step 2) | saved user stack pointer |
+| `$00C` | 4 | `P$usp` | q9m68k_firstproc.c; chain.c; icpt.c; entry.a | saved user stack pointer (program in user mode) |
 | `$014` | 4 | `P$User` | q9m68k_firstproc.c | group/user number |
 | `$018` | 2 | `P$Prior` | q9m68k_sched.c; firstproc.c | priority (1..255) |
 | `$01A` | 2 | `P$Age` | q9m68k_sched.c | age for the scheduler |

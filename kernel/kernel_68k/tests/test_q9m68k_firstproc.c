@@ -486,12 +486,12 @@ int main(void)
                  (Q9_u32)(Q9M_GetU32(desc + Q9M_PROCDESC_ALLOCBASE_OFF) != 0), 1);
         checkU32("C1: descriptor AllocSize == total size",
                  Q9M_GetU32(desc + Q9M_PROCDESC_ALLOCSIZE_OFF),
-                 16 + 256 + Q9M_PROC_KERNEL_STACK_RESERVE + sizeof(fakeParam));
+                 16 + 256 + sizeof(fakeParam));
 
         {
             Q9_u32 sp = Q9M_GetU32(desc + Q9M_PROCDESC_SAVEDSP_OFF);
-            // memory + stack + kernel reserve + additional memory + parameter size
-            Q9_u32 totalSize = 16 + 256 + Q9M_PROC_KERNEL_STACK_RESERVE + 0 + sizeof(fakeParam);
+            // memory + stack + additional memory + parameter size
+            Q9_u32 totalSize = 16 + 256 + 0 + sizeof(fakeParam);
             // The data area base cannot be derived from SP; it is checked through A6 in the fake
             // frame. Q9M_SetFrameReg writes big-endian byte by byte, so getBE32 is used.
             Q9_u32 a6val = getBE32(sp + 14 * 4);  // register index 14 = A6
@@ -515,7 +515,7 @@ int main(void)
             checkU32("C1: D0.w == PID", d0val, pid1);
             checkU32("C1: D2.w == priority (9)", d2val, 9);
             checkU32("C1: D5.l == paramSize", d5val, sizeof(fakeParam));
-            checkU32("C1: D6.l == total size (memory + stack + reserve + add. memory + params)",
+            checkU32("C1: D6.l == total size (memory + stack + add. memory + params)",
                      d6val, totalSize);
 
             checkU32("C1: SR == $0000 (user mode)", (Q9_u32)*(unsigned short *)(sp + Q9M_PROCDESC_REGSAVE_SIZE + 0x00), 0x0000);
@@ -610,7 +610,7 @@ int main(void)
             checkU32("C4: the already reserved process block is returned",
                      (Q9_u32)(g_freeMemCalls == freeCallsBefore + 1), 1);
             checkU32("C4: the return uses the exact fork total size",
-                     g_freeMemLastSize, 16 + 256 + Q9M_PROC_KERNEL_STACK_RESERVE);
+                     g_freeMemLastSize, 16 + 256);
         }
 
         // Case C5: init data/init refs with an own fresh pool and a fake header with one init

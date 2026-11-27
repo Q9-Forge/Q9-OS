@@ -5,7 +5,7 @@
 *               trap dispatcher, service entries (register interface to the C parts), exception
 *               and interrupt handlers, scheduler switch, diagnosis output and test processes.
 * Owner:        cla / afoe
-* Version:      0.17
+* Version:      0.18
 *
 * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 *
@@ -22,6 +22,7 @@
 * 26-11-27| 0.15| Q$SGetSt ($92) goes to the I/O manager when it installed the service    | cla
 * 26-11-27| 0.16| I/O calls from system state: system table, system path numbers (OS-9)   | cla
 * 26-11-27| 0.17| Programs in user mode: USP saved/loaded at every switch (P$usp)          | cla
+* 26-11-27| 0.18| Exception in a program without handler ends the process (100 + vector)  | cla
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * Registers at entry (set by the boot ROM): D0 total RAM size, D1 CPU type, D3 boot flags,
@@ -1365,9 +1366,11 @@ Q9M_TCallNotInstalled:
 * Description:  Generic exception entry, pure assembler (a C handler's stack check prolog would
 *               fail with A6 of a foreign module and hide the real exception). First, without
 *               any diagnosis or C call, it checks for a process handler (Q$STrap, P$Except for
-*               vectors 2..11) and redirects the frame PC to it. Otherwise it saves SR, PC,
-*               format, registers and 64 bytes of stack (a backtrace) to Q9M_ExcInfo_*, prints
-*               'E' and halts. A nesting counter turns a failing diagnosis (reading beyond the
+*               vectors 2..11) and redirects the frame PC to it. A program in user mode without
+*               a handler is ended as under OS-9: exit status 100 + vector number (the
+*               reference kernel does the same). Code in supervisor mode (a kernel fault) is
+*               diagnosed: SR, PC, format, registers and 64 bytes of stack (a backtrace) go to
+*               Q9M_ExcInfo_*, it prints 'E' and halts. A nesting counter turns a failing diagnosis (reading beyond the
 *               end of the stack) into a defined halt with 'R'.
 * Parameter:    exception frame: 0(SP) SR, 2(SP) PC, 6(SP) format/vector (vector = (word &
 *               $0FFF) / 4)
@@ -1399,6 +1402,37 @@ Q9M_ExcTrap:
 
 Q9M_ExcTrapNoUserHandler:
         movem.l (sp)+,d0-d1/a0-a1
+        btst    #5,(sp)                    * S bit of the failing code
+        bne.s   Q9M_ExcTrapKernel
+        tst.l   Q9_D_Proc
+        beq.s   Q9M_ExcTrapKernel
+
+* Program in user mode: replace the exception frame (any format) by a format 0 frame that
+* enters the exit stub in user mode with D1 = 100 + vector. The registers of the process do not
+* matter any more.
+        moveq   #0,d1
+        move.w  6(sp),d1
+        move.w  d1,d0
+        andi.w  #$0fff,d1
+        lsr.w   #2,d1
+        addi.w  #100,d1                    * D1 = exit status
+        rol.w   #4,d0
+        andi.l  #$000f,d0                  * frame format
+        lea     Q9M_ExcFrameSizes(pc),a0
+        move.b  0(a0,d0.w),d0              * frame size in bytes
+        lea     0(sp,d0.w),a0              * end of the frame
+        clr.w   -(a0)                      * format 0, vector 0
+        lea     Q9M_UAcctExitStub(pc),a1
+        move.l  a1,-(a0)                   * PC = exit stub (trap #0 / Q$Exit)
+        clr.w   -(a0)                      * SR: user mode, interrupt mask 0
+        movea.l a0,sp
+        rte
+
+* Size of a 68000..68060 exception frame by format (0..15); unknown formats count as 8.
+Q9M_ExcFrameSizes:
+        dc.b    8,8,12,12,16,8,8,60,58,20,32,92,8,8,8,8
+
+Q9M_ExcTrapKernel:
 
 * Recursion guard: the first entry runs the full diagnosis; a second one reports 'R' and stops,
 * without reading again and without bsr.
@@ -2692,12 +2726,16 @@ Q9M_DbgLogEntryImpl_Skip:
         addq.l  #2,38(sp)                   * advance the saved PC by 2 (behind the function code word)
         cmp.w   #256,d7
         bcc     Q9M_TrapUnknown
-* System state as in OS-9, where it is the supervisor bit of the caller. Here every process runs
-* in supervisor mode, so system state means: the caller is a service itself, i.e. an own handler
-* (Q9M_InTrapPath still 1 from the outer TRAP) or an external one (pre-emption counter $3AC of
-* the process > 0, raised by Q9M_TrapExtInvoke and by the file managers). Such a TRAP takes the
+* System state as in OS-9: a caller in user mode (supervisor bit clear in the saved SR at
+* 36(sp)) is in user state. A caller in supervisor mode is in system state when it is a service
+* itself, i.e. an own handler (Q9M_InTrapPath still 1 from the outer TRAP) or an external one
+* (pre-emption counter $3AC of the process > 0, raised by Q9M_TrapExtInvoke and by the file
+* managers); kernel processes at their top level (idle, built-in test processes, the start of
+* the I/O manager) count as user state like programs. A TRAP from system state takes the
 * system dispatch table, and its I/O calls carry system path numbers.
         clr.w   Q9M_TrapSysState
+        btst    #5,36(sp)
+        beq.s   Q9M_TrapFromUser
         tst.w   Q9M_InTrapPath
         bne.s   Q9M_TrapFromSystem
         movea.l Q9_D_Proc,a4
