@@ -4,7 +4,7 @@
 // Description:  Test start-up module "sysgo": first process of the boot test (user state).
 //               Exercises fork, wait, exit status, system memory, error returns and signals.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-27| 0.11| Q$Chkmem with a real block: own stack yes, kernel image no             | afoe
+// 26-11-27| 0.12| Step 10a: q9nopre, system state is not preempted                       | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
@@ -31,6 +32,8 @@ name_priv:
     .asciz "q9priv"
 name_super:
     .asciz "q9super"
+name_nopre:
+    .asciz "q9nopre"
 name_sig:
     .asciz "q9sig"
 name_lock:
@@ -2456,6 +2459,22 @@ wait_loop:
     movl $ILOCK_ACQUIRE, %ebx           /* nested INT 0xFF that blocks */
     call lock_scenario
     testl %eax, %eax
+    jnz failed
+
+    /* Step 10a: system state is not preempted. q9nopre (ring 0) calls the
+     * test service through the service entry of the globals; the service
+     * wakes a child of higher priority and sets its end mark afterwards.
+     * The child must see the mark with both kinds of nested call. */
+    leal (name_nopre - base)(%esi), %edi
+    call fork
+    jnz failed
+    movl %ecx, %ebp                     /* child ID */
+    Q9X_SVC Q9_SVC_WAIT, $0, $0, $0, $0
+    testl %eax, %eax
+    jnz failed
+    cmpl %ebp, %edx
+    jne failed
+    testl %ecx, %ecx
     jnz failed
 
     /* Step 11: events, time, service 24. */

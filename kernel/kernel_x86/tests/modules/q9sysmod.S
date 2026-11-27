@@ -7,7 +7,7 @@
 //               with Q$Ssvc: 0xE0 (test service) and stand-ins for Q$Iofork/Q$Ioexit that check
 //               the process descriptors the kernel hands over.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-11-27| 0.11| Operations 11-13 of 0xE0: wake a process, then set an end mark          | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
@@ -36,7 +37,8 @@
 #define ST_IRQHITS  116         /* u32 interrupts taken by the second one */
 #define ST_KLOCK    120         /* u32 ID of the kernel lock (Q$Crlk) */
 #define ST_USEINT   124         /* u32 non-zero: kernel calls by INT 0xFF */
-#define ST_SIZE     128
+#define ST_ENDMARK  128         /* u32 set as the last step of operation 11 */
+#define ST_SIZE     132
 
 #define LK_OWNER    4           /* kernel lock record: owner ID */
 #define LK_FIRST    8           /* kernel lock record: first waiter of the
@@ -399,10 +401,46 @@ lock_query:
     ret
 
 //-------------------------------------------------------------------------------------------------
+// Function:     wake_mark, mark_query, mark_set
+// Description:  Service 0xE0 operations 11-13 for the system-state test q9nopre. 11 clears the
+//               end mark, wakes the process in word 1 with signal 1 (Q$Send through the service
+//               entry of the globals, with INT 0xFF when word 2 is non-zero) and sets the mark as
+//               the last step of the service; 12 returns the mark in word 0; 13 sets the mark to
+//               word 1. A process that sees the mark 0 after operation 11 ran while the service
+//               was still going on.
+// Parameter:    EAX                              parameter block
+//               EBX                              statics
+// Return:       EAX - error code of Q$Send (11), 0 (12, 13)
+//-------------------------------------------------------------------------------------------------
+wake_mark:
+    movl $0, ST_ENDMARK(%ebx)
+    movl Q9X_PB_P2(%eax), %ecx
+    movl %ecx, ST_USEINT(%ebx)
+    pushl %esi
+    movl Q9X_PB_P1(%eax), %edx
+    movl $Q9_SVC_SEND, %ecx
+    movl $1, %esi
+    call kernel_block
+    popl %esi
+    movl $1, ST_ENDMARK(%ebx)
+    ret
+mark_query:
+    movl ST_ENDMARK(%ebx), %ecx
+    movl %ecx, Q9X_PB_P0(%eax)
+    xorl %eax, %eax
+    ret
+mark_set:
+    movl Q9X_PB_P1(%eax), %ecx
+    movl %ecx, ST_ENDMARK(%ebx)
+    xorl %eax, %eax
+    ret
+
+//-------------------------------------------------------------------------------------------------
 // Function:     service
 // Description:  Service 0xE0, selected by parameter word 0: 1 - report the counters of the I/O
 //               stand-ins (word 0: Q$Iofork calls, word 1: failed descriptor checks << 16 |
-//               Q$Ioexit calls) 2, 3, 4 - acquire, release, query the test lock other - count the
+//               Q$Ioexit calls) 2, 3, 4 - acquire, release, query the test lock, 11-13 - see
+//               wake_mark, other - count the
 //               call and report the counter, the caller's code segment and the caller's process ID
 //               from its descriptor.
 // Parameter:    EAX                              parameter block
@@ -415,6 +453,12 @@ service:
     movl Q9X_PB_P0(%eax), %ecx
     cmpl $1, %ecx
     je report
+    cmpl $11, %ecx
+    je wake_mark
+    cmpl $12, %ecx
+    je mark_query
+    cmpl $13, %ecx
+    je mark_set
     cmpl $2, %ecx
     jb count_call
     cmpl $10, %ecx

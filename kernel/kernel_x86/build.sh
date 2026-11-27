@@ -5,7 +5,7 @@
 # Description:  Build the Q9-OS x86 kernel image (ELF32, Multiboot) and the test boot file with
 #               clang and ld.lld.
 # Owner:        cla / afoe
-# Version:      0.21
+# Version:      0.22
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -25,6 +25,7 @@
 # 26-11-26| 0.19| Test module q9iopp for pipes                                             | afoe
 # 26-11-27| 0.20| Test module q9iodl for two attaches of one device at the same time      | afoe
 # 26-11-27| 0.21| Test module q9iomp for the buffer checks behind the I/O services        | afoe
+# 26-11-27| 0.22| Test module q9nopre: system state is not preempted                      | afoe
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh build.sh [output-directory]            (default: ./build)
@@ -69,7 +70,7 @@ q9x86_proc q9x86_sched q9x86_syscall q9x86_svc q9x86_task q9x86_selftest
 q9x86_initmod q9x86_sysmod q9x86_irqtab q9x86_event q9x86_lock q9x86_info
 q9x86_mdnode q9x86_load q9x86_alarm q9x86_sema q9x86_debug"
 s_sources="q9x86_entry q9x86_isr q9x86_native"
-modules="init q9sysmod sysgo q9child q9crash q9priv q9super q9sig q9lock
+modules="init q9sysmod sysgo q9child q9crash q9priv q9super q9nopre q9sig q9lock
 q9klock q9ilock q9event q9io q9iot q9iod q9iol q9iosv q9iothr q9ioal q9iocf q9iogs q9iopp q9iodl q9iomp q9sub q9chain q9trap q9thread q9dbgt"
 
 mkdir -p "$outdir/obj" "$outdir/mod"
