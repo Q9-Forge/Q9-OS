@@ -5,7 +5,7 @@
 # Description:  Build the test kernel, boot it in QEMU with the test boot file and check exit
 #               status and serial log.
 # Owner:        cla / afoe
-# Version:      0.21
+# Version:      0.22
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -25,6 +25,7 @@
 # 26-11-26| 0.19| Expect 27 modules (test module q9iopp added)                             | afoe
 # 26-11-27| 0.20| Expect 28 modules (test module q9iodl added)                             | afoe
 # 26-11-27| 0.21| Expect 29 modules (test module q9iomp added)                             | afoe
+# 26-11-27| 0.22| Expect 30 modules; q9nopre: no switch and no kill inside a service     | afoe
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh run_qemu_test.sh [output-directory]    (default: ./build)
@@ -79,7 +80,7 @@ expect() {
 }
 
 expect 1 "Q9X: selftest passed"
-expect 1 "Q9X: 29 module(s) in directory"
+expect 1 "Q9X: 30 module(s) in directory"
 expect 1 "q9sysmod: services registered"
 expect 1 "Q9X: system module 'q9sysmod' started"
 expect 1 "Q9X: system module 'nosuchmod' not found, skipped"
@@ -98,6 +99,11 @@ expect 1 "killed by trap 6"
 expect 1 "q9priv: executing cli"
 expect 1 "killed by trap 13"
 expect 1 "q9super: ring 0 ok"
+expect 1 "q9nopre: entry mark 01"
+expect 1 "q9nopre: int   mark 01"
+expect 2 "(q9nopre) ended with status 17"
+expect 1 "q9nopre: kill  mark 01"
+expect 1 "(q9nopre) ended with status 228"
 expect 1 "sysgo: children collected"
 expect 5 "q9sig: ready"
 expect 1 "q9sig: signal 3 intercepted"
@@ -106,7 +112,7 @@ expect 4 "ended with status 7"
 expect 1 "Q9X: Q\$Sysdbg from process 2 (11, 22): no system debugger"
 expect 1 "(q9dbgt) ended with status 12"
 expect 1 "(q9dbgt) ended with status 228"
-expect 5 "ended with status 228"
+expect 6 "ended with status 228"
 expect 3 "q9lock: waiting for the lock"
 expect 1 "q9lock: got the lock"
 expect 3 "q9klock: waiting for the lock"

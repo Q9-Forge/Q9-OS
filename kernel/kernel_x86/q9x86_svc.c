@@ -5,7 +5,7 @@
 //               disabled, so a call is atomic with respect to the scheduler. Function codes and
 //               parameter blocks follow Q9/x86 (q9x86_svcnum.h).
 // Owner:        cla / afoe
-// Version:      0.13
+// Version:      0.14
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -17,6 +17,7 @@
 // 26-11-25| 0.11| Named constants instead of numbers                                       | cla
 // 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
 // 26-11-27| 0.13| Q$Chkmem checks the memory of user-state processes                      | afoe
+// 26-11-27| 0.14| No switch inside services entered through the globals (sys_calls)      | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_alarm.h"
@@ -2265,24 +2266,34 @@ uint32_t Q9X_SvcCallSystem(uint8_t *block)
 //               wait, exit), the process leaves the CPU right here through the reschedule vector,
 //               even in the middle of another service: its nested context stays on its own stack
 //               and the call returns once it runs again. A process that is still runnable is not
-//               preempted in system state; only outside of any interrupt (system process at
-//               coldstart, system-state processes) a pending switch is done at once. Inside a
-//               hardware interrupt nothing can block.
+//               preempted in system state: only when a system-state process (or the system process
+//               at coldstart) leaves the outermost service it entered this way from its own code
+//               (no interrupt, Q9X_Process.sys_calls = 1) a pending switch is done at once. Until
+//               the call returns, the process counts as being in system state (sys_calls > 0):
+//               a kill or a signal waits until it is back in its own code. Inside a hardware
+//               interrupt nothing can block.
 // Parameter:    uint8_t *block                   caller's parameter block
 // Return:       uint32_t                         Error code of the service.
 //-------------------------------------------------------------------------------------------------
 uint32_t Q9X_SvcFromSystem(uint8_t *block)
 {
-    uint32_t error = Q9X_SvcCallSystem(block);
-    const Q9X_Process *current = Q9X_g.sched.current;
+    /* Still the current process at the end: it can only have been away
+     * and back. */
+    Q9X_Process *current = Q9X_g.sched.current;
+    uint32_t error;
 
+    ++current->sys_calls;
+    error = Q9X_SvcCallSystem(block);
 #ifdef Q9X_TRACE
     if (error == Q9_ERR_UNKSVC)
         Q9X_KPrintf("Q9X: trace: process %u system service %u unknown\n",
                     current->id, (uint32_t)Q9X_PbGet16(block, Q9X_PB_CODE));
 #endif
+    /* A call nested in another service (a file manager calling the kernel)
+     * leaves the CPU only when it blocked. */
     if (Q9X_g.sched.resched != 0U && Q9X_g.irq_depth == 0U &&
-        (Q9X_g.isr_depth == 0U || current->state != Q9X_PROC_RUNNING)) {
+        ((Q9X_g.isr_depth == 0U && current->sys_calls == 1U) ||
+         current->state != Q9X_PROC_RUNNING)) {
         int blocked = current->state != Q9X_PROC_RUNNING;
 
         __asm__ volatile("int $0x81" : : : "memory");  /* Q9X_VEC_RESCHED */
@@ -2291,6 +2302,7 @@ uint32_t Q9X_SvcFromSystem(uint8_t *block)
         if (blocked && error == Q9_ERR_OK)
             error = Q9X_PbGet32(block, Q9X_PB_ERROR);
     }
+    --current->sys_calls;
     return error;
 }
 

@@ -6,7 +6,7 @@
 //               on their own stack; all other modules run in ring 3 with a separate kernel stack.
 //               Also: exit/wait and signals.
 // Owner:        cla / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -17,6 +17,7 @@
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Named constants instead of numbers                                       | cla
 // 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
+// 26-11-27| 0.13| Signals wait while the receiver is in a service entered without INT    | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_task.h"
@@ -1358,7 +1359,8 @@ static uint32_t dequeue_signal(Q9X_Process *process)
 // Function:     in_system_state
 // Description:  Tell whether a signal receiver is executing a service (system state): then its
 //               saved frame is not its own code and the signal must wait until the service is
-//               done.
+//               done. That includes a service it entered through the service entry of the
+//               system globals (no INT, Q9X_Process.sys_calls > 0).
 // Parameter:    const Q9X_Process *target        receiver
 //               const Q9X_TrapFrame *frame       trap frame of the caller of Q$Send
 // Return:       int                              Non-zero when the receiver is in system state.
@@ -1366,6 +1368,8 @@ static uint32_t dequeue_signal(Q9X_Process *process)
 static int in_system_state(const Q9X_Process *target,
                            const Q9X_TrapFrame *frame)
 {
+    if (target->sys_calls != 0U)
+        return 1;
     if (target == Q9X_g.sched.current)
         return frame == NULL || frame->vector == Q9X_FRAME_SYNTHETIC ||
                Q9X_g.isr_depth > 1U;

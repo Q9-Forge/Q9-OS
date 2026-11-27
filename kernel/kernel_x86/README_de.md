@@ -172,7 +172,11 @@ Dateimanager, sowie die Dienstprogramme zum Anhalten von Prozessen
   nächste Event-Warten sofort beendet. `Q$Sleep` meldet Restzeit und
   Signal. Ein Prozess im Systemzustand wird nicht verdrängt; blockiert
   ein Dienst, verlässt er die CPU, sein Zustand bleibt auf seinem
-  Kernel-Stack.
+  Kernel-Stack. Das gilt auch für einen Prozess im Systemzustand, der
+  Dienste über den Diensteinsprung der Globals aufruft, ohne `INT 0xFF`
+  (gezählt in `Q9X_Process.sys_calls`): Eine anstehende Umschaltung wartet,
+  bis er seinen äußersten Dienst verlässt, ein Kill oder Signal, bis er
+  wieder in seinem eigenen Code ist (Testmodul `q9nopre`).
 - **Signale:** Warteschlange je Prozess (Größe aus dem Init-Modul,
   `Q$Sigrs`), Sperre mit `Q$Sigmask`, Löschen mit `Q$Clrsigs`; ein Platz
   bleibt den Signalen unter 32 vorbehalten.
