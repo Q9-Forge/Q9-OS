@@ -5,7 +5,7 @@
 //               kernel file includes it. Variant and allocator must be chosen explicitly with
 //               -D (no silent default, so the wrong variant is never built by accident).
 // Owner:        cla / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,7 @@
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-27| 0.11| Process descriptor size $2000 with the system stack; one definition      | cla
 // 26-11-27| 0.12| P$usp and the user-mode start SR of programs                             | cla
+// 26-11-28| 0.13| Descriptor size at run time from the init module (D_ProcSz)              | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Kernel variant (one of):
@@ -97,17 +98,37 @@
 
 // Process descriptor: the fields lie in $000..$3FF, the system stack of the process in the rest
 // of the block, from Q9M_PROCDESC_SYSSTK_OFF up to the end (grows down from the end). The guard
-// long "Jimi" at its lowest address shows a stack overflow, as in the reference kernel. The pool
-// uses the shift for process id <-> address; size and shift must agree (checked in
-// q9m68k_procapi.c). Host tests may define smaller sizes before the include.
-#ifndef Q9M_PROCDESC_SIZE
-#define Q9M_PROCDESC_SIZE        0x2000UL
+// long "Jimi" at its lowest address shows a stack overflow, as in the reference kernel.
+// Size as in the reference kernel: D_ProcSz ($3E2) = $400 + system stack, rounded up to
+// Q9M_PROCDESC_ROUND; the stack size comes from the init module (word $7E), at least
+// Q9M_SYSSTK_MIN (smaller values are ignored with the warning of the reference kernel). The C
+// kernel adds Q9M_SYSSTK_RESERVE: its services need more stack than the reference kernel
+// (measured 2026-11-28 with the regression: at most $578 bytes, in the I/O manager emulator
+// test). q9m68k_tables.c sets D_ProcSz at start-up; on the target every user reads it from
+// there. Host tests use a fixed size and may define smaller ones before the include.
+#define Q9M_PROCDESC_FIXED       0x400UL   // fields part of the descriptor
+#define Q9M_PROCDESC_ROUND       16UL      // descriptor size granularity
+#define Q9M_SYSSTK_MIN           0x5DCUL   // minimum stack size of the init module (reference)
+#define Q9M_SYSSTK_RESERVE       0x600UL   // additional stack of the C kernel
+#define Q9M_INIT_OFF_SYSSTK      0x7EUL    // init module: system stack size (word)
+#ifndef Q9_D_PROCSZ_ADDR
+#define Q9_D_PROCSZ_ADDR         0x3E2UL   // D_ProcSz (word), see q9m68k_sysglob.h
 #endif
-#ifndef Q9M_PROCDESC_SHIFT
-#define Q9M_PROCDESC_SHIFT       13UL      // $2000 = 1 << 13
+#ifndef Q9M_PROCDESC_SIZE
+#if defined(_OSK)
+#define Q9M_PROCDESC_SIZE        ((unsigned long)*(volatile unsigned short *)Q9_D_PROCSZ_ADDR)
+#else
+#define Q9M_PROCDESC_SIZE        0x2000UL  // host tests
+#endif
 #endif
 #ifndef Q9M_PROCDESC_SYSSTK_OFF
 #define Q9M_PROCDESC_SYSSTK_OFF  0x400UL   // lowest address of the system stack (guard long)
+#endif
+// Whether descriptors have a system stack part (host tests may use smaller descriptors).
+#if defined(_OSK)
+#define Q9M_PROCDESC_HAS_SYSSTK  1
+#else
+#define Q9M_PROCDESC_HAS_SYSSTK  (Q9M_PROCDESC_SIZE > Q9M_PROCDESC_SYSSTK_OFF)
 #endif
 #define Q9M_SYSSTK_GUARD         0x4A696D69UL  // "Jimi"
 // Saved user stack pointer of a process that is not running (P$usp, as in the reference

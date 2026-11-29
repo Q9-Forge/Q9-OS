@@ -2,7 +2,7 @@
 
 German version: [USER_STATE_PLAN_de.md](USER_STATE_PLAN_de.md)
 
-As of 2026-11-27.
+As of 2026-11-28.
 
 ## Why
 
@@ -61,7 +61,7 @@ emulator test, and is merged on its own.
 |---|---|
 | 1 | done (PR #55) |
 | 2 | done: programs run in user mode (emulator test section `user`, PR #56) |
-| 3 | done, except the stack size from the init module (see below) |
+| 3 | done (stack size from the init module: see below) |
 
 Step 2 in detail: `Q9M_ProcFork` builds the start frame at the top of the system stack with
 SR = `$0000` and sets `P$usp`; `Q$Chain` builds it in the new block and `Q9M_SysFChain` copies it
@@ -80,6 +80,18 @@ as user state like programs). Fork and chain no longer add the 4 KB service rese
 program block. The development kernel checks the guard long when a descriptor is freed and
 stops with trace operation `$30` if it is broken.
 
-Left open: the system stack size is fixed (`$2000` descriptor, 7 KB stack, more than the 1500
-bytes of the reference init); taking it from the init module needs a measured minimum for the C
-kernel first.
+Stack size from the init module, as the reference kernel: `D_ProcSz` = `$400` + system stack
+size (init word `$7E`), rounded up to 16 bytes, kept at `$3E2`; every user (process pool, start
+frames, the timer frame check, `Q$Chain`) reads it from there. A stack size below 1500 bytes
+(`$5DC`, the minimum of the reference kernel) is replaced by the minimum with the warning of the
+reference kernel ("kernel: Warning - proc desc stack size [Init] too small, ignored"); an init
+module too short for `$7E` takes the minimum silently. The C kernel adds a fixed reserve of
+`$600` bytes, so with the reference init the descriptor is `$FE0` bytes (stack 3036 bytes; it was
+`$2000` before).
+
+Measurement (2026-11-28, development kernel, whole regression): the system stack was filled with
+a pattern when the descriptor was taken and searched when it was freed (2056 process ends). Most
+processes used 500 to 770 bytes; the most was `$578` = 1400 bytes, in the emulator test of the
+own I/O manager (its services are compiled C). That is close to the 1500 bytes of the reference
+init and does not cover paths the regression does not reach (nested interrupts, deep file manager
+calls), hence the reserve. The measuring code was temporary and is not part of the kernel.

@@ -6,7 +6,7 @@
 *               code). The login test runs as group 0 (super user), so writing is allowed; the host
 *               tests check the permission error.
 * Owner:        cla / afoe
-* Version:      0.11
+* Version:      0.12
 *
 * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 *
@@ -16,10 +16,12 @@
 *---------+-----+--------------------------------------------------------------------------+------
 * 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 * 26-11-27| 0.11| Descriptor size $2000 (system stack in the descriptor)                   | cla
+* 26-11-28| 0.12| Descriptor size from the init stack size (0FE0 with the reference init)  | cla
 *---------+-----+--------------------------------------------------------------------------+------
 *
 *   init/totram        read (value only reported as "not 0": ok=0001)
-*   procsz             process descriptor size = 2000 (fields and system stack)
+*   procsz             process descriptor size = 0FE0 ($400 fields + init stack $5DC + C kernel
+*                      reserve $600, rounded to 16)
 *   minpty0 / maxage0  start values; "... wr" = PREVIOUS value returned by the write (must equal
 *                      the start value); "... now" = new value read (0005 / 00C8); "... back" =
 *                      after writing back (must equal the start value)

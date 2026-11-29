@@ -4,7 +4,7 @@
 // Description:  End of a process: Q$Exit (callcode $06), Q$Wait (callcode $04) and Q$DExit
 //               (release of a debugged child).
 // Owner:        cla / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-27| 0.11| Descriptor size from q9m68k_config.h                                     | cla
 // 26-11-27| 0.12| Development kernel: system stack guard checked when the slot is freed    | cla
+// 26-11-28| 0.13| Descriptor size at run time (D_ProcSz)                                   | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Q$Exit    in:  D1.w = status for the parent;  never returns.
@@ -329,7 +330,7 @@ static void Q9M_ProcResAudit(void)
 //-------------------------------------------------------------------------------------------------
 static void Q9M_ProcPoolFree(Q9_u32 desc)
 {
-#if defined(Q9M_MEMTRACE_ARENA) && Q9M_PROCDESC_SIZE > Q9M_PROCDESC_SYSSTK_OFF
+#if defined(Q9M_MEMTRACE_ARENA) && Q9M_PROCDESC_HAS_SYSSTK
     // Development kernel: the guard at the bottom of the system stack must have survived the
     // process; otherwise its services ran over the stack into the descriptor fields. Stop with
     // a trace line (operation $30, address = descriptor, size = the guard found), as the

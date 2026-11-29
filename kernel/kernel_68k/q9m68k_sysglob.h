@@ -73,7 +73,7 @@
 #define Q9_D_ADDRLIM        0x03DC  // highest address found at start [OPEN]
 #define Q9_D_COMPAT2        0x03E0  // cache compatibility flags, copied from init module offset $69 [CHECKED]
 #define Q9_D_SNOOPD         0x03E1  // nonzero if all data caches are coherent [OPEN]
-#define Q9_D_PROCSZ         0x03E2  // size of a process descriptor [OPEN]
+#define Q9_D_PROCSZ         0x03E2  // size of a process descriptor, from the init stack size [CHECKED]
 #define Q9_D_POLTBL         0x03E4  // polling heads of autovector interrupts [OPEN]
 #define Q9_D_ARENA          0x03FC  // arena control block; head/tail at +$8/+$C, self-referencing at boot [CHECKED]
 #define Q9_D_FREEMEM        0x0404  // head of the free list, part of the arena control block (+$8) [OPEN]

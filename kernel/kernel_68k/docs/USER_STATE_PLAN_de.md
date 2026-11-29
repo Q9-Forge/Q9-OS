@@ -2,7 +2,7 @@
 
 Englische Originalfassung: [USER_STATE_PLAN.md](USER_STATE_PLAN.md)
 
-Stand 2026-11-27.
+Stand 2026-11-28.
 
 ## Warum
 
@@ -64,7 +64,7 @@ Emulatortest des I/O-Managers und wird einzeln gemergt.
 |---|---|
 | 1 | fertig (PR #55) |
 | 2 | fertig: Programme laufen im Benutzermodus (Emulatortest-Abschnitt `user`, PR #56) |
-| 3 | fertig, bis auf die Stackgröße aus dem Init-Modul (siehe unten) |
+| 3 | fertig (Stackgröße aus dem Init-Modul: siehe unten) |
 
 Schritt 2 im Einzelnen: `Q9M_ProcFork` baut den Startrahmen oben auf dem Systemstack mit
 SR = `$0000` und setzt `P$usp`; `Q$Chain` baut ihn im neuen Block, und `Q9M_SysFChain` kopiert ihn
@@ -84,6 +84,19 @@ Programmblock die 4-KB-Dienstreserve nicht mehr dazu. Der Entwicklungskernel pr�
 eines Deskriptors das Wächter-Langwort und hält mit der Trace-Operation `$30` an, wenn es zerstört
 ist.
 
-Offen: Die Systemstackgröße ist fest (Deskriptor `$2000`, 7 KB Stack, mehr als die 1500 Byte des
-Referenz-Init); sie aus dem Init-Modul zu nehmen braucht zuerst einen gemessenen Mindestwert für
-den C-Kernel.
+Stackgröße aus dem Init-Modul, wie beim Referenzkernel: `D_ProcSz` = `$400` + Systemstackgröße
+(Init-Wort `$7E`), aufgerundet auf 16 Byte, abgelegt bei `$3E2`; jeder Benutzer (Prozess-Pool,
+Startrahmen, Rahmenprüfung im Timer, `Q$Chain`) liest sie dort. Eine Stackgröße unter 1500 Byte
+(`$5DC`, der Mindestwert des Referenzkernels) wird mit der Warnung des Referenzkernels durch den
+Mindestwert ersetzt („kernel: Warning - proc desc stack size [Init] too small, ignored“); ein
+Init-Modul, das für `$7E` zu kurz ist, bekommt den Mindestwert ohne Meldung. Der C-Kernel gibt
+eine feste Reserve von `$600` Byte dazu, mit dem Referenz-Init ist der Deskriptor also `$FE0` Byte
+groß (Stack 3036 Byte; vorher `$2000`).
+
+Messung (2026-11-28, Entwicklungskernel, ganze Regression): Der Systemstack wurde beim Belegen des
+Deskriptors mit einem Muster gefüllt und beim Freigeben durchsucht (2056 Prozessenden). Die meisten
+Prozesse brauchten 500 bis 770 Byte; am meisten waren es `$578` = 1400 Byte, im Emulatortest des
+eigenen I/O-Managers (seine Dienste sind übersetztes C). Das liegt nahe an den 1500 Byte des
+Referenz-Init und deckt Wege nicht ab, die die Regression nicht erreicht (verschachtelte
+Interrupts, tiefe Dateimanager-Aufrufe), daher die Reserve. Der Messcode war vorübergehend und ist
+nicht Teil des Kernels.

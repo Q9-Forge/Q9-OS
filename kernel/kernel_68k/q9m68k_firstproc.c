@@ -5,7 +5,7 @@
 //               initialized data, Q$UAcct hooks, debug fork/exec/trace (Q$DFork, Q$DExec),
 //               Q$AllPrc and Q$DelPrc.
 // Owner:        cla / afoe
-// Version:      0.14
+// Version:      0.15
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -18,6 +18,7 @@
 // 26-11-27| 0.12| Descriptor size from q9m68k_config.h; system stack guard                 | cla
 // 26-11-27| 0.13| Programs start in user mode (frame on the system stack, P$usp)           | cla
 // 26-11-27| 0.14| No service reserve in the program block                                  | cla
+// 26-11-28| 0.15| Descriptor size at run time (D_ProcSz)                                   | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Every new process gets a start frame on its own stack, so the first start (Q9M_SchedRun) and
@@ -392,7 +393,7 @@ Q9_u32 Q9M_GetFrameReg(Q9_u32 frameBase, Q9_u32 regIndex)
 //-------------------------------------------------------------------------------------------------
 static void Q9M_ProcStackGuardSet(Q9_u32 desc)
 {
-#if Q9M_PROCDESC_SIZE > Q9M_PROCDESC_SYSSTK_OFF
+#if Q9M_PROCDESC_HAS_SYSSTK
     Q9M_SetU32(desc + Q9M_PROCDESC_SYSSTK_OFF, Q9M_SYSSTK_GUARD);
 #else
     (void)desc;

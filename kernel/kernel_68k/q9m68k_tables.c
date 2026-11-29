@@ -5,7 +5,7 @@
 //               user dispatch tables (SYSDIS, USRDIS), module directory, process descriptor
 //               pool, path descriptor pool. The sizes come from the init module.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,17 +15,22 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-27| 0.11| Descriptor size from q9m68k_config.h                                     | cla
+// 26-11-28| 0.12| Descriptor size from the system stack size of the init module ($7E)     | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Init module fields used: $38 number of processes, $3A number of paths, $62 module directory
-// size. All lie below $7C; q9m68k_cinit.c has already checked that the module is that long.
+// size, all below $7C (q9m68k_cinit.c has already checked that the module is that long); $7E
+// system stack size, only if the module is long enough for it.
 //
 // Sizes:
 // - SYSDIS and USRDIS: $800 bytes each (256 routines + 256 data pointers).
 // - Module directory entry: 16 bytes.
-// - Process descriptor: $400 bytes. External modules work on fields far into the descriptor
-//   (the process path table at $168, a pre-emption counter at $3AC), so the descriptor has the
-//   full compatible size. Only the I/O area is laid out compatibly; the rest is the kernel's own.
+// - Process descriptor: fields $000..$3FF, then the system stack of the process. External
+//   modules work on fields far into the descriptor (the process path table at $168, a
+//   pre-emption counter at $3AC), so the fields part has the full compatible size. Only the I/O
+//   area is laid out compatibly; the rest is the kernel's own. Size as in the reference kernel:
+//   D_ProcSz = $400 + stack size (init $7E, at least Q9M_SYSSTK_MIN), rounded up; the C kernel
+//   adds Q9M_SYSSTK_RESERVE (q9m68k_config.h).
 // - Path descriptor: 256 bytes. An I/O manager copies the device options to +$80 (up to $80
 //   bytes) and reads the driver name from there.
 
@@ -140,21 +145,57 @@ static void Q9M_BuildFreeList(Q9_u32 base, Q9_u32 slotSize, Q9_u32 count, Q9_u32
 }
 
 //-------------------------------------------------------------------------------------------------
+// Function:     Q9M_ProcDescSizeFromInit
+// Description:  Size of a process descriptor from the init module, as the reference kernel:
+//               $400 + system stack size, rounded up. A stack size below Q9M_SYSSTK_MIN (or an
+//               init module too short to hold it) is replaced by the minimum.
+// Parameter:    const Q9_u8 *initMod             init module
+//               Q9_u32 initLen                   bytes available from the init module start
+//               Q9_u32 *outIgnored               receives 1 if the init value was too small
+// Return:       Q9_u32                           descriptor size
+//-------------------------------------------------------------------------------------------------
+Q9_u32 Q9M_ProcDescSizeFromInit(const Q9_u8 *initMod, Q9_u32 initLen, Q9_u32 *outIgnored)
+{
+    Q9_u32 stack = Q9M_SYSSTK_MIN;
+    Q9_u32 size;
+
+    *outIgnored = 0;
+    if (initLen >= Q9M_INIT_OFF_SYSSTK + 2UL) {
+        stack = Q9M_GetU16((Q9_u32)(unsigned long)initMod + Q9M_INIT_OFF_SYSSTK);
+        if (stack < Q9M_SYSSTK_MIN) {
+            stack = Q9M_SYSSTK_MIN;
+            *outIgnored = 1;
+        }
+    }
+    size = Q9M_PROCDESC_FIXED + stack + Q9M_SYSSTK_RESERVE;
+    size = (size + Q9M_PROCDESC_ROUND - 1UL) & ~(Q9M_PROCDESC_ROUND - 1UL);
+    if (size > 0xFFF0UL)
+        size = 0xFFF0UL;                               // D_ProcSz is a word
+    return size;
+}
+
+//-------------------------------------------------------------------------------------------------
 // Function:     Q9M_SetupTables
-// Description:  Reads the table sizes from the init module, allocates one block and divides it.
+// Description:  Reads the table sizes from the init module, sets D_ProcSz, allocates one block
+//               and divides it.
 // Parameter:    const Q9_u8 *initMod             init module, already validated and at least
 //                                                $7C bytes long (checked by the caller)
-// Return:       Q9_u32                           0 on success, 1 if the allocation failed
+//               Q9_u32 initLen                   bytes available from the init module start
+// Return:       Q9_u32                           0 on success, 1 if the allocation failed, 2 on
+//                                                success with the stack size of the init module
+//                                                ignored (too small; the caller warns)
 //-------------------------------------------------------------------------------------------------
-Q9_u32 Q9M_SetupTables(const Q9_u8 *initMod)
+Q9_u32 Q9M_SetupTables(const Q9_u8 *initMod, Q9_u32 initLen)
 {
     Q9_u32 initAddr  = (Q9_u32)(unsigned long)initMod;
     Q9_u16 procs     = Q9M_GetU16(initAddr + Q9M_INIT_OFF_PROCS);
     Q9_u16 paths     = Q9M_GetU16(initAddr + Q9M_INIT_OFF_PATHS);
     Q9_u16 mdirSz    = Q9M_GetU16(initAddr + Q9M_INIT_OFF_MDIRSZ);
+    Q9_u32 ignored;
+    Q9_u32 descSize  = Q9M_ProcDescSizeFromInit(initMod, initLen, &ignored);
 
     Q9_u32 moddirSize   = (Q9_u32)mdirSz * Q9M_MODDIR_ENTRY_SIZE;
-    Q9_u32 procPoolSize = (Q9_u32)procs  * Q9M_PROCDESC_SIZE;
+    Q9_u32 procPoolSize = (Q9_u32)procs  * descSize;
     Q9_u32 pathPoolSize = (Q9_u32)paths  * Q9M_PATHDESC_SIZE;
     Q9_u32 totalSize    = Q9M_SYSDIS_SIZE + Q9M_USRDIS_SIZE + moddirSize + procPoolSize + pathPoolSize;
 
@@ -164,6 +205,8 @@ Q9_u32 Q9M_SetupTables(const Q9_u8 *initMod)
     if (block == 0)
         return 1;
 
+    // Every user of the descriptor size reads it from here (q9m68k_config.h).
+    *(volatile Q9_u16 *)Q9_D_PROCSZ_ADDR = (Q9_u16)descSize;
     cursor = block;
 
     // Dispatch tables start cleared, so a call into an empty slot jumps to 0 and not into
@@ -196,7 +239,7 @@ Q9_u32 Q9M_SetupTables(const Q9_u8 *initMod)
         for (i = 0; i < procPoolSize; i += 4)
             Q9M_SetU32(cursor + i, 0);
     }
-    Q9M_BuildFreeList(cursor, Q9M_PROCDESC_SIZE, procs, Q9M_PROCPOOL_FREE_ADDR);
+    Q9M_BuildFreeList(cursor, descSize, procs, Q9M_PROCPOOL_FREE_ADDR);
     Q9M_SetU32(Q9M_PROCPOOL_COUNT_ADDR, (Q9_u32)procs);
     cursor += procPoolSize;
 
@@ -204,5 +247,5 @@ Q9_u32 Q9M_SetupTables(const Q9_u8 *initMod)
     Q9M_BuildFreeList(cursor, Q9M_PATHDESC_SIZE, paths, Q9M_PATHPOOL_FREE_ADDR);
     cursor += pathPoolSize;
 
-    return 0;
+    return ignored ? 2 : 0;
 }
