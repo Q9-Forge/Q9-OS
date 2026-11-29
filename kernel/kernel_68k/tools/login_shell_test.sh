@@ -9,7 +9,7 @@
 #               The emulator dump must also report vector 0 (no exception). The emulator runs with
 #               a throw-away image; master images are never touched.
 # Owner:        cla / afoe
-# Version:      0.11
+# Version:      0.12
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -19,6 +19,7 @@
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 # 26-11-27| 0.11| Descriptor size $2000 (system stack in the descriptor)                   | cla
+# 26-11-28| 0.12| Descriptor size $FE0 from the init stack size ($400 + $5DC + $600)       | cla
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: tools/login_shell_test.sh [atomic|development]   (default: development)
@@ -202,7 +203,7 @@ if variant == 'development':
 check('p2test: extension module os9p2 ran at boot, service $70 and its static memory',
       B[13] is not None and all(w in lines_of(B[13]) for w in ('p2 svc=42', 'p2 svc again=42', 'p2 unknown err=D0', 'p2test done 00')), repr(B[13]))
 ss = fields(B[14], 'ok|err')
-ss_want = [('init', ('ok', '0001')), ('totram', ('ok', '0001')), ('procsz', ('ok', '2000')), ('minpty now', ('ok', '0005')),
+ss_want = [('init', ('ok', '0001')), ('totram', ('ok', '0001')), ('procsz', ('ok', '0FE0')), ('minpty now', ('ok', '0005')),
            ('maxage now', ('ok', '00C8')), ('unknown', ('err', '00D0')), ('init wr', ('err', '00E1')), ('size3', ('err', '00E1')),
            ('tslice', ('ok', '0002')), ('setsystest done', ('ok', '0000'))]
 ss_bad = [n for n, v in ss_want if ss.get(n) != v]

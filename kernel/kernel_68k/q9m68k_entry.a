@@ -5,7 +5,7 @@
 *               trap dispatcher, service entries (register interface to the C parts), exception
 *               and interrupt handlers, scheduler switch, diagnosis output and test processes.
 * Owner:        cla / afoe
-* Version:      0.18
+* Version:      0.19
 *
 * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 *
@@ -23,6 +23,7 @@
 * 26-11-27| 0.16| I/O calls from system state: system table, system path numbers (OS-9)   | cla
 * 26-11-27| 0.17| Programs in user mode: USP saved/loaded at every switch (P$usp)          | cla
 * 26-11-27| 0.18| Exception in a program without handler ends the process (100 + vector)  | cla
+* 26-11-28| 0.19| Descriptor size from D_ProcSz; warning for a too small init stack size   | cla
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * Registers at entry (set by the boot ROM): D0 total RAM size, D1 CPU type, D3 boot flags,
@@ -88,7 +89,7 @@ Q9M_PROCDESC_SAVEDSP_OFF equ $08      * saved SP (P$sp)
 * Saved user stack pointer (P$usp) and descriptor size (Q9M_PROCDESC_USP_OFF/_SIZE in
 * q9m68k_config.h): the system stack of a process ends at the end of its descriptor.
 Q9M_PROCDESC_USP_OFF equ $0C          * saved USP (P$usp)
-Q9M_PROCDESC_SIZE    equ $2000        * descriptor with its system stack
+Q9_D_ProcSz          equ $3e2         * D_ProcSz: descriptor size with its system stack (word)
 
 * Offset of the state byte (Q9M_PROCDESC_STATE_OFF in C).
 Q9M_PROCDESC_STATE_OFF equ $1D      * low byte of P$State ($1C)
@@ -2469,6 +2470,27 @@ Q9M_Diag6:
         rts
 
 *--------------------------------------------------------------------------------------------------
+* Function:     Q9M_DiagSysStkWarn
+* Description:  C callable: the warning of the reference kernel when the system stack size of
+*               the init module is below the minimum (the minimum is used instead).
+* Parameter:    none
+* Return:       nothing; all registers preserved
+*--------------------------------------------------------------------------------------------------
+Q9M_DiagSysStkWarn:
+        movem.l d7/a0,-(sp)
+        lea     Q9M_DiagSysStkText(pc),a0
+        bsr     Q9M_DiagWriteText
+        moveq   #$0D,d7
+        bsr     Q9M_DiagWriteD7
+        moveq   #$0A,d7
+        bsr     Q9M_DiagWriteD7
+        movem.l (sp)+,d7/a0
+        rts
+Q9M_DiagSysStkText:
+        dc.b    "kernel: Warning - proc desc stack size [Init] too small, ignored",0
+        align
+
+*--------------------------------------------------------------------------------------------------
 * Function:     Q9M_TimerActivate
 * Description:  Starts the board timer (100 Hz, autovector 30, level 6): any read access to the
 *               region $FFFF9800..$FFFF9FFF switches it on.
@@ -2560,12 +2582,18 @@ Q9M_TimerIRQ_Resume:
         move.w  $3c(sp),d7
         andi.w  #$2000,d7
         bne.s   Q9M_TimerIRQ_FrameOK
-* User mode: valid only inside the system stack of the process (descriptor + $400 .. end).
+* User mode: valid only inside the system stack of the process (descriptor + $400 .. end;
+* the size is D_ProcSz, set from the init module).
         move.l  sp,d7
         sub.l   a0,d7
         cmpi.l  #$400,d7
         bcs.s   Q9M_TimerIRQ_FrameBad
-        cmpi.l  #Q9M_PROCDESC_SIZE-68,d7
+        addi.l  #68,d7
+        swap    d7
+        tst.w   d7
+        bne.s   Q9M_TimerIRQ_FrameBad              * 64 KB or more away: no frame of this process
+        swap    d7
+        cmp.w   Q9_D_ProcSz,d7
         bls.s   Q9M_TimerIRQ_FrameOK
 Q9M_TimerIRQ_FrameBad:
         tst.b   Q9M_FrameLoggedOnce
@@ -5143,12 +5171,14 @@ Q9M_SysFChain_Success:
 * is not needed any more; the copy uses no stack. Only then the old block is released.
         movea.l Q9_D_Proc,a0
         movea.l Q9M_PROCDESC_SAVEDSP_OFF(a0),a1      * frame in the new block
-        lea     Q9M_PROCDESC_SIZE-68(a0),a2          * top of the system stack
+        moveq   #0,d0
+        move.w  Q9_D_ProcSz,d0                       * descriptor size (D_ProcSz)
+        lea     -68(a0,d0.l),a2                      * top of the system stack
         moveq   #16,d0                                * 17 longs = 68 bytes
 Q9M_SysFChain_CopyFrame:
         move.l  (a1)+,(a2)+
         dbra    d0,Q9M_SysFChain_CopyFrame
-        lea     Q9M_PROCDESC_SIZE-68(a0),a1
+        lea     -68(a2),a1                           * A2 = end of the system stack
         move.l  a1,Q9M_PROCDESC_SAVEDSP_OFF(a0)
         movea.l a1,sp
         movea.l Q9M_PROCDESC_USP_OFF(a0),a1

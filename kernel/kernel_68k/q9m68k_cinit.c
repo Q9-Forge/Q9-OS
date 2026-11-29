@@ -5,7 +5,7 @@
 //               empty queues, arena, exception table, MMU gate, init module, kernel tables,
 //               module directory, service dispatch tables, first processes, scheduler start.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-27| 0.11| Clears the system-state manager routine table                            | cla
+// 26-11-28| 0.12| Init module length to the table setup; warning for a too small stack     | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // - The system globals start at address 0 in this kernel, so the offsets of q9m68k_sysglob.h are
@@ -77,7 +78,8 @@ static void Q9M_ArenaInitSkipRing(Q9_u32 freeBase, Q9_u32 top)
 }
 extern Q9_u32 Q9M_BuildExcTable(void);
 extern int Q9M_MmuInit(void);                // q9m68k_mmu.c: flat/MMU gate
-extern Q9_u32 Q9M_SetupTables(const Q9_u8 *initMod);
+extern Q9_u32 Q9M_SetupTables(const Q9_u8 *initMod, Q9_u32 initLen);
+extern void Q9M_DiagSysStkWarn(void);
 extern Q9_u32 Q9M_ProcCreate(Q9_u32 entryPC, Q9_u8 priority);  // q9m68k_firstproc.c
 extern Q9_u32 Q9M_ProcCreateIdle(Q9_u32 entryPC);  // q9m68k_firstproc.c: permanent idle descriptor
 extern Q9_u32 Q9M_SchedFirstPick(void);    // q9m68k_sched.c: picks and sets the current process
@@ -405,9 +407,18 @@ void Q9M_CInit(void)
                 Q9M_PutU32(Q9M_CPUCOUNT_ADDR, Q9M_GetCpuCount(initMod, initAvailableLen));
 
                 // Dispatch tables, module directory, process and path pools (q9m68k_tables.c).
-                if (Q9M_SetupTables(initMod) != 0) {
-                    Q9M_BootFail(4);
-                    return;
+                // The descriptor size (D_ProcSz) comes from the system stack size of the init
+                // module; a value below the minimum is ignored with the warning of the
+                // reference kernel.
+                {
+                    Q9_u32 tablesRc = Q9M_SetupTables(initMod, initAvailableLen);
+
+                    if (tablesRc == 1) {
+                        Q9M_BootFail(4);
+                        return;
+                    }
+                    if (tablesRc == 2)
+                        Q9M_DiagSysStkWarn();
                 }
 
                 // Enter every valid boot module into the module directory, then the services

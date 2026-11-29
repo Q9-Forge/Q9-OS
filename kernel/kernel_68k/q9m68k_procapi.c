@@ -5,7 +5,7 @@
 //               Q$CpyMem, Q$GPrDsc, Q$AProc, Q$GPrDBT, and the mapping between process ids and
 //               descriptors. The register bridges are in q9m68k_entry.a.
 // Owner:        cla / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,7 @@
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-26| 0.11| Q$AProc: no immediate switch inside a manager service                   | cla
 // 26-11-27| 0.12| Descriptor size and shift from q9m68k_config.h                           | cla
+// 26-11-28| 0.13| Descriptor size at run time: multiply/divide instead of the shift        | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Q$GProcP  in:  D0.w = process id           out: A1 = process descriptor
@@ -49,12 +50,8 @@ typedef unsigned char  Q9_u8;
 #ifndef Q9M_PROCPOOL_COUNT_ADDR
 #define Q9M_PROCPOOL_COUNT_ADDR 0x1220UL
 #endif
-// Q9M_PROCDESC_SIZE and Q9M_PROCDESC_SHIFT: q9m68k_config.h
-// Shift instead of multiplication/division (no 32-bit helper on the early kernel path). One
-// derived constant, coupled to the size at compile time: if they ever disagree, the build fails
-// with a negative array size (C89, no static_assert needed).
-typedef char Q9M_ProcDescShiftMatchesSize[
-    ((1UL << Q9M_PROCDESC_SHIFT) == Q9M_PROCDESC_SIZE) ? 1 : -1];
+// Q9M_PROCDESC_SIZE: q9m68k_config.h (on the target D_ProcSz, set from the init module at
+// start-up; any multiple of 16, so id <-> address multiplies and divides)
 #ifndef Q9M_PROCDESC_STATE_OFF
 #define Q9M_PROCDESC_STATE_OFF 0x1DUL
 #endif
@@ -222,7 +219,7 @@ Q9_u32 Q9M_ProcLookup(Q9_u16 pid)
     if (pid == 0 || (Q9_u32)pid > count || base == 0)
         return 0;
 
-    desc = base + (((Q9_u32)pid - 1UL) << Q9M_PROCDESC_SHIFT);
+    desc = base + ((Q9_u32)pid - 1UL) * Q9M_PROCDESC_SIZE;
     return Q9M_ProcIsAllocated(desc) ? desc : 0;
 }
 
@@ -237,18 +234,21 @@ Q9_u16 Q9M_ProcIdForDesc(Q9_u32 desc)
 {
     Q9_u32 base = Q9M_GetU32(Q9M_PROCPOOL_BASE_ADDR);
     Q9_u32 count = Q9M_GetU32(Q9M_PROCPOOL_COUNT_ADDR);
+    Q9_u32 size = Q9M_PROCDESC_SIZE;
     Q9_u32 delta;
+    Q9_u32 index;
 
     if (base == 0 || count == 0 || desc < base)
         return 0;
 
     delta = desc - base;
-    if ((delta & (Q9M_PROCDESC_SIZE - 1UL)) != 0
-        || (delta >> Q9M_PROCDESC_SHIFT) >= count
+    index = delta / size;
+    if (index * size != delta
+        || index >= count
         || !Q9M_ProcIsAllocated(desc))
         return 0;
 
-    return (Q9_u16)((delta >> Q9M_PROCDESC_SHIFT) + 1UL);
+    return (Q9_u16)(index + 1UL);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -621,7 +621,7 @@ Q9_u32 Q9M_ProcGPrDBT(Q9_u32 bufAddr, Q9_u32 maxBytes)
         return 0;
 
     for (i = 0; i < count && written + 4UL <= maxBytes; ++i) {
-        Q9_u32 desc = base + (i << Q9M_PROCDESC_SHIFT);
+        Q9_u32 desc = base + i * Q9M_PROCDESC_SIZE;
         Q9_u32 entry = Q9M_ProcIsAllocated(desc) ? desc : 0UL;
         volatile Q9_u8 *dst = (volatile Q9_u8 *)(bufAddr + written);
 
