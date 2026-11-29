@@ -2,8 +2,8 @@
 
 Englische Originalfassung: [status.md](status.md)
 
-Stand 2026-11-27. „Emulator“ heißt geprüft durch `tests/q9ioman_68k_emutest.a` auf dem 68k-Kernel
-(beide Kernelvarianten, 91 Prüfungen, gestartet mit `kernel/kernel_68k/tools/ioman_emu_test.sh`);
+Stand 2026-11-29. „Emulator“ heißt geprüft durch `tests/q9ioman_68k_emutest.a` auf dem 68k-Kernel
+(beide Kernelvarianten, 92 Prüfungen, gestartet mit `kernel/kernel_68k/tools/ioman_emu_test.sh`);
 „Host“ heißt geprüft durch die Hosttests.
 
 ## Dienste, die der Manager vom Kernel bekommt
@@ -12,7 +12,7 @@ Stand 2026-11-27. „Emulator“ heißt geprüft durch `tests/q9ioman_68k_emutes
 |---|---|---|
 | `Q$Open` | fertig | Backends und Dateimanager; Prozesspfad = erstes freies Wort; Host, Emulator |
 | `Q$Create` | fertig | gleicher Weg wie Open (Create-Einsprung des Dateimanagers); Host, Emulator (RBF) |
-| `Q$Read`, `Q$Write` | fertig | Host; Emulator für Read (Backend, RBF) |
+| `Q$Read`, `Q$Write` | fertig | Host; Emulator für Read (Backend, RBF); Zugriffsmodus wie beim Referenz-Manager geprüft (Read/ReadLn brauchen Lese- oder Ausführungsrecht, Write/WritLn Schreibrecht, sonst `E$BMode`, bevor der Dateimanager läuft; Host, Emulator für Write) |
 | `Q$ReadLn`, `Q$WritLn` | fertig | Host; Emulator für WritLn (SCF) |
 | `Q$Seek`, `Q$GetStt`, `Q$SetStt` | weitergereicht | der Manager leitet sie weiter; die Statusformate gehören zum Dateimanager; Host, Emulator (RBF: `SS_Pos`, `SS_Size` lesen und setzen) |
 | `Q$Close` | fertig | gibt den Prozesspfad frei; Host, Emulator; das Prozessende schließt offene Pfade (Emulator) |
@@ -92,10 +92,6 @@ Datei). Der Abschnitt `par` des Emulatortests lässt zwei Prozesse abwechselnd e
 ## Offene Punkte
 
 - x86-Anbindung des Managers.
-- **Zugriffsmodus bei Read und Write.** Der Referenz-Manager weist `Q$Read`/`Q$ReadLn` auf einem
-  Pfad ohne Lese- oder Ausführungsrecht und `Q$Write`/`Q$WritLn` ohne Schreibrecht mit
-  `E$BMode` ab, bevor der Dateimanager läuft. Dieser Manager prüft den Modus bei
-  Dateimanagerpfaden noch nicht.
 
 ## Entwurfsentscheidungen für das erste Release
 

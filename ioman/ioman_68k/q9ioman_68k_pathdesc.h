@@ -47,6 +47,14 @@
 
 // Q$GetStt codes the I/O manager answers itself, and what it needs for them
 #define Q9IOMAN_IO_GETSTT  0x8DU    // Q$GetStt
+
+// Access mode a transfer needs in PD_MODE (reference manager: Read/ReadLn mask 5, Write/WritLn 2)
+#define Q9IOMAN_IO_READ    0x89U    // Q$Read
+#define Q9IOMAN_IO_WRITE   0x8AU    // Q$Write
+#define Q9IOMAN_IO_READLN  0x8BU    // Q$ReadLn
+#define Q9IOMAN_IO_WRITLN  0x8CU    // Q$WritLn
+#define Q9IOMAN_MODE_READ  0x05U    // read or execute
+#define Q9IOMAN_MODE_WRITE 0x02U    // write
 #define Q9IOMAN_SS_OPT     0UL      // option section of the path descriptor
 #define Q9IOMAN_SS_DEVNM   14UL     // device name
 #define Q9IOMAN_DEVNM_MAX  32UL     // longest device name with its zero byte

@@ -2,8 +2,8 @@
 
 German version: [status_de.md](status_de.md)
 
-As of 2026-11-27. "Emulator" means checked by `tests/q9ioman_68k_emutest.a` on the 68k kernel
-(both kernel variants, 91 checks, run by `kernel/kernel_68k/tools/ioman_emu_test.sh`); "host" means checked by the host tests.
+As of 2026-11-29. "Emulator" means checked by `tests/q9ioman_68k_emutest.a` on the 68k kernel
+(both kernel variants, 92 checks, run by `kernel/kernel_68k/tools/ioman_emu_test.sh`); "host" means checked by the host tests.
 
 ## Services received from the kernel
 
@@ -11,7 +11,7 @@ As of 2026-11-27. "Emulator" means checked by `tests/q9ioman_68k_emutest.a` on t
 |---|---|---|
 | `Q$Open` | done | backends and file managers; process path = first free word; host, emulator |
 | `Q$Create` | done | same path as open (create entry of the file manager); host, emulator (RBF) |
-| `Q$Read`, `Q$Write` | done | host; emulator for read (backend, RBF) |
+| `Q$Read`, `Q$Write` | done | host; emulator for read (backend, RBF); access mode checked as in the reference manager (Read/ReadLn need read or execute, Write/WritLn need write, else `E$BMode` before the file manager runs; host, emulator for write) |
 | `Q$ReadLn`, `Q$WritLn` | done | host; emulator for write line (SCF) |
 | `Q$Seek`, `Q$GetStt`, `Q$SetStt` | passed on | the manager forwards them; status formats belong to the file manager; host, emulator (RBF: `SS_Pos`, `SS_Size` get and set) |
 | `Q$Close` | done | frees the process path; host, emulator; process exit closes open paths (emulator) |
@@ -89,10 +89,6 @@ path.
 ## Open items
 
 - x86 binding of the manager.
-- **Access mode on read and write.** The reference manager refuses `Q$Read`/`Q$ReadLn` on a
-  path opened without read or execute permission, and `Q$Write`/`Q$WritLn` without write
-  permission, with `E$BMode`, before the file manager runs. This manager does not check the mode
-  for file manager paths yet.
 
 ## Design decisions for the first release
 

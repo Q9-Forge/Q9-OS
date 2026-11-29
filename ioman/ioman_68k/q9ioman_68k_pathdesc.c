@@ -11,7 +11,7 @@
 //               test host; the path list is searched through the slots, never through the
 //               32-bit addresses stored in the descriptors.
 // Owner:        cla / afoe
-// Version:      0.13
+// Version:      0.15
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -25,6 +25,7 @@
 // 26-11-26| 0.12| File manager calls pass their service number; SS_DEVNM not forwarded     | cla
 // 26-11-26| 0.13| Path busy: wait for PD_CPR, free it after the call (reference manager)   | cla
 // 26-11-27| 0.14| Q$SGetSt: SS_OPT and SS_DEVNM on a system path number (reference)       | cla
+// 26-11-28| 0.15| Read/ReadLn need mode 5, Write/WritLn mode 2, else E$BMode (reference)  | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_68k_pathdesc.h"
@@ -478,6 +479,7 @@ Q9IOMAN_Status q9ioman_68k_devpath_call(Q9IOMAN_DevPathTable *table, Q9IOMAN_u16
     Q9IOMAN_DevPath *slot;
     Q9IOMAN_Addr entry;
     Q9IOMAN_u32 code;
+    unsigned char need;
 
     if (error == 0)
         return Q9IOMAN_E_INVALID_ARGUMENT;
@@ -485,6 +487,18 @@ Q9IOMAN_Status q9ioman_68k_devpath_call(Q9IOMAN_DevPathTable *table, Q9IOMAN_u16
     slot = pd_lookup(table, path);
     if (slot == 0 || caller == 0)
         return Q9IOMAN_E_INVALID_PATH;
+
+    // A transfer needs the matching access mode of the open (reference manager: E$BMode
+    // before the file manager is called).
+    need = 0;
+    if (callcode == Q9IOMAN_IO_READ || callcode == Q9IOMAN_IO_READLN)
+        need = Q9IOMAN_MODE_READ;
+    else if (callcode == Q9IOMAN_IO_WRITE || callcode == Q9IOMAN_IO_WRITLN)
+        need = Q9IOMAN_MODE_WRITE;
+    if (need != 0 && (((const unsigned char *)slot->pd)[Q9IOMAN_PD_MODE] & need) == 0) {
+        *error = Q9_ERR_BMODE;
+        return Q9IOMAN_E_WRONG_MODE;
+    }
 
     entry = 0;
     if (callcode >= 0x88U && callcode <= 0x8eU)

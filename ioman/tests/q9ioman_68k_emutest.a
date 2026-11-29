@@ -7,7 +7,7 @@
 *               line "<section> <key>=<hex>" directly on DUART channel A; the expected lines
 *               are listed in q9ioman_68k_emutest.py.
 * Owner:        cla / afoe
-* Version:      0.12
+* Version:      0.17
 *
 * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 *
@@ -22,6 +22,7 @@
 * 26-11-27| 0.14| Section sys: I/O calls from system state (test service $78)              | cla
 * 26-11-27| 0.15| Section user: the program runs in user mode (privilege violation)        | cla
 * 26-11-27| 0.16| Section user: a violation without handler ends the process (status 108)  | cla
+* 26-11-29| 0.17| Section file: write on a read-only path gives E$BMode                     | cla
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * Sections:
@@ -699,12 +700,28 @@ ET_FiRelSay:
         trap    #0
         dc.w    Q9_IO_OPEN
         scs     d6
+        moveq   #-1,d5                          no write tried
         bcs.s   ET_FiAbsSay
+* the path is open for reading only: a write must give E$BMode (reference manager)
+        move.w  d0,d4
+        moveq   #1,d1
+        lea     ET_FiAbs(pc),a0
+        trap    #0
+        dc.w    Q9_IO_WRITE
+        bcs.s   ET_FiBmErr
+        moveq   #0,d1
+ET_FiBmErr:
+        move.w  d1,d5
+        move.w  d4,d0
         trap    #0
         dc.w    Q9_IO_CLOSE
 ET_FiAbsSay:
         lea     ET_TxFiAbs(pc),a0
         bsr     ET_SayCC
+        moveq   #0,d1
+        move.w  d5,d1
+        lea     ET_TxFiBm(pc),a0
+        bsr     ET_Say
 ET_FiDone:
 
 * --- sys: I/O calls from system state through the test service ---
@@ -1281,6 +1298,7 @@ ET_TxFiUsers:   dc.b    "file users=",0
 ET_TxFiCd:      dc.b    "file cd cc=",0
 ET_TxFiRel:     dc.b    "file rel cc=",0
 ET_TxFiAbs:     dc.b    "file abs cc=",0
+ET_TxFiBm:      dc.b    "file bm err=",0
 ET_TxSysErr:    dc.b    "sys err=",0
 ET_TxSysRd:     dc.b    "sys rd n=",0
 ET_TxSysOk:     dc.b    "sys rd ok=",0

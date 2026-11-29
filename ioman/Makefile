@@ -4,7 +4,7 @@
 # Description:  Builds the Q9 I/O manager: host regression tests (make test) and the 68k system
 #               module "ioman" with the Q9 C toolchain (make module, needs Q9_SDK).
 # Owner:        cla / afoe
-# Version:      0.12
+# Version:      0.13
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -15,6 +15,7 @@
 # 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 # 26-11-24| 0.11| 68k device layer, device tests, test build, peephole code generation     | cla
 # 26-11-26| 0.12| q9ioman_68k_procio.c; link order for a module over 32 KB                 | cla
+# 26-11-29| 0.13| Test build: test services linked together after the target code         | cla
 #---------+-----+--------------------------------------------------------------------------+------
 
 CC     ?= cc
@@ -41,6 +42,7 @@ HOST_SRC   := ioman_68k/q9ioman.c ioman_68k/q9ioman_system.c ioman_68k/q9ioman_6
 DEVICE_SRC := ioman_68k/q9ioman_68k_module.c ioman_68k/q9ioman_68k_bind.c \
               ioman_68k/q9ioman_68k_devtab.c ioman_68k/q9ioman_68k_pathdesc.c
 TARGET_ASM := build/q9ioman_68k_entry.r
+TEST_ROF   :=
 FIRST_SRC  := ioman_68k/q9ioman_68k_target.c
 
 # Test module with the "/q9t" backend and the test services $75..$77:
@@ -48,21 +50,22 @@ FIRST_SRC  := ioman_68k/q9ioman_68k_target.c
 Q9_DEFINES :=
 ifeq ($(Q9_TEST_BACKEND),1)
 Q9_DEFINES += -DQ9IOMAN_TEST_BACKEND
-TARGET_ASM += build/q9ioman_68k_testsvc.r
-FIRST_SRC  += ioman_68k/q9ioman_68k_test.c
+TEST_ROF   := build/q9ioman_68k_testsvc.r build/q9ioman_68k_test.r
 endif
 
 # Branches between the files are 16 bit and the module is larger than 32 KB, so the order
 # matters: the device and process files first (the entry reaches them), then the kernel
 # adapters and runtime helpers they call, the target code in the middle (it calls both ends),
-# the CPU-neutral manager last.
+# the CPU-neutral manager last. The test services (assembler part and C part call each other
+# and nothing else) sit together after the target code.
 TARGET_SRC := $(FIRST_SRC) $(HOST_SRC) $(DEVICE_SRC)
 
 TARGET_ROF := $(TARGET_ASM) build/q9ioman_68k_procio.r build/q9ioman_68k_svc.r \
               build/q9ioman_68k_pathdesc.r \
               build/q9ioman_68k_devtab.r build/q9ioman_68k_bind.r build/q9ioman_68k_module.r \
               build/q9ioman_68k_kernel.r build/q9ioman_68k_runtime.r \
-              $(patsubst %.c,build/%.r,$(notdir $(FIRST_SRC) $(HOST_SRC)))
+              $(patsubst %.c,build/%.r,$(notdir $(FIRST_SRC))) $(TEST_ROF) \
+              $(patsubst %.c,build/%.r,$(notdir $(HOST_SRC)))
 
 vpath %.c ioman_68k
 

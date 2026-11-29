@@ -536,9 +536,33 @@ static void test_paths(void)
                                     get32(pd1, Q9IOMAN_PD_FRAME) == 0x2000);
     sim_fm_error = 0xd3;
     expect("file manager error passed on",
-           q9ioman_68k_devpath_call(&t, p1, 0x8a, 0x2000, &caller, &error) != Q9IOMAN_OK &&
+           q9ioman_68k_devpath_call(&t, p2, 0x8a, 0x2000, &caller, &error) != Q9IOMAN_OK &&
            error == 0xd3);
     sim_fm_error = 0;
+
+    // Access mode (reference manager): Read/ReadLn need mode 5, Write/WritLn mode 2.
+    sim_fm_calls = 0;
+    expect("write on read-only path: E$BMode, file manager not called",
+           q9ioman_68k_devpath_call(&t, p1, 0x8a, 0x2000, &caller, &error) ==
+               Q9IOMAN_E_WRONG_MODE && error == Q9_ERR_BMODE &&
+           q9ioman_68k_devpath_call(&t, p1, 0x8c, 0x2000, &caller, &error) ==
+               Q9IOMAN_E_WRONG_MODE && error == Q9_ERR_BMODE &&
+           sim_fm_calls == 0);
+    ((unsigned char *)slots[0].pd)[Q9IOMAN_PD_MODE] = 2;
+    expect("read on write-only path: E$BMode",
+           q9ioman_68k_devpath_call(&t, p1, 0x89, 0x2000, &caller, &error) ==
+               Q9IOMAN_E_WRONG_MODE && error == Q9_ERR_BMODE &&
+           q9ioman_68k_devpath_call(&t, p1, 0x8b, 0x2000, &caller, &error) ==
+               Q9IOMAN_E_WRONG_MODE && error == Q9_ERR_BMODE &&
+           sim_fm_calls == 0);
+    expect("seek and getstt need no mode",
+           q9ioman_68k_devpath_call(&t, p1, 0x88, 0x2000, &caller, &error) == Q9IOMAN_OK &&
+           sim_fm_calls == 1);
+    ((unsigned char *)slots[0].pd)[Q9IOMAN_PD_MODE] = 4;
+    expect("execute mode allows read",
+           q9ioman_68k_devpath_call(&t, p1, 0x89, 0x2000, &caller, &error) == Q9IOMAN_OK &&
+           sim_fm_calls == 2);
+    ((unsigned char *)slots[0].pd)[Q9IOMAN_PD_MODE] = 1;
     expect("non-path service rejected",
            q9ioman_68k_devpath_call(&t, p1, 0x84, 0x2000, &caller, &error) != Q9IOMAN_OK &&
            error == Q9_ERR_UNKSVC);
