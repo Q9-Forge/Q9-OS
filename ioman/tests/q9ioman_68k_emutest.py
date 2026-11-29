@@ -6,7 +6,7 @@
 #               expected line must be present. Prints one result line per check.
 #               Usage: q9ioman_68k_emutest.py <console log> [label]; exit code 0 = all passed.
 # Owner:        cla / afoe
-# Version:      0.12
+# Version:      0.17
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -21,6 +21,7 @@
 # 26-11-27| 0.14| Section sys                                                              | cla
 # 26-11-27| 0.15| Section user                                                             | cla
 # 26-11-27| 0.16| Section user: exception without handler ends the process                 | cla
+# 26-11-29| 0.17| Section file: E$BMode on write to a read-only path                       | cla
 #---------+-----+--------------------------------------------------------------------------+------
 
 import re
@@ -108,6 +109,7 @@ EXPECTED = [
     ('file cd cc=00', 'change the data directory to /dd/ET'),
     ('file rel cc=00', 'create "rel" relative to the data directory'),
     ('file abs cc=00', 'open it as /dd/ET/rel'),
+    ('file bm err=CB', 'write on a path opened for reading: E$BMode (reference manager)'),
     ('sys rd n=0A', 'system state: read returns the 10 bytes of /dd/SYS/motd'),
     ('sys rd ok=01', 'system state: content matches'),
     ('sys sp=01', 'system state: open returns a system path number (33 and up)'),
