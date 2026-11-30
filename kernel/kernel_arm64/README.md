@@ -44,7 +44,7 @@ pwd
 pwd -x
 ```
 
-Commands include `version`, `mfree` (`mem`), `mdir`, `dir`, `del`, `dump`,
+Commands include `version`, `mfree` (`mem`), `mdir`, `dir`, `makdir`, `del`, `dump`,
 `ident`, `tmode`, `procs`, `uptime`, `echo`, `sleep`, `reboot`, and `halt`.
 `probe`, `fault`, and `spin` provide architecture diagnostics.
 The shell implements `help`, `chd`, `chx`, `wait`, `kill`, and `exit`.
@@ -132,7 +132,7 @@ sh kernel/kernel_arm64/run_rfm.sh
 The launcher starts the release Swift DriveWire server, supplies a dedicated
 virtio-console connection, and stops its owned server when QEMU exits. Default
 host files live under `build/rfm-share/DD`. The launcher creates `DD/CMDS`
-and refreshes the thirteen managed command files plus `DD/init.mod`, preserving
+and refreshes the fourteen managed command files plus `DD/init.mod`, preserving
 unrelated files. Pass a share directory as the first argument, or override `Q9A_DRIVEWIRE_SERVER` and
 `Q9A_DRIVEWIRE_PORT`. Rebuild the sibling server with `swift build -c release`
 from `DriveWire/swift` when updating guest protocol support.
@@ -140,7 +140,8 @@ from `DriveWire/swift` when updating guest protocol support.
 `dir`, `dump`, `ident`, and `del` use native IOMan file services. `chd` and `chx`
 select independently inherited data and execution directories. Device names
 are case-insensitive; filename case is preserved. RFM files support create,
-read, write, seek, metadata and delete; directory access is read-only.
+read, write, seek, metadata, delete and directory creation; directory data
+access remains read-only.
 
 Mode zero allows metadata queries but denies data I/O. Mode 0x40 requests
 exclusive access, retained until the final inherited or duplicated reference
@@ -203,7 +204,7 @@ require the Swift server. Each suite writes logs below its own build directory.
 
 ## Fork startup ABI
 
-Execution ABI 0xa646 uses a structured fork request and native startup record.
+Execution ABI 0xa647 uses a structured fork request and native startup record.
 Fork supports priority (zero inherits), 0–32 inherited path slots, additional
 working-stack memory and an explicit 0–4096-byte parameter payload. Embedded
 NULs are retained. The C entry adapter supplies parameter bytes as its first
@@ -241,7 +242,7 @@ prefix. Run `python3 tests/module_loading_test.py` for real DriveWire coverage.
 
 
 The default boot image excludes these disk commands: `version`, `uptime`,
-`echo`, `sleep`, `dir`, `pwd`, `dump`, `ident`, `tmode`, `del`, `load`, `link` and `unlink`. They are stored
+`echo`, `sleep`, `dir`, `pwd`, `dump`, `ident`, `tmode`, `del`, `load`, `link`, `unlink` and `makdir`. They are stored
 as extensionless executable module files in `/dd/CMDS`, loaded on demand, and
 unloaded after their last link is released. `sysgo`, `q9sh`, `mdir`, `mfree`,
 `procs`, `reboot`, `halt` and diagnostics remain resident. No filesystem or
@@ -306,3 +307,10 @@ resources; activation or signals allow them to continue. Pending reads and
 waits are canceled rather than left attached to inactive processes. `procs`
 marks suspended processes with `h`. Run `python3 tests/scheduler_policy_test.py`
 for exact policy boundaries; the signal suite exercises the live services.
+
+
+`makdir` is built from Q9-Tools and installed in /dd/CMDS. It supports -p for
+parents, -x for the execution directory and -z/-z=file for lists. Native Create
+accepts permission fields and initial size (mode 0x2000); SS.Attr/SS.Size update
+existing paths. RFM maps permissions to POSIX host bits and uses the server's
+account. Rebuild all guest modules for ABI 0xa647 and update DriveWire together.

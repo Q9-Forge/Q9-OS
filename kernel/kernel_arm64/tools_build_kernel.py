@@ -33,7 +33,7 @@ image = seal(image)
 .balign 16
 .global q9boot_kernel_profile
 q9boot_kernel_profile:
-.quad 0xa646, {base:#x}
+.quad 0xa647, {base:#x}
 .global q9boot_kernel, q9boot_kernel_end
 q9boot_kernel:
 .incbin "{out/'kernel.mod'}"

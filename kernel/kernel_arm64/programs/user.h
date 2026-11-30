@@ -7,8 +7,10 @@ static inline struct result call(unsigned int service, uint64_t a, uint64_t b)
 {
     register uint64_t x0 __asm__("x0") = a;
     register uint64_t x1 __asm__("x1") = b;
+    register uint64_t x2 __asm__("x2") = service==Q9A_I_CREATE?Q9A_PERM_DEFAULT:0;
+    register uint64_t x3 __asm__("x3") = 0;
     register uint64_t x8 __asm__("x8") = service;
-    __asm__ volatile("svc #0" : "+r"(x0), "+r"(x1) : "r"(x8) : "x2", "memory", "cc");
+    __asm__ volatile("svc #0" : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3) : "r"(x8) : "memory", "cc");
     return (struct result){(int64_t)x0, x1};
 }
 static inline struct result call3(unsigned int service, uint64_t a, uint64_t b, uint64_t c)

@@ -4,11 +4,13 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "dwio.h"
-#define Q9A_RFM_ABI 6U
+#define Q9A_RFM_ABI 7U
 #define Q9A_RFM_STATE_SIZE 1024U
 struct q9a_rfm_ops {
     uint32_t abi;
-    int (*open)(void *, unsigned int, const char *, unsigned int);
+    int (*open)(void *, unsigned int, const char *, unsigned int, uint32_t, uint32_t);
+    int (*mkdir)(void *, const char *, uint32_t);
+    int (*setstat)(void *, unsigned int, unsigned int, uint32_t);
     int (*read)(void *, unsigned int, void *, unsigned int);
     int (*readln)(void *, unsigned int, void *, unsigned int);
     int (*seek)(void *, unsigned int, uint32_t);

@@ -1,4 +1,4 @@
-/* Q9 ARM64 development process ABI 0xa646. Fixed-width snapshots; SVC #0, x8 service. */
+/* Q9 ARM64 development process ABI 0xa647. Fixed-width snapshots; SVC #0, x8 service. */
 #ifndef Q9A_ABI_H
 #define Q9A_ABI_H
 #include <stdint.h>
@@ -72,6 +72,11 @@ _Static_assert(offsetof(struct q9a_fork_params,params)==24, "fork entry register
 #define Q9A_I_DUP 0x82
 #define Q9A_I_CREATE 0x83
 #define Q9A_I_OPEN 0x84
+#define Q9A_I_MAKDIR 0x85
+#define Q9A_MODE_SIZE 0x2000U
+#define Q9A_PERM_DEFAULT 0x113U /* owner rw, group/public read */
+#define Q9A_SS_SIZE 2U
+#define Q9A_SS_ATTR 0x1cU
 #define Q9A_I_DELETE 0x87
 #define Q9A_I_CHDIR 0x86
 #define Q9A_MODE_EXEC 4U

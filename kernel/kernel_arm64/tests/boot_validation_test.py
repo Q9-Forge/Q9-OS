@@ -43,7 +43,7 @@ def fix_header(data):
 location = file_offset(elf, symbols(out/'q9boot.elf')['q9boot_kernel'])
 echo_location = file_offset(elf, symbols(out/'q9boot.elf')['module_echo'])
 cases = []
-for name, field, value in [('program-old-disk-abi',0x68,0xa645),('program-foreign-profile',0x60,0)]:
+for name, field, value in [('program-old-create-abi',0x68,0xa646),('program-foreign-profile',0x60,0)]:
     size=struct.unpack_from('<I',elf,echo_location+4)[0]
     changed=bytearray(elf[echo_location:echo_location+size])
     struct.pack_into('<Q',changed,field,value);fix_header(changed)
@@ -67,6 +67,10 @@ for name, offset, value in [('kernel-wrong-load', 8, 0x40300000), ('kernel-wrong
 table_location = file_offset(elf, symbols(out/'q9boot.elf')['q9a_boot_modules'])
 data = bytearray(elf); struct.pack_into('<Q', data, table_location + 16, 0xa642)
 cases.append(('command-wrong-abi', data, b'Q9 ARM64: invalid boot module', True, False))
+data = bytearray(elf); struct.pack_into('<Q', data, profile_location, 0xa646)
+cases.append(('kernel-old-create-abi', data, b'Q9 boot: invalid kernel system module', False, False))
+data = bytearray(elf); struct.pack_into('<Q', data, table_location + 16, 0xa646)
+cases.append(('command-old-create-abi', data, b'Q9 ARM64: invalid boot module', True, False))
 data = bytearray(elf); struct.pack_into('<Q', data, profile_location, 0xa644)
 cases.append(('kernel-old-signal-abi', data, b'Q9 boot: invalid kernel system module', False, False))
 data = bytearray(elf); struct.pack_into('<Q', data, table_location + 16, 0xa644)

@@ -43,7 +43,7 @@ Returning from the C entry invokes Q$Exit with its integer return value.
 
 `build/modules/*.elf` files retain debug symbols and relocation records;
 `*.mod` files are standalone ARM64 Q9 program images. Recovery commands are
-bundled alongside the kernel system module; thirteen normal utilities are installed
+bundled alongside the kernel system module; fourteen normal utilities are installed
 as executable module files under the configured system device’s CMDS directory. Additional program/data modules
 may be loaded from disk through Q$Load or the fork fallback.
 
@@ -242,8 +242,9 @@ Results are returned in x0, with negative Q9/OS-9 error codes on failure.
 | Service | Number | Arguments | Result |
 |---|---|---|---|
 | I$Dup | 0x82 | x0 process path | new process path |
-| I$Create | 0x83 | x0 NUL-terminated pathname, x1 mode | process path; existing files truncated unless EXCL/APPEND |
+| I$Create | 0x83 | x0 NUL-terminated pathname, x1 mode, x2 permissions, x3 size (u32) | process path; existing files truncated unless EXCL/APPEND |
 | I$Delete | 0x87 | x0 NUL-terminated pathname, x1 flags (0 or execution 0x04) | zero or negative error |
+| I$MakDir | 0x85 | x0 pathname, x1 mode (data/execute selection), x2 permissions, x3 size (u32) | zero; no caller path allocated |
 | I$Open | 0x84 | x0 NUL-terminated pathname, x1 mode | process path |
 | I$ChgDir | 0x86 | x0 pathname, x1 0=data or 4=execution | zero |
 | I$Seek | 0x88 | x0 path, x1 absolute position | zero |
@@ -380,8 +381,8 @@ RFM CREATE uses context opcode 0x11; WRITE/WRITLN use 0x08/0x0a.
 WRITE/WRITLN return one status byte; the guest waits for host completion and
 propagates write errors, including E$Write (246). CREATE truncates existing files by default.
 Mode EXCL (0x10) atomically refuses an existing file with E$CEF (218); APPEND
-(0x20) preserves its contents and starts at EOF. Creation permissions and initial
-size parameters are not yet implemented.
+(0x20) preserves its contents and starts at EOF. Creation permissions are
+applied through SS.Attr; mode 0x2000 requests initial size through SS.Size.
 
 I$Delete resolves the name in the calling process data/execution directory,
 requires a writable remote descriptor, and uses context DELETE opcode 0x15.
@@ -408,7 +409,7 @@ status requests while denying reads/writes; SCF execute/exclusive opens return
 E$BMode because those modes are not implemented for console devices. RFM uses
 the host account's permissions, rather than emulating OS-9 user/group identities.
 
-## Fork and startup contract (execution ABI 0xa646)
+## Fork and startup contract (execution ABI 0xa647)
 
 The former two-string fork call and raw parameter-pointer entry are replaced.
 All guest program modules and their boot bundle must be rebuilt together;
@@ -465,7 +466,7 @@ The shell's 127-character line limit remains separate from the native 4096-byte
 fork limit. Shell helpers continue passing C text without an appended CR;
 explicit parameter bytes, including a caller-supplied CR, are preserved.
 
-## Shared code and private data (execution ABI 0xa646)
+## Shared code and private data (execution ABI 0xa647)
 
 The packager links code/constants into `.image` and writable storage into
 `.data`/`.bss` at a separate link-time VMA. It reserves x28, disables linker
@@ -498,7 +499,7 @@ Live and uncollected zombie descriptors reserve their IDs. `wait`, automatic
 shell collection, or parent-exit cleanup releases the descriptor and permits
 reuse. Retained shell status-history entries do not reserve kernel PIDs.
 
-## Signals and timed waits (execution ABI 0xa646)
+## Signals and timed waits (execution ABI 0xa647)
 
 The native signal numbers are S_WAKE=1, S_QUIT=2, S_INT=3, S_KILL=4,
 and S_HANGUP=5. Other nonzero 32-bit codes may be sent. A live PID is
@@ -554,12 +555,12 @@ a finite timeout returns -0x70001 with status/remaining zero, without reaping
 a later child. Invalid PID/timeout widths return -225. The two-argument SVC
 wrappers declare x2 clobbered because wait may return it.
 
-IOMan/SCF interface ABI 9 adds read cancellation. All modules and the kernel
+IOMan/SCF interface ABI 10 includes read cancellation and create metadata. All modules and the kernel
 must be rebuilt together; older execution ABIs are rejected.
 Validation: `tests/signal_test.py` exercises these interactions in QEMU,
 including partial-line cancellation followed by a clean read.
 
-## Disk module loading (execution ABI 0xa646)
+## Disk module loading (execution ABI 0xa647)
 
 Q$Fork first looks for a resident program by name. If absent, it opens the
 name in the caller's execution directory through native IOMan/RFM, loads the
@@ -569,7 +570,7 @@ internal name. Once loaded, resident lookup uses the internal name. Initial
 boot still requires its configured initial program to be resident.
 
 The build stages `rootfs/DD/CMDS`; the normal launcher provisions that directory
-on the DriveWire share, and sysgo selects it before starting the shell. Thirteen
+on the DriveWire share, and sysgo selects it before starting the shell. Fourteen
 utilities are excluded from the default boot bundle and loaded on demand.
 
 `load`, `link` and `unlink` are separately forked shared Q9-Tools commands
@@ -614,7 +615,7 @@ Directory scans skip freed slots, including module-byte snapshot requests.
 
 Native program entry has a 24-byte execution prefix: branch to entry+24,
 a zero reserved word, little-endian u64 magic `Q9A64ABI` and a u64 ABI tag
-(currently 0xa646). These bytes are within the module's CRC coverage. Common
+(currently 0xa647). These bytes are within the module's CRC coverage. Common
 header fields retain their standard meanings. Both boot and disk programs
 must carry this prefix, so an otherwise valid ARM32, older Q9 or arbitrary ELF
 file cannot be mistaken for a current AArch64 program. This is an architecture
@@ -798,3 +799,59 @@ sleep/read/wait cancellation, intercept suspension, signals, minimum gating,
 strict priority and policy/priority changes to the current task. Boot validation
 includes non-default initial priority and aging fields. System-state preemption,
 TH_PREEMPT alarms and general system-global access remain unimplemented.
+
+
+## Directory creation and file metadata (execution ABI 0xa647)
+
+I$Create and I$MakDir follow the OS-9 Technical Manual I_CREATE (pp. 321–322),
+I_MAKDIR (pp. 354–355), SS_ATTR (p. 367) and SS_SIZE (p. 389). Both calls take
+pathname in x0, mode in x1, permissions in x2 and a u32 size in x3. Oversized
+permission/size arguments return 225. Create returns a caller path; MakDir
+returns zero and allocates no caller path. Relative names use data or execution
+directory according to mode bit 4. MakDir fails on SCF/non-multifile devices.
+
+Permissions use read=1, write=2 and execute/search=4, with owner in bits 0–2,
+group in bits 4–6 and public in bits 8–10 (mask 0x777). RFM maps these to host
+POSIX owner/group/other bits. MakDir sets the directory identity automatically;
+Create rejects directory attributes. Other attribute flags are unsupported.
+The default helper permission is 0x113: owner read/write, group/public read
+(POSIX 0644). Explicit zero requests no permissions. Open paths retain their
+granted access after permissions change; later opens check live host permissions.
+Guest owner IDs are still not mapped onto host accounts: the server account owns
+new files/directories. Full OS-9 account-based filesystem security remains a gap.
+
+Mode Q9A_MODE_SIZE (0x2000) applies the initial file size, including zero.
+Without it, size is ignored. File contents beyond a truncated EOF are lost;
+newly extended bytes read as zero. A read-only Create result may request initial
+size; temporary backend write access is not exposed to the caller. For combined
+APPEND+SIZE, append begins at the resulting EOF. EXCL refuses existing files
+before resizing or changing permissions. Directory allocation estimates/contiguous
+allocation are not supported; MakDir rejects the SIZE flag. Without that flag,
+its size argument is ignored.
+
+I$SetStt SS.Size (2) and SS.Attr (0x1c) take a u32 scalar in x2. SS.Size
+requires a writable path and preserves its logical cursor. SS.Attr maps the
+permission fields and accepts directory bit 0x8000 only for a directory; changing
+host file type is unsupported. Unknown setters fail without sending payloads.
+
+RFM reuses context MAKDIR 0x13 and SETSTT 0x0c. SS.Size and SS.Attr each
+carry a big-endian u32 and return one status byte. No new wire opcodes are
+allocated. MAKDIR creates only the requested leaf and returns 218 for an existing
+entry; missing parents fail. The canonical Q9-Tools makdir command implements
+-p, -x and stdin/file lists. It is installed as the fourteenth disk utility.
+The backend briefly uses one free wire handle to apply directory permissions;
+that handle is closed before return. No local caller path is consumed.
+Creation and its metadata updates are separate host operations; a later metadata
+error closes the handle but may leave a created/truncated file or directory.
+
+Rebuild the kernel, boot bundle and all modules for ABI 0xa647. Old 0xa646
+modules are rejected so uninitialized x2/x3 registers cannot become permissions
+or file sizes. Native IOMan interface is 10 and the RFM interface is 7. The
+DriveWire status additions require the matching server. The NitrOS-9 RFM client
+currently rejects these unimplemented setters locally, retaining its framing.
+
+The real DriveWire module suite tests leaf/execution-relative creation, existing
+entries, missing parents, a full local path table, host permission bits, initial
+size/zero-fill, readonly results, ignored sizes, EXCL and APPEND, scalar setters,
+shared makdir options and command unloading. Swift tests cover fragmented
+metadata payloads, directory identity, invalid/readonly paths and cursor rules.

@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory() as tmp:
     fixtures={'quoted name':hello,'diskhello':hello,'renamed':hello,'diskother':other,'bundle':hello+other}
     damaged=bytearray(hello); damaged[-1]^=1; fixtures['bad-crc']=bytes(damaged)
     damaged=bytearray(hello); damaged[0x56]^=1; fixtures['bad-parity']=bytes(damaged)
-    damaged=bytearray(hello); struct.pack_into('<Q',damaged,0x68,0xa645); fixtures['old-abi']=seal(damaged)
+    damaged=bytearray(hello); struct.pack_into('<Q',damaged,0x68,0xa646); fixtures['old-abi']=seal(damaged)
     damaged=bytearray(hello); struct.pack_into('<Q',damaged,0x60,0); fixtures['wrong-arch']=seal(damaged)
     damaged=bytearray(hello); struct.pack_into('<I',damaged,struct.unpack_from('<I',damaged,0x34)[0],0x100000); fixtures['bad-data']=seal(damaged)
     fixtures['truncated']=hello[:-8]
@@ -146,6 +146,38 @@ with tempfile.TemporaryDirectory() as tmp:
         command(f'kill {sleeper}');command('wait')
         assert b'sleep' not in {row.split()[-1] for row in command('mdir -e').splitlines() if len(row.split())==9}
         assert b'diskhello' not in command('mdir -e')
+        result=command('probe file-creation')
+        assert b'file creation PASS' in result,result
+        assert b'Exit status' not in result,result
+        import stat
+        assert stat.S_IMODE((share/'DD/native-dir').stat().st_mode)==0o754
+        assert stat.S_IMODE((share/'DD/sized-file').stat().st_mode)==0o645
+        assert (share/'DD/sized-file').stat().st_size==8193
+        assert (share/'DD/size-ignored').stat().st_size==0
+        assert (share/'DD/change-size').read_bytes()==bytes(5)+b'end'
+        assert stat.S_IMODE((share/'DD/change-size').stat().st_mode)==0o640
+        assert (commands/'exec-dir').is_dir() and (share/'DD/data-dir').is_dir()
+        assert not (share/'DD/no-parent').exists()
+        assert not (share/'DD/invalid-permissions').exists()
+        assert command('makdir utility-dir')==b''
+        assert command('makdir utility-dir')==b''
+        assert command('makdir -p parents/a/b')==b''
+        assert command('makdir "quoted folder"')==b''
+        assert (share/'DD/quoted folder').is_dir()
+        assert b'file already exists' in command('makdir size-ignored')
+        assert (share/'DD/parents/a/b').is_dir()
+        assert b"can't create directory" in command('makdir absent-parent/child')
+        assert not (share/'DD/absent-parent').exists()
+        assert command('makdir -x utility-exec')==b''
+        assert command('makdir -x utility-exec')==b''
+        assert (commands/'utility-exec').is_dir()
+        (share/'DD/mkdir-list').write_bytes(b'list-one\rlist-two\r')
+        assert command('makdir -z=/dd/mkdir-list')==b''
+        assert command('echo -n stdin-dir > /dd/mkdir-stdin')==b''
+        assert command('makdir -z < /dd/mkdir-stdin')==b''
+        assert (share/'DD/stdin-dir').is_dir()
+        assert b'Usage:' in command('makdir -?')
+        assert b'makdir' not in module_links()
         result=command('probe memory')
         assert b'user memory PASS' in result,result
         assert b'Exit status' not in result,result
@@ -272,7 +304,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'Cannot fork command' in command('diskhello offline')
         assert b'shell:' in command('help')
         qemu.stdin.write(b'halt\r'); qemu.stdin.flush(); qemu.wait(timeout=5)
-        print('PASS user memory and process services, disk lookup, native ABI validation, links/groups, private data, rollback, cleanup and offline recovery')
+        print('PASS file creation/makdir, user memory and process services, disk lookup, native ABI validation, links/groups, private data, rollback, cleanup and offline recovery')
     finally:
         if qemu and qemu.poll() is None: qemu.terminate(); qemu.wait(timeout=5)
         if server.poll() is None: server.terminate(); server.wait(timeout=5)

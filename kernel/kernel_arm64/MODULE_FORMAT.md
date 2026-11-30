@@ -51,7 +51,7 @@ them in both the loader and kernel. The existing x86 header decoder and
 module-directory implementation are reused without changing their format
 or behavior. ARM64 adds its own CRC and profile validation.
 
-The kernel's fixed load address and Q9 AArch64 execution tag (0xa646) now
+The kernel's fixed load address and Q9 AArch64 execution tag (0xa647) now
 live in the boot bundle's separate kernel profile. Each boot-module table
 entry contains start, end and ABI tag. These are Q9 boot metadata, not
 Microware header fields. External program files additionally carry a native
@@ -105,6 +105,6 @@ CRC trailers and boot profile rejection.
 Program `m_idata`/`m_idref` now use portable table/grouping conventions with
 native 8-byte pointer words. The packager converts data-target ADRP instructions
 to x28-relative ADDs, allowing one immutable code image to serve different
-private data bases. This execution model requires ABI 0xa646; it does not imply
+private data bases. This execution model requires ABI 0xa647; it does not imply
 ARM32 binary compatibility. See `process_data.h`, `shared_module.py`, and ABI.md
 for the supported profile and rejection rules.

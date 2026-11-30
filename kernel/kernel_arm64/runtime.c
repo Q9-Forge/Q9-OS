@@ -617,14 +617,18 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         return schedule();
     }
     switch (operation) {
-    case Q9A_I_DELETE: case Q9A_I_CREATE: case Q9A_I_CHDIR: case Q9A_I_OPEN: case Q9A_I_DUP: case Q9A_I_CLOSE:
+    case Q9A_I_DELETE: case Q9A_I_MAKDIR: case Q9A_I_CREATE: case Q9A_I_CHDIR: case Q9A_I_OPEN: case Q9A_I_DUP: case Q9A_I_CLOSE:
     case Q9A_I_READ: case Q9A_I_WRITE: case Q9A_I_READLN: case Q9A_I_WRITLN:
     case Q9A_I_SEEK: case Q9A_I_GETSTT: case Q9A_I_SETSTT: {
         struct q9a_io_request r = {.service = (uint32_t)operation, .pid = current->pid, .path = a};
         char name[256];
-        if (operation == Q9A_I_DELETE || operation == Q9A_I_CREATE || operation == Q9A_I_OPEN || operation == Q9A_I_CHDIR) {
+        if (operation == Q9A_I_DELETE || operation == Q9A_I_MAKDIR || operation == Q9A_I_CREATE || operation == Q9A_I_OPEN || operation == Q9A_I_CHDIR) {
             if (!user_string(name, (const char *)a, sizeof(name))) { f->x[0] = (uint64_t)-225; break; }
             r.buffer = (uintptr_t)name; r.argument = b;
+            if (operation==Q9A_I_CREATE || operation==Q9A_I_MAKDIR) {
+                if (f->x[2]>UINT32_MAX || f->x[3]>UINT32_MAX) { f->x[0]=(uint64_t)-225; break; }
+                r.count=f->x[2]; r.path=f->x[3];
+            }
         } else if (operation >= Q9A_I_READ && operation <= Q9A_I_WRITLN) {
             r.buffer = b; r.count = f->x[2];
             if (r.count > 4096 || !user_range((void *)b, (size_t)r.count, operation == Q9A_I_READ || operation == Q9A_I_READLN)) {
@@ -632,6 +636,10 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
             }
         } else {
             r.argument = b;
+            if (operation==Q9A_I_SETSTT && (b==Q9A_SS_SIZE || b==Q9A_SS_ATTR)) {
+                if (f->x[2]>UINT32_MAX) { f->x[0]=(uint64_t)-225; break; }
+                r.count=f->x[2];
+            }
             if ((operation == Q9A_I_GETSTT || operation == Q9A_I_SETSTT) && b == Q9A_SS_PATHOPT) {
                 r.buffer = f->x[2]; r.count = f->x[3];
                 if (r.count != sizeof(struct q9a_scf_path_options) ||
