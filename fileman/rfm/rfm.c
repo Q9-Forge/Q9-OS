@@ -75,19 +75,19 @@ static int read_data(void *ctx, unsigned int path, void *buffer, unsigned int co
     return size[0] ? -(int)size[0] : (int)actual;
 }
 static int rfm_read(void *ctx, unsigned int path, void *buffer, unsigned int count)
-{ return read_data(ctx, path, buffer, count, 0x17); }
+{ return read_data(ctx, path, buffer, count, 0x07); }
 static int rfm_readln(void *ctx, unsigned int path, void *buffer, unsigned int count)
-{ return read_data(ctx, path, buffer, count, 0x19); }
-/* DriveWire WRITE/WRITLN have no acknowledgement; success means transmitted. */
+{ return read_data(ctx, path, buffer, count, 0x09); }
+/* Existing WRITE/WRITLN return one completion status byte. */
 static int rfm_write(void *ctx, unsigned int path, const void *buffer, unsigned int count, int line)
 {
     struct state *s = ctx;
     if (path >= 32 || !(s->open[path] & 2) || s->broken || count > 4096) return -203;
     if (!count) return 0;
-    unsigned char request[5] = {0xd6, line ? 10 : 8, (unsigned char)path, count >> 8, count};
+    unsigned char status, request[5] = {0xd6, line ? 10 : 8, (unsigned char)path, count >> 8, count};
     if (s->driver.begin(s->driver.state)) return failed(s);
-    if (transmit(s, request, sizeof(request)) || transmit(s, buffer, count)) return -1;
-    return (int)count;
+    if (transmit(s, request, sizeof(request)) || transmit(s, buffer, count) || receive(s, &status, 1)) return -1;
+    return status ? -(int)status : (int)count;
 }
 static int rfm_seek(void *ctx, unsigned int path, uint32_t position)
 {

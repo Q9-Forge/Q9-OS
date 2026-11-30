@@ -59,17 +59,16 @@ entries and supplies OS-9-style records rather than disk sectors.
 ## Protocol and limitations
 
 OP_RFM is D6. Context CREATE/OPEN/DELETE use 11/12/15, an absolute ASCII name,
-a zero directory cookie and a CR terminator. Status-bearing READ/READLN use
-17/19 with a big-endian two-byte count. Their reply contains status, a two-byte
+a zero directory cookie and a CR terminator. READ/READLN use existing
+07/09 with a big-endian two-byte count. Their reply contains status, a two-byte
 actual count and payload. EOF is 211; host read failure is 245; invalid paths
-are 201. Zero-length reads succeed. Legacy read framing remains available to
-older clients. SEEK is 06, GETSTT 0B and CLOSE 0D.
+are 201. Zero-length reads succeed. Clients must consume the status byte. SEEK is 06, GETSTT 0B and CLOSE 0D.
 
-WRITE/WRITLN (08/0A) have no acknowledgement, so successful submission cannot
-prove host filesystem success. Transactions poll with IRQs masked, bounded to
+WRITE/WRITLN (08/0A) return one host completion-status byte. The guest waits
+for it and returns host write failures (246) to the caller. Transactions poll with IRQs masked, bounded to
 500 ms. A failed stream is retired until reboot, preventing stale responses
 from contaminating later transactions. Other processes pause during a remote
-transaction. Asynchronous I/O, disk-backed module loading, persistent directory
+transaction. Asynchronous I/O, persistent directory
 cookies and additional file services remain future work.
 
 ## Verification

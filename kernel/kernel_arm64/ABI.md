@@ -367,8 +367,8 @@ cookies/handles; host renames can invalidate them. Command execution still
 prefers resident modules, then loads missing commands from the execution directory.
 
 RFM CREATE uses context opcode 0x11; WRITE/WRITLN use 0x08/0x0a.
-The protocol does not acknowledge writes: a successful return confirms transport
-submission, not host filesystem success. CREATE truncates existing files by default.
+WRITE/WRITLN return one status byte; the guest waits for host completion and
+propagates write errors, including E$Write (246). CREATE truncates existing files by default.
 Mode EXCL (0x10) atomically refuses an existing file with E$CEF (218); APPEND
 (0x20) preserves its contents and starts at EOF. Creation permissions and initial
 size parameters are not yet implemented.
@@ -378,9 +378,11 @@ requires a writable remote descriptor, and uses context DELETE opcode 0x15.
 It allocates no local or remote path slot. The host rejects deletion while a
 path for the same file is open (E$Share, 253), including hard-link aliases.
 
-RFM uses status-bearing READ (0x17) and READLN (0x19). Responses are one
+RFM uses status-bearing existing READ (0x07) and READLN (0x09). Responses are one
 status byte, a big-endian two-byte count and that many payload bytes. Errors
-carry a zero count. Legacy READ/READLN remain unchanged for older clients.
+carry a zero count. Existing WRITE/WRITLN return one status byte. No new
+read/write opcodes are allocated; earlier clients must be updated to consume
+status bytes.
 Rebuild the Swift DriveWire server together with this guest version.
 
 Sleep conversion is performed by the kernel at its 100 Hz clock rate. For
