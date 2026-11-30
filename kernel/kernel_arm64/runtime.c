@@ -126,6 +126,8 @@ static int user_string(char *out, const char *in, size_t capacity)
     return 0;
 }
 
+static int superuser(uint32_t owner) { return (owner>>16)==0; }
+
 static struct process *find_process(uint32_t pid)
 {
     for (unsigned int i = 0; i < MAX_PROCS; i++)
@@ -167,55 +169,29 @@ static int64_t io_service(const struct q9a_io_request *request)
 
 #include "module_loader.h"
 
-static int spawn_image(Q9X_ModDirEntry *module, const void *parameters, const struct q9a_fork_request *request, uint32_t parent)
+/* Allocate only the new program's memory; process identity and paths stay separate. */
+static int prepare_program(struct process *p, Q9X_ModDirEntry *module, const void *parameters,
+                           const struct q9a_fork_request *request)
 {
-    struct process *p = 0;
-    for (unsigned int i = 0; i < init_config.procs; i++)
-        if (!processes[i].state) { p = &processes[i]; break; }
-    if (!p || !q9a_data_valid(module->module,&module->info)) return -1;
-    memset(p, 0, sizeof(*p));
+    if (!q9a_data_valid(module->module,&module->info)) return -(int)Q9_ERR_NEMOD;
     p->stack_size = module->info.stack_size;
-    if (p->stack_size < 4096 || p->stack_size > 65536) return -1;
+    if (p->stack_size < 4096 || p->stack_size > 65536) return -(int)Q9_ERR_MEMFUL;
     p->stack_size += request->mem_size + request->param_size + sizeof(struct q9a_fork_params) + 33;
-    if (Q9X_ArenaAlloc(arena, &p->stack_size, &p->stack) != Q9_ERR_OK) return -1;
+    if (Q9X_ArenaAlloc(arena, &p->stack_size, &p->stack) != Q9_ERR_OK) return -(int)Q9_ERR_MEMFUL;
     if (module->info.data_size > 0x100000 || module->info.size > 0x100000) {
-        release_process(p); return -1;
+        free_process_memory(p); return -(int)Q9_ERR_MEMFUL;
     }
     p->image=(uint8_t *)(uintptr_t)module->module;p->image_size=module->info.size;
     p->data_size=module->info.data_size;
     if (p->data_size) {
         p->data_allocation_size=p->data_size+4095;
-        if (Q9X_ArenaAlloc(arena,&p->data_allocation_size,&p->data_allocation)!=Q9_ERR_OK) { release_process(p);return -1; }
+        if (Q9X_ArenaAlloc(arena,&p->data_allocation_size,&p->data_allocation)!=Q9_ERR_OK) { free_process_memory(p);return -(int)Q9_ERR_MEMFUL; }
         p->data=(void *)(((uintptr_t)p->data_allocation+4095)&~(uintptr_t)4095);
     }
-    if (!q9a_data_initialize(module->module,&module->info,p->data,(uint32_t)p->data_size,(uintptr_t)p->image,(uintptr_t)p->data)) { release_process(p);return -1; }
+    if (!q9a_data_initialize(module->module,&module->info,p->data,(uint32_t)p->data_size,(uintptr_t)p->image,(uintptr_t)p->data)) { free_process_memory(p);return -(int)Q9_ERR_MEMFUL; }
     publish_code(p->image,p->image_size);
     memset(p->stack, 0, p->stack_size);
-    /* A slot/PID stays reserved through zombie collection; free slots are reusable. */
-    p->pid=(uint32_t)(p-processes)+1;
-    p->created_at = counter(); p->last_service = UINT64_MAX;
-    struct process *source = parent ? find_process(parent) : 0;
-    p->priority = request->priority ? request->priority : source ? source->priority : init_config.system_priority;
-    p->owner = source ? source->owner : 0;
-    p->parent = parent;
-    p->module = module;
-    p->module_address=(uintptr_t)module->module;
-    const char *module_name=Q9X_ModDirName(module);
-    for (unsigned int i=0;i<sizeof(p->module_name)-1 && module_name[i];i++) p->module_name[i]=module_name[i];
-    if (io.fork(io_state, p->pid, parent, parent ? 0 : startup[2], parent ? request->path_count : 0)) {
-        release_process(p); return -1;
-    }
-    if (!parent) {
-        for (unsigned int path = 0; path < 3; path++) {
-            struct q9a_io_request request = {.service = Q9A_I_OPEN, .pid = p->pid,
-                .buffer = (uintptr_t)startup[3], .argument = path ? 2 : 1};
-            if (io_service(&request) != (int64_t)path) {
-                q9a_puts("Q9 ARM64: invalid console descriptor or attachment\r\n");
-                io.exit(io_state, p->pid); release_process(p); return -1;
-            }
-        }
-    }
-    make_ready(p);
+    memset(&p->frame,0,sizeof(p->frame));
     p->frame.pc = (uintptr_t)p->image + module->info.exec_offset;
     uintptr_t top = ((uintptr_t)p->stack + p->stack_size) & ~(uintptr_t)15;
     struct q9a_fork_params *startup_info = (void *)(top-sizeof(*startup_info));
@@ -223,27 +199,75 @@ static int spawn_image(Q9X_ModDirEntry *module, const void *parameters, const st
     if (request->param_size) memcpy(args, parameters, request->param_size);
     args[request->param_size] = 0; /* C compatibility terminator, outside param_size. */
     *startup_info = (struct q9a_fork_params){.proc_id=p->pid,.owner=p->owner,.priority=p->priority,
-        .path_count=parent?request->path_count:3,.param_size=request->param_size,
+        .path_count=request->path_count,.param_size=request->param_size,
         .mem_size=(uint32_t)(p->stack_size+p->data_allocation_size),.params=(uintptr_t)args,
         .mem_end=top,.mod_head=(uintptr_t)p->image};
     p->frame.sp = (uintptr_t)args;
     p->frame.pstate = 0x340;
     p->frame.x[0] = (uintptr_t)startup_info;
     p->frame.x[28]=(uintptr_t)p->data;
+    return 0;
+}
+
+static void set_primary(struct process *p, Q9X_ModDirEntry *module)
+{
+    p->module=module; p->module_address=(uintptr_t)module->module;
+    memset(p->module_name,0,sizeof(p->module_name));
+    const char *name=Q9X_ModDirName(module);
+    for (unsigned int i=0;i<sizeof(p->module_name)-1 && name[i];i++) p->module_name[i]=name[i];
+}
+
+static int spawn_image(Q9X_ModDirEntry *module, const void *parameters, const struct q9a_fork_request *request, uint32_t parent)
+{
+    struct process *p=0;
+    for (unsigned int i=0;i<init_config.procs;i++) if (!processes[i].state) { p=&processes[i]; break; }
+    if (!p) return -(int)Q9_ERR_PRCFUL;
+    memset(p,0,sizeof(*p));
+    p->pid=(uint32_t)(p-processes)+1;
+    p->created_at=counter(); p->last_service=UINT64_MAX;
+    struct process *source=parent?find_process(parent):0;
+    p->priority=request->priority?request->priority:source?source->priority:init_config.system_priority;
+    p->owner=source?source->owner:0; p->parent=parent;
+    set_primary(p,module);
+    struct q9a_fork_request initial=*request;
+    if (!parent) initial.path_count=3;
+    int error=prepare_program(p,module,parameters,&initial);
+    if (error) { release_process(p); return error; }
+    error=io.fork(io_state,p->pid,parent,parent?0:startup[2],parent?request->path_count:0);
+    if (error) { release_process(p); return error; }
+    if (!parent) {
+        for (unsigned int path=0;path<3;path++) {
+            struct q9a_io_request open={.service=Q9A_I_OPEN,.pid=p->pid,
+                .buffer=(uintptr_t)startup[3],.argument=path?2:1};
+            if (io_service(&open)!=(int64_t)path) {
+                q9a_puts("Q9 ARM64: invalid console descriptor or attachment\r\n");
+                io.exit(io_state,p->pid); release_process(p); return -1;
+            }
+        }
+    }
+    make_ready(p);
     return (int)p->pid;
+}
+
+static uint32_t find_program(const char *name, int allow_disk, Q9X_ModDirEntry **module)
+{
+    int explicit_path=0;
+    for (const char *p=name;*p;p++) if (*p=='/') explicit_path=1;
+    uint32_t error=explicit_path?Q9_ERR_MNF:Q9X_ModDirFind(&directory,name,Q9X_MT_PROGRAM,module);
+    if (!error) error=link_module(*module);
+    else if (allow_disk) error=load_module_file(name,4,module);
+    if (!error && (*module)->info.type!=Q9X_MT_PROGRAM) {
+        (void)unlink_module(*module); *module=0; error=Q9_ERR_NEMOD;
+    }
+    return error;
 }
 
 /* Fork transfers one resident/load link into the child's primary module reference. */
 static int spawn(const char *name, const void *parameters, const struct q9a_fork_request *request, uint32_t parent)
 {
     Q9X_ModDirEntry *module=0;
-    int explicit_path=0;
-    for (const char *p=name;*p;p++) if(*p=='/') explicit_path=1;
-    uint32_t error=explicit_path?Q9_ERR_MNF:Q9X_ModDirFind(&directory,name,Q9X_MT_PROGRAM,&module);
-    if (!error) error=link_module(module);
-    else if(parent) error=load_module_file(name,4,&module);
-    if(error) return -(int)error;
-    if(module->info.type!=Q9X_MT_PROGRAM) { (void)unlink_module(module); return -(int)Q9_ERR_NEMOD; }
+    uint32_t error=find_program(name,parent!=0,&module);
+    if (error) return -(int)error;
     int result=spawn_image(module,parameters,request,parent);
     if(result<0) (void)unlink_module(module);
     return result;
@@ -352,7 +376,7 @@ static void interrupt_reads(struct process *p, uint32_t code)
 }
 static int send_signal(struct process *p, uint32_t code)
 {
-    if (current->owner && current->owner!=p->owner) return -164;
+    if (!superuser(current->owner) && current->owner!=p->owner) return -164;
     if (code==Q9A_S_KILL) { end_process(p,code); return 0; }
     if (code==Q9A_S_WAKE) {
         if (p->state==Q9A_SLEEPING) {
@@ -635,20 +659,74 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         } else { if (n > 0) { current->read_bytes++; f->x[0] = current->input_byte; } }
         break;
     }
-    case Q9A_FORK: {
+    case Q9A_ID: {
+        f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_BPADDR;
+        if (b || !user_range((void *)a,sizeof(struct q9a_identity),1)) break;
+        struct q9a_identity identity={.pid=current->pid,.priority=current->priority,
+            .age=current->age,.schedule=0,.owner=current->owner};
+        memcpy((void *)a,&identity,sizeof(identity)); f->x[0]=0; break;
+    }
+    case Q9A_SPRIOR: {
+        f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_IPRCID;
+        struct process *target=a<=UINT32_MAX?find_process((uint32_t)a):0;
+        if (!target || target->state==Q9A_ZOMBIE ||
+            (!superuser(current->owner) && current->owner!=target->owner)) break;
+        if (b>UINT16_MAX) { f->x[0]=(uint64_t)-225; break; }
+        target->priority=target->age=(uint16_t)b; f->x[0]=0; break;
+    }
+    case Q9A_SUSER: {
+        f->x[0]=(uint64_t)-225;
+        if (b || a>UINT32_MAX) break;
+        uint32_t module_owner=read32(current->module->module+8);
+        f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT;
+        if (superuser(current->owner) || superuser(module_owner) || a==module_owner) {
+            current->owner=(uint32_t)a; f->x[0]=0;
+        }
+        break;
+    }
+    case Q9A_CHAIN: case Q9A_FORK: {
         struct q9a_fork_request request;
         char name[256]; unsigned char parameters[Q9A_MAX_PARAMS];
         f->x[0]=(uint64_t)-225;
-        if (b || !user_range((const void *)a,sizeof(request),0)) break;
+        if (b || !user_range((const void *)a,sizeof(request),0)) {
+            if (operation==Q9A_CHAIN) end_process(current,Q9_ERR_PARAM);
+            break;
+        }
         memcpy(&request,(const void *)a,sizeof(request));
         if (request.param_size>Q9A_MAX_PARAMS || request.mem_size>Q9A_MAX_EXTRA_MEMORY ||
             request.path_count>32 || request.orphan ||
             ((request.type_lang>>8) && (request.type_lang>>8)!=Q9X_MT_PROGRAM) ||
             ((request.type_lang&255) && (request.type_lang&255)!=1) ||
             !user_string(name,(const char *)(uintptr_t)request.mod_name,sizeof(name)) ||
-            (request.param_size && !user_range((const void *)(uintptr_t)request.params,request.param_size,0))) break;
+            (request.param_size && !user_range((const void *)(uintptr_t)request.params,request.param_size,0))) {
+            if (operation==Q9A_CHAIN) end_process(current,Q9_ERR_PARAM);
+            break;
+        }
         if (request.param_size) memcpy(parameters,(const void *)(uintptr_t)request.params,request.param_size);
-        f->x[0]=(uint64_t)(int64_t)spawn(name,parameters,&request,current->pid);
+        if (operation==Q9A_FORK) f->x[0]=(uint64_t)(int64_t)spawn(name,parameters,&request,current->pid);
+        else {
+            /* Chain never returns: errors are reported to the parent as exit status. */
+            io.cancel(io_state,current->pid);
+            for (unsigned int i=request.path_count;i<32;i++) {
+                struct q9a_io_request close={.service=Q9A_I_CLOSE,.pid=current->pid,.path=i};
+                (void)io_service(&close);
+            }
+            (void)unlink_module(current->module); current->module=0;
+            free_process_memory(current);
+            Q9X_ModDirEntry *module=0;
+            uint32_t error=find_program(name,1,&module);
+            if (error) { end_process(current,error); break; }
+            set_primary(current,module);
+            if (request.priority) current->priority=request.priority;
+            int prepared=prepare_program(current,module,parameters,&request);
+            if (prepared) { end_process(current,(uint32_t)-prepared); break; }
+            current->signal_head=current->signal_count=current->signal_mask=current->signal_depth=0;
+            current->intercept=current->intercept_data=current->intercept_return=0;
+            memset(current->intercepts,0,sizeof(current->intercepts));
+            current->io_pending=current->io_legacy=current->read_events=0;
+            memset(&current->io_request,0,sizeof(current->io_request));
+            current->age=current->priority;
+        }
         break;
     }
     case Q9A_LINK: case Q9A_LOAD: {
@@ -657,7 +735,7 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         uint64_t selector=operation==Q9A_LINK ? b&~(uint64_t)Q9A_LINK_KEEP : b;
         if (selector>UINT16_MAX || !user_string(name,(const char *)a,sizeof(name)) || !name[0]) break;
         int retain=(operation==Q9A_LOAD && (b&Q9A_LOAD_KEEP)) || (operation==Q9A_LINK && (b&Q9A_LINK_KEEP));
-        if(retain && current->owner) { f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT; break; }
+        if(retain && !superuser(current->owner)) { f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT; break; }
         uint32_t error;
         if (operation==Q9A_LOAD) {
             error=load_module_file(name,(uint32_t)b&~Q9A_LOAD_KEEP,&module);
@@ -684,12 +762,12 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         }
         if(b || !module) break;
         if(current->module_links[module-modules]) current->module_links[module-modules]--;
-        else if(operation==Q9A_UNLOAD && !current->owner && retained_module_links[module-modules]) retained_module_links[module-modules]--;
+        else if(operation==Q9A_UNLOAD && superuser(current->owner) && retained_module_links[module-modules]) retained_module_links[module-modules]--;
         else {
             if(operation==Q9A_UNLOAD) {
                 if(module->link_count || module->group || module->info.type!=Q9X_MT_PROGRAM)
                     f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_MODBSY;
-                else if(current->owner) f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT;
+                else if(!superuser(current->owner)) f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT;
                 else { retire_boot_program(module); f->x[0]=0; }
             }
             break;

@@ -88,6 +88,10 @@ This does not implement the x86 parameter-block or 68k register ABI.
 | Q$Load | 33 | x0 filename, x1 mode (0/4 execution directory, 1 data directory, 5 read+execute; 0x100 retains a system link); returns module/execution addresses |
 | Q$UnLink | 36 | x0 module address, x1=0; release one caller-owned link |
 | Q$UnLoad | 37 | x0 module name, x1=0; release one caller-owned or superuser-retained link by name |
+| Q$ID | 26 | x0 writable `q9a_identity*`, x1=0; returns zero or negative error |
+| Q$SPrior | 51 | x0 PID, x1 unsigned 16-bit priority; returns zero or negative error |
+| Q$SUser | 52 | x0 unsigned 32-bit group/user owner, x1=0; returns zero or negative error |
+| Q$Chain | 39 | x0 pointer to `q9a_fork_request`, x1=0; replaces the current program; never returns |
 | Q$Fork | 40 | x0 pointer to `q9a_fork_request`, x1=0; returns PID or negative error |
 | Q$Icpt | 27 | x0 handler, x1 private data base (0 = current), x2 return trampoline; null handler unregisters |
 | Q$RTE | 47 | x0=0; restore the interrupted frame; valid only inside an intercept |
@@ -421,7 +425,8 @@ The kernel copies the request and all parameter bytes before creating the
 child. Embedded NULs are preserved. A separate trailing NUL is added outside
 the recorded parameter length for existing C programs. Invalid pointers,
 unsupported filters/flags and over-limit requests return -225 without creating
-a child. Allocation/module lookup failure returns -1. Parent memory is never
+a child. Full process tables return -229, allocation failure returns -207,
+and module lookup/validation failures return their specific errors. Parent memory is never
 used as the child's parameter storage.
 
 `q9a_fork_params` is the 48-byte AArch64 counterpart of the documented startup
@@ -434,8 +439,9 @@ at least the module's requested working stack plus extra memory remains below.
 Memory size is total granted private data and stack reservations (including
 alignment), memory-end is the usable stack top, and the primary-module pointer
 identifies the shared resident module. Code bytes are not charged to each
-process. Owner zero is inherited from the initial process.
-OS-9 account identity management and orphan creation remain pending.
+process. Owner is inherited from the parent; the initial process starts as
+owner zero. Q$SUser changes the live owner; startup records retain entry-time
+values. Password/account database support and orphan creation remain pending.
 
 Ready tasks use priority-based aging: each enqueue resets its age to priority
 and increments other ready ages, saturating at 65535. The greatest age runs;
@@ -489,7 +495,7 @@ reuse. Retained shell status-history entries do not reserve kernel PIDs.
 
 The native signal numbers are S_WAKE=1, S_QUIT=2, S_INT=3, S_KILL=4,
 and S_HANGUP=5. Other nonzero 32-bit codes may be sent. A live PID is
-required (-224 otherwise); invalid parameters return -225. Owner zero may
+required (-224 otherwise); invalid parameters return -225. Group-zero users may
 send to any process; other owners may send only to the same owner (-164
 otherwise). PID zero broadcasts to same-owner peers, excluding the sender.
 Broadcast attempts all eligible recipients and returns a recipient error if any fail.
@@ -564,7 +570,7 @@ installed in /dd/CMDS; q9sh has no module-management built-ins. `load` calls
 `q9_load_resident` with Q9A_LOAD_KEEP (0x100) in Q$Load's mode argument. `link`
 uses `q9_link_resident`, which sets Q9A_LINK_KEEP (0x10000) above Q$Link's
 16-bit type/language selector, and searches resident modules only. Both
-request a system-retained link. These native extensions require owner zero;
+request a system-retained link. These native extensions require group zero;
 other owners receive -164. Such links survive utility and shell exit and can
 be released by a superuser Q$UnLoad call. A normal Q$Load without this flag
 still records a process-owned link and releases it at process exit. Q$UnLoad
@@ -639,3 +645,49 @@ Tools render native errors as `%03u:%03u`, splitting the 32-bit value into
 16-bit group and number fields. Field widths are minima. Exit statuses and
 process IDs remain ordinary numbers; RFM's one-byte statuses represent group
 zero and retain their current framing.
+
+
+## Process identity, priority, ownership and chain
+
+These services implement the behaviors described by the OS-9 Technical Manual
+F_CHAIN (pp. 115–117), F_ID (pp. 229–230), F_SPRIOR (p. 273) and
+F_SUSER (p. 286), using native register arguments rather than ARM32 parameter
+blocks. No execution ABI revision changes: these are additional services.
+
+Q$ID writes a 16-byte `q9a_identity`: PID (u32), priority (u16), queue age
+(u16), scheduling constant (i32), owner (u32). Schedule is zero: this port
+has no additional per-process scheduling-constant policy. A bad destination
+returns E$BPAddr (210). Q$SPrior accepts the entire 0–65535 range, updates
+priority and queue age, and lets normal scheduling respond immediately.
+Absent/zombie PIDs and attempts by non-superusers to change another owner's
+process return E$IPrcID (224). Oversized native arguments return 225.
+
+Owner encodes group in the high 16 bits and user in the low 16 bits. Every
+group-zero owner is a superuser, including nonzero user numbers. Q$SUser
+allows arbitrary changes by a group-zero caller or a process whose primary
+module is owned by group zero. Otherwise it permits changing only to the
+primary module's owner; other attempts return E$Permit (164). Module links,
+retained module operations and signal permission checks use the same group-zero
+rule. This does not map owners onto the host account used by RFM.
+
+Q$Chain consumes the same request structure as Q$Fork, preserving PID, parent,
+children, live owner, directories and process accounting. It closes local paths
+at or above path_count and keeps lower slots, including holes and shared
+positions. The old primary module is unlinked before resolving/loading the new
+one, allowing a nonreentrant disk program to chain to itself. Old private data
+and stack are freed. New initialized data/BSS, parameters and entry registers
+are prepared using the same code as fork. Zero priority retains the old priority;
+a nonzero priority replaces it. Explicit module references remain caller-owned
+until unlinked or process exit.
+
+Successful chain clears intercept registrations, active intercept contexts,
+pending signals, masks and suspended reads. Chain is supported from inside an
+intercept. It needs no free process descriptor. Neither success nor failure
+returns to the old program; lookup, validation, allocation and invalid-request
+errors become process exit statuses collected by the parent.
+
+`tests/module_loading_test.py` drives `probe process` with real disk fixtures:
+identity ranges, priority extrema/ownership, primary-owner and group-zero
+privileges, non-root restrictions, binary chain parameters, path trimming,
+parent/child preservation, full-table chain, active intercept replacement,
+nonreentrant disk self-chain, failed-chain exit statuses and arena cleanup.

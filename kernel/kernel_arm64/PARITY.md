@@ -23,20 +23,25 @@ from protected/busy modules (209), permits unregistering idle boot commands,
 and displays errors using group:number notation. Unregistered boot images
 retain their reserved storage. Disk group allocations are reclaimed.
 
+F_ID, F_SPRIOR, F_SUSER and F_CHAIN now have native implementations, tested
+against the reference's ownership and lifecycle rules. Chain preserves the
+process descriptor and never returns; errors reach its parent as exit status.
+Identity reports a zero scheduling constant because the scheduler has no
+additional per-process constant policy. See ABI.md for arguments and limits.
+
 ## Implementation order
 
 | Priority | Area | Missing or divergent behavior | Completion evidence |
 |---|---|---|---|
-| 1 | Process control | F_ID, F_SPRIOR, F_SUSER and F_CHAIN have no native service implementation. Fork priority exists, but runtime priority changes and account identity changes do not. | Reference-based service tests covering ownership, invalid PIDs, priority changes, chain preserving PID/paths and cleanup on failure. |
-| 2 | User memory | No public F_SRQMEM/F_SRTMEM services; only kernel-managed process allocations and snapshots. | Allocation ownership, alignment, failure, release and exit cleanup tests; syscall range validation accepts owned allocations. |
-| 3 | Scheduler policy | Init minimum priority/maximum age restricted; process suspend/reactivate and full scheduling controls absent. | Deterministic priority/aging and suspended-process signal tests. |
-| 4 | File operations | I_MAKDIR absent; create permissions/initial size absent; remote directory identity is pathname-based. RFM uses host account permissions rather than OS-9 identities. | End-to-end create/directory/permission tests and documented backend limits. |
-| 5 | Events | F_EVENT and event/semaphore operations absent; init event count must be zero. | Named lifecycle, ownership, blocking/wake, timeout and signal-interruption tests. |
-| 6 | Time | Elapsed tick counter exists; RTC, wall clock, F_TIME/F_STIME and time zone support absent. | Calendar conversion, permission and clock-setting tests with an RTC provider. |
-| 7 | Module lifecycle | Dependency tables, sticky loads, revision replacement, stream loading and disk-loaded system modules absent. Mixed groups with an already resident first member are rejected. | Reference-driven lifetime/rollback tests; explicit privileged-module attachment policy. |
-| 8 | System facilities | General device mounting, accounting, extension/cache lists and dynamic table expansion absent. Fixed process/path/module capacities. | Facility-specific tests and updated init validation. |
-| 9 | Memory protection | MMU disabled; software validates syscall ranges but processes lack hardware isolation. | Per-process address spaces, immutable code mappings and fault isolation tests. |
-| 10 | Shell/tool coverage | Bootstrap shell lacks pipes, command lists, environment expansion and scripts; many shared tools remain unported. | Compare documented shell behavior and port canonical Q9-Tools sources with integration tests. |
+| 1 | User memory | No public F_SRQMEM/F_SRTMEM services; only kernel-managed process allocations and snapshots. | Allocation ownership, alignment, failure, release and exit cleanup tests; syscall range validation accepts owned allocations. |
+| 2 | Scheduler policy | Init minimum priority/maximum age restricted; process suspend/reactivate and full scheduling controls absent. | Deterministic priority/aging and suspended-process signal tests. |
+| 3 | File operations | I_MAKDIR absent; create permissions/initial size absent; remote directory identity is pathname-based. RFM uses host account permissions rather than OS-9 identities. | End-to-end create/directory/permission tests and documented backend limits. |
+| 4 | Events | F_EVENT and event/semaphore operations absent; init event count must be zero. | Named lifecycle, ownership, blocking/wake, timeout and signal-interruption tests. |
+| 5 | Time | Elapsed tick counter exists; RTC, wall clock, F_TIME/F_STIME and time zone support absent. | Calendar conversion, permission and clock-setting tests with an RTC provider. |
+| 6 | Module lifecycle | Dependency tables, sticky loads, revision replacement, stream loading and disk-loaded system modules absent. Mixed groups with an already resident first member are rejected. | Reference-driven lifetime/rollback tests; explicit privileged-module attachment policy. |
+| 7 | System facilities | General device mounting, accounting, extension/cache lists and dynamic table expansion absent. Fixed process/path/module capacities. | Facility-specific tests and updated init validation. |
+| 8 | Memory protection | MMU disabled; software validates syscall ranges but processes lack hardware isolation. | Per-process address spaces, immutable code mappings and fault isolation tests. |
+| 9 | Shell/tool coverage | Bootstrap shell lacks pipes, command lists, environment expansion and scripts; many shared tools remain unported. | Compare documented shell behavior and port canonical Q9-Tools sources with integration tests. |
 
 ## Compatibility rules
 

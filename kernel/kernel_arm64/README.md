@@ -280,3 +280,12 @@ their allocation after their last reference is released. Reload the program
 from a module file or reboot to restore an unregistered boot command.
 
 See [PARITY.md](PARITY.md) for the OS-9/ARM compatibility worklist.
+
+
+Native process control now includes Q$ID, Q$SPrior, Q$SUser and Q$Chain.
+Programs can query live identity, change priority, change ownership under
+OS-9 rules, and replace their primary program while preserving PID, family
+relationships, directories and selected paths. Chain failures become exit
+statuses for the parent; chain never returns. Group-zero users have superuser
+privileges. The real DriveWire module-loading suite also verifies these
+services, including disk self-chain and chain with a full process table.

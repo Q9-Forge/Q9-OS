@@ -49,6 +49,17 @@ with tempfile.TemporaryDirectory() as tmp:
     fixtures['system-code']=(out/'modules/ioman.mod').read_bytes()
     fixtures['data-only']=data_module('diskdata')
     fixtures['halt']=(out/'modules/halt.mod').read_bytes()
+    owned=bytearray((out/'modules/probe.mod').read_bytes())
+    struct.pack_into('<I',owned,8,0x10002)
+    name_offset=struct.unpack_from('<I',owned,12)[0]
+    assert owned[name_offset:name_offset+6]==b'probe\0'
+    owned[name_offset:name_offset+6]=b'owned\0'
+    fixtures['owned']=seal(owned)
+    alone=bytearray(owned)
+    struct.pack_into('<I',alone,8,0)
+    struct.pack_into('<H',alone,0x14,0)  # Nonreentrant: chain must unlink before relinking.
+    alone[name_offset:name_offset+6]=b'alone\0'
+    fixtures['alone']=seal(alone)
     large=bytearray(hello[:-4])+bytes(12288-len(hello))+bytes(4)
     struct.pack_into('<I',large,4,len(large));fixtures['multi-buffer']=seal(large)
     for name,data in fixtures.items():
@@ -135,6 +146,10 @@ with tempfile.TemporaryDirectory() as tmp:
         command(f'kill {sleeper}');command('wait')
         assert b'sleep' not in {row.split()[-1] for row in command('mdir -e').splitlines() if len(row.split())==9}
         assert b'diskhello' not in command('mdir -e')
+        result=command('probe process')
+        assert b'process services PASS' in result, result
+        assert re.search(rb'\b1\.2\s+129\b',result),result
+        assert b'Exit status' not in result, result
         result=command('probe loader')
         assert b'module loader PASS' in result, result
         assert b'Exit status' not in result, result
@@ -254,7 +269,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'Cannot fork command' in command('diskhello offline')
         assert b'shell:' in command('help')
         qemu.stdin.write(b'halt\r'); qemu.stdin.flush(); qemu.wait(timeout=5)
-        print('PASS disk command lookup, native ABI validation, links/groups, private data, rollback, cleanup and offline console recovery')
+        print('PASS process identity/priority/owner/chain, disk lookup, native ABI validation, links/groups, private data, rollback, cleanup and offline recovery')
     finally:
         if qemu and qemu.poll() is None: qemu.terminate(); qemu.wait(timeout=5)
         if server.poll() is None: server.terminate(); server.wait(timeout=5)

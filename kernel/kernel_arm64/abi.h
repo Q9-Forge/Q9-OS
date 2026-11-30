@@ -16,6 +16,18 @@
 #define Q9A_LOAD_KEEP 0x100U /* explicit system-resident load, released by Q$UnLoad */
 #define Q9A_UNLINK 36
 #define Q9A_UNLOAD 37
+#define Q9A_ID 26
+#define Q9A_CHAIN 39
+#define Q9A_SPRIOR 51
+#define Q9A_SUSER 52
+/* Native F_ID output; owner is group in high 16 bits, user in low 16. */
+struct q9a_identity {
+    uint32_t pid;
+    uint16_t priority, age;
+    int32_t schedule;
+    uint32_t owner;
+};
+_Static_assert(sizeof(struct q9a_identity)==16, "identity ABI");
 #define Q9A_FORK 40
 #define Q9A_MAX_PARAMS 4096U
 #define Q9A_MAX_EXTRA_MEMORY 0x100000U

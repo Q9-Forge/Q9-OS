@@ -43,6 +43,12 @@ static inline struct result fork_program_paths(const char *name, const char *arg
         .param_size=(uint32_t)length(args), .path_count=(uint16_t)paths};
     return call(Q9A_FORK, (uintptr_t)&request, 0);
 }
+/* Q$Chain shares fork's request layout and reports failures through parent wait. */
+static inline __attribute__((noreturn)) void chain_program(const struct q9a_fork_request *request)
+{
+    (void)call(Q9A_CHAIN,(uintptr_t)request,0);
+    __builtin_unreachable();
+}
 /* Existing diagnostics intentionally inherit their parent's auxiliary paths. */
 static inline struct result fork_program(const char *name, const char *args)
 { return fork_program_paths(name,args,32); }

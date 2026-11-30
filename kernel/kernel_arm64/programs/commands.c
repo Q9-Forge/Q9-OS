@@ -23,6 +23,7 @@ static uint32_t module_hash(const unsigned char *m)
     for(uint32_t i=0;i<size;i++) hash=(hash^m[i])*16777619U;
     return hash;
 }
+#include "process_tests.h"
 #endif
 int q9a_program(const char *args, const struct q9a_fork_params *startup)
 {
@@ -42,6 +43,8 @@ int q9a_program(const char *args, const struct q9a_fork_params *startup)
         startup->mem_end<(uintptr_t)startup+sizeof(*startup) || startup->mem_size<16384 ||
         !startup->mod_head || *(const uint16_t *)(uintptr_t)startup->mod_head!=0xff79) return 50;
     if (!fresh_data()) return 75;
+    if (equal(args,"process")) return process_test(startup);
+    if (args[0]=='p' && args[1]=='r' && args[2]=='o' && args[3]=='c' && args[4]=='-') return process_child(args,startup);
     if (equal(args,"loader")) return loader_test(startup);
     if (equal(args,"loader-leak")) return loader_leak();
     if (equal(args,"signals")) return signal_test(startup);
@@ -76,7 +79,7 @@ int q9a_program(const char *args, const struct q9a_fork_params *startup)
     if (equal(args, "init-limits")) {
         struct result a = fork_program("sleep", "0");
         struct result b = fork_program("sleep", "0");
-        if (a.value <= 0 || b.value <= 0 || fork_program("sleep", "0").value != -1) return 40;
+        if (a.value <= 0 || b.value <= 0 || fork_program("sleep", "0").value != -229) return 40;
         if (call(Q9A_I_OPEN, (uintptr_t)"/term", 1).value != 3 ||
             call(Q9A_I_OPEN, (uintptr_t)"/term", 1).value != -200 || call(Q9A_I_CLOSE, 3, 0).value) return 41;
         if (call(Q9A_SEND, (uint64_t)a.value, Q9A_S_KILL).value || call(Q9A_SEND, (uint64_t)b.value, Q9A_S_KILL).value ||
@@ -141,7 +144,7 @@ int q9a_program(const char *args, const struct q9a_fork_params *startup)
     complete=call(Q9A_WAIT,(uint64_t)structured.value,0);
     if (complete.value!=structured.value || complete.extra) return 64;
     request.mem_size=Q9A_MAX_EXTRA_MEMORY;
-    if (call(Q9A_FORK,(uintptr_t)&request,0).value!=-1) return 74; /* Exceeds the 1 MiB bring-up heap. */
+    if (call(Q9A_FORK,(uintptr_t)&request,0).value!=-207) return 74; /* Exceeds the 1 MiB bring-up heap. */
     request=(struct q9a_fork_request){.mod_name=(uintptr_t)"version"};
     if (call(Q9A_FORK,0,0).value!=-225 || call(Q9A_FORK,(uintptr_t)&request,1).value!=-225) return 65;
     request.path_count=33;

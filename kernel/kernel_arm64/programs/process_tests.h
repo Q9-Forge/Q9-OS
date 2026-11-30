@@ -1,0 +1,177 @@
+/* Reference-driven process service checks; driven by module_loading_test.py. */
+struct chain_payload {
+    char mode[16];
+    uint32_t pid, parent, owner, count, children[16];
+};
+static int identity(struct q9a_identity *id)
+{ return (int)call(Q9A_ID,(uintptr_t)id,0).value; }
+static int process_reap(int64_t child, unsigned int status)
+{
+    if (child<=0) { put("process fork error ");number((uint64_t)-child);put("\r\n");return 0; }
+    struct wait_result waited=wait_for((uint32_t)child,0);
+    if (waited.pid==child && waited.status==status) return 1;
+    put("process child ");number((uint64_t)child);put(" status ");number(waited.status);
+    put(" expected ");number(status);put("\r\n");return 0;
+}
+static __attribute__((noreturn)) void process_chain(const char *name, const void *params, unsigned int size, unsigned int paths, unsigned int priority)
+{
+    struct q9a_fork_request request={.mod_name=(uintptr_t)name,.params=(uintptr_t)params,
+        .param_size=size,.path_count=(uint16_t)paths,.priority=(uint16_t)priority};
+    chain_program(&request);
+}
+static void process_chain_intercept(uint32_t code, uint32_t pending)
+{
+    (void)code; (void)pending;
+    process_chain("probe","proc-after-icpt",16,3,0);
+}
+static int process_child(const char *args, const struct q9a_fork_params *startup)
+{
+    struct q9a_identity id;
+    if (identity(&id) || id.pid!=startup->proc_id || id.owner!=startup->owner ||
+        id.schedule) return 101;
+    if (equal(args,"proc-wait")) { call(Q9A_SLEEP,0,0); return 102; }
+    if (equal(args,"proc-child")) { call(Q9A_SLEEP,3,0); return 23; }
+    if (equal(args,"proc-owner-child")) return id.owner==0x10002?0:103;
+    if (equal(args,"proc-disk")) process_chain("/dd/CMDS/owned","proc-owned",11,3,0);
+    if (equal(args,"proc-solo")) {
+        struct chain_payload next;
+        for (unsigned int i=0;i<sizeof(next);i++) ((volatile unsigned char *)&next)[i]=0;
+        const char *mode="proc-solo";
+        for (unsigned int i=0;mode[i];i++) ((volatile char *)next.mode)[i]=mode[i];
+        next.pid=id.pid;
+        next.count=3;
+        if (startup->param_size==sizeof(next)) {
+            const struct chain_payload *previous=(const void *)args;
+            if (previous->pid!=id.pid || previous->count>3) return 143;
+            if (!previous->count) return 0;
+            next.count=previous->count-1;
+        }
+        process_chain("/dd/CMDS/alone",&next,sizeof(next),3,0);
+    }
+    if (equal(args,"proc-owned")) {
+        uint32_t parent=sig_parent(id.pid);
+        struct result other=fork_program_paths("probe","proc-wait",0);
+        if (other.value<=0 || call(Q9A_SUSER,0x10003,0).value) return 104;
+        if (call(Q9A_SUSER,0x20003,0).value!=-164 || call(Q9A_SUSER,0,0).value!=-164 ||
+            call(Q9A_SPRIOR,parent,1).value!=-224 || call(Q9A_SPRIOR,(uint64_t)other.value,1).value!=-224 ||
+            call(Q9A_LINK,(uintptr_t)"probe",Q9A_LINK_KEEP).value!=-164) return 105;
+        if (call(Q9A_SUSER,0x10002,0).value || identity(&id) || id.owner!=0x10002 ||
+            call(Q9A_SPRIOR,id.pid,129).value) return 106;
+        if (!process_reap(fork_program_paths("procs","",3).value,0)) return 145;
+        struct result same=fork_program_paths("probe","proc-wait",0);
+        if (same.value<=0 || call(Q9A_SPRIOR,(uint64_t)same.value,130).value ||
+            call(Q9A_SEND,(uint64_t)same.value,4).value || !process_reap(same.value,4)) return 107;
+        if (!process_reap(fork_program_paths("probe","proc-owner-child",0).value,0)) return 108;
+        /* A group-zero primary module may change owner even for a non-root caller. */
+        process_chain("probe","proc-elevate",13,3,0);
+    }
+    if (equal(args,"proc-elevate")) {
+        if (id.owner!=0x10002 || call(Q9A_SUSER,7,0).value || identity(&id) || id.owner!=7) return 109;
+        /* Group zero with a nonzero user still has privilege over other owners. */
+        if (call(Q9A_SPRIOR,sig_parent(id.pid),128).value) return 110;
+        struct q9a_process child;
+        for (unsigned int i=0;!call(Q9A_PROCESS,i,(uintptr_t)&child).value;i++) {
+            if (child.parent==id.pid && (call(Q9A_SEND,child.pid,4).value || !process_reap(child.pid,4))) return 127;
+        }
+        return 0;
+    }
+    if (equal(args,"proc-icpt")) {
+        if (intercept(process_chain_intercept).value) return 128;
+        call(Q9A_SEND,id.pid,777); return 129;
+    }
+    if (equal(args,"proc-after-icpt")) {
+        if (call(Q9A_RTE,0,0).value!=-225) return 141;
+        call(Q9A_SEND,id.pid,3); return 142;
+    }
+    if (equal(args,"proc-bad-name")) process_chain("/dd/CMDS/no-such-program","",0,3,0);
+    if (equal(args,"proc-bad-crc")) process_chain("/dd/CMDS/bad-crc","",0,3,0);
+    if (equal(args,"proc-bad-args")) { call(Q9A_CHAIN,0,0); return 111; }
+    if (equal(args,"proc-no-memory")) {
+        struct q9a_fork_request large={.mod_name=(uintptr_t)"probe",.path_count=3,.mem_size=Q9A_MAX_EXTRA_MEMORY};
+        chain_program(&large);
+    }
+    if (equal(args,"proc-wrong-type")) process_chain("/dd/CMDS/data-only","",0,3,0);
+    if (equal(args,"proc-bad-mode")) {
+        struct q9a_fork_request bad={.mod_name=(uintptr_t)"probe",.path_count=33};
+        chain_program(&bad);
+    }
+    if (equal(args,"proc-chain") || equal(args,"proc-full")) {
+        int full=equal(args,"proc-full");
+        struct chain_payload payload;
+        for (unsigned int i=0;i<sizeof(payload);i++) ((volatile unsigned char *)&payload)[i]=0;
+        const char *mode="proc-replaced";
+        for (unsigned int i=0;mode[i];i++) ((volatile char *)payload.mode)[i]=mode[i];
+        payload.pid=id.pid; payload.parent=sig_parent(id.pid); payload.owner=id.owner;
+        if (full) {
+            for (;;) {
+                struct result child=fork_program_paths("probe","proc-wait",0);
+                if (child.value==-229) break;
+                if (child.value<=0 || payload.count==16) return 112;
+                payload.children[payload.count++]=(uint32_t)child.value;
+            }
+            if (!payload.count) return 113;
+        } else {
+            struct result child=fork_program_paths("probe","proc-child",0);
+            if (child.value<=0) return 114;
+            payload.children[payload.count++]=(uint32_t)child.value;
+        }
+        if (call(Q9A_I_CHDIR,(uintptr_t)"/dd/CMDS",0).value) return 115;
+        /* Pending deadly and ordinary signals and intercept contexts must disappear. */
+        if (intercept(sig_handler).value || call(Q9A_SIGMASK,1,0).value ||
+            call(Q9A_SEND,id.pid,3).value || call(Q9A_SEND,id.pid,777).value) return 116;
+        initialized_counter=9; zero_counter=123; large_bss[999]=456;
+        process_chain("probe",&payload,sizeof(payload),full?3:4,129);
+    }
+    if (equal(args,"proc-replaced")) {
+        if (startup->param_size!=sizeof(struct chain_payload) || id.priority!=129 || !fresh_data()) return 117;
+        const struct chain_payload *payload=(const void *)args;
+        if (payload->pid!=id.pid || payload->parent!=sig_parent(id.pid) || payload->owner!=id.owner) return 118;
+        struct q9a_directories dirs;
+        if (call(Q9A_DIRECTORIES,(uintptr_t)&dirs,0).value || !equal(dirs.data,"/dd/CMDS") ||
+            !equal(dirs.execution,"/dd/CMDS") || call(Q9A_RTE,0,0).value!=-225 ||
+            call(Q9A_SIGMASK,0,0).value || sig_count) return 119;
+        if (startup->path_count==4) {
+            struct result dup=call(Q9A_I_DUP,3,0);
+            if (dup.value<0 || call(Q9A_I_CLOSE,(uint64_t)dup.value,0).value || call(Q9A_I_DUP,4,0).value!=-201) return 121;
+        }
+        for (unsigned int i=0;i<payload->count;i++) {
+            int full=startup->path_count==3;
+            if (full && call(Q9A_SEND,payload->children[i],4).value) return 122;
+            if (!process_reap(payload->children[i],full?4:23)) return 123;
+        }
+        if (call(Q9A_SEND,id.pid,3).value) return 124;
+        return 125; /* Cleared intercept means S_INT cannot return here. */
+    }
+    return 126;
+}
+static int process_test(const struct q9a_fork_params *startup)
+{
+    struct q9a_identity id;
+    if (identity(&id) || id.pid!=startup->proc_id || id.owner!=startup->owner ||
+        id.priority!=startup->priority || id.schedule) return 130;
+    if (call(Q9A_ID,0,0).value!=-210 || call(Q9A_ID,(uintptr_t)"read only",0).value!=-210 ||
+        call(Q9A_SPRIOR,0,1).value!=-224 || call(Q9A_SPRIOR,UINT64_MAX,1).value!=-224 ||
+        call(Q9A_SPRIOR,id.pid,65536).value!=-225 || call(Q9A_SUSER,UINT64_MAX,0).value!=-225) return 131;
+    if (call(Q9A_SPRIOR,id.pid,65535).value || identity(&id) || id.priority!=65535 ||
+        call(Q9A_SPRIOR,id.pid,0).value || identity(&id) || id.priority ||
+        call(Q9A_SPRIOR,id.pid,startup->priority).value) return 132;
+    struct q9a_memory before,after;
+    if (call(Q9A_MEMORY,(uintptr_t)&before,0).value) return 133;
+    /* Test group-zero user privilege, primary-owner privilege and non-root restrictions. */
+    if (call(Q9A_SUSER,7,0).value || !process_reap(fork_program_paths("probe","proc-disk",3).value,0) ||
+        call(Q9A_SUSER,0,0).value) return 134;
+    if (!process_reap(fork_program_paths("/dd/CMDS/alone","proc-solo",3).value,0)) return 144;
+    struct result term=call(Q9A_I_OPEN,(uintptr_t)"/term",2), extra=call(Q9A_I_DUP,1,0);
+    if (term.value!=3 || extra.value!=4) return 135;
+    for (unsigned int i=0;i<3;i++) {
+        if (!process_reap(fork_program_paths("probe","proc-chain",5).value,3)) return 136;
+    }
+    if (!process_reap(fork_program_paths("probe","proc-full",3).value,3) ||
+        !process_reap(fork_program_paths("probe","proc-icpt",3).value,3)) return 137;
+    const char *failures[]={"proc-bad-name","proc-bad-crc","proc-bad-args","proc-bad-mode","proc-no-memory","proc-wrong-type"};
+    const unsigned int statuses[]={216,232,225,225,207,234};
+    for (unsigned int i=0;i<sizeof(statuses)/sizeof(statuses[0]);i++) if (!process_reap(fork_program_paths("probe",failures[i],3).value,statuses[i])) return 138;
+    if (call(Q9A_I_CLOSE,3,0).value || call(Q9A_I_CLOSE,4,0).value) return 139;
+    if (call(Q9A_MEMORY,(uintptr_t)&after,0).value || before.free!=after.free) return 140;
+    put("process services PASS\r\n"); return 0;
+}
