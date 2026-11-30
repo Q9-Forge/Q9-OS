@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "dwio.h"
-#define Q9A_RFM_ABI 7U
+#define Q9A_RFM_ABI 8U
 #define Q9A_RFM_STATE_SIZE 1024U
 struct q9a_rfm_ops {
     uint32_t abi;
@@ -17,7 +17,8 @@ struct q9a_rfm_ops {
     int (*status)(void *, unsigned int, unsigned int, uint32_t *);
     int (*info)(void *, unsigned int, uint32_t, void *);
     int (*write)(void *, unsigned int, const void *, unsigned int, int);
-    int (*remove)(void *, const char *);
+    int (*remove)(void *, const char *, unsigned int);
+    int (*descriptor)(void *, unsigned int, void *, unsigned int);
     int (*close)(void *, unsigned int);
 };
 struct q9a_rfm_config { char device[33], root[33]; };

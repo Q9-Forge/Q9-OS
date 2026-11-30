@@ -46,6 +46,11 @@ int q9a_program(const char *args, const struct q9a_fork_params *startup)
         startup->mem_end<(uintptr_t)startup+sizeof(*startup) || startup->mem_size<16384 ||
         !startup->mod_head || *(const uint16_t *)(uintptr_t)startup->mod_head!=0xff79) return 50;
     if (!fresh_data()) return 75;
+    if (equal(args,"deldir-open")) {
+        struct result file=call(Q9A_I_OPEN,(uintptr_t)"/dd/open-tree/protected",1);
+        if (file.value<0) return 251;
+        put("deldir open ready\r\n"); call(Q9A_SLEEP,0,0); return 0;
+    }
     if (equal(args,"file-creation")) return file_creation_test();
     if (equal(args,"scheduler-config")) return scheduler_config_test(startup);
     if (equal(args,"scheduler")) return scheduler_test(startup);

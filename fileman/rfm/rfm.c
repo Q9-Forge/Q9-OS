@@ -20,7 +20,7 @@ static int wire_path(struct state *s, const char *name, char wire_name[256])
     for (unsigned int i = local; i <= n; i++) wire_name[root+i-local] = name[i];
     return (int)(root + n - local);
 }
-static int path_operation(void *ctx, const char *name, unsigned char operation)
+static int path_operation(void *ctx, const char *name, unsigned char operation, unsigned int mode)
 {
     struct state *s = ctx;
     char mapped[256]; unsigned char request[264], status;
@@ -29,14 +29,14 @@ static int path_operation(void *ctx, const char *name, unsigned char operation)
     if (n < 0) return n;
     /* Context path operation: absolute name, no cookie, write access. */
     request[0] = 0xd6; request[1] = operation; request[2] = 0; request[3] = 1;
-    request[4] = request[5] = request[6] = 0; request[7] = 2;
+    request[4] = request[5] = request[6] = 0; request[7] = (unsigned char)mode;
     for (int i = 0; i < n; i++) request[8+i] = (unsigned char)mapped[i];
     request[8+n] = 13;
     if (s->driver.begin(s->driver.state)) return failed(s);
     if (transmit(s, request, (unsigned int)n+9) || receive(s, &status, 1)) return -1;
     return -(int)status;
 }
-static int rfm_remove(void *ctx, const char *name) { return path_operation(ctx,name,0x15); }
+static int rfm_remove(void *ctx, const char *name, unsigned int mode) { return path_operation(ctx,name,0x15,2U|(mode&0x80U)); }
 static int rfm_close(void *, unsigned int);
 static int rfm_seek(void *, unsigned int, uint32_t);
 static int wire_setstat(struct state *s, unsigned int path, unsigned int code, uint32_t value)
@@ -93,7 +93,7 @@ static int rfm_mkdir(void *ctx, const char *name, uint32_t permissions)
     unsigned int path=0;
     while (path<32 && s->open[path]) path++;
     if (path==32) return -200;
-    int error=path_operation(ctx,name,0x13);
+    int error=path_operation(ctx,name,0x13,2);
     if (error) return error;
     error=rfm_open(ctx,path,name,0x80,0,0);
     if (error) return error;
@@ -151,6 +151,16 @@ static int rfm_status(void *ctx, unsigned int path, unsigned int code, uint32_t 
     *value = (uint32_t)reply[0] << 24 | (uint32_t)reply[1] << 16 | (uint32_t)reply[2] << 8 | reply[3];
     return 0;
 }
+static int rfm_descriptor(void *ctx, unsigned int path, void *buffer, unsigned int count)
+{
+    struct state *s=ctx;
+    if (path>=32 || !s->open[path] || s->broken) return -201;
+    if (count>256) return -225;
+    if (!count) return 0;
+    unsigned char request[6]={0xd6,0x0b,(unsigned char)path,0x0f,(unsigned char)(count>>8),(unsigned char)count};
+    if (s->driver.begin(s->driver.state)) return failed(s);
+    return transmit(s,request,sizeof(request)) || receive(s,buffer,count)?-1:0;
+}
 static int rfm_info(void *ctx, unsigned int path, uint32_t id, void *buffer)
 {
     struct state *s = ctx;
@@ -185,7 +195,7 @@ int q9a_rfm_start(void *ctx, size_t size, const struct q9a_dwio_ops *driver,
     for (size_t i = 0; i < sizeof(*driver); i++) p[i] = from[i];
     from = (const unsigned char *)config; p = (unsigned char *)&s->config;
     for (size_t i = 0; i < sizeof(*config); i++) p[i] = from[i];
-    ops->mkdir=rfm_mkdir; ops->setstat=rfm_setstat;
+    ops->descriptor=rfm_descriptor; ops->mkdir=rfm_mkdir; ops->setstat=rfm_setstat;
     ops->abi = Q9A_RFM_ABI; ops->open = rfm_open; ops->read = rfm_read; ops->readln = rfm_readln;
     ops->remove = rfm_remove; ops->write = rfm_write; ops->info = rfm_info; ops->seek = rfm_seek; ops->status = rfm_status; ops->close = rfm_close;
     return 0;

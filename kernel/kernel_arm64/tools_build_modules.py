@@ -17,14 +17,14 @@ out = Path(sys.argv[1]).resolve()
 cc, ld = sys.argv[2:4]
 tools_root = Path(os.environ.get('Q9_TOOLS_ROOT', here.parents[2] / 'Q9-Tools')).resolve()
 port = tools_root / 'ports/arm64'
-canonical = {'mfree', 'mdir', 'procs', 'echo', 'sleep', 'dump', 'ident', 'tmode', 'dir', 'pwd', 'del', 'load', 'link', 'unlink', 'makdir'}
+canonical = {'mfree', 'mdir', 'procs', 'echo', 'sleep', 'dump', 'ident', 'tmode', 'dir', 'pwd', 'del', 'load', 'link', 'unlink', 'makdir', 'deldir'}
 if not (port/'runtime.c').is_file():
     raise SystemExit('Q9-Tools ARM64 port not found; set Q9_TOOLS_ROOT to its checkout')
 folder = out / 'modules'
 folder.mkdir(exist_ok=True)
 programs = [('tkvirt', -1), ('scpl011', -4), ('scf', -5), ('ioman', -6), ('rfm', -3), ('dwio', -8), ('sysgo', 24), ('q9sh', 0), ('version', 2), ('mfree', 3), ('mdir', 4),
             ('procs', 5), ('uptime', 6), ('echo', 7), ('sleep', 8), ('fault', 9),
-            ('reboot', 10), ('halt', 11), ('probe', 12), ('spin', 13), ('dump', 14), ('ident', 15), ('tmode', 19), ('dir', 21), ('pwd', 22), ('del', 23), ('load', 27), ('link', 28), ('unlink', 29), ('makdir', 30)]
+            ('reboot', 10), ('halt', 11), ('probe', 12), ('spin', 13), ('dump', 14), ('ident', 15), ('tmode', 19), ('dir', 21), ('pwd', 22), ('del', 23), ('load', 27), ('link', 28), ('unlink', 29), ('makdir', 30), ('deldir', 31)]
 disk_programs = [('diskhello', 25), ('diskother', 26)] if os.environ.get('Q9A_LOAD_TEST') == '1' else []
 programs += disk_programs
 if os.environ.get('Q9A_RFM_TEST') == '1': programs += [('rfmcheck', 17), ('scfcheck', 18), ('optcheck', 20)]
@@ -84,7 +84,7 @@ for name, command in programs:
         from shared_module import build_shared
         rows=subprocess.check_output(['llvm-nm','-n',str(elf)],text=True).splitlines()
         symbols={r.split()[2]:int(r.split()[0],16) for r in rows if len(r.split())==3}
-        packed=build_shared(elf.read_bytes(),symbols['q9a_module_name'])
+        packed=build_shared(elf.read_bytes(),symbols['q9a_module_name'],stack_size=65536 if name=='deldir' else 16384)
         module.write_bytes(packed);image.write_bytes(packed[88:])
         continue
     # A module can be loaded at any page-aligned address without absolute fixups.

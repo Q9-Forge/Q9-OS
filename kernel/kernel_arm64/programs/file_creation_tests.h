@@ -9,7 +9,12 @@ static int file_creation_test(void)
         call4(Q9A_I_MAKDIR,(uintptr_t)"exec-dir",2|Q9A_MODE_EXEC,0x777,0).value ||
         call4(Q9A_I_MAKDIR,(uintptr_t)"data-dir",2,0x777,0).value) return 240;
     struct result directory=call(Q9A_I_OPEN,(uintptr_t)"/dd/native-dir",1|Q9A_MODE_DIR);
-    if (directory.value<0 || call(Q9A_I_CLOSE,(uint64_t)directory.value,0).value) return 241;
+    unsigned char descriptor[256];
+    if (directory.value<0 || call4(Q9A_I_GETSTT,(uint64_t)directory.value,Q9A_SS_FD,(uintptr_t)descriptor,256).value ||
+        !(descriptor[0]&0x80U) || call4(Q9A_I_GETSTT,(uint64_t)directory.value,Q9A_SS_FD,(uintptr_t)descriptor,257).value!=-225 ||
+        call4(Q9A_I_GETSTT,(uint64_t)directory.value,Q9A_SS_FD,0,256).value!=-225 ||
+        call(Q9A_I_CLOSE,(uint64_t)directory.value,0).value) return 241;
+    if (call(Q9A_I_DELETE,(uintptr_t)"/dd/CMDS",Q9A_MODE_DIR).value!=-238) return 252;
     /* I$MakDir consumes no caller path, even when all 32 local paths are full. */
     for (unsigned int i=3;i<32;i++) if (call(Q9A_I_OPEN,(uintptr_t)"/term",2).value!=(int64_t)i) return 242;
     if (call4(Q9A_I_MAKDIR,(uintptr_t)"/dd/full-path-dir",2,0x777,0).value) return 243;

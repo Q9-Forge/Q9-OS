@@ -45,11 +45,16 @@ DriveWire operations. Shared makdir is disk-backed. The native ABI is now
 0xa647 because Create receives explicit permission/size arguments. Host
 account mapping and persistent remote directory identity remain incomplete.
 
+File and directory deletion are now distinct. Shared ARM64 deldir implements
+recursive Delete/List/Quit behavior; roots, symlink traversal, open descendants
+and unrepresentable legacy names are refused. Direct SS.FD reads are available.
+Long-name/depth limits and host identity/account mapping remain incomplete.
+
 ## Implementation order
 
 | Priority | Area | Missing or divergent behavior | Completion evidence |
 |---|---|---|---|
-| 1 | File operations | I_MAKDIR, create permissions/initial size and SS.Attr/SS.Size are implemented. Remaining: remote directories use pathnames and RFM uses host accounts rather than OS-9 identities. | End-to-end create/directory/permission tests and documented backend limits. |
+| 1 | File operations | I_MAKDIR, create metadata, SS.Attr/SS.Size and typed deletion/recursive deldir are implemented. Remaining: remote directories use pathnames and RFM uses host accounts rather than OS-9 identities. | End-to-end create/directory/permission tests and documented backend limits. |
 | 2 | Events | F_EVENT and event/semaphore operations absent; init event count must be zero. | Named lifecycle, ownership, blocking/wake, timeout and signal-interruption tests. |
 | 3 | Time | Elapsed tick counter exists; RTC, wall clock, F_TIME/F_STIME and time zone support absent. | Calendar conversion, permission and clock-setting tests with an RTC provider. |
 | 4 | Module lifecycle | Dependency tables, sticky loads, revision replacement, stream loading and disk-loaded system modules absent. Mixed groups with an already resident first member are rejected. | Reference-driven lifetime/rollback tests; explicit privileged-module attachment policy. |

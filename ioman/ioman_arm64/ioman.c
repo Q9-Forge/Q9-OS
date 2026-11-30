@@ -118,6 +118,9 @@ static Q9IOMAN_Status remote_operate(void *ctx, Q9IOMAN_u16 path, Q9IOMAN_Operat
         if (arg1 != sizeof(struct q9a_fd_info) || !s->buffer) return status(s,-225);
         uint32_t id = q9a_desc_u32(s->buffer);
         n = s->remote.info(s->deps.remote_state,path,id,(unsigned char *)s->buffer + 4);
+    } else if (op==Q9IOMAN_OP_GET_STATUS && arg0==Q9A_SS_FD) {
+        if (arg1>256 || (arg1 && !s->buffer)) return status(s,-225);
+        n=s->remote.descriptor(s->deps.remote_state,path,s->buffer,arg1);
     } else if (op == Q9IOMAN_OP_SET_STATUS) n = s->remote.setstat(s->deps.remote_state,path,arg0,arg1);
     else if (op == Q9IOMAN_OP_GET_STATUS) n = s->remote.status(s->deps.remote_state, path, arg0, &result->value);
     else return Q9IOMAN_E_UNSUPPORTED_OPERATION;
@@ -248,14 +251,14 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
         return s->remote.mkdir(s->deps.remote_state,name,(uint32_t)r->count);
     }
     if (r->service == Q9A_I_DELETE) {
-        if (r->argument & ~(uint64_t)Q9A_MODE_EXEC) return -203;
+        if (r->argument & ~(uint64_t)(7U|Q9A_MODE_DIR)) return -203;
         char name[256];
         int error = resolve(name, r->argument & Q9A_MODE_EXEC ? p->directories.execution : p->directories.data,
                             (const char *)(uintptr_t)r->buffer);
         if (error) return error;
         if ((error = attach_device(s, name))) return error;
         if (!s->remote_attached || !same_device(s->remote_name, name) || !(s->remote_mode & 2)) return -203;
-        return s->remote.remove(s->deps.remote_state, name);
+        return s->remote.remove(s->deps.remote_state,name,(unsigned int)r->argument);
     }
     if(r->service==Q9A_I_CHDIR) {
         if(r->argument & ~(uint64_t)Q9A_MODE_EXEC) return -203;
@@ -398,7 +401,7 @@ static int attach_device(struct state *s, const char *pathname)
         for(i=0;config.root[i];i++) rfm_config.root[i]=config.root[i];
         q9a_rfm_init init_manager=(q9a_rfm_init)(uintptr_t)(manager.image+manager.entry);
         if(init_manager(deps->remote_state,deps->remote_size,&transport,&rfm_config,&s->remote) || s->remote.abi!=Q9A_RFM_ABI ||
-            !callable(&manager,(uintptr_t)s->remote.mkdir) || !callable(&manager,(uintptr_t)s->remote.setstat) ||
+            !callable(&manager,(uintptr_t)s->remote.descriptor) || !callable(&manager,(uintptr_t)s->remote.mkdir) || !callable(&manager,(uintptr_t)s->remote.setstat) ||
             !callable(&manager,(uintptr_t)s->remote.open) || !callable(&manager,(uintptr_t)s->remote.read) ||
             !callable(&manager,(uintptr_t)s->remote.remove) || !callable(&manager,(uintptr_t)s->remote.write) || !callable(&manager,(uintptr_t)s->remote.readln) || !callable(&manager,(uintptr_t)s->remote.seek) ||
             !callable(&manager,(uintptr_t)s->remote.status) || !callable(&manager,(uintptr_t)s->remote.info) || !callable(&manager,(uintptr_t)s->remote.close)) goto invalid;

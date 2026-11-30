@@ -44,7 +44,7 @@ pwd
 pwd -x
 ```
 
-Commands include `version`, `mfree` (`mem`), `mdir`, `dir`, `makdir`, `del`, `dump`,
+Commands include `version`, `mfree` (`mem`), `mdir`, `dir`, `makdir`, `del`, `deldir`, `dump`,
 `ident`, `tmode`, `procs`, `uptime`, `echo`, `sleep`, `reboot`, and `halt`.
 `probe`, `fault`, and `spin` provide architecture diagnostics.
 The shell implements `help`, `chd`, `chx`, `wait`, `kill`, and `exit`.
@@ -132,7 +132,7 @@ sh kernel/kernel_arm64/run_rfm.sh
 The launcher starts the release Swift DriveWire server, supplies a dedicated
 virtio-console connection, and stops its owned server when QEMU exits. Default
 host files live under `build/rfm-share/DD`. The launcher creates `DD/CMDS`
-and refreshes the fourteen managed command files plus `DD/init.mod`, preserving
+and refreshes the fifteen managed command files plus `DD/init.mod`, preserving
 unrelated files. Pass a share directory as the first argument, or override `Q9A_DRIVEWIRE_SERVER` and
 `Q9A_DRIVEWIRE_PORT`. Rebuild the sibling server with `swift build -c release`
 from `DriveWire/swift` when updating guest protocol support.
@@ -242,7 +242,7 @@ prefix. Run `python3 tests/module_loading_test.py` for real DriveWire coverage.
 
 
 The default boot image excludes these disk commands: `version`, `uptime`,
-`echo`, `sleep`, `dir`, `pwd`, `dump`, `ident`, `tmode`, `del`, `load`, `link`, `unlink` and `makdir`. They are stored
+`echo`, `sleep`, `dir`, `pwd`, `dump`, `ident`, `tmode`, `del`, `load`, `link`, `unlink`, `makdir` and `deldir`. They are stored
 as extensionless executable module files in `/dd/CMDS`, loaded on demand, and
 unloaded after their last link is released. `sysgo`, `q9sh`, `mdir`, `mfree`,
 `procs`, `reboot`, `halt` and diagnostics remain resident. No filesystem or
@@ -314,3 +314,10 @@ parents, -x for the execution directory and -z/-z=file for lists. Native Create
 accepts permission fields and initial size (mode 0x2000); SS.Attr/SS.Size update
 existing paths. RFM maps permissions to POSIX host bits and uses the server's
 account. Rebuild all guest modules for ABI 0xa647 and update DriveWire together.
+
+
+`del` now refuses directory targets. `deldir` prompts with Delete, List, or
+Quit before recursively removing a directory's contents and then the directory.
+It supports -x and stdin/file lists. Quit/EOF preserve remaining roots; errors
+stop traversal. Device roots and directory symlinks are refused. Legacy name
+fields and a 24-level traversal bound impose limits described in ABI.md.

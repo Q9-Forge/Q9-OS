@@ -107,6 +107,17 @@ with tempfile.TemporaryDirectory() as tmp:
             pos = log.index(text.encode()+b'\r\n',start)+len(text)+2
             expect(b'q9> ',pos)
             return bytes(log[pos:log.index(b'q9> ',pos)])
+        def confirm(text, answers):
+            start=len(log); qemu.stdin.write(text.encode()+b'\r'); qemu.stdin.flush()
+            echoed=text.encode()+b'\r\n'; expect(echoed,start)
+            begin=log.index(echoed,start)+len(echoed); cursor=begin
+            prompt=b'Delete, List, or Quit (d, l, or q) ? '
+            for answer in answers:
+                expect(prompt,cursor)
+                cursor=log.index(prompt,cursor)+len(prompt)
+                qemu.stdin.write(answer.encode()+b'\r');qemu.stdin.flush()
+            expect(b'q9> ',cursor)
+            return bytes(log[begin:log.index(b'q9> ',cursor)])
         def module_links():
             report=command('mdir -e')
             rows=[line.split() for line in report.splitlines()]
@@ -178,6 +189,72 @@ with tempfile.TemporaryDirectory() as tmp:
         assert (share/'DD/stdin-dir').is_dir()
         assert b'Usage:' in command('makdir -?')
         assert b'makdir' not in module_links()
+        empty=share/'DD/delete-empty'; empty.mkdir()
+        assert b'unable to delete' in command('del delete-empty')
+        assert empty.is_dir()
+        assert b'Error #000:214' in command('deldir /dd')
+        assert b'Error #000:214' in command('deldir /dd/native-dir/..')
+        assert b'unable to remove' in command('deldir size-ignored')
+        assert b'unable to open' in command('deldir -z=/dd/no-such-list')
+        assert b'Usage:' in command('deldir -?')
+        (share/'DD/too-long-list').write_bytes(b'/dd/'+b'a'*300+b'\rdelete-empty\r')
+        assert b'directory list name too long' in command('deldir -z=/dd/too-long-list')
+        assert empty.is_dir()
+        assert b'Removed directory' not in confirm('deldir delete-empty',['q'])
+        assert empty.is_dir()
+        assert b'Removed directory: delete-empty' in confirm('deldir delete-empty',['d'])
+        assert not empty.exists()
+        tree=share/'DD/delete-tree';(tree/'sub').mkdir(parents=True)
+        (tree/'sub/file').write_bytes(b'delete me');(tree/'top').write_bytes(b'top')
+        (tree/'.hidden').write_bytes(b'hidden')
+        saved=share/'DD/saved-outside';saved.mkdir();(saved/'keep').write_bytes(b'keep')
+        if os.name!='nt':
+            (tree/'link').symlink_to(saved,target_is_directory=True)
+            (share/'DD/root-link').symlink_to(saved,target_is_directory=True)
+            assert b'Error #000:214' in command('deldir root-link')
+            assert (share/'DD/root-link').is_symlink()
+            assert command('del root-link')==b''
+        listed=confirm('deldir delete-tree',['l','q'])
+        assert b'sub/' in listed and b'top' in listed and (tree/'sub/file').is_file()
+        assert b'Removed directory: delete-tree' in confirm('deldir delete-tree',['d'])
+        assert not tree.exists() and (saved/'keep').read_bytes()==b'keep'
+        for name in ('one-dir','two-dir','list-dir','stdin-dir','eof-dir'):
+            (share/'DD'/name).mkdir(exist_ok=True)
+        assert b'Removed directory' not in confirm('deldir one-dir two-dir',['q'])
+        assert (share/'DD/one-dir').is_dir() and (share/'DD/two-dir').is_dir()
+        assert confirm('deldir one-dir two-dir',['d','d']).count(b'Removed directory:')==2
+        (share/'DD/directory-list').write_bytes(b'list-dir\r')
+        assert b'Removed directory: list-dir' in confirm('deldir -z=/dd/directory-list',['d'])
+        (share/'DD/directory-input').write_bytes(b'stdin-dir\rd\r')
+        assert b'Removed directory: stdin-dir' in command('deldir -z < /dd/directory-input')
+        (share/'DD/no-answers').write_bytes(b'')
+        assert b'Removed directory' not in command('deldir eof-dir < /dd/no-answers')
+        assert (share/'DD/eof-dir').is_dir()
+        (commands/'exec-delete').mkdir()
+        assert b'Removed directory: exec-delete' in confirm('deldir -x exec-delete',['d'])
+        assert not (commands/'exec-delete').exists()
+        limited=share/'DD/long-entry';limited.mkdir()
+        (limited/('a'*29)).write_bytes(b'short');(limited/('a'*30)).write_bytes(b'long')
+        assert b'Error #000:225' in confirm('deldir long-entry',['d'])
+        assert (limited/('a'*29)).read_bytes()==b'short' and (limited/('a'*30)).read_bytes()==b'long'
+        unicode_tree=share/'DD/unicode-entry';unicode_tree.mkdir()
+        (unicode_tree/'é').write_bytes(b'unicode')
+        assert b'Error #000:225' in confirm('deldir unicode-entry',['d'])
+        assert (unicode_tree/'é').read_bytes()==b'unicode'
+        deep=share/'DD/deep';leaf=deep
+        for i in range(25): leaf=leaf/'a'
+        leaf.mkdir(parents=True);(leaf/'keep').write_bytes(b'deep')
+        assert b'Error #000:225' in confirm('deldir deep',['d'])
+        assert (leaf/'keep').read_bytes()==b'deep'
+        opened=share/'DD/open-tree';opened.mkdir();(opened/'protected').write_bytes(b'open')
+        start=len(log);launched=command('probe deldir-open &')
+        child=int(re.search(rb'\[(\d+)\]',launched)[1]);expect(b'deldir open ready',start)
+        assert b'Error #000:253' in confirm('deldir open-tree',['d'])
+        assert (opened/'protected').read_bytes()==b'open'
+        command(f'kill {child}');command('wait')
+        assert b'Removed directory: open-tree' in confirm('deldir open-tree',['d'])
+        assert not opened.exists()
+        assert b'deldir' not in module_links()
         result=command('probe memory')
         assert b'user memory PASS' in result,result
         assert b'Exit status' not in result,result
@@ -304,7 +381,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'Cannot fork command' in command('diskhello offline')
         assert b'shell:' in command('help')
         qemu.stdin.write(b'halt\r'); qemu.stdin.flush(); qemu.wait(timeout=5)
-        print('PASS file creation/makdir, user memory and process services, disk lookup, native ABI validation, links/groups, private data, rollback, cleanup and offline recovery')
+        print('PASS typed directory deletion/deldir, file creation/makdir, user memory and process services, disk lookup, native ABI validation, links/groups, private data, rollback, cleanup and offline recovery')
     finally:
         if qemu and qemu.poll() is None: qemu.terminate(); qemu.wait(timeout=5)
         if server.poll() is None: server.terminate(); server.wait(timeout=5)

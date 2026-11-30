@@ -648,6 +648,10 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
                 }
             }
         }
+        if (operation==Q9A_I_GETSTT && b==Q9A_SS_FD) {
+            r.buffer=f->x[2]; r.count=f->x[3];
+            if (r.count>256 || !user_range((void *)(uintptr_t)r.buffer,(size_t)r.count,1)) { f->x[0]=(uint64_t)-225; break; }
+        }
         if (operation == Q9A_I_GETSTT && b == Q9A_SS_FDINFO) {
             r.buffer = f->x[2]; r.count = f->x[3];
             if (r.count != sizeof(struct q9a_fd_info) ||

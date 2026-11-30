@@ -43,7 +43,7 @@ Returning from the C entry invokes Q$Exit with its integer return value.
 
 `build/modules/*.elf` files retain debug symbols and relocation records;
 `*.mod` files are standalone ARM64 Q9 program images. Recovery commands are
-bundled alongside the kernel system module; fourteen normal utilities are installed
+bundled alongside the kernel system module; fifteen normal utilities are installed
 as executable module files under the configured system device’s CMDS directory. Additional program/data modules
 may be loaded from disk through Q$Load or the fork fallback.
 
@@ -243,7 +243,7 @@ Results are returned in x0, with negative Q9/OS-9 error codes on failure.
 |---|---|---|---|
 | I$Dup | 0x82 | x0 process path | new process path |
 | I$Create | 0x83 | x0 NUL-terminated pathname, x1 mode, x2 permissions, x3 size (u32) | process path; existing files truncated unless EXCL/APPEND |
-| I$Delete | 0x87 | x0 NUL-terminated pathname, x1 flags (0 or execution 0x04) | zero or negative error |
+| I$Delete | 0x87 | x0 NUL-terminated pathname, x1 mode (data or execution 0x04; directory 0x80) | zero or negative error |
 | I$MakDir | 0x85 | x0 pathname, x1 mode (data/execute selection), x2 permissions, x3 size (u32) | zero; no caller path allocated |
 | I$Open | 0x84 | x0 NUL-terminated pathname, x1 mode | process path |
 | I$ChgDir | 0x86 | x0 pathname, x1 0=data or 4=execution | zero |
@@ -570,7 +570,7 @@ internal name. Once loaded, resident lookup uses the internal name. Initial
 boot still requires its configured initial program to be resident.
 
 The build stages `rootfs/DD/CMDS`; the normal launcher provisions that directory
-on the DriveWire share, and sysgo selects it before starting the shell. Fourteen
+on the DriveWire share, and sysgo selects it before starting the shell. Fifteen
 utilities are excluded from the default boot bundle and loaded on demand.
 
 `load`, `link` and `unlink` are separately forked shared Q9-Tools commands
@@ -846,7 +846,7 @@ error closes the handle but may leave a created/truncated file or directory.
 
 Rebuild the kernel, boot bundle and all modules for ABI 0xa647. Old 0xa646
 modules are rejected so uninitialized x2/x3 registers cannot become permissions
-or file sizes. Native IOMan interface is 10 and the RFM interface is 7. The
+or file sizes. Native IOMan interface is 10 and the RFM interface is 8. The
 DriveWire status additions require the matching server. The NitrOS-9 RFM client
 currently rejects these unimplemented setters locally, retaining its framing.
 
@@ -855,3 +855,47 @@ entries, missing parents, a full local path table, host permission bits, initial
 size/zero-fill, readonly results, ignored sizes, EXCL and APPEND, scalar setters,
 shared makdir options and command unloading. Swift tests cover fragmented
 metadata payloads, directory identity, invalid/readonly paths and cursor rules.
+
+
+## File versus directory deletion
+
+The Using OS-9 reference (pp. 41–42) distinguishes del (files) from deldir
+(directories and their contents, following a Delete/List/Quit prompt). The ARM64
+shared deldir command now implements that behavior. It is the fifteenth disk
+utility and retains -x, -z and -z=file. -e is accepted but does not overwrite
+sectors. A missing/unreadable list is an error. With -z stdin, directory names
+and confirmation answers share that input stream; -z=file reads names from the
+file and answers from stdin. EOF or Quit stops without deleting further roots.
+
+Native I$Delete accepts read/write selection bits, execution bit 4 and directory
+bit 0x80. Without the directory bit, a directory target returns 214, so del cannot
+remove even an empty directory. With it, a regular file or directory symlink
+returns 214; nonempty directories return 238 (E$DNE). Open targets remain protected
+with 253. The low-level directory request removes only empty directories; the
+utility walks contents and closes its enumeration path before removing each
+parent. On error, it stops and leaves that parent; prior deletions are not rolled
+back. These changes use context DELETE 0x15's existing mode byte, with no new
+wire opcodes or response framing. Legacy DELETE keeps its former behavior.
+
+Deldir resolves each root to a canonical path using its own temporary working
+directory change, restores its directories, and rejects device roots before
+prompting or walking. The server independently rejects deletion of device roots.
+SS.FD (0x0f) is now exposed through native GetStt: writable buffer x2, requested
+length x3 (0–256). Traversal checks the current descriptor as well as child
+SS.FDInf records and does not recurse through directory symlinks. A symlink
+entry can be unlinked as a file while its target remains untouched.
+
+The legacy directory format has 29-byte name fields. The utility rejects full
+fields, malformed/non-ASCII encodings, multi-dot parent components, oversized
+paths/list lines and more than 24 traversal levels. Full fields are refused
+because they cannot distinguish a valid 29-byte name from a truncated longer
+host name. Its stack is 64 KiB; memory and paths are released on failure/exit.
+These are explicit port limits, not full long-name support or an atomic snapshot
+against concurrent host changes.
+
+The execution ABI stays 0xa647; the internal RFM operations interface is now 8
+for typed deletion and direct descriptor reads. Rebuild the matching kernel,
+IOMan and RFM bundle. Existing native 0xa647 program interfaces remain valid.
+The module integration suite covers recursive/list/quit behavior, file/directory
+type refusal, roots, symlinks, open descendants, list and execution modes,
+long/Unicode names, depth bounds, descriptor ranges and command unloading.

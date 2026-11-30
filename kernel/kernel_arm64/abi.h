@@ -92,6 +92,7 @@ _Static_assert(offsetof(struct q9a_fork_params,params)==24, "fork entry register
 #define Q9A_I_SETSTT 0x8e
 #define Q9A_I_CLOSE 0x8f
 #define Q9A_MODE_DIR 0x80U
+#define Q9A_SS_FD 0x0fU
 #define Q9A_SS_FDINFO 0x20U
 struct q9a_fd_info { uint32_t id; unsigned char fd[256]; };
 #define Q9A_SS_PATHOPT 0U /* native path-option buffer */
