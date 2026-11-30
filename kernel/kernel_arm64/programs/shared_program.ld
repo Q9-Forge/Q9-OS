@@ -1,8 +1,10 @@
 ENTRY(q9a_program_entry)
 SECTIONS
 {
-    .image 0x58 : SUBALIGN(4) {
-        KEEP(*(.text.start))
+    /* The native entry follows the 88-byte header. Keep subsequent input
+       sections' natural alignment, including 64-bit constant-pool loads. */
+    .image 0x58 : { KEEP(*(.text.start)) }
+    .code ALIGN(16) : {
         *(.text .text.*)
         *(.rodata .rodata.*)
         . = ALIGN(16);

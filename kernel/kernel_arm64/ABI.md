@@ -97,6 +97,8 @@ This does not implement the x86 parameter-block or 68k register ABI.
 | Q$RTE | 47 | x0=0; restore the interrupted frame; valid only inside an intercept |
 | Q$Send | 48 | x0 PID (0 = same-owner peers), x1 signal code; returns 0 or negative error |
 | Q$SigMask | 53 | x0=0 clears, 1 increments, -1 decrements the signal mask |
+| Q$SRqMem | 55 | x0 requested bytes (u32; 0xffffffff = largest), x1 color (u16); returns address in x0 and granted bytes in x1 |
+| Q$SRtMem | 56 | x0 allocated address, x1 byte count (u32); returns zero or negative error |
 | Q$Sleep | 54 | x0 32-bit sleep request; 0 indefinite, 1 yield, n waits n-1 ticks; bit 31 selects 1/256-second units. Returns x0=0, x1=0 on uninterrupted completion, or x1 interrupting signal |
 | Q$Wait | 66 | x0 child PID (0 = any), x1 timeout ticks (0 = indefinite, 1 = poll); returns x0 PID, x1 status, x2 remaining ticks/poll result; -226 if no matching child |
 | Console write extension | 0xF0 | x0 buffer, x1 byte count (max 4096) |
@@ -691,3 +693,49 @@ identity ranges, priority extrema/ownership, primary-owner and group-zero
 privileges, non-root restrictions, binary chain parameters, path trimming,
 parent/child preservation, full-table chain, active intercept replacement,
 nonreentrant disk self-chain, failed-chain exit statuses and arena cleanup.
+
+
+## User memory allocation
+
+Q$SRqMem/Q$SRtMem follow F_SRQMEM/F_SRTMEM in the OS-9 Technical Manual
+(pp. 274–276), using the existing Q9 arena. Requests and returns round upward
+to 16 bytes; returned addresses are 16-byte aligned. Q$SRqMem returns the
+actual byte count in x1, including for the largest-free-block request
+(`0xffffffff`). Allocations are zeroed. Allocation errors are negative in x0
+with x1 zero. Zero-sized allocation requests or arguments wider than the native
+contract return 225. This port has one uncolored arena: color zero selects it;
+nonzero colors return E$NoRAM (237), rather than silently ignoring color.
+
+Each process may hold 64 blocks. Arena exhaustion or a full ownership table
+returns E$MemFul (207). Q$SRtMem accepts only a complete owned block at its
+original address and rounded size. Interior, partial, foreign, stack/module
+and already-returned blocks fail with E$BPAddr (210). Zero-sized returns are
+successful no-ops. A request's original unrounded count may be used to return
+its block. Invalid native return-size widths also produce 210.
+
+Owned blocks are readable/writable syscall buffers, including pathname,
+parameter and snapshot buffers. Range checks require the entire range to lie
+in one owned region and stop accepting a block once it is returned. Blocks
+are not inherited by fork, even by another process with the same owner ID.
+All remaining blocks are released at exit or chain. Chain copies its request
+and parameters before freeing them. Process memory snapshots and `procs`
+include granted user blocks; startup records retain their initial memory size.
+
+Returning a buffer used by a read suspended in an intercept cancels that read
+with 210 and resets its SCF state before it can resume against reused memory.
+This preserves allocator ownership without retaining stale I/O destinations.
+The MMU remains off: syscall checks do not prevent arbitrary direct EL0 reads
+or writes. These services are exposed to EL0; trusted kernel modules continue
+to use the arena directly and explicitly return their system allocations.
+
+The module-loading integration suite runs `probe memory`: rounding, largest
+allocation, unsupported colors, allocation limits, foreign/invalid frees,
+syscall boundaries, real RFM reads/writes and exit/chain reclamation. The signal
+suite runs `probe memory-console`, returning and reusing a pending read buffer
+from an intercept, then verifying fresh input and unchanged replacement bytes.
+
+Shared program ELF files now separate the fixed entry section `.image` from
+`.code`, whose inputs retain their natural code/constant alignment. Packaging
+combines both immutable sections at their recorded offsets. Module entry stays
+0x58 and the native execution ABI is unchanged. This avoids reducing 64-bit
+constant-pool alignment to four bytes.

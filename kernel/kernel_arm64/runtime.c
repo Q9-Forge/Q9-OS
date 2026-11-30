@@ -24,6 +24,7 @@ struct intercept_context {
     struct q9a_io_request request;
     uint32_t state, pending, legacy, events;
 };
+struct user_block { void *address; size_t size; };
 struct process {
     struct frame frame;
     uint32_t pid, parent, state, status, waiting, read_events, slice_remaining;
@@ -41,6 +42,7 @@ struct process {
     uint8_t *data;
     uint8_t *image;
     size_t stack_size, data_allocation_size, data_size, image_size;
+    struct user_block blocks[Q9A_MAX_MEMORY_BLOCKS];
     uint64_t calls, io_calls, user_cycles, system_cycles, preemptions, created_at, last_service, read_bytes, written_bytes;
     Q9X_ModDirEntry *module;
     uint16_t module_links[MAX_MODULES];
@@ -109,6 +111,8 @@ static int user_range(const void *ptr, size_t n, int write)
     uintptr_t p = (uintptr_t)ptr;
     if (inside(p, n, (uintptr_t)current->stack, current->stack_size)) return 1;
     if (inside(p,n,(uintptr_t)current->data,current->data_size)) return 1;
+    for (unsigned int i=0;i<Q9A_MAX_MEMORY_BLOCKS;i++)
+        if (current->blocks[i].address && inside(p,n,(uintptr_t)current->blocks[i].address,current->blocks[i].size)) return 1;
     if (write) return 0;
     if (inside(p,n,(uintptr_t)current->image,current->image_size)) return 1;
     for (unsigned int i=0;i<MAX_MODULES;i++)
@@ -151,6 +155,10 @@ static int higher_priority_ready(const struct process *p)
 
 static void free_process_memory(struct process *p)
 {
+    for (unsigned int i=0;i<Q9A_MAX_MEMORY_BLOCKS;i++) if (p->blocks[i].address) {
+        (void)Q9X_ArenaFree(arena,p->blocks[i].address,p->blocks[i].size);
+        p->blocks[i]=(struct user_block){0};
+    }
     if (p->stack) Q9X_ArenaFree(arena, p->stack, p->stack_size);
     if (p->data_allocation) Q9X_ArenaFree(arena, p->data_allocation, p->data_allocation_size);
     p->stack=0;p->data_allocation=0;p->data=0;p->image=0;
@@ -374,6 +382,19 @@ static void interrupt_reads(struct process *p, uint32_t code)
         }
     }
 }
+static void cancel_block_reads(struct process *p, const struct user_block *block)
+{
+    int cancelled=0;
+    for (unsigned int i=0;i<p->signal_depth;i++) {
+        struct intercept_context *saved=&p->intercepts[i];
+        if (!saved->pending || !saved->request.count ||
+            !inside(saved->request.buffer,(size_t)saved->request.count,(uintptr_t)block->address,block->size)) continue;
+        if (!cancelled) { io.cancel(io_state,p->pid); cancelled=1; }
+        saved->frame.x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_BPADDR;
+        saved->frame.x[1]=0; saved->pending=saved->events=0; saved->state=Q9A_RUNNING;
+    }
+}
+
 static int send_signal(struct process *p, uint32_t code)
 {
     if (!superuser(current->owner) && current->owner!=p->owner) return -164;
@@ -659,6 +680,38 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         } else { if (n > 0) { current->read_bytes++; f->x[0] = current->input_byte; } }
         break;
     }
+    case Q9A_SRQMEM: {
+        f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PARAM; f->x[1]=0;
+        if (!a || a>UINT32_MAX || b>UINT16_MAX) break;
+        if (b) { f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_NORAM; break; }
+        struct user_block *slot=0;
+        for (unsigned int i=0;i<Q9A_MAX_MEMORY_BLOCKS;i++)
+            if (!current->blocks[i].address) { slot=&current->blocks[i]; break; }
+        f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_MEMFUL;
+        if (!slot) break;
+        size_t size=a==UINT32_MAX?Q9X_ArenaLargestFree(arena):(size_t)a;
+        if (!size) break;
+        void *address=0;
+        uint32_t error=Q9X_ArenaAlloc(arena,&size,&address);
+        if (error) { f->x[0]=(uint64_t)(int64_t)-(int)error; break; }
+        memset(address,0,size);
+        *slot=(struct user_block){address,size};
+        f->x[0]=(uintptr_t)address; f->x[1]=size; break;
+    }
+    case Q9A_SRTMEM: {
+        f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_BPADDR;
+        if (b>UINT32_MAX) break;
+        if (!b) { f->x[0]=0; break; }
+        size_t size=((size_t)b+Q9X_ARENA_GRANULE-1)&~(size_t)(Q9X_ARENA_GRANULE-1);
+        for (unsigned int i=0;i<Q9A_MAX_MEMORY_BLOCKS;i++) {
+            struct user_block *block=&current->blocks[i];
+            if ((uintptr_t)block->address!=a || block->size!=size) continue;
+            uint32_t error=Q9X_ArenaFree(arena,block->address,block->size);
+            if (!error) { cancel_block_reads(current,block); *block=(struct user_block){0}; }
+            f->x[0]=(uint64_t)(int64_t)-(int)error; break;
+        }
+        break;
+    }
     case Q9A_ID: {
         f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_BPADDR;
         if (b || !user_range((void *)a,sizeof(struct q9a_identity),1)) break;
@@ -921,6 +974,7 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
             info.pid = p->pid; info.parent = p->parent; info.owner=p->owner; info.priority=p->priority; info.queue_age=p->age;
             info.state = p == current ? Q9A_RUNNING : p->state;
             info.status = p->status; info.memory = p->stack_size + p->data_allocation_size;
+            for (unsigned int j=0;j<Q9A_MAX_MEMORY_BLOCKS;j++) info.memory+=p->blocks[j].size;
             info.module_address = p->module_address;
             info.calls = p->calls; info.io_calls = p->io_calls; info.preemptions = p->preemptions;
             info.user_ticks = p->user_cycles / (counter_frequency / 100);

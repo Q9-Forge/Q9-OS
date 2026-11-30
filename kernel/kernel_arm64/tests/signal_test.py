@@ -55,10 +55,18 @@ try:
     send(b'fresh\r')
     expect(b'q9> ', log.index(b'signal read canceled;', start))
     assert b'signal console PASS\r\n' in log[start:], bytes(log[start:])
+    start = send(b'probe memory-console\r')
+    expect(b'heap console ready\r\n', start)
+    send(b'ab')
+    expect(b'ab',start)
+    expect(b'heap read canceled; enter fresh line\r\n',start)
+    send(b'fresh\r')
+    expect(b'q9> ',log.index(b'heap read canceled;',start))
+    assert b'heap console PASS\r\n' in log[start:],bytes(log[start:])
     start = send(b'halt\r')
     expect(b'Shutting down.', start)
     assert p.wait(timeout=10) == 0
-    print('ARM64 signal FIFO, masks, intercept return, wake/kill, timed waits and partial-line cancellation passed.')
+    print('ARM64 signal FIFO, masks, intercept return, wake/kill, timed waits partial-line cancellation and freed-buffer read cancellation passed.')
 finally:
     if p.poll() is None:
         p.terminate()

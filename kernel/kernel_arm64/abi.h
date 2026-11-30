@@ -54,6 +54,9 @@ _Static_assert(offsetof(struct q9a_fork_params,params)==24, "fork entry register
 #define Q9A_S_INT 3U
 #define Q9A_S_KILL 4U
 #define Q9A_S_HANGUP 5U
+#define Q9A_SRQMEM 55
+#define Q9A_SRTMEM 56
+#define Q9A_MAX_MEMORY_BLOCKS 64U
 #define Q9A_SLEEP 54
 #define Q9A_WAIT 66
 #define Q9A_WAIT_NOHANG 1U

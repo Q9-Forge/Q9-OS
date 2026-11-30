@@ -36,9 +36,16 @@ def reference_list(offsets):
 
 def build_shared(raw, name_offset, stack_size=16384):
     elf=ELF(raw)
-    code=bytearray(88)+bytearray(elf.bytes(elf.by_name['.image']))
+    immutable={'.image','.code'}
+    code=bytearray(88)
+    for label in ('.image','.code'):
+        section=elf.by_name.get(label)
+        if section is None: continue
+        start=section[3]
+        if start<len(code): raise ValueError('overlapping immutable sections')
+        code+=bytes(start-len(code))+elf.bytes(section)
     for label,section in zip(elf.names,elf.sections):
-        if section[2]&2 and section[5] and label not in ('.image','.data','.bss'): raise ValueError('unsupported allocated section '+label)
+        if section[2]&2 and section[5] and label not in immutable|{'.data','.bss'}: raise ValueError('unsupported allocated section '+label)
     data_sec=elf.by_name['.data']; data_start=data_sec[3]
     data=bytearray(elf.bytes(data_sec))
     bss=elf.by_name.get('.bss')
@@ -49,11 +56,11 @@ def build_shared(raw, name_offset, stack_size=16384):
     pc_relative={260,261,273,274,275,277,278,279,280,282,283,284,285,286}
     low12={277,278,284,285,286}
     for section,place,kind,symbol,addend in elf.relocations():
-        if section not in ('.image','.data'): continue
+        if section not in immutable|{'.data'}: continue
         target=symbol[4]+addend
         target_section=elf.names[symbol[3]] if symbol[3]<len(elf.names) else ''
         private=target_section in ('.data','.bss')
-        if section=='.image':
+        if section in immutable:
             if kind not in pc_relative: raise ValueError(f'unsupported code relocation {kind}')
             if not private: continue
             offset=target-data_start
@@ -68,7 +75,7 @@ def build_shared(raw, name_offset, stack_size=16384):
             offset=place-data_start
             if kind!=257 or offset%8 or not 0<=offset<=len(data)-8:
                 raise ValueError('initialized pointers require aligned ABS64 relocations')
-            if target_section not in ('.image','.data','.bss'): raise ValueError('unsupported initialized pointer symbol')
+            if target_section not in immutable|{'.data','.bss'}: raise ValueError('unsupported initialized pointer symbol')
             value=target-data_start if private else target
             limit=data_size if private else len(code)
             if not 0<=value<=limit: raise ValueError('initialized pointer target outside image/data')

@@ -146,6 +146,9 @@ with tempfile.TemporaryDirectory() as tmp:
         command(f'kill {sleeper}');command('wait')
         assert b'sleep' not in {row.split()[-1] for row in command('mdir -e').splitlines() if len(row.split())==9}
         assert b'diskhello' not in command('mdir -e')
+        result=command('probe memory')
+        assert b'user memory PASS' in result,result
+        assert b'Exit status' not in result,result
         result=command('probe process')
         assert b'process services PASS' in result, result
         assert re.search(rb'\b1\.2\s+129\b',result),result
@@ -269,7 +272,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'Cannot fork command' in command('diskhello offline')
         assert b'shell:' in command('help')
         qemu.stdin.write(b'halt\r'); qemu.stdin.flush(); qemu.wait(timeout=5)
-        print('PASS process identity/priority/owner/chain, disk lookup, native ABI validation, links/groups, private data, rollback, cleanup and offline recovery')
+        print('PASS user memory and process services, disk lookup, native ABI validation, links/groups, private data, rollback, cleanup and offline recovery')
     finally:
         if qemu and qemu.poll() is None: qemu.terminate(); qemu.wait(timeout=5)
         if server.poll() is None: server.terminate(); server.wait(timeout=5)

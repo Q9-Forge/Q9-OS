@@ -289,3 +289,10 @@ relationships, directories and selected paths. Chain failures become exit
 statuses for the parent; chain never returns. Group-zero users have superuser
 privileges. The real DriveWire module-loading suite also verifies these
 services, including disk self-chain and chain with a full process table.
+
+
+Q$SRqMem and Q$SRtMem provide tracked user memory, including largest-block
+requests. Grants round to 16 bytes and are usable as syscall buffers. Blocks
+are private to the allocating process, reclaimed on exit/chain and included
+in process memory reports. The current limit is 64 blocks per process; color
+zero selects the single arena. See ABI.md for errors and ownership rules.

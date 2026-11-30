@@ -36,6 +36,10 @@ static inline struct wait_result wait_for(uint32_t child, uint32_t ticks)
     __asm__ volatile("svc #0" : "+r"(x0), "+r"(x1), "+r"(x2) : "r"(x8) : "memory", "cc");
     return (struct wait_result){(int64_t)x0,x1,x2};
 }
+static inline struct result request_memory(uint32_t size, uint16_t color)
+{ return call(Q9A_SRQMEM,size,color); }
+static inline struct result return_memory(void *address, uint32_t size)
+{ return call(Q9A_SRTMEM,(uintptr_t)address,size); }
 static inline size_t length(const char *s) { size_t n = 0; while (s[n]) n++; return n; }
 static inline struct result fork_program_paths(const char *name, const char *args, unsigned int paths)
 {
