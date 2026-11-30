@@ -3,6 +3,7 @@
 #include "boot_info.h"
 #include "system.h"
 #include "sleep.h"
+#include "scheduler.h"
 #include "init.h"
 #include "rfm.h"
 #include "io.h"
@@ -139,17 +140,21 @@ static struct process *find_process(uint32_t pid)
     return 0;
 }
 
+static int may_run(const struct process *p)
+{ return q9a_sched_eligible(p->priority,p->age,init_config.min_priority); }
+
 /* Ready-queue aging: reset the enqueued task to its priority, age other tasks. */
 static void make_ready(struct process *p)
 {
     for (unsigned int i=0;i<MAX_PROCS;i++)
-        if (&processes[i]!=p && processes[i].state==Q9A_READY && processes[i].age<UINT16_MAX) processes[i].age++;
+        if (&processes[i]!=p && processes[i].state==Q9A_READY)
+            processes[i].age=q9a_sched_age(processes[i].priority,processes[i].age,init_config.min_priority,init_config.max_age);
     p->age=p->priority; p->state=Q9A_READY;
 }
 static int higher_priority_ready(const struct process *p)
 {
     for (unsigned int i=0;i<MAX_PROCS;i++)
-        if (processes[i].state==Q9A_READY && processes[i].priority>p->priority) return 1;
+        if (processes[i].state==Q9A_READY && may_run(&processes[i]) && processes[i].priority>p->priority) return 1;
     return 0;
 }
 
@@ -402,7 +407,7 @@ static int send_signal(struct process *p, uint32_t code)
     if (code==Q9A_S_WAKE) {
         if (p->state==Q9A_SLEEPING) {
             p->frame.x[0]=0; p->frame.x[1]=code; make_ready(p);
-        }
+        } else if (p->state==Q9A_SUSPENDED) make_ready(p);
         return 0;
     }
     uint32_t capacity=init_config.max_signals;
@@ -414,7 +419,7 @@ static int send_signal(struct process *p, uint32_t code)
         p->frame.x[1]=p->state==Q9A_SLEEPING ? code : 0;
         p->frame.x[2]=p->state==Q9A_WAITING ? wait_remaining(p) : 0;
         make_ready(p);
-    }
+    } else if (p->state==Q9A_SUSPENDED) make_ready(p);
     /* A non-deadly signal runs the intercept with the read suspended. */
     if (p->state==Q9A_READING && !p->signal_mask) deliver_signal(p);
     return 0;
@@ -456,7 +461,7 @@ static struct frame *schedule(void)
         struct process *chosen=0;
         for (unsigned int offset=1;offset<=MAX_PROCS;offset++) {
             struct process *p=&processes[(after+offset)%MAX_PROCS];
-            if (p->state==Q9A_READY && (!chosen || p->age>chosen->age)) chosen=p;
+            if (p->state==Q9A_READY && may_run(p) && (!chosen || p->age>chosen->age)) chosen=p;
         }
         if (chosen) {
             deliver_signal(chosen);
@@ -490,7 +495,7 @@ struct frame *q9a_interrupt(struct frame *frame)
     if ((frame->pstate & 15) != 0) return frame; /* resume interrupted EL1 idle */
     current->user_cycles += entered_at - resumed_at;
     update_waiters();
-    if (elapsed < current->slice_remaining && !higher_priority_ready(current)) {
+    if (elapsed < current->slice_remaining && may_run(current) && !higher_priority_ready(current)) {
         current->slice_remaining -= (uint32_t)elapsed;
         current->system_cycles += counter() - entered_at;
         resumed_at = counter();
@@ -679,6 +684,45 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
             current->read_events = (uint32_t)a; current->state = Q9A_READING;
         } else { if (n > 0) { current->read_bytes++; f->x[0] = current->input_byte; } }
         break;
+    }
+    case Q9A_GETSYS: case Q9A_SETSYS: {
+        f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PARAM;
+        uint16_t *value=a==Q9A_SYS_MIN_PRIORITY?&init_config.min_priority:
+                        a==Q9A_SYS_MAX_AGE?&init_config.max_age:0;
+        if (!value || b!=sizeof(*value)) break;
+        if (operation==Q9A_GETSYS) { f->x[0]=*value; break; }
+        if (!superuser(current->owner)) { f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT; break; }
+        if (f->x[2]>UINT16_MAX) break;
+        *value=(uint16_t)f->x[2];
+        if (a==Q9A_SYS_MAX_AGE && *value) for (unsigned int i=0;i<MAX_PROCS;i++) {
+            struct process *p=&processes[i];
+            if (p->state!=Q9A_READY) continue;
+            if (p->priority>*value) p->age=p->priority;
+            else if (p->age>*value) p->age=*value;
+        }
+        f->x[0]=0; break;
+    }
+    case Q9A_SSPD: case Q9A_APROC: {
+        f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PARAM;
+        if (b || a>UINT32_MAX) break;
+        struct process *target=(operation==Q9A_SSPD && !a)?current:find_process((uint32_t)a);
+        f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_IPRCID;
+        if (!target || target->state==Q9A_ZOMBIE || (operation==Q9A_APROC && target==current)) break;
+        if (!superuser(current->owner) && current->owner!=target->owner) {
+            if (operation==Q9A_APROC) f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT;
+            break;
+        }
+        if (target->state==Q9A_READING) {
+            io.cancel(io_state,target->pid);
+            target->frame.x[0]=(uint64_t)(int64_t)(target->io_legacy?-1:-233);
+            target->frame.x[1]=0; target->io_pending=target->read_events=0;
+        } else if (target->state==Q9A_WAITING) {
+            target->frame.x[0]=target->frame.x[1]=0;
+            target->frame.x[2]=wait_remaining(target); target->waiting=0;
+        } else if (target->state==Q9A_SLEEPING) target->frame.x[0]=target->frame.x[1]=0;
+        if (operation==Q9A_SSPD) target->state=Q9A_SUSPENDED;
+        else make_ready(target);
+        f->x[0]=0; break;
     }
     case Q9A_SRQMEM: {
         f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PARAM; f->x[1]=0;
@@ -1007,7 +1051,7 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
        yield and timer IRQs choose another process; simple console operations
        must not wait behind every CPU-bound job on each byte. */
     if (current->pid == entered_pid && current->state == Q9A_RUNNING) {
-        if (!reschedule && !higher_priority_ready(current)) { resumed_at=counter(); return &current->frame; }
+        if (!reschedule && may_run(current) && !higher_priority_ready(current)) { resumed_at=counter(); return &current->frame; }
         make_ready(current);
     }
     return schedule();

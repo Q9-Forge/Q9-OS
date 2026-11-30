@@ -139,7 +139,6 @@ for name, offset, value, width in [
     ('init-paths-overflow', record+0x3e, 65, 'H'),
     ('init-slice-zero', record+0x44, 0, 'H'),
     ('init-tick-rate', record+0x42, 60, 'H'),
-    ('init-priority', record+0x46, 129, 'H'),
     ('init-events', record+0x40, 1, 'H'),
     ('init-signals-small', record+0x58, 1, 'H'),
     ('init-signals-overflow', record+0x58, 33, 'H'),
@@ -195,6 +194,7 @@ cases.append(('term-alternate-console', data, b'Q9 ARM64 shell (EL0).', True, Fa
 # Move the table away from 0x58 and exercise non-default resource/slice values.
 init_index=next(i for i,entry in enumerate(entries) if struct.unpack_from('<Q',entry)[0]==init_address)
 for name, config, record_offset, marker in [
+    ('init-scheduler-settings', {'initial_program':'probe','parameters':'scheduler-config','system_priority':120,'min_priority':100,'max_age':140},88,b'Scheduler init settings PASS'),
     ('init-relocated-record', {'initial_program':'halt'}, 112, b'Shutting down.'),
     ('init-configured-limits', {'initial_program':'probe','parameters':'init-limits','processes':3,'paths':4,'time_slice':3}, 88, b'Init limits and time-slice checks passed.')]:
     changed=build_init(config,record_offset)

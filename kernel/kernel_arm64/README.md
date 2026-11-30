@@ -109,7 +109,8 @@ The supported defaults include:
 Process limits may be 1–16, system-path limits 3–64, and time slices 1–100
 ticks. These values control actual allocation and scheduling. Compatibility
 bit 3 disables automatic table expansion, matching this port's fixed bounds.
-The tick rate and priority values above are the currently supported profile.
+The tick rate remains fixed at 100 Hz. All three priority/aging fields accept
+unsigned 16-bit values; the values above are defaults.
 Signal queues support 2–32 entries per process (default 32).
 Events, RTC, accounting, extension lists and custom memory/cache
 lists are not yet supported; requesting them fails validation. The old custom
@@ -161,8 +162,10 @@ See [RFM](../../fileman/rfm/README.md) and
 `tkvirt` owns the QEMU timer and GICv2. The kernel schedules processes after the
 configured time slice. Kernel services mask IRQs, including bounded synchronous
 RFM transactions. Ready tasks are selected by priority-based aging; initial
-priority is 128, and fork may supply another priority. Minimum-priority and
-maximum-age policy controls remain pending.
+priority defaults to 128, and init/fork may select another priority. Minimum
+priority gates both execution and aging. A nonzero maximum age caps low-priority
+aging and gives higher priorities strict precedence. Runtime GetSys/SetSys
+access is available for these two policy fields; see ABI.md.
 
 EL0 privilege separation is active, but the MMU is off. System-call buffers are
 checked against shared code (read only), private data, and stack; hardware memory isolation is not
@@ -296,3 +299,10 @@ requests. Grants round to 16 bytes and are usable as syscall buffers. Blocks
 are private to the allocating process, reclaimed on exit/chain and included
 in process memory reports. The current limit is 64 blocks per process; color
 zero selects the single arena. See ABI.md for errors and ownership rules.
+
+
+Q$SSpd and Q$AProc suspend and reactivate processes. Suspension retains their
+resources; activation or signals allow them to continue. Pending reads and
+waits are canceled rather than left attached to inactive processes. `procs`
+marks suspended processes with `h`. Run `python3 tests/scheduler_policy_test.py`
+for exact policy boundaries; the signal suite exercises the live services.

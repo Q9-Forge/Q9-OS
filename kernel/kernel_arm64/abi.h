@@ -54,6 +54,12 @@ _Static_assert(offsetof(struct q9a_fork_params,params)==24, "fork entry register
 #define Q9A_S_INT 3U
 #define Q9A_S_KILL 4U
 #define Q9A_S_HANGUP 5U
+#define Q9A_APROC 4
+#define Q9A_SSPD 59
+#define Q9A_GETSYS 41
+#define Q9A_SETSYS 81
+#define Q9A_SYS_MIN_PRIORITY 0x2aU
+#define Q9A_SYS_MAX_AGE 0x2cU
 #define Q9A_SRQMEM 55
 #define Q9A_SRTMEM 56
 #define Q9A_MAX_MEMORY_BLOCKS 64U
@@ -99,6 +105,7 @@ struct q9a_directories { char data[256], execution[256]; };
 #define Q9A_WAITING 4
 #define Q9A_SLEEPING 5
 #define Q9A_ZOMBIE 6
+#define Q9A_SUSPENDED 7
 struct q9a_module_read { uint64_t index, offset, length, buffer; };
 struct q9a_segment { uint64_t address, size; };
 struct q9a_memory { uint64_t total, free, largest; };

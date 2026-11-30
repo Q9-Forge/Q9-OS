@@ -88,6 +88,10 @@ This does not implement the x86 parameter-block or 68k register ABI.
 | Q$Load | 33 | x0 filename, x1 mode (0/4 execution directory, 1 data directory, 5 read+execute; 0x100 retains a system link); returns module/execution addresses |
 | Q$UnLink | 36 | x0 module address, x1=0; release one caller-owned link |
 | Q$UnLoad | 37 | x0 module name, x1=0; release one caller-owned or superuser-retained link by name |
+| Q$AProc | 4 | x0 PID, x1=0; activate another live process |
+| Q$SSpd | 59 | x0 PID (zero=self), x1=0; suspend a live process |
+| Q$GetSys | 41 | x0 supported global offset, x1=2; returns unsigned 16-bit value |
+| Q$SetSys | 81 | x0 supported global offset, x1=2, x2 unsigned 16-bit value; group-zero only |
 | Q$ID | 26 | x0 writable `q9a_identity*`, x1=0; returns zero or negative error |
 | Q$SPrior | 51 | x0 PID, x1 unsigned 16-bit priority; returns zero or negative error |
 | Q$SUser | 52 | x0 unsigned 32-bit group/user owner, x1=0; returns zero or negative error |
@@ -170,7 +174,7 @@ Offsets below are relative to `m_exec`, and multibyte values are little-endian:
 | 0x3c / 0x3e | m_procs / m_paths | configured limits, 1–16 processes and 3–64 system paths |
 | 0x40 / 0x42 | m_events / m_ticksec | zero events; 100 Hz only |
 | 0x44 | m_slice | 1–100 timer ticks per time slice |
-| 0x46 / 0x48 / 0x4a | system priority / minimum priority / maximum age | 128 / 0 / 0 only; minimum/maximum-age policy tuning pending |
+| 0x46 / 0x48 / 0x4a | system priority / minimum priority / maximum age | unsigned 16-bit values; defaults 128 / 0 / 0 |
 | 0x4c / 0x4e | dispatch entries / CPU flags | 256 / 0 only |
 | 0x50–0x55 | time zone / version metadata | zone zero; version metadata reserved |
 | 0x56 | m_compat | 8: disable automatic table expansion |
@@ -450,8 +454,9 @@ and increments other ready ages, saturating at 65535. The greatest age runs;
 equal ages use circular order. A newly ready higher-priority task can preempt
 at a user/kernel boundary or timer interrupt. The configured tick quantum is
 retained for ordinary completed services. Snapshots expose priority and queue
-age; `procs` now reports actual priority. Initial priority remains 128 in the
-supported init profile; minimum-priority and maximum-age tuning remain pending.
+age; `procs` reports actual priority. Initial priority defaults to 128 and may
+be configured over the full unsigned 16-bit range. Minimum-priority and
+maximum-age policy are configured in init and may be changed at runtime.
 
 The shell copies paths 0–2 only. Diagnostics can request auxiliary inherited
 paths explicitly; duplicated/inherited paths keep the same access and reference
@@ -739,3 +744,57 @@ Shared program ELF files now separate the fixed entry section `.image` from
 combines both immutable sections at their recorded offsets. Module entry stays
 0x58 and the native execution ABI is unchanged. This avoids reducing 64-bit
 constant-pool alignment to four bytes.
+
+
+## Scheduler controls
+
+The policy follows the OS-9 Technical Manual, Chapter 2 (pp. 44–45),
+F_APROC (pp. 108–109), F_SSPD (p. 277), and the supported subset of
+F_GETSYS/F_SETSYS. Init's system_priority, min_priority and max_age fields
+accept 0–65535. Default policy remains 128/0/0.
+
+A ready task whose priority or age is below min_priority neither runs nor ages.
+With max_age zero, eligible ready tasks age up to 65535. With a nonzero
+cutoff, priorities above it retain their priority as age and run in strict
+higher-priority-first order. Lower/equal priorities age only up to the cutoff
+and run when higher-priority tasks are inactive. Equal ages keep circular
+selection. Ineligible tasks remain visible and can become eligible through a
+priority or policy change. A configuration that excludes every task idles
+until some external action makes a task eligible.
+
+Q$GetSys/Q$SetSys expose two native Q9 global selectors: 0x2a for minimum
+priority and 0x2c for maximum age, matching the existing Q9 selector names.
+Only two-byte accesses are implemented. This is a selected native interface,
+not the complete ARM32 system-global memory layout. Unknown offsets, invalid
+sizes and oversized values return 225. All callers may read; only group-zero
+callers may write (164 otherwise). Changes take effect at the next user return
+or scheduling boundary, including immediately parking a now-ineligible caller.
+Changing max_age also normalizes existing ready ages to the new policy.
+
+Q$SSpd removes the target from scheduling until activation or a signal. Zero
+is a native alias for the caller's PID. Group-zero users may suspend any live
+process; other callers may suspend the same owner only. Invalid/zombie targets
+and foreign targets return 224. Repeated suspension succeeds without changing
+the saved frame. Snapshots report Q9A_SUSPENDED (7); procs displays `h`.
+
+Q$AProc inserts another process into the ready queue, resets its age to its
+priority, and ages other eligible ready tasks. Group-zero or same-owner calls
+are accepted; foreign calls return 164. Self activation returns 224: the
+reference's paired self-F_APROC/F_NPROC system-state convention is not exposed
+by this EL0 interface. Invalid/zombie PIDs return 224.
+
+Suspending or activating a blocked sleep ends that sleep. A child wait ends
+with PID/status zero and its remaining duration; it does not collect a child.
+A blocked read is canceled with 233 (legacy byte reads: -1) and SCF input state
+is reset. Family relationships, open paths, memory and intercept frames are
+retained. A suspended intercept resumes where it stopped. S_WAKE reactivates a
+suspended task; ordinary signals reactivate it for normal queued delivery;
+S_KILL still terminates it immediately. Waking a suspended task preserves
+its saved general registers and any result from a canceled blocking call.
+
+Validation: scheduler_policy_test.py checks exact eligibility, aging/cutoff
+and init bounds; signal_test.py exercises live suspend/reactivate, ownership,
+sleep/read/wait cancellation, intercept suspension, signals, minimum gating,
+strict priority and policy/priority changes to the current task. Boot validation
+includes non-default initial priority and aging fields. System-state preemption,
+TH_PREEMPT alarms and general system-global access remain unimplemented.

@@ -42,6 +42,9 @@ def send(command):
 
 try:
     expect(b'q9> ')
+    start = send(b'probe scheduler\r')
+    expect(b'q9> ',start)
+    assert b'scheduler services PASS\r\n' in log[start:],bytes(log[start:])
     start = send(b'probe signals\r')
     expect(b'q9> ', start)
     output = bytes(log[start:])
@@ -66,7 +69,7 @@ try:
     start = send(b'halt\r')
     expect(b'Shutting down.', start)
     assert p.wait(timeout=10) == 0
-    print('ARM64 signal FIFO, masks, intercept return, wake/kill, timed waits partial-line cancellation and freed-buffer read cancellation passed.')
+    print('ARM64 scheduler controls, signal FIFO/masks, intercepts, timed waits and read cancellation passed.')
 finally:
     if p.poll() is None:
         p.terminate()

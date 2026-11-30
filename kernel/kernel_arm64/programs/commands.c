@@ -25,6 +25,7 @@ static uint32_t module_hash(const unsigned char *m)
 }
 #include "process_tests.h"
 #include "memory_tests.h"
+#include "scheduler_tests.h"
 #endif
 int q9a_program(const char *args, const struct q9a_fork_params *startup)
 {
@@ -44,6 +45,9 @@ int q9a_program(const char *args, const struct q9a_fork_params *startup)
         startup->mem_end<(uintptr_t)startup+sizeof(*startup) || startup->mem_size<16384 ||
         !startup->mod_head || *(const uint16_t *)(uintptr_t)startup->mod_head!=0xff79) return 50;
     if (!fresh_data()) return 75;
+    if (equal(args,"scheduler-config")) return scheduler_config_test(startup);
+    if (equal(args,"scheduler")) return scheduler_test(startup);
+    if (args[0]=='s' && args[1]=='c' && args[2]=='h' && args[3]=='e' && args[4]=='d' && args[5]=='-') return scheduler_child(args,startup);
     if (equal(args,"memory")) return memory_test(startup);
     if (equal(args,"memory-console")) return memory_console_test(startup);
     if (args[0]=='h' && args[1]=='e' && args[2]=='a' && args[3]=='p' && args[4]=='-') return memory_child(args,startup);

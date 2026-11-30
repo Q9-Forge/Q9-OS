@@ -34,18 +34,23 @@ largest-block requests, owned syscall buffers and exit/chain cleanup. This
 port currently has one uncolored arena and a 64-block limit per process.
 Pending reads are canceled if an intercept returns their buffer.
 
+F_SSPD/F_APROC and init/runtime minimum-priority/maximum-age policy now
+work. Tests cover eligibility, capped aging, strict priority, suspended
+intercepts, blocked operations, signals and owner permissions. GetSys/SetSys
+currently expose only the two scheduler fields. System-state preemption,
+TH_PREEMPT alarms and general global-variable access remain gaps.
+
 ## Implementation order
 
 | Priority | Area | Missing or divergent behavior | Completion evidence |
 |---|---|---|---|
-| 1 | Scheduler policy | Init minimum priority/maximum age restricted; process suspend/reactivate and full scheduling controls absent. | Deterministic priority/aging and suspended-process signal tests. |
-| 2 | File operations | I_MAKDIR absent; create permissions/initial size absent; remote directory identity is pathname-based. RFM uses host account permissions rather than OS-9 identities. | End-to-end create/directory/permission tests and documented backend limits. |
-| 3 | Events | F_EVENT and event/semaphore operations absent; init event count must be zero. | Named lifecycle, ownership, blocking/wake, timeout and signal-interruption tests. |
-| 4 | Time | Elapsed tick counter exists; RTC, wall clock, F_TIME/F_STIME and time zone support absent. | Calendar conversion, permission and clock-setting tests with an RTC provider. |
-| 5 | Module lifecycle | Dependency tables, sticky loads, revision replacement, stream loading and disk-loaded system modules absent. Mixed groups with an already resident first member are rejected. | Reference-driven lifetime/rollback tests; explicit privileged-module attachment policy. |
-| 6 | System facilities | General device mounting, accounting, extension/cache lists and dynamic table expansion absent. Fixed process/path/module capacities. | Facility-specific tests and updated init validation. |
-| 7 | Memory protection | MMU disabled; software validates syscall ranges but processes lack hardware isolation. | Per-process address spaces, immutable code mappings and fault isolation tests. |
-| 8 | Shell/tool coverage | Bootstrap shell lacks pipes, command lists, environment expansion and scripts; many shared tools remain unported. | Compare documented shell behavior and port canonical Q9-Tools sources with integration tests. |
+| 1 | File operations | I_MAKDIR absent; create permissions/initial size absent; remote directory identity is pathname-based. RFM uses host account permissions rather than OS-9 identities. | End-to-end create/directory/permission tests and documented backend limits. |
+| 2 | Events | F_EVENT and event/semaphore operations absent; init event count must be zero. | Named lifecycle, ownership, blocking/wake, timeout and signal-interruption tests. |
+| 3 | Time | Elapsed tick counter exists; RTC, wall clock, F_TIME/F_STIME and time zone support absent. | Calendar conversion, permission and clock-setting tests with an RTC provider. |
+| 4 | Module lifecycle | Dependency tables, sticky loads, revision replacement, stream loading and disk-loaded system modules absent. Mixed groups with an already resident first member are rejected. | Reference-driven lifetime/rollback tests; explicit privileged-module attachment policy. |
+| 5 | System facilities | General device mounting, accounting, extension/cache lists and dynamic table expansion absent. Fixed process/path/module capacities. | Facility-specific tests and updated init validation. |
+| 6 | Memory protection | MMU disabled; software validates syscall ranges but processes lack hardware isolation. | Per-process address spaces, immutable code mappings and fault isolation tests. |
+| 7 | Shell/tool coverage | Bootstrap shell lacks pipes, command lists, environment expansion and scripts; many shared tools remain unported. | Compare documented shell behavior and port canonical Q9-Tools sources with integration tests. |
 
 ## Compatibility rules
 
