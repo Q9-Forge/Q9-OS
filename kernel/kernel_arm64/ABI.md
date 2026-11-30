@@ -623,3 +623,19 @@ unlink releases exactly one reference. Primary process references and other
 processes' explicit links cannot be removed by these commands. A utility's
 own primary module link keeps its executing code resident through the exit
 system call, including `unlink unlink` after an explicit retained load.
+
+
+## Named unload and grouped diagnostics
+
+Superuser Q$UnLoad may unregister a boot program with no references, or after
+releasing its last owned/retained reference. Ordinary process exit and Q$UnLink
+do not unregister idle boot programs. Boot storage is reserved by the loader
+and is not returned to the arena. Referenced programs, pinned system modules
+and members of a still-live disk group return E$ModBsy (209) when the caller
+has no releasable reference. A name absent from the directory returns E$MNF
+(221). A reboot restores the original boot directory.
+
+Tools render native errors as `%03u:%03u`, splitting the 32-bit value into
+16-bit group and number fields. Field widths are minima. Exit statuses and
+process IDs remain ordinary numbers; RFM's one-byte statuses represent group
+zero and retain their current framing.

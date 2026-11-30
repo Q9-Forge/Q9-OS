@@ -128,7 +128,7 @@ int q9a_program(const char *parameters)
                 else if(!*args) put("Usage: chd directory | chx directory\r\n");
                 else {
                     struct result r=call(Q9A_I_CHDIR,(uintptr_t)args,equal(command,"chx")?Q9A_MODE_EXEC:0);
-                    if(r.value<0) { put("Cannot change directory (error ");number((uint64_t)-r.value);put(").\r\n"); }
+                    if(r.value<0) { put("Cannot change directory (error ");error_number((uint32_t)-r.value);put(").\r\n"); }
                 }
             } else if (equal(command, "wait")) {
                 struct result r;

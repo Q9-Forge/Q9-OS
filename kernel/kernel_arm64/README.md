@@ -149,8 +149,9 @@ OS-9 user/group identities are not emulated. Create truncates by default;
 exclusive creation and append modes are also supported. Delete refuses files
 with live RFM paths, including hard-link aliases.
 
-Native reads distinguish EOF from read errors. Writes have no host
-acknowledgement in the current wire protocol. `del -f` and `del -e` are accepted
+Native reads distinguish EOF from read errors. Existing RFM read operations
+return status, count and payload; existing write operations return a completion
+status, and Q9 propagates host write errors. `del -f` and `del -e` are accepted
 by the shared command but do not implement forced deletion or secure erasure.
 See [RFM](../../fileman/rfm/README.md) and
 [IOMan](../../ioman/ioman_arm64/README.md) for details.
@@ -266,3 +267,16 @@ releases one. They support multiple names, `-?`, `-z` and `-z=file`. References
 survive utility/shell exit; running processes keep their own references.
 `unlink -f` is not supported. The integration test verifies link counts, list
 input, protected references, missing command files and utility self-unloading.
+
+
+Errors use OS-9000 grouped decimal notation: `000:216` is group zero, error
+216; `007:001` is group seven, error one. The native error value remains
+32 bits (group in the upper 16 bits). DriveWire status bytes remain group zero.
+
+An explicit `unlink` can unregister an idle boot program, including `halt`.
+Busy programs and pinned system modules report `000:209`; absent names report
+`000:221`. Boot-image storage remains reserved, while disk-loaded groups return
+their allocation after their last reference is released. Reload the program
+from a module file or reboot to restore an unregistered boot command.
+
+See [PARITY.md](PARITY.md) for the OS-9/ARM compatibility worklist.

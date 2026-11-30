@@ -48,6 +48,7 @@ with tempfile.TemporaryDirectory() as tmp:
     fixtures['duplicate-group']=hello+hello
     fixtures['system-code']=(out/'modules/ioman.mod').read_bytes()
     fixtures['data-only']=data_module('diskdata')
+    fixtures['halt']=(out/'modules/halt.mod').read_bytes()
     large=bytearray(hello[:-4])+bytes(12288-len(hello))+bytes(4)
     struct.pack_into('<I',large,4,len(large));fixtures['multi-buffer']=seal(large)
     for name,data in fixtures.items():
@@ -159,7 +160,12 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'diskhello: resident' in command('diskhello resident')
         assert command('unlink diskhello')==b''
         assert b'diskhello' not in command('mdir -e')
-        assert b"can't unlink 'kernel'" in command('unlink kernel')
+        assert b'Error #000:209' in command('unlink kernel')
+        assert b'Error #000:209' in command('unlink q9sh')
+        assert b'Error #000:221' in command('unlink absent-module')
+        assert b'Error #000:221' in command('link absent-module')
+        assert b'error 000:216' in command('chd /dd/absent-directory')
+        assert b'error 000:216' in command('dir /dd/absent-directory')
         # A child's primary link keeps the code alive when the shell unlinks it.
         assert command('load diskhello')==b'loaded \"diskhello\"\r\n'
         launched=command('diskhello sleep &')
@@ -184,10 +190,10 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'missing module file names' in command('load')
         assert b'sticky loading is not supported' in command('load -s diskhello')
         assert b'memory colors are not supported' in command('load -c=SYSRAM diskhello')
-        assert b'Error #232' in command('load bad-crc')
+        assert b'Error #000:232' in command('load bad-crc')
         assert b'diskhello' not in command('mdir -e')
         result=command('load -i bad-crc diskhello')
-        assert b'Error #232' in result and b'loaded \"diskhello\"' in result,result
+        assert b'Error #000:232' in result and b'loaded \"diskhello\"' in result,result
         assert command('unlink diskhello')==b''
         assert command('load -l diskhello')==b'diskhello\r\n'
         command('exit')
@@ -219,6 +225,31 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'unlink' not in module_links()
         assert not {b'load',b'link',b'unlink'}.intersection(module_links())
 
+        assert module_links()[b'halt']==0
+        assert command('unlink halt')==b''
+        assert b'halt' not in module_links()
+        assert b'Error #000:221' in command('link halt')
+        assert command('load -l version')==b'version\r\n'
+        assert command('link fault')==b''
+        assert module_links()[b'fault']==1
+        assert command('unlink fault')==b''
+        assert b'fault' not in module_links()
+        assert command('link version')==b''
+        assert module_links()[b'version']==2
+        assert command('unlink version')==b''
+        assert module_links()[b'version']==1
+        assert command('unlink version')==b''
+        assert b'version' not in module_links()
+        # An active boot program cannot lose its primary reference.
+        launched=command('spin &')
+        spinner=int(re.search(rb'\[(\d+)\]',launched)[1])
+        assert b'Error #000:209' in command('unlink spin')
+        assert module_links()[b'spin']==1
+        command(f'kill {spinner}');command('wait')
+        assert command('unlink spin')==b''
+        assert b'spin' not in module_links()
+        # Reload halt from the fixture disk so shutdown remains available offline.
+        assert command('load -l halt')==b'halt\r\n'
         server.terminate(); server.wait(timeout=5)
         assert b'Cannot fork command' in command('diskhello offline')
         assert b'shell:' in command('help')

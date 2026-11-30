@@ -95,7 +95,7 @@ with tempfile.TemporaryDirectory() as tmp:
         changed = command('tmode')
         assert b'upc bsb bsl noecho lf' in changed
         assert b'noupc bsb bsl echo lf' in command('tmode -w=1')
-        assert b'options unchanged (error 225)' in command('tmode echo pause')
+        assert b'options unchanged (error 000:225)' in command('tmode echo pause')
         assert b'upc bsb bsl noecho lf' in command('tmode')
         assert b'invalid or unsupported parameter' in command('tmode echo mystery')
         assert b'upc bsb bsl noecho lf' in command('tmode')

@@ -55,6 +55,16 @@ static inline void number(uint64_t value)
     do { digits[--i] = (char)('0' + value % 10); value /= 10; } while (value);
     put(digits + i);
 }
+static inline void error_number(uint32_t value)
+{
+    uint32_t group=value>>16, code=value&0xffffU;
+    if(group<100) put("0");
+    if(group<10) put("0");
+    number(group); put(":");
+    if(code<100) put("0");
+    if(code<10) put("0");
+    number(code);
+}
 static inline uint64_t decimal(const char *s)
 {
     uint64_t n = 0;

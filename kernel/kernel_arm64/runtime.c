@@ -657,7 +657,7 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         uint64_t selector=operation==Q9A_LINK ? b&~(uint64_t)Q9A_LINK_KEEP : b;
         if (selector>UINT16_MAX || !user_string(name,(const char *)a,sizeof(name)) || !name[0]) break;
         int retain=(operation==Q9A_LOAD && (b&Q9A_LOAD_KEEP)) || (operation==Q9A_LINK && (b&Q9A_LINK_KEEP));
-        if(retain && current->owner) { f->x[0]=(uint64_t)(int64_t)-Q9_ERR_PERMIT; break; }
+        if(retain && current->owner) { f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT; break; }
         uint32_t error;
         if (operation==Q9A_LOAD) {
             error=load_module_file(name,(uint32_t)b&~Q9A_LOAD_KEEP,&module);
@@ -685,8 +685,20 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         if(b || !module) break;
         if(current->module_links[module-modules]) current->module_links[module-modules]--;
         else if(operation==Q9A_UNLOAD && !current->owner && retained_module_links[module-modules]) retained_module_links[module-modules]--;
-        else break;
-        f->x[0]=(uint64_t)(int64_t)-(int)unlink_module(module);
+        else {
+            if(operation==Q9A_UNLOAD) {
+                if(module->link_count || module->group || module->info.type!=Q9X_MT_PROGRAM)
+                    f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_MODBSY;
+                else if(current->owner) f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT;
+                else { retire_boot_program(module); f->x[0]=0; }
+            }
+            break;
+        }
+        int was_boot_program=!module->group && module->info.type==Q9X_MT_PROGRAM;
+        uint32_t error=unlink_module(module);
+        if(!error && operation==Q9A_UNLOAD && was_boot_program && !module->link_count)
+            retire_boot_program(module);
+        f->x[0]=(uint64_t)(int64_t)-(int)error;
         break;
     }
     case Q9A_ICPT:

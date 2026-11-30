@@ -9,6 +9,10 @@ static int program_profile(const uint8_t *m, const Q9X_ModuleInfo *info)
 }
 static void release_module_group(uint8_t *group, uint32_t size)
 { (void)Q9X_ArenaFree(arena,group,size); }
+static void retire_boot_program(Q9X_ModDirEntry *entry)
+{
+    memset(entry,0,sizeof(*entry)); directory.count--;
+}
 /* A concatenated load stays resident as one group until all its links are gone. */
 static uint32_t unlink_module(Q9X_ModDirEntry *entry)
 {
