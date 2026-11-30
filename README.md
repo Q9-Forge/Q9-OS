@@ -13,6 +13,7 @@ German version: [README_de.md](README_de.md)
 ## Repository layout
 
 - `kernel/` — the Q9 kernel
+  - `kernel_arm64/` — ARM64 development port for QEMU virt: EL0 shell, modules and preemptive processes
   - `kernel_x86/` — kernel for 32-bit x86
   - `kernel_68k/` — kernel for 68k (to follow)
   - `kernel_common/` — CPU-independent part shared by all kernels (to follow)

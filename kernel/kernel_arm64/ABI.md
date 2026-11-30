@@ -1,0 +1,612 @@
+# Q9 ARM64 development ABI
+
+This is a local development contract, not a published ARM64 Q9 standard.
+The existing service semantics and module-directory implementation are the
+starting point; the register and pointer interfaces are specific to ARM64.
+
+## Module image
+
+Images use the documented portable OS-9 88-byte common header, in little-endian
+byte order. Sync is `0xff79` (bytes `79 FF`); the format revision is 2, matching
+the verified Microware ARM container conventions. The old custom `0xA641` system-revision tag is gone.
+Program type/language is program/object (`0x0101`); system modules use
+system/object (`0x0c01`) with system-state and reentrant attributes (`0xa0`).
+Header parity at 0x56 is the one's complement XOR of the preceding 43 words;
+the XOR of all 44 words must be 0xffff.
+
+The module ends with a four-byte field containing a zero byte followed by the
+complemented CRC-24, most significant CRC byte first. Polynomial: `0x800063`;
+initial accumulator: `0xffffff`; final XOR: `0xffffff`. Coverage includes the
+header, body, alignment padding and the zero byte preceding the CRC. Processing
+the complete module including its CRC must yield residue `0x800fe3`. M$Size
+includes this trailer. CRC32 is no longer stored at 0x18: that field is m_needs;
+0x1c is m_share, and 0x20 is m_symbol. All three are zero in current modules.
+
+See [MODULE_FORMAT.md](MODULE_FORMAT.md) for the field map, references and
+compatibility boundary. This establishes the documented common container and
+CRC conventions; the verified XiSys ARMv7 sample also uses sync 0xff79. That ARM32 sample does not establish an ARM64 identifier or make
+ARM32 code executable on AArch64.
+
+A program entry is at offset 0x58, 4-byte aligned. The image is loaded at a
+4 KiB-aligned address so AArch64 page-relative instructions remain valid.
+Boot program code and constants are immutable resident images shared by all
+processes. Each fork allocates a separate page-aligned data area and stack.
+M$Data covers initialized writable storage plus BSS; M$Stack remains the
+minimum working stack, with startup storage and requested extra memory added.
+The kernel zeroes data, copies m_idata bytes, and applies m_idref code/data
+pointer fixups. Pointer words are 64 bits for this native execution ABI.
+Register x28 holds the process-data base and is reserved by the compiler.
+GOT and unsupported relocation forms remain rejected at build time.
+Entry receives x0 = a `q9a_fork_params` record on its private stack. The C
+entry trampoline supplies x0 = parameter bytes, x1 = startup-record pointer.
+Returning from the C entry invokes Q$Exit with its integer return value.
+
+`build/modules/*.elf` files retain debug symbols and relocation records;
+`*.mod` files are standalone ARM64 Q9 program images. Recovery commands are
+bundled alongside the kernel system module; eleven normal utilities are installed
+as executable module files under the configured system device’s CMDS directory. Additional program/data modules
+may be loaded from disk through Q$Load or the fork fallback.
+
+## Kernel system module and boot handoff
+
+`kernel.mod` uses the same header/tag/parity/CRC contract. Its entry offset
+is taken from the linked `_start` symbol rather than assumed to be 0x58.
+Its preferred physical load address, `0x40200000`, is held in the
+loader bundle profile alongside the AArch64 execution ABI tag, outside the
+module header. The loader requires that address; relocating the kernel is not
+implemented. M$Data at 0x2c is the zero-filled BSS extent after the image;
+M$Stack at 0x30 reserves 64 KiB following it. The file/BSS boundary is aligned
+to 16 bytes. Kernel mutable state lives outside the checksummed image in BSS.
+
+QEMU loads `q9boot.elf` at `0x40080000`. The loader validates the system module,
+copies it and initializes its BSS/stack reservation, publishes instructions
+to the instruction cache, and calls its recorded entry in EL1. x0 points to
+`q9a_boot_info` (`boot_info.h`): magic 0x5141424f4f543031, count, and a pointer
+to start/end/ABI records for boot module images. The table and boot module images
+remain resident in the boot region below `0x40200000`; the kernel checks their
+ranges before validation/registration. The kernel has one permanent directory
+link and cannot be forked as a user program.
+
+These are draft ARM64 boot/module extensions, not claims that a 68k or x86
+kernel can run unchanged under this loader.
+
+## Service entry
+
+`svc #0`, service number in x8, arguments in x0/x1 or the service-specific
+parameter block. x0 returns a result or a negative error; Q$Wait also returns exit status in x1. Other integer registers
+are saved/restored. Snapshot structures in `abi.h` use explicit-width fields.
+This does not implement the x86 parameter-block or 68k register ABI.
+
+| Service | Number | Arguments and result |
+|---|---:|---|
+| Q$Exit | 17 | x0 status; no return |
+| Memory snapshot | 20 | x0 writable `q9a_memory*` |
+| Module snapshot | 21 | x0 index, x1 writable `q9a_module*`; -1 at end |
+| Process snapshot | 23 | x0 index, x1 writable `q9a_process*`; -1 at end |
+| Yield | 24 | no arguments |
+| Q$Link | 32 | x0 name, x1 type/language (zero fields wildcard); returns module address in x0, execution address in x1 |
+| Q$Load | 33 | x0 filename, x1 mode (0/4 execution directory, 1 data directory, 5 read+execute; 0x100 retains a system link); returns module/execution addresses |
+| Q$UnLink | 36 | x0 module address, x1=0; release one caller-owned link |
+| Q$UnLoad | 37 | x0 module name, x1=0; release one caller-owned or superuser-retained link by name |
+| Q$Fork | 40 | x0 pointer to `q9a_fork_request`, x1=0; returns PID or negative error |
+| Q$Icpt | 27 | x0 handler, x1 private data base (0 = current), x2 return trampoline; null handler unregisters |
+| Q$RTE | 47 | x0=0; restore the interrupted frame; valid only inside an intercept |
+| Q$Send | 48 | x0 PID (0 = same-owner peers), x1 signal code; returns 0 or negative error |
+| Q$SigMask | 53 | x0=0 clears, 1 increments, -1 decrements the signal mask |
+| Q$Sleep | 54 | x0 32-bit sleep request; 0 indefinite, 1 yield, n waits n-1 ticks; bit 31 selects 1/256-second units. Returns x0=0, x1=0 on uninterrupted completion, or x1 interrupting signal |
+| Q$Wait | 66 | x0 child PID (0 = any), x1 timeout ticks (0 = indefinite, 1 = poll); returns x0 PID, x1 status, x2 remaining ticks/poll result; -226 if no matching child |
+| Console write extension | 0xF0 | x0 buffer, x1 byte count (max 4096) |
+| Tick counter extension | 0xF1 | returns elapsed ticks |
+| Console read extension | 0xF2 | x0 flags (0 or NOTIFY_CHILD=1); returns a byte, or -2 for a completed child when opted in; blocks otherwise |
+| Power extension | 0xF3 | x0 = 0 shutdown, otherwise reboot |
+| Module-byte snapshot | 0xF5 | x0 readable `q9a_module_read*`; index, offset, length (max 4096), writable destination buffer |
+| Free-segment snapshot | 0xF4 | x0 index, x1 writable `q9a_segment*`; -1 at end |
+
+Only this subset is implemented. Unsupported service numbers return -1.
+The service numbers reuse Q9 names where appropriate, but these simplified
+parameter and snapshot interfaces are not claims of full service compatibility.
+
+The process table has 16 slots. A foreground shell waits for its exact child;
+background children remain collectable by `wait`. Exit releases its primary and explicit module
+links and immediately frees private data/BSS and stack; wait
+reclaims the retained process descriptor and exit status. Live orphaned
+children are reparented to PID 1 (`sysgo` by default). A synchronous EL0 fault terminates
+the process with status 128 + exception class; an unexpected EL1 exception
+prints a register diagnostic and stops the kernel.
+
+
+## Q9-Tools adapters
+
+The ARM64 port in `Q9-Tools/ports/arm64` translates the existing tools' C
+interfaces into these services: `q9_gblkmp`, `_os_get_moddir`, `_os_get_prtbl`,
+`_os_gprdsc` and `_os_sleep`. `_os_get_prtbl` returns a count followed by live
+32-bit PIDs; `_os_gprdsc` returns native-width ARM64 snapshots, not an x86 or
+68k descriptor. Module snapshots include static-storage size; process snapshots
+include total private allocation, source-module address and actual call/tick
+counters. `mfree`'s legacy map is explicitly range-checked before converting
+addresses/sizes to its 32-bit element format.
+
+## Ticker system module
+
+`tkvirt` is a separate PIC system/object module with supervisor/reentrant
+attributes, no mutable BSS and no private stack. Its EL1 entry receives the
+kernel-owned operations table defined in `system.h`. The kernel validates
+its ABI and function addresses, retains a permanent module link, and uses
+its acknowledge, complete, arm and stop operations for GICv2 timer IRQ 30.
+The ticker is required at boot. Absolute deadlines maintain 100 Hz ticks.
+EL0 timer interrupts save all integer registers and schedule the next ready
+process. Services mask IRQs; the idle EL1 loop enables them around WFI.
+Process snapshots include a preemption counter.
+
+## init configuration module
+
+`init` uses system/object type, supervisor/reentrant attributes, read-only
+permissions 0111 and no BSS or stack. Its `m_exec` is the module-relative offset
+to the portable OS-9 `init_data` configuration record, not executable code.
+The kernel uses the existing portable `Q9X_InitParse` reader and additionally
+validates this port's supported profile before initializing I/O or processes.
+The table need not start at 0x58. Strings are module-relative offsets; zero
+means an optional empty string. Nonzero strings must terminate between the
+end of the 0x76-byte table and the module name, within their length limits.
+
+Offsets below are relative to `m_exec`, and multibyte values are little-endian:
+
+| Offset | Field | ARM64 behavior |
+|---|---|---|
+| 0x00 | m_maxmem | zero; memory comes from boot handoff |
+| 0x04 / 0x08 | m_site / m_cputyp | descriptive metadata |
+| 0x0c / 0x10 | installation / revision strings | descriptive metadata |
+| 0x14 / 0x18 | sysgo / parameters | initial process and arguments |
+| 0x1c / 0x20 | system device / console | initial directories and standard paths |
+| 0x24 | extensions | empty; unsupported |
+| 0x28 / 0x2c / 0x30 | ticker / RTC / IOMAN | ticker and IOMAN names active; RTC empty |
+| 0x34 / 0x38 | accounting / memory list | zero; unsupported |
+| 0x3c / 0x3e | m_procs / m_paths | configured limits, 1–16 processes and 3–64 system paths |
+| 0x40 / 0x42 | m_events / m_ticksec | zero events; 100 Hz only |
+| 0x44 | m_slice | 1–100 timer ticks per time slice |
+| 0x46 / 0x48 / 0x4a | system priority / minimum priority / maximum age | 128 / 0 / 0 only; minimum/maximum-age policy tuning pending |
+| 0x4c / 0x4e | dispatch entries / CPU flags | 256 / 0 only |
+| 0x50–0x55 | time zone / version metadata | zone zero; version metadata reserved |
+| 0x56 | m_compat | 8: disable automatic table expansion |
+| 0x58 | max signals | 2–32 per process; default 32 |
+| 0x5a / 0x5e | pre-I/O list / cache list | empty; unsupported |
+| 0x62–0x75 | reserved | zero |
+
+The JSON build frontend in `init_module.py` supplies these standard fields.
+`boot_parameters` from the former custom layout has been removed. Unsupported
+features are rejected at build and boot, rather than silently ignored. The init
+module remains permanently linked. This adopts the portable record layout;
+AArch64 execution, boot handoff and supported limits remain Q9 port choices.
+
+The module-byte snapshot copies only bytes inside a registered resident module.
+Requests may be read from the caller's shared module, private data, or stack.
+Destinations must lie in private data or the stack; shared code is not writable
+through system calls.
+It does not link the module or expose arbitrary physical memory. Indices
+enumerate occupied directory slots; they can change after a disk
+module is loaded or removed. Snapshot/read pairs should be refreshed when
+concurrent processes change the module directory.
+
+Process snapshots also carry elapsed age in 100 Hz ticks, last service
+(`UINT64_MAX` before any SVC), and successful console bytes read/written.
+Age is measured with the physical counter from process creation. A blocked
+console read is counted as transferred only when a byte is delivered.
+The Q9-Tools procs adapter reports F$calls as total calls minus I/O calls,
+keeps raw user/system ticks for `-x`, and reports zombie exit status in Sig.
+
+## Shell background completion
+
+`Q9A_WAIT_NOHANG` polls without blocking. It applies the same owned-child
+and exact-PID rules as a blocking wait, reclaims completed children, and
+returns zero only when a matching child exists but has not exited. Out-of-range
+PIDs and timeout values fail with -225 without collecting another child.
+
+Console reads optionally request `Q9A_READ_NOTIFY_CHILD`. A child exit wakes
+an opted-in blocked reader with `Q9A_READ_CHILD` (-2), leaving pending UART
+input untouched. A completed child already present when the read starts also
+produces this event, closing the poll/read race. Ordinary reads with flags
+zero keep their original behavior. The event does not transfer a byte and
+does not itself collect the child.
+
+`q9sh` polls at input boundaries and collects after such notifications. It
+prints PID/status, redraws the prompt and partial input, and retains only the
+last 32 collected statuses in user memory for the `wait` built-in. When full,
+the oldest already-reported status is discarded. Foreground commands use
+blocking exact-PID waits and cannot be collected by this polling path.
+While a foreground command is running, background completion reporting and
+collection are deferred until the shell resumes. These are Q9 extensions;
+they remain separate from explicitly sent OS-9 signals.
+
+## IOMan services
+
+The resident lowercase `ioman` Sys module reuses the CPU-neutral C path core.
+`scf` and `rfm` are FMan modules; `scpl011` is a driver module. All entry tables
+and mutable contexts use native pointers, without storing them in the shared
+core's 32-bit operation arguments. The kernel validates user ranges before
+dispatch. Boot/fault diagnostics may still write the UART directly.
+
+The service numbers match OS-9 I/O calls; this is a native AArch64 register ABI,
+not binary compatibility with another OS-9 port. SVC #0, x8 selects service.
+Results are returned in x0, with negative Q9/OS-9 error codes on failure.
+
+| Service | Number | Arguments | Result |
+|---|---|---|---|
+| I$Dup | 0x82 | x0 process path | new process path |
+| I$Create | 0x83 | x0 NUL-terminated pathname, x1 mode | process path; existing files truncated unless EXCL/APPEND |
+| I$Delete | 0x87 | x0 NUL-terminated pathname, x1 flags (0 or execution 0x04) | zero or negative error |
+| I$Open | 0x84 | x0 NUL-terminated pathname, x1 mode | process path |
+| I$ChgDir | 0x86 | x0 pathname, x1 0=data or 4=execution | zero |
+| I$Seek | 0x88 | x0 path, x1 absolute position | zero |
+| I$Read | 0x89 | x0 path, x1 buffer, x2 count | bytes read; -211 at EOF (zero-length requests return zero) |
+| I$Write | 0x8a | x0 path, x1 buffer, x2 count | bytes written |
+| I$ReadLn | 0x8b | x0 path, x1 buffer, x2 count | bytes read |
+| I$WritLn | 0x8c | x0 path, x1 buffer, x2 count | bytes consumed |
+| I$GetStt | 0x8d | x0 path, x1 code; option buffer x2, size x3 | zero for options, scalar otherwise |
+| I$SetStt | 0x8e | x0 path, x1 code, x2 buffer, x3 size | zero |
+| I$Close | 0x8f | x0 path | zero |
+
+Each process has 32 local path slots. The kernel issues system-state I$Open calls using `init.console` to establish
+0 for console input and 1/2 for output/error. IOMan attaches the descriptor
+and its manager/driver on that first open; initialization does not read init. Fork inherits references;
+Dup creates another reference. Shared paths share position and access mode;
+only the last close closes the backend. Exit closes all references. The
+system path table has 64 slots; RFM has 32 wire handles. Mode 0 opens for metadata only (GetStt/Seek/Close), 1 reads, 2 writes, and 3
+allows both. Mode 0x04 selects execution-relative resolution and requires host
+execute permission for RFM files, including absolute paths; execute-only mode
+also allows reading executable bytes. Flag 0x40 requests non-sharable access.
+RFM rejects an exclusive open while any matching path exists, and rejects all
+new opens while an exclusive path remains live. Inherited and duplicated paths
+retain their access and exclusivity until the last close. Flag 0x80 opens a
+directory; directory write access is rejected. Resolved pathname limit:
+255 bytes, with case-insensitive device component `/term` or `/dd`; filename
+case is preserved. Transfer limit: 4096 bytes. RFM positions/sizes are 32 bits.
+GetStt supports SS.Size (2), SS.Pos (5) and SS.EOF (6) on RFM only; SS.EOF
+returns scalar 0 or 211. Unknown status codes are rejected without wire I/O.
+RFM status-bearing reads distinguish EOF (-211), host read errors (-245), and invalid paths (-201).
+
+SCF raw reads block through the scheduler when no byte is available. ReadLn
+preserves its edited line across waits, echoes characters, handles BS/DEL and
+Ctrl-U, returns CR on line end, and treats an initial Ctrl-D as EOF. WritLn
+stops at CR and emits LF. Raw reads/writes preserve bytes. This is a small
+native SCF profile, not the complete 68k option/status implementation.
+
+The compatibility services 0xf0/0xf2 now use IOMan paths 1/0, including the
+shell's child-completion input notification. The former private RFM service
+0xf6 is retired and returns the ordinary unknown-service result (-1).
+RFM still polls with IRQs masked, bounded to 500 ms per transaction; SCF
+input waits are scheduler-aware. A failed RFM stream is retired until reboot.
+Dynamic attach/detach and disk-backed executable loading remain future work.
+
+## Console descriptor profile
+
+The lowercase `term` Desc module uses its entry offset for a constant table,
+not executable code. IOMan resolves it only in response to I$Open, using the
+pathname supplied by the kernel or caller. Its named manager/driver are linked
+and their native callback addresses checked before use. The descriptor and
+attachment references remain resident. Failed attachment unlinks acquired
+references. The initial process starts with an empty path table; the kernel's
+I$Open service calls allocate 0, 1 and 2. A child inherits those references.
+
+The kernel's EL1 I$Open entry and the EL0 SVC path reach the same IOMan service
+dispatcher; only EL0 user ranges need the user-pointer validation step. The
+kernel does not execute a nested SVC during bootstrap.
+
+The descriptor has a Q9 LP64 dd_com/SCF organization and versioned native
+extension. Path and logical-unit options are separate. The concrete sizes,
+mapping-type numbers and extension are Q9 ABI choices, not a claimed Microware
+ARM64 standard. See [term format](../../driver/scf/scpl011/desc/README.md).
+GetStt/SetStt support the SCF path-option buffer at native code 0. The current table supports
+one attached SCF logical unit and one RFM device. Alternative output devices and dynamically
+attaching multiple UARTs remain future work.
+
+## SCF path-option services and tmode
+
+Native status code `Q9A_SS_PATHOPT` (0) uses x2 as the option-buffer pointer
+and x3 as its exact 560-byte size for I$GetStt/I$SetStt. The kernel validates
+that range before IOMan dispatch. Scalar RFM status codes retain their existing
+register interface. SCF copies a snapshot on GetStt and validates the complete
+candidate on SetStt before committing. EOR is read-only; runtime column/error
+values are preserved. Nonzero mapped pointers/strings and unsupported settings
+are rejected. Invalid inputs return -225; pending readers make a set return
+-250. No partial update is applied. Separate opens retain descriptor defaults;
+dup/fork references share the same system path and options. Public port
+adapters are `_os_gs_popt` and `_os_ss_popt` in `sg_codes.h`. `tmode` is built
+from Q9-Tools and implements the supported subset of option changes.
+
+## Remote device attachment
+
+The `dd` Desc module names `rfm` (FMan) and `dwio` (Drvr). On I$Open, IOMan
+resolves those names and validates/initializes their callback interfaces.
+RFM implements file transactions; dwio implements the byte transport. Kernel
+startup has no special RFM initializer. No `/dd` route is registered until its
+descriptor is opened. The host-root translation, access mode, MMIO window,
+slot count/stride and timeout are descriptor configuration. This native remote
+descriptor extension and device-type 0x8000 are Q9-specific. Failed attachment
+rolls back module links; successful attachments remain resident until reboot.
+
+## Directory reads and entry metadata
+
+I$Open accepts bit 0x80 combined with read mode for RFM directory access.
+SCF rejects directory mode. RFM sends that mode in context OPEN; ordinary
+I$Read then returns 32-byte directory records with 29-byte high-bit-terminated
+names and three-byte opaque IDs. Directory handles support seek and close.
+
+Native I$GetStt code 0x20 (SS.FDInf) takes x2 pointing to a 260-byte
+`q9a_fd_info` block and x3 equal to 260. Its first u32 is a nonzero 24-bit ID;
+the remaining 256 bytes receive the server's synthesized OS-9 file descriptor.
+The kernel validates the buffer, IOMan dispatches through the directory's file
+manager, and RFM performs the request through dwio. Invalid sizes/IDs return
+-225, and using a file handle returns -203. The wire operation always returns
+256 bytes without a separate error status, so missing metadata cannot always
+be distinguished from synthesized defaults. IDs are not physical sectors.
+The public adapters `_os_open`, `_os_read`, `_os_close`, `_os_gs_fdinf` support
+the canonical `dir` command; `_os_read` reports EOF as 211 with count zero.
+
+## Current data and execution directories
+
+Each process has independent, canonical data and execution pathnames, inherited
+by value at fork. The kernel seeds both initial directories from the validated
+`init.system_device` string; IOMan does not read init. Seeding is lexical only,
+so console-only boot does not need a running remote server. Ordinary relative
+I$Open uses the data directory; mode flag 0x04 selects the execution directory and
+is removed before backend dispatch. Absolute names select their own device.
+I$ChgDir (0x86) takes x0 pathname, x1 0 (data) or 4 (execution). It resolves,
+opens the target as a directory, and closes that validation path before
+committing; failure leaves the old directory unchanged. No local path slot is
+consumed by a successful change. The lexical normalizer supports dot and
+OS-9 multi-dot parent components, clamping parents at the selected device root.
+
+Native service Q9A_DIRECTORIES (0xf7) takes x0 pointing to a 512-byte block
+containing data[256] and execution[256], with x1 zero. User ranges are checked.
+The public `q9_get_directories` adapter and `pwd`/`pwd -x` expose the snapshot.
+Shell builtins `chd` and `chx` run in the shell process and reject background
+execution. They do not alter another process's directories. `dir` defaults to
+the current data directory; `dir -x` and `dump -x` use execution-relative opens.
+Directories are currently stored as canonical pathnames, not persistent remote
+cookies/handles; host renames can invalidate them. Command execution still
+prefers resident modules, then loads missing commands from the execution directory.
+
+RFM CREATE uses context opcode 0x11; WRITE/WRITLN use 0x08/0x0a.
+The protocol does not acknowledge writes: a successful return confirms transport
+submission, not host filesystem success. CREATE truncates existing files by default.
+Mode EXCL (0x10) atomically refuses an existing file with E$CEF (218); APPEND
+(0x20) preserves its contents and starts at EOF. Creation permissions and initial
+size parameters are not yet implemented.
+
+I$Delete resolves the name in the calling process data/execution directory,
+requires a writable remote descriptor, and uses context DELETE opcode 0x15.
+It allocates no local or remote path slot. The host rejects deletion while a
+path for the same file is open (E$Share, 253), including hard-link aliases.
+
+RFM uses status-bearing READ (0x17) and READLN (0x19). Responses are one
+status byte, a big-endian two-byte count and that many payload bytes. Errors
+carry a zero count. Legacy READ/READLN remain unchanged for older clients.
+Rebuild the Swift DriveWire server together with this guest version.
+
+Sleep conversion is performed by the kernel at its 100 Hz clock rate. For
+high-bit requests, zero low bits mean indefinite sleep; other values are
+converted with integer division, clamped to at least one tick, then reduced
+by one. Conversion overflow saturates at the longest 32-bit duration. A
+one-tick result yields immediately to another ready process. Signal delivery wakes a sleeper; x1 identifies the interrupting signal.
+Sleep and wait clear the signal mask before blocking.
+
+Mode-zero handling is isolated in the native adapter: the shared 68k I/O core
+retains its existing zero-mode convention. SCF metadata-only paths support
+status requests while denying reads/writes; SCF execute/exclusive opens return
+E$BMode because those modes are not implemented for console devices. RFM uses
+the host account's permissions, rather than emulating OS-9 user/group identities.
+
+## Fork and startup contract (execution ABI 0xa646)
+
+The former two-string fork call and raw parameter-pointer entry are replaced.
+All guest program modules and their boot bundle must be rebuilt together;
+0xa641 and 0xa643 bundles are rejected. The portable module header revision stays 2.
+
+`q9a_fork_request` is a 32-byte native parameter block:
+
+| Offset | Width | Meaning |
+|---|---|---|
+| 0 | 64 | module-name pointer, NUL-terminated, at most 31 bytes |
+| 8 | 64 | parameter-byte pointer; may be null for zero bytes |
+| 16 | 32 | extra working-stack memory, maximum 1 MiB subject to available heap |
+| 20 | 32 | exact parameter byte count, 0–4096 |
+| 24 | 16 | priority; zero inherits the caller's priority |
+| 26 | 16 | copy the first 0–32 local path slots, preserving holes |
+| 28 | 16 | type/language filter; program/object or compatible wildcards |
+| 30 | 16 | orphan flag; currently must be zero |
+
+The kernel copies the request and all parameter bytes before creating the
+child. Embedded NULs are preserved. A separate trailing NUL is added outside
+the recorded parameter length for existing C programs. Invalid pointers,
+unsupported filters/flags and over-limit requests return -225 without creating
+a child. Allocation/module lookup failure returns -1. Parent memory is never
+used as the child's parameter storage.
+
+`q9a_fork_params` is the 48-byte AArch64 counterpart of the documented startup
+structure: process ID (u32), owner (u32), priority (u16), inherited-slot count
+(u16), parameter size (u32), memory size (u32), reserved zero (u32), followed
+by 64-bit parameter, memory-end and primary-module pointers. The parameter
+pointer is at byte 24. The record and byte buffer sit above the initial SP;
+at least the module's requested working stack plus extra memory remains below.
+
+Memory size is total granted private data and stack reservations (including
+alignment), memory-end is the usable stack top, and the primary-module pointer
+identifies the shared resident module. Code bytes are not charged to each
+process. Owner zero is inherited from the initial process.
+OS-9 account identity management and orphan creation remain pending.
+
+Ready tasks use priority-based aging: each enqueue resets its age to priority
+and increments other ready ages, saturating at 65535. The greatest age runs;
+equal ages use circular order. A newly ready higher-priority task can preempt
+at a user/kernel boundary or timer interrupt. The configured tick quantum is
+retained for ordinary completed services. Snapshots expose priority and queue
+age; `procs` now reports actual priority. Initial priority remains 128 in the
+supported init profile; minimum-priority and maximum-age tuning remain pending.
+
+The shell copies paths 0–2 only. Diagnostics can request auxiliary inherited
+paths explicitly; duplicated/inherited paths keep the same access and reference
+counts. Current/execution directories are inherited independently of path count.
+The shell's 127-character line limit remains separate from the native 4096-byte
+fork limit. Shell helpers continue passing C text without an appended CR;
+explicit parameter bytes, including a caller-supplied CR, are preserved.
+
+## Shared code and private data (execution ABI 0xa646)
+
+The packager links code/constants into `.image` and writable storage into
+`.data`/`.bss` at a separate link-time VMA. It reserves x28, disables linker
+relaxation, and converts data-target ADRP instructions into ADD instructions
+based on x28. Low-12-bit ADD/LDST references retain their linked offsets. Code
+is transformed only at build time and is never patched during fork. Unsupported
+private-data instruction forms, GOT use and unsupported allocated sections
+fail the build. Bare assembly must preserve x28 when it accesses private data.
+
+m_idata points to two little-endian u32 values: leading zero-fill/data offset
+and initialized byte count, followed by those bytes. m_idref holds the portable
+code-pointer list followed by the data-pointer list. Each group has u16 high
+position bits, u16 count, and that many u16 low offsets. Each list ends with
+zero/zero. Entries identify aligned 8-byte words in initialized private data.
+Code-pointer values receive the shared module base; data-pointer values receive
+the private data base. Each list must be sorted/unique, and no word may occur
+in both lists. Targets, ranges, terminators and destination capacity are checked
+before any initialization writes. Nonzero data/code biases are unsupported.
+
+Initialized scalar data, null pointers, BSS, code/function pointers and pointers
+to private data (including interior pointers and one-past targets) are supported.
+System modules retain their kernel-supplied-state model and old linker profile.
+The AArch64 ELF remains a symbol/debug artifact: its data VMA is a placeholder;
+actual data addresses are obtained from x28. Packaged module instructions contain
+the rewritten references. The MMU is still off, so syscall write checks do not
+provide protection against arbitrary direct user instructions.
+
+PIDs are reusable process-slot IDs, 1 through the configured process limit.
+Live and uncollected zombie descriptors reserve their IDs. `wait`, automatic
+shell collection, or parent-exit cleanup releases the descriptor and permits
+reuse. Retained shell status-history entries do not reserve kernel PIDs.
+
+## Signals and timed waits (execution ABI 0xa646)
+
+The native signal numbers are S_WAKE=1, S_QUIT=2, S_INT=3, S_KILL=4,
+and S_HANGUP=5. Other nonzero 32-bit codes may be sent. A live PID is
+required (-224 otherwise); invalid parameters return -225. Owner zero may
+send to any process; other owners may send only to the same owner (-164
+otherwise). PID zero broadcasts to same-owner peers, excluding the sender.
+Broadcast attempts all eligible recipients and returns a recipient error if any fail.
+Signal registrations, queues and masks start empty on fork.
+
+S_WAKE only wakes a sleeping process and never queues, invokes a handler or
+terminates a process. S_KILL terminates immediately with status 4 regardless
+of mask or handler. Other signals queue in FIFO order. A process without an
+intercept terminates with the delivered signal as its exit status. The init
+m_maxsigs field selects queue capacity. One slot is reserved for an I/O-deadly
+signal (code below 32) until such a signal is queued. A full queue returns
+-233 without accepting the signal.
+
+Q$Icpt validates aligned handler and return-trampoline addresses within the
+caller's resident code/constants. The data base must be zero or the caller's
+private data base. The handler receives x0=signal, x1=remaining queued count,
+x28=registered data base and x30=return trampoline. `programs/start.S`
+provides `q9a_signal_return`, which invokes Q$RTE. `programs/user.h` exposes
+`intercept(handler)` and `wait_for(child, timeout)` helpers. A handler may return
+normally. Q$RTE restores all integer registers, SP, PC and PSTATE from a
+kernel-owned frame, then drains additional unmasked signals before resuming.
+It supports mode zero only; use outside a handler returns -225.
+
+Delivery increments the mask; Q$RTE decrements a nonzero mask. Handlers are
+nonrecursive unless they clear the mask or call sleep/wait, which clear it
+automatically. Up to four intercept contexts may be active. Further signals
+remain queued until a context becomes available. An invalid/insufficient
+user stack terminates the process with the signal as its status.
+
+Signals wake sleep and wait even while masked; interception waits until the
+mask clears. A wait interrupted by a signal returns child PID/status zero and
+remaining timeout in x2, leaving children available for later collection.
+A non-deadly signal suspends a blocked read while its handler runs, and
+Q$RTE resumes that read. Further reads inside such an intercept return -250
+until the original read resumes or is canceled. I/O-deadly signals cancel
+active and suspended reads, release IOMan's reader ownership, discard SCF's
+partial line, and complete native reads with -233 (legacy byte reads: -1).
+The interrupting code is returned in x1. A masked pending I/O-deadly signal
+also prevents a new read from blocking. Process exit cancels owned reads.
+
+Q$Wait accepts a full 32-bit timeout: zero waits indefinitely; one polls;
+values above one wait that many ticks (without sleep's n-1 adjustment).
+Bit 31 selects 1/256-second units. Zero low bits in that format mean an
+indefinite wait. Nonzero durations convert at 100 Hz, rounded down with a
+minimum of one tick. Success returns the child PID/status and unused time
+in x2, preserving high-bit units. Poll returns x2=1 on collection or zero
+when no matching child has finished. No matching children returns -226;
+a finite timeout returns -0x70001 with status/remaining zero, without reaping
+a later child. Invalid PID/timeout widths return -225. The two-argument SVC
+wrappers declare x2 clobbered because wait may return it.
+
+IOMan/SCF interface ABI 9 adds read cancellation. All modules and the kernel
+must be rebuilt together; older execution ABIs are rejected.
+Validation: `tests/signal_test.py` exercises these interactions in QEMU,
+including partial-line cancellation followed by a clean read.
+
+## Disk module loading (execution ABI 0xa646)
+
+Q$Fork first looks for a resident program by name. If absent, it opens the
+name in the caller's execution directory through native IOMan/RFM, loads the
+file and transfers the first module's link to the child. Explicit filenames
+containing `/` always use file lookup. The filename may differ from the module's
+internal name. Once loaded, resident lookup uses the internal name. Initial
+boot still requires its configured initial program to be resident.
+
+The build stages `rootfs/DD/CMDS`; the normal launcher provisions that directory
+on the DriveWire share, and sysgo selects it before starting the shell. Eleven
+utilities are excluded from the default boot bundle and loaded on demand.
+
+`load file` is the separately forked Q9-Tools command installed in /dd/CMDS.
+`unlink name` remains a shell built-in. The utility calls the port adapter
+`q9_load_resident`, using Q9A_LOAD_KEEP (0x100) in Q$Load's mode argument to
+request a system-retained link. This native extension requires owner zero;
+other owners receive -164. Such links survive utility and shell exit and can
+be released by a superuser Q$UnLoad call. A normal Q$Load without this flag
+still records a process-owned link and releases it at process exit. Q$UnLoad
+releases a caller-owned reference first, then a retained reference; Q$UnLink
+by address only releases caller-owned references. Neither can release another
+process's primary/explicit link. Fork does not inherit explicit links.
+Running children retain their own primary links when retained links are dropped.
+Linked module bytes become valid read-only syscall source buffers until unlink.
+Nonreentrant modules reject another link while busy; header read permissions
+are checked for non-superuser callers.
+
+The loader reads a sized RFM file in chunks of at most 4096 bytes. Maximum file
+size is 256 KiB and the module directory has 64 slots. Programs and data modules
+are supported; disk-loaded system modules/drivers, dependency tables, sticky
+loading, resident revision replacement and SCF stream loading are not yet
+supported. Existing same-name/type modules are reused. A mixed group whose
+first module is already resident but later members are new returns -209
+without installing anything; load the group before linking its first member.
+
+Every module in a file is validated before directory changes. Header bounds,
+parity, full CRC-24, program profile, stack bounds and native idata/idref tables
+are checked. Privileged program attributes and unsupported module types are
+rejected. Concatenated files must consist entirely of valid modules, without
+trailing garbage or duplicate name/type pairs. Failure closes the path, frees
+staging/allocation memory and leaves the directory unchanged.
+
+Each new member gets a page-aligned copy in one arena allocation. The group's
+members remain present while any member is linked; the entire group is removed
+and its allocation returned when all links are zero. Private initialized data,
+pointer fixups and BSS are still allocated separately for each fork. Zombies
+retain copied module names/addresses for reporting after shared code is freed.
+Directory scans skip freed slots, including module-byte snapshot requests.
+
+Native program entry has a 24-byte execution prefix: branch to entry+24,
+a zero reserved word, little-endian u64 magic `Q9A64ABI` and a u64 ABI tag
+(currently 0xa646). These bytes are within the module's CRC coverage. Common
+header fields retain their standard meanings. Both boot and disk programs
+must carry this prefix, so an otherwise valid ARM32, older Q9 or arbitrary ELF
+file cannot be mistaken for a current AArch64 program. This is an architecture
+and ABI marker, not an authenticity mechanism.
+
+Q$Load/Q$Link return module base and execution entry, or a negative error.
+Important load errors include -205 malformed header/file, -206 directory full,
+-207 insufficient arena memory, -209 incompatible/busy group, -221 module not
+found, -231 duplicate group member, -232 bad CRC, -234 unsupported executable
+profile/type, -236 bad header parity, and backend I/O/permission errors.
+`tests/module_loading_test.py` exercises real DriveWire files, code/data sharing,
+per-process links, group lifetime, repeated load/free cycles, malformed-file
+rollback, directory capacity, permissions, multi-buffer reads and offline recovery.

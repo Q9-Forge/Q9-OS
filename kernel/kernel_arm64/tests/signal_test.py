@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Exercise signals, timed waits, and interrupted console reads on QEMU."""
+from pathlib import Path
+import os
+import selectors
+import shutil
+import subprocess
+import time
+
+root = Path(__file__).resolve().parents[1]
+out = root / 'build/signal-test'
+env = {**os.environ, 'Q9A_VARIANT': 'console', 'Q9A_RESIDENT_COMMANDS': 'all'}
+env.pop('Q9A_INIT_CONFIG', None)
+subprocess.run(['sh', str(root / 'build.sh'), str(out)], env=env, check=True)
+qemu = shutil.which('qemu-system-aarch64') or '/opt/homebrew/bin/qemu-system-aarch64'
+p = subprocess.Popen([qemu, '-machine', 'virt,gic-version=2', '-cpu', 'cortex-a72',
+    '-m', '128M', '-kernel', str(out / 'q9boot.elf'), '-display', 'none',
+    '-monitor', 'none', '-serial', 'stdio'], stdin=subprocess.PIPE,
+    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+selector = selectors.DefaultSelector()
+selector.register(p.stdout, selectors.EVENT_READ)
+log = bytearray()
+
+
+def expect(marker, start=0):
+    deadline = time.monotonic() + 10
+    while marker not in log[start:]:
+        remaining = deadline - time.monotonic()
+        assert remaining > 0, bytes(log)
+        for key, _ in selector.select(remaining):
+            data = os.read(key.fileobj.fileno(), 4096)
+            assert data, bytes(log)
+            log.extend(data)
+
+
+def send(command):
+    start = len(log)
+    p.stdin.write(command)
+    p.stdin.flush()
+    return start
+
+
+try:
+    expect(b'q9> ')
+    start = send(b'probe signals\r')
+    expect(b'q9> ', start)
+    output = bytes(log[start:])
+    assert b'signal and wait PASS\r\n' in output, output
+    assert b'Exit status' not in output, output
+    start = send(b'probe signal-console\r')
+    expect(b'signal console ready\r\n', start)
+    send(b'ab')
+    expect(b'ab', start)
+    expect(b'signal read canceled; enter fresh line\r\n', start)
+    send(b'fresh\r')
+    expect(b'q9> ', log.index(b'signal read canceled;', start))
+    assert b'signal console PASS\r\n' in log[start:], bytes(log[start:])
+    start = send(b'halt\r')
+    expect(b'Shutting down.', start)
+    assert p.wait(timeout=10) == 0
+    print('ARM64 signal FIFO, masks, intercept return, wake/kill, timed waits and partial-line cancellation passed.')
+finally:
+    if p.poll() is None:
+        p.terminate()
+        p.wait(timeout=5)
+    selector.close()
+    (out / 'serial.log').write_bytes(log)

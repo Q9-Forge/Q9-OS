@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Disk module loading through QEMU and the real Swift DriveWire RFM server."""
+import os
+import re
+from pathlib import Path
+import selectors
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+import struct
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from module_format import seal
+from system_image import install, DISK_COMMANDS
+
+root = Path(__file__).resolve().parents[1]
+server_binary = Path(os.environ.get('Q9A_DRIVEWIRE_SERVER', root.parents[2]/'DriveWire/swift/.build/release/drivewire-server'))
+if not server_binary.is_file(): raise SystemExit('Build DriveWire/swift first or set Q9A_DRIVEWIRE_SERVER')
+out = root/'build/module-loading-test'; out.mkdir(parents=True, exist_ok=True)
+subprocess.run(['sh', str(root/'build.sh'), str(out)], check=True, env={**os.environ, 'Q9A_LOAD_TEST': '1', 'Q9A_RESIDENT_COMMANDS': 'core'})
+with tempfile.TemporaryDirectory() as tmp:
+    share = Path(tmp); (share/'DD').mkdir()
+    (share/'DD/preserved.txt').write_bytes(b'preserve user files')
+    install(out,share)
+    assert (share/'DD/preserved.txt').read_bytes()==b'preserve user files'
+    commands=share/'DD/CMDS'
+    hello=(out/'modules/diskhello.mod').read_bytes()
+    other=(out/'modules/diskother.mod').read_bytes()
+    fixtures={'quoted name':hello,'diskhello':hello,'renamed':hello,'diskother':other,'bundle':hello+other}
+    damaged=bytearray(hello); damaged[-1]^=1; fixtures['bad-crc']=bytes(damaged)
+    damaged=bytearray(hello); damaged[0x56]^=1; fixtures['bad-parity']=bytes(damaged)
+    damaged=bytearray(hello); struct.pack_into('<Q',damaged,0x68,0xa645); fixtures['old-abi']=seal(damaged)
+    damaged=bytearray(hello); struct.pack_into('<Q',damaged,0x60,0); fixtures['wrong-arch']=seal(damaged)
+    damaged=bytearray(hello); struct.pack_into('<I',damaged,struct.unpack_from('<I',damaged,0x34)[0],0x100000); fixtures['bad-data']=seal(damaged)
+    fixtures['truncated']=hello[:-8]
+    damaged=bytearray(other); damaged[-1]^=1; fixtures['valid-then-bad']=hello+damaged
+    fixtures['oversized']=hello+bytes(0x40001-len(hello))
+    def data_module(name):
+        m=bytearray(88)+name.encode()+b'\0'
+        m+=bytes((-(len(m)+4))%16+4)
+        struct.pack_into('<HHI',m,0,0xff79,2,len(m))
+        struct.pack_into('<I',m,12,88)
+        struct.pack_into('<HHHH',m,16,0x555,0x0400,0x8000,1)
+        return seal(m)
+    fixtures['directory-full']=b''.join(data_module(f'data{i:03d}') for i in range(50))
+    fixtures['duplicate-group']=hello+hello
+    fixtures['system-code']=(out/'modules/ioman.mod').read_bytes()
+    fixtures['data-only']=data_module('diskdata')
+    large=bytearray(hello[:-4])+bytes(12288-len(hello))+bytes(4)
+    struct.pack_into('<I',large,4,len(large));fixtures['multi-buffer']=seal(large)
+    for name,data in fixtures.items():
+        (commands/name).write_bytes(data); (commands/name).chmod(0o755)
+    (share/'DD/load-list').write_bytes(b'diskhello\rdiskother\r')
+    (share/'DD/from-data').write_bytes(hello); (share/'DD/from-data').chmod(0o644)
+    (commands/'not-executable').write_bytes(hello); (commands/'not-executable').chmod(0o644)
+    with socket.socket() as reservation:
+        reservation.bind(('127.0.0.1', 0)); port = reservation.getsockname()[1]
+    serverlog = (out/'server.log').open('wb')
+    server = subprocess.Popen([str(server_binary), '--tcp-port', str(port), '--rfm-root', str(share)], stdout=serverlog, stderr=subprocess.STDOUT)
+    qemu = None
+    log = bytearray()
+    try:
+        # Wait for listener, then let the probe disconnect retire before guest connects.
+        deadline = time.monotonic()+10
+        while True:
+            if server.poll() is not None: raise AssertionError('DriveWire server exited')
+            try:
+                with socket.create_connection(('127.0.0.1', port), timeout=.1): pass
+                break
+            except OSError:
+                if time.monotonic() > deadline: raise
+                time.sleep(.05)
+        time.sleep(.1)
+        qemu = subprocess.Popen([shutil.which('qemu-system-aarch64') or '/opt/homebrew/bin/qemu-system-aarch64',
+            '-machine', 'virt,gic-version=2', '-accel', 'tcg', '-cpu', 'cortex-a72', '-smp', '1', '-m', '128M',
+            '-kernel', str(out/'q9boot.elf'), '-display', 'none', '-monitor', 'none', '-serial', 'stdio',
+            '-global', 'virtio-mmio.force-legacy=false', '-device', 'virtio-serial-device',
+            '-chardev', f'socket,id=dw,host=127.0.0.1,port={port}', '-device', 'virtconsole,chardev=dw'],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        selector = selectors.DefaultSelector(); selector.register(qemu.stdout, selectors.EVENT_READ)
+        def expect(marker, start=0, timeout=15):
+            end = time.monotonic()+timeout
+            while marker not in log[start:]:
+                if time.monotonic() > end: raise AssertionError((marker, bytes(log[-2000:])))
+                for key, _ in selector.select(.1):
+                    data = os.read(key.fd, 4096)
+                    if not data: raise AssertionError(('QEMU exited', bytes(log)))
+                    log.extend(data)
+        def command(text):
+            start = len(log); qemu.stdin.write(text.encode()+b'\r'); qemu.stdin.flush()
+            expect(text.encode()+b'\r\n', start)
+            pos = log.index(text.encode()+b'\r\n',start)+len(text)+2
+            expect(b'q9> ',pos)
+            return bytes(log[pos:log.index(b'q9> ',pos)])
+        expect(b'q9> ')
+        assert command('pwd -x')==b'/dd/CMDS\r\n'
+        initial=command('mdir -e')
+        names={row.split()[-1].decode() for row in initial.splitlines() if len(row.split())==9}
+        assert not names.intersection(DISK_COMMANDS),initial
+        (commands/'load').rename(commands/'load-hidden')
+        assert b'Cannot fork command:' in command('load diskhello')
+        assert b'diskhello' not in command('mdir -e')
+        (commands/'load-hidden').rename(commands/'load')
+        assert b'Usage:   load' in command('load -?')
+        assert b'load' not in {row.split()[-1] for row in command('mdir -e').splitlines() if len(row.split())==9}
+        assert b'Q9 ARM64 0.2' in command('version')
+        assert b'disk commands active' in command('echo disk commands active')
+        assert b'CMDS' in command('dir /dd')
+        assert b'Header for:      echo' in command('ident /dd/CMDS/echo')
+        assert b'echo' not in {row.split()[-1] for row in command('mdir -e').splitlines() if len(row.split())==9}
+        assert b'shell:' in command('help')
+        command('exit')
+        assert command('pwd -x')==b'/dd/CMDS\r\n'
+        launched=command('sleep -s 20 &')
+        sleeper=int(re.search(rb'\[(\d+)\]',launched)[1])
+        assert b'sleep' in {row.split()[-1] for row in command('mdir -e').splitlines() if len(row.split())==9}
+        command(f'kill {sleeper}');command('wait')
+        assert b'sleep' not in {row.split()[-1] for row in command('mdir -e').splitlines() if len(row.split())==9}
+        assert b'diskhello' not in command('mdir -e')
+        result=command('probe loader')
+        assert b'module loader PASS' in result, result
+        assert b'Exit status' not in result, result
+        assert (share/'DD/linked-header').read_bytes()==bytes.fromhex('79ff0200')
+        for name in ['diskhello','diskother']:
+            assert name.encode() not in command('mdir -e')
+        assert b'diskhello: automatic' in command('diskhello automatic')
+        assert b'diskhello: chunked' in command('multi-buffer chunked')
+        assert b'diskhello: alias' in command('renamed alias')
+        assert b'diskhello: explicit' in command('/dd/CMDS/renamed explicit')
+        assert b'Cannot fork command' in command('not-executable')
+        assert command('load diskhello')==b'loaded \"diskhello\"\r\n'
+        resident=command('mdir -e')
+        assert b'diskhello' in resident
+        assert b'diskhello: resident' in command('diskhello resident')
+        assert command('unlink diskhello')==b''
+        assert b'diskhello' not in command('mdir -e')
+        assert b'Module operation failed:' in command('unlink kernel')
+        # A child's primary link keeps the code alive when the shell unlinks it.
+        assert command('load diskhello')==b'loaded \"diskhello\"\r\n'
+        launched=command('diskhello sleep &')
+        child=int(re.search(rb'\[(\d+)\]',launched)[1])
+        assert command('unlink diskhello')==b''
+        assert b'diskhello' in command('mdir -e')
+        command(f'kill {child}'); command('wait')
+        assert b'diskhello' not in command('mdir -e')
+        # Load a group, leave an unlinked member visible, then release it atomically.
+        assert command('load bundle')==b'loaded \"bundle\"\r\n'
+        assert b'diskother' in command('mdir -e')
+        assert command('unlink diskhello')==b''
+        assert b'diskother' not in command('mdir -e')
+        assert command('load data-only')==b'loaded \"data-only\"\r\n'
+        assert b'diskdata' in command('mdir -e')
+        assert command('unlink diskdata')==b''
+        assert b'loaded \"quoted name\"' in command('load "quoted name"')
+        assert command('unlink diskhello')==b''
+        result=command('load -z=/dd/load-list')
+        assert b'loaded \"diskhello\"' in result and b'loaded \"diskother\"' in result,result
+        assert command('unlink diskhello')==b'' and command('unlink diskother')==b''
+        assert b'missing module file names' in command('load')
+        assert b'sticky loading is not supported' in command('load -s diskhello')
+        assert b'memory colors are not supported' in command('load -c=SYSRAM diskhello')
+        assert b'Error #232' in command('load bad-crc')
+        assert b'diskhello' not in command('mdir -e')
+        result=command('load -i bad-crc diskhello')
+        assert b'Error #232' in result and b'loaded \"diskhello\"' in result,result
+        assert command('unlink diskhello')==b''
+        assert command('load -l diskhello')==b'diskhello\r\n'
+        command('exit')
+        assert b'diskhello' in command('mdir -e')
+        assert command('unlink diskhello')==b''
+        assert b'loaded \"from-data\"' in command('load -d from-data')
+        assert command('unlink diskhello')==b''
+        assert b'loaded \"/dd/CMDS/diskhello\"' in command('load -d=/dd/CMDS diskhello')
+        assert command('unlink diskhello')==b''
+        result=command('load diskhello diskother')
+        assert b'loaded \"diskhello\"' in result and b'loaded \"diskother\"' in result,result
+        assert command('unlink diskhello')==b'' and command('unlink diskother')==b''
+        assert b'load' not in {row.split()[-1] for row in command('mdir -e').splitlines() if len(row.split())==9}
+
+        server.terminate(); server.wait(timeout=5)
+        assert b'Cannot fork command' in command('diskhello offline')
+        assert b'shell:' in command('help')
+        qemu.stdin.write(b'halt\r'); qemu.stdin.flush(); qemu.wait(timeout=5)
+        print('PASS disk command lookup, native ABI validation, links/groups, private data, rollback, cleanup and offline console recovery')
+    finally:
+        if qemu and qemu.poll() is None: qemu.terminate(); qemu.wait(timeout=5)
+        if server.poll() is None: server.terminate(); server.wait(timeout=5)
+        serverlog.close(); (out/'console.log').write_bytes(log)

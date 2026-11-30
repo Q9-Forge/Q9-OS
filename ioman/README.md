@@ -10,6 +10,7 @@ German version: [README_de.md](README_de.md)
 
 | Folder | Contents |
 |---|---|
+| `ioman_arm64/` | native ARM64 adapter over the existing C core; process paths, references, SCF/RFM routing ([details](ioman_arm64/README.md)) |
 | `ioman_common/` | shared part, empty for now (decided later) |
 | `ioman_68k/` | core (path table, backend registry, forwarding, mapping to the error numbers `Q9_ERR_…`, resident instance) and 68k binding: register frame, module entry, device layer (see below) |
 | `tests/` | host tests: `test_q9ioman.c` (core and frame), `test_q9ioman_68k_device.c` (device layer, 92 checks); emulator test `q9ioman_68k_emutest.a` with its check list `q9ioman_68k_emutest.py` (92 checks) |

@@ -1,0 +1,77 @@
+"""Q9 LP64 descriptor encoding using documented dd_com/SCF field organization.
+Native extension and map-type values are Q9 assignments, not a verified ARM ABI.
+"""
+import re
+import struct
+from module_format import MODULE_SYNC, FORMAT_REVISION, seal
+
+
+def build_descriptor(config):
+    keys = {'name', 'manager', 'driver', 'port', 'irq', 'mode', 'baud', 'clock', 'path_options'}
+    if set(config) != keys: raise ValueError('invalid descriptor keys')
+    for field in ('name', 'manager', 'driver'):
+        if not isinstance(config[field], str) or not re.fullmatch('[a-z][a-z0-9]{0,30}', config[field]):
+            raise ValueError('descriptor module names must be lowercase')
+    for field, maximum in [('port', 2**64-1), ('irq', 1023), ('mode', 3), ('baud', 4_000_000), ('clock', 2**32-1)]:
+        if type(config[field]) is not int or not 0 < config[field] <= maximum: raise ValueError('invalid '+field)
+    opts = config['path_options']
+    fields = ['pd_eorch', 'pd_eofch', 'pd_tabch', 'pd_bellch', 'pd_bspch', 'pd_case', 'pd_backsp',
+              'pd_delete', 'pd_echo', 'pd_alf', 'pd_pause', 'pd_insm', 'pd_nulls', 'pd_page', 'pd_tabsiz']
+    if set(opts) - set(fields) - {'mapping'}: raise ValueError('unknown SCF option')
+    path = bytearray(560)
+    struct.pack_into('<H', path, 0, len(path))
+    for index, field in enumerate(fields):
+        value = opts.get(field, 0)
+        if type(value) is not int or not 0 <= value <= 255: raise ValueError('invalid '+field)
+        path[520+index] = value
+    if not 1 <= path[520] <= 31 or path[521] > 31: raise ValueError('invalid EOR/EOF')
+    if any(opts.get(k, 0) for k in ('pd_pause', 'pd_insm', 'pd_tabch', 'pd_tabsiz')):
+        raise ValueError('unsupported SCF option')
+    codes = {'delchrl': 6, 'deline': 10, 'endorec': 14, 'endofile': 15}
+    for char, operation in opts.get('mapping', {}).items():
+        char = int(char)
+        if not 1 <= char <= 31 and char != 127: raise ValueError('invalid mapped character')
+        index = 31 if char == 127 else char-1
+        kind, code = (0, 0) if operation == 'ignore' else (1, 0) if operation == 'pass' else (2, codes[operation])
+        struct.pack_into('<HHIQ', path, 8+16*index, kind, code, 0, 0)
+    eor_type, eor_code = struct.unpack_from('<HH', path, 8+16*(path[520]-1))
+    if (eor_type, eor_code) != (2, 14): raise ValueError('EOR must map to endorec')
+    unit = bytearray(26)
+    struct.pack_into('<H', unit, 0, len(unit)); unit[13] = 1; unit[14] = 8
+    # dd_com LP64 (32), scf_desc tail (8), native configuration extension (32).
+    entry = 88; path_offset = entry+72; unit_offset = path_offset+len(path)
+    image = bytearray(entry+72) + path + unit
+    manager_offset = len(image); image += config['manager'].encode()+b'\0'
+    driver_offset = len(image); image += config['driver'].encode()+b'\0'
+    name_offset = len(image); image += config['name'].encode()+b'\0'
+    struct.pack_into('<QHHHHIIHH', image, entry, config['port'], 0, 832, 0, config['mode'], manager_offset, driver_offset, 1, 0)
+    struct.pack_into('<8I', image, entry+40, 1, 72, path_offset, unit_offset, config['irq'], config['baud'], config['clock'], 0)
+    struct.pack_into('<HHI', image, 0, MODULE_SYNC, FORMAT_REVISION, 0)
+    struct.pack_into('<I', image, 12, name_offset)
+    struct.pack_into('<HHHH', image, 16, 0x111, 0x0f01, 0x8000, 1)
+    struct.pack_into('<I', image, 36, entry)
+    image += bytes((-(len(image)+4)) % 16+4)
+    return seal(image)
+
+
+def build_remote_descriptor(config):
+    keys = {'name','manager','driver','root','port','slots','stride','timeout_ms','mode'}
+    if set(config) != keys: raise ValueError('invalid remote descriptor keys')
+    for field in ('name','manager','driver'):
+        if not isinstance(config[field],str) or not re.fullmatch('[a-z][a-z0-9]{0,30}',config[field]): raise ValueError('invalid '+field)
+    if not isinstance(config['root'],str) or not re.fullmatch('/[A-Za-z][A-Za-z0-9]{0,30}',config['root']): raise ValueError('invalid host device root')
+    for field, maximum in [('port',2**64-1),('slots',32),('stride',4096),('timeout_ms',5000),('mode',3)]:
+        if type(config[field]) is not int or not 0 < config[field] <= maximum: raise ValueError('invalid '+field)
+    entry=88; image=bytearray(entry+72)
+    manager=len(image);image+=config['manager'].encode()+b'\0'
+    driver=len(image);image+=config['driver'].encode()+b'\0'
+    root=len(image);image+=config['root'].encode()+b'\0'
+    name=len(image);image+=config['name'].encode()+b'\0'
+    struct.pack_into('<QHHHHIIHH',image,entry,config['port'],0,40,0x8000,config['mode'],manager,driver,2,0)
+    struct.pack_into('<8I',image,entry+40,2,72,root,0,0,config['timeout_ms'],config['slots'],config['stride'])
+    struct.pack_into('<HHI',image,0,MODULE_SYNC,FORMAT_REVISION,0)
+    struct.pack_into('<I',image,12,name)
+    struct.pack_into('<HHHH',image,16,0x111,0x0f01,0x8000,1)
+    struct.pack_into('<I',image,36,entry)
+    image+=bytes((-(len(image)+4))%16+4)
+    return seal(image)

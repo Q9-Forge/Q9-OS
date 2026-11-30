@@ -1,0 +1,259 @@
+# Q9 ARM64 development system
+
+Q9 runs on QEMU `virt` with an EL1 kernel and independent EL0 command modules.
+The default system provides q9sh, timer-preempted processes, native IOMan/SCF,
+and disk commands served by the Swift DriveWire RFM server.
+
+## Build and run
+
+From this directory:
+
+```sh
+sh build.sh
+sh run.sh
+```
+
+Requirements: Xcode Clang on macOS (or Clang via `Q9A_CC`), `ld.lld`, LLVM
+`llvm-objcopy`, `llvm-readelf`, `llvm-nm`, and `qemu-system-aarch64`.
+The normal launcher also requires the sibling DriveWire release server
+(`cd ../../../DriveWire/swift && swift build -c release` from this directory).
+The sibling Q9-Tools checkout supplies the canonical system-command sources
+and `ports/arm64` runtime; override its location with `Q9_TOOLS_ROOT`.
+
+The kernel is packaged as `build/kernel.mod`; `build/q9arm64.elf` retains its
+symbols. The boot loader and resident modules are bundled as `build/q9boot.elf`.
+Individual commands are available as `build/modules/*.mod`, with corresponding
+ELF files for debugging. Q9 executes the modules, not their ELF intermediates.
+The build stages a filesystem at `build/rootfs/DD/CMDS`. Normal `run.sh`
+starts DriveWire and installs these commands into `build/rfm-share/DD/CMDS`.
+A standalone QEMU boot without that filesystem has only the resident tools.
+
+## Shell
+
+```text
+help
+mdir -e
+mfree -e
+procs -a
+echo hello ARM64
+sleep -s 10 &
+wait
+chd /dd/subdir
+chx /dd
+pwd
+pwd -x
+```
+
+Commands include `version`, `mfree` (`mem`), `mdir`, `dir`, `del`, `dump`,
+`ident`, `tmode`, `procs`, `uptime`, `echo`, `sleep`, `reboot`, and `halt`.
+`probe`, `fault`, and `spin` provide architecture diagnostics.
+The shell implements `help`, `chd`, `chx`, `wait`, `kill`, and `exit`.
+Background jobs use `&`; completed children are reaped automatically and the
+last 32 statuses remain available through `wait`. Foreground commands wait
+for their exact child. Orphaned live children are reparented to PID 1.
+
+Backspace/Delete edit the input line, Ctrl-C cancels it, and Ctrl-D exits at
+an empty prompt. Ctrl-A followed by X exits QEMU. The command limit is 127
+characters. Pipes, command lists, environment expansion and shell scripts are
+not implemented in this bootstrap shell.
+
+Redirection uses OS-9 syntax:
+
+```text
+mdir > modules.txt
+echo -z < modules.txt
+dump missing >> errors.txt
+```
+
+`<` selects stdin, `>` stdout, and `>>` stderr. Output files are created or
+truncated. Operators may touch words; filenames may be quoted. Operators
+inside quoted arguments remain literal. Built-ins and background children
+support redirection, and the shell restores its standard paths before the
+next prompt. Duplicate targets or missing filenames are rejected.
+
+Sleep requests follow OS-9 timing: zero is indefinite, one tick yields, and
+larger counts wait n-1 interrupts before becoming ready. `sleep -s` uses
+1/256-second requests converted by the kernel's 100 Hz clock. Signals can wake sleepers; `kill` sends S_KILL and terminates a process with
+status 4. Intercept handlers and timed waits are supported (see ABI.md).
+
+## Startup configuration
+
+`build/modules/init.mod` is a non-executable system configuration module.
+Its `m_exec` locates the portable OS-9 `init_data` table. The kernel reuses the
+portable reader in `kernel_x86/q9x86_initmod.c` and validates supported values.
+It permanently links init, initializes I/O and starts the configured program.
+
+Edit `init/default.json`, or set `Q9A_INIT_CONFIG` to another JSON file. Missing
+fields receive defaults from `init_module.py`; unknown fields fail the build.
+The supported defaults include:
+
+```json
+{
+  "initial_program": "sysgo",
+  "parameters": "",
+  "system_device": "/dd",
+  "console": "/term",
+  "ticker": "tkvirt",
+  "ioman": "ioman",
+  "processes": 16,
+  "paths": 64,
+  "tick_rate": 100,
+  "time_slice": 1,
+  "system_priority": 128,
+  "min_priority": 0,
+  "max_age": 0,
+  "compat": 8
+}
+```
+
+Process limits may be 1–16, system-path limits 3–64, and time slices 1–100
+ticks. These values control actual allocation and scheduling. Compatibility
+bit 3 disables automatic table expansion, matching this port's fixed bounds.
+The tick rate and priority values above are the currently supported profile.
+Signal queues support 2–32 entries per process (default 32).
+Events, RTC, accounting, extension lists and custom memory/cache
+lists are not yet supported; requesting them fails validation. The old custom
+`boot_parameters` field is no longer accepted. See [ABI.md](ABI.md) for offsets,
+limits and the distinction between portable configuration and this port's ABI.
+
+`ident -m init` shows the table offset and integrity checks; `dump -m init`
+dumps the module. The module uses the portable 88-byte header and complemented
+CRC-24 trailer, with ARM sync 0xff79. See [MODULE_FORMAT.md](MODULE_FORMAT.md).
+
+## Host files through DriveWire
+
+From the repository root:
+
+```sh
+sh kernel/kernel_arm64/run_rfm.sh
+```
+
+The launcher starts the release Swift DriveWire server, supplies a dedicated
+virtio-console connection, and stops its owned server when QEMU exits. Default
+host files live under `build/rfm-share/DD`. The launcher creates `DD/CMDS`
+and refreshes the eleven managed command files plus `DD/init.mod`, preserving
+unrelated files. Pass a share directory as the first argument, or override `Q9A_DRIVEWIRE_SERVER` and
+`Q9A_DRIVEWIRE_PORT`. Rebuild the sibling server with `swift build -c release`
+from `DriveWire/swift` when updating guest protocol support.
+
+`dir`, `dump`, `ident`, and `del` use native IOMan file services. `chd` and `chx`
+select independently inherited data and execution directories. Device names
+are case-insensitive; filename case is preserved. RFM files support create,
+read, write, seek, metadata and delete; directory access is read-only.
+
+Mode zero allows metadata queries but denies data I/O. Mode 0x40 requests
+exclusive access, retained until the final inherited or duplicated reference
+closes. Execute access (0x04), including tools using `-x`, checks host execute
+permission. Read/write permissions use the server account's host permissions;
+OS-9 user/group identities are not emulated. Create truncates by default;
+exclusive creation and append modes are also supported. Delete refuses files
+with live RFM paths, including hard-link aliases.
+
+Native reads distinguish EOF from read errors. Writes have no host
+acknowledgement in the current wire protocol. `del -f` and `del -e` are accepted
+by the shared command but do not implement forced deletion or secure erasure.
+See [RFM](../../fileman/rfm/README.md) and
+[IOMan](../../ioman/ioman_arm64/README.md) for details.
+
+## Architecture and limits
+
+`tkvirt` owns the QEMU timer and GICv2. The kernel schedules processes after the
+configured time slice. Kernel services mask IRQs, including bounded synchronous
+RFM transactions. Ready tasks are selected by priority-based aging; initial
+priority is 128, and fork may supply another priority. Minimum-priority and
+maximum-age policy controls remain pending.
+
+EL0 privilege separation is active, but the MMU is off. System-call buffers are
+checked against shared code (read only), private data, and stack; hardware memory isolation is not
+available. Code/constants are shared; each process has initialized private data,
+BSS and a stack, freed at exit. Its descriptor/status reserve the PID until
+collected, after which the PID is reused. Disk-backed program/data loading is supported through IOMan/RFM.
+General mounting remains future work. Signal intercept nesting is bounded to four contexts. Existing ARM32, x86 and 68k binaries cannot execute
+as AArch64 programs. Native initialized pointer relocations are supported; GOT and unsupported
+instruction/relocation forms are rejected.
+
+The kernel reuses portable allocator, module validation, directory, string and
+init-reader code currently located in `kernel_x86`. Device descriptors select
+separate IOMan, file-manager and driver modules; mutable state is kernel-owned.
+The initial standard paths are opened using the configured console descriptor.
+The `dd` descriptor lazily attaches RFM and DWIO on first use.
+
+## Verification
+
+From the repository root:
+
+```sh
+python3 kernel/kernel_arm64/tests/boot_validation_test.py
+python3 kernel/kernel_arm64/tests/console_test.py
+python3 kernel/kernel_arm64/tests/descriptor_test.py
+python3 kernel/kernel_arm64/tests/rfm_test.py
+python3 kernel/kernel_arm64/tests/sleep_test.py
+python3 kernel/kernel_arm64/tests/process_data_test.py
+```
+
+Tests cover malformed boot modules and configuration fields, relocated init
+tables, configured process/path limits and time slices, shell redirection,
+file operations, exclusive opens and permission checks, EOF/errors, process
+cleanup, preemption, register preservation, sleep units, and reboot. RFM tests
+require the Swift server. Each suite writes logs below its own build directory.
+
+## Fork startup ABI
+
+Execution ABI 0xa646 uses a structured fork request and native startup record.
+Fork supports priority (zero inherits), 0–32 inherited path slots, additional
+working-stack memory and an explicit 0–4096-byte parameter payload. Embedded
+NULs are retained. The C entry adapter supplies parameter bytes as its first
+argument and a `q9a_fork_params` pointer as its second. `procs` shows priority.
+The shell inherits only standard paths 0–2; working directories are also copied.
+See [ABI.md](ABI.md) for layouts, memory accounting and supported limits.
+
+Rebuild all guest modules with this ABI; old 0xa641/0xa643 boot bundles are rejected.
+Code/constants now stay in one resident module. Each fork receives zeroed BSS,
+copied initialized data and native 64-bit code/data pointer relocation through
+`m_idata`/`m_idref`. The compiler reserves x28 as the private-data base; the
+packager transforms data references before sealing the shared module. Data
+and stacks are separate allocations. The MMU remains off.
+
+The `probe` diagnostic verifies shared code identity, unchanged module bytes,
+independent initialized globals and BSS, relocated function/data/interior
+pointers, and PID reservation/reuse around zombie collection. The process-data
+host suite also checks malformed relocation lists and 64-bit addresses.
+
+The default initial process is `sysgo`. It prints the Q9 ARM64 banner, selects
+`CMDS` beneath the configured system device as the execution directory (normally
+`/dd/CMDS`), and starts `q9sh` with standard paths 0–2, waits for it, and restarts it after shell exit.
+Set `initial_program` to `q9sh` to boot directly into a shell.
+
+
+Additional commands can be placed in the execution directory as standalone
+current-ABI `.mod` images (the filename need not have an extension). `q9sh`
+loads missing commands automatically through Q$Fork. Startup already selects
+`/dd/CMDS`; `chx` can change that selection. The separate Q9-Tools `load`
+command keeps a module resident until `unlink name`; running children retain their own links. Concatenated module
+groups unload together when all members are unlinked. Files are limited to
+256 KiB; disk-loaded system modules, sticky loads and revision replacement
+remain unsupported. See ABI.md for group-reuse limits and the native execution
+prefix. Run `python3 tests/module_loading_test.py` for real DriveWire coverage.
+
+
+The default boot image excludes these disk commands: `version`, `uptime`,
+`echo`, `sleep`, `dir`, `pwd`, `dump`, `ident`, `tmode`, `del` and `load`. They are stored
+as extensionless executable module files in `/dd/CMDS`, loaded on demand, and
+unloaded after their last link is released. `sysgo`, `q9sh`, `mdir`, `mfree`,
+`procs`, `reboot`, `halt` and diagnostics remain resident. No filesystem or
+server is needed for those recovery commands. If CMDS cannot be selected,
+sysgo reports it and still starts the resident shell.
+
+`Q9A_RESIDENT_COMMANDS=all sh build.sh` builds the explicit all-resident test
+profile; the normal default is `core`. Isolated console and attachment tests
+select `all`; `tests/module_loading_test.py` exercises the default disk profile,
+provisioning, startup directory selection, shell restart and disk command
+lifetime through real DriveWire.
+
+
+`load` is compiled from the shared Q9-Tools `SYSTEM/load/load.c` and installed
+as `/dd/CMDS/load`. It is forked like any other disk command; q9sh has no load
+built-in. The command supports multiple files, quoted names, `-?`, `-l`, `-i`,
+`-d`, `-d=path`, `-z` and `-z=file`. Sticky loads and memory colors are rejected
+on this port. Loaded modules remain resident after the utility and shell exit
+until explicitly unlinked. `load` itself unloads after its normal command exit.

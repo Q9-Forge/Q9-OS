@@ -27,11 +27,13 @@
  * and host structs would hide the Q9 little-endian contract.
  */
 #define Q9X_MODULE_HEADER_SIZE 0x58U
+#ifndef Q9X_MODULE_SYNC
 #define Q9X_MODULE_SYNC        0x4AFCU
+#endif
 #define Q9X_MODULE_PARITY_OK   0xFFFFU  /* XOR over all 44 header words */
 
 /* Byte offsets of the Q9 common module header (mh_com). */
-#define Q9X_MH_SYNC    0x00U   /* u16 sync word $4AFC */
+#define Q9X_MH_SYNC    0x00U   /* u16 architecture sync word */
 #define Q9X_MH_SYSREV  0x02U   /* u16 system revision */
 #define Q9X_MH_SIZE    0x04U   /* u32 module size */
 #define Q9X_MH_OWNER   0x08U   /* u32 owner group.user */
@@ -58,6 +60,9 @@
 #define Q9X_MT_TRAPLIB    0x0BU /* trap handler (Q$Tlink) */
 #define Q9X_MH_INIT    0x3CU   /* u32 offset to the init routine (trap handler) */
 #define Q9X_MH_TERM    0x40U   /* u32 offset to its term routine */
+#define Q9X_MT_DESCRIPTOR 0x0FU /* device descriptor */
+#define Q9X_MT_DRIVER  0x0EU   /* device driver */
+#define Q9X_MT_FILEMAN 0x0DU   /* file manager */
 #define Q9X_MT_SYSTEM  0x0CU   /* system module (kernel) */
 
 enum Q9X_ModuleError {

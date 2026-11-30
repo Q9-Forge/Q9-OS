@@ -64,7 +64,9 @@ The kernel sources are in this directory, the tests in `tests/`.
 ## Building and testing
 
 Requirements: `clang` (target `i386-unknown-none-elf`), `ld.lld`,
-`qemu-system-i386`.
+`qemu-system-i386`. On macOS the build selects Clang through `xcrun`, so
+a target-only compiler elsewhere on `PATH` does not override Xcode. Set
+`Q9X_CC` explicitly to use another cross compiler.
 
 ```sh
 cd kernel/kernel_x86

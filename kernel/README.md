@@ -8,6 +8,7 @@ Kernel of the Q9-System for several CPUs, with as much shared C code as possible
 |---|---|---|
 | `kernel_x86/` | Q9 kernel for 32-bit x86 | present, see [`kernel_x86/README.md`](kernel_x86/README.md) |
 | `kernel_68k/` | Q9 kernel for 68k | present, see [`kernel_68k/README.md`](kernel_68k/README.md) |
+| `kernel_arm64/` | ARM64 port for QEMU virt | EL0 shell, modules and preemptive processes; [scope and commands](kernel_arm64/README.md) |
 | `kernel_common/` | shared, CPU-independent part | to follow |
 | `docs/` | architecture and internal ABI | [`docs/kernel_architecture.md`](docs/kernel_architecture.md) (draft) |
 
