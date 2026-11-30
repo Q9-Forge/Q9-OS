@@ -131,7 +131,7 @@ sh kernel/kernel_arm64/run_rfm.sh
 The launcher starts the release Swift DriveWire server, supplies a dedicated
 virtio-console connection, and stops its owned server when QEMU exits. Default
 host files live under `build/rfm-share/DD`. The launcher creates `DD/CMDS`
-and refreshes the eleven managed command files plus `DD/init.mod`, preserving
+and refreshes the thirteen managed command files plus `DD/init.mod`, preserving
 unrelated files. Pass a share directory as the first argument, or override `Q9A_DRIVEWIRE_SERVER` and
 `Q9A_DRIVEWIRE_PORT`. Rebuild the sibling server with `swift build -c release`
 from `DriveWire/swift` when updating guest protocol support.
@@ -237,7 +237,7 @@ prefix. Run `python3 tests/module_loading_test.py` for real DriveWire coverage.
 
 
 The default boot image excludes these disk commands: `version`, `uptime`,
-`echo`, `sleep`, `dir`, `pwd`, `dump`, `ident`, `tmode`, `del` and `load`. They are stored
+`echo`, `sleep`, `dir`, `pwd`, `dump`, `ident`, `tmode`, `del`, `load`, `link` and `unlink`. They are stored
 as extensionless executable module files in `/dd/CMDS`, loaded on demand, and
 unloaded after their last link is released. `sysgo`, `q9sh`, `mdir`, `mfree`,
 `procs`, `reboot`, `halt` and diagnostics remain resident. No filesystem or
@@ -257,3 +257,12 @@ built-in. The command supports multiple files, quoted names, `-?`, `-l`, `-i`,
 `-d`, `-d=path`, `-z` and `-z=file`. Sticky loads and memory colors are rejected
 on this port. Loaded modules remain resident after the utility and shell exit
 until explicitly unlinked. `load` itself unloads after its normal command exit.
+
+
+`link` and `unlink` also build from their shared Q9-Tools `SYSTEM/` sources and
+run as `/dd/CMDS/link` and `/dd/CMDS/unlink`; the shell has no module-management
+built-ins. `link name` adds one retained resident reference, and `unlink name`
+releases one. They support multiple names, `-?`, `-z` and `-z=file`. References
+survive utility/shell exit; running processes keep their own references.
+`unlink -f` is not supported. The integration test verifies link counts, list
+input, protected references, missing command files and utility self-unloading.

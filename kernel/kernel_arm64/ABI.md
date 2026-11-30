@@ -43,7 +43,7 @@ Returning from the C entry invokes Q$Exit with its integer return value.
 
 `build/modules/*.elf` files retain debug symbols and relocation records;
 `*.mod` files are standalone ARM64 Q9 program images. Recovery commands are
-bundled alongside the kernel system module; eleven normal utilities are installed
+bundled alongside the kernel system module; thirteen normal utilities are installed
 as executable module files under the configured system device’s CMDS directory. Additional program/data modules
 may be loaded from disk through Q$Load or the fork fallback.
 
@@ -84,7 +84,7 @@ This does not implement the x86 parameter-block or 68k register ABI.
 | Module snapshot | 21 | x0 index, x1 writable `q9a_module*`; -1 at end |
 | Process snapshot | 23 | x0 index, x1 writable `q9a_process*`; -1 at end |
 | Yield | 24 | no arguments |
-| Q$Link | 32 | x0 name, x1 type/language (zero fields wildcard); returns module address in x0, execution address in x1 |
+| Q$Link | 32 | x0 name, x1 type/language (zero fields wildcard; 0x10000 retains a system link); returns module address in x0, execution address in x1 |
 | Q$Load | 33 | x0 filename, x1 mode (0/4 execution directory, 1 data directory, 5 read+execute; 0x100 retains a system link); returns module/execution addresses |
 | Q$UnLink | 36 | x0 module address, x1=0; release one caller-owned link |
 | Q$UnLoad | 37 | x0 module name, x1=0; release one caller-owned or superuser-retained link by name |
@@ -556,17 +556,20 @@ internal name. Once loaded, resident lookup uses the internal name. Initial
 boot still requires its configured initial program to be resident.
 
 The build stages `rootfs/DD/CMDS`; the normal launcher provisions that directory
-on the DriveWire share, and sysgo selects it before starting the shell. Eleven
+on the DriveWire share, and sysgo selects it before starting the shell. Thirteen
 utilities are excluded from the default boot bundle and loaded on demand.
 
-`load file` is the separately forked Q9-Tools command installed in /dd/CMDS.
-`unlink name` remains a shell built-in. The utility calls the port adapter
-`q9_load_resident`, using Q9A_LOAD_KEEP (0x100) in Q$Load's mode argument to
-request a system-retained link. This native extension requires owner zero;
+`load`, `link` and `unlink` are separately forked shared Q9-Tools commands
+installed in /dd/CMDS; q9sh has no module-management built-ins. `load` calls
+`q9_load_resident` with Q9A_LOAD_KEEP (0x100) in Q$Load's mode argument. `link`
+uses `q9_link_resident`, which sets Q9A_LINK_KEEP (0x10000) above Q$Link's
+16-bit type/language selector, and searches resident modules only. Both
+request a system-retained link. These native extensions require owner zero;
 other owners receive -164. Such links survive utility and shell exit and can
 be released by a superuser Q$UnLoad call. A normal Q$Load without this flag
 still records a process-owned link and releases it at process exit. Q$UnLoad
-releases a caller-owned reference first, then a retained reference; Q$UnLink
+is used by `q9_unload_resident`/`unlink` and releases a caller-owned reference
+first, then a retained reference; Q$UnLink
 by address only releases caller-owned references. Neither can release another
 process's primary/explicit link. Fork does not inherit explicit links.
 Running children retain their own primary links when retained links are dropped.
@@ -612,3 +615,11 @@ profile/type, -236 bad header parity, and backend I/O/permission errors.
 `tests/module_loading_test.py` exercises real DriveWire files, code/data sharing,
 per-process links, group lifetime, repeated load/free cycles, malformed-file
 rollback, directory capacity, permissions, multi-buffer reads and offline recovery.
+
+
+The standalone `link`/`unlink` tools accept multiple names, `-?`, `-z` (stdin)
+and `-z=file`. `unlink -f` is explicitly unsupported on ARM64. Each successful
+unlink releases exactly one reference. Primary process references and other
+processes' explicit links cannot be removed by these commands. A utility's
+own primary module link keeps its executing code resident through the exit
+system call, including `unlink unlink` after an explicit retained load.

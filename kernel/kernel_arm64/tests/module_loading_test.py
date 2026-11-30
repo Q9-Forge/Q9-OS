@@ -53,6 +53,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for name,data in fixtures.items():
         (commands/name).write_bytes(data); (commands/name).chmod(0o755)
     (share/'DD/load-list').write_bytes(b'diskhello\rdiskother\r')
+    (share/'DD/module-names').write_bytes(b'diskhello\rdiskother\r')
     (share/'DD/from-data').write_bytes(hello); (share/'DD/from-data').chmod(0o644)
     (commands/'not-executable').write_bytes(hello); (commands/'not-executable').chmod(0o644)
     with socket.socket() as reservation:
@@ -94,6 +95,10 @@ with tempfile.TemporaryDirectory() as tmp:
             pos = log.index(text.encode()+b'\r\n',start)+len(text)+2
             expect(b'q9> ',pos)
             return bytes(log[pos:log.index(b'q9> ',pos)])
+        def module_links():
+            report=command('mdir -e')
+            rows=[line.split() for line in report.splitlines()]
+            return {row[-1]:int(row[-2]) for row in rows if len(row)==9 and re.fullmatch(rb'[0-9a-f]{16}',row[0])}
         expect(b'q9> ')
         assert command('pwd -x')==b'/dd/CMDS\r\n'
         initial=command('mdir -e')
@@ -103,6 +108,16 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'Cannot fork command:' in command('load diskhello')
         assert b'diskhello' not in command('mdir -e')
         (commands/'load-hidden').rename(commands/'load')
+        for utility in ('link','unlink'):
+            (commands/utility).rename(commands/(utility+'-hidden'))
+            assert b'Cannot fork command:' in command(utility+' diskhello')
+            (commands/(utility+'-hidden')).rename(commands/utility)
+            assert b'Usage:' in command(utility+' -?')
+            assert utility.encode() not in module_links()
+            assert b'missing module names' in command(utility)
+            assert b'unrecognized option' in command(utility+' -x')
+            assert b'unable to open' in command(utility+' -z=/dd/no-module-list')
+        assert b"can't link" in command('link diskhello')
         assert b'Usage:   load' in command('load -?')
         assert b'load' not in {row.split()[-1] for row in command('mdir -e').splitlines() if len(row.split())==9}
         assert b'Q9 ARM64 0.2' in command('version')
@@ -131,12 +146,20 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'diskhello: explicit' in command('/dd/CMDS/renamed explicit')
         assert b'Cannot fork command' in command('not-executable')
         assert command('load diskhello')==b'loaded \"diskhello\"\r\n'
+        assert module_links()[b'diskhello']==1
+        assert command('link diskhello')==b''
+        assert command('link DISKHELLO')==b''
+        assert module_links()[b'diskhello']==3
+        command('exit')
+        assert module_links()[b'diskhello']==3
+        assert command('unlink diskhello diskhello')==b''
+        assert module_links()[b'diskhello']==1
         resident=command('mdir -e')
         assert b'diskhello' in resident
         assert b'diskhello: resident' in command('diskhello resident')
         assert command('unlink diskhello')==b''
         assert b'diskhello' not in command('mdir -e')
-        assert b'Module operation failed:' in command('unlink kernel')
+        assert b"can't unlink 'kernel'" in command('unlink kernel')
         # A child's primary link keeps the code alive when the shell unlinks it.
         assert command('load diskhello')==b'loaded \"diskhello\"\r\n'
         launched=command('diskhello sleep &')
@@ -177,7 +200,24 @@ with tempfile.TemporaryDirectory() as tmp:
         result=command('load diskhello diskother')
         assert b'loaded \"diskhello\"' in result and b'loaded \"diskother\"' in result,result
         assert command('unlink diskhello')==b'' and command('unlink diskother')==b''
-        assert b'load' not in {row.split()[-1] for row in command('mdir -e').splitlines() if len(row.split())==9}
+        assert b'load' not in module_links()
+        assert command('load -l diskhello diskother')==b'diskhello\r\ndiskother\r\n'
+        assert command('link -z=/dd/module-names')==b''
+        assert module_links()[b'diskhello']==2 and module_links()[b'diskother']==2
+        assert command('unlink -z </dd/module-names')==b''
+        assert module_links()[b'diskhello']==1 and module_links()[b'diskother']==1
+        assert b'forced module removal is not supported' in command('unlink -f diskhello')
+        assert module_links()[b'diskhello']==1
+        assert command('unlink -z=/dd/module-names')==b''
+        assert b'diskhello' not in module_links() and b'diskother' not in module_links()
+        assert command('link link')==b''
+        assert module_links()[b'link']==1
+        assert command('unlink link')==b''
+        assert b'link' not in module_links()
+        assert command('load -l unlink')==b'unlink\r\n'
+        assert command('unlink unlink')==b''
+        assert b'unlink' not in module_links()
+        assert not {b'load',b'link',b'unlink'}.intersection(module_links())
 
         server.terminate(); server.wait(timeout=5)
         assert b'Cannot fork command' in command('diskhello offline')

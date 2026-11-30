@@ -654,19 +654,21 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
     case Q9A_LINK: case Q9A_LOAD: {
         char name[256]; Q9X_ModDirEntry *module=0;
         f->x[0]=(uint64_t)(int64_t)-225;
-        if (b>UINT16_MAX || !user_string(name,(const char *)a,sizeof(name)) || !name[0]) break;
+        uint64_t selector=operation==Q9A_LINK ? b&~(uint64_t)Q9A_LINK_KEEP : b;
+        if (selector>UINT16_MAX || !user_string(name,(const char *)a,sizeof(name)) || !name[0]) break;
+        int retain=(operation==Q9A_LOAD && (b&Q9A_LOAD_KEEP)) || (operation==Q9A_LINK && (b&Q9A_LINK_KEEP));
+        if(retain && current->owner) { f->x[0]=(uint64_t)(int64_t)-Q9_ERR_PERMIT; break; }
         uint32_t error;
         if (operation==Q9A_LOAD) {
-            if ((b&Q9A_LOAD_KEEP) && current->owner) error=Q9_ERR_PERMIT;
-            else error=load_module_file(name,(uint32_t)b&~Q9A_LOAD_KEEP,&module);
+            error=load_module_file(name,(uint32_t)b&~Q9A_LOAD_KEEP,&module);
         }
         else {
-            error=Q9X_ModDirFind(&directory,name,(uint16_t)(b>>8),&module);
-            if(!error && (b&255) && (b&255)!=module->info.language) error=Q9_ERR_MNF;
+            error=Q9X_ModDirFind(&directory,name,(uint16_t)(selector>>8),&module);
+            if(!error && (selector&255) && (selector&255)!=module->info.language) error=Q9_ERR_MNF;
             if(!error) error=link_module(module);
         }
         if(error) { f->x[0]=(uint64_t)(int64_t)-(int)error; break; }
-        if(operation==Q9A_LOAD && (b&Q9A_LOAD_KEEP)) retained_module_links[module-modules]++;
+        if(retain) retained_module_links[module-modules]++;
         else current->module_links[module-modules]++;
         f->x[0]=(uintptr_t)module->module; f->x[1]=module->info.exec_offset?(uintptr_t)module->module+module->info.exec_offset:0;
         break;

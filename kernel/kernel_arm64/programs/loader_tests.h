@@ -16,7 +16,10 @@ static int loader_test(const struct q9a_fork_params *startup)
     struct result link=call(Q9A_LINK,(uintptr_t)"probe",0x0101);
     if(link.value!=(int64_t)startup->mod_head || !link.extra || *(uint16_t *)(uintptr_t)link.value!=0xff79 ||
         call(Q9A_UNLINK,(uint64_t)link.value,0).value || call(Q9A_UNLINK,(uint64_t)link.value,0).value!=-221) return 161;
-    if(call(Q9A_LINK,(uintptr_t)"probe",0x0102).value!=-221 ||
+    if(call(Q9A_LINK,(uintptr_t)"probe",UINT64_MAX).value!=-225 ||
+        call(Q9A_LINK,(uintptr_t)"probe",0x20000).value!=-225 ||
+        call(Q9A_LINK,(uintptr_t)"probe",Q9A_LINK_KEEP|0x0102).value!=-221 ||
+        call(Q9A_LINK,(uintptr_t)"probe",0x0102).value!=-221 ||
         call(Q9A_LOAD,0,0).value!=-225 || call(Q9A_UNLINK,1,0).value!=-221) return 162;
     const char *bad[]={"bad-crc","bad-parity","old-abi","wrong-arch","truncated","bad-data","valid-then-bad","oversized","directory-full","duplicate-group","system-code"};
     const int errors[]={232,236,234,234,205,234,232,205,206,231,234};

@@ -120,7 +120,7 @@ int q9a_program(const char *parameters)
             else if (equal(command, "help")) {
                 put("version mfree (mem) mdir dir del dump ident tmode procs uptime echo sleep fault probe spin reboot halt\r\n");
                 put("shell: command & | wait | kill pid | exit | < input > output >> errors\r\n");
-                put("modules: unlink name; load is a disk command\r\n");
+                put("modules: load file | link name | unlink name\r\n");
                 put("directories: chd path | chx path | pwd [-x]\r\n");
                 put("Q9-Tools options: mfree -e, mdir -e, dump -m init, ident -m init, procs -a, echo -n, sleep -s seconds\r\n");
             } else if (equal(command,"chd") || equal(command,"chx")) {
@@ -140,9 +140,6 @@ int q9a_program(const char *parameters)
                 else { put("Process "); number((uint64_t)r.value); put(" exited status "); number(r.extra); put("\r\n"); }
             } else if (equal(command, "kill")) {
                 if (call(Q9A_SEND, decimal(args), Q9A_S_KILL).value < 0) put("Cannot signal process.\r\n");
-            } else if (equal(command,"unlink")) {
-                struct result result=call(Q9A_UNLOAD,(uintptr_t)args,0);
-                if(result.value<0) { put("Module operation failed: "); number((uint64_t)-result.value); put("\r\n"); }
             } else if (equal(command, "exit")) { restore_paths(&redirects); return 0; }
             else if (*command) {
                 if (equal(command, "mem")) command = "mfree";
