@@ -350,6 +350,27 @@ slot count/stride and timeout are descriptor configuration. This native remote
 descriptor extension and device-type 0x8000 are Q9-specific. Failed attachment
 rolls back module links; successful attachments remain resident until reboot.
 
+The private byte-transport interface is `Q9A_DWIO_ABI=2`. It adds a two-buffer
+`writev` callback; IOMan validates it with the other driver callbacks. RFM submits
+WRITE/WRITLN's existing five-byte header and payload as one two-descriptor virtio
+chain, so each write uses one TX notification and completion instead of two.
+Payloads up to the 4096-byte I/O limit are supported; the previous transport
+rejected payloads larger than its 512-byte staging buffer. No wire opcode,
+framing or completion-status change is involved.
+
+Transmit data is copied into driver-owned header/payload buffers before it is
+published. Those buffers persist after a timeout, so a delayed device never
+references a returned user buffer or a stack-local header. Receive copies operate
+on available contiguous packet spans. Transactions still poll with IRQs masked;
+this change does not make remote I/O asynchronous. Rebuild dwio, RFM and IOMan
+together for the internal interface change.
+
+Validation: `tests/dwio_test.py` checks the 2-to-1 notification/completion count,
+4096-byte payloads, ring wraparound, RX boundaries, malformed completions and
+owned storage after timeout under ASan/UBSan. `tests/rfm_wire_test.py` verifies
+unchanged WRITE/WRITLN framing and status errors. `tests/rfm_test.py` writes and
+reads back 271872 binary bytes with 511/512/513/4095/4096-byte boundary cases.
+
 ## Directory reads and entry metadata
 
 I$Open accepts bit 0x80 combined with read mode for RFM directory access.

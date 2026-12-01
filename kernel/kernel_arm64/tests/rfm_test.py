@@ -72,10 +72,12 @@ with tempfile.TemporaryDirectory() as tmp:
                     data = os.read(key.fd, 4096)
                     if not data: raise AssertionError(('QEMU exited', bytes(log)))
                     log.extend(data)
-        def command(text):
+        def command(text, echo=True):
             start = len(log); qemu.stdin.write(text.encode()+b'\r'); qemu.stdin.flush()
-            expect(text.encode()+b'\r\n', start)
-            pos = log.index(text.encode()+b'\r\n',start)+len(text)+2
+            pos=start
+            if echo:
+                expect(text.encode()+b'\r\n', start)
+                pos=log.index(text.encode()+b'\r\n',start)+len(text)+2
             expect(b'q9> ',pos)
             return bytes(log[pos:log.index(b'q9> ',pos)])
         expect(b'q9> ')
@@ -92,19 +94,19 @@ with tempfile.TemporaryDirectory() as tmp:
         initial = command('tmode')
         assert b'noupc bsb bsl echo lf' in initial and b'0x08=DELCHRL' in initial
         assert command('tmode noecho upc') == b''
-        changed = command('tmode')
+        changed = command('tmode', echo=False)
         assert b'upc bsb bsl noecho lf' in changed
-        assert b'noupc bsb bsl echo lf' in command('tmode -w=1')
-        assert b'options unchanged (error 000:225)' in command('tmode echo pause')
-        assert b'upc bsb bsl noecho lf' in command('tmode')
-        assert b'invalid or unsupported parameter' in command('tmode echo mystery')
-        assert b'upc bsb bsl noecho lf' in command('tmode')
+        assert b'noupc bsb bsl echo lf' in command('tmode -w=1', echo=False)
+        assert b'options unchanged (error 000:225)' in command('tmode echo pause', echo=False)
+        assert b'upc bsb bsl noecho lf' in command('tmode', echo=False)
+        assert b'invalid or unsupported parameter' in command('tmode echo mystery', echo=False)
+        assert b'upc bsb bsl noecho lf' in command('tmode', echo=False)
         start = len(log); qemu.stdin.write(b'optcheck line\r'); qemu.stdin.flush()
         expect(b'options line ready\r\n',start)
         qemu.stdin.write(b'Mixed\r'); qemu.stdin.flush()
         expect(b'cooked noecho/upc passed\r\n',start); expect(b'q9> ',start)
         assert b'Mixed' not in log[start:]
-        assert command('tmode noupc echo') == b''
+        assert command('tmode noupc echo', echo=False) == b''
         assert b'noupc bsb bsl echo lf' in command('tmode')
         assert command('tmode eof=ESC') == b''
         assert b'eof=0x1B' in command('tmode') and b'0x1B=ENDOFILE' in command('tmode')
@@ -116,6 +118,11 @@ with tempfile.TemporaryDirectory() as tmp:
             row = next(line.split() for line in before_attach.splitlines() if line.split() and line.split()[-1] == component)
             assert row[-2] == b'0', (component,row)
         assert b'Desc mod' in command('ident -m dd')
+        bulk=command('rfmcheck bulk')
+        assert b'RFM bulk PASS' in bulk and b'Exit status' not in bulk,bulk
+        expected=271872
+        assert (share/'DD/bulk-check').read_bytes()==bytes((i*37+11)&255 for i in range(expected))
+        print(bulk.decode().strip(),flush=True)
         assert b'RFM binary, bounds, inheritance, dup and exit cleanup checks passed' in command('rfmcheck')
         assert b'RFM binary, bounds, inheritance, dup and exit cleanup checks passed' in command('rfmcheck')
         attached = command('mdir -e')

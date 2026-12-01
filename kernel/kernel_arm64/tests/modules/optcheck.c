@@ -35,7 +35,7 @@ int q9a_program(const char *args)
         if(call(Q9A_I_CHDIR,(uintptr_t)"../../..",0).value || call(Q9A_DIRECTORIES,(uintptr_t)&dirs,0).value || !equal(dirs.data,"/dd")) return 50;
         put("Data/exec directory inheritance, independence, rollback and traversal passed\r\n");return 0;
     }
-    if (equal(args, "line")) {
+    if ((equal(args, "line") || equal(args,"LINE"))) {
         char line[32];
         put("options line ready\r\n");
         if (call3(Q9A_I_READLN, 0, (uintptr_t)line, sizeof(line)).value != 6 ||

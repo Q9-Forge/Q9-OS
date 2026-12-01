@@ -67,6 +67,12 @@ queues; sleep/wait queues are deadline-ordered, with separate pending-read and
 zombie queues. Tests cover growth beyond 16 processes, repeated cleanup, PID
 reuse, fixed-table compatibility and randomized queue invariants.
 
+Remote-write batching now uses one virtio TX submission for the existing header
+and payload and supports 4096-byte writes. RX consumes contiguous spans. The wire
+protocol is unchanged; driver-owned copies protect timed-out transfers. Remote
+transactions still busy-poll with IRQs masked, so asynchronous I/O remains an
+important scheduling/latency gap.
+
 ## Implementation order
 
 | Priority | Area | Missing or divergent behavior | Completion evidence |

@@ -127,7 +127,8 @@ static int rfm_write(void *ctx, unsigned int path, const void *buffer, unsigned 
     if (!count) return 0;
     unsigned char status, request[5] = {0xd6, line ? 10 : 8, (unsigned char)path, count >> 8, count};
     if (s->driver.begin(s->driver.state)) return failed(s);
-    if (transmit(s, request, sizeof(request)) || transmit(s, buffer, count) || receive(s, &status, 1)) return -1;
+    if(s->driver.writev(s->driver.state,request,sizeof(request),buffer,count)) return failed(s);
+    if(receive(s,&status,1)) return -1;
     return status ? -(int)status : (int)count;
 }
 static int rfm_seek(void *ctx, unsigned int path, uint32_t position)
@@ -187,7 +188,7 @@ static int rfm_close(void *ctx, unsigned int path)
 int q9a_rfm_start(void *ctx, size_t size, const struct q9a_dwio_ops *driver,
     const struct q9a_rfm_config *config, struct q9a_rfm_ops *ops)
 {
-    if (size < sizeof(struct state) || !driver || driver->abi != Q9A_DWIO_ABI || !config) return -1;
+    if (size < sizeof(struct state) || !driver || driver->abi != Q9A_DWIO_ABI || !driver->begin || !driver->write || !driver->writev || !driver->read || !driver->abort || !config) return -1;
     unsigned char *p = ctx; for (size_t i = 0; i < sizeof(struct state); i++) p[i] = 0;
     struct state *s = ctx;
     /* Byte copies keep this reentrant module independent of a C runtime. */

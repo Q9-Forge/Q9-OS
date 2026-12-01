@@ -6,9 +6,39 @@ static int64_t rfm(uint64_t op, uint64_t path, void *p, uint64_t n)
     if (op == Q9A_I_CLOSE) return call(Q9A_I_CLOSE, path, 0).value;
     return call(0xffff, 0, 0).value;
 }
+static int bulk_io(unsigned char bytes[4096])
+{
+    static const unsigned int sizes[]={1,511,512,513,4095,4096};
+    uint64_t began=(uint64_t)call(Q9A_TICKS,0,0).value;
+    int64_t path=call(Q9A_I_CREATE,(uintptr_t)"/dd/bulk-check",2).value;
+    if(path<0) return 39;
+    unsigned int total=0;
+    for(unsigned int block=0;block<70;block++) {
+        unsigned int count=block<6?sizes[block]:4096;
+        for(unsigned int i=0;i<count;i++) bytes[i]=(unsigned char)((total+i)*37+11);
+        if(call3(Q9A_I_WRITE,(uint64_t)path,(uintptr_t)bytes,count).value!=count) {
+            put("bulk write failed size ");number(count);put("\r\n");return 40;
+        }
+        total+=count;
+    }
+    if(call(Q9A_I_CLOSE,(uint64_t)path,0).value) return 41;
+    path=call(Q9A_I_OPEN,(uintptr_t)"/dd/bulk-check",1).value;
+    if(path<0) return 42;
+    unsigned int offset=0;
+    while(offset<total) {
+        int64_t count=call3(Q9A_I_READ,(uint64_t)path,(uintptr_t)bytes,4096).value;
+        if(count<=0 || (uint64_t)count>total-offset) return 43;
+        for(unsigned int i=0;i<(unsigned int)count;i++) if(bytes[i]!=(unsigned char)((offset+i)*37+11)) return 44;
+        offset+=(unsigned int)count;
+    }
+    if(call3(Q9A_I_READ,(uint64_t)path,(uintptr_t)bytes,1).value!=-211 || call(Q9A_I_CLOSE,(uint64_t)path,0).value) return 45;
+    put("RFM bulk PASS bytes ");number(total);put(" ticks ");
+    number((uint64_t)call(Q9A_TICKS,0,0).value-began);put("\r\n");return 0;
+}
 int q9a_program(const char *args)
 {
     unsigned char bytes[4096];
+    if(equal(args,"bulk")) return bulk_io(bytes);
     if (equal(args, "open-child")) {
         if (call(Q9A_I_OPEN, (uintptr_t)"/dd/binary", 1).value != -253 ||
             call(Q9A_I_CLOSE, 3, 0).value || call(Q9A_I_CLOSE, 4, 0).value) return 28;

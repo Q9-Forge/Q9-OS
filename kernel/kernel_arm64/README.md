@@ -366,3 +366,10 @@ ARM64 `mdir` streams its listing without a 256-entry limit. Data modules are pac
 on 16-byte boundaries; executable modules keep page alignment. Run
 `python3 tests/module_table_test.py` and `python3 tests/module_loading_test.py`
 for relocation, allocation rollback and more-than-400-module coverage.
+
+Remote WRITE/WRITLN now batches the unchanged header and payload into one virtio
+submission. This halves TX notifications/completion waits per write and supports
+the full 4096-byte payload limit. RX copies contiguous spans. Driver-owned TX
+buffers remain valid after timeout; remote I/O still polls synchronously. See
+`tests/dwio_test.py`, `tests/rfm_wire_test.py` and `tests/rfm_test.py` for counters,
+failure handling and end-to-end binary transfer checks.

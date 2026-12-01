@@ -2,7 +2,7 @@
 
 `dwio` is a lowercase Drvr module, separate from the `rfm` FMan module.
 It owns virtio-MMIO discovery, split receive/transmit queues, stream failure
-state and transaction deadlines. RFM sees only begin/read/write/abort callbacks;
+state and transaction deadlines. RFM sees only begin/read/write/writev/abort callbacks;
 it has no MMIO accesses or architecture assembly. All mutable driver state is
 caller-supplied and the module image is immutable/reentrant.
 
@@ -40,3 +40,23 @@ python3 kernel/kernel_arm64/tests/remote_attachment_test.py
 Use `mdir -e`, `ident -m dd` and `dump -m dd` to inspect the components.
 `dd`, `rfm` and `dwio` have zero links before the first remote open and one
 attachment reference afterward. Dynamic detach/reattach is future work.
+
+The internal transport ABI is version 2. RFM WRITE/WRITLN submits its header and
+payload together with `writev`, using one two-descriptor chain and one TX
+notification/completion per request. The source is copied into driver-owned
+buffers before submission; delayed completions after a timeout cannot access a
+returned caller buffer. Single writes support 4096 bytes; paired writes support
+a header up to 512 bytes plus a 4096-byte payload. RX processing copies contiguous
+spans instead of checking packet boundaries for each byte.
+
+The DriveWire byte stream, opcodes and single completion status byte are unchanged.
+This follows the [Virtio descriptor-chain rules](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
+Driver polling and the transaction deadline remain synchronous. Rebuild dwio,
+RFM and IOMan together when updating this internal ABI.
+
+`tests/dwio_test.py` measures two TX notifications/completions for separate
+header/payload writes and one for the combined request. It covers 70000 queue
+submissions, 16-bit ring wraparound, maximum-size writes and failure cases with
+ASan/UBSan. `tests/rfm_wire_test.py` checks WRITE and WRITLN's unchanged framing
+and status errors; `tests/rfm_test.py` verifies binary writes/readback through
+QEMU and the real DriveWire server, including payloads beyond 512 bytes.

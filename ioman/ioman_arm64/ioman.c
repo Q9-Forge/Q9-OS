@@ -339,7 +339,7 @@ static int attach_device(struct state *s, const char *pathname)
         if(init_driver(deps->transport_state,deps->transport_size,&config.device,&transport) || transport.abi!=Q9A_DWIO_ABI ||
             transport.state!=deps->transport_state || !callable(&driver,(uintptr_t)transport.begin) ||
             !callable(&driver,(uintptr_t)transport.read) || !callable(&driver,(uintptr_t)transport.write) ||
-            !callable(&driver,(uintptr_t)transport.abort)) goto invalid;
+            !callable(&driver,(uintptr_t)transport.abort) || !callable(&driver,(uintptr_t)transport.writev)) goto invalid;
         struct q9a_rfm_config rfm_config={0};
         for(i=0;name[i];i++) rfm_config.device[i]=name[i];
         for(i=0;config.root[i];i++) rfm_config.root[i]=config.root[i];
