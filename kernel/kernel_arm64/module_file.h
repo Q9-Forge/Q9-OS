@@ -1,4 +1,5 @@
 /* File acquisition may span interrupt-driven transactions; validation stays atomic. */
+#include "module_storage.h"
 struct module_file {
     uint64_t token;
     void *data;size_t allocation;
@@ -36,7 +37,7 @@ static uint32_t read_module_file(const char *name,uint32_t mode,void **data,size
             if(n==Q9A_IO_AGAIN) return 256;
             if(n<0 || n<92 || n>MAX_MODULE_FILE) { f->error=n<0?(uint32_t)-n:Q9_ERR_BMID;f->stage=3;break; }
             f->size=(uint32_t)n;f->allocation=(size_t)n;
-            f->error=module_alloc(&f->allocation,&f->data);
+            f->error=module_file_allocate(&f->allocation,&f->data);
             f->stage=f->error?3:2;break;
         case 2:
             if(f->done==f->size) { f->stage=3;break; }

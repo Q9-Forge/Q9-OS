@@ -65,6 +65,25 @@ static int loader_test(const struct q9a_fork_params *startup)
     if(a.value<=0 || call(Q9A_WAIT,(uint64_t)a.value,0).extra || loader_present("diskhello",0,0) || loader_present("diskother",0,0)) return 178;
     call(Q9A_MEMORY,(uintptr_t)&after,0);
     if(after.free!=before.free) return 179;
+    /* A 256 KiB module must load with less than two images worth of free RAM. */
+    struct result pressure[Q9A_MAX_MEMORY_BLOCKS];unsigned int held=0;
+    struct q9a_memory constrained=before,retained;
+    while(constrained.free>320*1024) {
+        uint64_t amount=constrained.free-320*1024;
+        if(amount>constrained.largest) amount=constrained.largest;
+        if(!amount || held==Q9A_MAX_MEMORY_BLOCKS) return 195;
+        pressure[held]=request_memory((uint32_t)amount,0);
+        if(pressure[held++].value<=0 || call(Q9A_MEMORY,(uintptr_t)&constrained,0).value) return 196;
+    }
+    loaded=call(Q9A_LOAD,(uintptr_t)"largest",4);
+    if(loaded.value<=0 || ((uint64_t)loaded.value&4095) ||
+        call(Q9A_MEMORY,(uintptr_t)&retained,0).value) return 197;
+    uint64_t used=constrained.free-retained.free;
+    if(used<262144 || used>262144+256 || call(Q9A_UNLINK,(uint64_t)loaded.value,0).value) return 198;
+    for(unsigned int i=0;i<held;i++)
+        if(return_memory((void *)(uintptr_t)pressure[i].value,(uint32_t)pressure[i].extra).value) return 198;
+    if(call(Q9A_MEMORY,(uintptr_t)&after,0).value || after.free!=before.free) return 198;
+    put("256 KiB module loaded with 320 KiB free; retained bytes ");number(used);put("\r\n");
     put("module loader PASS\r\n"); return 0;
 }
 static int loader_leak(void)

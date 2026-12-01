@@ -162,7 +162,13 @@ static uint32_t load_module_file(const char *name, uint32_t mode, Q9X_ModDirEntr
         error=module_link_error(candidates[0].entry?candidates[0].entry:&candidate);
     }
     for (uint32_t i=0;i<count;i++) if(candidates[i].entry) module_state[candidates[i].entry-modules].pinned=1;
-    if (!error && total) {
+    /* Transfer the input allocation only when every published image stays at
+       its existing offset; otherwise retain the aligned-copy fallback. */
+    int reuse=!error && !((uintptr_t)temporary&4095) && new_count==count && total && total<=temporary_size;
+    for(uint32_t i=0;reuse && i<count;i++)
+        if(candidates[i].source!=candidates[i].destination) reuse=0;
+    if(reuse) { allocation=temporary;allocation_size=temporary_size; }
+    if (!error && total && !reuse) {
         allocation_size=(size_t)total+4095;
         error=module_alloc(&allocation_size,&allocation);
     }
@@ -179,7 +185,7 @@ static uint32_t load_module_file(const char *name, uint32_t mode, Q9X_ModDirEntr
         for (uint32_t i=0;i<count;i++) if (!candidates[i].entry) {
             const struct module_candidate *candidate=&candidates[i];
             uint8_t *image=base+candidate->destination;
-            memcpy(image,(const uint8_t *)temporary+candidate->source,candidate->info.size);
+            if(!reuse) memcpy(image,(const uint8_t *)temporary+candidate->source,candidate->info.size);
             publish_code(image,candidate->info.size);
             error=Q9X_ModDirInsert(&directory,image,candidate->info.size,&candidates[i].entry);
             if(error) break;
@@ -198,6 +204,6 @@ static uint32_t load_module_file(const char *name, uint32_t mode, Q9X_ModDirEntr
     }
     if (error) *first=0;
     if(candidates && candidates!=&single) system_release(candidates,candidate_bytes);
-    if (temporary) (void)Q9X_ArenaFree(arena,temporary,temporary_size);
+    if (temporary && !reuse) (void)Q9X_ArenaFree(arena,temporary,temporary_size);
     return error;
 }

@@ -669,9 +669,26 @@ instead of 182,336. `tests/module_candidates_test.py` checks sizing and malforme
 length boundaries with ASan/UBSan; the integration suite runs a maximum-sized
 256 KiB program and verifies unload cleanup.
 
-Each new program gets a page-aligned copy in one arena allocation; data
-modules use 16-byte alignment within the same group. The group's
-members remain present while any member has an active reference. Nonsticky
+File input storage is page-aligned. Allocation temporarily reserves alignment
+headroom, then returns its unused prefix and suffix immediately; only the
+rounded file size remains allocated. If fragmentation prevents that reservation,
+the reader falls back to its original unaligned allocation.
+
+After validation, a file whose modules are all new and already match their
+planned offsets transfers its input buffer directly into the load group. This
+covers single modules and compatible bundles, avoiding a second allocation and
+image copy. Other files keep the copy path: programs get page-aligned copies;
+data modules use 16-byte alignment within the group. No module becomes visible
+before validation and directory reservation succeed. Failed publication frees
+the adopted buffer through the same group rollback path.
+
+`tests/module_storage_test.py` checks alignment at every arena offset, immediate
+slack reclamation, free-list coalescing and the low-memory fallback with
+ASan/UBSan. The integration suite loads a 256 KiB program with only 320 KiB free,
+checks that its retained storage is the file size plus link bookkeeping, and
+verifies all memory is returned on unlink.
+
+The group's members remain present while any member has an active reference. Nonsticky
 members retire at zero links; sticky members retire at logical -1. The entire
 group is removed only when every member is released, or when an idle group
 is reclaimed under memory/directory pressure. Private initialized data,

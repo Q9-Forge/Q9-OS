@@ -381,6 +381,11 @@ ordering, cancellation and transaction deadlines.
 Disk module loading sizes candidate metadata to the modules present in the file.
 A single-module load keeps its candidate on the stack, avoiding a temporary
 table that previously grew with file size. A maximum-size single-module load
-saves 182,336 arena bytes. Validation, page-aligned image copying and atomic
-bundle rollback remain in place. `tests/module_candidates_test.py` covers sizing
+saves 182,336 arena bytes. Validation and atomic bundle rollback remain in place. `tests/module_candidates_test.py` covers sizing
 and malformed tails; `tests/module_loading_test.py` includes a 256 KiB program.
+
+The reader now uses page-aligned input storage, returning alignment slack before
+reading the file. Single modules and compatible new-module bundles retain this
+buffer directly after validation. Other layouts keep the copy path. A 256 KiB
+module can load with 320 KiB free; it retains only 256 KiB plus link bookkeeping.
+`tests/module_storage_test.py` verifies alignment and low-memory fallback.
