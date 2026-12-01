@@ -78,3 +78,12 @@ with both directories set to `/dd` uses one shared 16-byte arena string.
 `tests/path_storage_test.py` checks inheritance, independent changes, parent
 exit, ChgDir retries/cancellation, name limits and allocation-failure cleanup
 under ASan/UBSan.
+
+Source organization: `ioman.c` owns adapter state and the module entry;
+`console_paths.h` supplies SCF-backed path operations; `remote_jobs.h` owns
+queued remote requests; `process_paths.h` owns inheritance and cleanup;
+`path_services.h` resolves names and dispatches path/directory services; and
+`device_attach.h` validates descriptors and attaches module backends. They
+are private implementation headers in one translation unit, retaining static
+linkage and optimization across the adapter. The source split preserves the
+packaged module bytes and all public/native interfaces.

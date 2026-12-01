@@ -429,3 +429,14 @@ At 1,024 equal-priority runnable tasks, maintenance node visits fall from
 The capped test pays one extra tail inspection per insertion (4,122,000 to
 4,124,000 visits at 1,024 tasks). Aging and higher-priority checks remain linear;
 these counts do not establish a corresponding wall-clock speedup.
+
+The runtime implementation is organized by responsibility. `runtime.c` owns
+shared runtime state, low-level validation and fault diagnostics;
+`runtime_devices.h` handles IOMan/ticker module attachment; `runtime_clock.h`
+handles RTC/wall-clock services; `syscall_dispatch.h` handles EL0 exceptions
+and native service dispatch; and `runtime_boot.h` validates the boot directory
+and starts the initial process. Module loading/lifecycle and process queues,
+signals and scheduling remain in their existing focused implementation headers.
+These private headers form one translation unit, preserving static linkage and
+compiler optimization across the runtime. A before/after build of this source
+split produced identical bytes for all 37 packaged kernel/system/program images.
