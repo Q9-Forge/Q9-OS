@@ -339,7 +339,7 @@ fields and a 24-level traversal bound impose limits described in ABI.md.
 `processes` in init selects the initial PID-table size, rather than a hard
 process limit. Descriptors and IOMan per-process path records are allocated from
 the system arena. Both PID indexes expand as needed; collected PIDs are reused.
-Compat bit 3 (`B_EXPTBL`, value 8) preserves a fixed kernel PID-table size.
+Compat bit 3 (`B_EXPTBL`, value 8) preserves fixed process/module table sizes.
 The default compatibility value is now zero, enabling expansion.
 
 The scheduler uses age-ordered ready queues and deadline-ordered sleep/wait
@@ -351,10 +351,18 @@ ownership is in `ioman/ioman_arm64/process_paths.h`.
 Run `python3 tests/process_queue_test.py` for randomized queue invariants with
 ASan/UBSan. Console tests exercise more than 16 concurrent processes, repeated
 cleanup and reuse; boot validation checks both expandable and fixed tables.
-The current 1 MiB arena, 64 module slots and 64 system paths remain limits.
+The current 1 MiB arena and 64 system paths remain limits; module slots expand.
 
 Modules marked sticky in their headers, or loaded with `load -s`, remain resident
 after their last active reference is released. `mdir` displays logical signed
 link counts, including -1 for released members of groups that remain resident.
 Init compat bit 0 ignores sticky retention. See ABI.md for grouped lifetime,
 permissions, reclaim and the effective directory attribute used by `load -s`.
+
+The module directory starts at 64 slots and expands with available arena memory.
+Per-process explicit module links are sparse resource records. Directory growth
+preserves primary pointers, retained references, sticky state and loaded groups.
+ARM64 `mdir` streams its listing without a 256-entry limit. Data modules are packed
+on 16-byte boundaries; executable modules keep page alignment. Run
+`python3 tests/module_table_test.py` and `python3 tests/module_loading_test.py`
+for relocation, allocation rollback and more-than-400-module coverage.

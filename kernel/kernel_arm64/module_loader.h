@@ -12,31 +12,31 @@ static void release_module_group(uint8_t *group, uint32_t size)
 static int sticky_module(const Q9X_ModDirEntry *entry)
 { return (entry->info.attributes&0x40) && !(init_config.compat&1); }
 static int32_t module_links(const Q9X_ModDirEntry *entry)
-{ return (int32_t)entry->link_count-sticky_debit[entry-modules]; }
+{ return (int32_t)entry->link_count-module_state[entry-modules].debit; }
 static void retire_boot_program(Q9X_ModDirEntry *entry)
 {
     unsigned int slot=(unsigned int)(entry-modules);
-    sticky_debit[slot]=module_pins[slot]=0; retained_module_links[slot]=0;
+    memset(&module_state[slot],0,sizeof(module_state[slot]));
     memset(entry,0,sizeof(*entry)); directory.count--;
 }
 static int group_idle(uint8_t *group, int pressure)
 {
-    for (unsigned int i=0;i<MAX_MODULES;i++) if (modules[i].module && modules[i].group==group) {
-        if (modules[i].link_count || module_pins[i]) return 0;
-        if (!pressure && sticky_module(&modules[i]) && !sticky_debit[i]) return 0;
+    for (unsigned int i=0;i<directory.capacity;i++) if (modules[i].module && modules[i].group==group) {
+        if (modules[i].link_count || module_state[i].pinned) return 0;
+        if (!pressure && sticky_module(&modules[i]) && !module_state[i].debit) return 0;
     }
     return 1;
 }
 static void drop_group(uint8_t *group, uint32_t size)
 {
-    for (unsigned int i=0;i<MAX_MODULES;i++)
+    for (unsigned int i=0;i<directory.capacity;i++)
         if (modules[i].module && modules[i].group==group) retire_boot_program(&modules[i]);
     release_module_group(group,size);
 }
 static int reclaim_modules(void)
 {
     int reclaimed=0;
-    for (unsigned int i=0;i<MAX_MODULES;i++) if (modules[i].module && modules[i].group &&
+    for (unsigned int i=0;i<directory.capacity;i++) if (modules[i].module && modules[i].group &&
         group_idle(modules[i].group,1)) {
         drop_group(modules[i].group,modules[i].group_size); reclaimed=1;
     }
@@ -48,6 +48,8 @@ static uint32_t module_alloc(size_t *size, void **address)
     if (error==Q9_ERR_MEMFUL && reclaim_modules()) error=Q9X_ArenaAlloc(arena,size,address);
     return error;
 }
+#include "module_table.h"
+
 /* A concatenated load is reclaimed only when every member is unused and released. */
 static uint32_t unlink_module(Q9X_ModDirEntry *entry)
 {
@@ -59,8 +61,8 @@ static uint32_t unlink_module(Q9X_ModDirEntry *entry)
 }
 static uint32_t unload_idle_sticky(Q9X_ModDirEntry *entry)
 {
-    if (!sticky_module(entry) || entry->link_count || sticky_debit[entry-modules]) return Q9_ERR_MODBSY;
-    sticky_debit[entry-modules]=1;
+    if (!sticky_module(entry) || entry->link_count || module_state[entry-modules].debit) return Q9_ERR_MODBSY;
+    module_state[entry-modules].debit=1;
     if (entry->group) {
         if (group_idle(entry->group,0)) drop_group(entry->group,entry->group_size);
     } else if (entry->info.type==Q9X_MT_PROGRAM) retire_boot_program(entry);
@@ -81,7 +83,7 @@ static uint32_t link_module(Q9X_ModDirEntry *entry)
 }
 static Q9X_ModDirEntry *module_at_index(uint64_t index)
 {
-    for (unsigned int i=0;i<MAX_MODULES;i++) if (modules[i].module) {
+    for (unsigned int i=0;i<directory.capacity;i++) if (modules[i].module) {
         if (!index) return &modules[i];
         index--;
     }
@@ -127,10 +129,14 @@ static uint32_t load_module_file(const char *name, uint32_t mode, Q9X_ModDirEntr
     io_req=(struct q9a_io_request){.pid=current->pid,.service=Q9A_I_CLOSE,.path=path};
     int64_t closed=io_service(&io_req);
     if (!error && closed<0) error=(uint32_t)-closed;
-    struct candidate { uint32_t source, destination; Q9X_ModuleInfo info; Q9X_ModDirEntry *entry; } candidates[MAX_MODULES];
+    struct candidate { uint32_t source, destination; Q9X_ModuleInfo info; Q9X_ModDirEntry *entry; };
+    uint32_t candidate_capacity=(uint32_t)size/92;
+    size_t candidate_bytes=(size_t)candidate_capacity*sizeof(struct candidate);
+    struct candidate *candidates=0;
+    if(!error) error=module_alloc(&candidate_bytes,(void **)&candidates);
     uint32_t count=0, total=0, new_count=0;
     for (uint32_t offset=0;!error && offset<(uint32_t)size;) {
-        if (count==MAX_MODULES) { error=Q9_ERR_DIRFUL; break; }
+        if (count==candidate_capacity) { error=Q9_ERR_BMID; break; }
         struct candidate *candidate=&candidates[count];
         const uint8_t *m=(const uint8_t *)temporary+offset;
         enum Q9X_ModuleError valid=Q9X_ValidateModule(m,(uint32_t)size-offset,&candidate->info);
@@ -146,7 +152,7 @@ static uint32_t load_module_file(const char *name, uint32_t mode, Q9X_ModDirEntr
         if (info->type==Q9X_MT_DATA && (info->stack_size || info->idata_offset || info->idref_offset || info->data_bias)) {
             error=Q9_ERR_BMID; break;
         }
-        candidate->source=offset; candidate->destination=total; candidate->entry=0;
+        candidate->source=offset; candidate->destination=0; candidate->entry=0;
         /* Reuse a resident module of this name/type, including a newer revision. */
         (void)Q9X_ModDirFind(&directory,(const char *)m+info->name_offset,info->type,&candidate->entry);
         for (uint32_t j=0;j<count;j++) {
@@ -155,24 +161,33 @@ static uint32_t load_module_file(const char *name, uint32_t mode, Q9X_ModDirEntr
                 (const char *)previous+candidates[j].info.name_offset)) { error=Q9_ERR_KWNMOD; break; }
         }
         if(error) break;
-        if (!candidate->entry) { new_count++; total+=(info->size+4095U)&~4095U; }
+        if (!candidate->entry) {
+            uint32_t alignment=info->type==Q9X_MT_PROGRAM?4096:16;
+            total=(total+alignment-1)&~(alignment-1);
+            candidate->destination=total;
+            total+=(info->size+15U)&~15U; new_count++;
+        }
         offset+=info->size; count++;
     }
     /* A resident first module cannot own a second allocation as its load group. */
     if (!error && new_count && candidates[0].entry) error=Q9_ERR_MODBSY;
-    for (uint32_t i=0;i<count;i++) if(candidates[i].entry) module_pins[candidates[i].entry-modules]=1;
-    if (!error && new_count>MAX_MODULES-directory.count) {
-        (void)reclaim_modules();
-        if (new_count>MAX_MODULES-directory.count) error=Q9_ERR_DIRFUL;
-    }
     /* Check linkability before changing the directory. */
     if (!error) {
         Q9X_ModDirEntry candidate={.module=(const uint8_t *)temporary,.info=candidates[0].info};
         error=module_link_error(candidates[0].entry?candidates[0].entry:&candidate);
     }
+    for (uint32_t i=0;i<count;i++) if(candidates[i].entry) module_state[candidates[i].entry-modules].pinned=1;
     if (!error && total) {
         allocation_size=(size_t)total+4095;
         error=module_alloc(&allocation_size,&allocation);
+    }
+    if (!error && new_count>directory.capacity-directory.count) {
+        (void)reclaim_modules();
+        uintptr_t old_base=(uintptr_t)modules;
+        error=reserve_module_slots(new_count);
+        if(!error && old_base!=(uintptr_t)modules)
+            for(uint32_t i=0;i<count;i++) if(candidates[i].entry)
+                candidates[i].entry=modules+((uintptr_t)candidates[i].entry-old_base)/sizeof(*modules);
     }
     if (!error) {
         uint8_t *base=(uint8_t *)(((uintptr_t)allocation+4095)&~(uintptr_t)4095);
@@ -189,14 +204,15 @@ static uint32_t load_module_file(const char *name, uint32_t mode, Q9X_ModDirEntr
     }
     if(!error && mark_sticky) for(uint32_t i=0;i<count;i++)
         candidates[i].entry->info.attributes|=0x40;
-    memset(module_pins,0,sizeof(module_pins));
+    for(unsigned int i=0;i<directory.capacity;i++) module_state[i].pinned=0;
     if (error && allocation) {
-        for (unsigned int i=0;i<MAX_MODULES;i++) if(modules[i].module && modules[i].group==allocation) {
+        for (unsigned int i=0;i<directory.capacity;i++) if(modules[i].module && modules[i].group==allocation) {
             retire_boot_program(&modules[i]);
         }
         release_module_group(allocation,(uint32_t)allocation_size); *first=0;
     }
     if (error) *first=0;
+    if(candidates) system_release(candidates,candidate_bytes);
     if (temporary) (void)Q9X_ArenaFree(arena,temporary,temporary_size);
     return error;
 }

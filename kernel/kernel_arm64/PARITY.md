@@ -56,6 +56,10 @@ background completion. SCF logical-unit interrupt/quit characters terminate
 reads with EOS_BSIG and deliver signals. Threads, daemon notifications and
 full terminal option/flow-control support remain gaps.
 
+Module entries expand beyond 64 slots with sparse per-process link resources;
+ARM64 mdir streams listings beyond its previous 256-entry buffer. Tests keep more
+than 400 modules resident across resizing and verify sticky/group cleanup.
+
 Process descriptors and IOMan per-process path records now come from the system
 arena. The kernel PID index starts at `m_procs`, expands when full, and honors
 `B_EXPTBL` when expansion is disabled. Ready processes use age-ordered linked
@@ -71,7 +75,7 @@ reuse, fixed-table compatibility and randomized queue invariants.
 | 2 | Events | F_EVENT and event/semaphore operations absent; init event count must be zero. | Named lifecycle, ownership, blocking/wake, timeout and signal-interruption tests. |
 | 3 | Time | F_TIME/F_STIME, rtvirt PL031 RTC and shared UTC date are implemented. Remaining: timezone/DST configuration, time adjustment, calendar services and absolute alarms. | Fixed-RTC boot, manual/no-clock cases, software/RTC updates, monotonic sleeps and calendar boundary tests. |
 | 4 | Module lifecycle | Sticky header/command attributes, zero-link caching and idle-group reclaim are implemented. Dependency tables, revision replacement, stream loading and disk-loaded system modules remain absent. Mixed groups with an already resident first member are rejected. | Reference-driven lifetime/rollback tests; explicit privileged-module attachment policy. |
-| 5 | System facilities | General device mounting, accounting, extension/cache lists and general table expansion absent. Process descriptors and PID indexes now grow dynamically; path/module capacities remain fixed. | Facility-specific tests and updated init validation. |
+| 5 | System facilities | General device mounting, accounting, extension/cache lists and general table expansion absent. Process descriptors, PID indexes and module entries now grow dynamically; system-path capacity remains fixed. | Facility-specific tests and updated init validation. |
 | 6 | Memory protection | MMU-off default; optional virt identity map provides cacheable RAM for KVM. Shared user arena still lacks per-process hardware isolation. | Per-process address spaces, immutable code mappings and fault isolation tests. |
 | 7 | Shell/tool coverage | Bootstrap shell lacks pipes, command lists, environment expansion and scripts; many shared tools remain unported. | Compare documented shell behavior and port canonical Q9-Tools sources with integration tests. |
 

@@ -21,8 +21,8 @@ static int loader_test(const struct q9a_fork_params *startup)
         call(Q9A_LINK,(uintptr_t)"probe",Q9A_LINK_KEEP|0x0102).value!=-221 ||
         call(Q9A_LINK,(uintptr_t)"probe",0x0102).value!=-221 ||
         call(Q9A_LOAD,0,0).value!=-225 || call(Q9A_UNLINK,1,0).value!=-221) return 162;
-    const char *bad[]={"bad-crc","bad-parity","old-abi","wrong-arch","truncated","bad-data","valid-then-bad","oversized","directory-full","duplicate-group","system-code"};
-    const int errors[]={232,236,234,234,205,234,232,205,206,231,234};
+    const char *bad[]={"bad-crc","bad-parity","old-abi","wrong-arch","truncated","bad-data","valid-then-bad","oversized","duplicate-group","system-code"};
+    const int errors[]={232,236,234,234,205,234,232,205,231,234};
     for(unsigned int i=0;i<sizeof(bad)/sizeof(bad[0]);i++) {
         struct result result=call(Q9A_LOAD,(uintptr_t)bad[i],0);
         if(result.value!=-errors[i]) { put("loader bad fixture ");put(bad[i]);put(" error ");number((uint64_t)-result.value);put("\r\n");return 163; }
@@ -106,4 +106,26 @@ static int sticky_unlink(void)
         call(Q9A_SUSER,0,0).value) return 187;
     if(call(Q9A_UNLINK,(uint64_t)loaded.value,0).value || loader_present("stickymod",0,0)) return 188;
     put("sticky address unlink PASS\r\n"); return 0;
+}
+
+static int loader_growth(void)
+{
+    struct result old=call(Q9A_LINK,(uintptr_t)"growth000",0);
+    struct result own=call(Q9A_LINK,(uintptr_t)"probe",0);
+    if(old.value<=0 || own.value<=0) return 190;
+    struct result loaded=call(Q9A_LOAD,(uintptr_t)"growth-b",4|Q9A_LOAD_KEEP|Q9A_LOAD_STICKY);
+    if(loaded.value<=0) return 191;
+    uint32_t links; uint64_t address;
+    if(!loader_present("growth000",&links,&address) || address!=(uint64_t)old.value || links!=2 ||
+        !loader_present("stickymod",&links,0) || links!=UINT32_MAX ||
+        !loader_present("stickyaux",&links,0) || links!=1) return 192;
+    struct result high=call(Q9A_LINK,(uintptr_t)"expanded299",0);
+    if(call(Q9A_SUSER,0,0).value) return 194;
+    struct result output=call(Q9A_I_CREATE,(uintptr_t)"/dd/growth-header",2);
+    if(output.value<0 || call3(Q9A_I_WRITE,(uint64_t)output.value,(uint64_t)high.value,4).value!=4 ||
+        call(Q9A_I_CLOSE,(uint64_t)output.value,0).value) return 195;
+    if(high.value<=0 || !loader_present("expanded299",&links,0) || links!=1 ||
+        call(Q9A_UNLINK,(uint64_t)own.value,0).value) return 193;
+    /* Exit must release old and high-slot explicit links after directory moves. */
+    put("module growth PASS\r\n");return 0;
 }

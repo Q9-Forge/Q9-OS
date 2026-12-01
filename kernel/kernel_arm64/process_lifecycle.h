@@ -136,8 +136,11 @@ static void end_process(struct process *p, uint32_t status)
     io.exit(io_state, p->pid);
     set_state(p,Q9A_ZOMBIE);
     p->status = status;
-    for (unsigned int i=0;i<MAX_MODULES;i++) while(p->module_links[i]) {
-        p->module_links[i]--; (void)unlink_module(&modules[i]);
+    while(p->module_links) {
+        struct module_reference *ref=p->module_links;
+        p->module_links=ref->next;
+        while(ref->count) { ref->count--; (void)unlink_module(&modules[ref->slot]); }
+        system_release(ref,sizeof(*ref));
     }
     (void)unlink_module(p->module);
     free_process_memory(p);

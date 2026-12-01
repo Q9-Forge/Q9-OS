@@ -180,7 +180,7 @@ Offsets below are relative to `m_exec`, and multibyte values are little-endian:
 | 0x46 / 0x48 / 0x4a | system priority / minimum priority / maximum age | unsigned 16-bit values; defaults 128 / 0 / 0 |
 | 0x4c / 0x4e | dispatch entries / CPU flags | 256 / 0 only |
 | 0x50–0x55 | time zone / version metadata | zone zero; version metadata reserved |
-| 0x56 | m_compat | default 0; optional 1: ignore sticky attributes; 4: skip clock initialization; 8: disable PID-table expansion |
+| 0x56 | m_compat | default 0; optional 1: ignore sticky attributes; 4: skip clock initialization; 8: disable process/module-table expansion |
 | 0x58 | max signals | 2–32 per process; default 32 |
 | 0x5a / 0x5e | pre-I/O list / cache list | empty; unsupported |
 | 0x62–0x75 | reserved | zero |
@@ -522,7 +522,7 @@ belong to no queue. Ready-queue aging and minimum-priority/maximum-age policies
 are preserved. Descriptor and path storage is returned on collection and exit,
 respectively; expanded PID pointer tables remain allocated for reuse. The system
 arena is still 1 MiB, so available RAM in that arena can limit processes before
-the PID range is exhausted. Module and system-path capacities remain fixed.
+the PID range is exhausted. Module storage grows independently; system-path capacity remains fixed.
 
 
 ## Signals and timed waits (execution ABI 0xa647)
@@ -621,7 +621,8 @@ Nonreentrant modules reject another link while busy; header read permissions
 are checked for non-superuser callers.
 
 The loader reads a sized RFM file in chunks of at most 4096 bytes. Maximum file
-size is 256 KiB and the module directory has 64 slots. Programs and data modules
+size is 256 KiB. The module directory starts at 64 slots and doubles as
+needed, unless `B_EXPTBL` disables expansion. Programs and data modules
 are supported; disk-loaded system modules/drivers, dependency tables,
 resident revision replacement and SCF stream loading are not yet
 supported. Existing same-name/type modules are reused. A mixed group whose
@@ -635,7 +636,8 @@ rejected. Concatenated files must consist entirely of valid modules, without
 trailing garbage or duplicate name/type pairs. Failure closes the path, frees
 staging/allocation memory and leaves the directory unchanged.
 
-Each new member gets a page-aligned copy in one arena allocation. The group's
+Each new program gets a page-aligned copy in one arena allocation; data
+modules use 16-byte alignment within the same group. The group's
 members remain present while any member has an active reference. Nonsticky
 members retire at zero links; sticky members retire at logical -1. The entire
 group is removed only when every member is released, or when an idle group
@@ -1021,3 +1023,29 @@ Validation: `tests/module_loading_test.py` checks header and command attributes,
 zero/-1 counts, relinking, data modules, address/name unlink, permission checks,
 group lifetime, memory pressure and directory pressure. Set `Q9A_STICKY_IGNORE=1`
 to exercise `B_GHOST`; `Q9A_STICKY_ONLY=1` runs only sticky scenarios.
+
+### Expandable module directory
+
+The ARM64 adapter continues to use Q9's shared module-directory implementation.
+When more slots are needed, it allocates a larger entry array and sticky/retained
+bookkeeping together, preserves indexes, rebases primary process pointers and
+then releases the old allocation. Explicit process-owned links use sparse resource
+records keyed by stable slot indexes; they impose no separate 64-module limit.
+Load candidates are allocated according to validated file-size bounds rather than
+using a fixed stack array. Reused candidate groups remain pinned during reclaim
+and resizing. A failed table allocation preserves the previous table and pointers.
+Group storage is allocated before table expansion to avoid enlarging the directory
+when the group itself cannot fit in memory.
+
+`mdir` streams entries through `q9_module_entry` instead of copying into its former
+256-entry ARM64 buffer. `_os_get_moddir` remains available for callers with their
+own sized buffers. Tables retain expanded storage for reuse; available arena memory
+and the per-file size limit still constrain loading. Compatibility bit `B_EXPTBL`
+keeps the initial directory capacity and returns E$DirFul when reclaim cannot free
+enough slots.
+
+Validation: `tests/module_table_test.py` checks allocation failure and relocation
+with ASan/UBSan. `tests/module_loading_test.py` loads over 400 modules while keeping
+primary references, explicit links, retained links and sticky debits alive across
+resizing, verifies listings beyond 256 entries, then unlinks/reclaims the groups.
+Set `Q9A_MODULE_FIXED=1` for a fixed-capacity rejection/rollback test.

@@ -23,10 +23,11 @@ extern void q9a_enter_user(struct frame *) __attribute__((noreturn));
 extern const uint8_t q9a_kernel_module[];
 static Q9X_Arena *arena;
 static Q9X_ModDir directory;
-static Q9X_ModDirEntry modules[MAX_MODULES];
-static uint16_t retained_module_links[MAX_MODULES];
-/* Active references stay unsigned; a sticky debit represents logical link -1. */
-static uint8_t sticky_debit[MAX_MODULES], module_pins[MAX_MODULES];
+#define INITIAL_MODULE_SLOTS 64U
+struct module_state { uint16_t retained; uint8_t debit, pinned; };
+static Q9X_ModDirEntry initial_modules[INITIAL_MODULE_SLOTS], *modules=initial_modules;
+static struct module_state initial_module_state[INITIAL_MODULE_SLOTS], *module_state=initial_module_state;
+static void *module_storage;
 static struct process **processes, *current, *retired_current;
 static unsigned int process_capacity;
 struct process_queue { struct process *head, *tail; };
@@ -89,8 +90,10 @@ static int user_range(const void *ptr, size_t n, int write)
         if (current->blocks[i].address && inside(p,n,(uintptr_t)current->blocks[i].address,current->blocks[i].size)) return 1;
     if (write) return 0;
     if (inside(p,n,(uintptr_t)current->image,current->image_size)) return 1;
-    for (unsigned int i=0;i<MAX_MODULES;i++)
-        if (current->module_links[i] && modules[i].module && inside(p,n,(uintptr_t)modules[i].module,modules[i].info.size)) return 1;
+    for(struct module_reference *ref=current->module_links;ref;ref=ref->next) {
+        const Q9X_ModDirEntry *m=&modules[ref->slot];
+        if(ref->count && m->module && inside(p,n,(uintptr_t)m->module,m->info.size)) return 1;
+    }
     return 0;
 }
 
@@ -157,7 +160,7 @@ static int link_io_module(void *context, const char *name, unsigned int type, st
 static void unlink_io_module(void *context, const struct q9a_module_view *view)
 {
     (void)context;
-    for (unsigned int i = 0; i < MAX_MODULES; i++) if (modules[i].module == view->image) {
+    for (unsigned int i = 0; i < directory.capacity; i++) if (modules[i].module == view->image) {
         Q9X_ModDirUnlink(&directory, &modules[i]); return;
     }
 }
@@ -533,6 +536,10 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         if (selector>UINT16_MAX || !user_string(name,(const char *)a,sizeof(name)) || !name[0]) break;
         int retain=(operation==Q9A_LOAD && (b&Q9A_LOAD_KEEP)) || (operation==Q9A_LINK && (b&Q9A_LINK_KEEP));
         if((retain || (operation==Q9A_LOAD && (b&Q9A_LOAD_STICKY))) && !superuser(current->owner)) { f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT; break; }
+        struct module_reference *spare=0;
+        if(!retain && !(spare=system_allocate(sizeof(*spare)))) {
+            f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_MEMFUL; break;
+        }
         uint32_t error;
         if (operation==Q9A_LOAD) {
             error=load_module_file(name,(uint32_t)b&~Q9A_LOAD_KEEP,&module);
@@ -542,9 +549,18 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
             if(!error && (selector&255) && (selector&255)!=module->info.language) error=Q9_ERR_MNF;
             if(!error) error=link_module(module);
         }
-        if(error) { f->x[0]=(uint64_t)(int64_t)-(int)error; break; }
-        if(retain) retained_module_links[module-modules]++;
-        else current->module_links[module-modules]++;
+        if(error) {
+            if(spare) system_release(spare,sizeof(*spare));
+            f->x[0]=(uint64_t)(int64_t)-(int)error; break;
+        }
+        if(retain) module_state[module-modules].retained++;
+        else {
+            uint32_t slot=(uint32_t)(module-modules);
+            struct module_reference *ref=current->module_links;
+            while(ref && ref->slot!=slot) ref=ref->next;
+            if(ref) { ref->count++; system_release(spare,sizeof(*spare)); }
+            else { spare->slot=slot; spare->count=1; spare->next=current->module_links; current->module_links=spare; }
+        }
         f->x[0]=(uintptr_t)module->module; f->x[1]=module->info.exec_offset?(uintptr_t)module->module+module->info.exec_offset:0;
         break;
     }
@@ -558,8 +574,14 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
             (void)Q9X_ModDirFind(&directory,name,0,&module);
         }
         if(b || !module) break;
-        if(current->module_links[module-modules]) current->module_links[module-modules]--;
-        else if(operation==Q9A_UNLOAD && superuser(current->owner) && retained_module_links[module-modules]) retained_module_links[module-modules]--;
+        struct module_reference **previous=&current->module_links;
+        while(*previous && (*previous)->slot!=(uint32_t)(module-modules)) previous=&(*previous)->next;
+        if(*previous) {
+            struct module_reference *ref=*previous;
+            if(!--ref->count) { *previous=ref->next; system_release(ref,sizeof(*ref)); }
+        }
+        else if(operation==Q9A_UNLOAD && superuser(current->owner) && module_state[module-modules].retained)
+            module_state[module-modules].retained--;
         else {
             if(operation==Q9A_UNLOAD || sticky_module(module)) {
                 if (module->link_count || (module->info.type!=Q9X_MT_PROGRAM &&
@@ -803,7 +825,7 @@ void q9a_start_runtime(Q9X_Arena *memory, uint64_t started, uint64_t frequency,
                        const struct q9a_boot_info *boot_info)
 {
     arena = memory; boot_counter = started; counter_frequency = frequency;
-    Q9X_ModDirInit(&directory, modules, MAX_MODULES);
+    Q9X_ModDirInit(&directory, modules, INITIAL_MODULE_SLOTS);
     Q9X_ModDirEntry *kernel;
     uint32_t kernel_size = read32(q9a_kernel_module + 4);
     if (kernel_size < 88 ||
@@ -812,9 +834,10 @@ void q9a_start_runtime(Q9X_Arena *memory, uint64_t started, uint64_t frequency,
         kernel->info.type != Q9X_MT_SYSTEM ||
         Q9X_ModDirLinkEntry(&directory, kernel) != Q9_ERR_OK) q9a_kernel_fault();
     if (!inside((uintptr_t)boot_info, sizeof(*boot_info), 0x40080000, 0x180000) ||
-        boot_info->magic != Q9A_BOOT_MAGIC || boot_info->count > MAX_MODULES - 1 ||
+        boot_info->magic != Q9A_BOOT_MAGIC || boot_info->count > 0x180000/sizeof(*boot_info->modules) ||
         !inside((uintptr_t)boot_info->modules, boot_info->count * sizeof(*boot_info->modules),
                 0x40080000, 0x180000)) q9a_kernel_fault();
+    if(reserve_module_slots((uint32_t)boot_info->count)) q9a_kernel_fault();
     for (uint64_t i = 0; i < boot_info->count; i++) {
         const uint8_t *m = boot_info->modules[i].start;
         uintptr_t end = (uintptr_t)boot_info->modules[i].end;

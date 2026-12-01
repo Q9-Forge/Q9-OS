@@ -4,7 +4,6 @@
 #include "abi.h"
 #include "io.h"
 #include "q9x86_moddir.h"
-#define MAX_MODULES 64
 struct frame { uint64_t x[31], sp, pc, pstate; };
 _Static_assert(sizeof(struct frame) == 272, "context.S frame layout");
 #define MAX_SIGNALS 32
@@ -15,6 +14,7 @@ struct intercept_context {
     uint32_t state, pending, legacy, events;
 };
 struct user_block { void *address; size_t size; };
+struct module_reference { struct module_reference *next; uint32_t slot; uint16_t count; };
 struct process {
     struct process *queue_prev, *queue_next;
     struct frame frame;
@@ -36,7 +36,7 @@ struct process {
     struct user_block blocks[Q9A_MAX_MEMORY_BLOCKS];
     uint64_t calls, io_calls, user_cycles, system_cycles, preemptions, created_at, last_service, read_bytes, written_bytes;
     Q9X_ModDirEntry *module;
-    uint16_t module_links[MAX_MODULES];
+    struct module_reference *module_links;
     uintptr_t module_address;
     char module_name[32];
 };

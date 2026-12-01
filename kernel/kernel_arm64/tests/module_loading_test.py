@@ -21,8 +21,10 @@ server_binary = Path(os.environ.get('Q9A_DRIVEWIRE_SERVER', root.parents[2]/'Dri
 if not server_binary.is_file(): raise SystemExit('Build DriveWire/swift first or set Q9A_DRIVEWIRE_SERVER')
 out = Path(os.environ.get('Q9A_LOAD_TEST_OUT',root/'build/module-loading-test')); out.mkdir(parents=True, exist_ok=True)
 env={**os.environ,'Q9A_LOAD_TEST':'1','Q9A_RESIDENT_COMMANDS':'core'}
-if os.environ.get('Q9A_STICKY_IGNORE')=='1':
-    config=json.loads((root/'init/default.json').read_text());config['compat']|=1
+if os.environ.get('Q9A_STICKY_IGNORE')=='1' or os.environ.get('Q9A_MODULE_FIXED')=='1':
+    config=json.loads((root/'init/default.json').read_text())
+    if os.environ.get('Q9A_STICKY_IGNORE')=='1': config['compat']|=1
+    if os.environ.get('Q9A_MODULE_FIXED')=='1': config['compat']|=8
     config_path=out/'ignore-sticky.json';config_path.write_text(json.dumps(config))
     env['Q9A_INIT_CONFIG']=str(config_path)
 subprocess.run(['sh',str(root/'build.sh'),str(out)],check=True,env=env)
@@ -50,6 +52,8 @@ with tempfile.TemporaryDirectory() as tmp:
         struct.pack_into('<I',m,12,88)
         struct.pack_into('<HHHH',m,16,0x555,0x0400,0x8000,1)
         return seal(m)
+    fixtures['growth-a']=b''.join(data_module(f'growth{i:03d}') for i in range(96))
+    fixtures['growth-b']=b''.join(data_module(f'expanded{i:03d}') for i in range(300))
     fixtures['directory-full']=b''.join(data_module(f'data{i:03d}') for i in range(50))
     fixtures['duplicate-group']=hello+hello
     fixtures['system-code']=(out/'modules/ioman.mod').read_bytes()
@@ -65,9 +69,11 @@ with tempfile.TemporaryDirectory() as tmp:
     sticky_aux=sticky_program(other,'stickyaux')
     fixtures['sticky-single']=sticky
     fixtures['sticky-pair']=sticky+sticky_aux
+    fixtures['growth-b']+=data_module('growth000')+sticky_aux
     fixtures['sticky-mixed']=sticky+sticky_program(other,'stickyaux',False)
     sticky_data=bytearray(data_module('stickydata'));struct.pack_into('<H',sticky_data,20,0x4000)
     fixtures['sticky-data']=seal(sticky_data)
+    fixtures['growth-b']+=fixtures['sticky-data']
 
     fixtures['halt']=(out/'modules/halt.mod').read_bytes()
     owned=bytearray((out/'modules/probe.mod').read_bytes())
@@ -145,6 +151,12 @@ with tempfile.TemporaryDirectory() as tmp:
             return {row[-1]:int(row[-2]) for row in rows if len(row)==9 and re.fullmatch(rb'[0-9a-f]{16}',row[0])}
         expect(b'q9> ')
         assert command('pwd -x')==b'/dd/CMDS\r\n'
+        if os.environ.get('Q9A_MODULE_FIXED')=='1':
+            assert b'Error #000:206' in command('load growth-a')
+            assert not any(name.startswith(b'growth') for name in module_links())
+            qemu.stdin.write(b'halt\r');qemu.stdin.flush();qemu.wait(timeout=5)
+            print('PASS B_EXPTBL prevents module-table growth without partial insertion')
+            raise SystemExit(0)
         # Sticky zero-link residency, forced retirement and indivisible group pressure.
         ignore_sticky=os.environ.get('Q9A_STICKY_IGNORE')=='1'
         assert b'diskhello: cache' in command('sticky-single cache')
@@ -447,6 +459,32 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'unlink' not in module_links()
         assert not {b'load',b'link',b'unlink'}.intersection(module_links())
 
+        # Expand across 64, 128 and 256 entries while references and a sticky debit survive.
+        assert command('load -l growth-a')==b'growth-a\r\n'
+        assert command('load -s -l sticky-pair')==b'sticky-pair\r\n'
+        assert command('unlink stickymod')==b'' and command('unlink stickymod')==b''
+        assert command('link stickyaux')==b''
+        assert command('load -l sticky-data')==b'sticky-data\r\n'
+        assert command('unlink stickydata')==b''
+        result=command('probe module-growth')
+        assert b'module growth PASS' in result and b'Exit status' not in result,result
+        grown=module_links()
+        assert (share/'DD/growth-header').read_bytes()[:2]==b'\x79\xff'
+        assert len(grown)>400 and grown[b'growth000']==1 and grown[b'expanded299']==0
+        assert grown[b'stickymod']==-1 and grown[b'stickyaux']==1 and grown[b'stickydata']==0
+        assert b'expanded299' in command('mdir -u')
+        assert command('link expanded299')==b''
+        assert module_links()[b'expanded299']==1
+        assert command('unlink expanded299')==b''
+        assert command('unlink stickyaux')==b'' and command('unlink stickyaux')==b''
+        assert command('unlink stickydata')==b''
+        assert command('unlink growth000')==b'' and command('unlink growth000')==b''
+        assert command('unlink expanded000')==b''
+        assert b'sticky pressure PASS' in command('probe sticky-pressure')
+        cleaned=module_links()
+        assert not any(name.startswith((b'growth',b'expanded',b'sticky')) for name in cleaned)
+        assert b'process services PASS' in command('probe process')
+
         assert module_links()[b'halt']==0
         assert command('unlink halt')==b''
         assert b'halt' not in module_links()
@@ -476,7 +514,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'Cannot fork command' in command('diskhello offline')
         assert b'shell:' in command('help')
         qemu.stdin.write(b'halt\r'); qemu.stdin.flush(); qemu.wait(timeout=5)
-        print('PASS typed directory deletion/deldir, file creation/makdir, user memory and process services, disk lookup, native ABI validation, links/groups, private data, rollback, cleanup and offline recovery')
+        print('PASS expandable module tables (>400 entries), sticky references/reclaim, typed directory deletion/deldir, file creation/makdir, user memory and process services, disk lookup, native ABI validation, links/groups, private data, rollback, cleanup and offline recovery')
     finally:
         if qemu and qemu.poll() is None: qemu.terminate(); qemu.wait(timeout=5)
         if server.poll() is None: server.terminate(); server.wait(timeout=5)
