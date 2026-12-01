@@ -17,12 +17,19 @@ static struct q9a_rfm_job *remote_job(struct state *s,unsigned int operation,uns
     case Q9R_INFO:case Q9R_DESCRIPTOR:data_size=count;break;
     default:break;
     }
-    j=s->deps.allocate(sizeof(*j)+data_size);
+    size_t name_size=0;
+    if(name) {
+        while(name_size<256 && name[name_size]) name_size++;
+        if(name_size==256) { s->error=-215;return 0; }
+        name_size++; /* Include the terminator in owned storage. */
+    }
+    j=s->deps.allocate(sizeof(*j)+data_size+name_size);
     if(!j) { s->error=-207;return 0; }
     j->data_size=data_size;j->data=data_size?(unsigned char *)(j+1):0;
     j->token=s->token;j->operation=operation;j->path=path;j->count=count;j->argument=argument;
     j->value=value;j->mode=mode;j->permissions=permissions;j->initial_size=initial_size;
-    if(name) { unsigned int i=0;do { j->name[i]=name[i]; } while(name[i++] && i<sizeof(j->name)); }
+    j->name_size=name_size;j->name=name_size?(char *)(j+1)+data_size:0;
+    if(name_size) memcpy(j->name,name,name_size);
     if(count && (operation==Q9R_WRITE || operation==Q9R_WRITLN)) memcpy(j->data,s->buffer,count);
     p->pending=j;s->remote.submit(s->deps.remote_state,j);return j;
 }
@@ -33,7 +40,7 @@ static int finish_remote(struct state *s,struct q9a_rfm_job *j,void *buffer,unsi
     int result=j->result;
     if(result>=0 && buffer && count) memcpy(buffer,j->data,count);
     if(result>=0 && value) *value=j->value;
-    s->caller->pending=0;s->deps.release(j,sizeof(*j)+j->data_size);return result;
+    s->caller->pending=0;s->deps.release(j,sizeof(*j)+j->data_size+j->name_size);return result;
 }
 static void detached_close(struct state *s,unsigned int path)
 { s->deferred_closes|=1U<<path;s->remote_used[path]=2; }
@@ -54,7 +61,7 @@ static void cancel_remote(struct state *s,struct process_paths *p)
         s->remote_used[j->path]=0;
         if(j->result==0 && j->done) detached_close(s,j->path);
     }
-    p->pending=0;s->deps.release(j,sizeof(*j)+j->data_size);
+    p->pending=0;s->deps.release(j,sizeof(*j)+j->data_size+j->name_size);
 }
 static int remote_ready(void *ctx,uint32_t pid,uint64_t token)
 {

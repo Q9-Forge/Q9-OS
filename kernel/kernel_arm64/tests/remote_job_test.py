@@ -41,9 +41,15 @@ int main(void) {
     unsigned char input[4096],output[4096];memset(input,0x5a,sizeof(input));s.buffer=input;
     const unsigned int controls[]={Q9R_OPEN,Q9R_CLOSE,Q9R_SEEK,Q9R_STATUS,Q9R_REMOVE,Q9R_MKDIR,Q9R_SETSTAT};
     for(unsigned int i=0;i<sizeof(controls)/sizeof(*controls);i++) {
-        struct q9a_rfm_job *j=remote_job(&s,controls[i],2,"/dd/example",0,0,0,0,0,0);
-        assert(j && requested==sizeof(*j) && !j->data && !j->data_size);
-        assert(!strcmp(j->name,"/dd/example"));
+        int named=controls[i]==Q9R_OPEN || controls[i]==Q9R_REMOVE || controls[i]==Q9R_MKDIR;
+        char name[]="/dd/example";
+        struct q9a_rfm_job *j=remote_job(&s,controls[i],2,named?name:0,0,0,0,0,0,0);
+        assert(j && requested==sizeof(*j)+(named?sizeof(name):0) && !j->data && !j->data_size);
+        assert(j->name_size==(named?sizeof(name):0));
+        if(named) {
+            name[1]='X';assert(!strcmp(j->name,"/dd/example"));
+            assert(j->name==(char *)(j+1));
+        } else assert(!j->name);
         unsigned int before=allocations;
         assert(remote_job(&s,controls[i],2,0,0,0,0,0,0,0)==j && allocations==before);
         assert(finish_remote(&s,j,0,0,0)==Q9A_IO_AGAIN && live);
@@ -56,7 +62,7 @@ int main(void) {
             unsigned int n=sizes[k];
             if((ops[i]==Q9R_INFO && n!=256) || (ops[i]==Q9R_DESCRIPTOR && n>256)) continue;
             struct q9a_rfm_job *j=remote_job(&s,ops[i],2,0,n,0,0,0,0,0);
-            assert(j && live_size==sizeof(*j)+n && j->data_size==n);
+            assert(j && live_size==sizeof(*j)+n && j->data_size==n && !j->name && !j->name_size);
             assert(j->data==(n?(unsigned char *)(j+1):0));
             if(n && (ops[i]==Q9R_WRITE || ops[i]==Q9R_WRITLN)) {
                 input[0]=0;assert(j->data[0]==0x5a);input[0]=0x5a;
@@ -82,12 +88,22 @@ int main(void) {
         cancel_remote(&s,&p);assert(!live && !p.pending);
     }
     assert(cancellations==2);
+    /* Path boundaries include the terminator; overlong input allocates nothing. */
+    char longest[257];memset(longest,'a',sizeof(longest));longest[255]=0;
+    struct q9a_rfm_job *j=remote_job(&s,Q9R_REMOVE,2,longest,0,0,0,0,0,0);
+    assert(j && j->name_size==256 && live_size==sizeof(*j)+256 && !strcmp(j->name,longest));
+    cancel_remote(&s,&p);assert(!live && !p.pending);
     unsigned int before=submissions;
+    longest[255]='a';longest[256]=0;
+    assert(!remote_job(&s,Q9R_REMOVE,2,longest,0,0,0,0,0,0));
+    assert(s.error==-215 && !live && !p.pending && submissions==before);
     fail=1;assert(!remote_job(&s,Q9R_READ,2,0,4096,0,0,0,0,0));
+    assert(s.error==-207 && !p.pending && !live && submissions==before);
+    assert(!remote_job(&s,Q9R_OPEN,2,"/dd/example",0,0,0,0,0,0));
     assert(s.error==-207 && !p.pending && !live && submissions==before);
     fail=0;assert(!remote_job(&s,Q9R_READ,2,0,4097,0,0,0,0,0));
     assert(s.error==-225 && !p.pending && submissions==before);
-    printf("PASS remote jobs: control %zu bytes (was 4408), payload-sized storage, ownership, cancellation and allocation failure; ASan/UBSan\n",sizeof(struct q9a_rfm_job));
+    printf("PASS remote jobs: unnamed header %zu bytes (was 328), exact pathname/payload storage, ownership, cancellation and allocation failure; ASan/UBSan\n",sizeof(struct q9a_rfm_job));
     return 0;
 }
 ''')
