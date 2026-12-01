@@ -299,6 +299,12 @@ static Q9DbgScratch g_q9dbgScratch;
 #define Q9DBG_NAME_ADDR_LIMIT 0xff000000UL   // I/O above: never read as a name
 #endif
 #ifndef Q9DBG_SAVED_A0
+//-------------------------------------------------------------------------------------------------
+// Function:     GetBE32
+// Description:  Reads a big-endian long byte by byte, so the address may be odd.
+// Parameter:    Q9_u32 addr                      address
+// Return:       Q9_u32                           value
+//-------------------------------------------------------------------------------------------------
 static Q9_u32 GetBE32(Q9_u32 addr)
 {
     return ((Q9_u32)Q9M_GetU8(addr) << 24) | ((Q9_u32)Q9M_GetU8(addr + 1) << 16) |

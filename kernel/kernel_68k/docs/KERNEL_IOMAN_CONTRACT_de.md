@@ -1,6 +1,6 @@
 # Aufruf- und Rückgabevertrag Kernel ↔ I/O-Manager
 
-Englische Originalfassung: [KERNEL_IOMAN_CONTRACT.md](KERNEL_IOMAN_CONTRACT.md)
+Englische Hauptfassung: [KERNEL_IOMAN_CONTRACT.md](KERNEL_IOMAN_CONTRACT.md)
 
 Dieses Dokument beschreibt den Vertrag, wie ihn `q9m68k_entry.a` umsetzt (`Q9M_TrapCallExternal`,
 `Q9M_TrapExtInvoke`, `Q9M_TrapTryManagerPathIO`, `Q9M_TrapManagerPathBookkeeping`). Ein I/O-Manager
@@ -71,7 +71,7 @@ gewöhnliches `Q$Close` abgesetzt.
    Registerschnittstelle wie bei einem Treiber angebunden (A1, A2, D0, D2 → Carry/D1.w).
 6. Dienste, die Systemcode direkt über die System-Dispatch-Tabelle aufruft (`pea`, `move.l
    code*4(a3),-(sp)`, `rts`), bekommen keinen eigenen Rahmen: A5 ist, was der Aufrufer gerade hat,
-   meist der Rahmen des Benutzeraufrufs, den er bedient. Die Referenz-Dateimanager SCF, RBF und der
+   meist der Rahmen des Benutzeraufrufs, den er bedient. Die Dateimanager SCF, RBF und der
    Pipe-Manager tun das mit `Q$IOQu` ($2B); ein solcher Dienst nimmt seine Eingaben aus den
    Registern, darf keinen Rahmen schreiben und erhält alle Register. (Ihre übrigen Aufrufe des
    Managers, `Q$Attach`, `Q$Detach`, `Q$Write`, `Q$WritLn`, laufen über den TRAP.)
@@ -80,7 +80,7 @@ gewöhnliches `Q$Close` abgesetzt.
    den aktuellen Prozess zum Besitzer (Rückgabe bei seinem `Q$Exit`). Statische Gerätedaten,
    Pfaddeskriptoren und Puffer überleben deshalb den Prozess, während dessen Aufruf sie angefordert
    wurden.
-8. Der Systemzustand wird wie bei OS-9 nicht verdrängt: Solange ein Prozess in einem externen
+8. Der Systemzustand wird nicht verdrängt: Solange ein Prozess in einem externen
    Dienst steckt (Verdrängungszähler `$3AC` des Prozessdeskriptors > 0; der Trap-Pfad erhöht ihn um
    den Handler, die Dateimanager um Treiberaufrufe), schaltet der Timer nicht von ihm weg und
    `Q$AProc` schaltet nicht sofort um; die Umschaltung folgt beim ersten Tick nach dem Dienst. Der
@@ -89,8 +89,8 @@ gewöhnliches `Q$Close` abgesetzt.
 9. `Q$SGetSt` ($92) bekommt in `D0.w` eine Systempfadnummer, keinen Prozesspfad. Hat der Manager
    den Dienst angemeldet, gibt der Trap-Pfad jeden Aufruf an ihn weiter, ohne die Pfadtabelle des
    Prozesses anzusehen; der eigene Handler des Kernels gilt nur, solange kein Manager ihn anmeldet.
-10. Systemzustand. Wie bei OS-9 ist ein TRAP aus dem Benutzermodus (Supervisor-Bit gelöscht;
-    jedes Programm läuft im Benutzermodus, docs/USER_STATE_PLAN_de.md) Benutzerzustand. Ein TRAP
+10. Systemzustand. Ein TRAP aus dem Benutzermodus (Supervisor-Bit gelöscht; jedes Programm läuft
+    im Benutzermodus, docs/USER_STATE_PLAN_de.md) ist Benutzerzustand. Ein TRAP
     aus dem Supervisor-Modus gilt als Aufruf aus dem Systemzustand, wenn der Aufrufer selbst ein
     Dienst ist: ein eigener Kernel-Handler (verschachtelter TRAP) oder ein externer
     (Verdrängungszähler `$3AC` > 0); Kernelprozesse auf oberster Ebene (Idle, eingebaute

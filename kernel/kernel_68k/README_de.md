@@ -4,7 +4,7 @@ Q9-Kernel für den 68k (Modulname `q9kernel`, Systemmodul). C-Quellen `q9m68k_*.
 Assemblerteil `q9m68k_entry.a` (Modulkopf, Trap-Dispatcher, Diensteinsprünge, Exception- und
 Interrupt-Handler, Prozesswechsel).
 
-Englische Originalfassung: [README.md](README.md)
+Englische Hauptfassung: [README.md](README.md)
 
 | Ordner / Datei | Inhalt |
 |---|---|
@@ -14,7 +14,7 @@ Englische Originalfassung: [README.md](README.md)
 | `tests/` | Hosttests `test_q9m68k_*.c` (30 Reihen) und `run_hosttests.sh` |
 | `tests/modules/` | Testprogramme und -module für den Emulator (28, Assembler) |
 | `tools/` | Bauprüfungen, Bootdatei, Emulator-Regression, Trace- und Debug-Werkzeuge |
-| `docs/` | [Speicherbelegung](docs/KERNEL_MEMORY_MAP_de.md), [Prozessdeskriptor](docs/KERNEL_PROCESS_DESCRIPTOR_de.md), [Q$SetSys-Variablen](docs/KERNEL_SETSYS_VARIABLES_de.md), [I/O-Manager-Vertrag](docs/KERNEL_IOMAN_CONTRACT_de.md), [Debug-Konzept](docs/DEBUG_CONCEPT_de.md) |
+| `docs/` | [Speicherbelegung](docs/KERNEL_MEMORY_MAP_de.md), [Prozessdeskriptor](docs/KERNEL_PROCESS_DESCRIPTOR_de.md), [Q$SetSys-Variablen](docs/KERNEL_SETSYS_VARIABLES_de.md), [I/O-Manager-Vertrag](docs/KERNEL_IOMAN_CONTRACT_de.md), [Debug-Konzept](docs/DEBUG_CONCEPT_de.md), [Sperrliste](docs/REFERENCE_BLOCKLIST_de.md) |
 
 ## Bauen
 

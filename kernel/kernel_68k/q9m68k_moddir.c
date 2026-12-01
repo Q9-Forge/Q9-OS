@@ -190,11 +190,24 @@ static Q9_u32 Q9M_ReadU32BE(const Q9_u8 *p)
 static void Q9M_SetU8(Q9_u32 addr, Q9_u8 value) { *(volatile Q9_u8 *)addr = value; }
 static Q9_u8 Q9M_GetU8Raw(Q9_u32 addr) { return *(volatile Q9_u8 *)addr; }
 
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9M_ModDirSetU16
+// Description:  Writes a word to an absolute address (field of a module directory entry).
+// Parameter:    Q9_u32 addr                      address
+//               Q9_u16 value                     value
+// Return:       void
+//-------------------------------------------------------------------------------------------------
 static void Q9M_ModDirSetU16(Q9_u32 addr, Q9_u16 value)
 {
     *(volatile Q9_u16 *)addr = value;
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9M_ModDirGetU16
+// Description:  Reads a word from an absolute address (field of a module directory entry).
+// Parameter:    Q9_u32 addr                      address
+// Return:       Q9_u16                           value
+//-------------------------------------------------------------------------------------------------
 static Q9_u16 Q9M_ModDirGetU16(Q9_u32 addr)
 {
     return *(volatile Q9_u16 *)addr;

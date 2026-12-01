@@ -28,7 +28,7 @@
 // - Process descriptor: fields $000..$3FF, then the system stack of the process. External
 //   modules work on fields far into the descriptor (the process path table at $168, a
 //   pre-emption counter at $3AC), so the fields part has the full compatible size. Only the I/O
-//   area is laid out compatibly; the rest is the kernel's own. Size as in the reference kernel:
+//   area is laid out compatibly; the rest is the kernel's own. Size:
 //   D_ProcSz = $400 + stack size (init $7E, at least Q9M_SYSSTK_MIN), rounded up; the C kernel
 //   adds Q9M_SYSSTK_RESERVE (q9m68k_config.h).
 // - Path descriptor: 256 bytes. An I/O manager copies the device options to +$80 (up to $80
@@ -146,7 +146,7 @@ static void Q9M_BuildFreeList(Q9_u32 base, Q9_u32 slotSize, Q9_u32 count, Q9_u32
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9M_ProcDescSizeFromInit
-// Description:  Size of a process descriptor from the init module, as the reference kernel:
+// Description:  Size of a process descriptor from the init module:
 //               $400 + system stack size, rounded up. A stack size below Q9M_SYSSTK_MIN (or an
 //               init module too short to hold it) is replaced by the minimum.
 // Parameter:    const Q9_u8 *initMod             init module

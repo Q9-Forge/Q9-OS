@@ -408,8 +408,8 @@ void Q9M_CInit(void)
 
                 // Dispatch tables, module directory, process and path pools (q9m68k_tables.c).
                 // The descriptor size (D_ProcSz) comes from the system stack size of the init
-                // module; a value below the minimum is ignored with the warning of the
-                // reference kernel.
+                // module; a value below the minimum is ignored with a warning
+                // (Q9M_DiagSysStkWarn).
                 {
                     Q9_u32 tablesRc = Q9M_SetupTables(initMod, initAvailableLen);
 

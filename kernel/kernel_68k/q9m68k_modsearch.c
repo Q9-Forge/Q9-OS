@@ -43,6 +43,12 @@ extern int Q9M_ValidModuleHeader(const Q9_u8 *addr, Q9_u32 availableLen);  // q9
 // the bound only protects against a missing or damaged end mark.
 #define Q9M_MAX_REGIONS 64
 
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9M_ReadU32BE
+// Description:  Reads a big-endian long from a byte buffer, independent of alignment.
+// Parameter:    const Q9_u8 *p                   first byte
+// Return:       Q9_u32                           value
+//-------------------------------------------------------------------------------------------------
 static Q9_u32 Q9M_ReadU32BE(const Q9_u8 *p)
 {
     return ((Q9_u32)p[0] << 24) | ((Q9_u32)p[1] << 16) |

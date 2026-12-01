@@ -204,7 +204,7 @@ Q9M_IT_DUART_Handler:
         rts
 
 *--------------------------------------------------------------------------------------------------
-* Function:     Q9M_ITReport
+* Function:     Q9M_ITReportOk / Q9M_ITReportErr / Q9M_ITReportTicks (entries of Q9M_ITReport)
 * Description:  Writes name + tag + four hex digits + CR to path 1 (entries ...Ok, ...Err and
 *               ...Ticks select the tag).
 * Parameter:    A0 name, A2 tag, D2.w value

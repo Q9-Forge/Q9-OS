@@ -24,7 +24,7 @@
 // - Tick = 10 ms (board timer), time slice = Q9M_SCHED_TSLICE ticks (2).
 // - Q$AProc can hand the CPU to a process of higher priority at once (Q9M_SchedCommitPreempt);
 //   preemption on wake-up from sleep, wait or signals is not done yet.
-// - System state is not preempted, as in OS-9: while the running process is inside a service
+// - System state is not preempted: while the running process is inside a service
 //   of the I/O manager or a file manager (pre-emption counter at $3AC > 0, raised by the trap
 //   path around every external service and by the file managers around driver calls), the
 //   switch waits; the slice stays 0, so the first tick after the service switches. The
