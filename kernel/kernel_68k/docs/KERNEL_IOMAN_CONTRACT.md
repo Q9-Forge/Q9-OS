@@ -71,7 +71,7 @@ path.
    interface like a driver (A1, A2, D0, D2 → carry/D1.w).
 6. Services that system code calls directly through the system dispatch table (`pea`, `move.l
    code*4(a3),-(sp)`, `rts`) get no frame of their own: A5 is whatever the caller had, usually
-   the frame of the user call it serves. The reference file managers SCF, RBF and the pipe
+   the frame of the user call it serves. The file managers SCF, RBF and the pipe
    manager do this with `Q$IOQu` ($2B); such a service takes its input from the registers, must
    not write a frame and keeps all registers. (Their other calls of the manager, `Q$Attach`,
    `Q$Detach`, `Q$Write`, `Q$WritLn`, go through the TRAP.)
@@ -79,7 +79,7 @@ path.
    belongs to the system, not to the process that is current: only a TRAP from user state makes
    the current process the owner (returned at its `Q$Exit`). Device static storage, path
    descriptors and buffers therefore survive the process during whose call they were requested.
-8. System state is not preempted, as in OS-9: while a process is inside an external service
+8. System state is not preempted: while a process is inside an external service
    (pre-emption counter `$3AC` of the process descriptor > 0; the trap path raises it around
    the handler, the file managers around driver calls), the timer does not switch away from it
    and `Q$AProc` does not switch at once; the switch follows at the first tick after the
@@ -88,7 +88,7 @@ path.
 9. `Q$SGetSt` ($92) takes a system path number in `D0.w`, not a process path. When the manager
    installs it, the trap path passes every call to the manager without looking at the process
    path table; the kernel's own handler is used only while no manager has installed it.
-10. System state. As in OS-9 a TRAP from user mode (supervisor bit clear; every program runs in
+10. System state. A TRAP from user mode (supervisor bit clear; every program runs in
     user mode, docs/USER_STATE_PLAN.md) is user state. A TRAP from supervisor mode counts as
     system state when the caller is a service itself: an own kernel handler (nested TRAP) or an
     external one (pre-emption counter `$3AC` > 0); kernel processes at their top level (idle,

@@ -202,7 +202,8 @@ Q9M_TTHandler:
         dc.w    $001e                            * Q$RTE
 
 *--------------------------------------------------------------------------------------------------
-* Function:     Q9M_TTReport
+* Function:     Q9M_TTReportOk / Q9M_TTReportRate / Q9M_TTReportErr / Q9M_TTReportTicks
+*               (entries of Q9M_TTReport)
 * Description:  Writes name + tag + four hex digits + CR to path 1 (entries ...Ok, ...Rate, ...Err
 *               and ...Ticks select the tag).
 * Parameter:    A0 name, A2 tag, D2.w value

@@ -1,6 +1,6 @@
 # Q$SetSys: Einordnung der Systemglobals
 
-Englische Originalfassung mit der vollständigen Tabelle:
+Englische Hauptfassung mit der vollständigen Tabelle:
 [KERNEL_SETSYS_VARIABLES.md](KERNEL_SETSYS_VARIABLES.md)
 
 `Q$SetSys` liest und ändert Systemglobals über ihren Offset (`D0.w`, `D1` = Größe 1/2/4 plus Bit 31

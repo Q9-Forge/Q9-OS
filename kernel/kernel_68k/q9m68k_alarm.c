@@ -231,6 +231,12 @@ int Q9M_AlarmReset(Q9_u32 id, Q9_u16 signal, Q9_u32 ticks,
 #endif
 
 #ifndef Q9M_TEST_RTC_OVERRIDE
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9M_RtcBcd
+// Description:  Reads one BCD register of the hardware clock and returns its binary value.
+// Parameter:    Q9_u32 offset                    register offset from the clock base
+// Return:       Q9_u32                           binary value
+//-------------------------------------------------------------------------------------------------
 static Q9_u32 Q9M_RtcBcd(Q9_u32 offset)
 {
     Q9_u32 raw = (Q9_u32)(*(volatile Q9_u8 *)(Q9M_RTC_BASE + offset));

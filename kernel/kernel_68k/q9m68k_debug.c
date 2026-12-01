@@ -52,11 +52,24 @@ typedef unsigned char Q9_u8;
 
 extern void Q9M_MemTraceConsoleBackend(void);
 
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9M_GetU32
+// Description:  Reads a long from an absolute address.
+// Parameter:    Q9_u32 address                   address
+// Return:       Q9_u32                           value
+//-------------------------------------------------------------------------------------------------
 static Q9_u32 Q9M_GetU32(Q9_u32 address)
 {
     return *(volatile Q9_u32 *)address;
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9M_SetU32
+// Description:  Writes a long to an absolute address.
+// Parameter:    Q9_u32 address                   address
+//               Q9_u32 value                     value
+// Return:       void
+//-------------------------------------------------------------------------------------------------
 static void Q9M_SetU32(Q9_u32 address, Q9_u32 value)
 {
     *(volatile Q9_u32 *)address = value;

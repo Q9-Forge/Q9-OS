@@ -66,16 +66,35 @@ extern void Q9M_MemTraceEmit(Q9_u32 operation,
 extern Q9_u32 Q9M_IntLock(void);
 extern void   Q9M_IntUnlock(Q9_u32 savedSr);
 
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9M_GetU32
+// Description:  Reads a long from an absolute address.
+// Parameter:    Q9_u32 addr                      address
+// Return:       Q9_u32                           value
+//-------------------------------------------------------------------------------------------------
 static Q9_u32 Q9M_GetU32(Q9_u32 addr)
 {
     return *(volatile Q9_u32 *)addr;
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9M_SetU32
+// Description:  Writes a long to an absolute address.
+// Parameter:    Q9_u32 addr                      address
+//               Q9_u32 value                     value
+// Return:       void
+//-------------------------------------------------------------------------------------------------
 static void Q9M_SetU32(Q9_u32 addr, Q9_u32 value)
 {
     *(volatile Q9_u32 *)addr = value;
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9M_RoundUp16
+// Description:  Rounds a size up to the allocation granularity (16 bytes).
+// Parameter:    Q9_u32 n                         size in bytes
+// Return:       Q9_u32                           rounded size
+//-------------------------------------------------------------------------------------------------
 static Q9_u32 Q9M_RoundUp16(Q9_u32 n)
 {
     return (n + (Q9M_ALLOC_GRANULARITY - 1)) & ~(Q9_u32)(Q9M_ALLOC_GRANULARITY - 1);

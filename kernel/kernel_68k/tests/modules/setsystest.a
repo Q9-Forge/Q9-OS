@@ -16,7 +16,7 @@
 *---------+-----+--------------------------------------------------------------------------+------
 * 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 * 26-11-27| 0.11| Descriptor size $2000 (system stack in the descriptor)                   | cla
-* 26-11-28| 0.12| Descriptor size from the init stack size (0FE0 with the reference init)  | cla
+* 26-11-28| 0.12| Descriptor size from the init stack size (0FE0 at init stack size 5DC)   | cla
 *---------+-----+--------------------------------------------------------------------------+------
 *
 *   init/totram        read (value only reported as "not 0": ok=0001)

@@ -1,6 +1,6 @@
 # Debug-Konzept des 68k-Kernels
 
-Englische Originalfassung: [DEBUG_CONCEPT.md](DEBUG_CONCEPT.md)
+Englische Hauptfassung: [DEBUG_CONCEPT.md](DEBUG_CONCEPT.md)
 
 Ziel: Fehler im Kernel und im Zusammenspiel mit externen Modulen (I/O-Manager, Dateimanager,
 C-Bibliothek, Shell) werden **gemessen** statt erraten. Ausgaben, die früher jedes Mal in eine
