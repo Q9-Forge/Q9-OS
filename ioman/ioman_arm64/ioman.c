@@ -11,12 +11,19 @@ void *memcpy(void *destination, const void *source, size_t count)
 void *memset(void *destination, int value, size_t count)
 { unsigned char *d = destination; while (count--) *d++ = (unsigned char)value; return destination; }
 #define PATHS 64
-struct process_paths { uint32_t pid; uint16_t paths[32]; struct q9a_directories directories; };
+struct process_paths {
+    uint32_t pid;uint16_t paths[32];struct q9a_directories directories;
+    struct q9a_rfm_job *pending;
+    uint16_t chdir_system;char chdir_name[256];
+};
 struct state {
     Q9IOMAN_Manager manager;
     Q9IOMAN_Path paths[PATHS];
     Q9IOMAN_BackendOps term_backend, remote_backend;
     struct q9a_io_dependencies deps;
+    struct process_paths *caller;
+    uint64_t token;unsigned int exiting;uint32_t deferred_closes;
+    struct q9a_rfm_job close_job;unsigned int close_busy;
     struct process_paths **processes;
     unsigned int process_capacity;
     uint16_t references[PATHS + 1];
@@ -78,54 +85,8 @@ static Q9IOMAN_Status term_operate(void *ctx, Q9IOMAN_u16 path, Q9IOMAN_Operatio
     if (n >= 0) result->transferred = (uint32_t)n;
     return status(s, n);
 }
-static Q9IOMAN_Status remote_open(void *ctx, const char *name, Q9IOMAN_u16 mode, Q9IOMAN_u16 *path)
-{
-    struct state *s = ctx;
-    (void)mode;
-    mode = (uint16_t)s->opening_mode;
-    unsigned int access = (mode & 3) | (mode & Q9A_MODE_EXEC ? 1U : 0U);
-    if (access & ~s->remote_mode) return Q9IOMAN_E_WRONG_MODE;
-    unsigned int i;
-    for (i = 0; i < 32 && s->remote_used[i]; i++);
-    if (i == 32) return Q9IOMAN_E_NO_PATH_SLOTS;
-    int n = s->remote.open(s->deps.remote_state, i, name, mode | (unsigned int)s->creating,s->create_permissions,s->create_size);
-    if (n < 0) return status(s, n);
-    s->remote_used[i] = 1; *path = (uint16_t)i; return Q9IOMAN_OK;
-}
-static Q9IOMAN_Status remote_close(void *ctx, Q9IOMAN_u16 path)
-{
-    struct state *s = ctx;
-    int n = s->remote.close(s->deps.remote_state, path);
-    s->remote_used[path] = 0;
-    /* Always release local state, even if a failed stream cannot confirm CLOSE. */
-    if (n < 0) s->error = n;
-    return Q9IOMAN_OK;
-}
-static Q9IOMAN_Status remote_operate(void *ctx, Q9IOMAN_u16 path, Q9IOMAN_Operation op,
-    Q9IOMAN_u32 arg0, Q9IOMAN_u32 arg1, Q9IOMAN_u32 arg2, Q9IOMAN_Result *result)
-{
-    struct state *s = ctx; int n;
-    (void)arg2;
-    if (op == Q9IOMAN_OP_READ || op == Q9IOMAN_OP_READ_LINE) {
-        n = op == Q9IOMAN_OP_READ ? s->remote.read(s->deps.remote_state, path, s->buffer, arg0) :
-            s->remote.readln(s->deps.remote_state, path, s->buffer, arg0);
-        if (n >= 0) result->transferred = (uint32_t)n;
-    } else if (op == Q9IOMAN_OP_WRITE || op == Q9IOMAN_OP_WRITE_LINE) {
-        n = s->remote.write(s->deps.remote_state, path, s->buffer, arg0, op == Q9IOMAN_OP_WRITE_LINE);
-        if (n >= 0) result->transferred = (uint32_t)n;
-    } else if (op == Q9IOMAN_OP_SEEK) n = s->remote.seek(s->deps.remote_state, path, arg0);
-    else if (op == Q9IOMAN_OP_GET_STATUS && arg0 == Q9A_SS_FDINFO) {
-        if (arg1 != sizeof(struct q9a_fd_info) || !s->buffer) return status(s,-225);
-        uint32_t id = q9a_desc_u32(s->buffer);
-        n = s->remote.info(s->deps.remote_state,path,id,(unsigned char *)s->buffer + 4);
-    } else if (op==Q9IOMAN_OP_GET_STATUS && arg0==Q9A_SS_FD) {
-        if (arg1>256 || (arg1 && !s->buffer)) return status(s,-225);
-        n=s->remote.descriptor(s->deps.remote_state,path,s->buffer,arg1);
-    } else if (op == Q9IOMAN_OP_SET_STATUS) n = s->remote.setstat(s->deps.remote_state,path,arg0,arg1);
-    else if (op == Q9IOMAN_OP_GET_STATUS) n = s->remote.status(s->deps.remote_state, path, arg0, &result->value);
-    else return Q9IOMAN_E_UNSUPPORTED_OPERATION;
-    return status(s, n);
-}
+#include "remote_jobs.h"
+
 #include "process_paths.h"
 
 /* Resolve lexically without consulting init or host state. Multi-dot parent
@@ -178,6 +139,7 @@ static int same_device(const char *, const char *);
 static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
 {
     struct state *s = ctx; struct process_paths *p = find(s, r->pid);
+    s->caller=p;s->token=r->token;
     if (!p) return -201;
     s->error = 0; s->buffer = (void *)(uintptr_t)r->buffer;
     if(r->service==Q9A_DIRECTORIES) {
@@ -192,7 +154,7 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
         if (error) return error;
         if ((error=attach_device(s,name))) return error;
         if (!s->remote_attached || !same_device(s->remote_name,name) || !(s->remote_mode&2)) return -203;
-        return s->remote.mkdir(s->deps.remote_state,name,(uint32_t)r->count);
+        return remote_path_job(s,Q9R_MKDIR,name,0,(uint32_t)r->count);
     }
     if (r->service == Q9A_I_DELETE) {
         if (r->argument & ~(uint64_t)(7U|Q9A_MODE_DIR)) return -203;
@@ -202,7 +164,7 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
         if (error) return error;
         if ((error = attach_device(s, name))) return error;
         if (!s->remote_attached || !same_device(s->remote_name, name) || !(s->remote_mode & 2)) return -203;
-        return s->remote.remove(s->deps.remote_state,name,(unsigned int)r->argument);
+        return remote_path_job(s,Q9R_REMOVE,name,(unsigned int)r->argument,0);
     }
     if(r->service==Q9A_I_CHDIR) {
         if(r->argument & ~(uint64_t)Q9A_MODE_EXEC) return -203;
@@ -210,12 +172,19 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
         int error=resolve(name,directory,(const char *)(uintptr_t)r->buffer);
         if(error) return error;
         if((error=attach_device(s,name))) return error;
-        uint16_t system;
-        s->opening_mode = 1 | Q9A_MODE_DIR | (unsigned int)r->argument;
-        Q9IOMAN_Status code=q9ioman_open_resolved(&s->manager,name,1|Q9A_MODE_DIR,&system);
-        if(code) return s->error ? s->error : -(int)q9ioman_status_to_error(code);
+        uint16_t system=p->chdir_system;
+        Q9IOMAN_Status code;
+        if(!system) {
+            s->opening_mode=1|Q9A_MODE_DIR|(unsigned int)r->argument;
+            code=q9ioman_open_resolved(&s->manager,name,1|Q9A_MODE_DIR,&system);
+            if(code) return s->error?s->error:-(int)q9ioman_status_to_error(code);
+            p->chdir_system=system;memcpy(p->chdir_name,name,sizeof(name));
+        }
         code=q9ioman_close(&s->manager,system);
-        if(code || s->error) return s->error ? s->error : -(int)q9ioman_status_to_error(code);
+        if(s->error==Q9A_IO_AGAIN) return Q9A_IO_AGAIN;
+        p->chdir_system=0;
+        if(code || s->error) return s->error?s->error:-(int)q9ioman_status_to_error(code);
+        memcpy(name,p->chdir_name,sizeof(name));
         memset(directory,0,256);
         unsigned int i=0; do { directory[i]=name[i]; } while(name[i++]);
         return 0;
@@ -226,6 +195,7 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
         if (local == 32) return -200;
         uint16_t system;
         if (r->service == Q9A_I_DUP) {
+            if(p->pending && p->pending->operation==Q9R_CLOSE) return -250;
             if (r->path >= 32 || !p->paths[r->path]) return -201;
             system = p->paths[r->path];
         } else {
@@ -329,6 +299,7 @@ static int attach_device(struct state *s, const char *pathname)
         if(q9ioman_register_backend(&s->manager,s->device_name,&s->term_backend,s)) goto invalid;
         s->attached=1;
     } else if(kind==0x8000) {
+        if(!deps->switch_fiber || !deps->counter) goto invalid;
         struct q9a_remote_descriptor config;
         if(s->remote_attached || !q9a_remote_descriptor_parse(&descriptor,&config)) goto invalid;
         if(deps->link_module(deps->module_context,config.manager,13,&manager) ||
@@ -341,6 +312,7 @@ static int attach_device(struct state *s, const char *pathname)
             !callable(&driver,(uintptr_t)transport.read) || !callable(&driver,(uintptr_t)transport.write) ||
             !callable(&driver,(uintptr_t)transport.abort) || !callable(&driver,(uintptr_t)transport.writev)) goto invalid;
         struct q9a_rfm_config rfm_config={0};
+        rfm_config.switch_fiber=deps->switch_fiber;rfm_config.counter=deps->counter;
         for(i=0;name[i];i++) rfm_config.device[i]=name[i];
         for(i=0;config.root[i];i++) rfm_config.root[i]=config.root[i];
         q9a_rfm_init init_manager=(q9a_rfm_init)(uintptr_t)(manager.image+manager.entry);
@@ -348,7 +320,9 @@ static int attach_device(struct state *s, const char *pathname)
             !callable(&manager,(uintptr_t)s->remote.descriptor) || !callable(&manager,(uintptr_t)s->remote.mkdir) || !callable(&manager,(uintptr_t)s->remote.setstat) ||
             !callable(&manager,(uintptr_t)s->remote.open) || !callable(&manager,(uintptr_t)s->remote.read) ||
             !callable(&manager,(uintptr_t)s->remote.remove) || !callable(&manager,(uintptr_t)s->remote.write) || !callable(&manager,(uintptr_t)s->remote.readln) || !callable(&manager,(uintptr_t)s->remote.seek) ||
-            !callable(&manager,(uintptr_t)s->remote.status) || !callable(&manager,(uintptr_t)s->remote.info) || !callable(&manager,(uintptr_t)s->remote.close)) goto invalid;
+            !callable(&manager,(uintptr_t)s->remote.status) || !callable(&manager,(uintptr_t)s->remote.info) || !callable(&manager,(uintptr_t)s->remote.close) || !callable(&manager,(uintptr_t)s->remote.submit) ||
+            !callable(&manager,(uintptr_t)s->remote.cancel) || !callable(&manager,(uintptr_t)s->remote.poll) ||
+            !callable(&manager,(uintptr_t)s->remote.interrupt)) goto invalid;
         for(i=0;name[i];i++) s->remote_name[i]=name[i]; s->remote_name[i]=0;
         if(q9ioman_register_backend(&s->manager,s->remote_name,&s->remote_backend,s)) goto invalid;
         s->remote_mode=config.device.mode; s->remote_attached=1;
@@ -368,6 +342,6 @@ int q9a_ioman_start(void *ctx, size_t size, const struct q9a_io_dependencies *de
     s->term_backend.open = term_open; s->term_backend.operate = term_operate; s->term_backend.close = term_close;
     s->remote_backend.open = remote_open; s->remote_backend.operate = remote_operate; s->remote_backend.close = remote_close;
     if (deps->path_limit<3 || deps->path_limit>PATHS || q9ioman_init(&s->manager, s->paths, (uint16_t)deps->path_limit)) return -1;
-    ops->abi = Q9A_IO_ABI; ops->fork = fork_process; ops->exit = exit_process; ops->cancel = cancel_reads; ops->dispatch = dispatch;
+    ops->abi = Q9A_IO_ABI; ops->fork = fork_process; ops->exit = exit_process; ops->cancel = cancel_reads; ops->dispatch = dispatch;ops->ready=remote_ready;ops->poll=remote_poll;ops->interrupt=remote_interrupt;ops->abandon=abandon_path;
     return 0;
 }

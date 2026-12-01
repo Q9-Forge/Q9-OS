@@ -1,6 +1,13 @@
 /* DriveWire RFM file protocol only. Byte transport is a separate Drvr module. */
 #include "rfm.h"
-struct state { struct q9a_dwio_ops driver; struct q9a_rfm_config config; uint16_t open[32]; unsigned int broken; };
+struct state {
+    struct q9a_dwio_ops driver;struct q9a_rfm_config config;uint16_t open[32];unsigned int broken;
+    struct q9a_rfm_job *head,*tail,*active;
+    struct q9a_fiber caller,worker;
+    uint64_t deadline;
+    unsigned int blocked,cancelled,pumping;
+    unsigned char stack[16384] __attribute__((aligned(16)));
+};
 _Static_assert(sizeof(struct state) <= Q9A_RFM_STATE_SIZE, "RFM state capacity");
 static int failed(struct state *s) { s->broken = 1; s->driver.abort(s->driver.state); return -1; }
 static int transmit(struct state *s, const void *buffer, unsigned int count)
@@ -185,6 +192,85 @@ static int rfm_close(void *ctx, unsigned int path)
     if (transmit(s, request, sizeof(request)) || receive(s, &status, 1)) return -1;
     return -(int)status;
 }
+/* Only this continuation accesses the wire. Jobs own all request/reply storage. */
+static int run_job(struct state *s,struct q9a_rfm_job *j)
+{
+    switch(j->operation) {
+    case Q9R_OPEN:return rfm_open(s,j->path,j->name,j->mode,j->permissions,j->initial_size);
+    case Q9R_CLOSE:return rfm_close(s,j->path);
+    case Q9R_CLOSE_MASK:
+        for(unsigned int i=0;i<32;i++) if(j->value&(1U<<i)) (void)rfm_close(s,i);
+        return 0;
+    case Q9R_READ:return rfm_read(s,j->path,j->data,j->count);
+    case Q9R_READLN:return rfm_readln(s,j->path,j->data,j->count);
+    case Q9R_WRITE:case Q9R_WRITLN:return rfm_write(s,j->path,j->data,j->count,j->operation==Q9R_WRITLN);
+    case Q9R_SEEK:return rfm_seek(s,j->path,j->argument);
+    case Q9R_STATUS:return rfm_status(s,j->path,j->argument,&j->value);
+    case Q9R_INFO:return rfm_info(s,j->path,j->argument,j->data);
+    case Q9R_DESCRIPTOR:return rfm_descriptor(s,j->path,j->data,j->count);
+    case Q9R_REMOVE:return rfm_remove(s,j->name,j->mode);
+    case Q9R_MKDIR:return rfm_mkdir(s,j->name,j->permissions);
+    case Q9R_SETSTAT:return rfm_setstat(s,j->path,j->argument,j->value);
+    }
+    return -225;
+}
+static void worker(void *ctx)
+{
+    struct state *s=ctx;
+    for(;;) {
+        s->active->result=run_job(s,s->active);s->active->done=1;
+        s->config.switch_fiber(&s->worker,&s->caller);
+    }
+}
+static int wait_for_event(void *ctx,uint64_t deadline)
+{
+    struct state *s=ctx;s->blocked=1;s->deadline=deadline;
+    s->config.switch_fiber(&s->worker,&s->caller);
+    s->blocked=0;return s->cancelled?-1:0;
+}
+static void pump(struct state *s)
+{
+    if(s->pumping) return;
+    s->pumping=1;
+    while(s->head) {
+        s->active=s->head;
+        s->config.switch_fiber(&s->caller,&s->worker);
+        if(!s->active->done) break;
+        struct q9a_rfm_job *j=s->head;
+        s->head=j->next;if(!s->head) s->tail=0;
+        s->active=0;s->cancelled=0;
+    }
+    s->pumping=0;
+}
+static void submit(void *ctx,struct q9a_rfm_job *j)
+{
+    struct state *s=ctx;j->next=0;j->done=0;
+    if(s->tail) s->tail->next=j;else s->head=j;s->tail=j;
+    if(!s->active) pump(s);
+}
+static void cancel_job(void *ctx,struct q9a_rfm_job *job)
+{
+    struct state *s=ctx;
+    if(job->done) return;
+    if(s->active==job) {
+        s->cancelled=1;(void)failed(s);pump(s);return;
+    }
+    struct q9a_rfm_job **p=&s->head,*previous=0;
+    while(*p && *p!=job) { previous=*p;p=&(*p)->next; }
+    if(*p) { *p=job->next;if(s->tail==job) s->tail=previous;job->result=-233;job->done=1; }
+}
+static void poll(void *ctx)
+{
+    struct state *s=ctx;
+    if(s->active && s->blocked && s->config.counter()>=s->deadline) pump(s);
+    else if(!s->active && s->head) pump(s);
+}
+static int interrupt(void *ctx,uint32_t id)
+{
+    struct state *s=ctx;
+    if(!s->driver.interrupt(s->driver.state,id)) return 0;
+    if(s->active) pump(s);return 1;
+}
 int q9a_rfm_start(void *ctx, size_t size, const struct q9a_dwio_ops *driver,
     const struct q9a_rfm_config *config, struct q9a_rfm_ops *ops)
 {
@@ -196,6 +282,13 @@ int q9a_rfm_start(void *ctx, size_t size, const struct q9a_dwio_ops *driver,
     for (size_t i = 0; i < sizeof(*driver); i++) p[i] = from[i];
     from = (const unsigned char *)config; p = (unsigned char *)&s->config;
     for (size_t i = 0; i < sizeof(*config); i++) p[i] = from[i];
+    if(config->switch_fiber) {
+        if(!driver->set_wait || !driver->interrupt || !config->counter) return -1;
+        s->worker.sp=((uintptr_t)s->stack+sizeof(s->stack))&~(uintptr_t)15;
+        s->worker.saved[11]=(uintptr_t)worker;s->worker.argument=(uintptr_t)s;
+        s->driver.set_wait(s->driver.state,wait_for_event,s);
+    }
+    ops->submit=submit;ops->cancel=cancel_job;ops->poll=poll;ops->interrupt=interrupt;
     ops->descriptor=rfm_descriptor; ops->mkdir=rfm_mkdir; ops->setstat=rfm_setstat;
     ops->abi = Q9A_RFM_ABI; ops->open = rfm_open; ops->read = rfm_read; ops->readln = rfm_readln;
     ops->remove = rfm_remove; ops->write = rfm_write; ops->info = rfm_info; ops->seek = rfm_seek; ops->status = rfm_status; ops->close = rfm_close;

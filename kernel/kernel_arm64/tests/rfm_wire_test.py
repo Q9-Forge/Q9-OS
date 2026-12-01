@@ -24,7 +24,7 @@ static void abort_stream(void *ctx) { (void)ctx;aborts++; }
 static void reset_counts(void) { used=starts=writes=vectors=reads=aborts=0; }
 int main(void) {
     unsigned char state[Q9A_RFM_STATE_SIZE] __attribute__((aligned(16)));
-    struct q9a_rfm_config config={"/dd","/DD"};struct q9a_rfm_ops ops;
+    struct q9a_rfm_config config={.device="/dd",.root="/DD"};struct q9a_rfm_ops ops;
     struct q9a_dwio_ops driver={.abi=Q9A_DWIO_ABI,.begin=begin,.write=write,.read=read,.abort=abort_stream,.writev=writev};
     for(unsigned int i=0;i<4096;i++) payload[i]=(unsigned char)(i*37+11);
     assert(!q9a_rfm_start(state,sizeof(state),&driver,&config,&ops));

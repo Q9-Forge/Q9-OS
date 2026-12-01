@@ -29,14 +29,16 @@ static void deliver_signal(struct process *p)
 }
 static void interrupt_reads(struct process *p, uint32_t code)
 {
-    io.cancel(io_state,p->pid);
-    if (p->state==Q9A_READING) {
+    io.cancel(io_state,p->pid);discard_module_file(p);
+    if (p->state==Q9A_READING || p->io_pending==2) {
+        if(p->io_pending==2) p->frame.pc+=4;
         p->frame.x[0]=(uint64_t)(int64_t)(p->io_legacy ? -1 : -233);
         p->frame.x[1]=code; p->io_pending=p->read_events=0; make_ready(p);
     }
     for (uint32_t i=0;i<p->signal_depth;i++) {
         struct intercept_context *saved=&p->intercepts[i];
-        if (saved->state==Q9A_READING) {
+        if (saved->state==Q9A_READING || saved->pending==2) {
+            if(saved->pending==2) saved->frame.pc+=4;
             saved->frame.x[0]=(uint64_t)(int64_t)(saved->legacy ? -1 : -233);
             saved->frame.x[1]=code; saved->pending=saved->events=0; saved->state=Q9A_RUNNING;
         }
@@ -49,7 +51,8 @@ static void cancel_block_reads(struct process *p, const struct user_block *block
         struct intercept_context *saved=&p->intercepts[i];
         if (!saved->pending || !saved->request.count ||
             !inside(saved->request.buffer,(size_t)saved->request.count,(uintptr_t)block->address,block->size)) continue;
-        if (!cancelled) { io.cancel(io_state,p->pid); cancelled=1; }
+        if (!cancelled) { io.cancel(io_state,p->pid);discard_module_file(p);cancelled=1; }
+        if(saved->pending==2) saved->frame.pc+=4;
         saved->frame.x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_BPADDR;
         saved->frame.x[1]=0; saved->pending=saved->events=0; saved->state=Q9A_RUNNING;
     }

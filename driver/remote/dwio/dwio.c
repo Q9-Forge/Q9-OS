@@ -22,7 +22,7 @@ static int setup_queue(struct state *s, struct queue *q, unsigned int number)
     address(s, 0x80, (uintptr_t)q->descriptors);
     address(s, 0x90, (uintptr_t)&q->avail_flags);
     address(s, 0xa0, (uintptr_t)&q->used_flags);
-    q->avail_flags = 1; /* no queue interrupts; polled during bounded transactions */
+    q->avail_flags = 0; /* completion interrupts wake the blocked transaction */
     wr(s, 0x44, 1); return 0;
 }
 static int connect(struct state *s)
@@ -48,13 +48,39 @@ static int connect(struct state *s)
         s->rx.descriptors[i].length = BUFSIZE; s->rx.descriptors[i].flags = 2;
         offer(s, &s->rx, 0, i);
     }
-    barrier(); wr(s, 0x70, 15); wr(s, 0x50, 0);
-    s->ready = 1; return 0;
+    barrier();
+    uint32_t pending=reg(s,0x60);if(pending) wr(s,0x64,pending);
+    s->interrupt_id=48U+(unsigned int)((s->mmio-s->base)/s->stride);
+    uintptr_t gic=0x08000000;
+    unsigned int shift=(s->interrupt_id&3U)*8;
+    volatile uint32_t *priority=(void *)(gic+0x400+(s->interrupt_id&~3U));
+    volatile uint32_t *target=(void *)(gic+0x800+(s->interrupt_id&~3U));
+    *priority=(*priority&~(255U<<shift))|(0x80U<<shift);
+    *target=(*target&~(255U<<shift))|(1U<<shift);
+    volatile uint32_t *trigger=(void *)(gic+0xc00+4*(s->interrupt_id/16));
+    *trigger|=2U<<((s->interrupt_id%16)*2); /* QEMU DT specifies edge-triggered SPI. */
+    *(volatile uint32_t *)(gic+0x100+4*(s->interrupt_id/32))=1U<<(s->interrupt_id%32);
+    barrier();s->ready=1;
+    wr(s,0x70,15);wr(s,0x50,0);return 0;
 fail:
     s->broken = 1; wr(s, 0x70, reg(s, 0x70) | 128); return -1;
 }
 static int failed(struct state *s) { s->broken = 1; return -1; }
+static int wait_for(struct state *s,uint64_t deadline)
+{
+    if(s->broken || now()>=deadline) return -1;
+    return s->wait?s->wait(s->wait_context,deadline):0;
+}
 #include "transfer.h"
+static void set_wait(void *ctx,int (*wait)(void *,uint64_t),void *context)
+{ struct state *s=ctx;s->wait=wait;s->wait_context=context; }
+static int interrupt(void *ctx,uint32_t id)
+{
+    struct state *s=ctx;
+    if(!s->ready || id!=s->interrupt_id) return 0;
+    uint32_t pending=reg(s,0x60);if(pending) wr(s,0x64,pending);
+    barrier();return 1;
+}
 static int begin(void *ctx)
 {
     struct state *s = ctx;
@@ -78,6 +104,6 @@ int q9a_dwio_start(void *ctx, size_t size, const struct q9a_device_config *confi
     struct state *s = ctx;
     s->base = (uintptr_t)config->port; s->slots = config->slots; s->stride = config->stride; s->timeout_ms = config->timeout_ms;
     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(s->frequency));
-    ops->abi = Q9A_DWIO_ABI; ops->state = s; ops->begin = begin; ops->write = write_data; ops->writev=write_pair; ops->read = read_data; ops->abort = abort_stream;
+    ops->abi = Q9A_DWIO_ABI; ops->state = s; ops->begin = begin; ops->write = write_data; ops->writev=write_pair; ops->set_wait=set_wait; ops->interrupt=interrupt; ops->read = read_data; ops->abort = abort_stream;
     return 0;
 }

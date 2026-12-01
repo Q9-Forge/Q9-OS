@@ -15,8 +15,8 @@ The current table supports one SCF device and one RFM device.
 Default configuration: `/dd` maps to host `/DD`, read-only, 500 ms per
 transaction; virtio base 0x0a000000, 32 slots spaced 0x200. The driver validates
 that QEMU machine profile before MMIO. Only modern VERSION_1, single-port
-virtio-console is negotiated. I/O polls with IRQs masked, so other processes
-pause during a transaction. Failed or malformed streams retire until reboot;
+virtio-console is negotiated. Queue completion interrupts wake the requesting
+process; other ready processes continue running while the host responds. Failed or malformed streams retire until reboot;
 there is no ambiguous replay. Descriptor attachment is retained until reboot.
 The driver connects lazily on the first transaction; a normal console boot
 needs no DriveWire device or server.
@@ -41,7 +41,7 @@ Use `mdir -e`, `ident -m dd` and `dump -m dd` to inspect the components.
 `dd`, `rfm` and `dwio` have zero links before the first remote open and one
 attachment reference afterward. Dynamic detach/reattach is future work.
 
-The internal transport ABI is version 2. RFM WRITE/WRITLN submits its header and
+The internal transport ABI is version 3. RFM WRITE/WRITLN submits its header and
 payload together with `writev`, using one two-descriptor chain and one TX
 notification/completion per request. The source is copied into driver-owned
 buffers before submission; delayed completions after a timeout cannot access a
@@ -51,8 +51,12 @@ spans instead of checking packet boundaries for each byte.
 
 The DriveWire byte stream, opcodes and single completion status byte are unchanged.
 This follows the [Virtio descriptor-chain rules](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
-Driver polling and the transaction deadline remain synchronous. Rebuild dwio,
-RFM and IOMan together when updating this internal ABI.
+The transport supplies completion-interrupt and wait callbacks. RFM suspends its
+private worker while waiting, and the kernel enforces transaction deadlines from
+timer interrupts. Rebuild dwio, RFM and IOMan together when updating this internal ABI.
+
+`tests/async_io_test.py` delays real server replies to verify CPU and console
+progress, FIFO ordering, cancellation and timeout behavior without request replay.
 
 `tests/dwio_test.py` measures two TX notifications/completions for separate
 header/payload writes and one for the combined request. It covers 70000 queue

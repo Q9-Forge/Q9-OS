@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include "scf_options.h"
 #include "rfm.h"
-#define Q9A_IO_ABI 12U
+#define Q9A_IO_ABI 13U
 #define Q9A_IO_STATE_SIZE 16384U
 #define Q9A_SCF_STATE_SIZE 65536U
 #define Q9A_IO_AGAIN (-256)
@@ -36,6 +36,8 @@ struct q9a_io_dependencies {
     /* System arena callbacks: allocate returns zeroed storage, release uses requested size. */
     void *(*allocate)(size_t);
     void (*release)(void *, size_t);
+    q9a_fiber_switch switch_fiber;
+    uint64_t (*counter)(void);
     uint32_t path_limit;
     void *module_context;
     int (*link_module)(void *, const char *, unsigned int, struct q9a_module_view *);
@@ -51,7 +53,7 @@ struct q9a_io_dependencies {
 };
 struct q9a_io_request {
     uint32_t service, pid;
-    uint64_t path, buffer, count, argument;
+    uint64_t path, buffer, count, argument, token;
 };
 struct q9a_io_ops {
     uint32_t abi;
@@ -59,6 +61,10 @@ struct q9a_io_ops {
     void (*exit)(void *, uint32_t);
     void (*cancel)(void *, uint32_t);
     int64_t (*dispatch)(void *, const struct q9a_io_request *);
+    void (*poll)(void *);
+    int (*ready)(void *,uint32_t,uint64_t);
+    int (*interrupt)(void *,uint32_t);
+    void (*abandon)(void *,uint32_t,uint32_t);
 };
 typedef int (*q9a_io_init)(void *, size_t, const struct q9a_io_dependencies *, struct q9a_io_ops *);
 #endif

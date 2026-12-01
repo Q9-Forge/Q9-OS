@@ -19,6 +19,7 @@ static uint64_t clock_value;
 static int stall,bad_id,bad_count;
 static uint64_t now(void) { return ++clock_value; }
 static void barrier(void) { }
+static int wait_for(struct state *s,uint64_t deadline) { return s->broken || now()>=deadline?-1:0; }
 static int failed(struct state *s) { s->broken=1;return -1; }
 static void offer(struct state *s,struct queue *q,unsigned int queue,unsigned int id) {
     (void)s;

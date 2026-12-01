@@ -23,8 +23,10 @@ static int grow_process_table(void)
     processes=table; process_capacity=count; return 0;
 }
 
+static void discard_module_file(struct process *);
 static void free_process_memory(struct process *p)
 {
+    discard_module_file(p);
     for (unsigned int i=0;i<Q9A_MAX_MEMORY_BLOCKS;i++) if (p->blocks[i].address) {
         (void)Q9X_ArenaFree(arena,p->blocks[i].address,p->blocks[i].size);
         p->blocks[i]=(struct user_block){0};

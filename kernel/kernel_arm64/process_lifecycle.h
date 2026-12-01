@@ -84,9 +84,14 @@ static uint32_t find_program(const char *name, int allow_disk, Q9X_ModDirEntry *
 {
     int explicit_path=0;
     for (const char *p=name;*p;p++) if (*p=='/') explicit_path=1;
-    uint32_t error=explicit_path?Q9_ERR_MNF:Q9X_ModDirFind(&directory,name,Q9X_MT_PROGRAM,module);
-    if (!error) error=link_module(*module);
-    else if (allow_disk) error=load_module_file(name,4,module);
+    uint32_t error;
+    if(current && current->module_file && current->module_file->token==current->service_token)
+        error=load_module_file(name,4,module);
+    else {
+        error=explicit_path?Q9_ERR_MNF:Q9X_ModDirFind(&directory,name,Q9X_MT_PROGRAM,module);
+        if(!error) error=link_module(*module);
+        else if(allow_disk) error=load_module_file(name,4,module);
+    }
     if (!error && (*module)->info.type!=Q9X_MT_PROGRAM) {
         (void)unlink_module(*module); *module=0; error=Q9_ERR_NEMOD;
     }
@@ -162,6 +167,7 @@ static void end_process(struct process *p, uint32_t status)
     if (parent->state == Q9A_WAITING && collect(parent, parent->waiting))
         make_ready(parent);
     else if (parent && parent->state == Q9A_READING && parent->read_events == Q9A_READ_NOTIFY_CHILD) {
+        if(parent->io_pending==2) { io.cancel(io_state,parent->pid);parent->frame.pc+=4; }
         parent->frame.x[0] = (uint64_t)(int64_t)Q9A_READ_CHILD;
         parent->read_events = 0; parent->io_pending = 0; make_ready(parent);
     }

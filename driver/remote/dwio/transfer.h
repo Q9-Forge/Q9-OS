@@ -13,7 +13,7 @@ static int transmit(struct state *s, const unsigned char *header, unsigned int s
     s->tx.descriptors[0]=(struct descriptor){(uintptr_t)first,size,count?1:0,count?1:0};
     if(count) s->tx.descriptors[1]=(struct descriptor){(uintptr_t)s->tx_data,count,0,0};
     offer(s,&s->tx,1,0);
-    while(s->tx.used_index==s->tx.seen) { if(now()>=deadline) return failed(s); }
+    while(s->tx.used_index==s->tx.seen) { if(wait_for(s,deadline)) return failed(s); }
     barrier();
     if((uint16_t)(s->tx.used_index-s->tx.seen)!=1) return failed(s);
     if(s->tx.used[s->tx.seen%QSIZE].id!=0) return failed(s);
@@ -26,7 +26,7 @@ static int receive(struct state *s, unsigned char *p, unsigned int count, uint64
         if(s->rx_offset==s->rx_length) {
             if(s->rx_length) offer(s,&s->rx,0,s->rx_id);
             s->rx_length=s->rx_offset=0;
-            while(s->rx.used_index==s->rx.seen) { if(now()>=deadline) return failed(s); }
+            while(s->rx.used_index==s->rx.seen) { if(wait_for(s,deadline)) return failed(s); }
             barrier();
             if((uint16_t)(s->rx.used_index-s->rx.seen)>QSIZE) return failed(s);
             s->rx_id=s->rx.used[s->rx.seen%QSIZE].id;

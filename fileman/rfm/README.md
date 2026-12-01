@@ -65,11 +65,15 @@ actual count and payload. EOF is 211; host read failure is 245; invalid paths
 are 201. Zero-length reads succeed. Clients must consume the status byte. SEEK is 06, GETSTT 0B and CLOSE 0D.
 
 WRITE/WRITLN (08/0A) return one host completion-status byte. The guest waits
-for it and returns host write failures (246) to the caller. Transactions poll with IRQs masked, bounded to
-500 ms. A failed stream is retired until reboot, preventing stale responses
-from contaminating later transactions. Other processes pause during a remote
-transaction. Asynchronous I/O, persistent directory
-cookies and additional file services remain future work.
+for it and returns host write failures (246) to the caller. Transactions have a
+500 ms default deadline. A private worker with a 16 KiB stack processes a FIFO
+of requests and yields while awaiting virtio completion interrupts. Only the
+requesting process blocks. IOMan owns copied request names and data; kernel
+service tokens collect each completion exactly once, including disk module loads.
+Cancelling a queued request leaves the active transaction intact. Cancelling an
+active request or timing out retires the stream until reboot, preventing stale
+responses from contaminating later transactions. Persistent directory cookies
+and additional file services remain future work.
 
 ## Verification
 

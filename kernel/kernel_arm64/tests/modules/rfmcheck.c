@@ -39,6 +39,15 @@ int q9a_program(const char *args)
 {
     unsigned char bytes[4096];
     if(equal(args,"bulk")) return bulk_io(bytes);
+    if(equal(args,"async-a") || equal(args,"async-b")) {
+        int a=equal(args,"async-a");
+        put(a?"async start A\r\n":"async start B\r\n");
+        int64_t path=call(Q9A_I_CREATE,(uintptr_t)(a?"/dd/async-a":"/dd/async-b"),2).value;
+        if(path<0) { put(a?"async failed A\r\n":"async failed B\r\n");return 46; }
+        for(unsigned int i=0;i<4096;i++) bytes[i]=(unsigned char)(a?'A':'B');
+        if(call3(Q9A_I_WRITE,(uint64_t)path,(uintptr_t)bytes,4096).value!=4096 || call(Q9A_I_CLOSE,(uint64_t)path,0).value) return 47;
+        put(a?"async done A\r\n":"async done B\r\n");return 0;
+    }
     if (equal(args, "open-child")) {
         if (call(Q9A_I_OPEN, (uintptr_t)"/dd/binary", 1).value != -253 ||
             call(Q9A_I_CLOSE, 3, 0).value || call(Q9A_I_CLOSE, 4, 0).value) return 28;

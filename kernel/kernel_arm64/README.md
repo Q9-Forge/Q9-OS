@@ -172,8 +172,8 @@ See [RFM](../../fileman/rfm/README.md) and
 ## Architecture and limits
 
 `tkvirt` owns the QEMU timer and GICv2. The kernel schedules processes after the
-configured time slice. Kernel services mask IRQs, including bounded synchronous
-RFM transactions. Ready tasks are selected by priority-based aging; initial
+configured time slice. Kernel services mask IRQs while executing. RFM yields
+when waiting for the host, allowing the scheduler to run other processes. Ready tasks are selected by priority-based aging; initial
 priority defaults to 128, and init/fork may select another priority. Minimum
 priority gates both execution and aging. A nonzero maximum age caps low-priority
 aging and gives higher priorities strict precedence. Runtime GetSys/SetSys
@@ -370,6 +370,10 @@ for relocation, allocation rollback and more-than-400-module coverage.
 Remote WRITE/WRITLN now batches the unchanged header and payload into one virtio
 submission. This halves TX notifications/completion waits per write and supports
 the full 4096-byte payload limit. RX copies contiguous spans. Driver-owned TX
-buffers remain valid after timeout; remote I/O still polls synchronously. See
+buffers remain valid after timeout. Completion interrupts resume a private RFM
+worker; queued callers sleep while other processes run. Disk module loading
+preserves its progress across these waits. See
 `tests/dwio_test.py`, `tests/rfm_wire_test.py` and `tests/rfm_test.py` for counters,
 failure handling and end-to-end binary transfer checks.
+`tests/async_io_test.py` checks delayed replies, CPU and console progress, FIFO
+ordering, cancellation and transaction deadlines.

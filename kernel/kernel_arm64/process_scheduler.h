@@ -1,6 +1,7 @@
 /* Timer accounting, wakeups and age-ordered scheduling. Included by runtime.c. */
 static void update_waiters(void)
 {
+    io.poll(io_state);
     uint64_t now=ticks();
     struct process *p;
     while((p=process_queues[Q9A_SLEEPING].head) && now>=p->wake) {
@@ -12,8 +13,19 @@ static void update_waiters(void)
     }
     for(p=process_queues[Q9A_READING].head;p;) {
         struct process *next=p->queue_next;
+        if(p->io_pending==2) {
+            if(io.ready(io_state,p->pid,p->io_request.token)>0) make_ready(p);
+            p=next;continue;
+        }
         int64_t n=io_service(&p->io_request);
-        if(n!=Q9A_IO_AGAIN) {
+        if(n==Q9A_IO_AGAIN && io.ready(io_state,p->pid,p->io_request.token)>=0) {
+            p->frame.pc-=4;
+            p->frame.x[8]=p->io_legacy?Q9A_READ:p->io_request.service;
+            p->frame.x[0]=p->io_legacy?p->read_events:p->io_request.path;
+            p->frame.x[1]=p->io_legacy?0:p->io_request.buffer;
+            p->frame.x[2]=p->io_legacy?0:p->io_request.count;
+            p->io_pending=2;
+        } else if(n!=Q9A_IO_AGAIN) {
             uint32_t signal=keyboard_signal(n);
             if(signal) n=-233;
             p->frame.x[0]=(uint64_t)(p->io_legacy?n>0?p->input_byte:-1:n);
@@ -52,16 +64,15 @@ struct frame *q9a_interrupt(struct frame *frame)
     uint32_t token = ticker.acknowledge();
     uint32_t id = token & 1023;
     if (id >= 1020) return frame; /* spurious IRQ: nothing to acknowledge */
-    if (id != ticker.interrupt_id) {
-        ticker.complete(token); q9a_kernel_fault();
-    }
+    int timer=id==ticker.interrupt_id;
+    if(!timer && !io.interrupt(io_state,id)) { ticker.complete(token);q9a_kernel_fault(); }
     uint64_t elapsed = 0;
-    if (entered_at >= tick_deadline) {
+    if (timer && entered_at >= tick_deadline) {
         elapsed = (entered_at - tick_deadline) / ticker.period + 1;
         clock_ticks += elapsed;
         tick_deadline += elapsed * ticker.period;
     }
-    ticker.arm(tick_deadline); /* remove the level before end-of-interrupt */
+    if(timer) ticker.arm(tick_deadline); /* remove the level before EOI */
     ticker.complete(token);
     if ((frame->pstate & 15) != 0) return frame; /* resume interrupted EL1 idle */
     current->user_cycles += entered_at - resumed_at;

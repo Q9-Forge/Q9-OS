@@ -27,6 +27,9 @@ struct process {
     uintptr_t intercept, intercept_data, intercept_return;
     struct intercept_context intercepts[MAX_INTERCEPT_DEPTH];
     struct q9a_io_request io_request;
+    uint64_t service_token;
+    struct module_file *module_file;
+    unsigned int chain_loading;
     uint32_t io_pending, io_legacy;
     unsigned char input_byte;
     void *stack, *data_allocation;

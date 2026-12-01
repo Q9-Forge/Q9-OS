@@ -19,6 +19,7 @@ extern void q9a_puts(const char *);
 extern int q9a_getchar(void);
 extern void q9a_power(uint64_t);
 extern void q9a_vectors(void);
+extern void q9a_switch_fiber(struct q9a_fiber *,const struct q9a_fiber *);
 extern void q9a_enter_user(struct frame *) __attribute__((noreturn));
 extern const uint8_t q9a_kernel_module[];
 static Q9X_Arena *arena;
@@ -120,7 +121,11 @@ static struct process *find_process(uint32_t pid)
 /* Common system-state I/O service entry. EL0 requests reach this after range
    checks; bootstrap I$Open uses trusted init strings and the same dispatcher. */
 static int64_t io_service(const struct q9a_io_request *request)
-{ return io.dispatch(io_state, request); }
+{
+    struct q9a_io_request tagged=*request;
+    if(current && request->pid==current->pid) tagged.token=current->service_token;
+    return io.dispatch(io_state,&tagged);
+}
 
 #include "module_loader.h"
 
@@ -166,7 +171,7 @@ static void unlink_io_module(void *context, const struct q9a_module_view *view)
 }
 static void start_ioman(void)
 {
-    struct q9a_io_dependencies deps = {.allocate=system_allocate, .release=system_release, .link_module = link_io_module,
+    struct q9a_io_dependencies deps = {.switch_fiber=q9a_switch_fiber,.counter=counter,.allocate=system_allocate, .release=system_release, .link_module = link_io_module,
         .unlink_module = unlink_io_module, .driver_state = driver_state, .driver_size = sizeof(driver_state),
         .console_state = scf_state, .remote_state = remote_state, .remote_size = sizeof(remote_state),
         .transport_state = transport_state, .transport_size = sizeof(transport_state), .path_limit = init_config.paths};
@@ -174,7 +179,8 @@ static void start_ioman(void)
     q9a_io_init init = (q9a_io_init)(uintptr_t)(m->module + m->info.exec_offset);
     if (init(io_state, sizeof(io_state), &deps, &io) || io.abi != Q9A_IO_ABI ||
         !ticker_function((uintptr_t)io.fork, m) || !ticker_function((uintptr_t)io.exit, m) ||
-        !ticker_function((uintptr_t)io.cancel, m) || !ticker_function((uintptr_t)io.dispatch, m)) {
+        !ticker_function((uintptr_t)io.cancel, m) || !ticker_function((uintptr_t)io.dispatch, m) || !ticker_function((uintptr_t)io.poll,m) ||
+        !ticker_function((uintptr_t)io.ready,m) || !ticker_function((uintptr_t)io.interrupt,m) || !ticker_function((uintptr_t)io.abandon,m)) {
         q9a_puts("Q9 ARM64: invalid console descriptor or attachment\r\n"); q9a_kernel_fault();
     }
 }
@@ -266,11 +272,14 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
     uint64_t entered_at = counter();
     uint32_t entered_pid = current->pid;
     current->user_cycles += entered_at - resumed_at;
-    if ((syndrome >> 26) == 0x15) {
-        current->calls++; current->last_service = frame->x[8];
+    int retry=current->io_pending==2;
+    if(retry) { current->last_service=frame->x[8];current->service_token=current->io_request.token;current->io_pending=0; }
+    if ((syndrome >> 26) == 0x15 && !retry) {
+        current->calls++;current->service_token=current->calls; current->last_service = frame->x[8];
         if (frame->x[8] == Q9A_READ || frame->x[8] == Q9A_WRITE || (frame->x[8] >= Q9A_I_DUP && frame->x[8] <= Q9A_I_CLOSE)) current->io_calls++;
     }
-    current->frame = *frame;
+    struct frame original=*frame;
+    current->frame = original;
     set_state(current,Q9A_RUNNING);
     struct frame *f = &current->frame;
     uint64_t operation = f->x[8], a = f->x[0], b = f->x[1];
@@ -345,7 +354,7 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         }
         int64_t n = io_service(&r);
         if (n == Q9A_IO_AGAIN && (operation == Q9A_I_READ || operation == Q9A_I_READLN)) {
-            current->io_request = r; current->io_pending = 1; current->io_legacy = 0; current->read_events = 0;
+            current->io_request = r; current->io_request.token=current->service_token;current->io_pending = 1; current->io_legacy = 0; current->read_events = 0;
             set_state(current,Q9A_READING);
         } else {
             uint32_t signal=keyboard_signal(n);
@@ -361,7 +370,7 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
             struct q9a_io_request r = {.service = Q9A_I_WRITE, .pid = current->pid, .path = 1, .buffer = a, .count = b};
             int64_t n = io_service(&r);
             if (n >= 0) current->written_bytes += (uint64_t)n;
-            f->x[0] = (uint64_t)(n < 0 ? -1 : n);
+            f->x[0] = (uint64_t)(n==Q9A_IO_AGAIN?n:n<0?-1:n);
         }
         break;
     case Q9A_READ: {
@@ -374,7 +383,7 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
             .buffer = (uintptr_t)&current->input_byte, .count = 1};
         int64_t n = io_service(&r);
         if (n == Q9A_IO_AGAIN) {
-            current->io_request = r; current->io_pending = 1; current->io_legacy = 1;
+            current->io_request = r; current->io_request.token=current->service_token;current->io_pending = 1; current->io_legacy = 1;
             current->read_events = (uint32_t)a; set_state(current,Q9A_READING);
         } else {
             if (n > 0) { current->read_bytes++; f->x[0] = current->input_byte; }
@@ -412,10 +421,8 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
             if (operation==Q9A_APROC) f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT;
             break;
         }
-        if (target->state==Q9A_READING) {
-            io.cancel(io_state,target->pid);
-            target->frame.x[0]=(uint64_t)(int64_t)(target->io_legacy?-1:-233);
-            target->frame.x[1]=0; target->io_pending=target->read_events=0;
+        if (target->state==Q9A_READING || target->io_pending==2) {
+            interrupt_reads(target,0);
         } else if (target->state==Q9A_WAITING) {
             target->frame.x[0]=target->frame.x[1]=0;
             target->frame.x[2]=wait_remaining(target); target->waiting=0;
@@ -506,16 +513,21 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         if (operation==Q9A_FORK) f->x[0]=(uint64_t)(int64_t)spawn(name,parameters,&request,current->pid);
         else {
             /* Chain never returns: errors are reported to the parent as exit status. */
-            io.cancel(io_state,current->pid);
-            for (unsigned int i=request.path_count;i<32;i++) {
+            /* Retried disk loads own a temporary path and pending request.
+               Cancel old reads once; close surplus paths before acquisition. */
+            if(!retry) io.cancel(io_state,current->pid);
+            for (unsigned int i=request.path_count;!current->module_file && i<32;i++) {
                 struct q9a_io_request close={.service=Q9A_I_CLOSE,.pid=current->pid,.path=i};
-                (void)io_service(&close);
+                int64_t closed=io_service(&close);
+                if(closed==Q9A_IO_AGAIN) { f->x[0]=(uint64_t)(int64_t)Q9A_IO_AGAIN;break; }
             }
+            if((int64_t)f->x[0]==Q9A_IO_AGAIN) break;
+            Q9X_ModDirEntry *module=0;current->chain_loading=1;
+            uint32_t error=find_program(name,1,&module);current->chain_loading=0;
+            if(error==256) { f->x[0]=(uint64_t)(int64_t)Q9A_IO_AGAIN;break; }
+            if (error) { end_process(current,error); break; }
             (void)unlink_module(current->module); current->module=0;
             free_process_memory(current);
-            Q9X_ModDirEntry *module=0;
-            uint32_t error=find_program(name,1,&module);
-            if (error) { end_process(current,error); break; }
             set_primary(current,module);
             if (request.priority) current->priority=request.priority;
             int prepared=prepare_program(current,module,parameters,&request);
@@ -629,6 +641,7 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
             if (current->signal_mask) current->signal_mask--;
             if (current->state==Q9A_READING && current->read_events==Q9A_READ_NOTIFY_CHILD && finished_child(current,0)) {
                 io.cancel(io_state,current->pid);
+                if(current->io_pending==2) current->frame.pc+=4;
                 current->frame.x[0]=(uint64_t)(int64_t)Q9A_READ_CHILD;
                 current->io_pending=current->read_events=0; set_state(current,Q9A_RUNNING);
             }
@@ -793,6 +806,26 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         q9a_puts(a ? "Rebooting.\r\n" : "Shutting down.\r\n");
         q9a_power(a ? 0x84000009 : 0x84000008); break;
     default: break;
+    }
+    if(retry && current->pid==entered_pid && current->state && current->state==Q9A_RUNNING &&
+        (int64_t)f->x[0]!=Q9A_IO_AGAIN && io.ready(io_state,current->pid,current->service_token)>=0) {
+        io.cancel(io_state,current->pid);discard_module_file(current);
+    }
+    if(current->pid==entered_pid && current->state && ((int64_t)f->x[0]==Q9A_IO_AGAIN || (current->state==Q9A_READING && current->io_pending==1)) && io.ready(io_state,current->pid,current->service_token)>=0) {
+        current->frame=original;current->frame.pc-=4;
+        current->io_request=(struct q9a_io_request){.service=(uint32_t)operation,.pid=current->pid,.token=current->service_token};
+        if(operation>=Q9A_I_READ && operation<=Q9A_I_WRITLN) {
+            current->io_request.buffer=original.x[1];current->io_request.count=original.x[2];
+        } else if(operation==Q9A_LOAD || operation==Q9A_I_OPEN || operation==Q9A_I_CREATE || operation==Q9A_I_CHDIR ||
+                  operation==Q9A_I_MAKDIR || operation==Q9A_I_DELETE) {
+            current->io_request.buffer=original.x[0];current->io_request.count=1;
+        } else if(operation==Q9A_WRITE) {
+            current->io_request.buffer=original.x[0];current->io_request.count=original.x[1];
+        } else if(operation==Q9A_FORK || operation==Q9A_CHAIN) {
+            current->io_request.buffer=original.x[0];current->io_request.count=sizeof(struct q9a_fork_request);
+        }
+        if(operation!=Q9A_READ) current->read_events=0;
+        current->io_pending=2;set_state(current,Q9A_READING);
     }
     if (current->pid==entered_pid && current->state && current->state!=Q9A_ZOMBIE) deliver_signal(current);
     if (current->pid == entered_pid && current->state) current->system_cycles += counter() - entered_at;

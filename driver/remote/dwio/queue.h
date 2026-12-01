@@ -20,5 +20,7 @@ struct state {
     unsigned char tx_header[BUFSIZE], tx_data[4096];
     uintptr_t base;
     uint64_t deadline;
-    unsigned int timeout_ms, slots, stride;
+    unsigned int timeout_ms, slots, stride, interrupt_id;
+    int (*wait)(void *,uint64_t);
+    void *wait_context;
 };

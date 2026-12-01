@@ -350,8 +350,8 @@ slot count/stride and timeout are descriptor configuration. This native remote
 descriptor extension and device-type 0x8000 are Q9-specific. Failed attachment
 rolls back module links; successful attachments remain resident until reboot.
 
-The private byte-transport interface is `Q9A_DWIO_ABI=2`. It adds a two-buffer
-`writev` callback; IOMan validates it with the other driver callbacks. RFM submits
+The private byte-transport interface is `Q9A_DWIO_ABI=3`. It supplies completion-interrupt and worker-wait callbacks alongside two-buffer
+`writev`; IOMan validates it with the other driver callbacks. RFM submits
 WRITE/WRITLN's existing five-byte header and payload as one two-descriptor virtio
 chain, so each write uses one TX notification and completion instead of two.
 Payloads up to the 4096-byte I/O limit are supported; the previous transport
@@ -602,8 +602,10 @@ a finite timeout returns -0x70001 with status/remaining zero, without reaping
 a later child. Invalid PID/timeout widths return -225. The two-argument SVC
 wrappers declare x2 clobbered because wait may return it.
 
-IOMan/SCF interface ABI 12 adds kernel arena allocation/release callbacks for
-dynamically allocated per-process path descriptors and an expandable PID index.
+IOMan/SCF interface ABI 13 supplies per-service completion tokens, poll/interrupt
+callbacks and forced path cleanup, plus kernel fiber-switch/counter callbacks.
+It retains arena allocation/release for dynamically allocated per-process path
+descriptors and an expandable PID index.
 It retains read cancellation, create metadata and SCF keyboard signal results. All modules and the kernel
 must be rebuilt together; older execution ABIs are rejected.
 Validation: `tests/signal_test.py` exercises these interactions in QEMU,
@@ -947,8 +949,9 @@ host name. Its stack is 64 KiB; memory and paths are released on failure/exit.
 These are explicit port limits, not full long-name support or an atomic snapshot
 against concurrent host changes.
 
-The execution ABI stays 0xa647; the internal RFM operations interface is now 8
-for typed deletion and direct descriptor reads. Rebuild the matching kernel,
+The execution ABI stays 0xa647; the internal RFM operations interface is now 9
+for queued requests and interrupt-driven completion, retaining typed deletion
+and direct descriptor reads. Rebuild the matching kernel,
 IOMan and RFM bundle. Existing native 0xa647 program interfaces remain valid.
 The module integration suite covers recursive/list/quit behavior, file/directory
 type refusal, roots, symlinks, open descendants, list and execution modes,
@@ -1070,3 +1073,23 @@ with ASan/UBSan. `tests/module_loading_test.py` loads over 400 modules while kee
 primary references, explicit links, retained links and sticky debits alive across
 resizing, verifies listings beyond 256 entries, then unlinks/reclaims the groups.
 Set `Q9A_MODULE_FIXED=1` for a fixed-capacity rejection/rollback test.
+
+## Interrupt-driven remote I/O
+
+IOMan copies each remote request into an arena-owned job, identified by a
+process-local service token. RFM serializes jobs in a FIFO and runs the existing
+wire transactions on one private 16 KiB worker stack. A transport wait yields
+the worker; virtio completion interrupts resume it. Timer interrupts enforce
+the descriptor timeout. Other processes remain schedulable throughout a wait.
+
+The requesting process sleeps in the reading queue. Its saved SVC is retried
+with the original token to collect the result without retransmitting the
+request. File acquisition for Load, Fork and Chain retains its stage and
+private buffers across waits; Chain preserves the old image until acquisition
+completes. Pending operations own no user-buffer pointers.
+
+Queued cancellation removes only that job. Active cancellation or timeout
+retires the untagged byte stream until reboot. Exit closes are deferred in a
+fixed cleanup job, so process teardown does not wait on the host or allocate
+cleanup storage. The DriveWire protocol and native program execution ABI
+remain unchanged. Rebuild kernel, IOMan/SCF, RFM and DWIO together.

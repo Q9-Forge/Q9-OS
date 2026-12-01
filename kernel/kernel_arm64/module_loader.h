@@ -1,5 +1,7 @@
 /* Native module loading through IOMan. Included by runtime.c after io_service. */
 #define MAX_MODULE_FILE 0x40000U
+static uint32_t module_alloc(size_t *,void **);
+#include "module_file.h"
 static int program_profile(const uint8_t *m, const Q9X_ModuleInfo *info)
 {
     uint32_t entry=info->exec_offset;
@@ -70,7 +72,8 @@ static uint32_t unload_idle_sticky(Q9X_ModDirEntry *entry)
 }
 static uint32_t module_link_error(const Q9X_ModDirEntry *entry)
 {
-    if (!(entry->info.attributes&0x80) && entry->link_count) return Q9_ERR_MODBSY;
+    if (!(entry->info.attributes&0x80) && entry->link_count &&
+        !(current && current->chain_loading && entry==current->module && entry->link_count==1)) return Q9_ERR_MODBSY;
     uint32_t owner=read32(entry->module+8), access=pd16(entry->module+16), caller=current?current->owner:0;
     unsigned int shift=caller==owner ? 0 : (caller>>16)==(owner>>16) ? 4:8;
     if (!superuser(caller) && !(access&(1U<<shift))) return Q9_ERR_PERMIT;
@@ -105,30 +108,11 @@ static uint32_t load_module_file(const char *name, uint32_t mode, Q9X_ModDirEntr
     int mark_sticky=(mode&Q9A_LOAD_STICKY)!=0;
     mode&=~Q9A_LOAD_STICKY;
     if (mode!=0 && mode!=1 && mode!=4 && mode!=5) return Q9_ERR_PARAM;
-    struct q9a_io_request io_req={.pid=current->pid,.service=Q9A_I_OPEN,.buffer=(uintptr_t)name,.argument=mode?mode:4};
-    int64_t opened=io_service(&io_req);
-    if (opened<0) return (uint32_t)-opened;
-    uint32_t path=(uint32_t)opened, error=0;
-    void *temporary=0,*allocation=0; size_t temporary_size=0, allocation_size=0;
-    io_req=(struct q9a_io_request){.pid=current->pid,.service=Q9A_I_GETSTT,.path=path,.argument=2};
-    int64_t size=io_service(&io_req);
-    if (size<0) error=(uint32_t)-size;
-    else if (size<92 || size>MAX_MODULE_FILE) error=Q9_ERR_BMID;
-    if (!error) {
-        temporary_size=(size_t)size;
-        error=module_alloc(&temporary_size,&temporary);
-    }
-    for (uint32_t done=0;!error && done<(uint32_t)size;) {
-        uint32_t count=(uint32_t)size-done; if(count>4096) count=4096;
-        io_req=(struct q9a_io_request){.pid=current->pid,.service=Q9A_I_READ,.path=path,
-            .buffer=(uintptr_t)temporary+done,.count=count};
-        int64_t n=io_service(&io_req);
-        if (n<=0 || n>count) { error=n<0?(uint32_t)-n:Q9_ERR_BMID; break; }
-        done+=(uint32_t)n;
-    }
-    io_req=(struct q9a_io_request){.pid=current->pid,.service=Q9A_I_CLOSE,.path=path};
-    int64_t closed=io_service(&io_req);
-    if (!error && closed<0) error=(uint32_t)-closed;
+    void *temporary=0,*allocation=0;size_t temporary_size=0,allocation_size=0;
+    uint32_t file_size=0;
+    uint32_t error=read_module_file(name,mode,&temporary,&temporary_size,&file_size);
+    if(error) return error;
+    int64_t size=file_size;
     struct candidate { uint32_t source, destination; Q9X_ModuleInfo info; Q9X_ModDirEntry *entry; };
     uint32_t candidate_capacity=(uint32_t)size/92;
     size_t candidate_bytes=(size_t)candidate_capacity*sizeof(struct candidate);
