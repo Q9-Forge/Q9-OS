@@ -4,12 +4,14 @@
 // Description:  Test module "q9iopp" (user state) for pipes (pipeman with the descriptor "pipe",
 //               which has no driver): the parent opens "/pipe", writes a line and reads it back,
 //               duplicates the path to path 1 (closing it there first), forks itself as a child
-//               ("c") that writes a line to its inherited path 1 and ends, reads that line, closes
-//               everything and opens the pipe once more. Every step is reported on the kernel
-//               console ("q9iopp: <step> <error> <value>"); the exit status is the number of
-//               steps reached. Modules: pipeman pipe.
+//               ("c") that writes a line to its inherited path 1 and ends, reads that line, forks
+//               a second child ("d") that first sleeps and then writes, so that the parent's read
+//               waits inside the file manager on the path both share, closes everything and
+//               opens the pipe once more. Every step is reported on the kernel console
+//               ("q9iopp: <step> <error> <value>"); the exit status is the number of steps
+//               reached. Modules: pipeman pipe.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -18,6 +20,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-26| 0.10| Initial version                                                          | afoe
+// 26-11-27| 0.11| Read that waits for a writer (child "d")                                 | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
@@ -54,6 +57,7 @@
 #define W_BUF        96         /* read buffer, 64 bytes */
 #define W_SIZE       160
 #define BUF_SIZE     64
+#define LATE_TICKS   5          /* child "d" sleeps this long before it writes */
 
     Q9X_MODHDR 1, 1, 0x80, 0, 1, 0, 4096
 
@@ -67,6 +71,9 @@ txt_parent:
 txt_child:
     .ascii "q9iopp: child line\r"
     .equ TXT_CHILD_LEN, . - txt_child
+txt_late:
+    .ascii "q9iopp: late child line\r"
+    .equ TXT_LATE_LEN, . - txt_late
 txt_prefix:
     .ascii "q9iopp: "
     .equ TXT_PREFIX_LEN, . - txt_prefix
@@ -80,6 +87,10 @@ st_fork:   .ascii "fork    "
 st_wait:   .ascii "wait    "
 st_rdc:    .ascii "readln-c"
 st_cwr:    .ascii "c-writln"
+st_forkd:  .ascii "fork-d  "
+st_rdb:    .ascii "readln-b"
+st_waitd:  .ascii "wait-d  "
+st_dwr:    .ascii "d-writln"
 st_close:  .ascii "close   "
 st_reopen: .ascii "reopen  "
 hex:       .ascii "0123456789abcdef"
@@ -217,9 +228,39 @@ open_pipe:
     ret
 
 //-------------------------------------------------------------------------------------------------
+// Function:     fork_child
+// Description:  Fork this module as a child with two paths and a two-byte parameter.
+// Parameter:    EAX                              parameter ("c\n" or "d\n" as a word)
+// Return:       EAX - error code; ECX destroyed
+//-------------------------------------------------------------------------------------------------
+fork_child:
+    movl %eax, W_PARAM(%edi)
+    subl $FORK_SIZE, %esp
+    movw $Q9_SVC_FORK, Q9X_PB_CODE(%esp)
+    movw $Q9X_SVC_EDITION, Q9X_PB_EDITION(%esp)
+    movl $0, Q9X_PB_ERROR(%esp)
+    movl $FORK_SIZE, Q9X_PB_PARAMSIZE(%esp)
+    movw $0, Q9X_FORK_PRIORITY(%esp)
+    movw $2, Q9X_FORK_PATHS(%esp)
+    movl $0, Q9X_FORK_PROCID(%esp)
+    leal (mod_name - base)(%esi), %ecx
+    movl %ecx, Q9X_FORK_NAME(%esp)
+    leal W_PARAM(%edi), %ecx
+    movl %ecx, Q9X_FORK_PARAMS(%esp)
+    movl $0, Q9X_FORK_MEMSIZE(%esp)
+    movl $2, Q9X_FORK_PARSIZE(%esp)
+    movl $0, Q9X_FORK_TYLAN(%esp)
+    movl %esp, %eax
+    movl %esp, %ecx
+    int $Q9X_SVC_VECTOR
+    movl Q9X_PB_ERROR(%esp), %eax
+    addl $FORK_SIZE, %esp
+    ret
+
+//-------------------------------------------------------------------------------------------------
 // Function:     mod_entry
-// Description:  Process entry: the child ("c") writes a line to path 1; the parent runs the steps
-//               described in the file header.
+// Description:  Process entry: the child "c" writes a line to path 1, the child "d" does the same
+//               after LATE_TICKS ticks; the parent runs the steps described in the file header.
 // Parameter:    EAX                              fork parameter record
 //               EBX                              static data
 // Return:       Never; ends with Q$Exit.
@@ -235,10 +276,12 @@ base:
     cmpl $0, Q9X_FP_PARSIZE(%ebx)
     je parent
     movl Q9X_FP_PARAMS(%ebx), %edx
+    cmpb $'d', (%edx)
+    je child_late
     cmpb $'c', (%edx)
     jne parent
 
-    // child: a line to the inherited path 1
+    // child "c": a line to the inherited path 1
     movl $Q9_IO_WRITLN, %eax
     movl $1, %ebx
     leal (txt_child - base)(%esi), %ecx
@@ -246,6 +289,19 @@ base:
     call rw
     movl RW_COUNT(%edi), %ecx
     movl $(st_cwr - base), %edx
+    call report
+    jmp done
+
+    // child "d": the parent is already waiting in its read when this line comes
+child_late:
+    Q9X_SVC Q9_SVC_SLEEP, $LATE_TICKS, $0, $0, $0
+    movl $Q9_IO_WRITLN, %eax
+    movl $1, %ebx
+    leal (txt_late - base)(%esi), %ecx
+    movl $TXT_LATE_LEN, %edx
+    call rw
+    movl RW_COUNT(%edi), %ecx
+    movl $(st_dwr - base), %edx
     call report
     jmp done
 
@@ -293,27 +349,8 @@ parent:
     call report
 
     // the child writes to its path 1
-    movl $0x0A63, W_PARAM(%edi)                 // "c\n"
-    subl $FORK_SIZE, %esp
-    movw $Q9_SVC_FORK, Q9X_PB_CODE(%esp)
-    movw $Q9X_SVC_EDITION, Q9X_PB_EDITION(%esp)
-    movl $0, Q9X_PB_ERROR(%esp)
-    movl $FORK_SIZE, Q9X_PB_PARAMSIZE(%esp)
-    movw $0, Q9X_FORK_PRIORITY(%esp)
-    movw $2, Q9X_FORK_PATHS(%esp)
-    movl $0, Q9X_FORK_PROCID(%esp)
-    leal (mod_name - base)(%esi), %edx
-    movl %edx, Q9X_FORK_NAME(%esp)
-    leal W_PARAM(%edi), %edx
-    movl %edx, Q9X_FORK_PARAMS(%esp)
-    movl $0, Q9X_FORK_MEMSIZE(%esp)
-    movl $2, Q9X_FORK_PARSIZE(%esp)
-    movl $0, Q9X_FORK_TYLAN(%esp)
-    movl %esp, %eax
-    movl %esp, %ecx
-    int $Q9X_SVC_VECTOR
-    movl Q9X_PB_ERROR(%esp), %eax
-    addl $FORK_SIZE, %esp
+    movl $0x0A63, %eax                          // "c\n"
+    call fork_child
     xorl %ecx, %ecx
     movl $(st_fork - base), %edx
     call report
@@ -329,6 +366,26 @@ parent:
     call rw
     movl RW_COUNT(%edi), %ecx
     movl $(st_rdc - base), %edx
+    call report
+
+    // the read waits in the file manager until the late child writes through the same path
+    movl $0x0A64, %eax                          // "d\n"
+    call fork_child
+    xorl %ecx, %ecx
+    movl $(st_forkd - base), %edx
+    call report
+    testl %eax, %eax
+    jnz close_all
+    movl $Q9_IO_READLN, %eax
+    movl W_PATH(%edi), %ebx
+    leal W_BUF(%edi), %ecx
+    movl $BUF_SIZE, %edx
+    call rw
+    movl RW_COUNT(%edi), %ecx
+    movl $(st_rdb - base), %edx
+    call report
+    Q9X_SVC Q9_SVC_WAIT, $0, $0, $0, $0
+    movl $(st_waitd - base), %edx
     call report
 
 close_all:
