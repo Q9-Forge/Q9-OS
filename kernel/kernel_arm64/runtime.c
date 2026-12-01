@@ -25,6 +25,8 @@ static Q9X_Arena *arena;
 static Q9X_ModDir directory;
 static Q9X_ModDirEntry modules[MAX_MODULES];
 static uint16_t retained_module_links[MAX_MODULES];
+/* Active references stay unsigned; a sticky debit represents logical link -1. */
+static uint8_t sticky_debit[MAX_MODULES], module_pins[MAX_MODULES];
 static struct process **processes, *current, *retired_current;
 static unsigned int process_capacity;
 struct process_queue { struct process *head, *tail; };
@@ -429,9 +431,10 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_MEMFUL;
         if (!slot) break;
         size_t size=a==UINT32_MAX?Q9X_ArenaLargestFree(arena):(size_t)a;
-        if (!size) break;
+        if(!size && reclaim_modules()) size=Q9X_ArenaLargestFree(arena);
+        if(!size) { f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_MEMFUL; break; }
         void *address=0;
-        uint32_t error=Q9X_ArenaAlloc(arena,&size,&address);
+        uint32_t error=module_alloc(&size,&address);
         if (error) { f->x[0]=(uint64_t)(int64_t)-(int)error; break; }
         memset(address,0,size);
         *slot=(struct user_block){address,size};
@@ -529,7 +532,7 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         uint64_t selector=operation==Q9A_LINK ? b&~(uint64_t)Q9A_LINK_KEEP : b;
         if (selector>UINT16_MAX || !user_string(name,(const char *)a,sizeof(name)) || !name[0]) break;
         int retain=(operation==Q9A_LOAD && (b&Q9A_LOAD_KEEP)) || (operation==Q9A_LINK && (b&Q9A_LINK_KEEP));
-        if(retain && !superuser(current->owner)) { f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT; break; }
+        if((retain || (operation==Q9A_LOAD && (b&Q9A_LOAD_STICKY))) && !superuser(current->owner)) { f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT; break; }
         uint32_t error;
         if (operation==Q9A_LOAD) {
             error=load_module_file(name,(uint32_t)b&~Q9A_LOAD_KEEP,&module);
@@ -558,17 +561,20 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         if(current->module_links[module-modules]) current->module_links[module-modules]--;
         else if(operation==Q9A_UNLOAD && superuser(current->owner) && retained_module_links[module-modules]) retained_module_links[module-modules]--;
         else {
-            if(operation==Q9A_UNLOAD) {
-                if(module->link_count || module->group || module->info.type!=Q9X_MT_PROGRAM)
+            if(operation==Q9A_UNLOAD || sticky_module(module)) {
+                if (module->link_count || (module->info.type!=Q9X_MT_PROGRAM &&
+                    !(module->group && module->info.type==Q9X_MT_DATA)))
                     f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_MODBSY;
-                else if(!superuser(current->owner)) f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT;
+                else if (!superuser(current->owner)) f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT;
+                else if (sticky_module(module)) f->x[0]=(uint64_t)(int64_t)-(int)unload_idle_sticky(module);
+                else if (module->group) f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_MODBSY;
                 else { retire_boot_program(module); f->x[0]=0; }
             }
             break;
         }
         int was_boot_program=!module->group && module->info.type==Q9X_MT_PROGRAM;
         uint32_t error=unlink_module(module);
-        if(!error && operation==Q9A_UNLOAD && was_boot_program && !module->link_count)
+        if(!error && operation==Q9A_UNLOAD && was_boot_program && !module->link_count && !sticky_module(module))
             retire_boot_program(module);
         f->x[0]=(uint64_t)(int64_t)-(int)error;
         break;
@@ -717,9 +723,9 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
             struct q9a_module info;
             memset(&info, 0, sizeof(info));
             info.address = (uintptr_t)m->module; info.size = m->info.size;
-            info.links = m->link_count; info.type = m->info.type; info.data_size = m->info.data_size;
+            info.links = (uint32_t)module_links(m); info.type = m->info.type; info.data_size = m->info.data_size;
             info.owner = read32(m->module + 8); info.access = (uint16_t)read32(m->module + 0x10);
-            info.attrrev = (uint16_t)read32(m->module + 0x14);
+            info.attrrev = (uint16_t)((read32(m->module+0x14)&255U) | (uint32_t)m->info.attributes<<8);
             info.edition = m->info.edition; info.language = m->info.language;
             const char *name = Q9X_ModDirName(m);
             for (unsigned int i = 0; i < sizeof(info.name) - 1 && name[i]; i++) info.name[i] = name[i];

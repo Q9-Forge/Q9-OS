@@ -13,6 +13,7 @@
 #define Q9A_LINK 32
 #define Q9A_LINK_KEEP 0x10000U /* retain a named resident module after command exit */
 #define Q9A_LOAD 33
+#define Q9A_LOAD_STICKY 0x200U /* retain loaded modules at zero links */
 #define Q9A_LOAD_KEEP 0x100U /* explicit system-resident load, released by Q$UnLoad */
 #define Q9A_UNLINK 36
 #define Q9A_UNLOAD 37

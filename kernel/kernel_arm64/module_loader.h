@@ -9,23 +9,62 @@ static int program_profile(const uint8_t *m, const Q9X_ModuleInfo *info)
 }
 static void release_module_group(uint8_t *group, uint32_t size)
 { (void)Q9X_ArenaFree(arena,group,size); }
+static int sticky_module(const Q9X_ModDirEntry *entry)
+{ return (entry->info.attributes&0x40) && !(init_config.compat&1); }
+static int32_t module_links(const Q9X_ModDirEntry *entry)
+{ return (int32_t)entry->link_count-sticky_debit[entry-modules]; }
 static void retire_boot_program(Q9X_ModDirEntry *entry)
 {
+    unsigned int slot=(unsigned int)(entry-modules);
+    sticky_debit[slot]=module_pins[slot]=0; retained_module_links[slot]=0;
     memset(entry,0,sizeof(*entry)); directory.count--;
 }
-/* A concatenated load stays resident as one group until all its links are gone. */
+static int group_idle(uint8_t *group, int pressure)
+{
+    for (unsigned int i=0;i<MAX_MODULES;i++) if (modules[i].module && modules[i].group==group) {
+        if (modules[i].link_count || module_pins[i]) return 0;
+        if (!pressure && sticky_module(&modules[i]) && !sticky_debit[i]) return 0;
+    }
+    return 1;
+}
+static void drop_group(uint8_t *group, uint32_t size)
+{
+    for (unsigned int i=0;i<MAX_MODULES;i++)
+        if (modules[i].module && modules[i].group==group) retire_boot_program(&modules[i]);
+    release_module_group(group,size);
+}
+static int reclaim_modules(void)
+{
+    int reclaimed=0;
+    for (unsigned int i=0;i<MAX_MODULES;i++) if (modules[i].module && modules[i].group &&
+        group_idle(modules[i].group,1)) {
+        drop_group(modules[i].group,modules[i].group_size); reclaimed=1;
+    }
+    return reclaimed;
+}
+static uint32_t module_alloc(size_t *size, void **address)
+{
+    uint32_t error=Q9X_ArenaAlloc(arena,size,address);
+    if (error==Q9_ERR_MEMFUL && reclaim_modules()) error=Q9X_ArenaAlloc(arena,size,address);
+    return error;
+}
+/* A concatenated load is reclaimed only when every member is unused and released. */
 static uint32_t unlink_module(Q9X_ModDirEntry *entry)
 {
     if (!entry || !entry->module || !entry->link_count) return Q9_ERR_MNF;
     if (!entry->group) return Q9X_ModDirUnlink(&directory,entry);
-    uint8_t *group=entry->group; uint32_t size=entry->group_size;
     entry->link_count--;
-    for (unsigned int i=0;i<MAX_MODULES;i++)
-        if (modules[i].module && modules[i].group==group && modules[i].link_count) return 0;
-    for (unsigned int i=0;i<MAX_MODULES;i++) if (modules[i].module && modules[i].group==group) {
-        memset(&modules[i],0,sizeof(modules[i])); directory.count--;
-    }
-    release_module_group(group,size); return 0;
+    if (group_idle(entry->group,0)) drop_group(entry->group,entry->group_size);
+    return 0;
+}
+static uint32_t unload_idle_sticky(Q9X_ModDirEntry *entry)
+{
+    if (!sticky_module(entry) || entry->link_count || sticky_debit[entry-modules]) return Q9_ERR_MODBSY;
+    sticky_debit[entry-modules]=1;
+    if (entry->group) {
+        if (group_idle(entry->group,0)) drop_group(entry->group,entry->group_size);
+    } else if (entry->info.type==Q9X_MT_PROGRAM) retire_boot_program(entry);
+    return 0;
 }
 static uint32_t module_link_error(const Q9X_ModDirEntry *entry)
 {
@@ -61,6 +100,8 @@ static int same_module_name(const char *a, const char *b)
 static uint32_t load_module_file(const char *name, uint32_t mode, Q9X_ModDirEntry **first)
 {
     *first=0;
+    int mark_sticky=(mode&Q9A_LOAD_STICKY)!=0;
+    mode&=~Q9A_LOAD_STICKY;
     if (mode!=0 && mode!=1 && mode!=4 && mode!=5) return Q9_ERR_PARAM;
     struct q9a_io_request io_req={.pid=current->pid,.service=Q9A_I_OPEN,.buffer=(uintptr_t)name,.argument=mode?mode:4};
     int64_t opened=io_service(&io_req);
@@ -73,7 +114,7 @@ static uint32_t load_module_file(const char *name, uint32_t mode, Q9X_ModDirEntr
     else if (size<92 || size>MAX_MODULE_FILE) error=Q9_ERR_BMID;
     if (!error) {
         temporary_size=(size_t)size;
-        error=Q9X_ArenaAlloc(arena,&temporary_size,&temporary);
+        error=module_alloc(&temporary_size,&temporary);
     }
     for (uint32_t done=0;!error && done<(uint32_t)size;) {
         uint32_t count=(uint32_t)size-done; if(count>4096) count=4096;
@@ -119,7 +160,11 @@ static uint32_t load_module_file(const char *name, uint32_t mode, Q9X_ModDirEntr
     }
     /* A resident first module cannot own a second allocation as its load group. */
     if (!error && new_count && candidates[0].entry) error=Q9_ERR_MODBSY;
-    if (!error && new_count>MAX_MODULES-directory.count) error=Q9_ERR_DIRFUL;
+    for (uint32_t i=0;i<count;i++) if(candidates[i].entry) module_pins[candidates[i].entry-modules]=1;
+    if (!error && new_count>MAX_MODULES-directory.count) {
+        (void)reclaim_modules();
+        if (new_count>MAX_MODULES-directory.count) error=Q9_ERR_DIRFUL;
+    }
     /* Check linkability before changing the directory. */
     if (!error) {
         Q9X_ModDirEntry candidate={.module=(const uint8_t *)temporary,.info=candidates[0].info};
@@ -127,7 +172,7 @@ static uint32_t load_module_file(const char *name, uint32_t mode, Q9X_ModDirEntr
     }
     if (!error && total) {
         allocation_size=(size_t)total+4095;
-        error=Q9X_ArenaAlloc(arena,&allocation_size,&allocation);
+        error=module_alloc(&allocation_size,&allocation);
     }
     if (!error) {
         uint8_t *base=(uint8_t *)(((uintptr_t)allocation+4095)&~(uintptr_t)4095);
@@ -142,9 +187,12 @@ static uint32_t load_module_file(const char *name, uint32_t mode, Q9X_ModDirEntr
         }
         if (!error) { *first=candidates[0].entry; error=link_module(*first); }
     }
+    if(!error && mark_sticky) for(uint32_t i=0;i<count;i++)
+        candidates[i].entry->info.attributes|=0x40;
+    memset(module_pins,0,sizeof(module_pins));
     if (error && allocation) {
         for (unsigned int i=0;i<MAX_MODULES;i++) if(modules[i].module && modules[i].group==allocation) {
-            memset(&modules[i],0,sizeof(modules[i])); directory.count--;
+            retire_boot_program(&modules[i]);
         }
         release_module_group(allocation,(uint32_t)allocation_size); *first=0;
     }

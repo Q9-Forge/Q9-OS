@@ -7,7 +7,7 @@ static int prepare_program(struct process *p, Q9X_ModDirEntry *module, const voi
     p->stack_size = module->info.stack_size;
     if (p->stack_size < 4096 || p->stack_size > 65536) return -(int)Q9_ERR_MEMFUL;
     p->stack_size += request->mem_size + request->param_size + sizeof(struct q9a_fork_params) + 33;
-    if (Q9X_ArenaAlloc(arena, &p->stack_size, &p->stack) != Q9_ERR_OK) return -(int)Q9_ERR_MEMFUL;
+    if (module_alloc(&p->stack_size, &p->stack) != Q9_ERR_OK) return -(int)Q9_ERR_MEMFUL;
     if (module->info.data_size > 0x100000 || module->info.size > 0x100000) {
         free_process_memory(p); return -(int)Q9_ERR_MEMFUL;
     }
@@ -15,7 +15,7 @@ static int prepare_program(struct process *p, Q9X_ModDirEntry *module, const voi
     p->data_size=module->info.data_size;
     if (p->data_size) {
         p->data_allocation_size=p->data_size+4095;
-        if (Q9X_ArenaAlloc(arena,&p->data_allocation_size,&p->data_allocation)!=Q9_ERR_OK) { free_process_memory(p);return -(int)Q9_ERR_MEMFUL; }
+        if (module_alloc(&p->data_allocation_size,&p->data_allocation)!=Q9_ERR_OK) { free_process_memory(p);return -(int)Q9_ERR_MEMFUL; }
         p->data=(void *)(((uintptr_t)p->data_allocation+4095)&~(uintptr_t)4095);
     }
     if (!q9a_data_initialize(module->module,&module->info,p->data,(uint32_t)p->data_size,(uintptr_t)p->image,(uintptr_t)p->data)) { free_process_memory(p);return -(int)Q9_ERR_MEMFUL; }

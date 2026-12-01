@@ -1,8 +1,9 @@
 /* Arena-backed process/PID storage and private-memory cleanup. */
+static uint32_t module_alloc(size_t *,void **);
 static void *system_allocate(size_t size)
 {
     void *block=0;
-    if(Q9X_ArenaAlloc(arena,&size,&block)) return 0;
+    if(module_alloc(&size,&block)) return 0;
     memset(block,0,size); return block;
 }
 static void system_release(void *block, size_t size)

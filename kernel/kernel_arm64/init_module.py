@@ -39,7 +39,7 @@ def build_init(config, record_offset=88):
     if not 2 <= config['max_signals'] <= 32: raise ValueError('unsupported max_signals')
     for name, value in dict(events=0,tick_rate=100,services=256,cpu_flags=0).items():
         if type(config[name]) is not int or config[name] != value: raise ValueError('unsupported '+name)
-    if type(config['compat']) is not int or config['compat'] not in (0,4,8,12): raise ValueError('unsupported compat')
+    if type(config['compat']) is not int or config['compat'] not in (0,1,4,5,8,9,12,13): raise ValueError('unsupported compat')
     image[record_offset+0x56] = config['compat']
     for name, offset in STRING_FIELDS.items():
         value=config[name]

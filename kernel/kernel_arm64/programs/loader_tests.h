@@ -74,3 +74,36 @@ static int loader_leak(void)
         call(Q9A_LINK,(uintptr_t)"diskother",0).value<=0) return 180;
     return 0; /* Exit must release every recorded user link. */
 }
+
+static int sticky_pressure(void)
+{
+    uint64_t blocks[Q9A_MAX_MEMORY_BLOCKS], sizes[Q9A_MAX_MEMORY_BLOCKS];
+    unsigned int count=0;
+    int idle=loader_present("stickymod",0,0), busy=loader_present("stickyaux",0,0);
+    for (;count<Q9A_MAX_MEMORY_BLOCKS;count++) {
+        struct q9a_memory memory;
+        if (call(Q9A_MEMORY,(uintptr_t)&memory,0).value) return 180;
+        struct result block=request_memory(memory.largest?UINT32_MAX:16,0);
+        if (block.value==-207) break;
+        if (block.value<=0) return 181;
+        blocks[count]=(uint64_t)block.value;sizes[count]=block.extra;
+    }
+    if (count==Q9A_MAX_MEMORY_BLOCKS) return 182;
+    int bad=(idle && !busy && loader_present("stickymod",0,0)) ||
+        (busy && !loader_present("stickyaux",0,0));
+    while(count) { count--; if (return_memory((void *)(uintptr_t)blocks[count],(uint32_t)sizes[count]).value) return 183; }
+    if (bad) return 184;
+    put("sticky pressure PASS\r\n");return 0;
+}
+
+static int sticky_unlink(void)
+{
+    struct result loaded=call(Q9A_LOAD,(uintptr_t)"sticky-single",4);
+    if(loaded.value<=0 || call(Q9A_UNLINK,(uint64_t)loaded.value,0).value) return 185;
+    uint32_t links;
+    if(!loader_present("stickymod",&links,0) || links) return 186;
+    if(call(Q9A_SUSER,0x10002,0).value || call(Q9A_UNLINK,(uint64_t)loaded.value,0).value!=-164 ||
+        call(Q9A_SUSER,0,0).value) return 187;
+    if(call(Q9A_UNLINK,(uint64_t)loaded.value,0).value || loader_present("stickymod",0,0)) return 188;
+    put("sticky address unlink PASS\r\n"); return 0;
+}

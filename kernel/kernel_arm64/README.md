@@ -247,7 +247,7 @@ loads missing commands automatically through Q$Fork. Startup already selects
 `/dd/CMDS`; `chx` can change that selection. The separate Q9-Tools `load`
 command keeps a module resident until `unlink name`; running children retain their own links. Concatenated module
 groups unload together when all members are unlinked. Files are limited to
-256 KiB; disk-loaded system modules, sticky loads and revision replacement
+256 KiB; disk-loaded system modules and revision replacement
 remain unsupported. See ABI.md for group-reuse limits and the native execution
 prefix. Run `python3 tests/module_loading_test.py` for real DriveWire coverage.
 
@@ -270,8 +270,9 @@ lifetime through real DriveWire.
 `load` is compiled from the shared Q9-Tools `SYSTEM/load/load.c` and installed
 as `/dd/CMDS/load`. It is forked like any other disk command; q9sh has no load
 built-in. The command supports multiple files, quoted names, `-?`, `-l`, `-i`,
-`-d`, `-d=path`, `-z` and `-z=file`. Sticky loads and memory colors are rejected
-on this port. Loaded modules remain resident after the utility and shell exit
+`-d`, `-d=path`, `-z`, `-z=file` and `-s`. Memory colors are rejected
+on this port. Sticky modules stay resident at zero links; an additional `unlink`
+releases them. Idle disk groups may be reclaimed under memory/directory pressure. Loaded modules remain resident after the utility and shell exit
 until explicitly unlinked. `load` itself unloads after its normal command exit.
 
 
@@ -351,3 +352,9 @@ Run `python3 tests/process_queue_test.py` for randomized queue invariants with
 ASan/UBSan. Console tests exercise more than 16 concurrent processes, repeated
 cleanup and reuse; boot validation checks both expandable and fixed tables.
 The current 1 MiB arena, 64 module slots and 64 system paths remain limits.
+
+Modules marked sticky in their headers, or loaded with `load -s`, remain resident
+after their last active reference is released. `mdir` displays logical signed
+link counts, including -1 for released members of groups that remain resident.
+Init compat bit 0 ignores sticky retention. See ABI.md for grouped lifetime,
+permissions, reclaim and the effective directory attribute used by `load -s`.

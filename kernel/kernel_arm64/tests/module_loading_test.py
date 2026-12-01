@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Disk module loading through QEMU and the real Swift DriveWire RFM server."""
 import os
+import json
 import re
 from pathlib import Path
 import selectors
@@ -18,8 +19,13 @@ from system_image import install, DISK_COMMANDS
 root = Path(__file__).resolve().parents[1]
 server_binary = Path(os.environ.get('Q9A_DRIVEWIRE_SERVER', root.parents[2]/'DriveWire/swift/.build/release/drivewire-server'))
 if not server_binary.is_file(): raise SystemExit('Build DriveWire/swift first or set Q9A_DRIVEWIRE_SERVER')
-out = root/'build/module-loading-test'; out.mkdir(parents=True, exist_ok=True)
-subprocess.run(['sh', str(root/'build.sh'), str(out)], check=True, env={**os.environ, 'Q9A_LOAD_TEST': '1', 'Q9A_RESIDENT_COMMANDS': 'core'})
+out = Path(os.environ.get('Q9A_LOAD_TEST_OUT',root/'build/module-loading-test')); out.mkdir(parents=True, exist_ok=True)
+env={**os.environ,'Q9A_LOAD_TEST':'1','Q9A_RESIDENT_COMMANDS':'core'}
+if os.environ.get('Q9A_STICKY_IGNORE')=='1':
+    config=json.loads((root/'init/default.json').read_text());config['compat']|=1
+    config_path=out/'ignore-sticky.json';config_path.write_text(json.dumps(config))
+    env['Q9A_INIT_CONFIG']=str(config_path)
+subprocess.run(['sh',str(root/'build.sh'),str(out)],check=True,env=env)
 with tempfile.TemporaryDirectory() as tmp:
     share = Path(tmp); (share/'DD').mkdir()
     (share/'DD/preserved.txt').write_bytes(b'preserve user files')
@@ -48,6 +54,21 @@ with tempfile.TemporaryDirectory() as tmp:
     fixtures['duplicate-group']=hello+hello
     fixtures['system-code']=(out/'modules/ioman.mod').read_bytes()
     fixtures['data-only']=data_module('diskdata')
+    def sticky_program(source,name,sticky=True):
+        m=bytearray(source);offset=struct.unpack_from('<I',m,12)[0]
+        assert len(name)==9
+        m[offset:offset+10]=name.encode()+b'\0'
+        attrs=struct.unpack_from('<H',m,20)[0]
+        struct.pack_into('<H',m,20,attrs|0x4000 if sticky else attrs&~0x4000)
+        return seal(m)
+    sticky=sticky_program(hello,'stickymod')
+    sticky_aux=sticky_program(other,'stickyaux')
+    fixtures['sticky-single']=sticky
+    fixtures['sticky-pair']=sticky+sticky_aux
+    fixtures['sticky-mixed']=sticky+sticky_program(other,'stickyaux',False)
+    sticky_data=bytearray(data_module('stickydata'));struct.pack_into('<H',sticky_data,20,0x4000)
+    fixtures['sticky-data']=seal(sticky_data)
+
     fixtures['halt']=(out/'modules/halt.mod').read_bytes()
     owned=bytearray((out/'modules/probe.mod').read_bytes())
     struct.pack_into('<I',owned,8,0x10002)
@@ -124,6 +145,80 @@ with tempfile.TemporaryDirectory() as tmp:
             return {row[-1]:int(row[-2]) for row in rows if len(row)==9 and re.fullmatch(rb'[0-9a-f]{16}',row[0])}
         expect(b'q9> ')
         assert command('pwd -x')==b'/dd/CMDS\r\n'
+        # Sticky zero-link residency, forced retirement and indivisible group pressure.
+        ignore_sticky=os.environ.get('Q9A_STICKY_IGNORE')=='1'
+        assert b'diskhello: cache' in command('sticky-single cache')
+        assert b'loaded \"diskhello\"' in command('load -s diskhello')
+        assert module_links()[b'diskhello']==1
+        rows=[row.split() for row in command('mdir -e').splitlines()]
+        assert any(len(row)==9 and row[-1]==b'diskhello' and int(row[5],16)&0x4000 for row in rows)
+        assert (commands/'diskhello').read_bytes()==hello
+        assert command('unlink diskhello')==b''
+        if ignore_sticky:
+            assert b'diskhello' not in module_links()
+        else:
+            assert module_links()[b'diskhello']==0
+            assert b'diskhello: sticky-option' in command('diskhello sticky-option')
+            assert command('unlink diskhello')==b''
+            assert b'diskhello' not in module_links()
+            assert command('load -s -l bundle')==b'bundle\r\n'
+            assert command('unlink diskhello')==b''
+            assert command('unlink diskhello')==b''
+            assert module_links()[b'diskhello']==-1 and module_links()[b'diskother']==0
+            assert command('unlink diskother')==b''
+            assert not {b'diskhello',b'diskother'}.intersection(module_links())
+        if ignore_sticky:
+            assert b'stickymod' not in module_links()
+        else:
+            assert module_links()[b'stickymod']==0
+            assert b'diskhello: resident' in command('stickymod resident')
+            assert command('unlink stickymod')==b''
+            assert b'stickymod' not in module_links()
+            assert command('load -l sticky-data')==b'sticky-data\r\n'
+            assert command('unlink stickydata')==b''
+            assert module_links()[b'stickydata']==0
+            assert command('unlink stickydata')==b''
+            assert b'stickydata' not in module_links()
+            assert command('load -l sticky-pair')==b'sticky-pair\r\n'
+            assert command('unlink stickymod')==b''
+            assert module_links()[b'stickymod']==module_links()[b'stickyaux']==0
+            assert command('unlink stickymod')==b''
+            assert module_links()[b'stickymod']==-1
+            assert command('link stickymod')==b''
+            assert module_links()[b'stickymod']==0
+            assert command('unlink stickymod')==b''
+            assert module_links()[b'stickymod']==-1
+            assert command('unlink stickyaux')==b''
+            assert not {b'stickymod',b'stickyaux'}.intersection(module_links())
+            assert b'diskhello: pressure' in command('sticky-single pressure')
+            result=command('probe sticky-pressure')
+            assert b'sticky pressure PASS' in result and b'Exit status' not in result,result
+            assert b'stickymod' not in module_links()
+            result=command('probe sticky-unlink')
+            assert b'sticky address unlink PASS' in result and b'Exit status' not in result,result
+            assert b'diskhello: directory' in command('sticky-single directory')
+            count=64-len(module_links())
+            pressure=commands/'sticky-dir-pressure'
+            pressure.write_bytes(b''.join(data_module(f'pressure{i:03d}') for i in range(count)))
+            pressure.chmod(0o755)
+            assert command('load -l sticky-dir-pressure')==b'sticky-dir-pressure\r\n'
+            assert b'stickymod' not in module_links()
+            assert command('unlink pressure000')==b''
+            assert command('load -l sticky-mixed')==b'sticky-mixed\r\n'
+            assert command('link stickyaux')==b''
+            assert command('unlink stickymod')==b''
+            assert command('unlink stickymod')==b''
+            assert module_links()[b'stickymod']==-1 and module_links()[b'stickyaux']==1
+            result=command('probe sticky-pressure')
+            assert b'sticky pressure PASS' in result and b'Exit status' not in result,result
+            assert module_links()[b'stickymod']==-1 and module_links()[b'stickyaux']==1
+            assert command('unlink stickyaux')==b''
+            assert not {b'stickymod',b'stickyaux'}.intersection(module_links())
+        if os.environ.get('Q9A_STICKY_ONLY')=='1':
+            qemu.stdin.write(b'halt\r');qemu.stdin.flush();qemu.wait(timeout=5)
+            print('PASS sticky module residency/reclaim; B_GHOST='+str(ignore_sticky))
+            raise SystemExit(0)
+
         initial=command('mdir -e')
         names={row.split()[-1].decode() for row in initial.splitlines() if len(row.split())==9}
         assert not names.intersection(DISK_COMMANDS),initial
@@ -316,7 +411,6 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'loaded \"diskhello\"' in result and b'loaded \"diskother\"' in result,result
         assert command('unlink diskhello')==b'' and command('unlink diskother')==b''
         assert b'missing module file names' in command('load')
-        assert b'sticky loading is not supported' in command('load -s diskhello')
         assert b'memory colors are not supported' in command('load -c=SYSRAM diskhello')
         assert b'Error #000:232' in command('load bad-crc')
         assert b'diskhello' not in command('mdir -e')

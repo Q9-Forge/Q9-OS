@@ -180,7 +180,7 @@ Offsets below are relative to `m_exec`, and multibyte values are little-endian:
 | 0x46 / 0x48 / 0x4a | system priority / minimum priority / maximum age | unsigned 16-bit values; defaults 128 / 0 / 0 |
 | 0x4c / 0x4e | dispatch entries / CPU flags | 256 / 0 only |
 | 0x50–0x55 | time zone / version metadata | zone zero; version metadata reserved |
-| 0x56 | m_compat | default 0; optional 8: disable PID-table expansion; optional 4: skip clock initialization |
+| 0x56 | m_compat | default 0; optional 1: ignore sticky attributes; 4: skip clock initialization; 8: disable PID-table expansion |
 | 0x58 | max signals | 2–32 per process; default 32 |
 | 0x5a / 0x5e | pre-I/O list / cache list | empty; unsupported |
 | 0x62–0x75 | reserved | zero |
@@ -612,7 +612,8 @@ be released by a superuser Q$UnLoad call. A normal Q$Load without this flag
 still records a process-owned link and releases it at process exit. Q$UnLoad
 is used by `q9_unload_resident`/`unlink` and releases a caller-owned reference
 first, then a retained reference; Q$UnLink
-by address only releases caller-owned references. Neither can release another
+by address releases caller-owned references; group zero may also retire an idle
+sticky module. Neither can release another
 process's primary/explicit link. Fork does not inherit explicit links.
 Running children retain their own primary links when retained links are dropped.
 Linked module bytes become valid read-only syscall source buffers until unlink.
@@ -621,8 +622,8 @@ are checked for non-superuser callers.
 
 The loader reads a sized RFM file in chunks of at most 4096 bytes. Maximum file
 size is 256 KiB and the module directory has 64 slots. Programs and data modules
-are supported; disk-loaded system modules/drivers, dependency tables, sticky
-loading, resident revision replacement and SCF stream loading are not yet
+are supported; disk-loaded system modules/drivers, dependency tables,
+resident revision replacement and SCF stream loading are not yet
 supported. Existing same-name/type modules are reused. A mixed group whose
 first module is already resident but later members are new returns -209
 without installing anything; load the group before linking its first member.
@@ -635,8 +636,10 @@ trailing garbage or duplicate name/type pairs. Failure closes the path, frees
 staging/allocation memory and leaves the directory unchanged.
 
 Each new member gets a page-aligned copy in one arena allocation. The group's
-members remain present while any member is linked; the entire group is removed
-and its allocation returned when all links are zero. Private initialized data,
+members remain present while any member has an active reference. Nonsticky
+members retire at zero links; sticky members retire at logical -1. The entire
+group is removed only when every member is released, or when an idle group
+is reclaimed under memory/directory pressure. Private initialized data,
 pointer fixups and BSS are still allocated separately for each fork. Zombies
 retain copied module names/addresses for reporting after shared code is freed.
 Directory scans skip freed slots, including module-byte snapshot requests.
@@ -955,7 +958,8 @@ The separate rtvirt system module implements QEMU virt's PL031 RTC at
 through RTC interface ABI 1. It does not enable RTC interrupts. The init
 rtc name selects the module; an empty name supports systems without an RTC.
 Cold start reads the RTC after starting tkvirt unless B_NOCLOCK (0x04) is set.
-The native init profile accepts compat 0, 4, 8 or 12. Missing configured modules or
+The native init profile accepts combinations of compat bits 0, 2 and 3
+(values 0, 1, 4, 5, 8, 9, 12 or 13). Missing configured modules or
 invalid operations fail clock initialization. Once initialized, software time
 advances from scheduler ticks; setting it never rewinds uptime or wait deadlines.
 The unsigned 32-bit seconds field follows the reference and wraps in 2106.
@@ -991,3 +995,29 @@ software-emulator configurations. The linker pads the kernel's file/CRC to
 the page-aligned BSS boundary when translation tables are included. No public
 execution ABI change is required. See pi400/README.md and the repeatable
 SSH/KVM hardware test. This does not provide native BCM2711 device support.
+
+### Sticky module lifetime
+
+Header attribute `MA_GHOST` (attribute byte bit 6) retains a module at zero
+links after its last active reference is released. An extra privileged unlink
+reduces its logical count to -1. For concatenated groups, every member must be
+released before the allocation can be returned; `mdir` reports signed counts.
+Relinking a member with logical count -1 temporarily raises its displayed count
+while preserving the group's outstanding release.
+
+`Q9A_LOAD_STICKY` (0x200 in Q$Load's mode argument) requests sticky residency
+for all successfully loaded/reused members. This native extension requires group
+zero. The shared `load -s` command passes it through `q9_load_resident`.
+The effective attribute is stored in directory metadata and reported by Q$Module;
+source files and validated module bytes, including their CRCs, are unchanged.
+
+On arena allocation failure or directory exhaustion, the kernel can reclaim an
+entire disk-loaded group whose active references are all zero. Candidate groups
+being reused by an in-progress load are pinned. A busy member protects its whole
+group. Boot-module storage remains reserved and cannot be reclaimed as arena RAM.
+`B_GHOST` (init compat bit 0) ignores sticky retention, including `load -s`.
+
+Validation: `tests/module_loading_test.py` checks header and command attributes,
+zero/-1 counts, relinking, data modules, address/name unlink, permission checks,
+group lifetime, memory pressure and directory pressure. Set `Q9A_STICKY_IGNORE=1`
+to exercise `B_GHOST`; `Q9A_STICKY_ONLY=1` runs only sticky scenarios.

@@ -35,6 +35,6 @@ static inline int q9a_init_parse(const uint8_t *m, const Q9X_ModuleInfo *info, Q
         config->procs>=1 && config->procs<=65535 && config->paths>=3 && config->paths<=64 &&
         !config->events && config->ticks_per_second==100 && config->slice>=1 && config->slice<=100 &&
         config->services==256 &&
-        !config->cpu_flags && config->max_signals>=2 && config->max_signals<=32 && !(config->compat&~12U);
+        !config->cpu_flags && config->max_signals>=2 && config->max_signals<=32 && !(config->compat&~13U);
 }
 #endif

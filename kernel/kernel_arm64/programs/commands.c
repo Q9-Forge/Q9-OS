@@ -47,6 +47,8 @@ int q9a_program(const char *args, const struct q9a_fork_params *startup)
         startup->mem_end<(uintptr_t)startup+sizeof(*startup) || startup->mem_size<16384 ||
         !startup->mod_head || *(const uint16_t *)(uintptr_t)startup->mod_head!=0xff79) return 50;
     if (!fresh_data()) return 75;
+    if (equal(args,"sticky-unlink")) return sticky_unlink();
+    if (equal(args,"sticky-pressure")) return sticky_pressure();
     if (equal(args,"time") || equal(args,"time-no-rtc") || equal(args,"time-unstarted")) return time_test(args);
     if (args[0]=='t' && args[1]=='s' && args[2]==' ')
         return time_set(args+3);
