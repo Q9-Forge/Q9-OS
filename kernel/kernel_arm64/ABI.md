@@ -120,7 +120,8 @@ The process table has 16 slots. A foreground shell waits for its exact child;
 background children remain collectable by `wait`. Exit releases its primary and explicit module
 links and immediately frees private data/BSS and stack; wait
 reclaims the retained process descriptor and exit status. Live orphaned
-children are reparented to PID 1 (`sysgo` by default). A synchronous EL0 fault terminates
+children become parentless (parent PID 0); their descriptors are freed immediately
+on exit without a waiter. A synchronous EL0 fault terminates
 the process with status 128 + exception class; an unexpected EL1 exception
 prints a register diagnostic and stops the kernel.
 

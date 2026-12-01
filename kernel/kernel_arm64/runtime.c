@@ -324,19 +324,20 @@ static void end_process(struct process *p, uint32_t status)
     }
     (void)unlink_module(p->module);
     free_process_memory(p);
-    /* Exiting parents leave live children reparented to the shell. */
+    /* Surviving children become parentless; dead children need no waiter. */
     for (unsigned int i = 0; i < MAX_PROCS; i++) {
         struct process *child = &processes[i];
         if (child->state && child->parent == p->pid) {
             if (child->state == Q9A_ZOMBIE) release_process(child);
-            else child->parent = 1;
+            else child->parent = 0;
         }
     }
     if (p->pid == 1) {
         q9a_puts("Shell exited. Shutting down.\r\n"); q9a_power(0x84000008);
     }
     struct process *parent = find_process(p->parent);
-    if (parent && parent->state == Q9A_WAITING && collect(parent, parent->waiting))
+    if (!parent) { release_process(p); return; }
+    if (parent->state == Q9A_WAITING && collect(parent, parent->waiting))
         make_ready(parent);
     else if (parent && parent->state == Q9A_READING && parent->read_events == Q9A_READ_NOTIFY_CHILD) {
         parent->frame.x[0] = (uint64_t)(int64_t)Q9A_READ_CHILD;

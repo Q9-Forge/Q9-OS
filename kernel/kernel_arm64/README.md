@@ -50,7 +50,8 @@ Commands include `version`, `mfree` (`mem`), `mdir`, `dir`, `makdir`, `del`, `de
 The shell implements `help`, `chd`, `chx`, `wait`, `kill`, and `exit`.
 Background jobs use `&`; completed children are reaped automatically and the
 last 32 statuses remain available through `wait`. Foreground commands wait
-for their exact child. Orphaned live children are reparented to PID 1.
+for their exact child. Surviving children of an exiting process become parentless
+(parent PID 0) and release their process descriptors immediately when they exit.
 
 Backspace/Delete edit the input line, Ctrl-C cancels it, and Ctrl-D exits at
 an empty prompt. Ctrl-A followed by X exits QEMU. The command limit is 127

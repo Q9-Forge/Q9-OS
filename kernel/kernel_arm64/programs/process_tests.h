@@ -29,6 +29,11 @@ static int process_child(const char *args, const struct q9a_fork_params *startup
     struct q9a_identity id;
     if (identity(&id) || id.pid!=startup->proc_id || id.owner!=startup->owner ||
         id.schedule) return 101;
+    if (equal(args,"proc-orphan-parent")) {
+        if (fork_program_paths("probe","proc-orphan-child",0).value<=0) return 146;
+        call(Q9A_SLEEP,0,0); return 0;
+    }
+    if (equal(args,"proc-orphan-child")) { call(Q9A_SLEEP,0,0); return 0; }
     if (equal(args,"proc-wait")) { call(Q9A_SLEEP,0,0); return 102; }
     if (equal(args,"proc-child")) { call(Q9A_SLEEP,3,0); return 23; }
     if (equal(args,"proc-owner-child")) return id.owner==0x10002?0:103;
@@ -144,6 +149,40 @@ static int process_child(const char *args, const struct q9a_fork_params *startup
     }
     return 126;
 }
+/* Exercise both killed and normally exiting parents and orphans. */
+static int process_orphans(void)
+{
+    for (unsigned int killed=0;killed<2;killed++) {
+        struct result parent=fork_program_paths("probe","proc-orphan-parent",0);
+        if (parent.value<=0) return 0;
+        uint32_t orphan=0;
+        struct q9a_process p;
+        /* Wait for both descendants to block before waking or killing either. */
+        unsigned int parent_asleep=0;
+        for (unsigned int attempt=0;attempt<100 && (!orphan || !parent_asleep);attempt++) {
+            call(Q9A_SLEEP,1,0);
+            for (unsigned int i=0;!call(Q9A_PROCESS,i,(uintptr_t)&p).value;i++) {
+                if (p.parent==(uint32_t)parent.value && p.state==Q9A_SLEEPING) orphan=p.pid;
+                if (p.pid==(uint32_t)parent.value && p.state==Q9A_SLEEPING) parent_asleep=1;
+            }
+        }
+        if (!orphan || !parent_asleep || call(Q9A_SEND,(uint64_t)parent.value,killed?4:1).value ||
+            !process_reap(parent.value,killed?4:0) || sig_parent(orphan)!=0) return 0;
+        if (call(Q9A_SEND,orphan,killed?4:1).value) return 0;
+        unsigned int present=1;
+        for (unsigned int attempt=0;attempt<100 && present;attempt++) {
+            call(Q9A_SLEEP,1,0); present=0;
+            for (unsigned int i=0;!call(Q9A_PROCESS,i,(uintptr_t)&p).value;i++)
+                if (p.pid==orphan) present=1;
+        }
+        if (present) return 0;
+        /* Both slots must be reusable, with the lowest available PID first. */
+        struct result reused=fork_program_paths("probe","proc-child",0);
+        uint32_t lowest=(uint32_t)parent.value<orphan?(uint32_t)parent.value:orphan;
+        if (reused.value!=lowest || !process_reap(reused.value,23)) return 0;
+    }
+    return 1;
+}
 static int process_test(const struct q9a_fork_params *startup)
 {
     struct q9a_identity id;
@@ -157,6 +196,7 @@ static int process_test(const struct q9a_fork_params *startup)
         call(Q9A_SPRIOR,id.pid,startup->priority).value) return 132;
     struct q9a_memory before,after;
     if (call(Q9A_MEMORY,(uintptr_t)&before,0).value) return 133;
+    if (!process_orphans()) return 147;
     /* Test group-zero user privilege, primary-owner privilege and non-root restrictions. */
     if (call(Q9A_SUSER,7,0).value || !process_reap(fork_program_paths("probe","proc-disk",3).value,0) ||
         call(Q9A_SUSER,0,0).value) return 134;
