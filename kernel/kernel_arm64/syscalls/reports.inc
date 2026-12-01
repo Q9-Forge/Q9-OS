@@ -1,0 +1,72 @@
+/* Memory, module and process snapshots. Case fragment included inside q9a_exception's switch. */
+    case Q9A_MEMORY:
+        if (user_range((void *)a, sizeof(struct q9a_memory), 1)) {
+            struct q9a_memory info = {arena->total_size, arena->free_size, Q9X_ArenaLargestFree(arena)};
+            memcpy((void *)a, &info, sizeof(info)); f->x[0] = 0;
+        }
+        break;
+    case Q9A_MEMMAP: {
+        Q9X_ArenaBlock *block = arena->free_list;
+        for (uint64_t i = 0; i < a && block; i++) block = block->next;
+        if (block && user_range((void *)b, sizeof(struct q9a_segment), 1)) {
+            struct q9a_segment segment = {(uintptr_t)block, block->size};
+            memcpy((void *)b, &segment, sizeof(segment)); f->x[0] = 0;
+        }
+        break;
+    }
+    case Q9A_MODULE_READ:
+        if (user_range((void *)a, sizeof(struct q9a_module_read), 0)) {
+            struct q9a_module_read request;
+            memcpy(&request, (void *)a, sizeof(request));
+            Q9X_ModDirEntry *m=module_at_index(request.index);
+            if (m && request.length <= 4096) {
+                if (request.offset <= m->info.size && request.length <= m->info.size - request.offset &&
+                    user_range((void *)(uintptr_t)request.buffer, request.length, 1)) {
+                    memcpy((void *)(uintptr_t)request.buffer, m->module + request.offset, request.length);
+                    f->x[0] = 0;
+                }
+            }
+        }
+        break;
+    case Q9A_MODULE: {
+        Q9X_ModDirEntry *m=module_at_index(a);
+        if (m && user_range((void *)b, sizeof(struct q9a_module), 1)) {
+            struct q9a_module info;
+            memset(&info, 0, sizeof(info));
+            info.address = (uintptr_t)m->module; info.size = m->info.size;
+            info.links = (uint32_t)module_links(m); info.type = m->info.type; info.data_size = m->info.data_size;
+            info.owner = read32(m->module + 8); info.access = (uint16_t)read32(m->module + 0x10);
+            info.attrrev = (uint16_t)((read32(m->module+0x14)&255U) | (uint32_t)m->info.attributes<<8);
+            info.edition = m->info.edition; info.language = m->info.language;
+            const char *name = Q9X_ModDirName(m);
+            for (unsigned int i = 0; i < sizeof(info.name) - 1 && name[i]; i++) info.name[i] = name[i];
+            memcpy((void *)b, &info, sizeof(info)); f->x[0] = 0;
+        }
+        break;
+    }
+    case Q9A_PROCESS: {
+        unsigned int n = 0;
+        for (unsigned int i = 0; i < process_capacity; i++) {
+            struct process *p = processes[i];
+            if(!p) continue;
+            if (!p->state) continue;
+            if (n++ != a || !user_range((void *)b, sizeof(struct q9a_process), 1)) continue;
+            struct q9a_process info;
+            memset(&info, 0, sizeof(info));
+            info.pid = p->pid; info.parent = p->parent; info.owner=p->owner; info.priority=p->priority; info.queue_age=p->age;
+            info.state = p == current ? Q9A_RUNNING : p->state;
+            info.status = p->status; info.memory = p->stack_size + p->data_allocation_size;
+            for (unsigned int j=0;j<Q9A_MAX_MEMORY_BLOCKS;j++) info.memory+=p->blocks[j].size;
+            info.module_address = p->module_address;
+            info.calls = p->calls; info.io_calls = p->io_calls; info.preemptions = p->preemptions;
+            info.user_ticks = p->user_cycles / (counter_frequency / 100);
+            info.system_ticks = p->system_cycles / (counter_frequency / 100);
+            info.age_ticks = (counter() - p->created_at) / (counter_frequency / 100);
+            info.last_service = p->last_service; info.read_bytes = p->read_bytes;
+            info.written_bytes = p->written_bytes;
+            const char *name = p->module_name;
+            for (unsigned int j = 0; j < sizeof(info.name) - 1 && name[j]; j++) info.name[j] = name[j];
+            memcpy((void *)b, &info, sizeof(info)); f->x[0] = 0; break;
+        }
+        break;
+    }

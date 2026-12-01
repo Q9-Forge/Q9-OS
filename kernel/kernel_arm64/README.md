@@ -440,3 +440,14 @@ signals and scheduling remain in their existing focused implementation headers.
 These private headers form one translation unit, preserving static linkage and
 compiler optimization across the runtime. A before/after build of this source
 split produced identical bytes for all 37 packaged kernel/system/program images.
+
+The service bodies under `syscalls/` are private `.inc` case fragments for the
+switch in `syscall_dispatch.h`: `io.inc` handles IOMan/legacy console calls;
+`memory.inc` handles private allocations; `process.inc` handles identity,
+ownership, priorities, Fork and Chain; `modules.inc` handles module references;
+`signals.inc` handles intercepts, waits, signals and process exit; and
+`reports.inc` handles memory/module/process snapshots. Exception accounting,
+retry/completion handling and final scheduling stay centralized in the
+129-line dispatcher, along with the short system-control services. The fragments
+share its local context and preserve case order, avoiding extra dispatch layers.
+A before/after build produces identical bytes for all 37 packaged modules.
