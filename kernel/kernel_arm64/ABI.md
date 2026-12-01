@@ -949,8 +949,8 @@ host name. Its stack is 64 KiB; memory and paths are released on failure/exit.
 These are explicit port limits, not full long-name support or an atomic snapshot
 against concurrent host changes.
 
-The execution ABI stays 0xa647; the internal RFM operations interface is now 9
-for queued requests and interrupt-driven completion, retaining typed deletion
+The execution ABI stays 0xa647; the internal RFM operations interface is now 10
+for payload-sized queued requests and interrupt-driven completion, retaining typed deletion
 and direct descriptor reads. Rebuild the matching kernel,
 IOMan and RFM bundle. Existing native 0xa647 program interfaces remain valid.
 The module integration suite covers recursive/list/quit behavior, file/directory
@@ -1093,3 +1093,12 @@ retires the untagged byte stream until reboot. Exit closes are deferred in a
 fixed cleanup job, so process teardown does not wait on the host or allocate
 cleanup storage. The DriveWire protocol and native program execution ABI
 remain unchanged. Rebuild kernel, IOMan/SCF, RFM and DWIO together.
+
+RFM job storage uses one allocation for its header and optional payload. Opens,
+closes, seeks and status calls need only the 328-byte header (336 arena bytes),
+compared with 4,408 bytes (4,416 rounded) before this change. Reads and writes
+append the requested byte count; descriptor requests append at most 256 bytes.
+The maximum 4,096-byte transfer uses 4,432 rounded bytes, 16 more than before.
+Completion and cancellation release the complete block. The fixed exit-close
+job has no payload. `tests/remote_job_test.py` verifies allocation sizes, copied
+write data, short reads, cancellation and allocation failure with ASan/UBSan.

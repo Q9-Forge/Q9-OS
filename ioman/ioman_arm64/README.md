@@ -28,7 +28,8 @@ This is not the 68k binary IOMan ABI. Dynamic descriptor attachment, general
 mounting are not implemented. q9sh supports standard-path redirection; RFM supports file creation and writes; unsupported services return errors.
 The process report does not yet expose its I/O pathlist.
 
-Remote requests use copied, per-process jobs. RFM queues them and yields its
+Remote requests use copied, per-process jobs. Each job allocates only its header
+and the payload bytes required by the operation; control requests have no payload. RFM queues them and yields its
 private worker while waiting for completion interrupts; the kernel sleeps only
 the requester. Service tokens prevent retransmission when the SVC resumes.
 Queued cancellation preserves other requests; active cancellation retires the
