@@ -467,3 +467,9 @@ With the current build this reduces packaged IOMan from 20,144 to 19,536 bytes
 during attachment rather than on each ordinary I/O operation. Native boundary
 checks run under ASan/UBSan in `tests/module_native_test.py`; boot rejection,
 descriptor and real-server module-loading tests cover their callers.
+
+The [OS-9 ARM reference comparison](docs/OS9_ARM_REFERENCE.md) records observed
+init and console/disk descriptor differences from an OS-9/ARMv7 V6.2 image,
+including the pre-I/O pointer alignment finding and the ARM32/LP64 distinction.
+It separates verified bytes from inferred field meanings and proposes the next
+compatibility work. Proprietary reference images remain outside this repository.

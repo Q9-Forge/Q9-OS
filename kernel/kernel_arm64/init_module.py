@@ -1,4 +1,4 @@
-"""Portable OS-9 init_data record, shared layout with q9x86_initmod.c."""
+"""Q9 packed init_data profile, shared layout with q9x86_initmod.c."""
 import struct
 from module_format import seal, MODULE_SYNC, FORMAT_REVISION
 

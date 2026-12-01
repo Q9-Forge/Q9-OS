@@ -1,4 +1,4 @@
-/* ARM64 supported profile of the portable OS-9 init_data configuration table. */
+/* Q9 ARM64 init_data profile; ARM reference layout differences are documented. */
 #ifndef Q9A_INIT_H
 #define Q9A_INIT_H
 #include "q9x86_initmod.h"
