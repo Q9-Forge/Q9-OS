@@ -6,7 +6,12 @@
 
 #define UART_DR (*(volatile uint32_t *)(uintptr_t)0x09000000)
 #define UART_FR (*(volatile uint32_t *)(uintptr_t)0x09000018)
-static unsigned char heap[1024 * 1024] __attribute__((aligned(16)));
+#ifdef Q9A_IDENTITY_MMU
+#define HEAP_ALIGNMENT 4096
+#else
+#define HEAP_ALIGNMENT 16
+#endif
+static unsigned char heap[1024 * 1024] __attribute__((aligned(HEAP_ALIGNMENT)));
 
 void q9a_puts(const char *text)
 {
@@ -40,6 +45,7 @@ void q9a_power(uint64_t operation)
     __asm__ volatile("hvc #0" : "+r"(function) : : "x1", "x2", "x3", "memory");
 }
 
+extern void q9a_enable_identity_mmu(void *, size_t);
 extern void q9a_start_runtime(Q9X_Arena *, uint64_t, uint64_t, const struct q9a_boot_info *);
 
 void q9a_main(const struct q9a_boot_info *boot_info)
@@ -51,6 +57,7 @@ void q9a_main(const struct q9a_boot_info *boot_info)
     uint64_t level, start, now, frequency;
     __asm__ volatile("mrs %0, CurrentEL" : "=r"(level));
     if (level != 4 || sizeof(void *) != 8) goto fail;
+    q9a_enable_identity_mmu(heap,sizeof(heap));
     Q9X_ArenaInit(&arena);
     if (Q9X_ArenaAddRegion(&arena, heap, sizeof(heap)) != Q9_ERR_OK) goto fail;
     if (Q9X_ArenaAlloc(&arena, &a, &first) != Q9_ERR_OK || a != 16) goto fail;

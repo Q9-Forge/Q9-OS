@@ -4,6 +4,10 @@ Q9 runs on QEMU `virt` with an EL1 kernel and independent EL0 command modules.
 The default system provides q9sh, timer-preempted processes, native IOMan/SCF,
 and disk commands served by the Swift DriveWire RFM server.
 
+For a Pi 400 running 64-bit Linux, [the KVM launcher](pi400/README.md) runs
+this system on the Pi CPU with virtual hardware. Standalone Pi boot remains
+separate work; the Linux host supplies its display, keyboard and USB support.
+
 ## Build and run
 
 From this directory:

@@ -959,3 +959,21 @@ and [PL031 implementation](https://github.com/qemu/qemu/blob/master/hw/rtc/pl031
 Validation: tests/time_test.py covers fixed RTC boot, manual/no-RTC operation,
 software-only changes, hardware reload/update, monotonic sleeps, time formats,
 leap/century boundaries, 2038 and UINT32_MAX through the shared date command.
+
+
+## Optional virt identity map for Linux/KVM hosts
+
+Q9A_MMU=identity enables normal WBWA, inner-shareable RAM at 0x40000000
+and privileged Device-nGnRnE MMIO below it. Boot module images are read-only
+at EL0/EL1 so EL1 callbacks remain executable: ARM treats EL0-writable memory
+as privileged execute-never. Kernel code/data use privileged mappings. The
+page-aligned one-MiB arena is EL0 writable and supports disk program execution.
+The shared arena is not separated by process; software syscall buffer validation
+remains necessary. The fixed map matches virt's 128-MiB launcher profile.
+
+This mode fixes virtio ring corruption reproduced on the Pi 400's real
+Cortex-A72 KVM host; the old MMU-off map remains the default for existing
+software-emulator configurations. The linker pads the kernel's file/CRC to
+the page-aligned BSS boundary when translation tables are included. No public
+execution ABI change is required. See pi400/README.md and the repeatable
+SSH/KVM hardware test. This does not provide native BCM2711 device support.

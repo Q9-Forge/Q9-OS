@@ -20,9 +20,19 @@ case "${Q9A_VARIANT:-console}" in
     test) defs=-DQ9A_TEST ;;
     *) echo "Q9A_VARIANT must be console or test" >&2; exit 2 ;;
 esac
+kernel_script="$here/kernel.ld"
+case "${Q9A_MMU:-off}" in
+    off) ;;
+    identity)
+        defs="$defs -DQ9A_IDENTITY_MMU=1"
+        # Translation tables require page-aligned BSS; keep CRC at the file/BSS boundary.
+        sed 's/ALIGN(\. + 4, 16)/ALIGN(. + 4, 4096)/' "$here/kernel.ld" > "$out/kernel.ld"
+        kernel_script="$out/kernel.ld" ;;
+    *) echo "Q9A_MMU must be off or identity" >&2; exit 2 ;;
+esac
 python3 "$here/tools_build_modules.py" "$out" "$cc" "$ld"
 # Reuse Q9's existing arena, module validation and directory implementations.
-for source in "$here/main.c" "$here/runtime.c" "$here/context.S" "$here/entry.S" "$here/kernel_header.S" \
+for source in "$here/main.c" "$here/identity_mmu.c" "$here/runtime.c" "$here/context.S" "$here/entry.S" "$here/kernel_header.S" \
     "$common/q9x86_arena.c" "$common/q9x86_module.c" "$common/q9x86_moddir.c" \
     "$common/q9x86_string.c" "$common/q9x86_initmod.c"; do
     name=$(basename "$source"); name=${name%.*}
@@ -33,10 +43,10 @@ for source in "$here/main.c" "$here/runtime.c" "$here/context.S" "$here/entry.S"
 done
 # Paths are passed as distinct arguments, including workspaces with spaces.
 set --
-for name in main runtime context entry kernel_header q9x86_arena q9x86_module q9x86_moddir q9x86_string q9x86_initmod; do
+for name in main identity_mmu runtime context entry kernel_header q9x86_arena q9x86_module q9x86_moddir q9x86_string q9x86_initmod; do
     set -- "$@" "$out/$name.o"
 done
-"$ld" -m aarch64elf -T "$here/kernel.ld" --build-id=none \
+"$ld" -m aarch64elf -T "$kernel_script" --build-id=none \
     -o "$out/q9arm64.elf" "$@"
 echo "Built $out/q9arm64.elf"
 

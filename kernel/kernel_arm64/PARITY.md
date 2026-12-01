@@ -65,7 +65,7 @@ full terminal option/flow-control support remain gaps.
 | 3 | Time | F_TIME/F_STIME, rtvirt PL031 RTC and shared UTC date are implemented. Remaining: timezone/DST configuration, time adjustment, calendar services and absolute alarms. | Fixed-RTC boot, manual/no-clock cases, software/RTC updates, monotonic sleeps and calendar boundary tests. |
 | 4 | Module lifecycle | Dependency tables, sticky loads, revision replacement, stream loading and disk-loaded system modules absent. Mixed groups with an already resident first member are rejected. | Reference-driven lifetime/rollback tests; explicit privileged-module attachment policy. |
 | 5 | System facilities | General device mounting, accounting, extension/cache lists and dynamic table expansion absent. Fixed process/path/module capacities. | Facility-specific tests and updated init validation. |
-| 6 | Memory protection | MMU disabled; software validates syscall ranges but processes lack hardware isolation. | Per-process address spaces, immutable code mappings and fault isolation tests. |
+| 6 | Memory protection | MMU-off default; optional virt identity map provides cacheable RAM for KVM. Shared user arena still lacks per-process hardware isolation. | Per-process address spaces, immutable code mappings and fault isolation tests. |
 | 7 | Shell/tool coverage | Bootstrap shell lacks pipes, command lists, environment expansion and scripts; many shared tools remain unported. | Compare documented shell behavior and port canonical Q9-Tools sources with integration tests. |
 
 ## Compatibility rules
