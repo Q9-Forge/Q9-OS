@@ -35,6 +35,13 @@ extern Q9_u32 Q9M_SchedFirstPick(void);   // q9m68k_sched.c
 #define Q9M_NPROC_SCRATCH_NEXT 0x1E50UL // Q9_u32: next process (out)
 #endif
 
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9M_SetU32
+// Description:  Writes a long to an absolute address.
+// Parameter:    Q9_u32 addr                      address
+//               Q9_u32 value                     value
+// Return:       void
+//-------------------------------------------------------------------------------------------------
 static void Q9M_SetU32(Q9_u32 addr, Q9_u32 value)
 {
     *(volatile Q9_u32 *)addr = value;

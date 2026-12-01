@@ -1,13 +1,13 @@
 # Belegung des Prozessdeskriptors
 
-Englische Originalfassung mit der vollständigen Tabelle:
+Englische Hauptfassung mit der vollständigen Tabelle:
 [KERNEL_PROCESS_DESCRIPTOR.md](KERNEL_PROCESS_DESCRIPTOR.md)
 
 Jeder Prozess hat einen Deskriptor von `D_ProcSz` Byte (`$400` + Systemstackgröße aus dem
-Init-Modul + `$600` Reserve des C-Kernels, aufgerundet auf 16; `$FE0` mit dem Referenz-Init,
+Init-Modul + `$600` Reserve des C-Kernels, aufgerundet auf 16; `$FE0` bei Init-Stackgröße `$5DC`,
 q9m68k_config.h und q9m68k_tables.c). Die ersten `$400` Byte enthalten die Standardfelder und die
 Q9-Erweiterungen (Grenzen des Primärspeichers, Schlafticks, Trap-Tabelle, Debugger-Zellen); der
-Rest, von `$400` bis zum Ende, ist der Systemstack des Prozesses mit dem Wächter-Langwort „Jimi“
+Rest, von `$400` bis zum Ende, ist der Systemstack des Prozesses mit dem Wächter-Langwort `Q9M_SYSSTK_GUARD`
 bei `$400` (siehe [USER_STATE_PLAN_de.md](USER_STATE_PLAN_de.md)).
 
 Die Tabelle wird von `tools/q9_procdesc_map.py --write docs/KERNEL_PROCESS_DESCRIPTOR.md` erzeugt und

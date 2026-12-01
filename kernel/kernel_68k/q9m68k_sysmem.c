@@ -76,6 +76,12 @@ extern Q9_u32 Q9M_AllocLargest(Q9_u32 *outSize);       // q9m68k_arena.c
 #define Q9M_MEMOWNER_ADDR(i)  (Q9M_MEMOWNER_OWNER(i) + 4UL)
 #define Q9M_MEMOWNER_SIZE(i)  (Q9M_MEMOWNER_OWNER(i) + 8UL)
 
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9M_RoundUp16
+// Description:  Rounds a size up to the allocation granularity (16 bytes).
+// Parameter:    Q9_u32 n                         size in bytes
+// Return:       Q9_u32                           rounded size
+//-------------------------------------------------------------------------------------------------
 static Q9_u32 Q9M_RoundUp16(Q9_u32 n)
 {
     return (n + (Q9M_ALLOC_GRANULARITY - 1)) & ~(Q9_u32)(Q9M_ALLOC_GRANULARITY - 1);
@@ -107,6 +113,12 @@ void Q9M_ProcMemTrackInit(void)
     Q9M_SetU32(Q9M_MEMOWNER_MAGIC, 0x514D454DU);
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9M_ProcMemTrackEnsure
+// Description:  Initializes the block owner table on first use (its marker long is not set yet).
+// Parameter:    none
+// Return:       void
+//-------------------------------------------------------------------------------------------------
 static void Q9M_ProcMemTrackEnsure(void)
 {
     if (Q9M_GetU32(Q9M_MEMOWNER_MAGIC) != 0x514D454DU)

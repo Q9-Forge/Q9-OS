@@ -20,7 +20,7 @@
 * 26-11-26| 0.14| Q$SRqMem/Q$SRqCMem: only a TRAP from user state gives the block to the    | cla
 *         |     | process (system code allocates for the system)                           |
 * 26-11-27| 0.15| Q$SGetSt ($92) goes to the I/O manager when it installed the service    | cla
-* 26-11-27| 0.16| I/O calls from system state: system table, system path numbers (OS-9)   | cla
+* 26-11-27| 0.16| I/O calls from system state: system table, system path numbers           | cla
 * 26-11-27| 0.17| Programs in user mode: USP saved/loaded at every switch (P$usp)          | cla
 * 26-11-27| 0.18| Exception in a program without handler ends the process (100 + vector)  | cla
 * 26-11-28| 0.19| Descriptor size from D_ProcSz; warning for a too small init stack size   | cla
@@ -1038,6 +1038,12 @@ Q9M_MemTraceLineEnd:
         movem.l (sp)+,d0-d7/a0-a5
         rts
 
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_DiagWriteText
+* Description:  Writes the zero-terminated string at A0 to the console.
+* Parameter:    A0 string
+* Return:       -; A0 points behind the terminator, D7 changed
+*--------------------------------------------------------------------------------------------------
 Q9M_DiagWriteText:
         move.b  (a0)+,d7
         tst.b   d7
@@ -1047,6 +1053,13 @@ Q9M_DiagWriteText:
 Q9M_DiagWriteTextDone:
         rts
 
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_DiagWriteErrorName
+* Description:  Writes the name of a start-up error (memory full, no RAM, boot module CRC) to the
+*               console; any other code is written as 8 hex digits.
+* Parameter:    D5 error code
+* Return:       -
+*--------------------------------------------------------------------------------------------------
 Q9M_DiagWriteErrorName:
         cmpi.l  #$00CF,d5
         beq     Q9M_DiagErrorMemFul
@@ -1368,9 +1381,8 @@ Q9M_TCallNotInstalled:
 *               fail with A6 of a foreign module and hide the real exception). First, without
 *               any diagnosis or C call, it checks for a process handler (Q$STrap, P$Except for
 *               vectors 2..11) and redirects the frame PC to it. A program in user mode without
-*               a handler is ended as under OS-9: exit status 100 + vector number (the
-*               reference kernel does the same). Code in supervisor mode (a kernel fault) is
-*               diagnosed: SR, PC, format, registers and 64 bytes of stack (a backtrace) go to
+*               a handler is ended with exit status 100 + vector number. Code in supervisor
+*               mode (a kernel fault) is diagnosed: SR, PC, format, registers and 64 bytes of stack (a backtrace) go to
 *               Q9M_ExcInfo_*, it prints 'E' and halts. A nesting counter turns a failing diagnosis (reading beyond the
 *               end of the stack) into a defined halt with 'R'.
 * Parameter:    exception frame: 0(SP) SR, 2(SP) PC, 6(SP) format/vector (vector = (word &
@@ -2424,10 +2436,16 @@ Q9M_TestForkChildName:
 Q9M_IOManOutVtable:
         dc.l    0                          * +$0, unused
         dc.l    0                          * +$4, unused
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_IOManPutChar
+* Description:  Console output routine at +$8 of the structure above, called by the I/O manager
+*               with "jsr 8(a1)"; output goes through Q9M_DiagWriteD7. The caller expects A0
+*               (string pointer) and A1 (structure base) unchanged, so all touched registers are
+*               saved.
+* Parameter:    D0.b character
+* Return:       -; all registers preserved
+*--------------------------------------------------------------------------------------------------
 Q9M_IOManPutChar:
-* Q9M_IOManPutChar (at +$8): in D0.b character. The caller expects A0 (string pointer) and A1
-* (structure base) unchanged, so all touched registers are saved. Output goes through
-* Q9M_DiagWriteD7.
 * Do not add counters here with "addq.l #1,<label>": the assembler encodes the label's module
 * offset as an absolute address, which once incremented an exception vector on every character.
 
@@ -2471,8 +2489,8 @@ Q9M_Diag6:
 
 *--------------------------------------------------------------------------------------------------
 * Function:     Q9M_DiagSysStkWarn
-* Description:  C callable: the warning of the reference kernel when the system stack size of
-*               the init module is below the minimum (the minimum is used instead).
+* Description:  C callable: warning when the system stack size of the init module is below the
+*               minimum (the minimum is used instead).
 * Parameter:    none
 * Return:       nothing; all registers preserved
 *--------------------------------------------------------------------------------------------------
@@ -2754,7 +2772,7 @@ Q9M_DbgLogEntryImpl_Skip:
         addq.l  #2,38(sp)                   * advance the saved PC by 2 (behind the function code word)
         cmp.w   #256,d7
         bcc     Q9M_TrapUnknown
-* System state as in OS-9: a caller in user mode (supervisor bit clear in the saved SR at
+* System state: a caller in user mode (supervisor bit clear in the saved SR at
 * 36(sp)) is in user state. A caller in supervisor mode is in system state when it is a service
 * itself, i.e. an own handler (Q9M_InTrapPath still 1 from the outer TRAP) or an external one
 * (pre-emption counter $3AC of the process > 0, raised by Q9M_TrapExtInvoke and by the file
@@ -2817,8 +2835,8 @@ Q9M_TrapTableSet:
         bls     Q9M_TrapSysIO
 Q9M_TrapNotSysIO:
 * Q$SGetSt ($92) takes a system path number, not a process path: it goes to the I/O manager
-* whenever the manager installed it (as in the reference system, where it is an IOMan service);
-* only without a manager entry the native handler stays.
+* whenever the manager installed it (it is an I/O manager service); only without a manager entry
+* the native handler stays.
         cmpi.w  #$92,($1370).w
         bne.s   Q9M_TrapNotSGetSt
         tst.l   (Q9M_MgrRoutineTable+($92-$80)*4).l
@@ -3262,7 +3280,13 @@ Q9M_SysFSysDbg_Missing:
         rts
 
 *******************************************************************************
-* Q9M_SysFPwrMan: Q$PwrMan (callcode $66, power management): returns success (D1 = 0).
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_SysFPwrMan
+* Description:  Q$PwrMan (callcode $66, power management): there is no power management, the call
+*               succeeds.
+* Parameter:    -
+* Return:       D1 = 0, carry clear
+*--------------------------------------------------------------------------------------------------
 Q9M_SysFPwrMan:
         moveq   #0,d1
         andi    #$fe,ccr
@@ -3680,8 +3704,13 @@ Q9M_SysFFork_Fail:
 * Only when installed with Q$SSvc (marker Q9M_SSvcExternalBase+$59). The call is a nested trap;
 * it clears Q9M_InTrapPath on return, so the value is saved and restored around it.
 
-* Q9M_UAcctCall: D0.w function code, A0 descriptor -> Q9M_UAcctScratch_Error = D1.w on carry,
-* else 0.
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_UAcctCall
+* Description:  Calls Q$UAcct of the system extension as a nested trap and keeps Q9M_InTrapPath
+*               across it.
+* Parameter:    D0.w function code (Q$Fork, Q$Chain or Q$Exit), A0 process descriptor
+* Return:       Q9M_UAcctScratch_Error = D1.w on carry, else 0; D1 changed
+*--------------------------------------------------------------------------------------------------
 Q9M_UAcctCall:
         move.w  Q9M_InTrapPath,-(sp)
         trap    #0
@@ -3694,8 +3723,13 @@ Q9M_UAcctCall_Err:
         move.w  (sp)+,Q9M_InTrapPath
         rts
 
-* Q9M_UAcctPrep: store the stub address for the error case (lea (pc); pea label(pc) is not PC
-* relative in this assembler).
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_UAcctPrep
+* Description:  Stores the address of Q9M_UAcctExitStub for the error case in Q9M_UAcctScratch_Stub
+*               (lea (pc); pea label(pc) is not PC relative in this assembler).
+* Parameter:    -
+* Return:       -; all registers preserved
+*--------------------------------------------------------------------------------------------------
 Q9M_UAcctPrep:
         move.l  a0,-(sp)
         lea     Q9M_UAcctExitStub(pc),a0
@@ -3703,8 +3737,14 @@ Q9M_UAcctPrep:
         movea.l (sp)+,a0
         rts
 
-* Fork: Q9M_UAcctScratch_Desc = deferred child (from Q9M_SysForkImpl), then
-* Q9M_UAcctForkFinish redirects the start frame on error and queues the child.
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_UAcctFork
+* Description:  Accounting call at Q$Fork for the deferred child (Q9M_UAcctScratch_Desc, set by
+*               Q9M_SysForkImpl); Q9M_UAcctForkFinish then redirects the start frame on error and
+*               queues the child.
+* Parameter:    -
+* Return:       -; D0-D1/A0-A1 preserved
+*--------------------------------------------------------------------------------------------------
 Q9M_UAcctFork:
         movem.l d0-d1/a0-a1,-(sp)
         bsr     Q9M_UAcctPrep
@@ -3718,8 +3758,14 @@ Q9M_UAcctFork:
         movem.l (sp)+,d0-d1/a0-a1
         rts
 
-* Chain: after the switch to the new stack, before the rte into the new program; the frame is at
-* the saved SP and Q9M_UAcctChainFinish redirects it on error.
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_UAcctChain
+* Description:  Accounting call at Q$Chain, after the switch to the new stack and before the rte
+*               into the new program; the frame is at the saved SP and Q9M_UAcctChainFinish
+*               redirects it on error. Does nothing while Q$UAcct is not installed.
+* Parameter:    -
+* Return:       -; D0-D1/A0-A1 preserved
+*--------------------------------------------------------------------------------------------------
 Q9M_UAcctChain:
         tst.b   Q9M_SSvcExternalBase+$59       * Q$UAcct installed with Q$SSvc?
         beq.s   Q9M_UAcctChain_Done
@@ -3737,7 +3783,13 @@ Q9M_UAcctChain:
 Q9M_UAcctChain_Done:
         rts
 
-* Exit: errors are ignored.
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_UAcctExit
+* Description:  Accounting call at Q$Exit, before the resources are released; errors are ignored.
+*               Does nothing while Q$UAcct is not installed or there is no current process.
+* Parameter:    -
+* Return:       -; D0-D1/A0-A1 preserved
+*--------------------------------------------------------------------------------------------------
 Q9M_UAcctExit:
         tst.b   Q9M_SSvcExternalBase+$59       * Q$UAcct installed with Q$SSvc?
         beq.s   Q9M_UAcctExit_Done
@@ -4031,7 +4083,7 @@ Q9M_SysFExit_SwitchTo:
 * Description:  Closes every manager path (P$Path word with bit 15) of the ending process with
 *               Q$Close ($8F) through the manager; otherwise its path descriptor and the file
 *               lock stayed forever. A plain nested trap #0 from the exit handler, i.e. from
-*               system state: as in OS-9 it passes the system path number, and the process path
+*               system state: it passes the system path number, and the process path
 *               word is cleared here. The extra user case (Q9M_MgrRefs) is handled by
 *               Q9M_TrapSysIO. The loop counter
 *               is on the stack (an external handler may change D2-D7). Skipped on the direct
@@ -4950,7 +5002,14 @@ Q9M_SysFDelBit:
         movea.l (sp)+,a1                  * caller's A1 (movea leaves the CCR)
         bra     Q9M_BitmapReturn
 
-* Common argument passing and return of both; they differ only in the C function called.
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_BitmapArgsIn
+* Description:  Common argument passing of Q$AllBit and Q$DelBit (the two differ only in the C
+*               function called): stores start, count and bitmap base in the scratch cells.
+*               Q9M_BitmapReturn below is the common return path of both.
+* Parameter:    D0.w first bit, D1.w bit count, A0 bitmap base
+* Return:       -; all registers preserved
+*--------------------------------------------------------------------------------------------------
 Q9M_BitmapArgsIn:
         clr.l   Q9M_BitmapScratch_Start
         move.w  d0,Q9M_BitmapScratch_Start+2
@@ -7094,8 +7153,13 @@ Q9M_SysFSysID_NoCopy:
         andi    #$fe,ccr
         rts
 
-* Q9M_SysIDCopyStr: copies the zero-terminated string (A1) to (A0), at most 63 characters plus
-* terminator (the buffer size is not specified, so a small fixed limit).
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_SysIDCopyStr
+* Description:  Copies a zero-terminated string, at most 63 characters plus terminator (the buffer
+*               size is not specified, so a small fixed limit).
+* Parameter:    A1 source string, A0 destination buffer
+* Return:       -; D0/A0/A1 preserved
+*--------------------------------------------------------------------------------------------------
 Q9M_SysIDCopyStr:
         movem.l d0/a0/a1,-(sp)
         moveq   #62,d0
@@ -7139,9 +7203,14 @@ __umodulo:
         move.l  (sp)+,d2
         rts
 
-* Q9M_UDivMod: restoring division, 32 shift/subtract steps with base instructions only.
-* Divisor 0 gives quotient 0 and remainder = dividend (the kernel must not die on a bad
-* calculation). In: D0 dividend, D1 divisor. Out: D0 quotient, D2 remainder; D3 loop counter.
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_UDivMod
+* Description:  Unsigned 32-bit division: restoring division, 32 shift/subtract steps with base
+*               instructions only. Divisor 0 gives quotient 0 and remainder = dividend (the kernel
+*               must not die on a bad calculation).
+* Parameter:    D0 dividend, D1 divisor
+* Return:       D0 quotient, D2 remainder; D1/D3 preserved
+*--------------------------------------------------------------------------------------------------
 Q9M_UDivMod:
         movem.l d1/d3,-(sp)
         moveq   #0,d2                   * remainder
@@ -7511,8 +7580,13 @@ Q9M_SysStartStackOverflow:
         bra     Q9M_SysStartHalt
 
         ifne    Q9M_DEBUG
-* Q9M_StartProc_PrintStats: prints the stack measurement of Q9M_SysStartProc
-* ("!S B=base S=size P=initial SP I=lowest after manager init C=lowest before chain G=guard").
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_StartProc_PrintStats
+* Description:  Development kernel: prints the stack measurement of Q9M_SysStartProc ("!S B=base
+*               S=size P=initial SP I=lowest after manager init C=lowest before chain G=guard").
+* Parameter:    -
+* Return:       -; D0-D7/A0 preserved
+*--------------------------------------------------------------------------------------------------
 Q9M_StartProc_PrintStats:
         movem.l d0-d7/a0,-(sp)
         moveq   #'!',d7
@@ -7744,8 +7818,14 @@ Q9M_ExtensLeaveErr:
         ori     #1,ccr
         rts
         ifne    Q9M_DEBUG
-* Q9M_ExtensTrace: "!<D1> <name>" + CR LF straight to the DUART (no service call); the name is in
-* the scan's name buffer.
+*--------------------------------------------------------------------------------------------------
+* Function:     Q9M_ExtensTrace
+* Description:  Development kernel: writes "!<D1> <name>" + CR LF straight to the DUART (no service
+*               call).
+* Parameter:    D1.b marker character; the name is in the name buffer of the extension scan on the
+*               caller's stack
+* Return:       -; D0-D2/D7/A0 preserved
+*--------------------------------------------------------------------------------------------------
 Q9M_ExtensTrace:
         movem.l d0-d2/d7/a0,-(sp)
         move.l  d1,d2

@@ -1,6 +1,6 @@
 # Kernel-Speicherbelegung (absolute Zellen)
 
-Englische Originalfassung mit der vollständigen Tabelle: [KERNEL_MEMORY_MAP.md](KERNEL_MEMORY_MAP.md)
+Englische Hauptfassung mit der vollständigen Tabelle: [KERNEL_MEMORY_MAP.md](KERNEL_MEMORY_MAP.md)
 
 Der Kernel hält viele Zwischenwerte in festen Speicherzellen (`$1000`–`$3FFF` und ein
 Diagnosebereich ab `$150000`). Eine Zelle ist als `equ` in `q9m68k_entry.a` und, wo C sie braucht,

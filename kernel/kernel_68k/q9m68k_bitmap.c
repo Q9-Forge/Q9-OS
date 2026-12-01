@@ -58,11 +58,26 @@ static Q9_u32 Q9M_GetU32(Q9_u32 addr) { return *(volatile Q9_u32 *)addr; }
 static void   Q9M_SetU32(Q9_u32 addr, Q9_u32 value) { *(volatile Q9_u32 *)addr = value; }
 #endif
 
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9M_BitGetByte
+// Description:  Reads one byte of a bitmap.
+// Parameter:    Q9_u32 base                      bitmap start address
+//               Q9_u32 index                     byte index
+// Return:       Q9_u8                            byte
+//-------------------------------------------------------------------------------------------------
 static Q9_u8 Q9M_BitGetByte(Q9_u32 base, Q9_u32 index)
 {
     return *(volatile Q9_u8 *)(base + index);
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9M_BitSetByte
+// Description:  Writes one byte of a bitmap.
+// Parameter:    Q9_u32 base                      bitmap start address
+//               Q9_u32 index                     byte index
+//               Q9_u8 value                      new byte
+// Return:       void
+//-------------------------------------------------------------------------------------------------
 static void Q9M_BitSetByte(Q9_u32 base, Q9_u32 index, Q9_u8 value)
 {
     *(volatile Q9_u8 *)(base + index) = value;

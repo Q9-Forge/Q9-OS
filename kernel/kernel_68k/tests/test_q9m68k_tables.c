@@ -185,7 +185,7 @@ int main(void)
         g_fakePoolNext = savedNext;
     }
 
-    // Size rules of the reference kernel: a stack size below the minimum ($5DC) is ignored
+    // Size rules of the descriptor: a stack size below the minimum ($5DC) is ignored
     // (result 2, the caller warns), an init module too short for $7E takes the minimum
     // silently; the size is rounded up to 16 bytes.
     {

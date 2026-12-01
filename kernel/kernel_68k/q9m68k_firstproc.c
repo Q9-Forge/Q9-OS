@@ -385,8 +385,8 @@ Q9_u32 Q9M_GetFrameReg(Q9_u32 frameBase, Q9_u32 regIndex)
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9M_ProcStackGuardSet
-// Description:  Writes the guard long "Jimi" at the lowest address of the system stack in the
-//               descriptor (as the reference kernel). Host tests with descriptors smaller than
+// Description:  Writes the guard long Q9M_SYSSTK_GUARD at the lowest address of the system stack
+//               in the descriptor. Host tests with descriptors smaller than
 //               the field part have no system stack.
 // Parameter:    Q9_u32 desc                      descriptor
 // Return:       void

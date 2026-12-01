@@ -98,17 +98,16 @@
 
 // Process descriptor: the fields lie in $000..$3FF, the system stack of the process in the rest
 // of the block, from Q9M_PROCDESC_SYSSTK_OFF up to the end (grows down from the end). The guard
-// long "Jimi" at its lowest address shows a stack overflow, as in the reference kernel.
-// Size as in the reference kernel: D_ProcSz ($3E2) = $400 + system stack, rounded up to
-// Q9M_PROCDESC_ROUND; the stack size comes from the init module (word $7E), at least
-// Q9M_SYSSTK_MIN (smaller values are ignored with the warning of the reference kernel). The C
-// kernel adds Q9M_SYSSTK_RESERVE: its services need more stack than the reference kernel
-// (measured 2026-11-28 with the regression: at most $578 bytes, in the I/O manager emulator
-// test). q9m68k_tables.c sets D_ProcSz at start-up; on the target every user reads it from
-// there. Host tests use a fixed size and may define smaller ones before the include.
+// long Q9M_SYSSTK_GUARD at its lowest address shows a stack overflow.
+// Size: D_ProcSz ($3E2) = $400 + system stack, rounded up to Q9M_PROCDESC_ROUND; the stack size
+// comes from the init module (word $7E), at least Q9M_SYSSTK_MIN (smaller values are ignored
+// with a warning). The C kernel adds Q9M_SYSSTK_RESERVE, so the services have stack to spare
+// above the minimum (measured 2026-11-28 with the regression: at most $578 bytes, in the I/O
+// manager emulator test). q9m68k_tables.c sets D_ProcSz at start-up; on the target every user
+// reads it from there. Host tests use a fixed size and may define smaller ones before the include.
 #define Q9M_PROCDESC_FIXED       0x400UL   // fields part of the descriptor
 #define Q9M_PROCDESC_ROUND       16UL      // descriptor size granularity
-#define Q9M_SYSSTK_MIN           0x5DCUL   // minimum stack size of the init module (reference)
+#define Q9M_SYSSTK_MIN           0x5DCUL   // minimum stack size of the init module
 #define Q9M_SYSSTK_RESERVE       0x600UL   // additional stack of the C kernel
 #define Q9M_INIT_OFF_SYSSTK      0x7EUL    // init module: system stack size (word)
 #ifndef Q9_D_PROCSZ_ADDR
@@ -131,8 +130,7 @@
 #define Q9M_PROCDESC_HAS_SYSSTK  (Q9M_PROCDESC_SIZE > Q9M_PROCDESC_SYSSTK_OFF)
 #endif
 #define Q9M_SYSSTK_GUARD         0x4A696D69UL  // "Jimi"
-// Saved user stack pointer of a process that is not running (P$usp, as in the reference
-// kernel); the switch paths of q9m68k_entry.a save and load USP there.
+// Saved user stack pointer of a process that is not running (P$usp); the switch paths of q9m68k_entry.a save and load USP there.
 #ifndef Q9M_PROCDESC_USP_OFF
 #define Q9M_PROCDESC_USP_OFF     0x0CUL
 #endif
