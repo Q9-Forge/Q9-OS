@@ -4,6 +4,7 @@
 #include "../boot_info.h"
 #include "../abi.h"
 #include "../module_format.h"
+#include "../module_bytes.h"
 extern const uint64_t q9boot_kernel_profile[2];
 extern const struct q9a_boot_info q9a_boot_info;
 extern const uint8_t q9boot_kernel[], q9boot_kernel_end[];
@@ -19,10 +20,7 @@ static void put(const char *s)
         *data = (uint8_t)*s++;
     }
 }
-static uint32_t read32(const uint8_t *p)
-{
-    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
-}
+
 static void fail(void) __attribute__((noreturn));
 static void fail(void)
 {
@@ -34,15 +32,15 @@ void q9boot_main(void)
     const uint8_t *m = q9boot_kernel;
     size_t available = (size_t)(q9boot_kernel_end - m);
     if (!q9a_module_integrity(m, available) || q9boot_kernel_profile[0] != Q9A_ABI_REV) fail();
-    uint32_t size = read32(m + 4), entry = read32(m + 0x24), name = read32(m + 0xc);
-    uint32_t bss = read32(m + 0x2c), stack = read32(m + 0x30);
+    uint32_t size = q9a_read32(m + 4), entry = q9a_read32(m + 0x24), name = q9a_read32(m + 0xc);
+    uint32_t bss = q9a_read32(m + 0x2c), stack = q9a_read32(m + 0x30);
     uint64_t address = q9boot_kernel_profile[1];
     if (size != available || address != KERNEL_ADDRESS || size > 0x100000 ||
         entry < 0x58 || entry >= size - 4 || (entry & 3) ||
         name < 0x58 || name >= size - 4 || bss > 0x800000 || stack != 0x10000 ||
         size + (uint64_t)bss + stack > RAM_END - address ||
         m[0x12] != 1 || m[0x13] != 12 || !(m[0x15] & 0x20) ||
-        read32(m + 0x34) || read32(m + 0x38)) fail();
+        q9a_read32(m + 0x34) || q9a_read32(m + 0x38)) fail();
     const char expected[] = "kernel";
     if (sizeof(expected) > size - 4 - name) fail();
     for (unsigned int i = 0; i < sizeof(expected); i++) if (m[name + i] != expected[i]) fail();

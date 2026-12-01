@@ -29,8 +29,8 @@ int main(int argc,char **argv) {
     for(unsigned int i=0;i<64;i++) if(a[i]!=0xa5) return 7;
     if(!q9a_data_initialize(m,&info,a,64,0x123400000000ULL,0x567800000000ULL) ||
        !q9a_data_initialize(m,&info,b,64,0x123400000000ULL,0x987600000000ULL)) return 8;
-    if(pd64(a)!=0x123400000058ULL || pd64(a+8)!=0x567800000010ULL ||
-       pd64(b)!=pd64(a) || pd64(b+8)!=0x987600000010ULL || pd32(a+24)!=0x12345678U) return 9;
+    if(q9a_read64(a)!=0x123400000058ULL || q9a_read64(a+8)!=0x567800000010ULL ||
+       q9a_read64(b)!=q9a_read64(a) || q9a_read64(b+8)!=0x987600000010ULL || q9a_read32(a+24)!=0x12345678U) return 9;
     for(unsigned int i=32;i<64;i++) if(a[i] || b[i]) return 10;
     a[24]=0;if(b[24]!=0x78 || memcmp(m,original,n)) return 11;
     return 0;

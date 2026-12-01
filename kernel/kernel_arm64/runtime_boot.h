@@ -20,7 +20,7 @@ void q9a_start_runtime(Q9X_Arena *memory, uint64_t started, uint64_t frequency,
     arena = memory; boot_counter = started; counter_frequency = frequency;
     Q9X_ModDirInit(&directory, modules, INITIAL_MODULE_SLOTS);
     Q9X_ModDirEntry *kernel;
-    uint32_t kernel_size = read32(q9a_kernel_module + 4);
+    uint32_t kernel_size = q9a_read32(q9a_kernel_module + 4);
     if (kernel_size < 88 ||
         !q9a_module_integrity(q9a_kernel_module, kernel_size) ||
         Q9X_ModDirInsert(&directory, q9a_kernel_module, kernel_size, &kernel) != Q9_ERR_OK ||
@@ -45,7 +45,7 @@ void q9a_start_runtime(Q9X_Arena *memory, uint64_t started, uint64_t frequency,
             (info.exec_offset && (info.exec_offset < 88 || (info.exec_offset & 3) || info.exec_offset >= info.name_offset)) ||
             ((info.type == Q9X_MT_PROGRAM || info.type == Q9X_MT_FILEMAN || info.type == Q9X_MT_DRIVER || info.type == Q9X_MT_DESCRIPTOR) && !info.exec_offset) ||
             info.data_size > 0x100000 ||
-            (info.type==Q9X_MT_PROGRAM ? (!q9a_data_valid(m,&info) || !program_profile(m,&info)) : Q9X_ModuleRequiresRelocation(&info)) ||
+            (info.type==Q9X_MT_PROGRAM ? (!q9a_data_valid(m,&info) || !q9a_program_profile(m,info.exec_offset,info.idata_offset)) : Q9X_ModuleRequiresRelocation(&info)) ||
             (info.type == Q9X_MT_PROGRAM && (info.stack_size < 4096 || info.stack_size > 65536)) ||
             (info.type != Q9X_MT_PROGRAM && (info.data_size || info.stack_size ||
                 (info.type != Q9X_MT_DESCRIPTOR && !(info.attributes & Q9X_MA_SUPSTAT)))) ||

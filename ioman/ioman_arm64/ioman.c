@@ -4,6 +4,7 @@
 #include "abi.h"
 #include "io.h"
 #include "descriptor.h"
+#include "module_native.h"
 #include "../ioman_68k/q9ioman.h"
 /* Freestanding compiler helper for native-width structure copies. */
 void *memcpy(void *destination, const void *source, size_t count)

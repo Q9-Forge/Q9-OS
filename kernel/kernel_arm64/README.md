@@ -451,3 +451,19 @@ retry/completion handling and final scheduling stay centralized in the
 129-line dispatcher, along with the short system-control services. The fragments
 share its local context and preserve case order, avoiding extra dispatch layers.
 A before/after build produces identical bytes for all 37 packaged modules.
+
+Native module readers share unaligned little-endian field helpers in
+`module_bytes.h`. The boot loader, header integrity checks, private-data fixups,
+descriptor parsers and disk loader use those readers. `module_native.h` supplies
+the program execution-prefix check used by boot/disk loading and the complete
+instruction-range check used by kernel/IOMan module callbacks. Header/CRC
+validation and role-specific type, permission and relocation policy stay with
+their callers. Callback checks exclude the header and CRC, including partial
+instructions at the end of malformed input.
+
+Repeated attachment callback checks stay in one out-of-line function per module.
+With the current build this reduces packaged IOMan from 20,144 to 19,536 bytes
+(608 bytes, 3.0%); packaged kernel size remains 49,760 bytes. These checks run
+during attachment rather than on each ordinary I/O operation. Native boundary
+checks run under ASan/UBSan in `tests/module_native_test.py`; boot rejection,
+descriptor and real-server module-loading tests cover their callers.

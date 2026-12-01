@@ -35,8 +35,8 @@
             memset(&info, 0, sizeof(info));
             info.address = (uintptr_t)m->module; info.size = m->info.size;
             info.links = (uint32_t)module_links(m); info.type = m->info.type; info.data_size = m->info.data_size;
-            info.owner = read32(m->module + 8); info.access = (uint16_t)read32(m->module + 0x10);
-            info.attrrev = (uint16_t)((read32(m->module+0x14)&255U) | (uint32_t)m->info.attributes<<8);
+            info.owner = q9a_read32(m->module + 8); info.access = (uint16_t)q9a_read32(m->module + 0x10);
+            info.attrrev = (uint16_t)((q9a_read32(m->module+0x14)&255U) | (uint32_t)m->info.attributes<<8);
             info.edition = m->info.edition; info.language = m->info.language;
             const char *name = Q9X_ModDirName(m);
             for (unsigned int i = 0; i < sizeof(info.name) - 1 && name[i]; i++) info.name[i] = name[i];

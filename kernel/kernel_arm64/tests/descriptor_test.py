@@ -49,7 +49,7 @@ int main(int argc, char **argv) {
     if (argc != 3) return 1;
     unsigned char image[4096]; FILE *f = fopen(argv[1], "rb"); if (!f) return 2;
     size_t n = fread(image, 1, sizeof(image), f); fclose(f);
-    struct q9a_module_view view = {image, n, q9a_desc_u32(image+36), q9a_desc_u32(image+12)};
+    struct q9a_module_view view = {image, n, q9a_read32(image+36), q9a_read32(image+12)};
     struct q9a_descriptor d;
     int valid = q9a_module_integrity(image, n) && q9a_descriptor_parse(&view, &d);
     if (valid != atoi(argv[2])) return 3;

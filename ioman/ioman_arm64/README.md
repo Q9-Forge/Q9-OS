@@ -87,3 +87,8 @@ queued remote requests; `process_paths.h` owns inheritance and cleanup;
 are private implementation headers in one translation unit, retaining static
 linkage and optimization across the adapter. The source split preserves the
 packaged module bytes and all public/native interfaces.
+
+Descriptor field reads use the kernel's shared `module_bytes.h` helpers, and
+callback bounds use `module_native.h`. The callback validator remains out of
+line to share its code across attachment checks. Packaged IOMan size drops from
+20,144 to 19,536 bytes with the current compiler; native interfaces are unchanged.

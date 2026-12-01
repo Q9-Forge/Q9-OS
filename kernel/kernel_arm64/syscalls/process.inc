@@ -19,7 +19,7 @@
     case Q9A_SUSER: {
         f->x[0]=(uint64_t)-225;
         if (b || a>UINT32_MAX) break;
-        uint32_t module_owner=read32(current->module->module+8);
+        uint32_t module_owner=q9a_read32(current->module->module+8);
         f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT;
         if (superuser(current->owner) || superuser(module_owner) || a==module_owner) {
             current->owner=(uint32_t)a; f->x[0]=0;

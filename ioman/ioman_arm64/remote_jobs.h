@@ -118,7 +118,7 @@ static Q9IOMAN_Status remote_operate(void *ctx,Q9IOMAN_u16 path,Q9IOMAN_Operatio
         argument=arg0;operation=Q9R_STATUS;
         if(arg0==Q9A_SS_FDINFO) {
             if(arg1!=sizeof(struct q9a_fd_info) || !s->buffer) return status(s,-225);
-            argument=q9a_desc_u32(s->buffer);operation=Q9R_INFO;count=256;buffer=(unsigned char *)s->buffer+4;
+            argument=q9a_read32(s->buffer);operation=Q9R_INFO;count=256;buffer=(unsigned char *)s->buffer+4;
         } else if(arg0==Q9A_SS_FD) {
             if(arg1>256 || (arg1 && !s->buffer)) return status(s,-225);
             operation=Q9R_DESCRIPTOR;count=arg1;buffer=s->buffer;

@@ -1,7 +1,8 @@
 /* Boot-time module callbacks and IOMan/ticker attachment. Included by runtime.c. */
-static int ticker_function(uintptr_t address, const Q9X_ModDirEntry *module)
+/* Attachment checks share one validator instead of expanding at each call. */
+static __attribute__((noinline)) int ticker_function(uintptr_t address, const Q9X_ModDirEntry *module)
 {
-    return !(address & 3) && inside(address, 4, (uintptr_t)module->module + 88, module->info.size - 92);
+    return q9a_module_code_address(module->module,module->info.size,address);
 }
 
 static Q9X_ModDirEntry *require_io_module(const char *name, unsigned int type)

@@ -8,6 +8,7 @@
 #include "rfm.h"
 #include "io.h"
 #include "module_format.h"
+#include "module_native.h"
 #include "process_data.h"
 #include "q9x86_arena.h"
 #include "q9x86_moddir.h"
@@ -48,11 +49,6 @@ static unsigned char scf_state[Q9A_SCF_STATE_SIZE] __attribute__((aligned(16)));
 static unsigned char transport_state[Q9A_DWIO_STATE_SIZE] __attribute__((aligned(16)));
 static uint64_t clock_ticks, tick_deadline;
 void q9a_kernel_fault(void) __attribute__((noreturn));
-
-static uint32_t read32(const uint8_t *p)
-{
-    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
-}
 
 static uint64_t counter(void)
 {

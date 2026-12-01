@@ -1,15 +1,9 @@
 /* Native module loading through IOMan. Included by runtime.c after io_service. */
 #define MAX_MODULE_FILE 0x40000U
 #include "module_candidates.h"
+#include "module_native.h"
 static uint32_t module_alloc(size_t *,void **);
 #include "module_file.h"
-static int program_profile(const uint8_t *m, const Q9X_ModuleInfo *info)
-{
-    uint32_t entry=info->exec_offset;
-    return entry>=88 && !(entry&3) && entry<=info->idata_offset && info->idata_offset-entry>=24 &&
-        pd32(m+entry)==0x14000006U && !pd32(m+entry+4) &&
-        pd64(m+entry+8)==Q9A_PROFILE_MAGIC && pd64(m+entry+16)==Q9A_ABI_REV;
-}
 static void release_module_group(uint8_t *group, uint32_t size)
 { (void)Q9X_ArenaFree(arena,group,size); }
 static int sticky_module(const Q9X_ModDirEntry *entry)
@@ -75,7 +69,7 @@ static uint32_t module_link_error(const Q9X_ModDirEntry *entry)
 {
     if (!(entry->info.attributes&0x80) && entry->link_count &&
         !(current && current->chain_loading && entry==current->module && entry->link_count==1)) return Q9_ERR_MODBSY;
-    uint32_t owner=read32(entry->module+8), access=pd16(entry->module+16), caller=current?current->owner:0;
+    uint32_t owner=q9a_read32(entry->module+8), access=q9a_read16(entry->module+16), caller=current?current->owner:0;
     unsigned int shift=caller==owner ? 0 : (caller>>16)==(owner>>16) ? 4:8;
     if (!superuser(caller) && !(access&(1U<<shift))) return Q9_ERR_PERMIT;
     return entry->link_count==UINT16_MAX?Q9_ERR_MODBSY:0;
@@ -128,10 +122,10 @@ static uint32_t load_module_file(const char *name, uint32_t mode, Q9X_ModDirEntr
         if (valid!=Q9X_MODULE_OK) { error=valid==Q9X_MODULE_BAD_PARITY?Q9_ERR_BMHP:Q9_ERR_BMID; break; }
         Q9X_ModuleInfo *info=&candidate->info;
         if (!q9a_module_integrity(m,info->size)) { error=Q9_ERR_BMCRC; break; }
-        if (pd32(m+0x18) || pd32(m+0x1c) || pd32(m+0x20) || info->data_size>0x100000 ||
+        if (q9a_read32(m+0x18) || q9a_read32(m+0x1c) || q9a_read32(m+0x20) || info->data_size>0x100000 ||
             (info->type!=Q9X_MT_PROGRAM && info->type!=Q9X_MT_DATA)) { error=Q9_ERR_NEMOD; break; }
         if (info->type==Q9X_MT_PROGRAM && (info->language!=1 || (info->attributes&Q9X_MA_SUPSTAT) ||
-            !q9a_data_valid(m,info) || !program_profile(m,info) || info->stack_size<4096 || info->stack_size>65536)) {
+            !q9a_data_valid(m,info) || !q9a_program_profile(m,info->exec_offset,info->idata_offset) || info->stack_size<4096 || info->stack_size>65536)) {
             error=Q9_ERR_NEMOD; break;
         }
         if (info->type==Q9X_MT_DATA && (info->stack_size || info->idata_offset || info->idref_offset || info->data_bias)) {

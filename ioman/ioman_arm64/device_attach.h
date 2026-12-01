@@ -1,8 +1,8 @@
 /* Descriptor/module validation and lazy backend attachment. Included by ioman.c. */
-static int callable(const struct q9a_module_view *v, uintptr_t address)
+/* Keep the repeated callback checks in one copy within this module. */
+static __attribute__((noinline)) int callable(const struct q9a_module_view *v, uintptr_t address)
 {
-    uintptr_t base = (uintptr_t)v->image;
-    return v->size >= 92 && !(address & 3) && address >= base + 88 && address - base < v->size - 4;
+    return q9a_module_code_address(v->image,v->size,address);
 }
 static int same_device(const char *device, const char *path)
 {
@@ -27,7 +27,7 @@ static int attach_device(struct state *s, const char *pathname)
     struct q9a_module_view descriptor={0},manager={0},driver={0};
     if(deps->link_module(deps->module_context,name+1,15,&descriptor)) return -221;
     if(!q9a_desc_range(descriptor.entry,72,descriptor.name)) goto invalid;
-    unsigned int kind=q9a_desc_u16(descriptor.image+descriptor.entry+12);
+    unsigned int kind=q9a_read16(descriptor.image+descriptor.entry+12);
     if(kind==0) {
         struct q9a_descriptor config;
         if(s->attached || !q9a_descriptor_parse(&descriptor,&config) || config.device.mode!=3) goto invalid;
