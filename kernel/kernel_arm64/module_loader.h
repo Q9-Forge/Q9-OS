@@ -1,5 +1,6 @@
 /* Native module loading through IOMan. Included by runtime.c after io_service. */
 #define MAX_MODULE_FILE 0x40000U
+#include "module_candidates.h"
 static uint32_t module_alloc(size_t *,void **);
 #include "module_file.h"
 static int program_profile(const uint8_t *m, const Q9X_ModuleInfo *info)
@@ -113,15 +114,15 @@ static uint32_t load_module_file(const char *name, uint32_t mode, Q9X_ModDirEntr
     uint32_t error=read_module_file(name,mode,&temporary,&temporary_size,&file_size);
     if(error) return error;
     int64_t size=file_size;
-    struct candidate { uint32_t source, destination; Q9X_ModuleInfo info; Q9X_ModDirEntry *entry; };
-    uint32_t candidate_capacity=(uint32_t)size/92;
-    size_t candidate_bytes=(size_t)candidate_capacity*sizeof(struct candidate);
-    struct candidate *candidates=0;
-    if(!error) error=module_alloc(&candidate_bytes,(void **)&candidates);
+    struct module_candidate single;
+    uint32_t candidate_capacity=module_candidate_count(temporary,file_size);
+    size_t candidate_bytes=(size_t)candidate_capacity*sizeof(struct module_candidate);
+    struct module_candidate *candidates=&single;
+    if(candidate_capacity>1) error=module_alloc(&candidate_bytes,(void **)&candidates);
     uint32_t count=0, total=0, new_count=0;
     for (uint32_t offset=0;!error && offset<(uint32_t)size;) {
         if (count==candidate_capacity) { error=Q9_ERR_BMID; break; }
-        struct candidate *candidate=&candidates[count];
+        struct module_candidate *candidate=&candidates[count];
         const uint8_t *m=(const uint8_t *)temporary+offset;
         enum Q9X_ModuleError valid=Q9X_ValidateModule(m,(uint32_t)size-offset,&candidate->info);
         if (valid!=Q9X_MODULE_OK) { error=valid==Q9X_MODULE_BAD_PARITY?Q9_ERR_BMHP:Q9_ERR_BMID; break; }
@@ -176,7 +177,7 @@ static uint32_t load_module_file(const char *name, uint32_t mode, Q9X_ModDirEntr
     if (!error) {
         uint8_t *base=(uint8_t *)(((uintptr_t)allocation+4095)&~(uintptr_t)4095);
         for (uint32_t i=0;i<count;i++) if (!candidates[i].entry) {
-            const struct candidate *candidate=&candidates[i];
+            const struct module_candidate *candidate=&candidates[i];
             uint8_t *image=base+candidate->destination;
             memcpy(image,(const uint8_t *)temporary+candidate->source,candidate->info.size);
             publish_code(image,candidate->info.size);
@@ -196,7 +197,7 @@ static uint32_t load_module_file(const char *name, uint32_t mode, Q9X_ModDirEntr
         release_module_group(allocation,(uint32_t)allocation_size); *first=0;
     }
     if (error) *first=0;
-    if(candidates) system_release(candidates,candidate_bytes);
+    if(candidates && candidates!=&single) system_release(candidates,candidate_bytes);
     if (temporary) (void)Q9X_ArenaFree(arena,temporary,temporary_size);
     return error;
 }

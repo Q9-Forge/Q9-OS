@@ -659,6 +659,16 @@ rejected. Concatenated files must consist entirely of valid modules, without
 trailing garbage or duplicate name/type pairs. Failure closes the path, frees
 staging/allocation memory and leaves the directory unchanged.
 
+Candidate metadata is sized by a bounded walk over the declared module lengths.
+The normal validator still checks every module in file order, including malformed
+tails, before any directory changes. A single module uses one 64-byte stack
+candidate and no candidate arena allocation; bundles allocate one entry per
+module. For a 256 KiB single-module file this removes 182,336 bytes of temporary
+arena storage. A 512-module, 256 KiB bundle uses 32,768 bytes of candidate storage
+instead of 182,336. `tests/module_candidates_test.py` checks sizing and malformed
+length boundaries with ASan/UBSan; the integration suite runs a maximum-sized
+256 KiB program and verifies unload cleanup.
+
 Each new program gets a page-aligned copy in one arena allocation; data
 modules use 16-byte alignment within the same group. The group's
 members remain present while any member has an active reference. Nonsticky

@@ -89,6 +89,8 @@ with tempfile.TemporaryDirectory() as tmp:
     fixtures['alone']=seal(alone)
     large=bytearray(hello[:-4])+bytes(12288-len(hello))+bytes(4)
     struct.pack_into('<I',large,4,len(large));fixtures['multi-buffer']=seal(large)
+    largest=bytearray(hello[:-4])+bytes(0x40000-len(hello))+bytes(4)
+    struct.pack_into('<I',largest,4,len(largest));fixtures['largest']=seal(largest)
     for name,data in fixtures.items():
         (commands/name).write_bytes(data); (commands/name).chmod(0o755)
     (share/'DD/load-list').write_bytes(b'diskhello\rdiskother\r')
@@ -378,6 +380,8 @@ with tempfile.TemporaryDirectory() as tmp:
             assert name.encode() not in command('mdir -e')
         assert b'diskhello: automatic' in command('diskhello automatic')
         assert b'diskhello: chunked' in command('multi-buffer chunked')
+        assert b'diskhello: largest' in command('largest largest')
+        assert b'diskhello' not in command('mdir -e')
         assert b'diskhello: alias' in command('renamed alias')
         assert b'diskhello: explicit' in command('/dd/CMDS/renamed explicit')
         assert b'Cannot fork command' in command('not-executable')

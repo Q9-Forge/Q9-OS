@@ -377,3 +377,10 @@ preserves its progress across these waits. See
 failure handling and end-to-end binary transfer checks.
 `tests/async_io_test.py` checks delayed replies, CPU and console progress, FIFO
 ordering, cancellation and transaction deadlines.
+
+Disk module loading sizes candidate metadata to the modules present in the file.
+A single-module load keeps its candidate on the stack, avoiding a temporary
+table that previously grew with file size. A maximum-size single-module load
+saves 182,336 arena bytes. Validation, page-aligned image copying and atomic
+bundle rollback remain in place. `tests/module_candidates_test.py` covers sizing
+and malformed tails; `tests/module_loading_test.py` includes a 256 KiB program.
