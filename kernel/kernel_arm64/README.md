@@ -411,3 +411,21 @@ inspections to 8,947,453 (1.03%); caching the last fitting block reduced them to
 Neither experiment is retained. These counts do not establish wall-clock
 speedups. A different workload or a size/address index needs measurement before
 changing the allocator's highest-fitting-block policy or block metadata.
+
+Scheduler profiling: `python3 tests/scheduler_profile.py` compares the actual
+queue code with baseline commit `0a9d505` (which must exist in local Git history).
+Generated host copies count node visits for 2,000 selections at 16, 64, 256 and
+1,024 runnable processes. Uniform/mixed priorities, minimum/capped aging and
+16-bit saturation must produce identical selection and queue-age traces.
+ASan/UBSan and queue-order/link invariants run throughout. This is a host
+simulation, not a measurement of guest CPU time.
+
+Ready insertion now checks whether a task belongs at the tail before scanning.
+Ties still append in FIFO order. With default minimum=maximum=0, uniform
+saturating aging preserves queue order, so make_ready skips the reorder pass.
+At 1,024 equal-priority runnable tasks, maintenance node visits fall from
+6,138,000 to 2,048,000 (66.6%); the mixed-priority case falls from 6,103,589 to
+2,240,695 (63.3%). Configured minimum/capped policies retain the reorder pass.
+The capped test pays one extra tail inspection per insertion (4,122,000 to
+4,124,000 visits at 1,024 tasks). Aging and higher-priority checks remain linear;
+these counts do not establish a corresponding wall-clock speedup.

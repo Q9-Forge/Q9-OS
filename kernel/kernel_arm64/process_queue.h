@@ -14,7 +14,9 @@ static void set_state(struct process *p, uint32_t state)
     struct process_queue *q=&process_queues[state];
     struct process *before=0;
     if(state==Q9A_READY) {
-        for(before=q->head;before && before->age>=p->age;before=before->queue_next) { }
+        /* Equal/lower ages belong at the tail, preserving FIFO among ties. */
+        if(q->tail && q->tail->age<p->age)
+            for(before=q->head;before && before->age>=p->age;before=before->queue_next) { }
     } else if(state==Q9A_SLEEPING || state==Q9A_WAITING) {
         uint64_t deadline=state==Q9A_SLEEPING?p->wake:p->wait_deadline;
         for(before=q->head;before;before=before->queue_next)
@@ -42,7 +44,8 @@ static void make_ready(struct process *p)
     dequeue(p); p->state=0;
     for(struct process *other=process_queues[Q9A_READY].head;other;other=other->queue_next)
         other->age=q9a_sched_age(other->priority,other->age,init_config.min_priority,init_config.max_age);
-    order_ready();
+    /* Uncapped aging with no minimum is monotonic, including saturation. */
+    if(init_config.min_priority || init_config.max_age) order_ready();
     p->age=p->priority; set_state(p,Q9A_READY);
 }
 static int higher_priority_ready(const struct process *p)

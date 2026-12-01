@@ -1143,3 +1143,9 @@ only for the operation and is released on failure, cancellation or exit.
 Directory snapshots keep their existing two 256-byte, zero-filled fields;
 the program ABI and pathname limit are unchanged. The adapter process record
 shrinks from 856 to 120 bytes, or 864 to 128 arena bytes.
+
+Ready queues retain age ordering and FIFO among equal ages. Insertion directly
+appends when the tail's age is at least the incoming age. Under the default
+zero minimum/maximum policy, saturating aging preserves this ordering, so
+make_ready omits a redundant reorder pass. Configured minimum/capped policies
+keep it. Scheduler behavior and program interfaces are unchanged.
