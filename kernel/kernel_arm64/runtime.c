@@ -32,7 +32,7 @@ struct process {
     uint32_t owner;
     uint16_t priority, age;
     uint64_t wake, wait_deadline;
-    uint32_t wait_ticks;
+    uint32_t wait_ticks, wait_id, exit_signal;
     uint32_t signals[MAX_SIGNALS], signal_head, signal_count, signal_mask, signal_depth;
     uintptr_t intercept, intercept_data, intercept_return;
     struct intercept_context intercepts[MAX_INTERCEPT_DEPTH];
@@ -314,6 +314,8 @@ static int collect(struct process *parent, uint32_t wanted)
     return 1;
 }
 
+static int queue_signal(struct process *p, uint32_t code);
+
 static void end_process(struct process *p, uint32_t status)
 {
     io.exit(io_state, p->pid);
@@ -329,7 +331,7 @@ static void end_process(struct process *p, uint32_t status)
         struct process *child = &processes[i];
         if (child->state && child->parent == p->pid) {
             if (child->state == Q9A_ZOMBIE) release_process(child);
-            else child->parent = 0;
+            else { child->parent = 0; child->exit_signal = 0; }
         }
     }
     if (p->pid == 1) {
@@ -337,12 +339,14 @@ static void end_process(struct process *p, uint32_t status)
     }
     struct process *parent = find_process(p->parent);
     if (!parent) { release_process(p); return; }
+    uint32_t exit_signal=p->exit_signal;
     if (parent->state == Q9A_WAITING && collect(parent, parent->waiting))
         make_ready(parent);
     else if (parent && parent->state == Q9A_READING && parent->read_events == Q9A_READ_NOTIFY_CHILD) {
         parent->frame.x[0] = (uint64_t)(int64_t)Q9A_READ_CHILD;
         parent->read_events = 0; parent->io_pending = 0; make_ready(parent);
     }
+    if (exit_signal) (void)queue_signal(parent,exit_signal);
 }
 
 /* All return contexts are kernel-owned, including NZCV and the private data base. */
@@ -401,9 +405,8 @@ static void cancel_block_reads(struct process *p, const struct user_block *block
     }
 }
 
-static int send_signal(struct process *p, uint32_t code)
+static int queue_signal(struct process *p, uint32_t code)
 {
-    if (!superuser(current->owner) && current->owner!=p->owner) return -164;
     if (code==Q9A_S_KILL) { end_process(p,code); return 0; }
     if (code==Q9A_S_WAKE) {
         if (p->state==Q9A_SLEEPING) {
@@ -416,8 +419,8 @@ static int send_signal(struct process *p, uint32_t code)
     p->signals[(p->signal_head+p->signal_count++)%MAX_SIGNALS]=code;
     if (code<32) interrupt_reads(p,code);
     if (p->state==Q9A_SLEEPING || p->state==Q9A_WAITING) {
-        p->frame.x[0]=0;
-        p->frame.x[1]=p->state==Q9A_SLEEPING ? code : 0;
+        p->frame.x[0]=(uint64_t)(int64_t)(p->state==Q9A_WAITING && p->wait_id ? -233 : 0);
+        p->frame.x[1]=(p->state==Q9A_SLEEPING || p->wait_id) ? code : 0;
         p->frame.x[2]=p->state==Q9A_WAITING ? wait_remaining(p) : 0;
         make_ready(p);
     } else if (p->state==Q9A_SUSPENDED) make_ready(p);
@@ -425,6 +428,13 @@ static int send_signal(struct process *p, uint32_t code)
     if (p->state==Q9A_READING && !p->signal_mask) deliver_signal(p);
     return 0;
 }
+static int send_signal(struct process *p, uint32_t code)
+{
+    if (!superuser(current->owner) && current->owner!=p->owner) return -164;
+    return queue_signal(p,code);
+}
+static uint32_t keyboard_signal(int64_t result)
+{ return result==Q9A_IO_INTR ? Q9A_S_INT : result==Q9A_IO_QUIT ? Q9A_S_QUIT : 0; }
 static int suspended_read(const struct process *p)
 {
     for (uint32_t i=0;i<p->signal_depth;i++)
@@ -446,9 +456,13 @@ static void update_waiters(void)
         if (p->state == Q9A_READING) {
             int64_t n = io_service(&p->io_request);
             if (n != Q9A_IO_AGAIN) {
+                uint32_t signal=keyboard_signal(n);
+                if (signal) n=-233;
                 p->frame.x[0] = (uint64_t)(p->io_legacy ? n > 0 ? p->input_byte : -1 : n);
+                if (signal) p->frame.x[1]=signal;
                 if (n > 0) p->read_bytes += (uint64_t)n;
                 p->io_pending = 0; p->read_events = 0; make_ready(p);
+                if (signal) (void)queue_signal(p,signal);
             }
         }
     }
@@ -669,7 +683,9 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
             current->io_request = r; current->io_pending = 1; current->io_legacy = 0; current->read_events = 0;
             current->state = Q9A_READING;
         } else {
-            f->x[0] = (uint64_t)n;
+            uint32_t signal=keyboard_signal(n);
+            f->x[0] = (uint64_t)(signal ? -233 : n);
+            if (signal) { f->x[1]=signal; (void)queue_signal(current,signal); }
             if (n > 0 && (operation == Q9A_I_READ || operation == Q9A_I_READLN)) current->read_bytes += (uint64_t)n;
             if (n > 0 && (operation == Q9A_I_WRITE || operation == Q9A_I_WRITLN)) current->written_bytes += (uint64_t)n;
         }
@@ -695,7 +711,11 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         if (n == Q9A_IO_AGAIN) {
             current->io_request = r; current->io_pending = 1; current->io_legacy = 1;
             current->read_events = (uint32_t)a; current->state = Q9A_READING;
-        } else { if (n > 0) { current->read_bytes++; f->x[0] = current->input_byte; } }
+        } else {
+            if (n > 0) { current->read_bytes++; f->x[0] = current->input_byte; }
+            uint32_t signal=keyboard_signal(n);
+            if (signal) { f->x[1]=signal; (void)queue_signal(current,signal); }
+        }
         break;
     }
     case Q9A_GETSYS: case Q9A_SETSYS: {
@@ -922,10 +942,28 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
             }
         }
         break;
+    case Q9A_WAITID:
+        f->x[0]=(uint64_t)(int64_t)-225;
+        if (!a || a>UINT32_MAX || b>UINT32_MAX || f->x[2]>Q9A_WT_RELEASE) break;
+        {
+            struct process *child=find_process((uint32_t)a);
+            if (!child || child->parent!=current->pid) { f->x[0]=(uint64_t)(int64_t)-224; break; }
+            if (f->x[2]) {
+                if (f->x[2]==Q9A_WT_RELEASE) { child->exit_signal=0; f->x[0]=0; }
+                else if (!b) break;
+                else if (child->state==Q9A_ZOMBIE) f->x[0]=(uint64_t)(int64_t)queue_signal(current,(uint32_t)b);
+                else { child->exit_signal=(uint32_t)b; f->x[0]=0; }
+                break;
+            }
+            b=f->x[3];
+        }
+        /* Native blocking WaitID shares Wait's result registers and timeout rules. */
+        __attribute__((fallthrough));
     case Q9A_WAIT: {
         f->x[0]=(uint64_t)(int64_t)-225;
         if (a>UINT32_MAX || b>UINT32_MAX) break;
         current->signal_mask=0; current->wait_ticks=(uint32_t)b;
+        current->wait_id=operation==Q9A_WAITID;
         uint64_t duration=b & 0x7fffffffU;
         if (b & 0x80000000U) { duration=duration*100/256; if (!duration && (b & 0x7fffffffU)) duration=1; }
         current->wait_deadline=(!b || (b==0x80000000U)) ? UINT64_MAX : ticks()+duration;
@@ -935,7 +973,11 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
             if (processes[i].state && processes[i].parent==current->pid && (!a || processes[i].pid==a)) children++;
         f->x[0]=(uint64_t)(int64_t)-226;
         if (!children) break;
-        if (current->signal_count) { f->x[0]=0; f->x[2]=wait_remaining(current); break; }
+        if (current->signal_count) {
+            f->x[0]=(uint64_t)(int64_t)(current->wait_id ? -233 : 0);
+            if (current->wait_id) f->x[1]=current->signals[current->signal_head];
+            f->x[2]=wait_remaining(current); break;
+        }
         if (!collect(current,(uint32_t)a)) {
             f->x[0]=0;
             if (b!=Q9A_WAIT_NOHANG) { current->waiting=(uint32_t)a; current->state=Q9A_WAITING; }

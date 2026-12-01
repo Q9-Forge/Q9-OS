@@ -219,14 +219,24 @@ produces this event, closing the poll/read race. Ordinary reads with flags
 zero keep their original behavior. The event does not transfer a byte and
 does not itself collect the child.
 
-`q9sh` polls at input boundaries and collects after such notifications. It
-prints PID/status, redraws the prompt and partial input, and retains only the
-last 32 collected statuses in user memory for the `wait` built-in. When full,
-the oldest already-reported status is discarded. Foreground commands use
-blocking exact-PID waits and cannot be collected by this polling path.
-While a foreground command is running, background completion reporting and
-collection are deferred until the shell resumes. These are Q9 extensions;
-they remain separate from explicitly sent OS-9 signals.
+`q9sh` reads whole command lines with I$ReadLn. SCF owns editing, echo and
+serialization, including readers that separately open the same console unit.
+The old optional bootstrap Q$Read child event remains available for compatibility.
+
+The native F_WAITID service is 67: x0 child PID, x1 signal, x2 wait flag,
+x3 timeout. Native flags are 0 (wait), 1 (WT_SIGNAL), and 2 (WT_RELEASE).
+Only the caller's direct children are valid targets (otherwise -224).
+Signal registration/release returns immediately; registering an already dead
+child sends the signal immediately. Registration never collects its descriptor.
+A blocking wait returns PID/status/remaining ticks in x0/x1/x2, like Q$Wait;
+a signal interrupts WaitID with -233 and the signal in x1. Threads and daemon
+notifications are not yet supported.
+
+For background commands q9sh registers signal 200 and collects completed children
+from its intercept. SCF retains and redraws partially edited input when the
+intercept prints a completion message. The last 32 statuses remain available
+through `wait`. While executing a foreground command, collection/reporting is
+deferred; interrupted exact-PID waits resume until that command finishes.
 
 ## IOMan services
 
@@ -278,12 +288,14 @@ RFM status-bearing reads distinguish EOF (-211), host read errors (-245), and in
 
 SCF raw reads block through the scheduler when no byte is available. ReadLn
 preserves its edited line across waits, echoes characters, handles BS/DEL and
-Ctrl-U, returns CR on line end, and treats an initial Ctrl-D as EOF. WritLn
-stops at CR and emits LF. Raw reads/writes preserve bytes. This is a small
+Ctrl-U, returns CR on line end, and treats an initial Ctrl-D as EOF. The default
+logical unit uses Ctrl-C/Ctrl-E for interrupt/quit; these terminate the read with
+EOS_BSIG (-233) and deliver S_INT/S_QUIT to its reader. WritLn
+stops at CR and emits LF. Raw reads/writes preserve other bytes. This is a small
 native SCF profile, not the complete 68k option/status implementation.
 
 The compatibility services 0xf0/0xf2 now use IOMan paths 1/0, including the
-shell's child-completion input notification. The former private RFM service
+legacy optional child-completion input notification. The former private RFM service
 0xf6 is retired and returns the ordinary unknown-service result (-1).
 RFM still polls with IRQs masked, bounded to 500 ms per transaction; SCF
 input waits are scheduler-aware. A failed RFM stream is retired until reboot.
@@ -556,7 +568,8 @@ a finite timeout returns -0x70001 with status/remaining zero, without reaping
 a later child. Invalid PID/timeout widths return -225. The two-argument SVC
 wrappers declare x2 clobbered because wait may return it.
 
-IOMan/SCF interface ABI 10 includes read cancellation and create metadata. All modules and the kernel
+IOMan/SCF interface ABI 11 includes read cancellation, create metadata and
+SCF keyboard signal results. All modules and the kernel
 must be rebuilt together; older execution ABIs are rejected.
 Validation: `tests/signal_test.py` exercises these interactions in QEMU,
 including partial-line cancellation followed by a clean read.
@@ -847,7 +860,7 @@ error closes the handle but may leave a created/truncated file or directory.
 
 Rebuild the kernel, boot bundle and all modules for ABI 0xa647. Old 0xa646
 modules are rejected so uninitialized x2/x3 registers cannot become permissions
-or file sizes. Native IOMan interface is 10 and the RFM interface is 8. The
+or file sizes. Native IOMan interface is 11 and the RFM interface is 8. The
 DriveWire status additions require the matching server. The NitrOS-9 RFM client
 currently rejects these unimplemented setters locally, retaining its framing.
 

@@ -77,6 +77,25 @@ int main(int argc, char **argv) {
         ops.setstat(state, 0, 0, 0, sizeof(edit)) != -225 ||
         ops.getstat(state, 0, 99, &edit, sizeof(edit)) != -208) return 18;
     if (ops.open(state, 1, 3) || ops.getstat(state, 1, 0, &after, sizeof(after)) || after.pd_echo || !after.pd_case) return 19;
+    /* Separate opens share one input unit; partial ReadLn cannot be stolen. */
+    if (ops.open(state, 2, 3)) return 20;
+    stream.offset=0; stream.input=(const unsigned char *)"ab\r"; stream.length=2;
+    if (ops.read(state,0,bytes,sizeof(bytes),1)!=Q9A_IO_AGAIN ||
+        ops.read(state,2,bytes,sizeof(bytes),1)!=Q9A_IO_AGAIN || stream.offset!=2) return 21;
+    stream.length=3;
+    if (ops.read(state,0,bytes,sizeof(bytes),1)!=3 || memcmp(bytes,"ab\r",3)) return 22;
+    stream.offset=0; stream.input=(const unsigned char *)"x"; stream.length=1;
+    if (ops.read(state,0,bytes,sizeof(bytes),1)!=Q9A_IO_AGAIN) return 23;
+    ops.cancel(state,0);
+    stream.offset=0; stream.input=(const unsigned char *)"ok\r"; stream.length=3;
+    if (ops.read(state,2,bytes,sizeof(bytes),1)!=3 || memcmp(bytes,"OK\r",3)) return 24;
+    stream.offset=0; stream.input=(const unsigned char *)"bad\003"; stream.length=4;
+    if (ops.read(state,0,bytes,sizeof(bytes),1)!=Q9A_IO_INTR) return 25;
+    stream.offset=0; stream.input=(const unsigned char *)"fresh\r\nnext\r"; stream.length=12;
+    if (ops.read(state,0,bytes,sizeof(bytes),1)!=6 || memcmp(bytes,"fresh\r",6) ||
+        ops.read(state,0,bytes,sizeof(bytes),1)!=5 || memcmp(bytes,"next\r",5)) return 26;
+    stream.offset=0; stream.input=(const unsigned char *)"\005"; stream.length=1;
+    if (ops.read(state,0,bytes,sizeof(bytes),1)!=Q9A_IO_QUIT) return 27;
     free(state); return 0;
 }
 ''')

@@ -2,6 +2,7 @@
 """Boot the default sysgo and verify banner ownership and shell restart."""
 from pathlib import Path
 import os
+import re
 import selectors
 import shutil
 import subprocess
@@ -58,10 +59,42 @@ try:
         assert log.count(b'Q9 Operating System\r\n') == 1
     start = send(b'echo sysgo-ok\r')
     expect(b'sysgo-ok\r\nq9> ', start)
-    start = send(b'halt\r')
+    # Reproduce a killed nested sysgo leaving two shells sharing stdin.
+    for command in (b'sysgo\r', b'q9sh\r'):
+        start=send(command)
+        expect(b'Q9 ARM64 shell (EL0).',start)
+        expect(b'q9> ',log.index(b'Q9 ARM64 shell (EL0).',start))
+    start=send(b'kill 3\r')
+    expect(b'Exit status 4',start)
+    expect(b'q9> ',log.index(b'Exit status 4',start))
+    def listing():
+        start=send(b'procs\r')
+        expect(b'Module & I/O',start)
+        expect(b'q9> ',log.index(b'Module & I/O',start))
+        rows={}
+        for row in bytes(log[start:]).splitlines():
+            fields=row.split()
+            if len(fields)==10 and fields[0].isdigit(): rows[int(fields[0])]=fields
+        return rows
+    rows=listing()
+    assert rows[4][1]==b'0' and rows[5][1]==b'4',rows
+    # Slow input gives competing readers time to run between every character.
+    for _ in range(6):
+        start=len(log)
+        for byte in b'kill 999999\r':
+            p.stdin.write(bytes([byte]));p.stdin.flush();time.sleep(0.02)
+        expect(b'kill 999999\r\nCannot signal process.\r\nq9> ',start)
+        assert b'Cannot fork command' not in log[start:],bytes(log[start:])
+    start=send(b'kill 4\r')
+    expect(b'q9> ',start)
+    rows=listing()
+    assert 4 not in rows and rows[5][1]==b'0',rows
+    # kill remains a builtin whichever waiting shell receives the complete line.
+    start=send(b'kill 1\r')
+
     expect(b'Shutting down.', start)
     assert p.wait(timeout=10) == 0
-    print('ARM64 sysgo banner, PID 1 supervision, exit/EOF restart and console paths passed.')
+    print('ARM64 sysgo restart, nested shell ReadLn serialization, orphaning and kill builtins passed.')
 finally:
     if p.poll() is None:
         p.terminate()

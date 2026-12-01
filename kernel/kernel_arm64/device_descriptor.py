@@ -8,7 +8,7 @@ from module_format import MODULE_SYNC, FORMAT_REVISION, seal
 
 def build_descriptor(config):
     keys = {'name', 'manager', 'driver', 'port', 'irq', 'mode', 'baud', 'clock', 'path_options'}
-    if set(config) != keys: raise ValueError('invalid descriptor keys')
+    if set(config) - {'logical_unit_options'} != keys: raise ValueError('invalid descriptor keys')
     for field in ('name', 'manager', 'driver'):
         if not isinstance(config[field], str) or not re.fullmatch('[a-z][a-z0-9]{0,30}', config[field]):
             raise ValueError('descriptor module names must be lowercase')
@@ -38,6 +38,13 @@ def build_descriptor(config):
     if (eor_type, eor_code) != (2, 14): raise ValueError('EOR must map to endorec')
     unit = bytearray(26)
     struct.pack_into('<H', unit, 0, len(unit)); unit[13] = 1; unit[14] = 8
+    lu = config.get('logical_unit_options', {})
+    if set(lu) - {'v_intr', 'v_quit'}: raise ValueError('unsupported logical unit option')
+    for key, offset in [('v_intr', 6), ('v_quit', 7)]:
+        value = lu.get(key, 0)
+        if type(value) is not int or not 0 <= value <= 31: raise ValueError('invalid '+key)
+        unit[offset] = value
+    if unit[6] and unit[6] == unit[7]: raise ValueError('conflicting keyboard signals')
     # dd_com LP64 (32), scf_desc tail (8), native configuration extension (32).
     entry = 88; path_offset = entry+72; unit_offset = path_offset+len(path)
     image = bytearray(entry+72) + path + unit

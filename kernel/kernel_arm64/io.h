@@ -5,10 +5,13 @@
 #include <stddef.h>
 #include "scf_options.h"
 #include "rfm.h"
-#define Q9A_IO_ABI 10U
+#define Q9A_IO_ABI 11U
 #define Q9A_IO_STATE_SIZE 16384U
 #define Q9A_SCF_STATE_SIZE 65536U
 #define Q9A_IO_AGAIN (-256)
+/* SCF keyboard events, translated to signals and EOS_BSIG by the kernel. */
+#define Q9A_IO_INTR (-257)
+#define Q9A_IO_QUIT (-258)
 struct q9a_char_ops {
     uint32_t abi;
     void *state;

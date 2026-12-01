@@ -7,6 +7,7 @@
   "mode": 3,
   "baud": 115200,
   "clock": 24000000,
+  "logical_unit_options": {"v_intr": 3, "v_quit": 5},
   "path_options": {
     "pd_eorch": 13,
     "pd_eofch": 4,

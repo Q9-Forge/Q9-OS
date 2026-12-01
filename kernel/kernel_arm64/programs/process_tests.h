@@ -183,6 +183,39 @@ static int process_orphans(void)
     }
     return 1;
 }
+static volatile unsigned int process_notified;
+static void process_notification(uint32_t code, uint32_t pending)
+{ (void)pending; if (code==600) process_notified++; }
+static int process_notifications(void)
+{
+    process_notified=0;
+    if (intercept(process_notification).value) return 0;
+    for (unsigned int mode=0;mode<3;mode++) {
+        struct result child=fork_program_paths("probe","proc-child",0);
+        if (child.value<=0) return 0;
+        if (mode==1) call(Q9A_SLEEP,10,0); /* Registration after death signals immediately. */
+        if (call3(Q9A_WAITID,(uint64_t)child.value,600,Q9A_WT_SIGNAL).value) return 0;
+        if (mode==2 && call3(Q9A_WAITID,(uint64_t)child.value,0,Q9A_WT_RELEASE).value) return 0;
+        call(Q9A_SLEEP,10,0);
+        if (process_notified!=(mode?2:1) || !process_reap(child.value,23)) return 0;
+    }
+    struct result child=fork_program_paths("probe","proc-child",0);
+    struct result result=call4(Q9A_WAITID,(uint64_t)child.value,0,0,0);
+    if (child.value<=0 || result.value!=child.value || result.extra!=23 ||
+        call3(Q9A_WAITID,(uint64_t)child.value,600,Q9A_WT_SIGNAL).value!=-224 ||
+        call3(Q9A_WAITID,0,600,Q9A_WT_SIGNAL).value!=-225 || intercept(0).value) return 0;
+    /* A registered child signal interrupts a targeted wait with EOS_BSIG. */
+    if (intercept(process_notification).value) return 0;
+    struct result waiting=fork_program_paths("probe","proc-wait",0);
+    child=fork_program_paths("probe","proc-child",0);
+    if (waiting.value<=0 || child.value<=0 ||
+        call3(Q9A_WAITID,(uint64_t)child.value,600,Q9A_WT_SIGNAL).value) return 0;
+    result=call4(Q9A_WAITID,(uint64_t)waiting.value,0,0,0);
+    if (result.value!=-233 || result.extra!=600 || !process_reap(child.value,23) ||
+        call(Q9A_SEND,(uint64_t)waiting.value,4).value || !process_reap(waiting.value,4) ||
+        intercept(0).value) return 0;
+    return 1;
+}
 static int process_test(const struct q9a_fork_params *startup)
 {
     struct q9a_identity id;
@@ -197,6 +230,7 @@ static int process_test(const struct q9a_fork_params *startup)
     struct q9a_memory before,after;
     if (call(Q9A_MEMORY,(uintptr_t)&before,0).value) return 133;
     if (!process_orphans()) return 147;
+    if (!process_notifications()) return 148;
     /* Test group-zero user privilege, primary-owner privilege and non-root restrictions. */
     if (call(Q9A_SUSER,7,0).value || !process_reap(fork_program_paths("probe","proc-disk",3).value,0) ||
         call(Q9A_SUSER,0,0).value) return 134;

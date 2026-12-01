@@ -4,6 +4,7 @@
 #define COMPLETED_JOBS 32
 static struct result completed[COMPLETED_JOBS];
 static unsigned int completed_head, completed_count;
+static volatile unsigned int in_command;
 
 static void remember(struct result result)
 {
@@ -26,6 +27,14 @@ static void reap_background(const char *line, unsigned int used)
     } while (result.value > 0);
     put("q9> ");
     if (used) (void)call(Q9A_WRITE, (uintptr_t)line, used);
+}
+
+#define CHILD_SIGNAL 200U
+static void shell_signal(uint32_t code, uint32_t pending)
+{
+    (void)pending;
+    if (code==CHILD_SIGNAL) { if (!in_command) reap_background("",0); }
+    else if (code!=Q9A_S_INT && code!=Q9A_S_QUIT) (void)call(Q9A_EXIT,code,0);
 }
 
 /* Parse before opening anything, so malformed input cannot create files. */
@@ -85,81 +94,84 @@ static int redirect_paths(struct redirects *r)
 int q9a_program(const char *parameters)
 {
     (void)parameters;
-    char line[128]; unsigned int used = 0; int overflow = 0, last_cr = 0;
+    char line[257];
+    if (intercept(shell_signal).value<0) return 1;
     put("Q9 ARM64 shell (EL0). Type help; Ctrl-A X exits QEMU.\r\nq9> ");
     for (;;) {
-        reap_background(line, used);
-        int c = (int)call(Q9A_READ, Q9A_READ_NOTIFY_CHILD, 0).value;
-        if (c == Q9A_READ_CHILD) continue;
-        if (c == '\n' && last_cr) { last_cr = 0; continue; }
-        last_cr = c == '\r';
-        if (c == 3) { used = 0; overflow = 0; put("^C\r\nq9> "); }
-        else if (c == 4 && !used && !overflow) return 0;
-        else if (c == 8 || c == 127) {
-            if (used && !overflow) { used--; put("\b \b"); }
-        } else if (c == '\r' || c == '\n') {
-            put("\r\n"); line[used] = 0;
-            char *command = line, *args;
-            while (*command == ' ') command++;
-            while (used && line[used - 1] == ' ') line[--used] = 0;
-            int background = used && line[used - 1] == '&';
-            if (background) {
-                line[--used] = 0;
-                while (used && line[used - 1] == ' ') line[--used] = 0;
-            }
-            struct redirects redirects;
-            int syntax = redirections(command, &redirects);
-            while (*command == ' ' || *command == '\t') command++;
-            args = command;
-            while (*args && *args != ' ') args++;
-            if (*args) *args++ = 0;
-            while (*args == ' ') args++;
-            if (overflow) put("Command too long (127 characters maximum).\r\n");
-            else if (syntax || (!*command && redirects.mask)) put("Invalid redirection syntax.\r\n");
-            else if (redirect_paths(&redirects) < 0) put("Cannot redirect: unable to open/create file.\r\n");
-            else if (equal(command, "help")) {
-                put("version mfree (mem) mdir dir makdir del deldir dump ident tmode procs uptime echo sleep fault probe spin reboot halt\r\n");
-                put("shell: command & | wait | kill pid | exit | < input > output >> errors\r\n");
-                put("modules: load file | link name | unlink name\r\n");
-                put("directories: chd path | chx path | pwd [-x]\r\n");
-                put("Q9-Tools options: mfree -e, mdir -e, dump -m init, ident -m init, procs -a, echo -n, sleep -s seconds\r\n");
-            } else if (equal(command,"chd") || equal(command,"chx")) {
-                if(background) put("Directory changes cannot run in the background.\r\n");
-                else if(!*args) put("Usage: chd directory | chx directory\r\n");
-                else {
-                    struct result r=call(Q9A_I_CHDIR,(uintptr_t)args,equal(command,"chx")?Q9A_MODE_EXEC:0);
-                    if(r.value<0) { put("Cannot change directory (error ");error_number((uint32_t)-r.value);put(").\r\n"); }
-                }
-            } else if (equal(command, "wait")) {
-                struct result r;
-                if (completed_count) {
-                    r = completed[completed_head]; completed_head = (completed_head + 1) % COMPLETED_JOBS;
-                    completed_count--;
-                } else r = call(Q9A_WAIT, 0, 0);
-                if (r.value < 0) put("No children.\r\n");
-                else { put("Process "); number((uint64_t)r.value); put(" exited status "); number(r.extra); put("\r\n"); }
-            } else if (equal(command, "kill")) {
-                if (call(Q9A_SEND, decimal(args), Q9A_S_KILL).value < 0) put("Cannot signal process.\r\n");
-            } else if (equal(command, "exit")) { restore_paths(&redirects); return 0; }
-            else if (*command) {
-                if (equal(command, "mem")) command = "mfree";
-                struct result r = fork_program_paths(command, args, 3);
-                restore_paths(&redirects);
-                if (r.value < 0) put("Cannot fork command: module not found or no process memory.\r\n");
-                else if (background) { put("["); number((uint64_t)r.value); put("]\r\n"); }
-                else {
-                    struct result status = call(Q9A_WAIT, (uint64_t)r.value, 0);
-                    if (status.value >= 0 && status.extra) {
-                        put("Exit status "); number(status.extra); put("\r\n");
-                    }
-                }
-            }
-            restore_paths(&redirects);
-            used = 0; overflow = 0; put("q9> ");
-        } else if (c >= 32 && c <= 126) {
-            if (used < sizeof(line) - 1 && !overflow) {
-                char text[2] = {(char)c, 0}; line[used++] = (char)c; put(text);
-            } else overflow = 1;
+        reap_background("",0);
+        struct result input=call3(Q9A_I_READLN,0,(uintptr_t)line,sizeof(line)-1);
+        if (input.value==-211) return 0;
+        if (input.value==-233) {
+            put(input.extra==Q9A_S_QUIT ? "^E\r\nq9> " : "^C\r\nq9> ");
+            continue;
         }
+        if (input.value<0) { put("Cannot read command.\r\n"); return 1; }
+        in_command=1;
+        unsigned int used=(unsigned int)input.value;
+        if (used && (line[used-1]=='\r' || line[used-1]=='\n')) used--;
+        int overflow=used>127;
+        line[used]=0;
+        char *command = line, *args;
+        while (*command == ' ') command++;
+        while (used && line[used - 1] == ' ') line[--used] = 0;
+        int background = used && line[used - 1] == '&';
+        if (background) {
+            line[--used] = 0;
+            while (used && line[used - 1] == ' ') line[--used] = 0;
+        }
+        struct redirects redirects;
+        int syntax = redirections(command, &redirects);
+        while (*command == ' ' || *command == '\t') command++;
+        args = command;
+        while (*args && *args != ' ') args++;
+        if (*args) *args++ = 0;
+        while (*args == ' ') args++;
+        if (overflow) put("Command too long (127 characters maximum).\r\n");
+        else if (syntax || (!*command && redirects.mask)) put("Invalid redirection syntax.\r\n");
+        else if (redirect_paths(&redirects) < 0) put("Cannot redirect: unable to open/create file.\r\n");
+        else if (equal(command, "help")) {
+            put("version mfree (mem) mdir dir makdir del deldir dump ident tmode procs uptime echo sleep fault probe spin reboot halt\r\n");
+            put("shell: command & | wait | kill pid | exit | < input > output >> errors\r\n");
+            put("modules: load file | link name | unlink name\r\n");
+            put("directories: chd path | chx path | pwd [-x]\r\n");
+            put("Q9-Tools options: mfree -e, mdir -e, dump -m init, ident -m init, procs -a, echo -n, sleep -s seconds\r\n");
+        } else if (equal(command,"chd") || equal(command,"chx")) {
+            if(background) put("Directory changes cannot run in the background.\r\n");
+            else if(!*args) put("Usage: chd directory | chx directory\r\n");
+            else {
+                struct result r=call(Q9A_I_CHDIR,(uintptr_t)args,equal(command,"chx")?Q9A_MODE_EXEC:0);
+                if(r.value<0) { put("Cannot change directory (error ");error_number((uint32_t)-r.value);put(").\r\n"); }
+            }
+        } else if (equal(command, "wait")) {
+            struct result r;
+            if (completed_count) {
+                r = completed[completed_head]; completed_head = (completed_head + 1) % COMPLETED_JOBS;
+                completed_count--;
+            } else do { r = call(Q9A_WAIT, 0, 0); } while (!r.value);
+            if (r.value < 0) put("No children.\r\n");
+            else { put("Process "); number((uint64_t)r.value); put(" exited status "); number(r.extra); put("\r\n"); }
+        } else if (equal(command, "kill")) {
+            if (call(Q9A_SEND, decimal(args), Q9A_S_KILL).value < 0) put("Cannot signal process.\r\n");
+        } else if (equal(command, "exit")) { restore_paths(&redirects); return 0; }
+        else if (*command) {
+            if (equal(command, "mem")) command = "mfree";
+            struct result r = fork_program_paths(command, args, 3);
+            restore_paths(&redirects);
+            if (r.value < 0) put("Cannot fork command: module not found or no process memory.\r\n");
+            else if (background) {
+                put("["); number((uint64_t)r.value); put("]\r\n");
+                (void)call3(Q9A_WAITID,(uint64_t)r.value,CHILD_SIGNAL,Q9A_WT_SIGNAL);
+            }
+            else {
+                struct result status;
+                do { status = call(Q9A_WAIT, (uint64_t)r.value, 0); } while (!status.value);
+                if (status.value >= 0 && status.extra) {
+                    put("Exit status "); number(status.extra); put("\r\n");
+                }
+            }
+        }
+        restore_paths(&redirects);
+        put("q9> ");
+        in_command=0;
     }
 }

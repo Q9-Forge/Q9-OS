@@ -18,7 +18,8 @@ no mutable BSS and use the existing boot-validated native ABI metadata.
 
 The kernel validates pointers and transfer limits and dispatches the native
 I/O services. A pending SCF read is retried by the scheduler, including edited
-ReadLn state. Readers sharing a path are serialized while a read is pending.
+ReadLn state. Readers sharing a path are serialized while a read is pending; SCF also
+serializes pending line reads across separate paths on the same console unit.
 Legacy console calls are compatibility wrappers around the same IOMan paths;
 bootstrap and fault diagnostics still have direct UART output.
 

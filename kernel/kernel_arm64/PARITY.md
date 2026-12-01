@@ -50,6 +50,12 @@ recursive Delete/List/Quit behavior; roots, symlink traversal, open descendants
 and unrepresentable legacy names are refused. Direct SS.FD reads are available.
 Long-name/depth limits and host identity/account mapping remain incomplete.
 
+q9sh now uses I_READLN with SCF editing/serialization. F_WAITID supports
+child wait, exit-signal registration and release; the shell uses this for
+background completion. SCF logical-unit interrupt/quit characters terminate
+reads with EOS_BSIG and deliver signals. Threads, daemon notifications and
+full terminal option/flow-control support remain gaps.
+
 ## Implementation order
 
 | Priority | Area | Missing or divergent behavior | Completion evidence |

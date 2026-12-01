@@ -38,7 +38,8 @@ static inline int q9a_scf_options_valid(const struct q9a_scf_path_options *p, co
         p->pd_pause || p->pd_insm || p->pd_tabch || p->pd_tabsiz || p->pd_err || p->pd_col ||
         p->pd_rsvd[0] || p->pd_rsvd[1] || !p->pd_eorch || p->pd_eorch > 31 ||
         p->pd_eofch > 31 || u->v_optsize != sizeof(*u) || u->v_class || u->v_err ||
-        u->v_pause || u->v_line || u->v_intr || u->v_quit || u->v_psch || u->v_xon ||
+        u->v_pause || u->v_line || u->v_intr > 31 || u->v_quit > 31 ||
+        (u->v_intr && u->v_intr == u->v_quit) || u->v_psch || u->v_xon ||
         u->v_xoff || u->v_baud || u->v_parity || u->v_stopbits != 1 || u->v_wordsize != 8 ||
         u->v_rtsstate || u->v_dcdstate) return 0;
     for (unsigned int i = 0; i < 9; i++) if (u->v_reserved[i]) return 0;

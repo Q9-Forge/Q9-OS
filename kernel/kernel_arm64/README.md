@@ -53,6 +53,9 @@ last 32 statuses remain available through `wait`. Foreground commands wait
 for their exact child. Surviving children of an exiting process become parentless
 (parent PID 0) and release their process descriptors immediately when they exit.
 
+The shell reads complete commands with I$ReadLn; SCF serializes console reads
+and handles editing and echo. Background completion uses F_WAITID signals.
+
 Backspace/Delete edit the input line, Ctrl-C cancels it, and Ctrl-D exits at
 an empty prompt. Ctrl-A followed by X exits QEMU. The command limit is 127
 characters. Pipes, command lists, environment expansion and shell scripts are

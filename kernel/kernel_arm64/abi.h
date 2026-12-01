@@ -65,6 +65,10 @@ _Static_assert(offsetof(struct q9a_fork_params,params)==24, "fork entry register
 #define Q9A_MAX_MEMORY_BLOCKS 64U
 #define Q9A_SLEEP 54
 #define Q9A_WAIT 66
+/* Native F_WAITID: x0 child, x1 signal, x2 wait flag, x3 ticks. */
+#define Q9A_WAITID 67
+#define Q9A_WT_SIGNAL 1U
+#define Q9A_WT_RELEASE 2U
 #define Q9A_WAIT_NOHANG 1U
 #define Q9A_READ_NOTIFY_CHILD 1U
 #define Q9A_READ_CHILD (-2)

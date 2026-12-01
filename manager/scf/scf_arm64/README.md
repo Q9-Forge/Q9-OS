@@ -7,13 +7,15 @@ Kernel-supplied state holds open-path modes and edited input lines.
 IOMan owns process-local descriptors and references. The driver owns PL011
 register access; SCF owns character and line behavior.
 
-Raw Read/Write preserve bytes. Read returns available bytes and asks the
+Raw Read/Write preserve bytes except configured keyboard interrupt/quit input. Read returns available bytes and asks the
 scheduler to wait if none are available. ReadLn retains its line across
 waits, echoes input, handles BS/DEL erase, Ctrl-U erase line, initial Ctrl-D
 EOF, and CR/LF line completion. WritLn consumes through CR and appends LF.
-The shell continues using raw input and its own editing. Full OS-9 terminal
-options, flow control and signal/intercept handling are future
-work. Path-option GetStt/SetStt are supported; other status calls remain unsupported. Driver input is polled during scheduling; output is polled synchronously.
+The shell now uses ReadLn. Reads across paths on the same unit are serialized
+until the pending request completes or is canceled. Configured v_intr/v_quit
+characters end a read with EOS_BSIG and signal its reader through the kernel.
+An intercept can print while SCF retains and redraws the pending line.
+Full OS-9 terminal options and flow control remain future work. Path-option GetStt/SetStt are supported; other status calls remain unsupported. Driver input is polled during scheduling; output is polled synchronously.
 
 The `term` Desc module now supplies path and logical-unit option defaults.
 Their organization follows portable OS-9 SCF rather than the older 68k option

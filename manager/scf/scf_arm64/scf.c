@@ -7,6 +7,8 @@ struct state {
     struct q9a_scf_path_options defaults;
     struct q9a_scf_lu_options unit;
     struct path paths[64];
+    unsigned char redraw[64];
+    unsigned int skip_lf, reader;
 };
 _Static_assert(sizeof(struct path) == 832, "descriptor path allocation size");
 _Static_assert(sizeof(struct state) <= Q9A_SCF_STATE_SIZE, "SCF state capacity");
@@ -47,21 +49,38 @@ static int read_path(void *ctx, unsigned int path, void *buffer, unsigned int co
     struct q9a_scf_path_options *o = &p->options;
     if (!(p->mode & 1)) return -203;
     if (!count) return 0;
+    if (s->reader && s->reader != path+1) return Q9A_IO_AGAIN;
     unsigned char *out = buffer;
+    if (s->redraw[path]) {
+        s->redraw[path] = 0;
+        if (line && o->pd_echo) for (unsigned int i=0;i<p->length;i++) byte(s,p->line[i]);
+    }
     if (!line) {
         unsigned int n = 0;
-        while (n < count) { int c = s->driver.read(s->driver.state); if (c < 0) break; out[n++] = (unsigned char)c; }
+        while (n < count) {
+            int c = s->driver.read(s->driver.state); if (c < 0) break;
+            if ((s->unit.v_intr && c == s->unit.v_intr) || (s->unit.v_quit && c == s->unit.v_quit)) {
+                p->length=0; s->reader=0; return c == s->unit.v_intr ? Q9A_IO_INTR : Q9A_IO_QUIT;
+            }
+            out[n++] = (unsigned char)c;
+        }
         return n ? (int)n : Q9A_IO_AGAIN;
     }
-    if (p->length >= count || (p->length && p->line[p->length-1] == o->pd_eorch)) return deliver(p, out, count);
+    if (p->length >= count || (p->length && p->line[p->length-1] == o->pd_eorch)) { s->reader=0; return deliver(p, out, count); }
+    s->reader=path+1;
     for (;;) {
         int c = s->driver.read(s->driver.state);
         if (c < 0) return Q9A_IO_AGAIN;
+        if ((s->unit.v_intr && c == s->unit.v_intr) || (s->unit.v_quit && c == s->unit.v_quit)) {
+            p->length=0; s->reader=0; return c == s->unit.v_intr ? Q9A_IO_INTR : Q9A_IO_QUIT;
+        }
+        if (s->skip_lf) { s->skip_lf=0; if (c == 10) continue; }
+        s->skip_lf = c == 13;
         if ((c > 0 && c < 32) || c == 127) {
             const struct q9a_inmap *map = &o->pd_inmap[c == 127 ? 31 : (unsigned int)c - 1];
             if (map->type == Q9A_MAP_IGNORE) continue;
             if (map->type == Q9A_MAP_EDIT) {
-                if (map->func_code == Q9A_EDIT_ENDOFILE) { if (o->pd_eofch && !p->length) return 0; continue; }
+                if (map->func_code == Q9A_EDIT_ENDOFILE) { if (o->pd_eofch && !p->length) { s->reader=0; return 0; } continue; }
                 if (map->func_code == Q9A_EDIT_ENDOREC) c = o->pd_eorch;
                 else {
                     unsigned int erase = map->func_code == Q9A_EDIT_DELINE ? p->length : p->length ? 1 : 0;
@@ -83,7 +102,7 @@ static int read_path(void *ctx, unsigned int path, void *buffer, unsigned int co
         }
         p->line[p->length++] = (unsigned char)c;
         if (o->pd_echo) formatted(s, p, (unsigned char)c);
-        if (c == o->pd_eorch || p->length >= count) return deliver(p, out, count);
+        if (c == o->pd_eorch || p->length >= count) { s->reader=0; return deliver(p, out, count); }
     }
 }
 static int write_path(void *ctx, unsigned int path, const void *buffer, unsigned int count, int line)
@@ -92,6 +111,9 @@ static int write_path(void *ctx, unsigned int path, const void *buffer, unsigned
     if (path >= 64 || !s->paths[path].open) return -201;
     struct path *p = &s->paths[path];
     if (!(p->mode & 2)) return -203;
+    /* An intercept may print while ReadLn retains a partially edited line. */
+    if (count) for (unsigned int i=0;i<64;i++)
+        if (s->paths[i].open && s->paths[i].length) s->redraw[i]=1;
     const unsigned char *bytes = buffer;
     for (unsigned int i = 0; i < count; i++) {
         if (line) formatted(s, p, bytes[i]); else byte(s, bytes[i]);
@@ -102,13 +124,17 @@ static int write_path(void *ctx, unsigned int path, const void *buffer, unsigned
 static void cancel_read(void *ctx, unsigned int path)
 {
     struct state *s = ctx;
-    if (path < sizeof(s->paths)/sizeof(s->paths[0])) s->paths[path].length = 0;
+    if (path < sizeof(s->paths)/sizeof(s->paths[0])) {
+        s->paths[path].length = s->redraw[path] = 0;
+        if (s->reader==path+1) s->reader=0;
+    }
 }
 static int close_path(void *ctx, unsigned int path)
 {
     struct state *s = ctx;
     if (path >= 64 || !s->paths[path].open) return -201;
-    s->paths[path].open = s->paths[path].length = 0; return 0;
+    cancel_read(ctx,path);
+    s->paths[path].open = 0; return 0;
 }
 static int get_status(void *ctx, unsigned int path, unsigned int code, void *buffer, size_t size)
 {
