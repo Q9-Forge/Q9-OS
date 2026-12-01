@@ -16,6 +16,11 @@ link step yet.
 |---|---|---|---|
 | SDK `macOS/ARM64/CMDS` (2026-11-11) | 21 of 35 | ok | 28 of 28 |
 | Q9-QCC `main`, local builds (2026-11-30) | 26 of 35 | ok | 28 of 28 |
+| Q9-QCC branch `fix/qcir-kernel-constructs` (`bde3d87`, not yet in `main`), local builds (2026-12-01) | 35 of 35 | ok | 28 of 28 |
+
+The gaps Q1 to Q7 below were found with the builds of 2026-11-30. With the branch of 2026-12-01
+every file passes the probe; whether the generated code is correct only the full regression of a
+linked QCC kernel shows (step 3 below).
 
 The SDK tools are behind the compiler repository: the newer builds already handle repeated
 `extern` prototypes and hex or suffixed `case` labels. Note: the newer `qir68k` names the option

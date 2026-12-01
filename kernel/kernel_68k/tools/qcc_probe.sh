@@ -10,7 +10,7 @@
 #               Environment: Q9CMDS = directory with qcpp qcir qir68k qo68k qr68k
 #               (default: $Q9SDK/macOS/ARM64/CMDS).
 # Owner:        cla / afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -19,12 +19,21 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-12-01| 0.10| Initial version                                                          | cla
+# 26-12-01| 0.11| Clear the work directory only if it is empty or was made by this script   | cla
 #---------+-----+--------------------------------------------------------------------------+------
 
 KDIR=$(cd "$(dirname "$0")/.." && pwd)
 Q9CMDS=${Q9CMDS:-${Q9SDK:?set Q9SDK or Q9CMDS}/macOS/ARM64/CMDS}
 WORK=${1:-/tmp/q9m68k_qccprobe}
-rm -rf "$WORK"; mkdir -p "$WORK"; cd "$WORK" || exit 1
+# The work directory is cleared, so only a new or empty directory, or one this script made
+# before (marker file), is accepted.
+if [ -d "$WORK" ] && [ ! -f "$WORK/.qcc_probe" ] && [ -n "$(ls -A "$WORK")" ]; then
+    echo "qcc_probe: $WORK is not empty and was not made by qcc_probe, not cleared" >&2
+    exit 2
+fi
+mkdir -p "$WORK" && cd "$WORK" || exit 1
+find . -mindepth 1 -delete
+: > .qcc_probe
 
 # Same defines as the development kernel of build.sh (68000, flat memory).
 DEFS="-DQ9M_KERNEL_DEVELOPMENT -DQ9M_MEMTRACE_ARENA -DQ9M_DEBUG -DQ9M_ALLOC_STANDARD"

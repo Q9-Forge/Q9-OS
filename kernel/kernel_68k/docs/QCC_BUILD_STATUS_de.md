@@ -16,6 +16,11 @@ noch nicht.
 |---|---|---|---|
 | SDK `macOS/ARM64/CMDS` (2026-11-11) | 21 von 35 | ok | 28 von 28 |
 | Q9-QCC `main`, lokale Builds (2026-11-30) | 26 von 35 | ok | 28 von 28 |
+| Q9-QCC-Zweig `fix/qcir-kernel-constructs` (`bde3d87`, noch nicht in `main`), lokale Builds (2026-12-01) | 35 von 35 | ok | 28 von 28 |
+
+Die Lücken Q1 bis Q7 unten stammen von den Builds vom 2026-11-30. Mit dem Zweig vom 2026-12-01
+kommt jede Datei durch die Probe; ob der erzeugte Code stimmt, zeigt erst die volle Regression
+eines gebundenen QCC-Kernels (Schritt 3 unten).
 
 Die Werkzeuge im SDK hinken dem Compiler-Repo hinterher: Die neueren Builds können schon
 wiederholte `extern`-Prototypen und `case`-Marken mit Hex-Zahlen oder Suffix. Achtung: Das neuere
