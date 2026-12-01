@@ -14,7 +14,7 @@ German version: [README_de.md](README_de.md)
 | `tests/` | host tests `test_q9m68k_*.c` (30 suites) and `run_hosttests.sh` |
 | `tests/modules/` | test programs and modules for the emulator (28, assembler) |
 | `tools/` | build checks, boot file, emulator regression, trace and debug tools |
-| `docs/` | [memory map](docs/KERNEL_MEMORY_MAP.md), [process descriptor](docs/KERNEL_PROCESS_DESCRIPTOR.md), [Q$SetSys variables](docs/KERNEL_SETSYS_VARIABLES.md), [I/O manager contract](docs/KERNEL_IOMAN_CONTRACT.md), [debug concept](docs/DEBUG_CONCEPT.md), [reference blocklist](docs/REFERENCE_BLOCKLIST.md) |
+| `docs/` | [memory map](docs/KERNEL_MEMORY_MAP.md), [process descriptor](docs/KERNEL_PROCESS_DESCRIPTOR.md), [Q$SetSys variables](docs/KERNEL_SETSYS_VARIABLES.md), [I/O manager contract](docs/KERNEL_IOMAN_CONTRACT.md), [debug concept](docs/DEBUG_CONCEPT.md), [reference blocklist](docs/REFERENCE_BLOCKLIST.md), [QCC build status](docs/QCC_BUILD_STATUS.md) |
 
 ## Build
 
