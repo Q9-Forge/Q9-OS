@@ -11,10 +11,11 @@ void *memcpy(void *destination, const void *source, size_t count)
 void *memset(void *destination, int value, size_t count)
 { unsigned char *d = destination; while (count--) *d++ = (unsigned char)value; return destination; }
 #define PATHS 64
+struct path_name { uint32_t references,length;char text[]; };
 struct process_paths {
-    uint32_t pid;uint16_t paths[32];struct q9a_directories directories;
+    uint32_t pid;uint16_t paths[32];struct path_name *directories[2];
     struct q9a_rfm_job *pending;
-    uint16_t chdir_system;char chdir_name[256];
+    uint16_t chdir_system;struct path_name *chdir_name;uint64_t chdir_token;
 };
 struct state {
     Q9IOMAN_Manager manager;
@@ -143,13 +144,15 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
     if (!p) return -201;
     s->error = 0; s->buffer = (void *)(uintptr_t)r->buffer;
     if(r->service==Q9A_DIRECTORIES) {
-        if(!s->buffer || r->count!=sizeof(p->directories)) return -225;
-        memcpy(s->buffer,&p->directories,sizeof(p->directories)); return 0;
+        if(!s->buffer || r->count!=sizeof(struct q9a_directories)) return -225;
+        struct q9a_directories *out=s->buffer;memset(out,0,sizeof(*out));
+        memcpy(out->data,p->directories[0]->text,p->directories[0]->length+1);
+        memcpy(out->execution,p->directories[1]->text,p->directories[1]->length+1);return 0;
     }
     if (r->service==Q9A_I_MAKDIR) {
         if ((r->argument&~UINT64_C(7)) || (r->count&~UINT64_C(0x8777))) return -203;
         char name[256];
-        int error=resolve(name,r->argument&Q9A_MODE_EXEC?p->directories.execution:p->directories.data,
+        int error=resolve(name,r->argument&Q9A_MODE_EXEC?p->directories[1]->text:p->directories[0]->text,
                           (const char *)(uintptr_t)r->buffer);
         if (error) return error;
         if ((error=attach_device(s,name))) return error;
@@ -159,7 +162,7 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
     if (r->service == Q9A_I_DELETE) {
         if (r->argument & ~(uint64_t)(7U|Q9A_MODE_DIR)) return -203;
         char name[256];
-        int error = resolve(name, r->argument & Q9A_MODE_EXEC ? p->directories.execution : p->directories.data,
+        int error = resolve(name, r->argument & Q9A_MODE_EXEC ? p->directories[1]->text : p->directories[0]->text,
                             (const char *)(uintptr_t)r->buffer);
         if (error) return error;
         if ((error = attach_device(s, name))) return error;
@@ -168,25 +171,38 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
     }
     if(r->service==Q9A_I_CHDIR) {
         if(r->argument & ~(uint64_t)Q9A_MODE_EXEC) return -203;
-        char name[256]; char *directory=r->argument & Q9A_MODE_EXEC ? p->directories.execution : p->directories.data;
-        int error=resolve(name,directory,(const char *)(uintptr_t)r->buffer);
-        if(error) return error;
-        if((error=attach_device(s,name))) return error;
+        unsigned int which=(r->argument&Q9A_MODE_EXEC)?1:0;
+        if(p->chdir_name && p->chdir_token!=r->token) return -250;
+        if(!p->chdir_name) {
+            char name[256];
+            int error=resolve(name,p->directories[which]->text,(const char *)(uintptr_t)r->buffer);
+            if(error) return error;
+            if((error=attach_device(s,name))) return error;
+            p->chdir_name=new_path_name(s,name);
+            if(!p->chdir_name) return -207;
+            p->chdir_token=r->token;
+        }
         uint16_t system=p->chdir_system;
         Q9IOMAN_Status code;
         if(!system) {
             s->opening_mode=1|Q9A_MODE_DIR|(unsigned int)r->argument;
-            code=q9ioman_open_resolved(&s->manager,name,1|Q9A_MODE_DIR,&system);
-            if(code) return s->error?s->error:-(int)q9ioman_status_to_error(code);
-            p->chdir_system=system;memcpy(p->chdir_name,name,sizeof(name));
+            code=q9ioman_open_resolved(&s->manager,p->chdir_name->text,1|Q9A_MODE_DIR,&system);
+            if(code) {
+                int error=s->error?s->error:-(int)q9ioman_status_to_error(code);
+                if(error!=Q9A_IO_AGAIN) clear_chdir_name(s,p);
+                return error;
+            }
+            p->chdir_system=system;
         }
         code=q9ioman_close(&s->manager,system);
         if(s->error==Q9A_IO_AGAIN) return Q9A_IO_AGAIN;
         p->chdir_system=0;
-        if(code || s->error) return s->error?s->error:-(int)q9ioman_status_to_error(code);
-        memcpy(name,p->chdir_name,sizeof(name));
-        memset(directory,0,256);
-        unsigned int i=0; do { directory[i]=name[i]; } while(name[i++]);
+        if(code || s->error) {
+            int error=s->error?s->error:-(int)q9ioman_status_to_error(code);
+            clear_chdir_name(s,p);return error;
+        }
+        release_path_name(s,p->directories[which]);
+        p->directories[which]=p->chdir_name;p->chdir_name=0;p->chdir_token=0;
         return 0;
     }
     if (r->service == Q9A_I_CREATE || r->service == Q9A_I_OPEN || r->service == Q9A_I_DUP) {
@@ -204,7 +220,7 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
             if (r->argument & ~allowed) return -203;
             if (r->service==Q9A_I_CREATE && (r->count&~UINT64_C(0x777))) return -203;
             char name[256];
-            int error=resolve(name,r->argument & Q9A_MODE_EXEC ? p->directories.execution : p->directories.data,
+            int error=resolve(name,r->argument & Q9A_MODE_EXEC ? p->directories[1]->text : p->directories[0]->text,
                               (const char *)(uintptr_t)r->buffer);
             if(error) return error;
             error = attach_device(s, name);

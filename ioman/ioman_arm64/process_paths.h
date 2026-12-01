@@ -1,5 +1,16 @@
 /* Per-process path ownership, inheritance, cancellation and cleanup. */
 static int resolve(char [256],const char *,const char *);
+static struct path_name *new_path_name(struct state *s,const char *name)
+{
+    unsigned int length=0;while(name[length]) length++;
+    struct path_name *p=s->deps.allocate(sizeof(*p)+length+1);
+    if(p) { p->references=1;p->length=length;memcpy(p->text,name,length+1); }
+    return p;
+}
+static void release_path_name(struct state *s,struct path_name *p)
+{ if(p && !--p->references) s->deps.release(p,sizeof(*p)+p->length+1); }
+static void clear_chdir_name(struct state *s,struct process_paths *p)
+{ release_path_name(s,p->chdir_name);p->chdir_name=0;p->chdir_token=0; }
 static struct process_paths *find(struct state *s, uint32_t pid)
 {
     return pid && pid<=s->process_capacity?s->processes[pid-1]:0;
@@ -29,6 +40,7 @@ static void cancel_reads(void *ctx, uint32_t pid)
     struct process_paths *p=find(s,pid);
     if(p) {
         cancel_remote(s,p);
+        clear_chdir_name(s,p);
         if(p->chdir_system) {
             unsigned int old=s->exiting;s->exiting=1;
             (void)q9ioman_close(&s->manager,p->chdir_system);p->chdir_system=0;s->exiting=old;
@@ -49,6 +61,7 @@ static void exit_process(void *ctx, uint32_t pid)
     if(p->chdir_system) (void)q9ioman_close(&s->manager,p->chdir_system);
     for (unsigned int i = 0; i < 32; i++) if (p->paths[i]) (void)close_local(s, p, i);
     s->exiting=0;s->processes[pid-1]=0;
+    release_path_name(s,p->directories[0]);release_path_name(s,p->directories[1]);
     s->deps.release(p,sizeof(*p));
 }
 static int fork_process(void *ctx, uint32_t pid, uint32_t parent, const char *initial_directory, uint32_t inherit_count)
@@ -69,11 +82,14 @@ static int fork_process(void *ctx, uint32_t pid, uint32_t parent, const char *in
     }
     p=s->deps.allocate(sizeof(*p));
     if(!p) return -207;
-    if(source) memcpy(&p->directories,&source->directories,sizeof(p->directories));
-    else {
-        int error=resolve(p->directories.data,0,initial_directory);
-        if(error) { s->deps.release(p,sizeof(*p)); return error; }
-        memcpy(p->directories.execution,p->directories.data,sizeof(p->directories.data));
+    if(source) {
+        for(unsigned int i=0;i<2;i++) { p->directories[i]=source->directories[i];p->directories[i]->references++; }
+    } else {
+        char name[256];int error=resolve(name,0,initial_directory);
+        if(error) { s->deps.release(p,sizeof(*p));return error; }
+        p->directories[0]=new_path_name(s,name);
+        if(!p->directories[0]) { s->deps.release(p,sizeof(*p));return -207; }
+        p->directories[1]=p->directories[0];p->directories[0]->references++;
     }
     p->pid = pid; s->processes[pid-1]=p;
     if (source) {

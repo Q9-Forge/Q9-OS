@@ -60,10 +60,21 @@ validated and rejected while a read is pending. Lazy descriptor attachment is
 used for both SCF and RFM; no backend prefix or module name is hardcoded for
 `dd`. Native remote descriptor details: [dwio](../../driver/remote/dwio/README.md).
 
-IOMan now stores per-process current data/execution pathnames. The kernel passes
+IOMan stores current data/execution pathnames as sized, immutable strings with
+reference counts. Fork shares the strings; ChgDir replaces only the caller's
+reference after validation succeeds. A pending ChgDir owns a sized replacement
+and releases it on failure or cancellation. The public directory snapshot
+still returns two zero-filled 256-byte fields. The kernel passes
 the initial system-device directory at process registration; children inherit
 copies. Relative opens choose data or execution context by mode flag 0x04. I$ChgDir
 validates the new directory before committing. Canonical paths normalize dot
 and multi-dot parents without traversing above a device root. Snapshot queries
 back `pwd`; shell `chd`/`chx` change only the shell's state. Host rename tracking
 and persistent RFM directory cookies are future work.
+
+The per-process adapter record is 120 bytes (128 arena bytes), down from
+856 bytes (864 rounded). Fork adds no pathname allocation. A new root process
+with both directories set to `/dd` uses one shared 16-byte arena string.
+`tests/path_storage_test.py` checks inheritance, independent changes, parent
+exit, ChgDir retries/cancellation, name limits and allocation-failure cleanup
+under ASan/UBSan.

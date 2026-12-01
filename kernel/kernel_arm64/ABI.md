@@ -1135,3 +1135,11 @@ Completion and cancellation release the complete block. The fixed exit-close
 job has neither pathname nor payload storage. `tests/remote_job_test.py` verifies
 allocation sizes, pathname boundaries and copies, copied write data, short reads,
 cancellation and allocation failure with ASan/UBSan.
+
+IOMan's private process descriptors now reference sized immutable directory
+strings. Children share data/execution names by reference count; changing a
+directory replaces only the caller's reference. Pending ChgDir storage exists
+only for the operation and is released on failure, cancellation or exit.
+Directory snapshots keep their existing two 256-byte, zero-filled fields;
+the program ABI and pathname limit are unchanged. The adapter process record
+shrinks from 856 to 120 bytes, or 864 to 128 arena bytes.
