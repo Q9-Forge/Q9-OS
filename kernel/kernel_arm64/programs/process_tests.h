@@ -1,7 +1,7 @@
 /* Reference-driven process service checks; driven by module_loading_test.py. */
 struct chain_payload {
     char mode[16];
-    uint32_t pid, parent, owner, count, children[16];
+    uint32_t pid, parent, owner, count, children[32];
 };
 static int identity(struct q9a_identity *id)
 { return (int)call(Q9A_ID,(uintptr_t)id,0).value; }
@@ -100,18 +100,18 @@ static int process_child(const char *args, const struct q9a_fork_params *startup
         struct q9a_fork_request bad={.mod_name=(uintptr_t)"probe",.path_count=33};
         chain_program(&bad);
     }
-    if (equal(args,"proc-chain") || equal(args,"proc-full")) {
-        int full=equal(args,"proc-full");
+    if (equal(args,"proc-chain") || equal(args,"proc-many")) {
+        int full=equal(args,"proc-many");
         struct chain_payload payload;
         for (unsigned int i=0;i<sizeof(payload);i++) ((volatile unsigned char *)&payload)[i]=0;
         const char *mode="proc-replaced";
         for (unsigned int i=0;mode[i];i++) ((volatile char *)payload.mode)[i]=mode[i];
         payload.pid=id.pid; payload.parent=sig_parent(id.pid); payload.owner=id.owner;
         if (full) {
-            for (;;) {
+            /* Cross the old process limit while retaining room for chain data. */
+            while(payload.count<18) {
                 struct result child=fork_program_paths("probe","proc-wait",0);
-                if (child.value==-229) break;
-                if (child.value<=0 || payload.count==16) return 112;
+                if (child.value<=0) return 112;
                 payload.children[payload.count++]=(uint32_t)child.value;
             }
             if (!payload.count) return 113;
@@ -227,6 +227,8 @@ static int process_test(const struct q9a_fork_params *startup)
     if (call(Q9A_SPRIOR,id.pid,65535).value || identity(&id) || id.priority!=65535 ||
         call(Q9A_SPRIOR,id.pid,0).value || identity(&id) || id.priority ||
         call(Q9A_SPRIOR,id.pid,startup->priority).value) return 132;
+    /* Warm expansion once; retained PID indexes are reusable system storage. */
+    if (!process_reap(fork_program_paths("probe","proc-many",3).value,3)) return 137;
     struct q9a_memory before,after;
     if (call(Q9A_MEMORY,(uintptr_t)&before,0).value) return 133;
     if (!process_orphans()) return 147;
@@ -240,7 +242,7 @@ static int process_test(const struct q9a_fork_params *startup)
     for (unsigned int i=0;i<3;i++) {
         if (!process_reap(fork_program_paths("probe","proc-chain",5).value,3)) return 136;
     }
-    if (!process_reap(fork_program_paths("probe","proc-full",3).value,3) ||
+    if (!process_reap(fork_program_paths("probe","proc-many",3).value,3) ||
         !process_reap(fork_program_paths("probe","proc-icpt",3).value,3)) return 137;
     const char *failures[]={"proc-bad-name","proc-bad-crc","proc-bad-args","proc-bad-mode","proc-no-memory","proc-wrong-type"};
     const unsigned int statuses[]={216,232,225,225,207,234};

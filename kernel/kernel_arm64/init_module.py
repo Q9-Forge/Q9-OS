@@ -14,7 +14,7 @@ DEFAULTS = dict(install_name='Q9 ARM64 development system', revision='Q9 ARM64 0
     extensions='', ticker='tkvirt', rtc='', ioman='ioman', accounting='', preio='',
     processes=16, paths=64, events=0, tick_rate=100, time_slice=1,
     system_priority=128, min_priority=0, max_age=0, services=256,
-    cpu_flags=0, max_signals=32, compat=8, site=0, cpu_type=0)
+    cpu_flags=0, max_signals=32, compat=0, site=0, cpu_type=0)
 NUMERIC_FIELDS = {'processes':0x3c,'paths':0x3e,'events':0x40,'tick_rate':0x42,
     'time_slice':0x44,'system_priority':0x46,'min_priority':0x48,'max_age':0x4a,
     'services':0x4c,'cpu_flags':0x4e,'max_signals':0x58}
@@ -34,12 +34,12 @@ def build_init(config, record_offset=88):
         value=config[name]
         if type(value) is not int or not 0 <= value <= 0xffffffff: raise ValueError('invalid '+name)
         struct.pack_into('<I',image,record_offset+offset,value)
-    if not 1 <= config['processes'] <= 16 or not 3 <= config['paths'] <= 64 or not 1 <= config['time_slice'] <= 100:
+    if not 1 <= config['processes'] <= 65535 or not 3 <= config['paths'] <= 64 or not 1 <= config['time_slice'] <= 100:
         raise ValueError('unsupported process/path/time-slice limit')
     if not 2 <= config['max_signals'] <= 32: raise ValueError('unsupported max_signals')
     for name, value in dict(events=0,tick_rate=100,services=256,cpu_flags=0).items():
         if type(config[name]) is not int or config[name] != value: raise ValueError('unsupported '+name)
-    if type(config['compat']) is not int or config['compat'] not in (8,12): raise ValueError('unsupported compat')
+    if type(config['compat']) is not int or config['compat'] not in (0,4,8,12): raise ValueError('unsupported compat')
     image[record_offset+0x56] = config['compat']
     for name, offset in STRING_FIELDS.items():
         value=config[name]

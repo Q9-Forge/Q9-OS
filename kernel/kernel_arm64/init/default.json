@@ -11,7 +11,7 @@
   "system_priority": 128,
   "min_priority": 0,
   "max_age": 0,
-  "compat": 8,
+  "compat": 0,
   "ticker": "tkvirt",
   "rtc": "rtvirt",
   "ioman": "ioman"

@@ -18,10 +18,26 @@ source.write_text(r'''
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "abi.h"
 #include "descriptor.h"
 #include "module_format.h"
 int q9a_ioman_start(void *, size_t, const struct q9a_io_dependencies *, struct q9a_io_ops *);
 static int links;
+static int allocation_failure=-1;
+static void *allocations[64];
+static void *allocate(size_t size) {
+    if(!allocation_failure) return 0;
+    if(allocation_failure>0) allocation_failure--;
+    void *p=calloc(1,size);
+    if(p) for(unsigned int i=0;i<64;i++) if(!allocations[i]) { allocations[i]=p;return p; }
+    return p;
+}
+static void release(void *p,size_t size) {
+    (void)size;
+    for(unsigned int i=0;i<64;i++) if(allocations[i]==p) { allocations[i]=0;free(p);return; }
+    abort();
+}
+
 static int no_link(void *ctx, const char *name, unsigned int type, struct q9a_module_view *view)
 { (void)ctx; (void)name; (void)type; (void)view; links++; return -221; }
 static void no_unlink(void *ctx, const struct q9a_module_view *view) { (void)ctx; (void)view; }
@@ -40,12 +56,31 @@ int main(int argc, char **argv) {
     if (!valid) return 0;
     /* IOMan init/fork must not consult any terminal configuration or module. */
     void *iostate = malloc(Q9A_IO_STATE_SIZE); if (!iostate) return 12;
-    struct q9a_io_dependencies deps = {.path_limit=64,.link_module = no_link, .unlink_module = no_unlink};
+    struct q9a_io_dependencies deps = {.allocate=allocate,.release=release,.path_limit=64,.link_module = no_link, .unlink_module = no_unlink};
     struct q9a_io_ops io;
     if (q9a_ioman_start(iostate, Q9A_IO_STATE_SIZE, &deps, &io) || links || io.fork(iostate, 1, 0, "/dd", 0) || links) return 13;
+    /* Expansion failures must preserve every existing per-process record. */
+    for(uint32_t pid=2;pid<=16;pid++) if(io.fork(iostate,pid,1,0,0)) return 30;
+    allocation_failure=0;
+    if(io.fork(iostate,17,1,0,0)!=-207) return 31;
+    allocation_failure=1; /* Index expansion succeeds; descriptor allocation fails. */
+    if(io.fork(iostate,17,1,0,0)!=-207) return 32;
+    allocation_failure=-1;
+    for(uint32_t pid=17;pid<=20;pid++) if(io.fork(iostate,pid,1,0,0)) return 33;
+    for(uint32_t pid=2;pid<=20;pid++) {
+        struct q9a_directories dirs;
+        struct q9a_io_request get={.service=Q9A_DIRECTORIES,.pid=pid,.buffer=(uintptr_t)&dirs,.count=sizeof(dirs)};
+        if(io.dispatch(iostate,&get) || strcmp(dirs.data,"/dd") || strcmp(dirs.execution,"/dd")) return 34;
+        io.exit(iostate,pid);
+    }
+    if(io.fork(iostate,2,1,0,0)) return 35;
+    io.exit(iostate,2);
     struct q9a_io_request open = {.service = 0x84, .pid = 1, .buffer = (uintptr_t)"/term", .argument = 1};
     if (io.dispatch(iostate, &open) != -221 || links != 1) return 14;
     io.exit(iostate, 1); free(iostate);
+    unsigned int retained=0;
+    for(unsigned int i=0;i<64;i++) if(allocations[i]) { retained++;free(allocations[i]);allocations[i]=0; }
+    if(retained!=1) return 36; /* Only the expanded PID pointer table survives. */
     if (strcmp(d.manager,"scf") || strcmp(d.driver,"scpl011") || d.device.port != 0x09000000 || d.device.irq != 33) return 4;
     void *state = malloc(Q9A_SCF_STATE_SIZE); if (!state) return 5;
     struct stream stream = {0}; struct q9a_char_ops driver = {Q9A_IO_ABI, &stream, input, output};

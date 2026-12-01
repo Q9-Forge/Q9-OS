@@ -14,42 +14,7 @@
 #include "q9x86_errno.h"
 #include "q9x86_string.h"
 
-#define MAX_PROCS 16
-#define MAX_MODULES 64
-struct frame { uint64_t x[31], sp, pc, pstate; };
-_Static_assert(sizeof(struct frame) == 272, "context.S frame layout");
-#define MAX_SIGNALS 32
-#define MAX_INTERCEPT_DEPTH 4
-struct intercept_context {
-    struct frame frame;
-    struct q9a_io_request request;
-    uint32_t state, pending, legacy, events;
-};
-struct user_block { void *address; size_t size; };
-struct process {
-    struct frame frame;
-    uint32_t pid, parent, state, status, waiting, read_events, slice_remaining;
-    uint32_t owner;
-    uint16_t priority, age;
-    uint64_t wake, wait_deadline;
-    uint32_t wait_ticks, wait_id, exit_signal;
-    uint32_t signals[MAX_SIGNALS], signal_head, signal_count, signal_mask, signal_depth;
-    uintptr_t intercept, intercept_data, intercept_return;
-    struct intercept_context intercepts[MAX_INTERCEPT_DEPTH];
-    struct q9a_io_request io_request;
-    uint32_t io_pending, io_legacy;
-    unsigned char input_byte;
-    void *stack, *data_allocation;
-    uint8_t *data;
-    uint8_t *image;
-    size_t stack_size, data_allocation_size, data_size, image_size;
-    struct user_block blocks[Q9A_MAX_MEMORY_BLOCKS];
-    uint64_t calls, io_calls, user_cycles, system_cycles, preemptions, created_at, last_service, read_bytes, written_bytes;
-    Q9X_ModDirEntry *module;
-    uint16_t module_links[MAX_MODULES];
-    uintptr_t module_address;
-    char module_name[32];
-};
+#include "process.h"
 extern void q9a_puts(const char *);
 extern int q9a_getchar(void);
 extern void q9a_power(uint64_t);
@@ -60,7 +25,10 @@ static Q9X_Arena *arena;
 static Q9X_ModDir directory;
 static Q9X_ModDirEntry modules[MAX_MODULES];
 static uint16_t retained_module_links[MAX_MODULES];
-static struct process processes[MAX_PROCS], *current;
+static struct process **processes, *current, *retired_current;
+static unsigned int process_capacity;
+struct process_queue { struct process *head, *tail; };
+static struct process_queue process_queues[Q9A_SUSPENDED+1];
 static uint64_t boot_counter, counter_frequency, resumed_at;
 static struct q9a_ticker_ops ticker;
 static struct q9a_rtc_ops rtc;
@@ -136,47 +104,13 @@ static int user_string(char *out, const char *in, size_t capacity)
 
 static int superuser(uint32_t owner) { return (owner>>16)==0; }
 
+/* PID indexes remain stable while descriptors and the table grow independently. */
 static struct process *find_process(uint32_t pid)
-{
-    for (unsigned int i = 0; i < MAX_PROCS; i++)
-        if (processes[i].state && processes[i].pid == pid) return &processes[i];
-    return 0;
-}
+{ return pid && pid<=process_capacity ? processes[pid-1] : 0; }
 
-static int may_run(const struct process *p)
-{ return q9a_sched_eligible(p->priority,p->age,init_config.min_priority); }
+#include "process_queue.h"
 
-/* Ready-queue aging: reset the enqueued task to its priority, age other tasks. */
-static void make_ready(struct process *p)
-{
-    for (unsigned int i=0;i<MAX_PROCS;i++)
-        if (&processes[i]!=p && processes[i].state==Q9A_READY)
-            processes[i].age=q9a_sched_age(processes[i].priority,processes[i].age,init_config.min_priority,init_config.max_age);
-    p->age=p->priority; p->state=Q9A_READY;
-}
-static int higher_priority_ready(const struct process *p)
-{
-    for (unsigned int i=0;i<MAX_PROCS;i++)
-        if (processes[i].state==Q9A_READY && may_run(&processes[i]) && processes[i].priority>p->priority) return 1;
-    return 0;
-}
-
-static void free_process_memory(struct process *p)
-{
-    for (unsigned int i=0;i<Q9A_MAX_MEMORY_BLOCKS;i++) if (p->blocks[i].address) {
-        (void)Q9X_ArenaFree(arena,p->blocks[i].address,p->blocks[i].size);
-        p->blocks[i]=(struct user_block){0};
-    }
-    if (p->stack) Q9X_ArenaFree(arena, p->stack, p->stack_size);
-    if (p->data_allocation) Q9X_ArenaFree(arena, p->data_allocation, p->data_allocation_size);
-    p->stack=0;p->data_allocation=0;p->data=0;p->image=0;
-    p->stack_size=p->data_allocation_size=p->data_size=p->image_size=0;
-}
-static void release_process(struct process *p)
-{
-    free_process_memory(p);
-    memset(p, 0, sizeof(*p));
-}
+#include "process_table.h"
 
 /* Common system-state I/O service entry. EL0 requests reach this after range
    checks; bootstrap I$Open uses trusted init strings and the same dispatcher. */
@@ -185,346 +119,11 @@ static int64_t io_service(const struct q9a_io_request *request)
 
 #include "module_loader.h"
 
-/* Allocate only the new program's memory; process identity and paths stay separate. */
-static int prepare_program(struct process *p, Q9X_ModDirEntry *module, const void *parameters,
-                           const struct q9a_fork_request *request)
-{
-    if (!q9a_data_valid(module->module,&module->info)) return -(int)Q9_ERR_NEMOD;
-    p->stack_size = module->info.stack_size;
-    if (p->stack_size < 4096 || p->stack_size > 65536) return -(int)Q9_ERR_MEMFUL;
-    p->stack_size += request->mem_size + request->param_size + sizeof(struct q9a_fork_params) + 33;
-    if (Q9X_ArenaAlloc(arena, &p->stack_size, &p->stack) != Q9_ERR_OK) return -(int)Q9_ERR_MEMFUL;
-    if (module->info.data_size > 0x100000 || module->info.size > 0x100000) {
-        free_process_memory(p); return -(int)Q9_ERR_MEMFUL;
-    }
-    p->image=(uint8_t *)(uintptr_t)module->module;p->image_size=module->info.size;
-    p->data_size=module->info.data_size;
-    if (p->data_size) {
-        p->data_allocation_size=p->data_size+4095;
-        if (Q9X_ArenaAlloc(arena,&p->data_allocation_size,&p->data_allocation)!=Q9_ERR_OK) { free_process_memory(p);return -(int)Q9_ERR_MEMFUL; }
-        p->data=(void *)(((uintptr_t)p->data_allocation+4095)&~(uintptr_t)4095);
-    }
-    if (!q9a_data_initialize(module->module,&module->info,p->data,(uint32_t)p->data_size,(uintptr_t)p->image,(uintptr_t)p->data)) { free_process_memory(p);return -(int)Q9_ERR_MEMFUL; }
-    publish_code(p->image,p->image_size);
-    memset(p->stack, 0, p->stack_size);
-    memset(&p->frame,0,sizeof(p->frame));
-    p->frame.pc = (uintptr_t)p->image + module->info.exec_offset;
-    uintptr_t top = ((uintptr_t)p->stack + p->stack_size) & ~(uintptr_t)15;
-    struct q9a_fork_params *startup_info = (void *)(top-sizeof(*startup_info));
-    char *args = (void *)(((uintptr_t)startup_info-request->param_size-1)&~(uintptr_t)15);
-    if (request->param_size) memcpy(args, parameters, request->param_size);
-    args[request->param_size] = 0; /* C compatibility terminator, outside param_size. */
-    *startup_info = (struct q9a_fork_params){.proc_id=p->pid,.owner=p->owner,.priority=p->priority,
-        .path_count=request->path_count,.param_size=request->param_size,
-        .mem_size=(uint32_t)(p->stack_size+p->data_allocation_size),.params=(uintptr_t)args,
-        .mem_end=top,.mod_head=(uintptr_t)p->image};
-    p->frame.sp = (uintptr_t)args;
-    p->frame.pstate = 0x340;
-    p->frame.x[0] = (uintptr_t)startup_info;
-    p->frame.x[28]=(uintptr_t)p->data;
-    return 0;
-}
+#include "process_lifecycle.h"
 
-static void set_primary(struct process *p, Q9X_ModDirEntry *module)
-{
-    p->module=module; p->module_address=(uintptr_t)module->module;
-    memset(p->module_name,0,sizeof(p->module_name));
-    const char *name=Q9X_ModDirName(module);
-    for (unsigned int i=0;i<sizeof(p->module_name)-1 && name[i];i++) p->module_name[i]=name[i];
-}
+#include "process_signals.h"
 
-static int spawn_image(Q9X_ModDirEntry *module, const void *parameters, const struct q9a_fork_request *request, uint32_t parent)
-{
-    struct process *p=0;
-    for (unsigned int i=0;i<init_config.procs;i++) if (!processes[i].state) { p=&processes[i]; break; }
-    if (!p) return -(int)Q9_ERR_PRCFUL;
-    memset(p,0,sizeof(*p));
-    p->pid=(uint32_t)(p-processes)+1;
-    p->created_at=counter(); p->last_service=UINT64_MAX;
-    struct process *source=parent?find_process(parent):0;
-    p->priority=request->priority?request->priority:source?source->priority:init_config.system_priority;
-    p->owner=source?source->owner:0; p->parent=parent;
-    set_primary(p,module);
-    struct q9a_fork_request initial=*request;
-    if (!parent) initial.path_count=3;
-    int error=prepare_program(p,module,parameters,&initial);
-    if (error) { release_process(p); return error; }
-    error=io.fork(io_state,p->pid,parent,parent?0:startup[2],parent?request->path_count:0);
-    if (error) { release_process(p); return error; }
-    if (!parent) {
-        for (unsigned int path=0;path<3;path++) {
-            struct q9a_io_request open={.service=Q9A_I_OPEN,.pid=p->pid,
-                .buffer=(uintptr_t)startup[3],.argument=path?2:1};
-            if (io_service(&open)!=(int64_t)path) {
-                q9a_puts("Q9 ARM64: invalid console descriptor or attachment\r\n");
-                io.exit(io_state,p->pid); release_process(p); return -1;
-            }
-        }
-    }
-    make_ready(p);
-    return (int)p->pid;
-}
-
-static uint32_t find_program(const char *name, int allow_disk, Q9X_ModDirEntry **module)
-{
-    int explicit_path=0;
-    for (const char *p=name;*p;p++) if (*p=='/') explicit_path=1;
-    uint32_t error=explicit_path?Q9_ERR_MNF:Q9X_ModDirFind(&directory,name,Q9X_MT_PROGRAM,module);
-    if (!error) error=link_module(*module);
-    else if (allow_disk) error=load_module_file(name,4,module);
-    if (!error && (*module)->info.type!=Q9X_MT_PROGRAM) {
-        (void)unlink_module(*module); *module=0; error=Q9_ERR_NEMOD;
-    }
-    return error;
-}
-
-/* Fork transfers one resident/load link into the child's primary module reference. */
-static int spawn(const char *name, const void *parameters, const struct q9a_fork_request *request, uint32_t parent)
-{
-    Q9X_ModDirEntry *module=0;
-    uint32_t error=find_program(name,parent!=0,&module);
-    if (error) return -(int)error;
-    int result=spawn_image(module,parameters,request,parent);
-    if(result<0) (void)unlink_module(module);
-    return result;
-}
-
-static struct process *finished_child(const struct process *parent, uint32_t wanted)
-{
-    for (unsigned int i = 0; i < MAX_PROCS; i++) {
-        struct process *child = &processes[i];
-        if (child->state == Q9A_ZOMBIE && child->parent == parent->pid &&
-            (!wanted || wanted == child->pid)) return child;
-    }
-    return 0;
-}
-
-static uint64_t wait_remaining(const struct process *p)
-{
-    if (p->wait_ticks <= 1) return p->wait_ticks;
-    if (p->wait_deadline == UINT64_MAX) return 0x80000000U;
-    uint64_t left = p->wait_deadline > ticks() ? p->wait_deadline - ticks() : 0;
-    return p->wait_ticks & 0x80000000U ? 0x80000000U | (left * 256 / 100) : left;
-}
-static int collect(struct process *parent, uint32_t wanted)
-{
-    struct process *child = finished_child(parent, wanted);
-    if (!child) return 0;
-    parent->frame.x[0] = child->pid;
-    parent->frame.x[1] = child->status;
-    parent->frame.x[2] = wait_remaining(parent);
-    release_process(child);
-    return 1;
-}
-
-static int queue_signal(struct process *p, uint32_t code);
-
-static void end_process(struct process *p, uint32_t status)
-{
-    io.exit(io_state, p->pid);
-    p->state = Q9A_ZOMBIE;
-    p->status = status;
-    for (unsigned int i=0;i<MAX_MODULES;i++) while(p->module_links[i]) {
-        p->module_links[i]--; (void)unlink_module(&modules[i]);
-    }
-    (void)unlink_module(p->module);
-    free_process_memory(p);
-    /* Surviving children become parentless; dead children need no waiter. */
-    for (unsigned int i = 0; i < MAX_PROCS; i++) {
-        struct process *child = &processes[i];
-        if (child->state && child->parent == p->pid) {
-            if (child->state == Q9A_ZOMBIE) release_process(child);
-            else { child->parent = 0; child->exit_signal = 0; }
-        }
-    }
-    if (p->pid == 1) {
-        q9a_puts("Shell exited. Shutting down.\r\n"); q9a_power(0x84000008);
-    }
-    struct process *parent = find_process(p->parent);
-    if (!parent) { release_process(p); return; }
-    uint32_t exit_signal=p->exit_signal;
-    if (parent->state == Q9A_WAITING && collect(parent, parent->waiting))
-        make_ready(parent);
-    else if (parent && parent->state == Q9A_READING && parent->read_events == Q9A_READ_NOTIFY_CHILD) {
-        parent->frame.x[0] = (uint64_t)(int64_t)Q9A_READ_CHILD;
-        parent->read_events = 0; parent->io_pending = 0; make_ready(parent);
-    }
-    if (exit_signal) (void)queue_signal(parent,exit_signal);
-}
-
-/* All return contexts are kernel-owned, including NZCV and the private data base. */
-static int signal_code_address(const struct process *p, uintptr_t address)
-{
-    return !(address & 3) && p->module->info.idata_offset >= 92 &&
-        inside(address, 4, (uintptr_t)p->image + 88, p->module->info.idata_offset - 88);
-}
-static uint32_t pending_deadly(const struct process *p)
-{
-    for (uint32_t i=0;i<p->signal_count;i++)
-        if (p->signals[(p->signal_head+i)%MAX_SIGNALS] < 32) return p->signals[(p->signal_head+i)%MAX_SIGNALS];
-    return 0;
-}
-static void deliver_signal(struct process *p)
-{
-    if (p->signal_mask || !p->signal_count || p->signal_depth == MAX_INTERCEPT_DEPTH) return;
-    uint32_t code=p->signals[p->signal_head];
-    if (!p->intercept || !inside(p->frame.sp, 0, (uintptr_t)p->stack+512, p->stack_size-512) || (p->frame.sp & 15)) {
-        end_process(p,code); return;
-    }
-    struct intercept_context *saved=&p->intercepts[p->signal_depth++];
-    *saved=(struct intercept_context){.frame=p->frame,.request=p->io_request,.state=p->state,
-        .pending=p->io_pending,.legacy=p->io_legacy,.events=p->read_events};
-    p->signal_head=(p->signal_head+1)%MAX_SIGNALS; p->signal_count--; p->signal_mask++;
-    p->frame.pc=p->intercept; p->frame.x[0]=code; p->frame.x[1]=p->signal_count;
-    p->frame.x[28]=p->intercept_data; p->frame.x[30]=p->intercept_return;
-    p->io_pending=p->read_events=0;
-    if (p->state!=Q9A_RUNNING) make_ready(p);
-}
-static void interrupt_reads(struct process *p, uint32_t code)
-{
-    io.cancel(io_state,p->pid);
-    if (p->state==Q9A_READING) {
-        p->frame.x[0]=(uint64_t)(int64_t)(p->io_legacy ? -1 : -233);
-        p->frame.x[1]=code; p->io_pending=p->read_events=0; make_ready(p);
-    }
-    for (uint32_t i=0;i<p->signal_depth;i++) {
-        struct intercept_context *saved=&p->intercepts[i];
-        if (saved->state==Q9A_READING) {
-            saved->frame.x[0]=(uint64_t)(int64_t)(saved->legacy ? -1 : -233);
-            saved->frame.x[1]=code; saved->pending=saved->events=0; saved->state=Q9A_RUNNING;
-        }
-    }
-}
-static void cancel_block_reads(struct process *p, const struct user_block *block)
-{
-    int cancelled=0;
-    for (unsigned int i=0;i<p->signal_depth;i++) {
-        struct intercept_context *saved=&p->intercepts[i];
-        if (!saved->pending || !saved->request.count ||
-            !inside(saved->request.buffer,(size_t)saved->request.count,(uintptr_t)block->address,block->size)) continue;
-        if (!cancelled) { io.cancel(io_state,p->pid); cancelled=1; }
-        saved->frame.x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_BPADDR;
-        saved->frame.x[1]=0; saved->pending=saved->events=0; saved->state=Q9A_RUNNING;
-    }
-}
-
-static int queue_signal(struct process *p, uint32_t code)
-{
-    if (code==Q9A_S_KILL) { end_process(p,code); return 0; }
-    if (code==Q9A_S_WAKE) {
-        if (p->state==Q9A_SLEEPING) {
-            p->frame.x[0]=0; p->frame.x[1]=code; make_ready(p);
-        } else if (p->state==Q9A_SUSPENDED) make_ready(p);
-        return 0;
-    }
-    uint32_t capacity=init_config.max_signals;
-    if (p->signal_count>=capacity || (code>=32 && p->signal_count==capacity-1 && !pending_deadly(p))) return -233;
-    p->signals[(p->signal_head+p->signal_count++)%MAX_SIGNALS]=code;
-    if (code<32) interrupt_reads(p,code);
-    if (p->state==Q9A_SLEEPING || p->state==Q9A_WAITING) {
-        p->frame.x[0]=(uint64_t)(int64_t)(p->state==Q9A_WAITING && p->wait_id ? -233 : 0);
-        p->frame.x[1]=(p->state==Q9A_SLEEPING || p->wait_id) ? code : 0;
-        p->frame.x[2]=p->state==Q9A_WAITING ? wait_remaining(p) : 0;
-        make_ready(p);
-    } else if (p->state==Q9A_SUSPENDED) make_ready(p);
-    /* A non-deadly signal runs the intercept with the read suspended. */
-    if (p->state==Q9A_READING && !p->signal_mask) deliver_signal(p);
-    return 0;
-}
-static int send_signal(struct process *p, uint32_t code)
-{
-    if (!superuser(current->owner) && current->owner!=p->owner) return -164;
-    return queue_signal(p,code);
-}
-static uint32_t keyboard_signal(int64_t result)
-{ return result==Q9A_IO_INTR ? Q9A_S_INT : result==Q9A_IO_QUIT ? Q9A_S_QUIT : 0; }
-static int suspended_read(const struct process *p)
-{
-    for (uint32_t i=0;i<p->signal_depth;i++)
-        if (p->intercepts[i].state==Q9A_READING) return 1;
-    return 0;
-}
-static void update_waiters(void)
-{
-    uint64_t now = ticks();
-    for (unsigned int i = 0; i < MAX_PROCS; i++) {
-        struct process *p = &processes[i];
-        if (p->state == Q9A_SLEEPING && now >= p->wake) {
-            p->frame.x[0] = 0; make_ready(p);
-        }
-        if (p->state == Q9A_WAITING && now >= p->wait_deadline) {
-            p->frame.x[0]=(uint64_t)(int64_t)-0x70001; p->frame.x[1]=p->frame.x[2]=0;
-            make_ready(p);
-        }
-        if (p->state == Q9A_READING) {
-            int64_t n = io_service(&p->io_request);
-            if (n != Q9A_IO_AGAIN) {
-                uint32_t signal=keyboard_signal(n);
-                if (signal) n=-233;
-                p->frame.x[0] = (uint64_t)(p->io_legacy ? n > 0 ? p->input_byte : -1 : n);
-                if (signal) p->frame.x[1]=signal;
-                if (n > 0) p->read_bytes += (uint64_t)n;
-                p->io_pending = 0; p->read_events = 0; make_ready(p);
-                if (signal) (void)queue_signal(p,signal);
-            }
-        }
-    }
-}
-
-static struct frame *schedule(void)
-{
-    unsigned int after = current ? (unsigned int)(current - processes) : MAX_PROCS - 1;
-    for (;;) {
-        update_waiters();
-        struct process *chosen=0;
-        for (unsigned int offset=1;offset<=MAX_PROCS;offset++) {
-            struct process *p=&processes[(after+offset)%MAX_PROCS];
-            if (p->state==Q9A_READY && may_run(p) && (!chosen || p->age>chosen->age)) chosen=p;
-        }
-        if (chosen) {
-            deliver_signal(chosen);
-            if (chosen->state!=Q9A_READY) continue;
-            chosen->state=Q9A_RUNNING; chosen->slice_remaining=init_config.slice;
-            current=chosen; resumed_at=counter(); return &chosen->frame;
-        }
-        /* EL1 is otherwise non-preemptible. Idle unmasks IRQ only while
-           waiting; the EL1 IRQ path updates the clock and returns here. */
-        __asm__ volatile("msr daifclr, #2; wfi; msr daifset, #2" : : : "memory");
-    }
-}
-
-struct frame *q9a_interrupt(struct frame *frame)
-{
-    uint64_t entered_at = counter();
-    uint32_t token = ticker.acknowledge();
-    uint32_t id = token & 1023;
-    if (id >= 1020) return frame; /* spurious IRQ: nothing to acknowledge */
-    if (id != ticker.interrupt_id) {
-        ticker.complete(token); q9a_kernel_fault();
-    }
-    uint64_t elapsed = 0;
-    if (entered_at >= tick_deadline) {
-        elapsed = (entered_at - tick_deadline) / ticker.period + 1;
-        clock_ticks += elapsed;
-        tick_deadline += elapsed * ticker.period;
-    }
-    ticker.arm(tick_deadline); /* remove the level before end-of-interrupt */
-    ticker.complete(token);
-    if ((frame->pstate & 15) != 0) return frame; /* resume interrupted EL1 idle */
-    current->user_cycles += entered_at - resumed_at;
-    update_waiters();
-    if (elapsed < current->slice_remaining && may_run(current) && !higher_priority_ready(current)) {
-        current->slice_remaining -= (uint32_t)elapsed;
-        current->system_cycles += counter() - entered_at;
-        resumed_at = counter();
-        return frame;
-    }
-    current->preemptions++;
-    current->frame = *frame;
-    make_ready(current);
-    current->system_cycles += counter() - entered_at;
-    return schedule();
-}
+#include "process_scheduler.h"
 
 static int ticker_function(uintptr_t address, const Q9X_ModDirEntry *module)
 {
@@ -562,7 +161,7 @@ static void unlink_io_module(void *context, const struct q9a_module_view *view)
 }
 static void start_ioman(void)
 {
-    struct q9a_io_dependencies deps = {.link_module = link_io_module,
+    struct q9a_io_dependencies deps = {.allocate=system_allocate, .release=system_release, .link_module = link_io_module,
         .unlink_module = unlink_io_module, .driver_state = driver_state, .driver_size = sizeof(driver_state),
         .console_state = scf_state, .remote_state = remote_state, .remote_size = sizeof(remote_state),
         .transport_state = transport_state, .transport_size = sizeof(transport_state), .path_limit = init_config.paths};
@@ -667,7 +266,7 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         if (frame->x[8] == Q9A_READ || frame->x[8] == Q9A_WRITE || (frame->x[8] >= Q9A_I_DUP && frame->x[8] <= Q9A_I_CLOSE)) current->io_calls++;
     }
     current->frame = *frame;
-    current->state = Q9A_RUNNING;
+    set_state(current,Q9A_RUNNING);
     struct frame *f = &current->frame;
     uint64_t operation = f->x[8], a = f->x[0], b = f->x[1];
     int reschedule = operation == Q9A_YIELD;
@@ -742,7 +341,7 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         int64_t n = io_service(&r);
         if (n == Q9A_IO_AGAIN && (operation == Q9A_I_READ || operation == Q9A_I_READLN)) {
             current->io_request = r; current->io_pending = 1; current->io_legacy = 0; current->read_events = 0;
-            current->state = Q9A_READING;
+            set_state(current,Q9A_READING);
         } else {
             uint32_t signal=keyboard_signal(n);
             f->x[0] = (uint64_t)(signal ? -233 : n);
@@ -771,7 +370,7 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         int64_t n = io_service(&r);
         if (n == Q9A_IO_AGAIN) {
             current->io_request = r; current->io_pending = 1; current->io_legacy = 1;
-            current->read_events = (uint32_t)a; current->state = Q9A_READING;
+            current->read_events = (uint32_t)a; set_state(current,Q9A_READING);
         } else {
             if (n > 0) { current->read_bytes++; f->x[0] = current->input_byte; }
             uint32_t signal=keyboard_signal(n);
@@ -788,12 +387,14 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         if (!superuser(current->owner)) { f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT; break; }
         if (f->x[2]>UINT16_MAX) break;
         *value=(uint16_t)f->x[2];
-        if (a==Q9A_SYS_MAX_AGE && *value) for (unsigned int i=0;i<MAX_PROCS;i++) {
-            struct process *p=&processes[i];
+        if (a==Q9A_SYS_MAX_AGE && *value) for (unsigned int i=0;i<process_capacity;i++) {
+            struct process *p=processes[i];
+            if(!p) continue;
             if (p->state!=Q9A_READY) continue;
             if (p->priority>*value) p->age=p->priority;
             else if (p->age>*value) p->age=*value;
         }
+        order_ready();
         f->x[0]=0; break;
     }
     case Q9A_SSPD: case Q9A_APROC: {
@@ -814,7 +415,7 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
             target->frame.x[0]=target->frame.x[1]=0;
             target->frame.x[2]=wait_remaining(target); target->waiting=0;
         } else if (target->state==Q9A_SLEEPING) target->frame.x[0]=target->frame.x[1]=0;
-        if (operation==Q9A_SSPD) target->state=Q9A_SUSPENDED;
+        if (operation==Q9A_SSPD) set_state(target,Q9A_SUSPENDED);
         else make_ready(target);
         f->x[0]=0; break;
     }
@@ -863,7 +464,9 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         if (!target || target->state==Q9A_ZOMBIE ||
             (!superuser(current->owner) && current->owner!=target->owner)) break;
         if (b>UINT16_MAX) { f->x[0]=(uint64_t)-225; break; }
-        target->priority=target->age=(uint16_t)b; f->x[0]=0; break;
+        target->priority=target->age=(uint16_t)b;
+        if(target->state==Q9A_READY) set_state(target,Q9A_READY);
+        f->x[0]=0; break;
     }
     case Q9A_SUSER: {
         f->x[0]=(uint64_t)-225;
@@ -991,15 +594,15 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         f->x[0]=(uint64_t)(int64_t)-225;
         if (!a && current->signal_depth) {
             struct intercept_context *saved=&current->intercepts[--current->signal_depth];
-            current->frame=saved->frame; current->state=saved->state;
-            if (current->state==Q9A_READY) current->state=Q9A_RUNNING;
+            current->frame=saved->frame; set_state(current,saved->state==Q9A_READY?Q9A_RUNNING:saved->state);
+
             current->io_request=saved->request; current->io_pending=saved->pending;
             current->io_legacy=saved->legacy; current->read_events=saved->events;
             if (current->signal_mask) current->signal_mask--;
             if (current->state==Q9A_READING && current->read_events==Q9A_READ_NOTIFY_CHILD && finished_child(current,0)) {
                 io.cancel(io_state,current->pid);
                 current->frame.x[0]=(uint64_t)(int64_t)Q9A_READ_CHILD;
-                current->io_pending=current->read_events=0; current->state=Q9A_RUNNING;
+                current->io_pending=current->read_events=0; set_state(current,Q9A_RUNNING);
             }
         }
         break;
@@ -1030,8 +633,8 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         current->wait_deadline=(!b || (b==0x80000000U)) ? UINT64_MAX : ticks()+duration;
         f->x[1]=f->x[2]=0;
         int children=0;
-        for (unsigned int i=0;i<MAX_PROCS;i++)
-            if (processes[i].state && processes[i].parent==current->pid && (!a || processes[i].pid==a)) children++;
+        for (unsigned int i=0;i<process_capacity;i++)
+            if (processes[i] && processes[i]->parent==current->pid && (!a || processes[i]->pid==a)) children++;
         f->x[0]=(uint64_t)(int64_t)-226;
         if (!children) break;
         if (current->signal_count) {
@@ -1041,7 +644,7 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         }
         if (!collect(current,(uint32_t)a)) {
             f->x[0]=0;
-            if (b!=Q9A_WAIT_NOHANG) { current->waiting=(uint32_t)a; current->state=Q9A_WAITING; }
+            if (b!=Q9A_WAIT_NOHANG) { current->waiting=(uint32_t)a; set_state(current,Q9A_WAITING); }
         }
         break;
     }
@@ -1053,7 +656,7 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
             f->x[0]=f->x[1]=0;
             if (current->signal_count) f->x[1]=current->signals[current->signal_head];
             else if (!delay) reschedule=1;
-            else { current->wake=delay==UINT64_MAX ? UINT64_MAX : ticks()+delay; current->state=Q9A_SLEEPING; }
+            else { current->wake=delay==UINT64_MAX ? UINT64_MAX : ticks()+delay; set_state(current,Q9A_SLEEPING); }
         }
         break;
     case Q9A_YIELD: f->x[0]=0; break;
@@ -1069,8 +672,9 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
             }
         } else {
             int result=0;
-            for (unsigned int i=0;i<MAX_PROCS;i++) {
-                struct process *p=&processes[i];
+            for (unsigned int i=0;i<process_capacity;i++) {
+                struct process *p=processes[i];
+            if(!p) continue;
                 if (p==current || !p->state || p->state==Q9A_ZOMBIE || p->owner!=current->owner) continue;
                 int error=send_signal(p,(uint32_t)b); if(error) result=error;
             }
@@ -1125,8 +729,9 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
     }
     case Q9A_PROCESS: {
         unsigned int n = 0;
-        for (unsigned int i = 0; i < MAX_PROCS; i++) {
-            struct process *p = &processes[i];
+        for (unsigned int i = 0; i < process_capacity; i++) {
+            struct process *p = processes[i];
+            if(!p) continue;
             if (!p->state) continue;
             if (n++ != a || !user_range((void *)b, sizeof(struct q9a_process), 1)) continue;
             struct q9a_process info;

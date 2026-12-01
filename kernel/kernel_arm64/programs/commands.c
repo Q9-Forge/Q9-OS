@@ -95,14 +95,16 @@ int q9a_program(const char *args, const struct q9a_fork_params *startup)
     }
     if (args[0]=='$') return startup->param_size!=Q9A_MAX_PARAMS || args[Q9A_MAX_PARAMS-1]!='y' || args[Q9A_MAX_PARAMS] ? 57:0;
     if (equal(args, "sleep-witness")) return 0;
-    if (equal(args, "init-limits")) {
+    if (equal(args, "init-limits") || equal(args,"init-fixed-limits")) {
         struct result a = fork_program("sleep", "0");
         struct result b = fork_program("sleep", "0");
-        if (a.value <= 0 || b.value <= 0 || fork_program("sleep", "0").value != -229) return 40;
+        struct result c = fork_program("sleep", "0");
+        if (a.value <= 0 || b.value <= 0 || (equal(args,"init-fixed-limits")?c.value!=-229:c.value<=0)) return 40;
         if (call(Q9A_I_OPEN, (uintptr_t)"/term", 1).value != 3 ||
             call(Q9A_I_OPEN, (uintptr_t)"/term", 1).value != -200 || call(Q9A_I_CLOSE, 3, 0).value) return 41;
         if (call(Q9A_SEND, (uint64_t)a.value, Q9A_S_KILL).value || call(Q9A_SEND, (uint64_t)b.value, Q9A_S_KILL).value ||
-            call(Q9A_WAIT, (uint64_t)a.value, 0).value != a.value || call(Q9A_WAIT, (uint64_t)b.value, 0).value != b.value) return 42;
+            call(Q9A_WAIT, (uint64_t)a.value, 0).value != a.value || call(Q9A_WAIT, (uint64_t)b.value, 0).value != b.value ||
+            (c.value>0 && (call(Q9A_SEND,(uint64_t)c.value,Q9A_S_KILL).value || call(Q9A_WAIT,(uint64_t)c.value,0).value!=c.value))) return 42;
         struct result spinning = fork_program("spin", "");
         if (spinning.value <= 0) return 43;
         uint64_t began = (uint64_t)call(Q9A_TICKS, 0, 0).value;
@@ -228,11 +230,12 @@ int q9a_program(const char *args, const struct q9a_fork_params *startup)
     if (call(Q9A_MEMORY, (uintptr_t)&during, 0).value || during.free >= before.free) return 13;
     if (call(Q9A_SEND, (uint64_t)sleeping.value, Q9A_S_KILL).value ||
         call(Q9A_READ, Q9A_READ_NOTIFY_CHILD, 0).value != Q9A_READ_CHILD) return 10;
-    /* Memory must be reclaimed before the parent collects the exit status. */
-    if (call(Q9A_MEMORY, (uintptr_t)&after, 0).value || after.free != before.free) return 14;
+    /* Private memory is reclaimed at exit; the zombie descriptor survives wait. */
+    if (call(Q9A_MEMORY, (uintptr_t)&after, 0).value || after.free<=during.free || after.free>=before.free) return 14;
     struct result polled = call(Q9A_WAIT, (uint64_t)sleeping.value, Q9A_WAIT_NOHANG);
     if (polled.value != sleeping.value || polled.extra != Q9A_S_KILL ||
-        call(Q9A_WAIT, (uint64_t)sleeping.value, Q9A_WAIT_NOHANG).value != -226) return 11;
+        call(Q9A_WAIT, (uint64_t)sleeping.value, Q9A_WAIT_NOHANG).value != -226 ||
+        call(Q9A_MEMORY,(uintptr_t)&after,0).value || after.free!=before.free) return 11;
     struct result child = fork_program("echo", "nested child");
     if (child.value < 0) return 2;
     struct result waited = call(Q9A_WAIT, (uint64_t)child.value, 0);

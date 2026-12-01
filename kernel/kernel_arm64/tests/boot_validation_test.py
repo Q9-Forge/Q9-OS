@@ -157,7 +157,6 @@ for name, offset, value, width in [
     ('init-string-bounds', record+0x14, len(init_module), 'I'),
     ('init-string-header', record+0x14, 8, 'I'),
     ('init-process-zero', record+0x3c, 0, 'H'),
-    ('init-process-overflow', record+0x3c, 17, 'H'),
     ('init-paths-small', record+0x3e, 2, 'H'),
     ('init-paths-overflow', record+0x3e, 65, 'H'),
     ('init-slice-zero', record+0x44, 0, 'H'),
@@ -166,7 +165,7 @@ for name, offset, value, width in [
     ('init-signals-small', record+0x58, 1, 'H'),
     ('init-signals-overflow', record+0x58, 33, 'H'),
     ('init-record-missing', 0x24, 0, 'I'),
-    ('init-compat', record+0x56, 0, 'B'),
+    ('init-compat', record+0x56, 2, 'B'),
     ('init-cache-list', record+0x5e, 88, 'I')]:
     modified = bytearray(init_module); struct.pack_into('<'+width, modified, offset, value)
     fix_header(modified)
@@ -218,7 +217,9 @@ cases.append(('term-alternate-console', data, b'Q9 ARM64 shell (EL0).', True, Fa
 init_index=next(i for i,entry in enumerate(entries) if struct.unpack_from('<Q',entry)[0]==init_address)
 for name, config, record_offset, marker in [
     ('init-scheduler-settings', {'initial_program':'probe','parameters':'scheduler-config','system_priority':120,'min_priority':100,'max_age':140},88,b'Scheduler init settings PASS'),
+    ('init-large-process-table', {'initial_program':'halt','processes':65535},88,b'Shutting down.'),
     ('init-relocated-record', {'initial_program':'halt'}, 112, b'Shutting down.'),
+    ('init-fixed-limits', {'initial_program':'probe','parameters':'init-fixed-limits','compat':8,'processes':3,'paths':4,'time_slice':3},88,b'Init limits and time-slice checks passed.'),
     ('init-configured-limits', {'initial_program':'probe','parameters':'init-limits','processes':3,'paths':4,'time_slice':3}, 88, b'Init limits and time-slice checks passed.')]:
     changed=build_init(config,record_offset)
     assert len(changed)<4096

@@ -11,14 +11,14 @@ void *memcpy(void *destination, const void *source, size_t count)
 void *memset(void *destination, int value, size_t count)
 { unsigned char *d = destination; while (count--) *d++ = (unsigned char)value; return destination; }
 #define PATHS 64
-#define PROCS 16
 struct process_paths { uint32_t pid; uint16_t paths[32]; struct q9a_directories directories; };
 struct state {
     Q9IOMAN_Manager manager;
     Q9IOMAN_Path paths[PATHS];
     Q9IOMAN_BackendOps term_backend, remote_backend;
     struct q9a_io_dependencies deps;
-    struct process_paths processes[PROCS];
+    struct process_paths **processes;
+    unsigned int process_capacity;
     uint16_t references[PATHS + 1];
     uint32_t reader[PATHS + 1];
     unsigned char remote_used[32], term_used[PATHS];
@@ -126,45 +126,8 @@ static Q9IOMAN_Status remote_operate(void *ctx, Q9IOMAN_u16 path, Q9IOMAN_Operat
     else return Q9IOMAN_E_UNSUPPORTED_OPERATION;
     return status(s, n);
 }
-static struct process_paths *find(struct state *s, uint32_t pid)
-{
-    for (unsigned int i = 0; i < PROCS; i++) if (s->processes[i].pid == pid) return &s->processes[i];
-    return 0;
-}
-static int close_local(struct state *s, struct process_paths *p, unsigned int local)
-{
-    uint16_t system = p->paths[local];
-    if (!system) return -201;
-    p->paths[local] = 0;
-    if (s->reader[system] == p->pid) {
-        s->reader[system] = 0;
-        Q9IOMAN_Path *path = &s->paths[system-1];
-        if (path->backend == &s->term_backend)
-            s->deps.console.cancel(s->deps.console_state,path->backend_path);
-    }
-    if (--s->references[system]) return 0;
-    s->error = 0;
-    Q9IOMAN_Status code = q9ioman_close(&s->manager, system);
-    return s->error ? s->error : code ? -(int)q9ioman_status_to_error(code) : 0;
-}
-static void cancel_reads(void *ctx, uint32_t pid)
-{
-    struct state *s = ctx;
-    for (unsigned int i = 1; i <= PATHS; i++) if (s->reader[i] == pid) {
-        s->reader[i] = 0;
-        Q9IOMAN_Path *path = &s->paths[i-1];
-        if (path->backend == &s->term_backend)
-            s->deps.console.cancel(s->deps.console_state, path->backend_path);
-    }
-}
-static void exit_process(void *ctx, uint32_t pid)
-{
-    struct state *s = ctx; struct process_paths *p = find(s, pid);
-    if (!p) return;
-    cancel_reads(ctx, pid);
-    for (unsigned int i = 0; i < 32; i++) if (p->paths[i]) (void)close_local(s, p, i);
-    p->pid = 0;
-}
+#include "process_paths.h"
+
 /* Resolve lexically without consulting init or host state. Multi-dot parent
    components clamp at the selected device root; filename case is preserved. */
 static int resolve(char out[256], const char *base, const char *input)
@@ -209,25 +172,6 @@ static int resolve(char out[256], const char *base, const char *input)
     }
     if(!used) return -215;
     out[used]=0; return 0;
-}
-static int fork_process(void *ctx, uint32_t pid, uint32_t parent, const char *initial_directory, uint32_t inherit_count)
-{
-    struct state *s = ctx;
-    struct process_paths *source = parent ? find(s, parent) : 0, *p = 0;
-    if (inherit_count>32 || !pid || find(s, pid) || (parent && !source)) return -225;
-    for (unsigned int i = 0; i < PROCS; i++) if (!s->processes[i].pid) { p = &s->processes[i]; break; }
-    if (!p) return -200;
-    if(source) memcpy(&p->directories,&source->directories,sizeof(p->directories));
-    else {
-        int error=resolve(p->directories.data,0,initial_directory);
-        if(error) return error;
-        memcpy(p->directories.execution,p->directories.data,sizeof(p->directories.data));
-    }
-    p->pid = pid;
-    if (source) {
-        for (unsigned int i = 0; i < inherit_count; i++) { p->paths[i] = source->paths[i]; if (p->paths[i]) s->references[p->paths[i]]++; }
-    }
-    return 0;
 }
 static int attach_device(struct state *, const char *);
 static int same_device(const char *, const char *);
@@ -418,7 +362,7 @@ invalid:
 
 int q9a_ioman_start(void *ctx, size_t size, const struct q9a_io_dependencies *deps, struct q9a_io_ops *ops)
 {
-    if (size < sizeof(struct state) || !deps) return -1;
+    if (size < sizeof(struct state) || !deps || !deps->allocate || !deps->release) return -1;
     unsigned char *p = ctx; for (size_t i = 0; i < sizeof(struct state); i++) p[i] = 0;
     struct state *s = ctx; s->deps = *deps;
     s->term_backend.open = term_open; s->term_backend.operate = term_operate; s->term_backend.close = term_close;

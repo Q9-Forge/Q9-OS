@@ -110,11 +110,11 @@ The supported defaults include:
   "system_priority": 128,
   "min_priority": 0,
   "max_age": 0,
-  "compat": 8
+  "compat": 0
 }
 ```
 
-Process limits may be 1–16, system-path limits 3–64, and time slices 1–100
+Initial process-table sizes may be 1–65535, system-path limits 3–64, and time slices 1–100
 ticks. These values control actual allocation and scheduling. Compatibility
 bit 3 disables automatic table expansion, matching this port's fixed bounds.
 The tick rate remains fixed at 100 Hz. All three priority/aging fields accept
@@ -122,7 +122,7 @@ unsigned 16-bit values; the values above are defaults.
 Signal queues support 2–32 entries per process (default 32).
 The default RTC is `rtvirt`, using QEMU virt’s PL031 clock. `date`, `date -m`,
 and `date -j` show UTC through the shared Q9-Tools command. Init `rtc` may be
-empty for systems without an RTC; compat 12 skips automatic clock loading.
+empty for systems without an RTC; compat bit 2 (value 4) skips automatic clock loading.
 Events, accounting, extension lists and custom memory/cache lists remain
 unsupported; requesting them fails validation. The old custom
 `boot_parameters` field is no longer accepted. See [ABI.md](ABI.md) for offsets,
@@ -208,7 +208,7 @@ python3 kernel/kernel_arm64/tests/process_data_test.py
 ```
 
 Tests cover malformed boot modules and configuration fields, relocated init
-tables, configured process/path limits and time slices, shell redirection,
+tables, expandable process indexes, configured path limits and time slices, shell redirection,
 file operations, exclusive opens and permission checks, EOF/errors, process
 cleanup, preemption, register preservation, sleep units, and reboot. RFM tests
 require the Swift server. Each suite writes logs below its own build directory.
@@ -332,3 +332,22 @@ Quit before recursively removing a directory's contents and then the directory.
 It supports -x and stdin/file lists. Quit/EOF preserve remaining roots; errors
 stop traversal. Device roots and directory symlinks are refused. Legacy name
 fields and a 24-level traversal bound impose limits described in ABI.md.
+
+### Process storage and scheduling
+
+`processes` in init selects the initial PID-table size, rather than a hard
+process limit. Descriptors and IOMan per-process path records are allocated from
+the system arena. Both PID indexes expand as needed; collected PIDs are reused.
+Compat bit 3 (`B_EXPTBL`, value 8) preserves a fixed kernel PID-table size.
+The default compatibility value is now zero, enabling expansion.
+
+The scheduler uses age-ordered ready queues and deadline-ordered sleep/wait
+queues instead of scanning every process slot on each tick. Pending reads and
+zombies have their own queues. The kernel's process types, storage, lifecycle,
+signals and scheduler are separated into `process*.h`; IOMan's per-process path
+ownership is in `ioman/ioman_arm64/process_paths.h`.
+
+Run `python3 tests/process_queue_test.py` for randomized queue invariants with
+ASan/UBSan. Console tests exercise more than 16 concurrent processes, repeated
+cleanup and reuse; boot validation checks both expandable and fixed tables.
+The current 1 MiB arena, 64 module slots and 64 system paths remain limits.

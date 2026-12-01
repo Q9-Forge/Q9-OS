@@ -116,7 +116,9 @@ Only this subset is implemented. Unsupported service numbers return -1.
 The service numbers reuse Q9 names where appropriate, but these simplified
 parameter and snapshot interfaces are not claims of full service compatibility.
 
-The process table has 16 slots. A foreground shell waits for its exact child;
+Process descriptors are allocated from the system arena as needed. The PID
+pointer table starts with `m_procs` entries (default 16) and doubles when full,
+up to 65535 entries, unless `B_EXPTBL` (compat bit 3) disables expansion. A foreground shell waits for its exact child;
 background children remain collectable by `wait`. Exit releases its primary and explicit module
 links and immediately frees private data/BSS and stack; wait
 reclaims the retained process descriptor and exit status. Live orphaned
@@ -172,13 +174,13 @@ Offsets below are relative to `m_exec`, and multibyte values are little-endian:
 | 0x24 | extensions | empty; unsupported |
 | 0x28 / 0x2c / 0x30 | ticker / RTC / IOMAN | ticker, RTC and IOMAN names active; default RTC rtvirt |
 | 0x34 / 0x38 | accounting / memory list | zero; unsupported |
-| 0x3c / 0x3e | m_procs / m_paths | configured limits, 1–16 processes and 3–64 system paths |
+| 0x3c / 0x3e | m_procs / m_paths | initial PID-table entries, 1–65535; fixed system-path limit, 3–64 |
 | 0x40 / 0x42 | m_events / m_ticksec | zero events; 100 Hz only |
 | 0x44 | m_slice | 1–100 timer ticks per time slice |
 | 0x46 / 0x48 / 0x4a | system priority / minimum priority / maximum age | unsigned 16-bit values; defaults 128 / 0 / 0 |
 | 0x4c / 0x4e | dispatch entries / CPU flags | 256 / 0 only |
 | 0x50–0x55 | time zone / version metadata | zone zero; version metadata reserved |
-| 0x56 | m_compat | 8: disable automatic table expansion; optional 4: skip clock initialization |
+| 0x56 | m_compat | default 0; optional 8: disable PID-table expansion; optional 4: skip clock initialization |
 | 0x58 | max signals | 2–32 per process; default 32 |
 | 0x5a / 0x5e | pre-I/O list / cache list | empty; unsupported |
 | 0x62–0x75 | reserved | zero |
@@ -507,10 +509,21 @@ actual data addresses are obtained from x28. Packaged module instructions contai
 the rewritten references. The MMU is still off, so syscall write checks do not
 provide protection against arbitrary direct user instructions.
 
-PIDs are reusable process-slot IDs, 1 through the configured process limit.
+PIDs are reusable indexes into the expandable process table, starting at 1.
 Live and uncollected zombie descriptors reserve their IDs. `wait`, automatic
 shell collection, or parent-exit cleanup releases the descriptor and permits
 reuse. Retained shell status-history entries do not reserve kernel PIDs.
+
+Ready processes occupy an intrusive queue ordered by decreasing age, with FIFO
+ordering for equal ages. Scheduling examines only ready processes. Sleeping
+and timed-wait queues are ordered by deadline; only expired heads are woken.
+Pending reads and zombies have separate queues. Running and suspended processes
+belong to no queue. Ready-queue aging and minimum-priority/maximum-age policies
+are preserved. Descriptor and path storage is returned on collection and exit,
+respectively; expanded PID pointer tables remain allocated for reuse. The system
+arena is still 1 MiB, so available RAM in that arena can limit processes before
+the PID range is exhausted. Module and system-path capacities remain fixed.
+
 
 ## Signals and timed waits (execution ABI 0xa647)
 
@@ -568,8 +581,9 @@ a finite timeout returns -0x70001 with status/remaining zero, without reaping
 a later child. Invalid PID/timeout widths return -225. The two-argument SVC
 wrappers declare x2 clobbered because wait may return it.
 
-IOMan/SCF interface ABI 11 includes read cancellation, create metadata and
-SCF keyboard signal results. All modules and the kernel
+IOMan/SCF interface ABI 12 adds kernel arena allocation/release callbacks for
+dynamically allocated per-process path descriptors and an expandable PID index.
+It retains read cancellation, create metadata and SCF keyboard signal results. All modules and the kernel
 must be rebuilt together; older execution ABIs are rejected.
 Validation: `tests/signal_test.py` exercises these interactions in QEMU,
 including partial-line cancellation followed by a clean read.
@@ -941,7 +955,7 @@ The separate rtvirt system module implements QEMU virt's PL031 RTC at
 through RTC interface ABI 1. It does not enable RTC interrupts. The init
 rtc name selects the module; an empty name supports systems without an RTC.
 Cold start reads the RTC after starting tkvirt unless B_NOCLOCK (0x04) is set.
-The native init profile accepts compat 8 or 12. Missing configured modules or
+The native init profile accepts compat 0, 4, 8 or 12. Missing configured modules or
 invalid operations fail clock initialization. Once initialized, software time
 advances from scheduler ticks; setting it never rewinds uptime or wait deadlines.
 The unsigned 32-bit seconds field follows the reference and wraps in 2106.

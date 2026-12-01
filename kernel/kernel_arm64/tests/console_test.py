@@ -359,16 +359,24 @@ try:
         command(f'kill {pid}\r'.encode(), b'\r\nq9> ')
         command(b'wait\r', f'Process {pid} exited status 4'.encode())
     assert_free(initial_free)
-    # Exhaust all process slots, recover using shell built-ins, then fork again.
-    pids = []
-    for _ in range(15):
-        child = command(b'sleep -s 20 &\r', b']\r\n')
-        pids.append(int(re.search(rb'\[(\d+)\]', child)[1]))
-    command(b'version\r', b'Cannot fork command:')
-    for pid in pids:
-        command(f'kill {pid}\r'.encode(), b'\r\nq9> ')
-        command(b'wait\r', f'Process {pid} exited status 4'.encode())
-    assert_free(initial_free)
+    # Both kernel and IOMan PID tables must grow beyond the old 16-slot limit.
+    # Descriptor/path storage is returned; the grown pointer tables stay reusable.
+    steady_free=None
+    for cycle in range(2):
+        pids=[]
+        for _ in range(20):
+            child=command(b'sleep -s 20 &\r',b']\r\n')
+            pids.append(int(re.search(rb'\[(\d+)\]',child)[1]))
+        assert len(set(pids))==20 and max(pids)>16
+        command(b'version\r',b'Q9')
+        for pid in pids:
+            command(f'kill {pid}\r'.encode(),b'\r\nq9> ')
+            command(b'wait\r',f'Process {pid} exited status 4'.encode())
+        free=sum(size for _,size in memory_map(command(b'mfree -e\r',b'Free memory map:')))
+        if steady_free is None:
+            assert 0<initial_free-free<=1024,(initial_free,free)
+            steady_free=free
+        else: assert free==steady_free,(steady_free,free)
     command(b'reboot\r', b'Q9 ARM64 shell (EL0).')
     command(b'procs\r', b'q9sh')
     process.stdin.write(b'halt\r')
