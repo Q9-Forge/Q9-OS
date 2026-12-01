@@ -17,14 +17,14 @@ out = Path(sys.argv[1]).resolve()
 cc, ld = sys.argv[2:4]
 tools_root = Path(os.environ.get('Q9_TOOLS_ROOT', here.parents[2] / 'Q9-Tools')).resolve()
 port = tools_root / 'ports/arm64'
-canonical = {'mfree', 'mdir', 'procs', 'echo', 'sleep', 'dump', 'ident', 'tmode', 'dir', 'pwd', 'del', 'load', 'link', 'unlink', 'makdir', 'deldir'}
+canonical = {'mfree', 'mdir', 'procs', 'echo', 'sleep', 'dump', 'ident', 'tmode', 'dir', 'pwd', 'del', 'load', 'link', 'unlink', 'makdir', 'deldir', 'date'}
 if not (port/'runtime.c').is_file():
     raise SystemExit('Q9-Tools ARM64 port not found; set Q9_TOOLS_ROOT to its checkout')
 folder = out / 'modules'
 folder.mkdir(exist_ok=True)
-programs = [('tkvirt', -1), ('scpl011', -4), ('scf', -5), ('ioman', -6), ('rfm', -3), ('dwio', -8), ('sysgo', 24), ('q9sh', 0), ('version', 2), ('mfree', 3), ('mdir', 4),
+programs = [('tkvirt', -1), ('rtvirt', -10), ('scpl011', -4), ('scf', -5), ('ioman', -6), ('rfm', -3), ('dwio', -8), ('sysgo', 24), ('q9sh', 0), ('version', 2), ('mfree', 3), ('mdir', 4),
             ('procs', 5), ('uptime', 6), ('echo', 7), ('sleep', 8), ('fault', 9),
-            ('reboot', 10), ('halt', 11), ('probe', 12), ('spin', 13), ('dump', 14), ('ident', 15), ('tmode', 19), ('dir', 21), ('pwd', 22), ('del', 23), ('load', 27), ('link', 28), ('unlink', 29), ('makdir', 30), ('deldir', 31)]
+            ('reboot', 10), ('halt', 11), ('probe', 12), ('spin', 13), ('dump', 14), ('ident', 15), ('tmode', 19), ('dir', 21), ('pwd', 22), ('del', 23), ('load', 27), ('link', 28), ('unlink', 29), ('makdir', 30), ('deldir', 31), ('date', 32)]
 disk_programs = [('diskhello', 25), ('diskother', 26)] if os.environ.get('Q9A_LOAD_TEST') == '1' else []
 programs += disk_programs
 if os.environ.get('Q9A_RFM_TEST') == '1': programs += [('rfmcheck', 17), ('scfcheck', 18), ('optcheck', 20)]
@@ -45,6 +45,7 @@ for name, command in programs:
     if not re.fullmatch('[a-z][a-z0-9]*', name): raise SystemExit('module names must be lowercase')
     source = here.parents[1]/'driver/timer/tkvirt/tkvirt.c' if name == 'tkvirt' else tools_root/'SYSTEM'/name/(name+'.c') if name in canonical else here/'programs'/('shell.c' if command == 0 else 'commands.c')
     obj, elf, image, module = [folder / (name + ext) for ext in ['.o', '.elf', '.bin', '.mod']]
+    if name == 'rtvirt': source = here.parents[1]/'driver/rtc/rtvirt/rtvirt.c'
     if name == 'ioman': source = here.parents[1]/'ioman/ioman_arm64/ioman.c'
     if name == 'scf': source = here.parents[1]/'manager/scf/scf_arm64/scf.c'
     if name == 'scpl011': source = here.parents[1]/'driver/scf/scpl011/scpl011.c'
@@ -56,14 +57,14 @@ for name, command in programs:
     if name == 'rfmcheck': source = here/'tests/modules/rfmcheck.c'
     if name in ('diskhello','diskother'): source = here/'tests/modules/diskhello.c'
     if name == 'spin': source = here/'tests/modules/spin.S'
-    extra = port_flags if name in canonical else ['-I'+str(here)] if name in ('tkvirt', 'rfm', 'scf', 'scpl011', 'ioman', 'dwio') else []
+    extra = port_flags if name in canonical else ['-I'+str(here)] if name in ('tkvirt', 'rtvirt', 'rfm', 'scf', 'scpl011', 'ioman', 'dwio') else []
     subprocess.run([cc, *flags, *extra, '-DQ9A_COMMAND='+str(command), '-c', str(source), '-o', str(obj)], check=True)
     system_entry = folder/'system_start.o'
-    if name in ('rfm', 'scf', 'scpl011', 'ioman', 'dwio'):
+    if name in ('rtvirt', 'rfm', 'scf', 'scpl011', 'ioman', 'dwio'):
         system_entry = folder/(name+'_start.o')
-        entry = {'rfm': 'q9a_rfm_start', 'scf': 'q9a_scf_start', 'scpl011': 'q9a_pl011_start', 'ioman': 'q9a_ioman_start', 'dwio': 'q9a_dwio_start'}[name]
+        entry = {'rtvirt': 'q9a_rtc_start', 'rfm': 'q9a_rfm_start', 'scf': 'q9a_scf_start', 'scpl011': 'q9a_pl011_start', 'ioman': 'q9a_ioman_start', 'dwio': 'q9a_dwio_start'}[name]
         subprocess.run([cc, *flags, '-DQ9A_SYSTEM_ENTRY='+entry, '-c', str(here/'programs/system_start.S'), '-o', str(system_entry)], check=True)
-    linked = [obj] if name == 'spin' else [system_entry if name in ('tkvirt', 'rfm', 'scf', 'scpl011', 'ioman', 'dwio') else folder/'start.o', obj]
+    linked = [obj] if name == 'spin' else [system_entry if name in ('tkvirt', 'rtvirt', 'rfm', 'scf', 'scpl011', 'ioman', 'dwio') else folder/'start.o', obj]
     if name == 'ioman':
         core = folder/'ioman_core.o'
         subprocess.run([cc, *flags, '-c', str(here.parents[1]/'ioman/ioman_68k/q9ioman.c'), '-o', str(core)], check=True)
@@ -78,9 +79,9 @@ for name, command in programs:
     subprocess.run([cc, *flags, '-c', str(name_asm), '-o', str(name_obj)], check=True)
     linked.append(name_obj)
     subprocess.run([ld, '-m', 'aarch64elf', '-static', '--emit-relocs', '--no-relax', '-T',
-                    str(here/'programs'/('program.ld' if name in ('tkvirt','rfm','scf','scpl011','ioman','dwio') else 'shared_program.ld')), '-o', str(elf), *[str(x) for x in linked]], check=True)
+                    str(here/'programs'/('program.ld' if name in ('tkvirt','rtvirt','rfm','scf','scpl011','ioman','dwio') else 'shared_program.ld')), '-o', str(elf), *[str(x) for x in linked]], check=True)
     relocs = subprocess.check_output([readelf, '-r', str(elf)], text=True)
-    if name not in ('tkvirt','rfm','scf','scpl011','ioman','dwio'):
+    if name not in ('tkvirt','rtvirt','rfm','scf','scpl011','ioman','dwio'):
         from shared_module import build_shared
         rows=subprocess.check_output(['llvm-nm','-n',str(elf)],text=True).splitlines()
         symbols={r.split()[2]:int(r.split()[0],16) for r in rows if len(r.split())==3}
@@ -108,7 +109,7 @@ for name, command in programs:
     bss_size = symbols['__bss_end'] - symbols['__bss_start']
     struct.pack_into('<HHI', header, 0, MODULE_SYNC, FORMAT_REVISION, size)
     struct.pack_into('<I', header, 0xc, name_offset)
-    system = name in ('tkvirt', 'rfm', 'scf', 'scpl011', 'ioman', 'dwio')
+    system = name in ('tkvirt', 'rtvirt', 'rfm', 'scf', 'scpl011', 'ioman', 'dwio')
     if system and bss_size:
         raise SystemExit(f'{name} must keep mutable state in the kernel-provided operations block')
     struct.pack_into('<HHHH', header, 0x10, 0x555, 0xe01 if name in ('scpl011', 'dwio') else 0xd01 if name in ('rfm', 'scf') else 0xc01 if system else 0x101, 0xa000 if system else 0x8000, 1)
@@ -138,7 +139,7 @@ programs.append(('init', -2))
 # The kernel payload is emitted first by the loader build. Keep the remaining
 # image layout and directory registration order in the same functional groups.
 core_order = ['tkvirt', 'init', 'ioman', 'scf', 'scpl011', descriptor['name'],
-              'rfm', 'dwio', remote_config['name']]
+              'rfm', 'dwio', remote_config['name'], 'rtvirt']
 by_name = dict(programs)
 programs = [(name, by_name[name]) for name in core_order] + [item for item in programs if item[0] not in core_order]
 built_names={name for name, _ in programs}

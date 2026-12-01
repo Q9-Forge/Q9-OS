@@ -170,7 +170,7 @@ Offsets below are relative to `m_exec`, and multibyte values are little-endian:
 | 0x14 / 0x18 | sysgo / parameters | initial process and arguments |
 | 0x1c / 0x20 | system device / console | initial directories and standard paths |
 | 0x24 | extensions | empty; unsupported |
-| 0x28 / 0x2c / 0x30 | ticker / RTC / IOMAN | ticker and IOMAN names active; RTC empty |
+| 0x28 / 0x2c / 0x30 | ticker / RTC / IOMAN | ticker, RTC and IOMAN names active; default RTC rtvirt |
 | 0x34 / 0x38 | accounting / memory list | zero; unsupported |
 | 0x3c / 0x3e | m_procs / m_paths | configured limits, 1–16 processes and 3–64 system paths |
 | 0x40 / 0x42 | m_events / m_ticksec | zero events; 100 Hz only |
@@ -178,7 +178,7 @@ Offsets below are relative to `m_exec`, and multibyte values are little-endian:
 | 0x46 / 0x48 / 0x4a | system priority / minimum priority / maximum age | unsigned 16-bit values; defaults 128 / 0 / 0 |
 | 0x4c / 0x4e | dispatch entries / CPU flags | 256 / 0 only |
 | 0x50–0x55 | time zone / version metadata | zone zero; version metadata reserved |
-| 0x56 | m_compat | 8: disable automatic table expansion |
+| 0x56 | m_compat | 8: disable automatic table expansion; optional 4: skip clock initialization |
 | 0x58 | max signals | 2–32 per process; default 32 |
 | 0x5a / 0x5e | pre-I/O list / cache list | empty; unsupported |
 | 0x62–0x75 | reserved | zero |
@@ -913,3 +913,49 @@ IOMan and RFM bundle. Existing native 0xa647 program interfaces remain valid.
 The module integration suite covers recursive/list/quit behavior, file/directory
 type refusal, roots, symlinks, open descendants, list and execution modes,
 long/Unicode names, depth bounds, descriptor ranges and command unloading.
+
+
+## UTC wall clock and RTC
+
+F_TIME (native service 28) takes x0 pointing to a writable 12-byte q9a_time
+and x1 zero. The three u32 fields are seconds since 1970-01-01 UTC, packed
+ticks (100 Hz in the upper 16 bits, tick within second in the lower 16), and
+microseconds within second. Before F_STIME, all three fields are zero without
+error. The fallback precision is one 10 ms tick, as allowed by the reference.
+Invalid output addresses return 000:210.
+
+F_STIME (native service 29) takes x0 unsigned 32-bit seconds and x1 edition.
+Edition 1 ignores x2/x3 and resets the fraction to zero; a nonzero second
+sets the RTC if one is configured. Edition 2 takes x2 microseconds (0..999999)
+and x3 flags (native SETIME_RTC=1); without that flag it changes software time
+only. Fractions round down to the current 10 ms tick. Unsupported editions,
+widths, nonzero-time fractions and flags return 000:225 without changing time.
+Both editions treat seconds zero as an RTC reload, clear the fraction, and
+edition 2 clears SETIME_RTC in the returned flags. Reload without an RTC
+returns 000:222. A nonzero time can be set without an RTC. Success returns
+zero in x0 and the resulting seconds/usecs in x1/x2. These calls are available
+in user state, as in the reference; no additional owner restriction is imposed.
+
+The separate rtvirt system module implements QEMU virt's PL031 RTC at
+0x09010000, validates its peripheral IDs and provides read/write operations
+through RTC interface ABI 1. It does not enable RTC interrupts. The init
+rtc name selects the module; an empty name supports systems without an RTC.
+Cold start reads the RTC after starting tkvirt unless B_NOCLOCK (0x04) is set.
+The native init profile accepts compat 8 or 12. Missing configured modules or
+invalid operations fail clock initialization. Once initialized, software time
+advances from scheduler ticks; setting it never rewinds uptime or wait deadlines.
+The unsigned 32-bit seconds field follows the reference and wraps in 2106.
+
+The shared Q9-Tools date command is disk-backed. Its ARM64 time()/gmtime()/
+localtime() adapters use F_TIME and Gregorian UTC conversion adapted from
+Q9's existing date arithmetic. Local timezone/DST configuration, calendar
+conversion syscalls, time adjustment and absolute alarms remain unimplemented.
+No ARM32 time ABI compatibility is implied.
+
+Reference: OS-9 Technical Manual F_STIME pp. 280–282 and F_TIME pp. 294–295;
+Device Descriptor and Configuration Module Reference m_compat table p. 134.
+Hardware references: [QEMU virt map](https://github.com/qemu/qemu/blob/master/hw/arm/virt.c)
+and [PL031 implementation](https://github.com/qemu/qemu/blob/master/hw/rtc/pl031.c).
+Validation: tests/time_test.py covers fixed RTC boot, manual/no-RTC operation,
+software-only changes, hardware reload/update, monotonic sleeps, time formats,
+leap/century boundaries, 2038 and UINT32_MAX through the shared date command.

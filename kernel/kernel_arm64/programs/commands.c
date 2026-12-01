@@ -27,6 +27,7 @@ static uint32_t module_hash(const unsigned char *m)
 #include "memory_tests.h"
 #include "scheduler_tests.h"
 #include "file_creation_tests.h"
+#include "time_tests.h"
 #endif
 int q9a_program(const char *args, const struct q9a_fork_params *startup)
 {
@@ -46,6 +47,9 @@ int q9a_program(const char *args, const struct q9a_fork_params *startup)
         startup->mem_end<(uintptr_t)startup+sizeof(*startup) || startup->mem_size<16384 ||
         !startup->mod_head || *(const uint16_t *)(uintptr_t)startup->mod_head!=0xff79) return 50;
     if (!fresh_data()) return 75;
+    if (equal(args,"time") || equal(args,"time-no-rtc") || equal(args,"time-unstarted")) return time_test(args);
+    if (args[0]=='t' && args[1]=='s' && args[2]==' ')
+        return time_set(args+3);
     if (equal(args,"deldir-open")) {
         struct result file=call(Q9A_I_OPEN,(uintptr_t)"/dd/open-tree/protected",1);
         if (file.value<0) return 251;

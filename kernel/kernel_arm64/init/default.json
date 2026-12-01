@@ -13,5 +13,6 @@
   "max_age": 0,
   "compat": 8,
   "ticker": "tkvirt",
+  "rtc": "rtvirt",
   "ioman": "ioman"
 }

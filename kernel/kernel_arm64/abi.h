@@ -16,6 +16,11 @@
 #define Q9A_LOAD_KEEP 0x100U /* explicit system-resident load, released by Q$UnLoad */
 #define Q9A_UNLINK 36
 #define Q9A_UNLOAD 37
+#define Q9A_TIME 28
+#define Q9A_STIME 29
+struct q9a_time { uint32_t seconds, ticks, usecs; };
+#define Q9A_SETIME_RTC 1U
+/* STime: x0 seconds, x1 edition (1 standard, 2 microseconds), x2 usecs, x3 flags. */
 #define Q9A_ID 26
 #define Q9A_CHAIN 39
 #define Q9A_SPRIOR 51

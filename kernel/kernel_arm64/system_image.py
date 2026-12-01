@@ -4,7 +4,7 @@ import json
 import shutil
 import sys
 
-DISK_COMMANDS = ('version', 'uptime', 'echo', 'sleep', 'dir', 'pwd', 'dump', 'ident', 'tmode', 'del', 'load', 'link', 'unlink', 'makdir', 'deldir')
+DISK_COMMANDS = ('version', 'uptime', 'echo', 'sleep', 'dir', 'pwd', 'dump', 'ident', 'tmode', 'del', 'load', 'link', 'unlink', 'makdir', 'deldir', 'date')
 
 
 def stage(build):

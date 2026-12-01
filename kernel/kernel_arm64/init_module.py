@@ -37,8 +37,9 @@ def build_init(config, record_offset=88):
     if not 1 <= config['processes'] <= 16 or not 3 <= config['paths'] <= 64 or not 1 <= config['time_slice'] <= 100:
         raise ValueError('unsupported process/path/time-slice limit')
     if not 2 <= config['max_signals'] <= 32: raise ValueError('unsupported max_signals')
-    for name, value in dict(events=0,tick_rate=100,services=256,cpu_flags=0,compat=8).items():
+    for name, value in dict(events=0,tick_rate=100,services=256,cpu_flags=0).items():
         if type(config[name]) is not int or config[name] != value: raise ValueError('unsupported '+name)
+    if type(config['compat']) is not int or config['compat'] not in (8,12): raise ValueError('unsupported compat')
     image[record_offset+0x56] = config['compat']
     for name, offset in STRING_FIELDS.items():
         value=config[name]
@@ -48,7 +49,7 @@ def build_init(config, record_offset=88):
         if name in ('initial_program','system_device','console','ticker','ioman') and not value:
             raise ValueError('empty '+name)
         if name in ('system_device','console') and not value.startswith('/'): raise ValueError('invalid '+name)
-        if name in ('extensions','rtc','accounting','preio') and value: raise ValueError('unsupported '+name)
+        if name in ('extensions','accounting','preio') and value: raise ValueError('unsupported '+name)
         if value:
             struct.pack_into('<I',image,record_offset+offset,len(image))
             image += value.encode('ascii')+b'\0'

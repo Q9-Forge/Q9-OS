@@ -45,7 +45,7 @@ pwd -x
 ```
 
 Commands include `version`, `mfree` (`mem`), `mdir`, `dir`, `makdir`, `del`, `deldir`, `dump`,
-`ident`, `tmode`, `procs`, `uptime`, `echo`, `sleep`, `reboot`, and `halt`.
+`ident`, `tmode`, `procs`, `uptime`, `date`, `echo`, `sleep`, `reboot`, and `halt`.
 `probe`, `fault`, and `spin` provide architecture diagnostics.
 The shell implements `help`, `chd`, `chx`, `wait`, `kill`, and `exit`.
 Background jobs use `&`; completed children are reaped automatically and the
@@ -116,8 +116,11 @@ bit 3 disables automatic table expansion, matching this port's fixed bounds.
 The tick rate remains fixed at 100 Hz. All three priority/aging fields accept
 unsigned 16-bit values; the values above are defaults.
 Signal queues support 2–32 entries per process (default 32).
-Events, RTC, accounting, extension lists and custom memory/cache
-lists are not yet supported; requesting them fails validation. The old custom
+The default RTC is `rtvirt`, using QEMU virt’s PL031 clock. `date`, `date -m`,
+and `date -j` show UTC through the shared Q9-Tools command. Init `rtc` may be
+empty for systems without an RTC; compat 12 skips automatic clock loading.
+Events, accounting, extension lists and custom memory/cache lists remain
+unsupported; requesting them fails validation. The old custom
 `boot_parameters` field is no longer accepted. See [ABI.md](ABI.md) for offsets,
 limits and the distinction between portable configuration and this port's ABI.
 

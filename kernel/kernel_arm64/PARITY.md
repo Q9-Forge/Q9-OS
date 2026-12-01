@@ -62,7 +62,7 @@ full terminal option/flow-control support remain gaps.
 |---|---|---|---|
 | 1 | File operations | I_MAKDIR, create metadata, SS.Attr/SS.Size and typed deletion/recursive deldir are implemented. Remaining: remote directories use pathnames and RFM uses host accounts rather than OS-9 identities. | End-to-end create/directory/permission tests and documented backend limits. |
 | 2 | Events | F_EVENT and event/semaphore operations absent; init event count must be zero. | Named lifecycle, ownership, blocking/wake, timeout and signal-interruption tests. |
-| 3 | Time | Elapsed tick counter exists; RTC, wall clock, F_TIME/F_STIME and time zone support absent. | Calendar conversion, permission and clock-setting tests with an RTC provider. |
+| 3 | Time | F_TIME/F_STIME, rtvirt PL031 RTC and shared UTC date are implemented. Remaining: timezone/DST configuration, time adjustment, calendar services and absolute alarms. | Fixed-RTC boot, manual/no-clock cases, software/RTC updates, monotonic sleeps and calendar boundary tests. |
 | 4 | Module lifecycle | Dependency tables, sticky loads, revision replacement, stream loading and disk-loaded system modules absent. Mixed groups with an already resident first member are rejected. | Reference-driven lifetime/rollback tests; explicit privileged-module attachment policy. |
 | 5 | System facilities | General device mounting, accounting, extension/cache lists and dynamic table expansion absent. Fixed process/path/module capacities. | Facility-specific tests and updated init validation. |
 | 6 | Memory protection | MMU disabled; software validates syscall ranges but processes lack hardware isolation. | Per-process address spaces, immutable code mappings and fault isolation tests. |

@@ -127,6 +127,7 @@ with tempfile.TemporaryDirectory() as tmp:
         initial=command('mdir -e')
         names={row.split()[-1].decode() for row in initial.splitlines() if len(row.split())==9}
         assert not names.intersection(DISK_COMMANDS),initial
+        assert re.fullmatch(rb'[A-Z][a-z]+ [0-9]{1,2}, [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}\r\n',command('date'))
         (commands/'load').rename(commands/'load-hidden')
         assert b'Cannot fork command:' in command('load diskhello')
         assert b'diskhello' not in command('mdir -e')

@@ -151,7 +151,7 @@ try:
     check_columns(directory, 'mdir')
     rows = module_rows(directory)
     assert list(rows)[:10] == [b'kernel', b'tkvirt', b'init', b'ioman', b'scf', b'scpl011', b'term', b'rfm', b'dwio', b'dd'], list(rows)
-    assert all(row[4] == b'Prog' for name, row in list(rows.items())[10:])
+    assert all(row[4] == (b'Sys' if name == b'rtvirt' else b'Prog') for name, row in list(rows.items())[10:])
     assert b'q9kernel' not in rows
     assert rows[b'kernel'][4:] == [b'Sys', b'a000', b'1', b'1', b'kernel']
     assert rows[b'tkvirt'][4:] == [b'Sys', b'a000', b'1', b'1', b'tkvirt']

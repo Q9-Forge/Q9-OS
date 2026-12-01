@@ -130,7 +130,7 @@ int q9a_program(const char *parameters)
         else if (syntax || (!*command && redirects.mask)) put("Invalid redirection syntax.\r\n");
         else if (redirect_paths(&redirects) < 0) put("Cannot redirect: unable to open/create file.\r\n");
         else if (equal(command, "help")) {
-            put("version mfree (mem) mdir dir makdir del deldir dump ident tmode procs uptime echo sleep fault probe spin reboot halt\r\n");
+            put("version mfree (mem) mdir dir makdir del deldir dump ident tmode procs uptime date echo sleep fault probe spin reboot halt\r\n");
             put("shell: command & | wait | kill pid | exit | < input > output >> errors\r\n");
             put("modules: load file | link name | unlink name\r\n");
             put("directories: chd path | chx path | pwd [-x]\r\n");

@@ -134,6 +134,25 @@ cases.append(('ticker-missing', data, b'required ticker tkvirt not found', True,
 init_location = file_offset(elf, symbols(out/'q9boot.elf')['module_init'])
 init_module = (out/'modules/init.mod').read_bytes()
 record = struct.unpack_from('<I', init_module, 0x24)[0]
+rtc_location=file_offset(elf,symbols(out/'q9boot.elf')['module_rtvirt'])
+rtc_module=(out/'modules/rtvirt.mod').read_bytes()
+for name,invalid_ops in [('rtc-missing',False),('rtc-invalid-ops',True)]:
+    changed=bytearray(rtc_module)
+    if invalid_ops:
+        entry=struct.unpack_from('<I',changed,0x24)[0]
+        struct.pack_into('<II',changed,entry,0x52800000,0xd65f03c0) # return success without ops
+    else:
+        changed[struct.unpack_from('<I',changed,12)[0]]=ord('x')
+    fix_header(changed)
+    data=bytearray(elf);data[rtc_location:rtc_location+len(changed)]=changed
+    cases.append((name,data,b'cannot initialize real-time clock',True,False))
+# B_NOCLOCK suppresses even an unavailable configured RTC at cold start.
+changed=bytearray(init_module)
+rtc_name=struct.unpack_from('<I',changed,record+0x2c)[0]
+changed[rtc_name]=ord('x');changed[record+0x56]=12;fix_header(changed)
+data=bytearray(elf);data[init_location:init_location+len(changed)]=changed
+cases.append(('rtc-manual-unavailable',data,b'Q9 ARM64 shell (EL0).',True,False))
+
 for name, offset, value, width in [
     ('init-string-bounds', record+0x14, len(init_module), 'I'),
     ('init-string-header', record+0x14, 8, 'I'),
