@@ -43,7 +43,15 @@ variant=${Q9X_VARIANT:-test}
 
 # Homebrew tools (ld.lld, qemu) are not in PATH of non-login shells.
 [ -d /opt/homebrew/bin ] && PATH="/opt/homebrew/bin:$PATH"
-cc=${Q9X_CC:-clang}
+# A developer PATH may contain a target-only Clang (e.g. mc6809).
+# Prefer the selected Xcode toolchain on macOS; Q9X_CC remains explicit.
+if [ -n "${Q9X_CC:-}" ]; then
+    cc=$Q9X_CC
+elif [ "$(uname -s)" = Darwin ]; then
+    cc=$(xcrun --find clang)
+else
+    cc=clang
+fi
 ld=${Q9X_LD:-ld.lld}
 hostcc=${CC:-cc}
 

@@ -54,3 +54,7 @@ dkms.conf
 
 # Q9 build output
 build/
+
+# Python build-tool caches
+__pycache__/
+*.py[cod]

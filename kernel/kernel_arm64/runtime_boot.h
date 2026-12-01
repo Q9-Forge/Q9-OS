@@ -1,0 +1,72 @@
+/* Init configuration, boot-directory validation and initial process startup. */
+/* Portable OS-9 init_data, located through the module's m_exec field. */
+static void read_init(void)
+{
+    Q9X_ModDirEntry *module;
+    if (Q9X_ModDirFind(&directory, "init", Q9X_MT_SYSTEM, &module) != Q9_ERR_OK) {
+        q9a_puts("Q9 ARM64: required init module not found\r\n"); q9a_kernel_fault();
+    }
+    if (!q9a_init_parse(module->module, &module->info, &init_config) ||
+        Q9X_ModDirLinkEntry(&directory, module) != Q9_ERR_OK) {
+        q9a_puts("Q9 ARM64: invalid init configuration\r\n"); q9a_kernel_fault();
+    }
+    startup[0]=init_config.sysgo; startup[1]=init_config.sysgo_params;
+    startup[2]=init_config.system_device; startup[3]=init_config.console;
+}
+
+void q9a_start_runtime(Q9X_Arena *memory, uint64_t started, uint64_t frequency,
+                       const struct q9a_boot_info *boot_info)
+{
+    arena = memory; boot_counter = started; counter_frequency = frequency;
+    Q9X_ModDirInit(&directory, modules, INITIAL_MODULE_SLOTS);
+    Q9X_ModDirEntry *kernel;
+    uint32_t kernel_size = q9a_read32(q9a_kernel_module + 4);
+    if (kernel_size < 88 ||
+        !q9a_module_integrity(q9a_kernel_module, kernel_size) ||
+        Q9X_ModDirInsert(&directory, q9a_kernel_module, kernel_size, &kernel) != Q9_ERR_OK ||
+        kernel->info.type != Q9X_MT_SYSTEM ||
+        Q9X_ModDirLinkEntry(&directory, kernel) != Q9_ERR_OK) q9a_kernel_fault();
+    if (!inside((uintptr_t)boot_info, sizeof(*boot_info), 0x40080000, 0x180000) ||
+        boot_info->magic != Q9A_BOOT_MAGIC || boot_info->count > 0x180000/sizeof(*boot_info->modules) ||
+        !inside((uintptr_t)boot_info->modules, boot_info->count * sizeof(*boot_info->modules),
+                0x40080000, 0x180000)) q9a_kernel_fault();
+    if(reserve_module_slots((uint32_t)boot_info->count)) q9a_kernel_fault();
+    for (uint64_t i = 0; i < boot_info->count; i++) {
+        const uint8_t *m = boot_info->modules[i].start;
+        uintptr_t end = (uintptr_t)boot_info->modules[i].end;
+        size_t size = end >= (uintptr_t)m ? end - (uintptr_t)m : 0;
+        if (!inside((uintptr_t)m, size, 0x40080000, 0x180000)) q9a_kernel_fault();
+        Q9X_ModuleInfo info;
+        if (size < 88 || size > UINT32_MAX || ((uintptr_t)m & 4095) ||
+            boot_info->modules[i].abi != Q9A_ABI_REV ||
+            !q9a_module_integrity(m, size) ||
+            Q9X_ValidateModule(m, (uint32_t)size, &info) != Q9X_MODULE_OK ||
+            info.size != size || (info.type != Q9X_MT_PROGRAM && info.type != Q9X_MT_SYSTEM && info.type != Q9X_MT_FILEMAN && info.type != Q9X_MT_DRIVER && info.type != Q9X_MT_DESCRIPTOR) || info.language != 1 ||
+            (info.exec_offset && (info.exec_offset < 88 || (info.exec_offset & 3) || info.exec_offset >= info.name_offset)) ||
+            ((info.type == Q9X_MT_PROGRAM || info.type == Q9X_MT_FILEMAN || info.type == Q9X_MT_DRIVER || info.type == Q9X_MT_DESCRIPTOR) && !info.exec_offset) ||
+            info.data_size > 0x100000 ||
+            (info.type==Q9X_MT_PROGRAM ? (!q9a_data_valid(m,&info) || !q9a_program_profile(m,info.exec_offset,info.idata_offset)) : Q9X_ModuleRequiresRelocation(&info)) ||
+            (info.type == Q9X_MT_PROGRAM && (info.stack_size < 4096 || info.stack_size > 65536)) ||
+            (info.type != Q9X_MT_PROGRAM && (info.data_size || info.stack_size ||
+                (info.type != Q9X_MT_DESCRIPTOR && !(info.attributes & Q9X_MA_SUPSTAT)))) ||
+            Q9X_ModDirInsert(&directory, m, (uint32_t)size, 0) != Q9_ERR_OK) {
+            q9a_puts("Q9 ARM64: invalid boot module\r\n"); q9a_kernel_fault();
+        }
+    }
+    uintptr_t vectors = (uintptr_t)q9a_vectors;
+    __asm__ volatile("msr vbar_el1, %0; isb" : : "r"(vectors) : "memory");
+    read_init();
+    start_ioman();
+    struct q9a_fork_request initial={.param_size=(uint32_t)strlen(startup[1]),.path_count=3};
+    if (spawn(startup[0], startup[1], &initial, 0) < 0) {
+        q9a_puts("Q9 ARM64: cannot start init program\r\n"); q9a_kernel_fault();
+    }
+    start_ticker();
+    if (!(init_config.compat&4)) {
+        int error=set_wall(0,1,0,0);
+        if (error && error!=-(int)Q9_ERR_NOCLK) {
+            q9a_puts("Q9 ARM64: cannot initialize real-time clock\r\n"); q9a_kernel_fault();
+        }
+    }
+    q9a_enter_user(schedule());
+}

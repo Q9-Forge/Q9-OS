@@ -1,0 +1,25 @@
+{
+  "name": "term",
+  "manager": "scf",
+  "driver": "scpl011",
+  "port": 150994944,
+  "irq": 33,
+  "mode": 3,
+  "baud": 115200,
+  "clock": 24000000,
+  "logical_unit_options": {"v_intr": 3, "v_quit": 5},
+  "path_options": {
+    "pd_eorch": 13,
+    "pd_eofch": 4,
+    "pd_bellch": 7,
+    "pd_bspch": 8,
+    "pd_case": 0,
+    "pd_backsp": 255,
+    "pd_delete": 255,
+    "pd_echo": 255,
+    "pd_alf": 255,
+    "pd_nulls": 0,
+    "pd_page": 0,
+    "mapping": {"4": "endofile", "8": "delchrl", "10": "endorec", "13": "endorec", "21": "deline", "127": "delchrl"}
+  }
+}

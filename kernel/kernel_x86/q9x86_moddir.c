@@ -269,8 +269,9 @@ uint32_t Q9X_ModDirScan(Q9X_ModDir *dir, const uint8_t *base, uint32_t size)
     while (offset <= size && size - offset >= Q9X_MODULE_HEADER_SIZE) {
         Q9X_ModuleInfo info;
 
-        /* Little-endian sync word $4AFC = bytes FC 4A. */
-        if (base[offset] == 0xFCU && base[offset + 1U] == 0x4AU &&
+        /* Match the selected architecture sync in little-endian byte order. */
+        if (base[offset] == (Q9X_MODULE_SYNC & 0xffU) &&
+            base[offset + 1U] == (Q9X_MODULE_SYNC >> 8) &&
             Q9X_ValidateModule(base + offset, size - offset, &info)
                 == Q9X_MODULE_OK) {
             if (Q9X_ModDirInsert(dir, base + offset, size - offset, NULL)

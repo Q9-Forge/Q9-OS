@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Build independent PIC ARM64 Q9 command images and a boot-module table."""
+from pathlib import Path
+import re
+import json
+import os
+import shutil
+import struct
+from module_format import seal, FORMAT_REVISION, MODULE_SYNC
+from device_descriptor import build_descriptor, build_remote_descriptor
+from system_image import DISK_COMMANDS, stage
+import subprocess
+import sys
+
+here = Path(__file__).resolve().parent
+out = Path(sys.argv[1]).resolve()
+cc, ld = sys.argv[2:4]
+tools_root = Path(os.environ.get('Q9_TOOLS_ROOT', here.parents[2] / 'Q9-Tools')).resolve()
+port = tools_root / 'ports/arm64'
+canonical = {'mfree', 'mdir', 'procs', 'echo', 'sleep', 'dump', 'ident', 'tmode', 'dir', 'pwd', 'del', 'load', 'link', 'unlink', 'makdir', 'deldir', 'date'}
+if not (port/'runtime.c').is_file():
+    raise SystemExit('Q9-Tools ARM64 port not found; set Q9_TOOLS_ROOT to its checkout')
+folder = out / 'modules'
+folder.mkdir(exist_ok=True)
+programs = [('tkvirt', -1), ('rtvirt', -10), ('scpl011', -4), ('scf', -5), ('ioman', -6), ('rfm', -3), ('dwio', -8), ('sysgo', 24), ('q9sh', 0), ('version', 2), ('mfree', 3), ('mdir', 4),
+            ('procs', 5), ('uptime', 6), ('echo', 7), ('sleep', 8), ('fault', 9),
+            ('reboot', 10), ('halt', 11), ('probe', 12), ('spin', 13), ('dump', 14), ('ident', 15), ('tmode', 19), ('dir', 21), ('pwd', 22), ('del', 23), ('load', 27), ('link', 28), ('unlink', 29), ('makdir', 30), ('deldir', 31), ('date', 32)]
+disk_programs = [('diskhello', 25), ('diskother', 26)] if os.environ.get('Q9A_LOAD_TEST') == '1' else []
+programs += disk_programs
+if os.environ.get('Q9A_RFM_TEST') == '1': programs += [('rfmcheck', 17), ('scfcheck', 18), ('optcheck', 20)]
+flags = ['--target=aarch64-none-elf', '-mcpu=cortex-a72', '-std=c11', '-O2', '-g',
+         '-ffreestanding', '-fno-builtin', '-fno-stack-protector', '-fpie',
+         '-fvisibility=hidden', '-fno-jump-tables', '-mgeneral-regs-only', '-mstrict-align',
+         '-Wall', '-Wextra', '-Werror', '-ffixed-x28']
+objcopy = shutil.which('llvm-objcopy')
+readelf = shutil.which('llvm-readelf')
+if not objcopy or not readelf:
+    raise SystemExit('ARM64 module build needs llvm-objcopy and llvm-readelf on PATH')
+subprocess.run([cc, *flags, '-c', str(here/'programs/start.S'), '-o', str(folder/'start.o')], check=True)
+subprocess.run([cc, *flags, '-c', str(here/'programs/system_start.S'), '-o', str(folder/'system_start.o')], check=True)
+runtime_obj = folder/'tools_runtime.o'
+port_flags = ['-D__Q9_ARM64__=1', '-I'+str(port/'include'), '-I'+str(here)]
+subprocess.run([cc, *flags, *port_flags, '-c', str(port/'runtime.c'), '-o', str(runtime_obj)], check=True)
+for name, command in programs:
+    if not re.fullmatch('[a-z][a-z0-9]*', name): raise SystemExit('module names must be lowercase')
+    source = here.parents[1]/'driver/timer/tkvirt/tkvirt.c' if name == 'tkvirt' else tools_root/'SYSTEM'/name/(name+'.c') if name in canonical else here/'programs'/('shell.c' if command == 0 else 'commands.c')
+    obj, elf, image, module = [folder / (name + ext) for ext in ['.o', '.elf', '.bin', '.mod']]
+    if name == 'rtvirt': source = here.parents[1]/'driver/rtc/rtvirt/rtvirt.c'
+    if name == 'ioman': source = here.parents[1]/'ioman/ioman_arm64/ioman.c'
+    if name == 'scf': source = here.parents[1]/'manager/scf/scf_arm64/scf.c'
+    if name == 'scpl011': source = here.parents[1]/'driver/scf/scpl011/scpl011.c'
+    if name == 'dwio': source = here.parents[1]/'driver/remote/dwio/dwio.c'
+    if name == 'rfm': source = here.parents[1]/'fileman/rfm/rfm.c'
+    if name == 'sysgo': source = here/'programs/sysgo.c'
+    if name == 'optcheck': source = here/'tests/modules/optcheck.c'
+    if name == 'scfcheck': source = here/'tests/modules/scfcheck.c'
+    if name == 'rfmcheck': source = here/'tests/modules/rfmcheck.c'
+    if name in ('diskhello','diskother'): source = here/'tests/modules/diskhello.c'
+    if name == 'spin': source = here/'tests/modules/spin.S'
+    extra = port_flags if name in canonical else ['-I'+str(here)] if name in ('tkvirt', 'rtvirt', 'rfm', 'scf', 'scpl011', 'ioman', 'dwio') else []
+    subprocess.run([cc, *flags, *extra, '-DQ9A_COMMAND='+str(command), '-c', str(source), '-o', str(obj)], check=True)
+    system_entry = folder/'system_start.o'
+    if name in ('rtvirt', 'rfm', 'scf', 'scpl011', 'ioman', 'dwio'):
+        system_entry = folder/(name+'_start.o')
+        entry = {'rtvirt': 'q9a_rtc_start', 'rfm': 'q9a_rfm_start', 'scf': 'q9a_scf_start', 'scpl011': 'q9a_pl011_start', 'ioman': 'q9a_ioman_start', 'dwio': 'q9a_dwio_start'}[name]
+        subprocess.run([cc, *flags, '-DQ9A_SYSTEM_ENTRY='+entry, '-c', str(here/'programs/system_start.S'), '-o', str(system_entry)], check=True)
+    linked = [obj] if name == 'spin' else [system_entry if name in ('tkvirt', 'rtvirt', 'rfm', 'scf', 'scpl011', 'ioman', 'dwio') else folder/'start.o', obj]
+    if name == 'ioman':
+        core = folder/'ioman_core.o'
+        subprocess.run([cc, *flags, '-c', str(here.parents[1]/'ioman/ioman_68k/q9ioman.c'), '-o', str(core)], check=True)
+        linked.append(core)
+    if name in canonical:
+        startup = folder/(name+'_crt.o')
+        subprocess.run([cc, *flags, *port_flags, '-DQ9A_TOOL_NAME="'+name+'"', '-c', str(port/'start.c'), '-o', str(startup)], check=True)
+        linked += [startup, runtime_obj]
+    name_asm = folder/(name+'_name.S')
+    name_obj = folder/(name+'_name.o')
+    name_asm.write_text('.section .rodata.module_name, "a"\n.global q9a_module_name\nq9a_module_name:\n.asciz "'+name+'"\n')
+    subprocess.run([cc, *flags, '-c', str(name_asm), '-o', str(name_obj)], check=True)
+    linked.append(name_obj)
+    subprocess.run([ld, '-m', 'aarch64elf', '-static', '--emit-relocs', '--no-relax', '-T',
+                    str(here/'programs'/('program.ld' if name in ('tkvirt','rtvirt','rfm','scf','scpl011','ioman','dwio') else 'shared_program.ld')), '-o', str(elf), *[str(x) for x in linked]], check=True)
+    relocs = subprocess.check_output([readelf, '-r', str(elf)], text=True)
+    if name not in ('tkvirt','rtvirt','rfm','scf','scpl011','ioman','dwio'):
+        from shared_module import build_shared
+        rows=subprocess.check_output(['llvm-nm','-n',str(elf)],text=True).splitlines()
+        symbols={r.split()[2]:int(r.split()[0],16) for r in rows if len(r.split())==3}
+        packed=build_shared(elf.read_bytes(),symbols['q9a_module_name'],stack_size=65536 if name=='deldir' else 16384)
+        module.write_bytes(packed);image.write_bytes(packed[88:])
+        continue
+    # A module can be loaded at any page-aligned address without absolute fixups.
+    relocation_sections = relocs.split("Relocation section '.rela.image'", 1)
+    image_relocs = relocation_sections[1].split('Relocation section', 1)[0] if len(relocation_sections) > 1 else ""
+    allowed = {'CALL26', 'JUMP26', 'ADR_PREL_PG_HI21', 'ADR_PREL_LO21',
+               'ADD_ABS_LO12_NC', 'LDST8_ABS_LO12_NC', 'LDST16_ABS_LO12_NC',
+               'LDST32_ABS_LO12_NC', 'LDST64_ABS_LO12_NC', 'PREL32', 'PREL64',
+               'CONDBR19', 'TSTBR14', 'LD_PREL_LO19'}
+    unsupported = set(re.findall(r'R_AARCH64_(\w+)', image_relocs)) - allowed
+    if unsupported:
+        raise SystemExit(f'{name}: unsupported PIC relocations: {sorted(unsupported)}')
+    subprocess.run([objcopy, '-O', 'binary', '--only-section=.image', str(elf), str(image)], check=True)
+    payload = image.read_bytes()
+    header = bytearray(0x58)
+    rows = subprocess.check_output(['llvm-nm', '-n', str(elf)], text=True).splitlines()
+    symbols = {r.split()[2]: int(r.split()[0], 16) for r in rows if len(r.split()) == 3}
+    name_offset = symbols['q9a_module_name']
+    size = len(header) + len(payload)
+    assert symbols['__bss_start'] == size
+    bss_size = symbols['__bss_end'] - symbols['__bss_start']
+    struct.pack_into('<HHI', header, 0, MODULE_SYNC, FORMAT_REVISION, size)
+    struct.pack_into('<I', header, 0xc, name_offset)
+    system = name in ('tkvirt', 'rtvirt', 'rfm', 'scf', 'scpl011', 'ioman', 'dwio')
+    if system and bss_size:
+        raise SystemExit(f'{name} must keep mutable state in the kernel-provided operations block')
+    struct.pack_into('<HHHH', header, 0x10, 0x555, 0xe01 if name in ('scpl011', 'dwio') else 0xd01 if name in ('rfm', 'scf') else 0xc01 if system else 0x101, 0xa000 if system else 0x8000, 1)
+    struct.pack_into('<I', header, 0x24, 0x58)
+    struct.pack_into('<I', header, 0x2c, bss_size)
+    struct.pack_into('<I', header, 0x30, 0 if system else 16384)
+    module.write_bytes(seal(header + payload))
+# A descriptor is constant data, not a callable program or system initializer.
+descriptor_path = Path(os.environ.get('Q9A_TERM_CONFIG', here.parents[1]/'driver/scf/scpl011/desc/term.json'))
+descriptor = json.loads(descriptor_path.read_text())
+name = descriptor['name']
+if name in {n for n, _ in programs} | {'init', 'kernel'}: raise SystemExit('duplicate descriptor module name')
+module = folder/(name+'.mod')
+module.write_bytes(build_descriptor(descriptor))
+programs.append((name, -7))
+remote_config = json.loads(Path(os.environ.get('Q9A_DD_CONFIG', here.parents[1]/'driver/remote/dwio/desc/dd.json')).read_text())
+name = remote_config['name']
+if name in {n for n, _ in programs} | {'init', 'kernel'}: raise SystemExit('duplicate remote descriptor name')
+module = folder/(name+'.mod'); module.write_bytes(build_remote_descriptor(remote_config))
+programs.append((name,-9))
+# Portable init_data: m_exec locates the configuration table.
+from init_module import build_init
+config_path = Path(os.environ.get('Q9A_INIT_CONFIG', here/'init/default.json'))
+(folder/'Init.mod').unlink(missing_ok=True)
+(folder/'init.mod').write_bytes(build_init(json.loads(config_path.read_text())))
+programs.append(('init', -2))
+# The kernel payload is emitted first by the loader build. Keep the remaining
+# image layout and directory registration order in the same functional groups.
+core_order = ['tkvirt', 'init', 'ioman', 'scf', 'scpl011', descriptor['name'],
+              'rfm', 'dwio', remote_config['name'], 'rtvirt']
+by_name = dict(programs)
+programs = [(name, by_name[name]) for name in core_order] + [item for item in programs if item[0] not in core_order]
+built_names={name for name, _ in programs}
+resident_profile=os.environ.get('Q9A_RESIDENT_COMMANDS','core')
+if resident_profile not in ('core','all'): raise SystemExit('Q9A_RESIDENT_COMMANDS must be core or all')
+programs=[item for item in programs if item not in disk_programs and
+          (resident_profile=='all' or item[0] not in DISK_COMMANDS)]
+stage(out)
+assembly = ['.section .rodata.bootmodules, "a"']
+for name, _ in programs:
+    module = folder/(name+'.mod')
+    assembly += ['.balign 4096', f'module_{name}:', f'.incbin "{module}"', f'module_{name}_end:']
+assembly += ['.balign 8', '.global q9a_boot_modules', 'q9a_boot_modules:']
+for name, _ in programs: assembly += [f'.quad module_{name}, module_{name}_end, 0xa647']
+assembly += ['.global q9a_boot_info', 'q9a_boot_info:', '.quad 0x5141424f4f543031', f'.quad {len(programs)}', '.quad q9a_boot_modules']
+# Avoid leaving obsolete modules from earlier build profiles in the output.
+for obsolete in folder.glob('*.mod'):
+    if obsolete.stem not in built_names: obsolete.unlink()
+(out/'bootmodules.S').write_text('\n'.join(assembly)+'\n')
+print(f'Built {len(programs)} ARM64 Q9 boot modules; staged {len(DISK_COMMANDS)} disk commands in {out / "rootfs/DD/CMDS"}')

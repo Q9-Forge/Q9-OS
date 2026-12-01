@@ -1,0 +1,18 @@
+{
+  "initial_program": "sysgo",
+  "parameters": "",
+  "system_device": "/dd",
+  "console": "/term",
+  "processes": 16,
+  "paths": 64,
+  "tick_rate": 100,
+  "time_slice": 1,
+  "max_signals": 32,
+  "system_priority": 128,
+  "min_priority": 0,
+  "max_age": 0,
+  "compat": 0,
+  "ticker": "tkvirt",
+  "rtc": "rtvirt",
+  "ioman": "ioman"
+}
