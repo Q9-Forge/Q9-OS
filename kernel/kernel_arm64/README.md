@@ -389,3 +389,25 @@ reading the file. Single modules and compatible new-module bundles retain this
 buffer directly after validation. Other layouts keep the copy path. A 256 KiB
 module can load with 320 KiB free; it retains only 256 KiB plus link bookkeeping.
 `tests/module_storage_test.py` verifies alignment and low-memory fallback.
+
+Arena profiling: run `python3 tests/arena_profile.py` from this directory. It
+instruments a generated host copy of the shared allocator, with no kernel
+counters or logging. The deterministic simulation uses 128 process slots,
+40,000 replacement/exit cycles, and five allocations per live slot: 2 KiB of
+process bookkeeping, 1 KiB of path storage, a 16 KiB stack, a 96-byte I/O job,
+and a 4–32 KiB module image. These are modeled sizes, not a captured guest trace.
+It checks free-list ordering/accounting throughout and complete coalescing at
+shutdown under ASan/UBSan.
+
+The baseline makes 150,000 allocations and visits 9,040,552 free blocks (60.27
+per allocation); frees traverse 6,499,987 links. Fragment count peaks at 92.
+The final live snapshot has 29,565,760 free bytes, with 29,209,056 in its largest
+block: 1.21% lies outside that block. Full cleanup restores one free region.
+
+Two temporary cache experiments preserved allocation addresses and fragmentation
+but provided little benefit: caching the highest block reduced allocation
+inspections to 8,947,453 (1.03%); caching the last fitting block reduced them to
+9,035,169 (0.06%). Cache checks count as inspections in these comparisons.
+Neither experiment is retained. These counts do not establish wall-clock
+speedups. A different workload or a size/address index needs measurement before
+changing the allocator's highest-fitting-block policy or block metadata.
