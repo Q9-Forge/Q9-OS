@@ -31,12 +31,12 @@ CPU-Abhängiges, in C oder Assembler, bleibt in den CPU-Verzeichnissen
 
 ## Bauen
 
-Bestandteile mit einer `q9makefile` werden mit `qmake` aus dem Q9-SDK
+Bestandteile mit einer `q9makefile` werden mit `qmake` aus dem Q9SDK
 gebaut, von der Repo-Wurzel oder aus jedem Ordner darunter; jede Ebene
 reicht das Ziel an die in `SUBDIRS` eingetragenen Ordner weiter:
 
 ```sh
-export Q9SDK=/pfad/zum/Q9-SDK
+export Q9SDK=/pfad/zum/Q9SDK
 qmake             # bauen
 qmake test        # bauen und die Tests laufen lassen
 qmake clean

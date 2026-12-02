@@ -25,7 +25,7 @@ Englische Fassung: [README.md](README.md)
 ## Bauen und testen
 
 ```sh
-export Q9SDK=/pfad/zum/Q9-SDK
+export Q9SDK=/pfad/zum/Q9SDK
 sh build.sh
 bash tests/run_pipe_test.sh            # Entwicklungskernel; "atomic" als Argument
 ```

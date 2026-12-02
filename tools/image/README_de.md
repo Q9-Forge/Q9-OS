@@ -9,7 +9,7 @@ Init-Modul und Gerätedeskriptoren (`tools/mkmod.py`, `tools/mkdesc.py`), die I/
 Konsolen-Shell. Jede Datei des Images steht in `<image>.manifest`.
 
 ```sh
-export Q9SDK=/pfad/zum/Q9-SDK
+export Q9SDK=/pfad/zum/Q9SDK
 make -C ioman module Q9_SDK=$Q9SDK          # I/O-Manager (oder Q9_IOMAN setzen)
 bash tools/image/mk_minimal_image.sh /tmp/min.hda atomic
 bash tools/image/tests/run_image_tests.sh atomic

@@ -53,7 +53,7 @@ manager.
 ## Build and test
 
 ```sh
-export Q9SDK=/path/to/Q9-SDK
+export Q9SDK=/path/to/Q9SDK
 qmake             # build/qata and the board descriptor build/q0 (build.sh)
 qmake test        # host test (tests/run_tests.sh)
 qmake clean

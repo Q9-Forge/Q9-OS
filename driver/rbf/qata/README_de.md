@@ -54,7 +54,7 @@ Dateimanager.
 ## Bauen und testen
 
 ```sh
-export Q9SDK=/pfad/zum/Q9-SDK
+export Q9SDK=/pfad/zum/Q9SDK
 qmake             # build/qata und der Board-Deskriptor build/q0 (build.sh)
 qmake test        # Hosttest (tests/run_tests.sh)
 qmake clean

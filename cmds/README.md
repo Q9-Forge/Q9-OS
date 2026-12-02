@@ -21,7 +21,7 @@ Programs of the start chain and the system, built with the QCC chain and the Q9 
 ## Build
 
 ```sh
-export Q9SDK=/path/to/Q9-SDK
+export Q9SDK=/path/to/Q9SDK
 sh build.sh                 # all programs to build/
 sh build.sh login su        # single programs
 ```

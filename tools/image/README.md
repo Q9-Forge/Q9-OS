@@ -9,7 +9,7 @@ utilities built with QCC. If the bash 1.12 port is found it becomes the account 
 shell. Every file of the image is listed in `<image>.manifest`.
 
 ```sh
-export Q9SDK=/path/to/Q9-SDK
+export Q9SDK=/path/to/Q9SDK
 make -C ioman module Q9_SDK=$Q9SDK          # I/O manager (or set Q9_IOMAN)
 bash tools/image/mk_minimal_image.sh /tmp/min.hda atomic
 bash tools/image/tests/run_image_tests.sh atomic
