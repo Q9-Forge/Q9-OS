@@ -33,7 +33,7 @@ esac
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../../.." && pwd)
-Q9_SDK=${Q9_SDK:-${Q9SDK:-/Volumes/SSD1TB/projects/Q9-Forge/Q9-SDK}}
+Q9_SDK=${Q9_SDK:-${Q9SDK:-$(cd "$(dirname "$0")/../../../../.." && pwd)}}
 
 WORK="${TMPDIR:-/tmp}/q9_iomlogin_$$"
 rm -rf "$WORK"; mkdir -p "$WORK"

@@ -22,7 +22,7 @@ CC     ?= cc
 CFLAGS ?= -std=c99 -Wall -Wextra -Werror -pedantic -O2
 
 # Q9 toolchain: set Q9_SDK to the SDK directory, e.g.
-#   make module Q9_SDK=/Volumes/SSD1TB/projects/Q9-Forge/Q9-SDK
+#   make module Q9_SDK=/path/to/Q9SDK
 Q9_SDK       ?=
 Q9_TOOLS_DIR ?= $(Q9_SDK)/macOS/ARM64/CMDS
 Q9_QCPP      ?= $(Q9_TOOLS_DIR)/qcpp
