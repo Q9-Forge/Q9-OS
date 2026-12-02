@@ -32,12 +32,12 @@ case "$VARIANT" in atomic|development) ;; *) echo "ERROR: variant must be atomic
 
 KDIR=$(cd "$(dirname "$0")/.." && pwd)
 REPO=$(cd "$KDIR/../.." && pwd)
-FLUX=${FLUX:-/Volumes/SSD1TB/projects/Q9-Forge/Q9-SDK/SRC/SYSTEM/Q9-Flux/Q9-Flux-68k}
+FLUX=${FLUX:-$(cd "$(dirname "$0")/../../.." && pwd)/../Q9-Flux/Q9-Flux-68k}
 REFBOOT=${REFBOOT:-$FLUX/../.hide/OS9Boot.noprot.test}
 MWOS_HOST="${MWOS:-/Volumes/SSD1TB/projects/MWOS}"
 MWOS_HOST="${MWOS_HOST#Z:}"
 OS9=${OS9:-$MWOS_HOST/tools/macos/bin/os9}
-Q9_SDK=${Q9_SDK:-${Q9SDK:-/Volumes/SSD1TB/projects/Q9-Forge/Q9-SDK}}
+Q9_SDK=${Q9_SDK:-${Q9SDK:-$(cd "$(dirname "$0")/../../../../.." && pwd)}}
 QTOOLS="$Q9_SDK/macOS/ARM64/CMDS"
 
 die() { echo "FAIL  $*"; exit 1; }

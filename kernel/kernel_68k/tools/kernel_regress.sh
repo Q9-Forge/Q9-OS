@@ -53,7 +53,7 @@ while [ $# -gt 0 ]; do
 done
 case "$VARIANT" in atomic|development|both) ;; *) echo "--variant: atomic|development|both" >&2; exit 2;; esac
 
-CANON=/Volumes/SSD1TB/projects/Q9-Forge/Q9-SDK/SRC/SYSTEM
+CANON=$(cd "$(dirname "$0")/../../.." && pwd)/..
 [ -n "${FLUX:-}" ]    || export FLUX=$CANON/Q9-Flux/Q9-Flux-68k
 [ -n "${REFBOOT:-}" ] || export REFBOOT=$CANON/Q9-Flux/.hide/OS9Boot.noprot.test
 

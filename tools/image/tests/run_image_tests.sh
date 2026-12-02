@@ -23,7 +23,7 @@
 set -u
 VARIANT=${1:-atomic}
 HERE=$(cd "$(dirname "$0")" && pwd)
-FLUX=${FLUX:-/Volumes/SSD1TB/projects/Q9-Forge/Q9-SDK/SRC/SYSTEM/Q9-Flux/Q9-Flux-68k}
+FLUX=${FLUX:-$(cd "$(dirname "$0")/../../.." && pwd)/../Q9-Flux/Q9-Flux-68k}
 [ -n "${Q9SDK:-}" ] || { echo "FAIL  Q9SDK not set"; exit 1; }
 EMU=$FLUX/build/macos/q9.exe
 [ -x "$EMU" ] || { echo "FAIL  emulator missing: $EMU"; exit 1; }

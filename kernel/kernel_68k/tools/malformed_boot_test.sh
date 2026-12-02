@@ -27,7 +27,7 @@
 
 set -e
 KDIR=$(cd "$(dirname "$0")/.." && pwd)
-FLUX=${FLUX:-/Volumes/SSD1TB/projects/Q9-Forge/Q9-SDK/SRC/SYSTEM/Q9-Flux/Q9-Flux-68k}
+FLUX=${FLUX:-$(cd "$(dirname "$0")/../../.." && pwd)/../Q9-Flux/Q9-Flux-68k}
 REFBOOT=${REFBOOT:-$FLUX/../.hide/OS9Boot.noprot.test}
 MWOS_HOST="${MWOS:-/Volumes/SSD1TB/projects/MWOS}"
 OS9=${OS9:-${MWOS_HOST#Z:}/tools/macos/bin/os9}
