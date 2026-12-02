@@ -5,7 +5,7 @@
 //               kernel. The offsets are part of the binary interface: existing system modules
 //               (I/O manager, file managers, drivers) read and write these fields.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-12-02| 0.11| Offsets that differ from the reference values marked CONFLICT            | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Status of each offset (read by the Q$SetSys table tool):
@@ -21,6 +22,10 @@
 //   [LISTED]    from the published system call interface, not checked at run time
 //   [OPEN]      expected position, not confirmed
 //   [CONFLICT]  position or size uncertain, see the note
+// From D_CachMode on, most offsets of this kernel lie $348 below the reference values of the
+// 68k system (checked on the reference system: D_DevCnt at $8F6 gives its 32 device entries).
+// Those entries are marked [CONFLICT: reference offset ...; was ...]; the layout itself is
+// unchanged until it is aligned in a separate step.
 
 #ifndef Q9SYSGLOB_H
 #define Q9SYSGLOB_H
@@ -80,54 +85,54 @@
 #define Q9_D_IPID           0x040C  // multiprocessor id [OPEN]
 #define Q9_D_CPUS           0x0410  // CPU descriptor list heads [OPEN]
 #define Q9_D_IPCMD          0x0414  // inter-processor command queue [OPEN]
-#define Q9_D_CACHMODE       0x041C  // CACR cache mode (68020..68060) [OPEN]
-#define Q9_D_DISINST        0x0420  // nesting of instruction cache disabling [OPEN]
-#define Q9_D_DISDATA        0x0424  // nesting of data cache disabling [OPEN]
-#define Q9_D_CLKMEM         0x0428  // static data of the tick thread [OPEN]
-#define Q9_D_TICK           0x042C  // current tick count [OPEN]
-#define Q9_D_TSLICE         0x042E  // ticks per time slice [OPEN]
-#define Q9_D_SLICE          0x0430  // ticks left of the current time slice [OPEN]
-#define Q9_D_ELAPSE         0x0434  // ticks until the system process wakes up [OPEN]
+#define Q9_D_CACHMODE       0x041C  // CACR cache mode (68020..68060) [CONFLICT: reference offset $764; was OPEN]
+#define Q9_D_DISINST        0x0420  // nesting of instruction cache disabling [CONFLICT: reference offset $768; was OPEN]
+#define Q9_D_DISDATA        0x0424  // nesting of data cache disabling [CONFLICT: reference offset $76C; was OPEN]
+#define Q9_D_CLKMEM         0x0428  // static data of the tick thread [CONFLICT: reference offset $770; was OPEN]
+#define Q9_D_TICK           0x042C  // current tick count [CONFLICT: reference offset $774; was OPEN]
+#define Q9_D_TSLICE         0x042E  // ticks per time slice [CONFLICT: reference offset $776; was OPEN]
+#define Q9_D_SLICE          0x0430  // ticks left of the current time slice [CONFLICT: reference offset $778; was OPEN]
+#define Q9_D_ELAPSE         0x0434  // ticks until the system process wakes up [CONFLICT: reference offset $77C; was OPEN]
 #define Q9_D_THREAD         0x0438  // system thread queue (immediate / absolute time) [CONFLICT: alarm queues are at $774/$77C]
 #define Q9_D_ALARTH         0x0440  // timed alarm threads (relative time) [CONFLICT: see Q9_D_THREAD]
-#define Q9_D_SSTKLM         0x0448  // lower limit of the system interrupt stack [OPEN]
-#define Q9_D_FORKS          0x044C  // number of active (forked) processes [OPEN]
-#define Q9_D_BOOTRAM        0x0450  // RAM size found by the boot ROM scan [OPEN]
-#define Q9_D_FPUSIZE        0x0454  // largest FPU state frame [CHECKED]
-#define Q9_D_FPUMEM         0x0458  // globals of the FPU emulator [CHECKED]
-#define Q9_D_IOGLOB         0x045C  // hardware-dependent system I/O flags [OPEN]
-#define Q9_D_DEVSIZ         0x055C  // size of a device table entry [LISTED]
-#define Q9_D_MINPTY         0x055E  // minimum priority [LISTED]
-#define Q9_D_MAXAGE         0x0560  // maximum age [LISTED]
-#define Q9_D_SIEZE          0x0562  // process that holds the CPU exclusively [OPEN]
-#define Q9_D_CIGAR          0x0564  // rough size estimate of globals, processes and modules [OPEN]
-#define Q9_D_MOVEMIN        0x0568  // minimum count for DMA/move16 memory operations [OPEN]
-#define Q9_D_PREEMPT        0x056C  // system-state preemption lock (0 = allowed) [OPEN]
-#define Q9_D_FDISPQ         0x0570  // fast dispatch queue [OPEN]
-#define Q9_D_FDISP          0x0574  // insert routine of the fast dispatch queue [OPEN]
-#define Q9_D_PROFMEM        0x0578  // profiler memory [OPEN]
-#define Q9_D_FIRQVCT        0x0594  // fast interrupt routine/data table [OPEN]
-#define Q9_D_VCTJMP         0x0598  // saved fast interrupt vectors [OPEN]
-#define Q9_D_SYSDBG         0x059C  // system debugger entry (boot ROM service table +$10) [CHECKED]
-#define Q9_D_DBGMEM         0x05A0  // system debugger memory [OPEN]
-#define Q9_D_DBGFLG         0x05A4  // system debugger active flag [OPEN]
-#define Q9_D_ALLOCTYPE      0x05A5  // type of the memory allocator [CHECKED]
-#define Q9_D_DEVCNT         0x05A6  // number of system devices [OPEN]
-#define Q9_D_CACHE          0x05A8  // head of the disk cache buffer [OPEN]
-#define Q9_D_NUMSIGS        0x05AC  // default maximum signal queue depth [OPEN]
-#define Q9_D_PRCDESCSTACK   0x05AE  // default stack size of a process descriptor [OPEN]
-#define Q9_D_FDISPSYS       0x05B0  // system fast dispatch block [OPEN]
-#define Q9_D_KERTYP         0x05D0  // kernel type (development or atomic) [CHECKED]
-#define Q9_D_INIRQ          0x05D1  // flag: in interrupt context [OPEN]
-#define Q9_D_FIRQOFF        0x05D2  // fast interrupts: offset to the stack frame [OPEN]
-#define Q9_D_IRQOFF         0x05D3  // interrupts: offset to the stack frame [OPEN]
-#define Q9_D_IRQSPOFF       0x05D4  // interrupts: offset to the interrupt stack pointer [OPEN]
-#define Q9_D_MBAR           0x05D8  // module base address (CPU32 family) [OPEN]
+#define Q9_D_SSTKLM         0x0448  // lower limit of the system interrupt stack [CONFLICT: reference offset $790; was OPEN]
+#define Q9_D_FORKS          0x044C  // number of active (forked) processes [CONFLICT: reference offset $794; was OPEN]
+#define Q9_D_BOOTRAM        0x0450  // RAM size found by the boot ROM scan [CONFLICT: reference offset $798; was OPEN]
+#define Q9_D_FPUSIZE        0x0454  // largest FPU state frame [CONFLICT: reference offset $79C; was CHECKED]
+#define Q9_D_FPUMEM         0x0458  // globals of the FPU emulator [CONFLICT: reference offset $7A0; was CHECKED]
+#define Q9_D_IOGLOB         0x045C  // hardware-dependent system I/O flags [CONFLICT: reference offset $7A4; was OPEN]
+#define Q9_D_DEVSIZ         0x055C  // size of a device table entry [CONFLICT: reference offset $8A4; was LISTED]
+#define Q9_D_MINPTY         0x055E  // minimum priority [CONFLICT: reference offset $8A6; was LISTED]
+#define Q9_D_MAXAGE         0x0560  // maximum age [CONFLICT: reference offset $8A8; was LISTED]
+#define Q9_D_SIEZE          0x0562  // process that holds the CPU exclusively [CONFLICT: reference offset $8AA; was OPEN]
+#define Q9_D_CIGAR          0x0564  // rough size estimate of globals, processes and modules [CONFLICT: reference offset $8AC; was OPEN]
+#define Q9_D_MOVEMIN        0x0568  // minimum count for DMA/move16 memory operations [CONFLICT: reference offset $8B8; was OPEN]
+#define Q9_D_PREEMPT        0x056C  // system-state preemption lock (0 = allowed) [CONFLICT: reference offset $8BC; was OPEN]
+#define Q9_D_FDISPQ         0x0570  // fast dispatch queue [CONFLICT: reference offset $8C0; was OPEN]
+#define Q9_D_FDISP          0x0574  // insert routine of the fast dispatch queue [CONFLICT: reference offset $8C4; was OPEN]
+#define Q9_D_PROFMEM        0x0578  // profiler memory [CONFLICT: reference offset $8C8; was OPEN]
+#define Q9_D_FIRQVCT        0x0594  // fast interrupt routine/data table [CONFLICT: reference offset $8E4; was OPEN]
+#define Q9_D_VCTJMP         0x0598  // saved fast interrupt vectors [CONFLICT: reference offset $8E8; was OPEN]
+#define Q9_D_SYSDBG         0x059C  // system debugger entry (boot ROM service table +$10) [CONFLICT: reference offset $8EC; was CHECKED]
+#define Q9_D_DBGMEM         0x05A0  // system debugger memory [CONFLICT: reference offset $8F0; was OPEN]
+#define Q9_D_DBGFLG         0x05A4  // system debugger active flag [CONFLICT: reference offset $8F4; was OPEN]
+#define Q9_D_ALLOCTYPE      0x05A5  // type of the memory allocator [CONFLICT: reference offset $8F5; was CHECKED]
+#define Q9_D_DEVCNT         0x05A6  // number of system devices [CONFLICT: reference offset $8F6; was OPEN]
+#define Q9_D_CACHE          0x05A8  // head of the disk cache buffer [CONFLICT: reference offset $8F8; was OPEN]
+#define Q9_D_NUMSIGS        0x05AC  // default maximum signal queue depth [CONFLICT: reference offset $8FC; was OPEN]
+#define Q9_D_PRCDESCSTACK   0x05AE  // default stack size of a process descriptor [CONFLICT: reference offset $8FE; was OPEN]
+#define Q9_D_FDISPSYS       0x05B0  // system fast dispatch block [CONFLICT: reference offset $900; was OPEN]
+#define Q9_D_KERTYP         0x05D0  // kernel type (development or atomic) [CONFLICT: reference offset $930; was CHECKED]
+#define Q9_D_INIRQ          0x05D1  // flag: in interrupt context [CONFLICT: reference offset $931; was OPEN]
+#define Q9_D_FIRQOFF        0x05D2  // fast interrupts: offset to the stack frame [CONFLICT: reference offset $932; was OPEN]
+#define Q9_D_IRQOFF         0x05D3  // interrupts: offset to the stack frame [CONFLICT: reference offset $933; was OPEN]
+#define Q9_D_IRQSPOFF       0x05D4  // interrupts: offset to the interrupt stack pointer [CONFLICT: reference offset $934; was OPEN]
+#define Q9_D_MBAR           0x05D8  // module base address (CPU32 family) [CONFLICT: reference offset $938; was OPEN]
 #define Q9_D_CRYSTAL        0x05DC  // boot flags [OPEN]
-#define Q9_D_IDLE           0x05E0  // callout routine of the idle loop [OPEN]
-#define Q9_D_IDLEDATA       0x05E4  // data pointer of the idle callout [OPEN]
-#define Q9_D_SWITCHES       0x05E8  // context switch count (idle check) [OPEN]
-#define Q9_D_IRQHEADS       0x0600  // interrupt head areas (kernels without MSP) [OPEN]
+#define Q9_D_IDLE           0x05E0  // callout routine of the idle loop [CONFLICT: reference offset $940; was OPEN]
+#define Q9_D_IDLEDATA       0x05E4  // data pointer of the idle callout [CONFLICT: reference offset $944; was OPEN]
+#define Q9_D_SWITCHES       0x05E8  // context switch count (idle check) [CONFLICT: reference offset $948; was OPEN]
+#define Q9_D_IRQHEADS       0x0600  // interrupt head areas (kernels without MSP) [CONFLICT: reference offset $960; was OPEN]
 #define Q9_D_ALMQ1          0x0774  // alarm queue 1, set up as an empty ring at boot [CHECKED]
 #define Q9_D_ALMQ2          0x077C  // alarm queue 2 (interval alarms), same layout [CHECKED]
 #define Q9_D_UNKN8A6        0x08A6  // word copied from init module offset $5E, meaning open [OPEN]
