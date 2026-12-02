@@ -37,7 +37,7 @@ from the repository root or from any directory below it; each level
 passes the target on to the directories listed in `SUBDIRS`:
 
 ```sh
-export Q9SDK=/path/to/Q9-SDK
+export Q9SDK=/path/to/Q9SDK
 qmake             # build
 qmake test        # build and run the tests
 qmake clean

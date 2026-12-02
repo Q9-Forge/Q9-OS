@@ -31,7 +31,7 @@ Fehler: `QErr$NotRdy`, `QErr$UnkSvc` und die Fehler von `Q$IRQ`.
 ## Bauen
 
 ```sh
-export Q9SDK=/pfad/zum/Q9-SDK
+export Q9SDK=/pfad/zum/Q9SDK
 sh build.sh
 ```
 

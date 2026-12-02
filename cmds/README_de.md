@@ -22,7 +22,7 @@ argv-Blocks (`q9param.c`). Wie die Shells starten und welche Parameter sie bekom
 ## Bauen
 
 ```sh
-export Q9SDK=/pfad/zum/Q9-SDK
+export Q9SDK=/pfad/zum/Q9SDK
 sh build.sh                 # alle Programme nach build/
 sh build.sh login su        # einzelne Programme
 ```

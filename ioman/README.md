@@ -35,7 +35,7 @@ German version: [README_de.md](README_de.md)
 
 ```sh
 make test                                          # host tests with the host compiler
-make module Q9_SDK=/path/to/Q9-SDK                 # 68k module build/ioman with QCC
+make module Q9_SDK=/path/to/Q9SDK                 # 68k module build/ioman with QCC
 make clean; make module Q9_TEST_BACKEND=1 Q9_SDK=… # test module (never ship it)
 ```
 

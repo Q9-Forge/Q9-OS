@@ -34,7 +34,7 @@ English version: [README.md](README.md)
 
 ```sh
 make test                                          # Hosttests mit dem Host-Compiler
-make module Q9_SDK=/pfad/zum/Q9-SDK                # 68k-Modul build/ioman mit QCC
+make module Q9_SDK=/pfad/zum/Q9SDK                # 68k-Modul build/ioman mit QCC
 make clean; make module Q9_TEST_BACKEND=1 Q9_SDK=… # Testmodul (nie ausliefern)
 ```
 

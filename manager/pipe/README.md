@@ -24,7 +24,7 @@ German version: [README_de.md](README_de.md)
 ## Build and test
 
 ```sh
-export Q9SDK=/path/to/Q9-SDK
+export Q9SDK=/path/to/Q9SDK
 sh build.sh
 bash tests/run_pipe_test.sh            # development kernel; "atomic" as argument
 ```
