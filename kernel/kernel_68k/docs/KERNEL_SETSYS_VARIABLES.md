@@ -6,6 +6,8 @@
 
 This kernel keeps only part of the globals at the standard offsets; the others hold different data in its memory (`$55E` is not `D_MinPty` there, a scheduler reading it locked out every process). `Q$SetSys` therefore returns only values the kernel really keeps and an unknown service error otherwise: a guessed value is more dangerous than a clear error.
 
+Comparison with the reference values (2026-12-02): from `D_CachMode` on, most offsets of this kernel lie $348 below the reference values of the 68k system; on the reference system `D_DevCnt` at $8F6 gives its 32 device entries. These entries are marked `CONFLICT` with the reference offset and their former status in the header. The memory layout itself stays unchanged until it is aligned in a separate step.
+
 **Status:** 108 variables in the header: 15 readable at the standard offset, 1 readable with an own Q9 value, 5 readable and writable, 86 open (with reason), 1 end mark.
 
 **Errors:** size not 1/2/4 → `Q$Param`; writing without super user → `Q$Permit`; writing a readable but not changeable variable → `Q$Param`; unknown or open variable → `Q$UnkSvc`.
@@ -81,54 +83,54 @@ Column "Header" is the status of the offset in `q9m68k_sysglob.h` (CHECKED = con
 | `D_IPID` | `$40C` | ⬜ open C | multiprocessor id | OPEN |
 | `D_CPUS` | `$410` | ⬜ open C | CPU descriptor list heads | OPEN |
 | `D_IPCMD` | `$414` | ⬜ open C | inter-processor command queue | OPEN |
-| `D_CACHMODE` | `$41C` | ⬜ open C | CACR cache mode (68020..68060) | OPEN |
-| `D_DISINST` | `$420` | ⬜ open C | nesting of instruction cache disabling | OPEN |
-| `D_DISDATA` | `$424` | ⬜ open C | nesting of data cache disabling | OPEN |
-| `D_CLKMEM` | `$428` | ⬜ open B | static data of the tick thread | OPEN |
-| `D_TICK` | `$42C` | ⬜ open B | current tick count | OPEN |
-| `D_TSLICE` | `$42E` | ✅ readable + writable | Q9 value 2 ticks; writable; $76 is an older code of the same cell | OPEN |
-| `D_SLICE` | `$430` | ⬜ open B | ticks left of the current time slice | OPEN |
-| `D_ELAPSE` | `$434` | ⬜ open B | ticks until the system process wakes up | OPEN |
+| `D_CACHMODE` | `$41C` | ⬜ open C | CACR cache mode (68020..68060) | CONFLICT |
+| `D_DISINST` | `$420` | ⬜ open C | nesting of instruction cache disabling | CONFLICT |
+| `D_DISDATA` | `$424` | ⬜ open C | nesting of data cache disabling | CONFLICT |
+| `D_CLKMEM` | `$428` | ⬜ open B | static data of the tick thread | CONFLICT |
+| `D_TICK` | `$42C` | ⬜ open B | current tick count | CONFLICT |
+| `D_TSLICE` | `$42E` | ✅ readable + writable | Q9 value 2 ticks; writable; $76 is an older code of the same cell | CONFLICT |
+| `D_SLICE` | `$430` | ⬜ open B | ticks left of the current time slice | CONFLICT |
+| `D_ELAPSE` | `$434` | ⬜ open B | ticks until the system process wakes up | CONFLICT |
 | `D_THREAD` | `$438` | ⬜ open G | system thread queue (immediate / absolute time) | CONFLICT |
 | `D_ALARTH` | `$440` | ⬜ open G | timed alarm threads (relative time) | CONFLICT |
-| `D_SSTKLM` | `$448` | ⬜ open D | lower limit of the system interrupt stack | OPEN |
-| `D_FORKS` | `$44C` | ⬜ open A | number of active (forked) processes | OPEN |
-| `D_BOOTRAM` | `$450` | ⬜ open C | RAM size found by the boot ROM scan | OPEN |
-| `D_FPUSIZE` | `$454` | ⬜ open C | largest FPU state frame | CHECKED |
-| `D_FPUMEM` | `$458` | ⬜ open C | globals of the FPU emulator | CHECKED |
-| `D_IOGLOB` | `$45C` | ⬜ open C | hardware-dependent system I/O flags | OPEN |
-| `D_DEVSIZ` | `$55C` | ⬜ open A | size of a device table entry | LISTED |
-| `D_MINPTY` | `$55E` | ✅ readable + writable | scheduler field (q9m68k_sched.c): processes below are not picked; writable, super user only | LISTED |
-| `D_MAXAGE` | `$560` | ✅ readable + writable | scheduler field (q9m68k_sched.c): high priorities do not age, low ones up to D_MaxAge; writable, super user only | LISTED |
-| `D_SIEZE` | `$562` | ⬜ open G | process that holds the CPU exclusively | OPEN |
-| `D_CIGAR` | `$564` | ⬜ open G | rough size estimate of globals, processes and modules | OPEN |
-| `D_MOVEMIN` | `$568` | ⬜ open C | minimum count for DMA/move16 memory operations | OPEN |
-| `D_PREEMPT` | `$56C` | ⬜ open G | system-state preemption lock (0 = allowed) | OPEN |
-| `D_FDISPQ` | `$570` | ⬜ open G | fast dispatch queue | OPEN |
-| `D_FDISP` | `$574` | ⬜ open G | insert routine of the fast dispatch queue | OPEN |
-| `D_PROFMEM` | `$578` | ⬜ open E | profiler memory | OPEN |
-| `D_FIRQVCT` | `$594` | ⬜ open D | fast interrupt routine/data table | OPEN |
-| `D_VCTJMP` | `$598` | ⬜ open D | saved fast interrupt vectors | OPEN |
-| `D_SYSDBG` | `$59C` | ✅ readable | real content of the system globals, set by the kernel at boot or while running | CHECKED |
-| `D_DBGMEM` | `$5A0` | ⬜ open E | system debugger memory | OPEN |
-| `D_DBGFLG` | `$5A4` | ⬜ open E | system debugger active flag | OPEN |
-| `D_ALLOCTYPE` | `$5A5` | ⬜ open F | type of the memory allocator | CHECKED |
-| `D_DEVCNT` | `$5A6` | ⬜ open A | number of system devices | OPEN |
-| `D_CACHE` | `$5A8` | ⬜ open A | head of the disk cache buffer | OPEN |
-| `D_NUMSIGS` | `$5AC` | ⬜ open H | default maximum signal queue depth | OPEN |
-| `D_PRCDESCSTACK` | `$5AE` | ⬜ open H | default stack size of a process descriptor | OPEN |
-| `D_FDISPSYS` | `$5B0` | ⬜ open G | system fast dispatch block | OPEN |
-| `D_KERTYP` | `$5D0` | ⬜ open H | kernel type (development or atomic) | CHECKED |
-| `D_INIRQ` | `$5D1` | ⬜ open D | flag: in interrupt context | OPEN |
-| `D_FIRQOFF` | `$5D2` | ⬜ open D | fast interrupts: offset to the stack frame | OPEN |
-| `D_IRQOFF` | `$5D3` | ⬜ open D | interrupts: offset to the stack frame | OPEN |
-| `D_IRQSPOFF` | `$5D4` | ⬜ open D | interrupts: offset to the interrupt stack pointer | OPEN |
-| `D_MBAR` | `$5D8` | ⬜ open C | module base address (CPU32 family) | OPEN |
+| `D_SSTKLM` | `$448` | ⬜ open D | lower limit of the system interrupt stack | CONFLICT |
+| `D_FORKS` | `$44C` | ⬜ open A | number of active (forked) processes | CONFLICT |
+| `D_BOOTRAM` | `$450` | ⬜ open C | RAM size found by the boot ROM scan | CONFLICT |
+| `D_FPUSIZE` | `$454` | ⬜ open C | largest FPU state frame | CONFLICT |
+| `D_FPUMEM` | `$458` | ⬜ open C | globals of the FPU emulator | CONFLICT |
+| `D_IOGLOB` | `$45C` | ⬜ open C | hardware-dependent system I/O flags | CONFLICT |
+| `D_DEVSIZ` | `$55C` | ⬜ open A | size of a device table entry | CONFLICT |
+| `D_MINPTY` | `$55E` | ✅ readable + writable | scheduler field (q9m68k_sched.c): processes below are not picked; writable, super user only | CONFLICT |
+| `D_MAXAGE` | `$560` | ✅ readable + writable | scheduler field (q9m68k_sched.c): high priorities do not age, low ones up to D_MaxAge; writable, super user only | CONFLICT |
+| `D_SIEZE` | `$562` | ⬜ open G | process that holds the CPU exclusively | CONFLICT |
+| `D_CIGAR` | `$564` | ⬜ open G | rough size estimate of globals, processes and modules | CONFLICT |
+| `D_MOVEMIN` | `$568` | ⬜ open C | minimum count for DMA/move16 memory operations | CONFLICT |
+| `D_PREEMPT` | `$56C` | ⬜ open G | system-state preemption lock (0 = allowed) | CONFLICT |
+| `D_FDISPQ` | `$570` | ⬜ open G | fast dispatch queue | CONFLICT |
+| `D_FDISP` | `$574` | ⬜ open G | insert routine of the fast dispatch queue | CONFLICT |
+| `D_PROFMEM` | `$578` | ⬜ open E | profiler memory | CONFLICT |
+| `D_FIRQVCT` | `$594` | ⬜ open D | fast interrupt routine/data table | CONFLICT |
+| `D_VCTJMP` | `$598` | ⬜ open D | saved fast interrupt vectors | CONFLICT |
+| `D_SYSDBG` | `$59C` | ✅ readable | real content of the system globals, set by the kernel at boot or while running | CONFLICT |
+| `D_DBGMEM` | `$5A0` | ⬜ open E | system debugger memory | CONFLICT |
+| `D_DBGFLG` | `$5A4` | ⬜ open E | system debugger active flag | CONFLICT |
+| `D_ALLOCTYPE` | `$5A5` | ⬜ open F | type of the memory allocator | CONFLICT |
+| `D_DEVCNT` | `$5A6` | ⬜ open A | number of system devices | CONFLICT |
+| `D_CACHE` | `$5A8` | ⬜ open A | head of the disk cache buffer | CONFLICT |
+| `D_NUMSIGS` | `$5AC` | ⬜ open H | default maximum signal queue depth | CONFLICT |
+| `D_PRCDESCSTACK` | `$5AE` | ⬜ open H | default stack size of a process descriptor | CONFLICT |
+| `D_FDISPSYS` | `$5B0` | ⬜ open G | system fast dispatch block | CONFLICT |
+| `D_KERTYP` | `$5D0` | ⬜ open H | kernel type (development or atomic) | CONFLICT |
+| `D_INIRQ` | `$5D1` | ⬜ open D | flag: in interrupt context | CONFLICT |
+| `D_FIRQOFF` | `$5D2` | ⬜ open D | fast interrupts: offset to the stack frame | CONFLICT |
+| `D_IRQOFF` | `$5D3` | ⬜ open D | interrupts: offset to the stack frame | CONFLICT |
+| `D_IRQSPOFF` | `$5D4` | ⬜ open D | interrupts: offset to the interrupt stack pointer | CONFLICT |
+| `D_MBAR` | `$5D8` | ⬜ open C | module base address (CPU32 family) | CONFLICT |
 | `D_CRYSTAL` | `$5DC` | ⬜ open C | boot flags | OPEN |
-| `D_IDLE` | `$5E0` | ⬜ open G | callout routine of the idle loop | OPEN |
-| `D_IDLEDATA` | `$5E4` | ⬜ open G | data pointer of the idle callout | OPEN |
-| `D_SWITCHES` | `$5E8` | ⬜ open G | context switch count (idle check) | OPEN |
-| `D_IRQHEADS` | `$600` | ⬜ open D | interrupt head areas (kernels without MSP) | OPEN |
+| `D_IDLE` | `$5E0` | ⬜ open G | callout routine of the idle loop | CONFLICT |
+| `D_IDLEDATA` | `$5E4` | ⬜ open G | data pointer of the idle callout | CONFLICT |
+| `D_SWITCHES` | `$5E8` | ⬜ open G | context switch count (idle check) | CONFLICT |
+| `D_IRQHEADS` | `$600` | ⬜ open D | interrupt head areas (kernels without MSP) | CONFLICT |
 | `D_ALMQ1` | `$774` | ⬜ open G | alarm queue 1, set up as an empty ring at boot | CHECKED |
 | `D_ALMQ2` | `$77C` | ⬜ open G | alarm queue 2 (interval alarms), same layout | CHECKED |
 | `D_UNKN8A6` | `$8A6` | ⬜ open H | word copied from init module offset $5E, meaning open | OPEN |

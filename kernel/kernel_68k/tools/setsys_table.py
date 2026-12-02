@@ -11,7 +11,7 @@
 #               classification belongs to a variable; every implemented variable appears with its
 #               offset in q9m68k_setsys.c; with --doc the table is up to date.
 # Owner:        cla / afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -20,6 +20,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+# 26-12-02| 0.11| Note on the offsets that differ from the reference values                 | cla
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage:
@@ -141,7 +142,12 @@ def render(rows):
            "This kernel keeps only part of the globals at the standard offsets; the others hold different "
            "data in its memory (`$55E` is not `D_MinPty` there, a scheduler reading it locked out every "
            "process). `Q$SetSys` therefore returns only values the kernel really keeps and an unknown "
-           "service error otherwise: a guessed value is more dangerous than a clear error.\n"]
+           "service error otherwise: a guessed value is more dangerous than a clear error.\n",
+           "Comparison with the reference values (2026-12-02): from `D_CachMode` on, most offsets of "
+           "this kernel lie $348 below the reference values of the 68k system; on the reference system "
+           "`D_DevCnt` at $8F6 gives its 32 device entries. These entries are marked `CONFLICT` with the "
+           "reference offset and their former status in the header. The memory layout itself stays "
+           "unchanged until it is aligned in a separate step.\n"]
     n_r = sum(1 for c, _ in CLS.values() if c == "R")
     n_v = sum(1 for c, _ in CLS.values() if c == "V")
     n_w = sum(1 for c, _ in CLS.values() if c == "W")

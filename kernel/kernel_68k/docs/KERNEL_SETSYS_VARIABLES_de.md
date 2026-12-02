@@ -17,3 +17,9 @@ lesbar und schreibbar, oder offen mit Begründung A–H), und jede als umgesetzt
 mit ihrem Offset in `q9m68k_setsys.c`. Die Spalte „Header“ zeigt den Prüfstatus der Offsetangabe im
 Header (CHECKED, LISTED, OPEN, CONFLICT). Die Tabelle wird nicht von Hand geändert und deshalb nur
 englisch geführt.
+
+Abgleich mit den Referenzwerten (02.12.2026): Ab `D_CachMode` liegen die meisten Offsets dieses Kernels
+$348 unter den Referenzwerten des 68k-Systems; auf dem Referenzsystem bestätigt `D_DevCnt` bei $8F6 die
+32 Geräteeinträge. Diese 45 Einträge sind im Header als `CONFLICT` mit dem Referenzoffset und dem
+bisherigen Status markiert. Das Speicherlayout selbst bleibt unverändert, bis es in einem eigenen Schritt
+angeglichen wird.
