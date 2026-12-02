@@ -19,7 +19,7 @@
 # Usage: sh build.sh [program ...]   (default: all programs)
 # Environment:
 #   Q9SDK    Q9 SDK directory (required)
-#   Q9CMDS   directory with qcpp qcir qir68k qo68k qr68k ql68k (default: $Q9SDK/macOS/ARM64/CMDS)
+#   Q9CMDS   directory with qcpp qcir qir68k qo68k qr68k ql68k (default: $Q9SDK/DEVTOOLS/MACOS_ARM64/BIN)
 #   OUT      output directory (default: ./build)
 # Start code q9_start.r and the library qclib.l come from $Q9SDK/Q9/68k/LIBS. Global C data is
 # per process (-remotedata). su is login.c with Q9_SU, xmode is tmode.c with Q9_XMODE.
@@ -29,7 +29,7 @@ if [ -z "$Q9SDK" ]; then
     echo "Set Q9SDK to the Q9 SDK directory" >&2
     exit 1
 fi
-Q9CMDS=${Q9CMDS:-$Q9SDK/macOS/ARM64/CMDS}
+Q9CMDS=${Q9CMDS:-$Q9SDK/DEVTOOLS/MACOS_ARM64/BIN}
 LIBS=$Q9SDK/Q9/68k/LIBS
 DEFS=$Q9SDK/Q9/68k/DEFS
 OUT=${OUT:-$here/build}

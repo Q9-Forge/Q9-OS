@@ -8,7 +8,7 @@
 #               docs/QCC_BUILD_STATUS.md until the kernel builds with QCC.
 #               Usage: tools/qcc_probe.sh [work directory]   (default: /tmp/q9m68k_qccprobe)
 #               Environment: Q9CMDS = directory with qcpp qcir qir68k qo68k qr68k
-#               (default: $Q9SDK/macOS/ARM64/CMDS).
+#               (default: $Q9SDK/DEVTOOLS/MACOS_ARM64/BIN).
 # Owner:        cla / afoe
 # Version:      0.11
 #
@@ -23,7 +23,7 @@
 #---------+-----+--------------------------------------------------------------------------+------
 
 KDIR=$(cd "$(dirname "$0")/.." && pwd)
-Q9CMDS=${Q9CMDS:-${Q9SDK:?set Q9SDK or Q9CMDS}/macOS/ARM64/CMDS}
+Q9CMDS=${Q9CMDS:-${Q9SDK:?set Q9SDK or Q9CMDS}/DEVTOOLS/MACOS_ARM64/BIN}
 WORK=${1:-/tmp/q9m68k_qccprobe}
 # The work directory is cleared, so only a new or empty directory, or one this script made
 # before (marker file), is accepted.
