@@ -38,7 +38,7 @@ MWOS_HOST="${MWOS:-/Volumes/SSD1TB/projects/MWOS}"
 MWOS_HOST="${MWOS_HOST#Z:}"
 OS9=${OS9:-$MWOS_HOST/tools/macos/bin/os9}
 Q9_SDK=${Q9_SDK:-${Q9SDK:-$(cd "$(dirname "$0")/../../../../.." && pwd)}}
-QTOOLS="$Q9_SDK/macOS/ARM64/CMDS"
+QTOOLS="$Q9_SDK/DEVTOOLS/MACOS_ARM64/BIN"
 
 die() { echo "FAIL  $*"; exit 1; }
 [ -x "$FLUX/build/macos/q9.exe" ] || die "emulator missing: $FLUX/build/macos/q9.exe"

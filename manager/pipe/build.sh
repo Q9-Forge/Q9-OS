@@ -18,7 +18,7 @@
 #
 # Environment:
 #   Q9SDK    Q9 SDK directory (required)
-#   Q9CMDS   directory with qcpp qcir qir68k qo68k qr68k ql68k (default: $Q9SDK/macOS/ARM64/CMDS)
+#   Q9CMDS   directory with qcpp qcir qir68k qo68k qr68k ql68k (default: $Q9SDK/DEVTOOLS/MACOS_ARM64/BIN)
 #   OUT      output directory (default: ./build)
 # The module gets the owner 0.0: the I/O manager accepts file managers of the system group only.
 set -e
@@ -27,7 +27,7 @@ if [ -z "$Q9SDK" ]; then
     echo "Set Q9SDK to the Q9 SDK directory" >&2
     exit 1
 fi
-Q9CMDS=${Q9CMDS:-$Q9SDK/macOS/ARM64/CMDS}
+Q9CMDS=${Q9CMDS:-$Q9SDK/DEVTOOLS/MACOS_ARM64/BIN}
 OUT=${OUT:-$here/build}
 mkdir -p "$OUT"
 

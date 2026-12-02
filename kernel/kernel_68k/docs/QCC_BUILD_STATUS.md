@@ -14,7 +14,7 @@ link step yet.
 
 | QCC build | C files | `q9m68k_entry.a` | Test modules |
 |---|---|---|---|
-| SDK `macOS/ARM64/CMDS` (2026-11-11) | 21 of 35 | ok | 28 of 28 |
+| SDK `DEVTOOLS/MACOS_ARM64/BIN` (2026-11-11) | 21 of 35 | ok | 28 of 28 |
 | Q9-QCC `main`, local builds (2026-11-30) | 26 of 35 | ok | 28 of 28 |
 | Q9-QCC branch `fix/qcir-kernel-constructs` (`bde3d87`, not yet in `main`), local builds (2026-12-01) | 35 of 35 | ok | 28 of 28 |
 
