@@ -36,7 +36,8 @@ struct q9a_identity {
 _Static_assert(sizeof(struct q9a_identity)==16, "identity ABI");
 #define Q9A_FORK 40
 #define Q9A_MAX_PARAMS 4096U
-#define Q9A_MAX_EXTRA_MEMORY 0x100000U
+/* Largest extra memory a fork may request: the whole 16 MiB allocator region (kernel.ld). */
+#define Q9A_MAX_EXTRA_MEMORY 0x1000000U
 struct q9a_fork_request {
     uint64_t mod_name, params;
     uint32_t mem_size, param_size;

@@ -5,6 +5,9 @@
 #include <stddef.h>
 #include "q9x86_module.h"
 #include "module_bytes.h"
+
+/* Largest static data area of a module: the whole 16 MiB allocator region (kernel.ld). */
+#define Q9A_MAX_MODULE_DATA 0x1000000U
 struct pd_cursor { uint32_t pos, upper, remaining, last, seen; };
 /* -1 malformed, 0 terminator, 1 reference. Lists must be sorted and unique. */
 static inline int pd_next(const uint8_t *m,uint32_t end,struct pd_cursor *c,uint32_t *offset)
@@ -22,7 +25,7 @@ static inline int pd_next(const uint8_t *m,uint32_t end,struct pd_cursor *c,uint
 static inline int q9a_data_valid(const uint8_t *m,const Q9X_ModuleInfo *info)
 {
     uint32_t init=info->idata_offset,refs=info->idref_offset,end=info->size-4;
-    if (info->data_size>0x100000 || info->data_bias || q9a_read32(m+0x48) ||
+    if (info->data_size>Q9A_MAX_MODULE_DATA || info->data_bias || q9a_read32(m+0x48) ||
         init<88 || init>end || end-init<8 || refs<init+8 || refs>end || (refs&1)) return 0;
     uint32_t start=q9a_read32(m+init),count=q9a_read32(m+init+4);
     if (start>info->data_size || count>info->data_size-start || count!=refs-init-8) return 0;

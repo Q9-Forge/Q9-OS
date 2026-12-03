@@ -54,7 +54,7 @@ for name,offset,fmt,value in [
     ('data-target',144,'Q',65),('oversized-group',170,'H',65535),
     ('missing-terminator',186,'H',1),('duplicate-within-list',170,'H',2),
     ('data-bias',0x44,'I',1),('code-bias',0x48,'I',1),
-    ('data-too-large',0x2c,'I',0x100001)]:
+    ('data-too-large',0x2c,'I',0x1000001)]:
     bad=bytearray(m);struct.pack_into('<'+fmt,bad,offset,value);fixtures[name]=(bad,False)
 for name,(data,valid) in fixtures.items():
     path=out/(name+'.mod');path.write_bytes(seal(data))

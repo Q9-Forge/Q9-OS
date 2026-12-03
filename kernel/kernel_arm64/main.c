@@ -3,15 +3,12 @@
 #include "boot_info.h"
 #include "q9x86_arena.h"
 #include "q9x86_errno.h"
+#include "q9x86_string.h"
 
 #define UART_DR (*(volatile uint32_t *)(uintptr_t)0x09000000)
 #define UART_FR (*(volatile uint32_t *)(uintptr_t)0x09000018)
-#ifdef Q9A_IDENTITY_MMU
-#define HEAP_ALIGNMENT 4096
-#else
-#define HEAP_ALIGNMENT 16
-#endif
-static unsigned char heap[1024 * 1024] __attribute__((aligned(HEAP_ALIGNMENT)));
+/* Allocator region defined in kernel.ld (16 MiB above the kernel window). */
+extern unsigned char __q9a_heap_start[], __q9a_heap_end[];
 
 void q9a_puts(const char *text)
 {
@@ -56,10 +53,14 @@ void q9a_main(const struct q9a_boot_info *boot_info)
     size_t a = 1, b = 4097;
     uint64_t level, start, now, frequency;
     __asm__ volatile("mrs %0, CurrentEL" : "=r"(level));
+    unsigned char *heap = __q9a_heap_start;
+    size_t heap_size = (size_t)(__q9a_heap_end - __q9a_heap_start);
     if (level != 4 || sizeof(void *) != 8) goto fail;
-    q9a_enable_identity_mmu(heap,sizeof(heap));
+    q9a_enable_identity_mmu(heap, heap_size);
+    /* The region is plain RAM, not loader-cleared BSS: start from zero as before. */
+    memset(heap, 0, heap_size);
     Q9X_ArenaInit(&arena);
-    if (Q9X_ArenaAddRegion(&arena, heap, sizeof(heap)) != Q9_ERR_OK) goto fail;
+    if (Q9X_ArenaAddRegion(&arena, heap, heap_size) != Q9_ERR_OK) goto fail;
     if (Q9X_ArenaAlloc(&arena, &a, &first) != Q9_ERR_OK || a != 16) goto fail;
     if (Q9X_ArenaAlloc(&arena, &b, &second) != Q9_ERR_OK || b != 4112) goto fail;
     if (first == second || ((uintptr_t)first & 15) || ((uintptr_t)second & 15)) goto fail;
@@ -68,7 +69,7 @@ void q9a_main(const struct q9a_boot_info *boot_info)
     if (*(volatile uint64_t *)first != UINT64_C(0x123456789abcdef0)) goto fail;
     if (Q9X_ArenaFree(&arena, first, a) != Q9_ERR_OK) goto fail;
     if (Q9X_ArenaFree(&arena, second, b) != Q9_ERR_OK) goto fail;
-    if (arena.free_size != sizeof(heap) || Q9X_ArenaLargestFree(&arena) != sizeof(heap)) goto fail;
+    if (arena.free_size != heap_size || Q9X_ArenaLargestFree(&arena) != heap_size) goto fail;
     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(frequency));
     __asm__ volatile("mrs %0, cntpct_el0" : "=r"(start));
     if (frequency == 0) goto fail;
