@@ -74,7 +74,9 @@ kernel can run unchanged under this loader.
 
 `svc #0`, service number in x8, arguments in x0/x1 or the service-specific
 parameter block. x0 returns a result or a negative error; Q$Wait also returns exit status in x1. Other integer registers
-are saved/restored. Snapshot structures in `abi.h` use explicit-width fields.
+are saved/restored, and so are the FP/SIMD registers: EL0 may use them (`CPACR_EL1.FPEN`), and every
+exception frame holds `fpcr`, `fpsr` and `q0`-`q31` after the integer state (800 bytes, `struct frame`).
+The kernel itself is built with `-mgeneral-regs-only`; only `context.S` touches the FP/SIMD registers. Snapshot structures in `abi.h` use explicit-width fields.
 This does not implement the x86 parameter-block or 68k register ABI.
 
 | Service | Number | Arguments and result |
@@ -147,7 +149,7 @@ kernel-owned operations table defined in `system.h`. The kernel validates
 its ABI and function addresses, retains a permanent module link, and uses
 its acknowledge, complete, arm and stop operations for GICv2 timer IRQ 30.
 The ticker is required at boot. Absolute deadlines maintain 100 Hz ticks.
-EL0 timer interrupts save all integer registers and schedule the next ready
+EL0 timer interrupts save all integer and FP/SIMD registers and schedule the next ready
 process. Services mask IRQs; the idle EL1 loop enables them around WFI.
 Process snapshots include a preemption counter.
 
