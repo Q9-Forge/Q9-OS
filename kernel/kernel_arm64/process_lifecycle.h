@@ -8,7 +8,7 @@ static int prepare_program(struct process *p, Q9X_ModDirEntry *module, const voi
     if (p->stack_size < 4096 || p->stack_size > 65536) return -(int)Q9_ERR_MEMFUL;
     p->stack_size += request->mem_size + request->param_size + sizeof(struct q9a_fork_params) + 33;
     if (module_alloc(&p->stack_size, &p->stack) != Q9_ERR_OK) return -(int)Q9_ERR_MEMFUL;
-    if (module->info.data_size > Q9A_MAX_MODULE_DATA || module->info.size > 0x100000) {
+    if (module->info.data_size > Q9A_MAX_MODULE_DATA || module->info.size > MAX_MODULE_FILE) {
         free_process_memory(p); return -(int)Q9_ERR_MEMFUL;
     }
     p->image=(uint8_t *)(uintptr_t)module->module;p->image_size=module->info.size;

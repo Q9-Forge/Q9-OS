@@ -1,5 +1,6 @@
 /* Native module loading through IOMan. Included by runtime.c after io_service. */
-#define MAX_MODULE_FILE 0x40000U
+/* Largest module file, and largest module image a process may run: 2 MiB. */
+#define MAX_MODULE_FILE 0x200000U
 #include "module_candidates.h"
 #include "module_native.h"
 static uint32_t module_alloc(size_t *,void **);

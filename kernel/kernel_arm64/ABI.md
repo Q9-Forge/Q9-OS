@@ -644,7 +644,7 @@ Nonreentrant modules reject another link while busy; header read permissions
 are checked for non-superuser callers.
 
 The loader reads a sized RFM file in chunks of at most 4096 bytes. Maximum file
-size is 256 KiB. The module directory starts at 64 slots and doubles as
+size is 2 MiB. The module directory starts at 64 slots and doubles as
 needed, unless `B_EXPTBL` disables expansion. Programs and data modules
 are supported; disk-loaded system modules/drivers, dependency tables,
 resident revision replacement and SCF stream loading are not yet

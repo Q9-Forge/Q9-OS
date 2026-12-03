@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory() as tmp:
     damaged=bytearray(hello); struct.pack_into('<I',damaged,struct.unpack_from('<I',damaged,0x34)[0],0x100000); fixtures['bad-data']=seal(damaged)
     fixtures['truncated']=hello[:-8]
     damaged=bytearray(other); damaged[-1]^=1; fixtures['valid-then-bad']=hello+damaged
-    fixtures['oversized']=hello+bytes(0x40001-len(hello))
+    fixtures['oversized']=hello+bytes(0x200001-len(hello))
     def data_module(name):
         m=bytearray(88)+name.encode()+b'\0'
         m+=bytes((-(len(m)+4))%16+4)
@@ -89,8 +89,10 @@ with tempfile.TemporaryDirectory() as tmp:
     fixtures['alone']=seal(alone)
     large=bytearray(hello[:-4])+bytes(12288-len(hello))+bytes(4)
     struct.pack_into('<I',large,4,len(large));fixtures['multi-buffer']=seal(large)
-    largest=bytearray(hello[:-4])+bytes(0x40000-len(hello))+bytes(4)
+    largest=bytearray(hello[:-4])+bytes(0x200000-len(hello))+bytes(4)
     struct.pack_into('<I',largest,4,len(largest));fixtures['largest']=seal(largest)
+    pressure=bytearray(hello[:-4])+bytes(0x40000-len(hello))+bytes(4)
+    struct.pack_into('<I',pressure,4,len(pressure));fixtures['pressure']=seal(pressure)
     for name,data in fixtures.items():
         (commands/name).write_bytes(data); (commands/name).chmod(0o755)
     (share/'DD/load-list').write_bytes(b'diskhello\rdiskother\r')
