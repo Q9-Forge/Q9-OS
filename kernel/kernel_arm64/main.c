@@ -7,6 +7,7 @@
 
 #define UART_DR (*(volatile uint32_t *)(uintptr_t)0x09000000)
 #define UART_FR (*(volatile uint32_t *)(uintptr_t)0x09000018)
+#define CPACR_FPEN_NO_TRAP (UINT64_C(3) << 20)   /* CPACR_EL1.FPEN: no FP/SIMD traps at EL0/EL1 */
 /* Allocator region defined in kernel.ld (16 MiB above the kernel window). */
 extern unsigned char __q9a_heap_start[], __q9a_heap_end[];
 
@@ -51,12 +52,16 @@ void q9a_main(const struct q9a_boot_info *boot_info)
     static Q9X_Arena arena;
     void *first = 0, *second = 0;
     size_t a = 1, b = 4097;
-    uint64_t level, start, now, frequency;
+    uint64_t level, start, now, frequency, cpacr;
     __asm__ volatile("mrs %0, CurrentEL" : "=r"(level));
     unsigned char *heap = __q9a_heap_start;
     size_t heap_size = (size_t)(__q9a_heap_end - __q9a_heap_start);
     if (level != 4 || sizeof(void *) != 8) goto fail;
     q9a_enable_identity_mmu(heap, heap_size);
+    /* Let EL0 programs use FP/SIMD (double, float); context.S keeps that state per process. */
+    __asm__ volatile("mrs %0, cpacr_el1" : "=r"(cpacr));
+    cpacr |= CPACR_FPEN_NO_TRAP;
+    __asm__ volatile("msr cpacr_el1, %0; isb" : : "r"(cpacr) : "memory");
     /* The region is plain RAM, not loader-cleared BSS: start from zero as before. */
     memset(heap, 0, heap_size);
     Q9X_ArenaInit(&arena);
