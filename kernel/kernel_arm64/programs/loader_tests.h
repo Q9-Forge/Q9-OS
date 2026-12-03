@@ -1,4 +1,5 @@
 /* Guest loader checks driven by module_loading_test.py and real DriveWire. */
+#define LARGEST_MODULE  0x200000U   /* largest module file (MAX_MODULE_FILE) */
 static int loader_present(const char *name, uint32_t *links, uint64_t *address)
 {
     struct q9a_module module;
@@ -65,6 +66,14 @@ static int loader_test(const struct q9a_fork_params *startup)
     if(a.value<=0 || call(Q9A_WAIT,(uint64_t)a.value,0).extra || loader_present("diskhello",0,0) || loader_present("diskother",0,0)) return 178;
     call(Q9A_MEMORY,(uintptr_t)&after,0);
     if(after.free!=before.free) return 179;
+    /* The largest module file loads (enough free RAM, no pressure) and keeps its size. */
+    struct q9a_memory roomy,holding;
+    if(call(Q9A_MEMORY,(uintptr_t)&roomy,0).value) return 199;
+    loaded=call(Q9A_LOAD,(uintptr_t)"largest",4);   /* file "largest", module "diskhello" */
+    if(loaded.value<=0 || ((uint64_t)loaded.value&4095) || call(Q9A_MEMORY,(uintptr_t)&holding,0).value ||
+        roomy.free-holding.free<LARGEST_MODULE || call(Q9A_UNLINK,(uint64_t)loaded.value,0).value ||
+        loader_present("diskhello",0,0)) return 199;
+    if(call(Q9A_MEMORY,(uintptr_t)&after,0).value || after.free!=roomy.free) return 199;
     /* A 256 KiB module must load with less than two images worth of free RAM. */
     struct result pressure[Q9A_MAX_MEMORY_BLOCKS];unsigned int held=0;
     struct q9a_memory constrained=before,retained;
@@ -75,7 +84,7 @@ static int loader_test(const struct q9a_fork_params *startup)
         pressure[held]=request_memory((uint32_t)amount,0);
         if(pressure[held++].value<=0 || call(Q9A_MEMORY,(uintptr_t)&constrained,0).value) return 196;
     }
-    loaded=call(Q9A_LOAD,(uintptr_t)"largest",4);
+    loaded=call(Q9A_LOAD,(uintptr_t)"pressure",4);
     if(loaded.value<=0 || ((uint64_t)loaded.value&4095) ||
         call(Q9A_MEMORY,(uintptr_t)&retained,0).value) return 197;
     uint64_t used=constrained.free-retained.free;

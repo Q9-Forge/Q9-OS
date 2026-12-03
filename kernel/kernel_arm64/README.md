@@ -247,7 +247,7 @@ loads missing commands automatically through Q$Fork. Startup already selects
 `/dd/CMDS`; `chx` can change that selection. The separate Q9-Tools `load`
 command keeps a module resident until `unlink name`; running children retain their own links. Concatenated module
 groups unload together when all members are unlinked. Files are limited to
-256 KiB; disk-loaded system modules and revision replacement
+2 MiB; disk-loaded system modules and revision replacement
 remain unsupported. See ABI.md for group-reuse limits and the native execution
 prefix. Run `python3 tests/module_loading_test.py` for real DriveWire coverage.
 
@@ -382,7 +382,7 @@ Disk module loading sizes candidate metadata to the modules present in the file.
 A single-module load keeps its candidate on the stack, avoiding a temporary
 table that previously grew with file size. A maximum-size single-module load
 saves 182,336 arena bytes. Validation and atomic bundle rollback remain in place. `tests/module_candidates_test.py` covers sizing
-and malformed tails; `tests/module_loading_test.py` includes a 256 KiB program.
+and malformed tails; `tests/module_loading_test.py` includes a 2 MiB program and a 256 KiB memory-pressure case.
 
 The reader now uses page-aligned input storage, returning alignment slack before
 reading the file. Single modules and compatible new-module bundles retain this
