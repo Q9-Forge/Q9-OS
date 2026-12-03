@@ -351,7 +351,7 @@ ownership is in `ioman/ioman_arm64/process_paths.h`.
 Run `python3 tests/process_queue_test.py` for randomized queue invariants with
 ASan/UBSan. Console tests exercise more than 16 concurrent processes, repeated
 cleanup and reuse; boot validation checks both expandable and fixed tables.
-The current 1 MiB arena and 64 system paths remain limits; module slots expand.
+The 16 MiB arena and 64 system paths remain limits; module slots expand.
 
 Modules marked sticky in their headers, or loaded with `load -s`, remain resident
 after their last active reference is released. `mdir` displays logical signed

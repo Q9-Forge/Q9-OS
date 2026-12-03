@@ -19,4 +19,9 @@ SECTIONS
         __stack_top = .;
     }
     /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) }
+    /* Allocator region: 16 MiB of RAM above the 2 MiB kernel window. Both ends are
+       2 MiB aligned so the identity map can grant it with whole blocks. */
+    __q9a_heap_start = 0x40400000;
+    __q9a_heap_end = __q9a_heap_start + 0x1000000;
+    ASSERT(__stack_top <= __q9a_heap_start, "kernel overlaps the allocator region")
 }

@@ -14,8 +14,12 @@ void q9a_enable_identity_mmu(void *heap, __SIZE_TYPE__ size)
     level1[1]=(uintptr_t)level2|3;
     /* virt RAM: 128 MiB at 0x40000000. Boot module code is user-readable
        and executable at EL0/EL1, but never user-writable (implicit ARM PXN). */
-    for (unsigned int i=0;i<64;i++)
-        level2[i]=(UINT64_C(0x40000000)+(uint64_t)i*0x200000)|1|(1U<<2)|(3U<<8)|(1U<<10);
+    for (unsigned int i=0;i<64;i++) {
+        uintptr_t block=UINT64_C(0x40000000)+(uintptr_t)i*0x200000;
+        level2[i]=block|1|(1U<<2)|(3U<<8)|(1U<<10);
+        /* Allocator blocks hold process memory: EL0 read/write (AP=01). */
+        if (block>=(uintptr_t)heap && block<(uintptr_t)heap+size) level2[i]|=1U<<6;
+    }
     level2[0]|=3U<<6; /* immutable resident module images */
     level2[1]=(uintptr_t)kernel_pages|3;
     for (unsigned int i=0;i<512;i++) {

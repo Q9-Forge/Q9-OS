@@ -457,7 +457,7 @@ All guest program modules and their boot bundle must be rebuilt together;
 |---|---|---|
 | 0 | 64 | module-name pointer, NUL-terminated, at most 31 bytes |
 | 8 | 64 | parameter-byte pointer; may be null for zero bytes |
-| 16 | 32 | extra working-stack memory, maximum 1 MiB subject to available heap |
+| 16 | 32 | extra working-stack memory, maximum 16 MiB subject to available heap |
 | 20 | 32 | exact parameter byte count, 0–4096 |
 | 24 | 16 | priority; zero inherits the caller's priority |
 | 26 | 16 | copy the first 0–32 local path slots, preserving holes |
@@ -542,7 +542,7 @@ Pending reads and zombies have separate queues. Running and suspended processes
 belong to no queue. Ready-queue aging and minimum-priority/maximum-age policies
 are preserved. Descriptor and path storage is returned on collection and exit,
 respectively; expanded PID pointer tables remain allocated for reuse. The system
-arena is still 1 MiB, so available RAM in that arena can limit processes before
+arena is 16 MiB, so available RAM in that arena can limit processes before
 the PID range is exhausted. Module storage grows independently; system-path capacity remains fixed.
 
 
@@ -1038,7 +1038,8 @@ Q9A_MMU=identity enables normal WBWA, inner-shareable RAM at 0x40000000
 and privileged Device-nGnRnE MMIO below it. Boot module images are read-only
 at EL0/EL1 so EL1 callbacks remain executable: ARM treats EL0-writable memory
 as privileged execute-never. Kernel code/data use privileged mappings. The
-page-aligned one-MiB arena is EL0 writable and supports disk program execution.
+16-MiB arena at 0x40400000 (2-MiB blocks above the kernel window) is EL0 writable
+and supports disk program execution.
 The shared arena is not separated by process; software syscall buffer validation
 remains necessary. The fixed map matches virt's 128-MiB launcher profile.
 

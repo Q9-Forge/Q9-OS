@@ -144,7 +144,7 @@ try:
     assert b'K-bytes' in baseline and b'Total RAM at startup:' not in baseline
     baseline = command(b'mfree -e\r', b'Free memory map:')
     initial_free = sum(size for _, size in memory_map(baseline))
-    assert b'1024.00 K-bytes' in baseline and b'0.02 K-bytes' in baseline
+    assert b'16384.00 K-bytes' in baseline and b'0.02 K-bytes' in baseline
     names = command(b'mdir\r', b'Module Directory')
     assert b'Addr ' not in names and all(name in names for name in [b'kernel', b'tkvirt', b'q9sh', b'term'])
     directory = command(b'mdir -e\r', b'Module name')

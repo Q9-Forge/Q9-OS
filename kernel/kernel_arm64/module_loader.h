@@ -122,7 +122,7 @@ static uint32_t load_module_file(const char *name, uint32_t mode, Q9X_ModDirEntr
         if (valid!=Q9X_MODULE_OK) { error=valid==Q9X_MODULE_BAD_PARITY?Q9_ERR_BMHP:Q9_ERR_BMID; break; }
         Q9X_ModuleInfo *info=&candidate->info;
         if (!q9a_module_integrity(m,info->size)) { error=Q9_ERR_BMCRC; break; }
-        if (q9a_read32(m+0x18) || q9a_read32(m+0x1c) || q9a_read32(m+0x20) || info->data_size>0x100000 ||
+        if (q9a_read32(m+0x18) || q9a_read32(m+0x1c) || q9a_read32(m+0x20) || info->data_size>Q9A_MAX_MODULE_DATA ||
             (info->type!=Q9X_MT_PROGRAM && info->type!=Q9X_MT_DATA)) { error=Q9_ERR_NEMOD; break; }
         if (info->type==Q9X_MT_PROGRAM && (info->language!=1 || (info->attributes&Q9X_MA_SUPSTAT) ||
             !q9a_data_valid(m,info) || !q9a_program_profile(m,info->exec_offset,info->idata_offset) || info->stack_size<4096 || info->stack_size>65536)) {

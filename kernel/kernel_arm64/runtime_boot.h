@@ -44,7 +44,7 @@ void q9a_start_runtime(Q9X_Arena *memory, uint64_t started, uint64_t frequency,
             info.size != size || (info.type != Q9X_MT_PROGRAM && info.type != Q9X_MT_SYSTEM && info.type != Q9X_MT_FILEMAN && info.type != Q9X_MT_DRIVER && info.type != Q9X_MT_DESCRIPTOR) || info.language != 1 ||
             (info.exec_offset && (info.exec_offset < 88 || (info.exec_offset & 3) || info.exec_offset >= info.name_offset)) ||
             ((info.type == Q9X_MT_PROGRAM || info.type == Q9X_MT_FILEMAN || info.type == Q9X_MT_DRIVER || info.type == Q9X_MT_DESCRIPTOR) && !info.exec_offset) ||
-            info.data_size > 0x100000 ||
+            info.data_size > Q9A_MAX_MODULE_DATA ||
             (info.type==Q9X_MT_PROGRAM ? (!q9a_data_valid(m,&info) || !q9a_program_profile(m,info.exec_offset,info.idata_offset)) : Q9X_ModuleRequiresRelocation(&info)) ||
             (info.type == Q9X_MT_PROGRAM && (info.stack_size < 4096 || info.stack_size > 65536)) ||
             (info.type != Q9X_MT_PROGRAM && (info.data_size || info.stack_size ||
