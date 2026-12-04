@@ -9,6 +9,9 @@
 #define Q9A_IO_STATE_SIZE 16384U
 #define Q9A_SCF_STATE_SIZE 65536U
 #define Q9A_IO_AGAIN (-256)
+/* Remote drives (RFM/DHF descriptors) IOMan can attach at the same time; the kernel provides
+   one manager and one transport state block per drive. */
+#define Q9A_REMOTE_DEVICES 4U
 /* SCF keyboard events, translated to signals and EOS_BSIG by the kernel. */
 #define Q9A_IO_INTR (-257)
 #define Q9A_IO_QUIT (-258)
@@ -46,10 +49,13 @@ struct q9a_io_dependencies {
     size_t driver_size;
     void *console_state;
     struct q9a_file_ops console;
+    /* remote_count blocks of remote_size (manager) and transport_size (driver) bytes each,
+       one pair per remote drive; 0 counts as one block. */
     void *remote_state;
     size_t remote_size;
     void *transport_state;
     size_t transport_size;
+    uint32_t remote_count;
 };
 struct q9a_io_request {
     uint32_t service, pid;

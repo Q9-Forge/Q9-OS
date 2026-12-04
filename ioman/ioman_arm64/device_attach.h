@@ -4,6 +4,12 @@ static __attribute__((noinline)) int callable(const struct q9a_module_view *v, u
 {
     return q9a_module_code_address(v->image,v->size,address);
 }
+static int same_text(const char *a, const char *b)
+{
+    unsigned int i=0;
+    while (a[i] && a[i]==b[i]) i++;
+    return a[i]==b[i];
+}
 static int same_device(const char *device, const char *path)
 {
     unsigned int i=0;
@@ -14,8 +20,7 @@ static int attach_device(struct state *s, const char *pathname)
 {
     struct q9a_io_dependencies *deps = &s->deps;
     if (!pathname || pathname[0] != '/' || !deps->link_module || !deps->unlink_module) return -225;
-    if ((s->attached && same_device(s->device_name,pathname)) ||
-        (s->remote_attached && same_device(s->remote_name,pathname))) return 0;
+    if ((s->attached && same_device(s->device_name,pathname)) || remote_named(s,pathname)) return 0;
     char name[33]; name[0]='/'; unsigned int i;
     for (i=1;i<sizeof(name)-1 && pathname[i] && pathname[i]!='/';i++) {
         char c=pathname[i]; if(c>='A'&&c<='Z') c+='a'-'A';
@@ -51,14 +56,32 @@ static int attach_device(struct state *s, const char *pathname)
     } else if(kind==0x8000) {
         if(!deps->switch_fiber || !deps->counter) goto invalid;
         struct q9a_remote_descriptor config;
-        if(s->remote_attached || !q9a_remote_descriptor_parse(&descriptor,&config)) goto invalid;
+        if(!q9a_remote_descriptor_parse(&descriptor,&config)) goto invalid;
+        /* The same manager, driver and port: another name for an attached drive. */
+        for(unsigned int d=0;d<s->remote_count;d++) {
+            struct remote_device *r=&s->remotes[d];
+            if(!r->attached || r->port!=config.device.port || !same_text(r->manager,config.manager) ||
+               !same_text(r->driver,config.driver)) continue;
+            unsigned int a;
+            for(a=0;a<Q9A_REMOTE_DEVICES && s->aliases[a].device;a++) { }
+            if(a==Q9A_REMOTE_DEVICES) goto invalid;
+            for(i=0;name[i];i++) s->aliases[a].name[i]=name[i]; s->aliases[a].name[i]=0;
+            if(q9ioman_register_backend(&s->manager,s->aliases[a].name,&r->backend,r)) goto invalid;
+            s->aliases[a].device=r;return 0;
+        }
+        unsigned int slot;
+        for(slot=0;slot<s->remote_count && s->remotes[slot].attached;slot++) { }
+        if(slot==s->remote_count) goto invalid;
+        struct remote_device *r=&s->remotes[slot];
+        void *transport_state=(unsigned char *)deps->transport_state+slot*deps->transport_size;
+        r->manager_state=(unsigned char *)deps->remote_state+slot*deps->remote_size;
         if(deps->link_module(deps->module_context,config.manager,13,&manager) ||
             deps->link_module(deps->module_context,config.driver,14,&driver)) goto invalid;
         if(!callable(&manager,(uintptr_t)manager.image+manager.entry) || !callable(&driver,(uintptr_t)driver.image+driver.entry)) goto invalid;
         q9a_dwio_init init_driver=(q9a_dwio_init)(uintptr_t)(driver.image+driver.entry);
         struct q9a_dwio_ops transport;
-        if(init_driver(deps->transport_state,deps->transport_size,&config.device,&transport) || transport.abi!=Q9A_DWIO_ABI ||
-            transport.state!=deps->transport_state || !callable(&driver,(uintptr_t)transport.begin) ||
+        if(init_driver(transport_state,deps->transport_size,&config.device,&transport) || transport.abi!=Q9A_DWIO_ABI ||
+            transport.state!=transport_state || !callable(&driver,(uintptr_t)transport.begin) ||
             !callable(&driver,(uintptr_t)transport.read) || !callable(&driver,(uintptr_t)transport.write) ||
             !callable(&driver,(uintptr_t)transport.abort) || !callable(&driver,(uintptr_t)transport.writev)) goto invalid;
         struct q9a_rfm_config rfm_config={0};
@@ -66,16 +89,19 @@ static int attach_device(struct state *s, const char *pathname)
         for(i=0;name[i];i++) rfm_config.device[i]=name[i];
         for(i=0;config.root[i];i++) rfm_config.root[i]=config.root[i];
         q9a_rfm_init init_manager=(q9a_rfm_init)(uintptr_t)(manager.image+manager.entry);
-        if(init_manager(deps->remote_state,deps->remote_size,&transport,&rfm_config,&s->remote) || s->remote.abi!=Q9A_RFM_ABI ||
-            !callable(&manager,(uintptr_t)s->remote.descriptor) || !callable(&manager,(uintptr_t)s->remote.mkdir) || !callable(&manager,(uintptr_t)s->remote.setstat) ||
-            !callable(&manager,(uintptr_t)s->remote.open) || !callable(&manager,(uintptr_t)s->remote.read) ||
-            !callable(&manager,(uintptr_t)s->remote.remove) || !callable(&manager,(uintptr_t)s->remote.write) || !callable(&manager,(uintptr_t)s->remote.readln) || !callable(&manager,(uintptr_t)s->remote.seek) ||
-            !callable(&manager,(uintptr_t)s->remote.status) || !callable(&manager,(uintptr_t)s->remote.info) || !callable(&manager,(uintptr_t)s->remote.close) || !callable(&manager,(uintptr_t)s->remote.submit) ||
-            !callable(&manager,(uintptr_t)s->remote.cancel) || !callable(&manager,(uintptr_t)s->remote.poll) ||
-            !callable(&manager,(uintptr_t)s->remote.interrupt)) goto invalid;
-        for(i=0;name[i];i++) s->remote_name[i]=name[i]; s->remote_name[i]=0;
-        if(q9ioman_register_backend(&s->manager,s->remote_name,&s->remote_backend,s)) goto invalid;
-        s->remote_mode=config.device.mode; s->remote_attached=1;
+        if(init_manager(r->manager_state,deps->remote_size,&transport,&rfm_config,&r->ops) || r->ops.abi!=Q9A_RFM_ABI ||
+            !callable(&manager,(uintptr_t)r->ops.descriptor) || !callable(&manager,(uintptr_t)r->ops.mkdir) || !callable(&manager,(uintptr_t)r->ops.setstat) ||
+            !callable(&manager,(uintptr_t)r->ops.open) || !callable(&manager,(uintptr_t)r->ops.read) ||
+            !callable(&manager,(uintptr_t)r->ops.remove) || !callable(&manager,(uintptr_t)r->ops.write) || !callable(&manager,(uintptr_t)r->ops.readln) || !callable(&manager,(uintptr_t)r->ops.seek) ||
+            !callable(&manager,(uintptr_t)r->ops.status) || !callable(&manager,(uintptr_t)r->ops.info) || !callable(&manager,(uintptr_t)r->ops.close) || !callable(&manager,(uintptr_t)r->ops.submit) ||
+            !callable(&manager,(uintptr_t)r->ops.cancel) || !callable(&manager,(uintptr_t)r->ops.poll) ||
+            !callable(&manager,(uintptr_t)r->ops.interrupt)) goto invalid;
+        for(i=0;name[i];i++) r->name[i]=name[i]; r->name[i]=0;
+        for(i=0;config.manager[i] && i<sizeof(r->manager)-1;i++) r->manager[i]=config.manager[i]; r->manager[i]=0;
+        for(i=0;config.driver[i] && i<sizeof(r->driver)-1;i++) r->driver[i]=config.driver[i]; r->driver[i]=0;
+        r->port=config.device.port;
+        if(q9ioman_register_backend(&s->manager,r->name,&r->backend,r)) goto invalid;
+        r->mode=config.device.mode; r->attached=1;
     } else goto invalid;
     return 0;
 invalid:

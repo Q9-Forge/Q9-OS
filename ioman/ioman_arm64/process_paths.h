@@ -19,7 +19,7 @@ static int close_local(struct state *s, struct process_paths *p, unsigned int lo
 {
     uint16_t system = p->paths[local];
     if (!system) return -201;
-    if(!s->exiting && s->paths[system-1].backend==&s->remote_backend && p->pending && p->pending->token!=s->token) return -250;
+    if(!s->exiting && remote_of(s,s->paths[system-1].backend) && p->pending && p->pending->token!=s->token) return -250;
     if(s->reader[system]==p->pid) {
         s->reader[system]=0;
         Q9IOMAN_Path *path=&s->paths[system-1];

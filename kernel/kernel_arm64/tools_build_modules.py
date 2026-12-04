@@ -138,6 +138,19 @@ name = remote_config['name']
 if name in {n for n, _ in programs} | {'init', 'kernel'}: raise SystemExit('duplicate remote descriptor name')
 module = folder/(name+'.mod'); module.write_bytes(build_remote_descriptor(remote_config))
 programs.append((name,-9))
+# Further remote drives: Q9A_EXTRA_DEVICES lists descriptor files, separated like PATH. IOMan
+# attaches up to Q9A_REMOTE_DEVICES drives; a descriptor with the manager, driver and port of
+# an attached drive is another name for that drive (for example /h1 for the /dd hardware).
+extra_names = []
+for extra_path in [p for p in os.environ.get('Q9A_EXTRA_DEVICES', '').split(os.pathsep) if p]:
+    extra = json.loads(Path(extra_path).read_text())
+    name = extra['name']
+    built = {n for n, _ in programs}
+    if name in built | {'init', 'kernel'}: raise SystemExit(f'duplicate remote descriptor name {name}')
+    for needed in (extra['manager'], extra['driver']):
+        if needed not in built: raise SystemExit(f'{name}: {needed} is not part of this build')
+    (folder/(name+'.mod')).write_bytes(build_remote_descriptor(extra))
+    programs.append((name, -9)); extra_names.append(name)
 # Portable init_data: m_exec locates the configuration table.
 from init_module import build_init
 config_path = Path(os.environ.get('Q9A_INIT_CONFIG', here/'init/default.json'))
@@ -147,7 +160,7 @@ programs.append(('init', -2))
 # The kernel payload is emitted first by the loader build. Keep the remaining
 # image layout and directory registration order in the same functional groups.
 core_order = ['tkvirt', 'init', 'ioman', 'scf', 'scpl011', descriptor['name'],
-              'rfm', 'dwio', remote_config['name'], 'rtvirt']
+              'rfm', 'dwio', remote_config['name']] + extra_names + ['rtvirt']
 by_name = dict(programs)
 programs = [(name, by_name[name]) for name in core_order] + [item for item in programs if item[0] not in core_order]
 built_names={name for name, _ in programs}
