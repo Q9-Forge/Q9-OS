@@ -1,0 +1,11 @@
+{
+  "name": "dd",
+  "manager": "dhfmgr",
+  "driver": "dhfdrv",
+  "root": "/DD",
+  "port": 201326592,
+  "slots": 1,
+  "stride": 32,
+  "timeout_ms": 500,
+  "mode": 3
+}

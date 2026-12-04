@@ -104,6 +104,6 @@ int q9a_dwio_start(void *ctx, size_t size, const struct q9a_device_config *confi
     struct state *s = ctx;
     s->base = (uintptr_t)config->port; s->slots = config->slots; s->stride = config->stride; s->timeout_ms = config->timeout_ms;
     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(s->frequency));
-    ops->abi = Q9A_DWIO_ABI; ops->state = s; ops->begin = begin; ops->write = write_data; ops->writev=write_pair; ops->set_wait=set_wait; ops->interrupt=interrupt; ops->read = read_data; ops->abort = abort_stream;
+    ops->dhf_version = 0; ops->dhf_command = 0; ops->abi = Q9A_DWIO_ABI; ops->state = s; ops->begin = begin; ops->write = write_data; ops->writev=write_pair; ops->set_wait=set_wait; ops->interrupt=interrupt; ops->read = read_data; ops->abort = abort_stream;
     return 0;
 }

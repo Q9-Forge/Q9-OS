@@ -473,3 +473,12 @@ init and console/disk descriptor differences from an OS-9/ARMv7 V6.2 image,
 including the pre-I/O pointer alignment finding and the ARM32/LP64 distinction.
 It separates verified bytes from inferred field meanings and proposes the next
 compatibility work. Proprietary reference images remain outside this repository.
+
+## Direct host filesystem
+
+The DHF manager and driver port the existing 68k DHF command interface to the
+ARM64 IOMan. With the Q9 QEMU DHF device, `/dd` can use a host directory.
+Build with `Q9A_DHF=1` to select the DHF descriptor. `Q9A_DD_CONFIG` can
+override its path. The QEMU overlay, launcher and instructions are in the sibling
+`Q9-Flux/Q9-Flux-PI400` component. `tests/dhf_test.py` builds and exercises Q9
+against that device, including host reads, writes, permissions and read-only mode.
