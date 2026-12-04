@@ -1,14 +1,16 @@
-/* Queued, kernel-owned remote requests. No caller buffer survives a suspension. */
-static struct q9a_rfm_job *remote_job(struct state *s,unsigned int operation,unsigned int path,
+/* Queued, kernel-owned remote requests. No caller buffer survives a suspension.
+   Each request goes to the drive r; a process has at most one pending request. */
+static struct q9a_rfm_job *remote_job(struct remote_device *r,unsigned int operation,unsigned int path,
                                     const char *name,uint32_t count,uint32_t argument,uint32_t value,
                                     unsigned int mode,uint32_t permissions,uint32_t initial_size)
 {
+    struct state *s=r->owner;
     if(count>4096) { s->error=-225;return 0; }
     struct process_paths *p=s->caller;
     if(!p) { s->error=-224;return 0; }
     struct q9a_rfm_job *j=p->pending;
     if(j) {
-        if(j->token!=s->token || j->operation!=operation || j->path!=path) { s->error=-250;return 0; }
+        if(j->token!=s->token || j->operation!=operation || j->path!=path || p->pending_device!=r) { s->error=-250;return 0; }
         return j;
     }
     size_t data_size=0;
@@ -31,7 +33,7 @@ static struct q9a_rfm_job *remote_job(struct state *s,unsigned int operation,uns
     j->name_size=name_size;j->name=name_size?(char *)(j+1)+data_size:0;
     if(name_size) memcpy(j->name,name,name_size);
     if(count && (operation==Q9R_WRITE || operation==Q9R_WRITLN)) memcpy(j->data,s->buffer,count);
-    p->pending=j;s->remote.submit(s->deps.remote_state,j);return j;
+    p->pending=j;p->pending_device=r;r->ops.submit(r->manager_state,j);return j;
 }
 static int finish_remote(struct state *s,struct q9a_rfm_job *j,void *buffer,unsigned int count,uint32_t *value)
 {
@@ -40,28 +42,57 @@ static int finish_remote(struct state *s,struct q9a_rfm_job *j,void *buffer,unsi
     int result=j->result;
     if(result>=0 && buffer && count) memcpy(buffer,j->data,count);
     if(result>=0 && value) *value=j->value;
-    s->caller->pending=0;s->deps.release(j,sizeof(*j)+j->data_size+j->name_size);return result;
+    s->caller->pending=0;s->caller->pending_device=0;
+    s->deps.release(j,sizeof(*j)+j->data_size+j->name_size);return result;
 }
-static void detached_close(struct state *s,unsigned int path)
-{ s->deferred_closes|=1U<<path;s->remote_used[path]=2; }
-static void flush_closes(struct state *s)
+static void detached_close(struct remote_device *r,unsigned int path)
+{ r->deferred_closes|=1U<<path;r->used[path]=2; }
+static void flush_closes(struct remote_device *r)
 {
-    if(!s->deferred_closes || (s->close_busy && !s->close_job.done)) return;
-    struct q9a_rfm_job *j=&s->close_job;memset(j,0,sizeof(*j));
-    j->operation=Q9R_CLOSE_MASK;j->value=s->deferred_closes;s->close_busy=1;
-    s->deferred_closes=0;
-    for(unsigned int i=0;i<32;i++) if(j->value&(1U<<i)) s->remote_used[i]=0;
-    s->remote.submit(s->deps.remote_state,j);
+    if(!r->deferred_closes || (r->close_busy && !r->close_job.done)) return;
+    struct q9a_rfm_job *j=&r->close_job;memset(j,0,sizeof(*j));
+    j->operation=Q9R_CLOSE_MASK;j->value=r->deferred_closes;r->close_busy=1;
+    r->deferred_closes=0;
+    for(unsigned int i=0;i<32;i++) if(j->value&(1U<<i)) r->used[i]=0;
+    r->ops.submit(r->manager_state,j);
 }
 static void cancel_remote(struct state *s,struct process_paths *p)
 {
-    struct q9a_rfm_job *j=p->pending;if(!j) return;
-    s->remote.cancel(s->deps.remote_state,j);
+    struct q9a_rfm_job *j=p->pending;struct remote_device *r=p->pending_device;
+    if(!j || !r) return;
+    r->ops.cancel(r->manager_state,j);
     if(j->operation==Q9R_OPEN) {
-        s->remote_used[j->path]=0;
-        if(j->result==0 && j->done) detached_close(s,j->path);
+        r->used[j->path]=0;
+        if(j->result==0 && j->done) detached_close(r,j->path);
     }
-    p->pending=0;s->deps.release(j,sizeof(*j)+j->data_size+j->name_size);
+    p->pending=0;p->pending_device=0;s->deps.release(j,sizeof(*j)+j->data_size+j->name_size);
+}
+/* The attached drive that owns a backend, or 0 for the console backend. */
+static struct remote_device *remote_of(struct state *s,const Q9IOMAN_BackendOps *backend)
+{
+    for(unsigned int i=0;i<s->remote_count;i++)
+        if(s->remotes[i].attached && backend==&s->remotes[i].backend) return &s->remotes[i];
+    return 0;
+}
+/* The attached drive whose device name or alias starts the resolved path name, or 0. */
+static int same_device(const char *, const char *);
+static struct remote_device *remote_named(struct state *s,const char *name)
+{
+    for(unsigned int i=0;i<s->remote_count;i++)
+        if(s->remotes[i].attached && same_device(s->remotes[i].name,name)) return &s->remotes[i];
+    for(unsigned int i=0;i<Q9A_REMOTE_DEVICES;i++)
+        if(s->aliases[i].device && same_device(s->aliases[i].name,name)) return s->aliases[i].device;
+    return 0;
+}
+/* The path name with the drive's own device name in front: managers such as RFM accept only
+   the name they were attached with. Returns 0, or -215 when the result is too long. */
+static int drive_path(const struct remote_device *r,const char *name,char out[256])
+{
+    unsigned int used=0,i=1;
+    while(name[i] && name[i]!='/') i++;
+    for(unsigned int k=0;r->name[k];k++) out[used++]=r->name[k];
+    while(name[i]) { if(used>=255) return -215; out[used++]=name[i++]; }
+    out[used]=0;return 0;
 }
 static int remote_ready(void *ctx,uint32_t pid,uint64_t token)
 {
@@ -70,43 +101,63 @@ static int remote_ready(void *ctx,uint32_t pid,uint64_t token)
     return p && p->pending && p->pending->token==token?(int)p->pending->done:-1;
 }
 static void remote_poll(void *ctx)
-{ struct state *s=ctx;if(s->remote_attached) { flush_closes(s);s->remote.poll(s->deps.remote_state); } }
-static int remote_interrupt(void *ctx,uint32_t id)
-{ struct state *s=ctx;return s->remote_attached?s->remote.interrupt(s->deps.remote_state,id):0; }
-static int remote_path_job(struct state *s,unsigned int operation,const char *name,unsigned int mode,uint32_t permissions)
 {
-    struct q9a_rfm_job *j=remote_job(s,operation,0,name,0,0,0,mode,permissions,0);
-    return finish_remote(s,j,0,0,0);
+    struct state *s=ctx;
+    for(unsigned int i=0;i<s->remote_count;i++) {
+        struct remote_device *r=&s->remotes[i];
+        if(r->attached) { flush_closes(r);r->ops.poll(r->manager_state); }
+    }
+}
+/* An interrupt may belong to any attached drive; it is handled if one of them claims it. */
+static int remote_interrupt(void *ctx,uint32_t id)
+{
+    struct state *s=ctx;int handled=0;
+    for(unsigned int i=0;i<s->remote_count;i++) {
+        struct remote_device *r=&s->remotes[i];
+        if(r->attached && r->ops.interrupt(r->manager_state,id)) handled=1;
+    }
+    return handled;
+}
+static int remote_path_job(struct remote_device *r,unsigned int operation,const char *name,unsigned int mode,uint32_t permissions)
+{
+    char own[256];
+    if(drive_path(r,name,own)) return -215;
+    struct q9a_rfm_job *j=remote_job(r,operation,0,own,0,0,0,mode,permissions,0);
+    return finish_remote(r->owner,j,0,0,0);
 }
 static Q9IOMAN_Status remote_open(void *ctx,const char *name,Q9IOMAN_u16 mode,Q9IOMAN_u16 *path)
 {
-    struct state *s=ctx;flush_closes(s);mode=(uint16_t)s->opening_mode;
+    struct remote_device *r=ctx;struct state *s=r->owner;char own[256];
+    if(drive_path(r,name,own)) return status(s,-215);
+    flush_closes(r);mode=(uint16_t)s->opening_mode;
     unsigned int access=(mode&3)|(mode&Q9A_MODE_EXEC?1U:0U);
-    if(access&~s->remote_mode) return Q9IOMAN_E_WRONG_MODE;
+    if(access&~r->mode) return Q9IOMAN_E_WRONG_MODE;
     unsigned int i;
-    if(s->caller->pending && s->caller->pending->operation==Q9R_OPEN) i=s->caller->pending->path;
-    else { for(i=0;i<32 && s->remote_used[i];i++) { }if(i==32) return Q9IOMAN_E_NO_PATH_SLOTS; }
-    struct q9a_rfm_job *j=remote_job(s,Q9R_OPEN,i,name,0,0,0,mode|(unsigned int)s->creating,s->create_permissions,s->create_size);
-    if(j) s->remote_used[i]=1;
+    if(s->caller->pending && s->caller->pending->operation==Q9R_OPEN && s->caller->pending_device==r)
+        i=s->caller->pending->path;
+    else { for(i=0;i<32 && r->used[i];i++) { }if(i==32) return Q9IOMAN_E_NO_PATH_SLOTS; }
+    struct q9a_rfm_job *j=remote_job(r,Q9R_OPEN,i,own,0,0,0,mode|(unsigned int)s->creating,s->create_permissions,s->create_size);
+    if(j) r->used[i]=1;
     int n=finish_remote(s,j,0,0,0);
-    if(n<0) { if(n!=Q9A_IO_AGAIN && j) s->remote_used[i]=0;return status(s,n); }
+    if(n<0) { if(n!=Q9A_IO_AGAIN && j) r->used[i]=0;return status(s,n); }
     *path=(uint16_t)i;return Q9IOMAN_OK;
 }
 static Q9IOMAN_Status remote_close(void *ctx,Q9IOMAN_u16 path)
 {
-    struct state *s=ctx;
-    if(s->exiting) { detached_close(s,path);return Q9IOMAN_OK; }
-    struct q9a_rfm_job *j=remote_job(s,Q9R_CLOSE,path,0,0,0,0,0,0,0);
+    struct remote_device *r=ctx;struct state *s=r->owner;
+    if(s->exiting) { detached_close(r,path);return Q9IOMAN_OK; }
+    struct q9a_rfm_job *j=remote_job(r,Q9R_CLOSE,path,0,0,0,0,0,0,0);
     int n=finish_remote(s,j,0,0,0);
     if(n==Q9A_IO_AGAIN || n==-250) return status(s,n);
-    s->remote_used[path]=0;
-    if(n==-207) detached_close(s,path);
+    r->used[path]=0;
+    if(n==-207) detached_close(r,path);
     if(n<0) s->error=n;return Q9IOMAN_OK;
 }
 static Q9IOMAN_Status remote_operate(void *ctx,Q9IOMAN_u16 path,Q9IOMAN_Operation op,
     Q9IOMAN_u32 arg0,Q9IOMAN_u32 arg1,Q9IOMAN_u32 arg2,Q9IOMAN_Result *result)
 {
-    struct state *s=ctx;(void)arg2;unsigned int operation,count=0,argument=0;void *buffer=0;
+    struct remote_device *r=ctx;struct state *s=r->owner;
+    (void)arg2;unsigned int operation,count=0,argument=0;void *buffer=0;
     switch(op) {
     case Q9IOMAN_OP_READ:operation=Q9R_READ;count=arg0;buffer=s->buffer;break;
     case Q9IOMAN_OP_READ_LINE:operation=Q9R_READLN;count=arg0;buffer=s->buffer;break;
@@ -126,7 +177,7 @@ static Q9IOMAN_Status remote_operate(void *ctx,Q9IOMAN_u16 path,Q9IOMAN_Operatio
         break;
     default:return Q9IOMAN_E_UNSUPPORTED_OPERATION;
     }
-    struct q9a_rfm_job *j=remote_job(s,operation,path,0,count,argument,arg1,0,0,0);
+    struct q9a_rfm_job *j=remote_job(r,operation,path,0,count,argument,arg1,0,0,0);
     unsigned int copied=count;
     if(j && j->done && (operation==Q9R_READ || operation==Q9R_READLN)) copied=j->result>0?(unsigned int)j->result:0;
     uint32_t value=0;int n=finish_remote(s,j,buffer,copied,operation==Q9R_STATUS?&value:0);

@@ -324,8 +324,8 @@ extension. Path and logical-unit options are separate. The concrete sizes,
 mapping-type numbers and extension are Q9 ABI choices, not a claimed Microware
 ARM64 standard. See [term format](../../driver/scf/scpl011/desc/README.md).
 GetStt/SetStt support the SCF path-option buffer at native code 0. The current table supports
-one attached SCF logical unit and one RFM device. Alternative output devices and dynamically
-attaching multiple UARTs remain future work.
+one attached SCF logical unit and up to `Q9A_REMOTE_DEVICES` (4) remote drives (RFM or DHF).
+Alternative output devices and dynamically attaching multiple UARTs remain future work.
 
 ## SCF path-option services and tmode
 
@@ -351,6 +351,16 @@ descriptor is opened. The host-root translation, access mode, MMIO window,
 slot count/stride and timeout are descriptor configuration. This native remote
 descriptor extension and device-type 0x8000 are Q9-specific. Failed attachment
 rolls back module links; successful attachments remain resident until reboot.
+
+Each remote drive gets its own manager and transport state block from the kernel
+(`remote_count` blocks of `remote_size` and `transport_size` bytes in
+`q9a_io_dependencies`), its own 32 backend paths and its own deferred closes. A process
+has at most one pending remote request; IOMan records the drive it went to. Poll and
+interrupt calls go to every attached drive. A descriptor whose manager, driver and port
+equal those of an attached drive is another name for that drive (for example `/h1` for
+the `/dd` hardware): it shares the drive instead of a second attachment, which would
+reuse the same host handles. Requests through such a name carry the drive's own device
+name, because RFM accepts only the name it was attached with.
 
 The private byte-transport interface is `Q9A_DWIO_ABI=3`. It supplies completion-interrupt and worker-wait callbacks alongside two-buffer
 `writev`; IOMan validates it with the other driver callbacks. RFM submits

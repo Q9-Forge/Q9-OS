@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Build and boot Q9 ARM64 against the QEMU DHF host filesystem device."""
+"""Build and boot Q9 ARM64 against the QEMU DHF host filesystem device, also through /h1,
+a second name for the same device."""
 import os
 import selectors
 import shutil
@@ -67,6 +68,7 @@ with tempfile.TemporaryDirectory(prefix='q9-dhf-') as temporary:
     env['Q9A_DHF'] = '1'
     env['Q9A_RFM_TEST'] = '1'
     env.pop('Q9A_DD_CONFIG', None)
+    env['Q9A_EXTRA_DEVICES'] = str(repository / 'driver/remote/dhf/desc/h1.json')
     subprocess.run(['sh', str(arm / 'build.sh'), str(build)], env=env, check=True)
     share = temp / 'share'
     shutil.copytree(build / 'rootfs/DD', share)
@@ -112,6 +114,16 @@ with tempfile.TemporaryDirectory(prefix='q9-dhf-') as temporary:
         assert not (share / 'demo').exists()
         command(process, 'del /dd/test.txt')
         assert not (share / 'test.txt').exists()
+        # /h1 names the same DHF device: it shares the drive and its host handles.
+        assert b'hello.txt' in command(process, 'dir /h1')
+        command(process, 'echo alias > /h1/alias.txt')
+        assert (share / 'alias.txt').read_bytes() == b'alias\r\n'
+        assert b'alias' in command(process, 'dump /dd/alias.txt')
+        command(process, 'makdir /h1/aliasdir')
+        assert (share / 'aliasdir').is_dir()
+        command(process, 'del /h1/alias.txt')
+        assert not (share / 'alias.txt').exists()
+        (share / 'aliasdir').rmdir()
         process.stdin.write(b'halt\r')
         process.stdin.flush()
         expect(process, b'Shutting down')
@@ -124,6 +136,8 @@ with tempfile.TemporaryDirectory(prefix='q9-dhf-') as temporary:
         assert b'hello.txt' in command(process, 'dir /dd')
         output = command(process, 'echo forbidden > /dd/blocked.txt')
         assert not (share / 'blocked.txt').exists(), output
+        output = command(process, 'echo forbidden > /h1/blocked.txt')
+        assert not (share / 'blocked.txt').exists(), output
     finally:
         stop(process)
-print('PASS Q9 ARM64 DHF boot, host read/write, directory operations and read-only mode')
+print('PASS Q9 ARM64 DHF boot, host read/write, directory operations, read-only mode and the /h1 alias')

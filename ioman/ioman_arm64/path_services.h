@@ -65,8 +65,9 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
                           (const char *)(uintptr_t)r->buffer);
         if (error) return error;
         if ((error=attach_device(s,name))) return error;
-        if (!s->remote_attached || !same_device(s->remote_name,name) || !(s->remote_mode&2)) return -203;
-        return remote_path_job(s,Q9R_MKDIR,name,0,(uint32_t)r->count);
+        struct remote_device *drive=remote_named(s,name);
+        if (!drive || !(drive->mode&2)) return -203;
+        return remote_path_job(drive,Q9R_MKDIR,name,0,(uint32_t)r->count);
     }
     if (r->service == Q9A_I_DELETE) {
         if (r->argument & ~(uint64_t)(7U|Q9A_MODE_DIR)) return -203;
@@ -75,8 +76,9 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
                             (const char *)(uintptr_t)r->buffer);
         if (error) return error;
         if ((error = attach_device(s, name))) return error;
-        if (!s->remote_attached || !same_device(s->remote_name, name) || !(s->remote_mode & 2)) return -203;
-        return remote_path_job(s,Q9R_REMOVE,name,(unsigned int)r->argument,0);
+        struct remote_device *drive = remote_named(s, name);
+        if (!drive || !(drive->mode & 2)) return -203;
+        return remote_path_job(drive,Q9R_REMOVE,name,(unsigned int)r->argument,0);
     }
     if(r->service==Q9A_I_CHDIR) {
         if(r->argument & ~(uint64_t)Q9A_MODE_EXEC) return -203;

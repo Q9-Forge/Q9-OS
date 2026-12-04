@@ -38,8 +38,9 @@ static void start_ioman(void)
 {
     struct q9a_io_dependencies deps = {.switch_fiber=q9a_switch_fiber,.counter=counter,.allocate=system_allocate, .release=system_release, .link_module = link_io_module,
         .unlink_module = unlink_io_module, .driver_state = driver_state, .driver_size = sizeof(driver_state),
-        .console_state = scf_state, .remote_state = remote_state, .remote_size = sizeof(remote_state),
-        .transport_state = transport_state, .transport_size = sizeof(transport_state), .path_limit = init_config.paths};
+        .console_state = scf_state, .remote_state = remote_state, .remote_size = sizeof(remote_state[0]),
+        .transport_state = transport_state, .transport_size = sizeof(transport_state[0]),
+        .remote_count = Q9A_REMOTE_DEVICES, .path_limit = init_config.paths};
     Q9X_ModDirEntry *m = require_io_module(init_config.ioman, Q9X_MT_SYSTEM);
     q9a_io_init init = (q9a_io_init)(uintptr_t)(m->module + m->info.exec_offset);
     if (init(io_state, sizeof(io_state), &deps, &io) || io.abi != Q9A_IO_ABI ||

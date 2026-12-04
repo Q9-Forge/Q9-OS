@@ -482,3 +482,15 @@ Build with `Q9A_DHF=1` to select the DHF descriptor. `Q9A_DD_CONFIG` can
 override its path. The QEMU overlay, launcher and instructions are in the sibling
 `Q9-Flux/Q9-Flux-PI400` component. `tests/dhf_test.py` builds and exercises Q9
 against that device, including host reads, writes, permissions and read-only mode.
+
+Further remote drives are listed in `Q9A_EXTRA_DEVICES` (descriptor files separated
+like PATH). IOMan attaches up to four drives. `driver/remote/dhf/desc/h1.json` is a
+second name for the `/dd` DHF device. `driver/remote/dwio/desc/h0.json` is an RFM drive
+over DriveWire; it needs a DriveWire server and the virtio console, for example
+`flux-q9-arm64 --drivewire 65504` in Q9-Flux-PI400:
+
+```sh
+Q9A_MMU=identity Q9A_DHF=1 Q9A_DD_CONFIG=driver/remote/dhf/desc/dd.json \
+Q9A_EXTRA_DEVICES=driver/remote/dhf/desc/h1.json:driver/remote/dwio/desc/h0.json \
+sh kernel/kernel_arm64/build.sh kernel/kernel_arm64/build/dhf
+```
