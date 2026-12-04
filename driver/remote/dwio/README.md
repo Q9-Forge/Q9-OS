@@ -41,7 +41,7 @@ Use `mdir -e`, `ident -m dd` and `dump -m dd` to inspect the components.
 `dd`, `rfm` and `dwio` have zero links before the first remote open and one
 attachment reference afterward. Dynamic detach/reattach is future work.
 
-The internal transport ABI is version 3. RFM WRITE/WRITLN submits its header and
+The internal transport ABI is version 4. RFM WRITE/WRITLN submits its header and
 payload together with `writev`, using one two-descriptor chain and one TX
 notification/completion per request. The source is copied into driver-owned
 buffers before submission; delayed completions after a timeout cannot access a
