@@ -1,0 +1,109 @@
+/* Execute packaged SCF, multiplexer and maintenance modules under IOMan.
+ * Device names are deliberately unrelated to the Pi drivers. */
+#include "abi.h"
+#include "io.h"
+#include "descriptor.h"
+#include "drivers/profile.h"
+extern unsigned char descriptor_module[],descriptor_end[],scf_module[],scf_end[],mux_module[],mux_end[],control_module[],control_end[];
+extern int q9a_ioman_start(void *,size_t,const struct q9a_io_dependencies *,struct q9a_io_ops *);
+static unsigned char io_state[Q9A_IO_STATE_SIZE] __attribute__((aligned(16)));
+static unsigned char heap[131072] __attribute__((aligned(4096)));
+static unsigned char control_data[4096] __attribute__((aligned(4096)));
+static size_t used;
+static unsigned starts[3],reads[3],writes[3],statuses,instances;
+static uint64_t input_ceiling;
+static Q9X_ModuleInfo desc_info,scf_info,mux_info,control_info;
+static unsigned char fake_images[3][96];
+static void *allocate(size_t size)
+{ size=(size+15)&~(size_t)15;if(size>sizeof(heap)-used) return 0;void *p=heap+used;used+=size;return p; }
+static void release(void *p,size_t size) {(void)p;(void)size;}
+static int equal(const char *a,const char *b) {while(*a && *a==*b) {a++;b++;}return *a==*b;}
+static int64_t fake(void *ctx,uint64_t op,uintptr_t a,uintptr_t b)
+{
+    unsigned n=(unsigned)(uintptr_t)ctx-1;(void)b;
+    if(op==Q9D_START) {starts[n]++;return ((struct q9a_driver_services *)a)->abi==Q9A_DRIVER_ABI?0:-1;}
+    if(op==Q9D_READ) return reads[n]++? -1:n==0?'k':'u';
+    if(op==Q9D_WRITE) {writes[n]++;return 0;}
+    if(op==Q9D_STATUS) {statuses++;unsigned char *p=(void *)a;for(size_t i=0;i<b;i++) p[i]=0;return 0;}
+    if(op==Q9D_STOP) return 0;
+    return -1;
+}
+static struct q9a_module_view view(unsigned char *image,unsigned char *end,Q9X_ModuleInfo *info)
+{ return (struct q9a_module_view){image,(size_t)(end-image),info->exec_offset,info->name_offset}; }
+static int link(void *ctx,const char *name,unsigned type,struct q9a_module_view *out)
+{
+    (void)ctx;
+    if(type==15 && equal(name,"ttyx")) *out=view(descriptor_module,descriptor_end,&desc_info);
+    else if(type==13 && equal(name,"scf")) *out=view(scf_module,scf_end,&scf_info);
+    else if(type==14 && equal(name,"scpicns")) *out=view(mux_module,mux_end,&mux_info);
+    else if(type==14 && equal(name,"servicex")) *out=view(control_module,control_end,&control_info);
+    else if(type==14 && equal(name,"inputx")) *out=(struct q9a_module_view){fake_images[0],96,88,92};
+    else if(type==14 && equal(name,"outputx")) *out=(struct q9a_module_view){fake_images[1],96,88,92};
+    else if(type==14 && equal(name,"mirrorx")) *out=(struct q9a_module_view){fake_images[2],96,88,92};
+    else return -221;
+    return 0;
+}
+static void unlink(void *ctx,const struct q9a_module_view *v) {(void)ctx;(void)v;}
+static int instantiate(void *ctx,const struct q9a_module_view *v,uint64_t ceiling,struct q9a_native_allocation *out)
+{
+    (void)ctx;instances++;
+    if(v->image==control_module) {
+        if(!q9a_driver_profile(control_module,&control_info) ||
+           !q9a_data_initialize(control_module,&control_info,control_data,sizeof(control_data),(uintptr_t)control_module,(uintptr_t)control_data)) return -205;
+        out->instance=(struct q9a_driver_instance){control_data,(q9a_driver_entry)(uintptr_t)(control_module+control_info.exec_offset)};
+    } else {
+        unsigned n;for(n=0;n<3 && v->image!=fake_images[n];n++) {}if(n==3) return -205;
+        if(n==0) input_ceiling=ceiling;
+        out->instance=(struct q9a_driver_instance){(void *)(uintptr_t)(n+1),fake};
+    }
+    return 0;
+}
+static unsigned acquisitions;
+static int unavailable(void *ctx,const char *name,unsigned type,uint64_t ceiling,struct q9a_driver_instance *out)
+{
+    (void)ctx;(void)ceiling;(void)out;
+    if(type==14 && equal(name,"outputx")) acquisitions++;
+    return -221;
+}
+static int quiet(void *ctx,const struct q9a_driver_instance *keep,size_t count)
+{ (void)ctx;(void)keep;(void)count;return 0; }
+static struct q9a_io_ops io;
+static int64_t dispatch(unsigned code,uint64_t path,void *buffer,uint64_t count,uint64_t argument)
+{
+    static unsigned token;
+    struct q9a_io_request r={.service=code,.pid=1,.path=path,.buffer=(uintptr_t)buffer,.count=count,.argument=argument,.token=++token};
+    return io.dispatch(io_state,&r);
+}
+int test(void)
+{
+    if(Q9X_ValidateModule(descriptor_module,descriptor_end-descriptor_module,&desc_info) ||
+       Q9X_ValidateModule(scf_module,scf_end-scf_module,&scf_info) ||
+       Q9X_ValidateModule(mux_module,mux_end-mux_module,&mux_info) ||
+       Q9X_ValidateModule(control_module,control_end-control_module,&control_info)) return 1;
+    /* Invoke the packaged driver directly: it must discover the descriptor's
+     * output dependency itself, report failure, and refuse a second start. */
+    unsigned char failed_state[Q9A_CHAR_STATE_SIZE] __attribute__((aligned(16)))={0};
+    struct q9a_module_view descriptor=view(descriptor_module,descriptor_end,&desc_info);
+    struct q9a_device_environment environment={.descriptor=&descriptor,.acquire=unavailable,.quiesce=quiet};
+    struct q9a_char_ops chars={0};struct q9a_device_config config={0};
+    q9a_char_init start=(q9a_char_init)(uintptr_t)(mux_module+mux_info.exec_offset);
+    if(start(failed_state,sizeof(failed_state),&config,&chars,&environment)!=-221 || acquisitions!=1) return 14;
+    if(start(failed_state,sizeof(failed_state),&config,&chars,&environment)!=-205 || acquisitions!=1) return 15;
+    struct q9a_io_dependencies deps={.allocate=allocate,.release=release,.path_limit=64,
+        .link_module=link,.unlink_module=unlink,.instantiate=instantiate,.services={Q9A_DRIVER_ABI,0,0}};
+    if(q9a_ioman_start(io_state,sizeof(io_state),&deps,&io) || io.fork(io_state,1,0,"/dd",0)) return 2;
+    __asm__ volatile("mov x28,#0x1234":::"memory");
+    int64_t path=dispatch(Q9A_I_OPEN,0,"/ttyx",0,3);if(path<0) return 3;
+    if(instances!=4 || input_ceiling!=0x40000000 || starts[0]!=1 || starts[1]!=1 || starts[2]!=1) return 4;
+    unsigned char c=0;
+    if(dispatch(Q9A_I_READ,path,&c,1,0)!=1 || c!='k') return 5;
+    if(dispatch(Q9A_I_READ,path,&c,1,0)!=1 || c!='u') return 6;
+    if(dispatch(Q9A_I_WRITE,path,"x",1,0)!=1 || writes[1]!=1 || writes[2]!=1) return 7;
+    io.diagnostic(io_state,'d');if(writes[1]!=2 || writes[2]!=2) return 8;
+    if(io.control(io_state,3) || statuses!=1 || writes[1]<=2) return 9;
+    if(io.control(io_state,2)!=-1) return 10; /* No firmware context in this test. */
+    if(dispatch(Q9A_I_CLOSE,path,0,0,0)) return 11;
+    path=dispatch(Q9A_I_OPEN,0,"/ttyx",0,3);if(path<0 || instances!=4) return 12;
+    uint64_t saved;__asm__ volatile("mov %0,x28":"=r"(saved));if(saved!=0x1234) return 13;
+    io.exit(io_state,1);return 0;
+}

@@ -7,8 +7,8 @@ import os
 import shutil
 import struct
 from module_format import seal, FORMAT_REVISION, MODULE_SYNC
-from device_descriptor import build_descriptor, build_remote_descriptor
-from system_image import DISK_COMMANDS, stage
+from device_descriptor import build_descriptor, build_remote_descriptor, build_block_descriptor
+from system_image import DISK_COMMANDS, PI_DISK_COMMANDS, stage
 import subprocess
 import sys
 
@@ -17,19 +17,28 @@ out = Path(sys.argv[1]).resolve()
 cc, ld = sys.argv[2:4]
 tools_root = Path(os.environ.get('Q9_TOOLS_ROOT', here.parents[2] / 'Q9-Tools')).resolve()
 port = tools_root / 'ports/arm64'
-canonical = {'mfree', 'mdir', 'procs', 'echo', 'sleep', 'dump', 'ident', 'tmode', 'dir', 'pwd', 'del', 'load', 'link', 'unlink', 'makdir', 'deldir', 'date'}
+tool_manifest=json.loads((port/'commands.json').read_text())
+canonical=set(tool_manifest)
 if not (port/'runtime.c').is_file():
     raise SystemExit('Q9-Tools ARM64 port not found; set Q9_TOOLS_ROOT to its checkout')
 folder = out / 'modules'
 folder.mkdir(exist_ok=True)
-programs = [('tkvirt', -1), ('rtvirt', -10), ('scpl011', -4), ('scf', -5), ('ioman', -6), ('rfm', -3), ('dwio', -8), ('sysgo', 24), ('q9sh', 0), ('version', 2), ('mfree', 3), ('mdir', 4),
+programs = [('platform', -17), ('tkvirt', -1), ('rtvirt', -10), ('scpl011', -4), ('scf', -5), ('ioman', -6), ('rfm', -3), ('dwio', -8), ('sysgo', 24), ('q9sh', 0), ('version', 2), ('mfree', 3), ('mdir', 4),
             ('procs', 5), ('uptime', 6), ('echo', 7), ('sleep', 8), ('fault', 9),
             ('reboot', 10), ('halt', 11), ('probe', 12), ('spin', 13), ('dump', 14), ('ident', 15), ('tmode', 19), ('dir', 21), ('pwd', 22), ('del', 23), ('load', 27), ('link', 28), ('unlink', 29), ('makdir', 30), ('deldir', 31), ('date', 32)]
+known={name for name,_ in programs}
+programs += [(name,-18) for name in tool_manifest if name not in known]
 disk_programs = [('diskhello', 25), ('diskother', 26)] if os.environ.get('Q9A_LOAD_TEST') == '1' else []
+if os.environ.get('Q9A_DEBUG_TEST')=='1': disk_programs += [('debugloop',-19),('debugguard',-20),('debugsleep',-21),('debugfp',-22)]
+if os.environ.get('Q9A_BOARD')=='pi400':
+    programs += [('update', 33),('usbstat',34),('sdinfo',35),('usbinstall',36)]
+    programs=[('tkbcm' if name=='tkvirt' else 'scpicns' if name=='scpl011' else name,command) for name,command in programs]
 programs += disk_programs
 if os.environ.get('Q9A_DHF') == '1': programs += [('dhfmgr', -3), ('dhfdrv', -8)]
 if os.environ.get('Q9A_RFM_TEST') == '1': programs += [('rfmcheck', 17), ('scfcheck', 18), ('optcheck', 20)]
-flags = ['--target=aarch64-none-elf', '-mcpu=cortex-a72', '-std=c11', '-O2', '-g',
+pi400=os.environ.get('Q9A_BOARD')=='pi400'
+disk_commands=tuple(dict.fromkeys((PI_DISK_COMMANDS if pi400 else DISK_COMMANDS)+tuple(tool_manifest)))
+flags = (['-DQ9A_SD_BOOT=1'] if os.environ.get('Q9A_BOOT_SOURCE')=='sd' else []) + (['-DQ9A_BOARD_PI400=1'] if pi400 else []) + ['--target=aarch64-none-elf', '-mcpu=cortex-a72', '-std=c11', '-O2', '-g',
          '-ffreestanding', '-fno-builtin', '-fno-stack-protector', '-fpie',
          '-fvisibility=hidden', '-fno-jump-tables', '-mgeneral-regs-only', '-mstrict-align',
          '-Wall', '-Wextra', '-Werror', '-ffixed-x28']
@@ -42,14 +51,17 @@ subprocess.run([cc, *flags, '-c', str(here/'programs/system_start.S'), '-o', str
 runtime_obj = folder/'tools_runtime.o'
 port_flags = ['-D__Q9_ARM64__=1', '-I'+str(port/'include'), '-I'+str(here)]
 subprocess.run([cc, *flags, *port_flags, '-c', str(port/'runtime.c'), '-o', str(runtime_obj)], check=True)
+extra_obj=folder/'tools_extra.o'
+subprocess.run([cc,*flags,*port_flags,'-c',str(port/'extra.c'),'-o',str(extra_obj)],check=True)
 for name, command in programs:
     if not re.fullmatch('[a-z][a-z0-9]*', name): raise SystemExit('module names must be lowercase')
-    source = here.parents[1]/'driver/timer/tkvirt/tkvirt.c' if name == 'tkvirt' else tools_root/'SYSTEM'/name/(name+'.c') if name in canonical else here/'programs'/('shell.c' if command == 0 else 'commands.c')
+    source = here.parents[1]/'driver/timer/tkvirt/tkvirt.c' if name in ('tkvirt','tkbcm') else tools_root/tool_manifest[name]['source'] if name in canonical else here/'programs'/('shell.c' if command == 0 else 'commands.c')
     obj, elf, image, module = [folder / (name + ext) for ext in ['.o', '.elf', '.bin', '.mod']]
+    if name == 'platform': source = here.parents[1]/'driver/system'/('pi400' if pi400 else 'virt')/'platform.c'
     if name == 'rtvirt': source = here.parents[1]/'driver/rtc/rtvirt/rtvirt.c'
     if name == 'ioman': source = here.parents[1]/'ioman/ioman_arm64/ioman.c'
     if name == 'scf': source = here.parents[1]/'manager/scf/scf_arm64/scf.c'
-    if name == 'scpl011': source = here.parents[1]/'driver/scf/scpl011/scpl011.c'
+    if name in ('scpl011','scpicns'): source = here.parents[1]/'driver/scf/scpicns/scpicns.c' if pi400 else here.parents[1]/'driver/scf/scpl011/scpl011.c'
     if name == 'dwio': source = here.parents[1]/'driver/remote/dwio/dwio.c'
     if name == 'rfm': source = here.parents[1]/'fileman/rfm/rfm.c'
     if name == 'dhfmgr': source = here.parents[1]/'fileman/dhf/dhfmgr.c'
@@ -57,17 +69,19 @@ for name, command in programs:
     if name == 'sysgo': source = here/'programs/sysgo.c'
     if name == 'optcheck': source = here/'tests/modules/optcheck.c'
     if name == 'scfcheck': source = here/'tests/modules/scfcheck.c'
+    if name == 'usbinstall': source = here/'programs/usbinstall.c'
     if name == 'rfmcheck': source = here/'tests/modules/rfmcheck.c'
     if name in ('diskhello','diskother'): source = here/'tests/modules/diskhello.c'
+    if name in ('debugloop','debugguard','debugsleep','debugfp'): source = here/'tests/modules'/(name+'.c')
     if name == 'spin': source = here/'tests/modules/spin.S'
-    extra = port_flags if name in canonical else ['-I'+str(here)] if name in ('tkvirt', 'rtvirt', 'rfm', 'scf', 'scpl011', 'ioman', 'dwio', 'dhfmgr', 'dhfdrv') else []
-    subprocess.run([cc, *flags, *extra, '-DQ9A_COMMAND='+str(command), '-c', str(source), '-o', str(obj)], check=True)
+    extra = port_flags if name in canonical else ['-I'+str(here)] if name in ('platform', 'tkvirt', 'tkbcm', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','dhfmgr','dhfdrv', 'ioman', 'dwio') else []
+    subprocess.run([cc, *[f for f in flags if name!='debugfp' or f!='-mgeneral-regs-only'], *extra, *(['-Wno-deprecated-non-prototype'] if name=='iso2kr' else []), '-DQ9A_COMMAND='+str(command), '-c', str(source), '-o', str(obj)], check=True)
     system_entry = folder/'system_start.o'
-    if name in ('rtvirt', 'rfm', 'scf', 'scpl011', 'ioman', 'dwio', 'dhfmgr', 'dhfdrv'):
+    if name in ('platform', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','dhfmgr','dhfdrv', 'ioman', 'dwio'):
         system_entry = folder/(name+'_start.o')
-        entry = {'rtvirt': 'q9a_rtc_start', 'rfm': 'q9a_rfm_start', 'scf': 'q9a_scf_start', 'scpl011': 'q9a_pl011_start', 'ioman': 'q9a_ioman_start', 'dwio': 'q9a_dwio_start', 'dhfmgr': 'q9a_dhfmgr_start', 'dhfdrv': 'q9a_dhfdrv_start'}[name]
+        entry = {'platform': 'q9a_platform_start', 'rtvirt': 'q9a_rtc_start', 'rfm': 'q9a_rfm_start', 'scf': 'q9a_scf_start', 'scpl011': 'q9a_pl011_start', 'scpicns': 'q9a_picns_start','dhfmgr': 'q9a_dhfmgr_start','dhfdrv': 'q9a_dhfdrv_start', 'ioman': 'q9a_ioman_start', 'dwio': 'q9a_dwio_start'}[name]
         subprocess.run([cc, *flags, '-DQ9A_SYSTEM_ENTRY='+entry, '-c', str(here/'programs/system_start.S'), '-o', str(system_entry)], check=True)
-    linked = [obj] if name == 'spin' else [system_entry if name in ('tkvirt', 'rtvirt', 'rfm', 'scf', 'scpl011', 'ioman', 'dwio', 'dhfmgr', 'dhfdrv') else folder/'start.o', obj]
+    linked = [obj] if name == 'spin' else [system_entry if name in ('platform', 'tkvirt', 'tkbcm', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','dhfmgr','dhfdrv', 'ioman', 'dwio') else folder/'start.o', obj]
     if name == 'dhfdrv':
         transfer = folder/'dhf_transfer.o'
         subprocess.run([cc, *flags, '-c', str(here.parents[1]/'driver/remote/dhf/dhf_transfer.c'), '-o', str(transfer)], check=True)
@@ -80,19 +94,20 @@ for name, command in programs:
         startup = folder/(name+'_crt.o')
         subprocess.run([cc, *flags, *port_flags, '-DQ9A_TOOL_NAME="'+name+'"', '-c', str(port/'start.c'), '-o', str(startup)], check=True)
         linked += [startup, runtime_obj]
+        if tool_manifest[name].get('extra'): linked.append(extra_obj)
     name_asm = folder/(name+'_name.S')
     name_obj = folder/(name+'_name.o')
     name_asm.write_text('.section .rodata.module_name, "a"\n.global q9a_module_name\nq9a_module_name:\n.asciz "'+name+'"\n')
     subprocess.run([cc, *flags, '-c', str(name_asm), '-o', str(name_obj)], check=True)
     linked.append(name_obj)
     subprocess.run([ld, '-m', 'aarch64elf', '-static', '--emit-relocs', '--no-relax', '-T',
-                    str(here/'programs'/('program.ld' if name in ('tkvirt','rtvirt','rfm','scf','scpl011','ioman','dwio','dhfmgr','dhfdrv') else 'shared_program.ld')), '-o', str(elf), *[str(x) for x in linked]], check=True)
+                    str(here/'programs'/('program.ld' if name in ('platform','tkvirt','tkbcm','rtvirt','rfm','scf','scpl011','scpicns','dhfmgr','dhfdrv','ioman','dwio') else 'shared_program.ld')), '-o', str(elf), *[str(x) for x in linked]], check=True)
     relocs = subprocess.check_output([readelf, '-r', str(elf)], text=True)
-    if name not in ('tkvirt','rtvirt','rfm','scf','scpl011','ioman','dwio','dhfmgr','dhfdrv'):
+    if name not in ('platform','tkvirt','tkbcm','rtvirt','rfm','scf','scpl011','scpicns','dhfmgr','dhfdrv','ioman','dwio'):
         from shared_module import build_shared
         rows=subprocess.check_output(['llvm-nm','-n',str(elf)],text=True).splitlines()
         symbols={r.split()[2]:int(r.split()[0],16) for r in rows if len(r.split())==3}
-        packed=build_shared(elf.read_bytes(),symbols['q9a_module_name'],stack_size=65536 if name=='deldir' else 16384)
+        packed=build_shared(elf.read_bytes(),symbols['q9a_module_name'],stack_size=tool_manifest[name].get('stack',16384) if name in canonical else 16384)
         module.write_bytes(packed);image.write_bytes(packed[88:])
         continue
     # A module can be loaded at any page-aligned address without absolute fixups.
@@ -116,14 +131,18 @@ for name, command in programs:
     bss_size = symbols['__bss_end'] - symbols['__bss_start']
     struct.pack_into('<HHI', header, 0, MODULE_SYNC, FORMAT_REVISION, size)
     struct.pack_into('<I', header, 0xc, name_offset)
-    system = name in ('tkvirt', 'rtvirt', 'rfm', 'scf', 'scpl011', 'ioman', 'dwio', 'dhfmgr', 'dhfdrv')
+    system = name in ('platform', 'tkvirt', 'tkbcm', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','dhfmgr','dhfdrv', 'ioman', 'dwio')
     if system and bss_size:
         raise SystemExit(f'{name} must keep mutable state in the kernel-provided operations block')
-    struct.pack_into('<HHHH', header, 0x10, 0x555, 0xe01 if name in ('scpl011', 'dwio', 'dhfdrv') else 0xd01 if name in ('rfm', 'scf', 'dhfmgr') else 0xc01 if system else 0x101, 0xa000 if system else 0x8000, 1)
+    struct.pack_into('<HHHH', header, 0x10, 0x555, 0xe01 if name in ('scpl011', 'scpicns','dhfdrv', 'dwio') else 0xd01 if name in ('rfm', 'scf','dhfmgr') else 0xc01 if system else 0x101, 0xa000 if system else 0x8000, 1)
     struct.pack_into('<I', header, 0x24, 0x58)
     struct.pack_into('<I', header, 0x2c, bss_size)
     struct.pack_into('<I', header, 0x30, 0 if system else 16384)
     module.write_bytes(seal(header + payload))
+if pi400:
+    driver_env=dict(os.environ,Q9_TOOLS_ROOT=str(tools_root))
+    subprocess.run([sys.executable,str(here/'tools_build_drivers.py'),str(out),cc,ld],check=True,env=driver_env)
+    programs += [('vidpi',-11),('usbhost',-12),('usbdev',-13),('sdpi',-14),('fatfm',-15),('maintpi',-16)]
 # A descriptor is constant data, not a callable program or system initializer.
 descriptor_path = Path(os.environ.get('Q9A_TERM_CONFIG', here.parents[1]/'driver/scf/scpl011/desc/term.json'))
 descriptor = json.loads(descriptor_path.read_text())
@@ -132,11 +151,11 @@ if name in {n for n, _ in programs} | {'init', 'kernel'}: raise SystemExit('dupl
 module = folder/(name+'.mod')
 module.write_bytes(build_descriptor(descriptor))
 programs.append((name, -7))
-default_dd = here.parents[1]/('driver/remote/dhf/desc/dd.json' if os.environ.get('Q9A_DHF') == '1' else 'driver/remote/dwio/desc/dd.json')
+default_dd = here/'pi400/native/dd.json' if pi400 else here.parents[1]/('driver/remote/dhf/desc/dd.json' if os.environ.get('Q9A_DHF') == '1' else 'driver/remote/dwio/desc/dd.json')
 remote_config = json.loads(Path(os.environ.get('Q9A_DD_CONFIG', default_dd)).read_text())
 name = remote_config['name']
 if name in {n for n, _ in programs} | {'init', 'kernel'}: raise SystemExit('duplicate remote descriptor name')
-module = folder/(name+'.mod'); module.write_bytes(build_remote_descriptor(remote_config))
+module = folder/(name+'.mod'); module.write_bytes(build_block_descriptor(remote_config) if pi400 else build_remote_descriptor(remote_config))
 programs.append((name,-9))
 # Further remote drives: Q9A_EXTRA_DEVICES lists descriptor files, separated like PATH. IOMan
 # attaches up to Q9A_REMOTE_DEVICES drives; a descriptor with the manager, driver and port of
@@ -159,25 +178,32 @@ config_path = Path(os.environ.get('Q9A_INIT_CONFIG', here/'init/default.json'))
 programs.append(('init', -2))
 # The kernel payload is emitted first by the loader build. Keep the remaining
 # image layout and directory registration order in the same functional groups.
-core_order = ['tkvirt', 'init', 'ioman', 'scf', 'scpl011', descriptor['name'],
-              'rfm', 'dwio', remote_config['name']] + extra_names + ['rtvirt']
+core_order = (['platform', 'tkbcm', 'init', 'ioman', 'fatfm', 'sdpi', remote_config['name'],
+               'scf', 'vidpi', 'usbhost', 'usbdev', 'maintpi', 'scpicns', descriptor['name'], 'sysgo', 'q9sh']
+              if pi400 else ['platform', 'tkvirt', 'init', 'ioman', 'scf', 'scpl011', descriptor['name'],
+                             'rfm', 'dwio', remote_config['name'], *extra_names, 'rtvirt'])
 by_name = dict(programs)
 programs = [(name, by_name[name]) for name in core_order] + [item for item in programs if item[0] not in core_order]
 built_names={name for name, _ in programs}
 resident_profile=os.environ.get('Q9A_RESIDENT_COMMANDS','core')
 if resident_profile not in ('core','all'): raise SystemExit('Q9A_RESIDENT_COMMANDS must be core or all')
-programs=[item for item in programs if item not in disk_programs and
-          (resident_profile=='all' or item[0] not in DISK_COMMANDS)]
-stage(out)
+programs=[item for item in programs if (not pi400 or item[0] not in ('rfm','dwio','rtvirt')) and item not in disk_programs and
+          (resident_profile=='all' or item[0] not in disk_commands)]
+stage(out, disk_commands)
+(out/'rootfs/arm64-tools.json').write_text(json.dumps({
+    'installed':{name:tool_manifest[name]['source'] for name in tool_manifest},
+    'unavailable':json.loads((port/'unsupported.json').read_text())},indent=2)+'\n')
 assembly = ['.section .rodata.bootmodules, "a"']
 for name, _ in programs:
     module = folder/(name+'.mod')
     assembly += ['.balign 4096', f'module_{name}:', f'.incbin "{module}"', f'module_{name}_end:']
 assembly += ['.balign 8', '.global q9a_boot_modules', 'q9a_boot_modules:']
 for name, _ in programs: assembly += [f'.quad module_{name}, module_{name}_end, 0xa647']
-assembly += ['.global q9a_boot_info', 'q9a_boot_info:', '.quad 0x5141424f4f543031', f'.quad {len(programs)}', '.quad q9a_boot_modules']
+assembly += ['.global q9a_boot_info', 'q9a_boot_info:', '.quad 0x5141424f4f543031', f'.quad {len(programs)}', '.quad q9a_boot_modules', '.quad 0']
 # Avoid leaving obsolete modules from earlier build profiles in the output.
 for obsolete in folder.glob('*.mod'):
     if obsolete.stem not in built_names: obsolete.unlink()
 (out/'bootmodules.S').write_text('\n'.join(assembly)+'\n')
-print(f'Built {len(programs)} ARM64 Q9 boot modules; staged {len(DISK_COMMANDS)} disk commands in {out / "rootfs/DD/CMDS"}')
+print(f'Built {len(programs)} ARM64 Q9 boot modules; staged {len(disk_commands)} disk commands in {out / "rootfs/DD/CMDS"}')
+
+(out/'bootmodules.json').write_text(json.dumps([name for name, _ in programs], indent=2)+'\n')

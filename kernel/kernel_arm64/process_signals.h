@@ -13,7 +13,7 @@ static uint32_t pending_deadly(const struct process *p)
 }
 static void deliver_signal(struct process *p)
 {
-    if (p->signal_mask || !p->signal_count || p->signal_depth == MAX_INTERCEPT_DEPTH) return;
+    if (p->debug_stopped || p->signal_mask || !p->signal_count || p->signal_depth == MAX_INTERCEPT_DEPTH) return;
     uint32_t code=p->signals[p->signal_head];
     if (!p->intercept || !inside(p->frame.sp, 0, (uintptr_t)p->stack+512, p->stack_size-512) || (p->frame.sp & 15)) {
         end_process(p,code); return;
@@ -30,10 +30,11 @@ static void deliver_signal(struct process *p)
 static void interrupt_reads(struct process *p, uint32_t code)
 {
     io.cancel(io_state,p->pid);discard_module_file(p);
-    if (p->state==Q9A_READING || p->io_pending==2) {
+    if (p->state==Q9A_READING || p->io_pending==2 || (p->debug_stopped && p->debug_saved_state==Q9A_READING)) {
         if(p->io_pending==2) p->frame.pc+=4;
         p->frame.x[0]=(uint64_t)(int64_t)(p->io_legacy ? -1 : -233);
-        p->frame.x[1]=code; p->io_pending=p->read_events=0; make_ready(p);
+        p->frame.x[1]=code; p->io_pending=p->read_events=0;
+        if(p->debug_stopped) p->debug_saved_state=Q9A_READY;else make_ready(p);
     }
     for (uint32_t i=0;i<p->signal_depth;i++) {
         struct intercept_context *saved=&p->intercepts[i];
@@ -62,6 +63,9 @@ static int queue_signal(struct process *p, uint32_t code)
 {
     if (code==Q9A_S_KILL) { end_process(p,code); return 0; }
     if (code==Q9A_S_WAKE) {
+        if(p->debug_stopped && p->debug_saved_state==Q9A_SLEEPING) {
+            p->frame.x[0]=0;p->frame.x[1]=code;p->debug_saved_state=Q9A_READY;return 0;
+        }
         if (p->state==Q9A_SLEEPING) {
             p->frame.x[0]=0; p->frame.x[1]=code; make_ready(p);
         } else if (p->state==Q9A_SUSPENDED) make_ready(p);
@@ -71,6 +75,14 @@ static int queue_signal(struct process *p, uint32_t code)
     if (p->signal_count>=capacity || (code>=32 && p->signal_count==capacity-1 && !pending_deadly(p))) return -233;
     p->signals[(p->signal_head+p->signal_count++)%MAX_SIGNALS]=code;
     if (code<32) interrupt_reads(p,code);
+    if(p->debug_stopped) {
+        if(code<32 && (p->debug_saved_state==Q9A_SLEEPING || p->debug_saved_state==Q9A_WAITING)) {
+            p->frame.x[0]=(uint64_t)(int64_t)(p->debug_saved_state==Q9A_WAITING && p->wait_id?-233:0);
+            p->frame.x[1]=code;p->frame.x[2]=p->debug_saved_state==Q9A_WAITING?wait_remaining(p):0;
+            p->debug_saved_state=Q9A_READY;
+        }
+        return 0;
+    }
     if (p->state==Q9A_SLEEPING || p->state==Q9A_WAITING) {
         p->frame.x[0]=(uint64_t)(int64_t)(p->state==Q9A_WAITING && p->wait_id ? -233 : 0);
         p->frame.x[1]=(p->state==Q9A_SLEEPING || p->wait_id) ? code : 0;

@@ -1,0 +1,75 @@
+/* Firmware mailbox framebuffer console, used before any OS or USB host exists. */
+#include <stdint.h>
+#include "framebuffer.h"
+#define REG32(a) (*(volatile uint32_t *)(uintptr_t)(a))
+static struct q9_framebuffer screen;
+static unsigned int virtual_height;
+#ifdef Q9A_DRIVER_MODULE
+#include "drivers/native.h"
+static struct q9a_driver_services services;
+#define display_mailbox services.mailbox
+#else
+extern int q9_pi_mailbox(volatile uint32_t *);
+#define display_mailbox q9_pi_mailbox
+#endif
+static int display_offset(void *context,unsigned int y,unsigned int *actual)
+{
+    (void)context;
+    volatile uint32_t request[8] __attribute__((aligned(16)))={32,0,0x48009,8,8,0,y,0};
+    if(!display_mailbox(request) || request[4]!=0x80000008 || request[5] ||
+       request[6]>virtual_height-screen.height) return 0;
+    *actual=request[6];return *actual==y;
+}
+static int allocate_screen(unsigned requested_height)
+{
+    volatile uint32_t request[35] __attribute__((aligned(16)))={
+        140,0,0x48003,8,8,1024,768,0x48004,8,8,1024,requested_height,
+        0x48005,4,4,32,0x48006,4,4,1,0x48009,8,8,0,0,
+        0x40001,8,8,4096,0,0x40008,4,0,0,0};
+    if(!display_mailbox(request) || !request[28] || !request[29] || !request[33]) return 0;
+    uintptr_t address=request[28]&0x3fffffffU;
+    unsigned int width=request[5],height=request[6],pitch=request[33]/4;
+    virtual_height=request[11];
+    if(!address || width<640 || width>4096 || height<480 || height>2160 || pitch<width ||
+        (request[33]&3) || request[15]!=32 || virtual_height<height ||
+        (uint64_t)pitch*virtual_height*4>request[29]) return 0;
+    /* Keep video memory outside the kernel arena: firmware allocations must
+     * lie wholly inside the GPU reservation obtained before driver startup. */
+    volatile uint32_t gpu[8] __attribute__((aligned(16)))={32,0,0x10006,8,0,0,0,0};
+    if(!display_mailbox(gpu) || gpu[4]!=0x80000008 || address<gpu[5] ||
+       (uint64_t)address+request[29]>(uint64_t)gpu[5]+gpu[6]) return 0;
+    q9_fb_init(&screen,(volatile uint32_t *)address,width,height,pitch,virtual_height,0,display_offset);
+    return screen.pixels!=0;
+}
+void q9_pi_video_init(void)
+{
+    screen.pixels=0;
+    volatile uint32_t power[8] __attribute__((aligned(16)))={32,0,0x28001,8,8,3,3,0};
+    (void)display_mailbox(power);
+    if(!allocate_screen(1536) && !allocate_screen(768)) return;
+#if Q9A_PI_DEBUG
+    const char *status=screen.panning?"HDMI circular scrolling enabled\r\n":"HDMI copy scrolling fallback\r\n";
+    while(*status) q9_fb_put(&screen,(unsigned char)*status++);
+#endif
+}
+void q9_pi_video_put(unsigned char c)
+{
+    q9_fb_put(&screen,c);
+}
+
+#ifdef Q9A_DRIVER_MODULE
+int64_t q9a_driver_dispatch(void *data,uint64_t operation,uintptr_t a,uintptr_t b)
+{
+    (void)data;(void)b;
+    switch(operation) {
+    case Q9D_START:
+        if(!a || ((const struct q9a_driver_services *)a)->abi!=Q9A_DRIVER_ABI) return -1;
+        services=*(const struct q9a_driver_services *)a;
+        if(!services.mailbox) return -1;
+        q9_pi_video_init();return screen.pixels?0:-1;
+    case Q9D_WRITE: q9_pi_video_put((unsigned char)a);return 0;
+    case Q9D_STOP: q9_fb_cursor(&screen,0);return 0;
+    default:return -1;
+    }
+}
+#endif

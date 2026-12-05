@@ -1,0 +1,5 @@
+#ifndef Q9_BCM_DEFINES_H
+#define Q9_BCM_DEFINES_H
+#define USB_OTG_GLOBAL_BASE 0xfe980000UL
+#define USB_IRQn 105
+#endif

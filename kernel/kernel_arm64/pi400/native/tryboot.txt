@@ -1,0 +1,14 @@
+# One-time standalone Q9 boot. Normal config.txt and Linux remain unchanged.
+[all]
+arm_64bit=1
+kernel=q9pi400.img
+kernel_address=0x80000
+auto_initramfs=0
+enable_gic=1
+enable_uart=1
+init_uart_clock=48000000
+disable_overscan=1
+hdmi_force_hotplug=1
+gpu_mem=64
+dtoverlay=disable-bt
+dtoverlay=dwc2,dr_mode=peripheral

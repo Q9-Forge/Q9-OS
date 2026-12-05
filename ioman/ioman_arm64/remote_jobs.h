@@ -17,6 +17,7 @@ static struct q9a_rfm_job *remote_job(struct remote_device *r,unsigned int opera
     switch(operation) {
     case Q9R_READ:case Q9R_READLN:case Q9R_WRITE:case Q9R_WRITLN:
     case Q9R_INFO:case Q9R_DESCRIPTOR:data_size=count;break;
+    case Q9R_SETSTAT:if(argument==Q9A_SS_RENAME) data_size=count;break;
     default:break;
     }
     size_t name_size=0;
@@ -32,7 +33,7 @@ static struct q9a_rfm_job *remote_job(struct remote_device *r,unsigned int opera
     j->value=value;j->mode=mode;j->permissions=permissions;j->initial_size=initial_size;
     j->name_size=name_size;j->name=name_size?(char *)(j+1)+data_size:0;
     if(name_size) memcpy(j->name,name,name_size);
-    if(count && (operation==Q9R_WRITE || operation==Q9R_WRITLN)) memcpy(j->data,s->buffer,count);
+    if(count && (operation==Q9R_WRITE || operation==Q9R_WRITLN || (operation==Q9R_SETSTAT && argument==Q9A_SS_RENAME))) memcpy(j->data,s->buffer,count);
     p->pending=j;p->pending_device=r;r->ops.submit(r->manager_state,j);return j;
 }
 static int finish_remote(struct state *s,struct q9a_rfm_job *j,void *buffer,unsigned int count,uint32_t *value)
@@ -164,7 +165,13 @@ static Q9IOMAN_Status remote_operate(void *ctx,Q9IOMAN_u16 path,Q9IOMAN_Operatio
     case Q9IOMAN_OP_WRITE:operation=Q9R_WRITE;count=arg0;break;
     case Q9IOMAN_OP_WRITE_LINE:operation=Q9R_WRITLN;count=arg0;break;
     case Q9IOMAN_OP_SEEK:operation=Q9R_SEEK;argument=arg0;break;
-    case Q9IOMAN_OP_SET_STATUS:operation=Q9R_SETSTAT;argument=arg0;break;
+    case Q9IOMAN_OP_SET_STATUS:
+        operation=Q9R_SETSTAT;argument=arg0;
+        if(arg0==Q9A_SS_RENAME) {
+            if(arg1!=sizeof(struct q9a_rename) || !s->buffer) return status(s,-225);
+            count=arg1;
+        }
+        break;
     case Q9IOMAN_OP_GET_STATUS:
         argument=arg0;operation=Q9R_STATUS;
         if(arg0==Q9A_SS_FDINFO) {

@@ -21,6 +21,9 @@ struct process {
     struct process *queue_prev, *queue_next;
     struct frame frame;
     uint32_t pid, parent, state, status, waiting, read_events, slice_remaining;
+    uint32_t debugger,debug_stopped,debug_reason,debug_saved_state;
+    uint32_t debug_step,debug_skip,debug_continue,debug_syscall;
+    uint64_t debug_syndrome,debug_far,debug_breakpoints[4];
     uint32_t owner;
     uint16_t priority, age;
     uint64_t wake, wait_deadline;

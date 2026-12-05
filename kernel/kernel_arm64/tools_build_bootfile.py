@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""Build q9boot: kernel first, followed by the selected startup modules."""
+from pathlib import Path
+import json
+import sys
+from module_format import crc24, CRC_RESIDUE
+
+
+def build(out):
+    names=json.loads((out/'bootmodules.json').read_text())
+    images=[(out/'kernel.mod').read_bytes()]
+    images.extend((out/'modules'/(name+'.mod')).read_bytes() for name in names)
+    for image in images:
+        if crc24(image)!=CRC_RESIDUE:
+            raise ValueError('invalid module CRC')
+    # Kernel places modules on pages in 1..2 MiB, reserving its first page
+    # for the handoff and directory. The loader itself only bounds file size.
+    if len(images)>128 or sum((len(m)+4095)&~4095 for m in images)>0xff000:
+        raise ValueError('boot modules exceed kernel bootstrap placement area')
+    data=b''.join(images)
+    (out/'q9boot').write_bytes(data)
+    (out/'rootfs/DD/q9boot').write_bytes(data)
+    print(f'Built q9boot: {len(data)} bytes, kernel + {len(names)} startup modules')
+
+if __name__=='__main__':
+    build(Path(sys.argv[1]).resolve())

@@ -108,3 +108,19 @@ to x28-relative ADDs, allowing one immutable code image to serve different
 private data bases. This execution model requires ABI 0xa647; it does not imply
 ARM32 binary compatibility. See `process_data.h`, `shared_module.py`, and ABI.md
 for the supported profile and rejection rules.
+
+## ARM64 compiler and packager contract
+
+This document defines the module tables together with ABI.md, which defines the
+ARM64 process ABI and x28 private-data base. Changes to either contract require
+coordinated loader, linker and packager changes and mixed QCC/Clang tests.
+
+Compile all objects with hidden visibility (`-fvisibility=hidden`); external data
+and address-taken function declarations must also have hidden visibility. GOT-based
+code references are rejected rather than left pointing at unrelocated addresses.
+`build_shared` supports `R_AARCH64_LDST128_ABS_LO12_NC` (299) for immutable SIMD
+constants and private data, including its x28-relative ADRP conversion. Private data
+is limited to 16 MiB; successful allocation also depends on available RAM.
+
+The kernel retains FP/SIMD state across exceptions, scheduling and debugger stops.
+Kernel code remains compiled with `-mgeneral-regs-only`; EL0 code may use FP/SIMD.

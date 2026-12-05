@@ -1,5 +1,6 @@
 /* ARM64 execution layer: EL0 processes, timer-preemptive scheduling and Q9 modules. */
 #include "abi.h"
+#include "boot_environment.h"
 #include "boot_info.h"
 #include "system.h"
 #include "sleep.h"
@@ -10,15 +11,24 @@
 #include "module_format.h"
 #include "module_native.h"
 #include "process_data.h"
+#include "drivers/profile.h"
 #include "q9x86_arena.h"
 #include "q9x86_moddir.h"
 #include "q9x86_errno.h"
 #include "q9x86_string.h"
 
 #include "process.h"
+#include "debug_abi.h"
+static void debug_stop(struct process *,unsigned,uint64_t);
 extern void q9a_puts(const char *);
-extern int q9a_getchar(void);
+extern void q9a_early_putchar(unsigned char);
+extern const void *q9a_boot_context(void);
+extern void q9a_set_console(void (*)(void *,unsigned char),void *);
 extern void q9a_power(uint64_t);
+extern void q9a_idle(void);
+extern int q9a_firmware_call(volatile uint32_t *);
+extern const struct q9a_boot_environment *q9a_environment(void);
+extern void q9a_platform_set(const struct q9a_platform_ops *);
 extern void q9a_vectors(void);
 extern void q9a_switch_fiber(struct q9a_fiber *,const struct q9a_fiber *);
 extern void q9a_enter_user(struct frame *) __attribute__((noreturn));
@@ -39,14 +49,10 @@ static struct q9a_ticker_ops ticker;
 static struct q9a_rtc_ops rtc;
 static uint64_t wall_base_us, wall_tick;
 static int wall_running;
-static unsigned char remote_state[Q9A_REMOTE_DEVICES][Q9A_RFM_STATE_SIZE] __attribute__((aligned(16)));
 static const char *startup[4];
 static Q9X_InitConfig init_config;
-static unsigned char driver_state[32] __attribute__((aligned(16)));
 static struct q9a_io_ops io;
 static unsigned char io_state[Q9A_IO_STATE_SIZE] __attribute__((aligned(16)));
-static unsigned char scf_state[Q9A_SCF_STATE_SIZE] __attribute__((aligned(16)));
-static unsigned char transport_state[Q9A_REMOTE_DEVICES][Q9A_DWIO_STATE_SIZE] __attribute__((aligned(16)));
 static uint64_t clock_ticks, tick_deadline;
 void q9a_kernel_fault(void) __attribute__((noreturn));
 
@@ -134,6 +140,8 @@ static int64_t io_service(const struct q9a_io_request *request)
 #include "runtime_devices.h"
 
 #include "runtime_clock.h"
+
+#include "process_debug.h"
 
 void q9a_kernel_fault(void)
 {

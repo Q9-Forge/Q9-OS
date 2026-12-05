@@ -51,7 +51,7 @@ int main(int argc, char **argv) {
     size_t n = fread(image, 1, sizeof(image), f); fclose(f);
     struct q9a_module_view view = {image, n, q9a_read32(image+36), q9a_read32(image+12)};
     struct q9a_descriptor d;
-    int valid = q9a_module_integrity(image, n) && q9a_descriptor_parse(&view, &d);
+    int valid = q9a_module_integrity(image, n) && q9a_descriptor_parse(&view, &d) && q9a_descriptor_bindings(&view, &d);
     if (valid != atoi(argv[2])) return 3;
     if (!valid) return 0;
     /* IOMan init/fork must not consult any terminal configuration or module. */
@@ -83,7 +83,7 @@ int main(int argc, char **argv) {
     if(retained!=1) return 36; /* Only the expanded PID pointer table survives. */
     if (strcmp(d.manager,"scf") || strcmp(d.driver,"scpl011") || d.device.port != 0x09000000 || d.device.irq != 33) return 4;
     void *state = malloc(Q9A_SCF_STATE_SIZE); if (!state) return 5;
-    struct stream stream = {0}; struct q9a_char_ops driver = {Q9A_IO_ABI, &stream, input, output};
+    struct stream stream = {0}; struct q9a_char_ops driver = {Q9A_IO_ABI, &stream, input, output, 0};
     struct q9a_file_ops ops;
     if (q9a_scf_start(state, Q9A_SCF_STATE_SIZE, &driver, &d.path, &d.unit, &ops) || ops.open(state, 0, 3)) return 6;
     unsigned char bytes[32]; stream.input = (const unsigned char *)"ab\bcd\r"; stream.length = 6;
@@ -140,7 +140,15 @@ subprocess.run([cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I'+str(root), s
                 str(root.parents[1]/'ioman/ioman_68k/q9ioman.c'), '-o', str(out/'check')], check=True)
 config = json.loads((root.parents[1]/'driver/scf/scpl011/desc/term.json').read_text())
 base = build_descriptor(config)
-fixtures = {'good': base}
+bound_config=dict(config,bindings={'input':{'module':'testinput','memory_limit':1073741824},
+                                  'output':{'module':'testoutput'},'mirror':{'module':'testmirror'}})
+bound=build_descriptor(bound_config)
+fixtures = {'good': base, 'bindings': bound}
+extension=struct.unpack_from('<I',bound,88+68)[0]
+for name, offset, value in [('binding-version',extension,99),('binding-count',extension+4,5),
+                          ('binding-name',extension+8,len(bound)),('binding-reserved',extension+12,1),
+                          ('binding-range',88+68,len(bound)-4)]:
+    m=bytearray(bound);struct.pack_into('<I',m,offset,value);fixtures[name]=seal(m)
 for name, offset, value in [('version',128,2),('size',132,0),('path-bounds',136,len(base)),
                             ('unit-bounds',140,len(base)),('manager-bounds',104,len(base)),('driver-bounds',108,len(base)),
                             ('class',112,2),('unit-number',96,1),('bad-map',168,99)]:
@@ -149,5 +157,5 @@ for name, offset in [('unsupported-page-pause',690),('unsafe-string',176),('unsu
     m=bytearray(base); m[offset]=1; fixtures[name]=seal(m)
 for name, data in fixtures.items():
     path=out/(name+'.mod');path.write_bytes(data)
-    subprocess.run([str(out/'check'), str(path), '1' if name == 'good' else '0'],check=True)
+    subprocess.run([str(out/'check'), str(path), '1' if name in ('good','bindings') else '0'],check=True)
     print('PASS descriptor '+name)

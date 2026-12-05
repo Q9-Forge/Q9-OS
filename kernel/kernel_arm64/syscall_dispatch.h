@@ -17,12 +17,24 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
     uint64_t operation = f->x[8], a = f->x[0], b = f->x[1];
     int reschedule = operation == Q9A_YIELD;
     f->x[0] = (uint64_t)-1;
+    if ((syndrome >> 26) != 0x15 && current->debugger) {
+        unsigned ec=(unsigned)(syndrome>>26);
+        current->frame=original;
+        if(ec==0x32 && current->debug_continue) {
+            current->debug_continue=current->debug_skip=current->debug_step=current->debug_syscall=0;
+            current->frame.pstate&=~(UINT64_C(1)<<21);
+            make_ready(current);return schedule();
+        }
+        debug_stop(current,ec==0x30 || ec==0x3c?Q9DBG_BREAKPOINT:ec==0x32?Q9DBG_STEPPED:Q9DBG_FAULT,syndrome);
+        return schedule();
+    }
     if ((syndrome >> 26) != 0x15) {
         q9a_puts("Q9 ARM64: process fault; child terminated\r\n");
         end_process(current, 128 + (uint32_t)(syndrome >> 26));
         return schedule();
     }
     switch (operation) {
+    case Q9A_DEBUG: f->x[0]=(uint64_t)debug_service(a,b);break;
     case Q9A_TIME:
         f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_BPADDR;
         if (b || !user_range((void *)a,sizeof(struct q9a_time),1)) break;
@@ -63,7 +75,7 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         if (b || a>UINT32_MAX) break;
         struct process *target=(operation==Q9A_SSPD && !a)?current:find_process((uint32_t)a);
         f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_IPRCID;
-        if (!target || target->state==Q9A_ZOMBIE || (operation==Q9A_APROC && target==current)) break;
+        if (!target || target->state==Q9A_ZOMBIE || target->debugger || (operation==Q9A_APROC && target==current)) break;
         if (!superuser(current->owner) && current->owner!=target->owner) {
             if (operation==Q9A_APROC) f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT;
             break;
@@ -92,8 +104,13 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
     }
     case Q9A_TICKS: f->x[0] = ticks(); break;
     case Q9A_POWER:
+        if(a>=2) {
+            if(a>UINT32_MAX) {f->x[0]=(uint64_t)(int64_t)-225;break;}
+            if(!superuser(current->owner)) { f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT;break; }
+            f->x[0]=(uint64_t)(int64_t)io.control(io_state,(uint32_t)a);break;
+        }
         q9a_puts(a ? "Rebooting.\r\n" : "Shutting down.\r\n");
-        q9a_power(a ? 0x84000009 : 0x84000008); break;
+        q9a_power(a ? Q9A_POWER_RESET : Q9A_POWER_OFF); break;
     default: break;
     }
     if(retry && current->pid==entered_pid && current->state && current->state==Q9A_RUNNING &&
@@ -110,12 +127,20 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
             current->io_request.buffer=original.x[0];current->io_request.count=1;
         } else if(operation==Q9A_WRITE) {
             current->io_request.buffer=original.x[0];current->io_request.count=original.x[1];
-        } else if(operation==Q9A_FORK || operation==Q9A_CHAIN) {
-            current->io_request.buffer=original.x[0];current->io_request.count=sizeof(struct q9a_fork_request);
+        } else if(operation==Q9A_FORK || operation==Q9A_CHAIN || operation==Q9A_DEBUG) {
+            current->io_request.buffer=original.x[0];current->io_request.count=operation==Q9A_DEBUG?sizeof(struct q9a_debug_request):sizeof(struct q9a_fork_request);
         }
         if(operation!=Q9A_READ) current->read_events=0;
         current->io_pending=2;set_state(current,Q9A_READING);
     }
+    if(current->pid==entered_pid && current->state==Q9A_RUNNING && current->debugger && current->debug_step) {
+        if(current->debug_continue) {
+            current->debug_continue=current->debug_skip=current->debug_step=current->debug_syscall=0;
+            current->frame.pstate&=~(UINT64_C(1)<<21);
+        } else debug_stop(current,Q9DBG_STEPPED,syndrome);
+    }
+    if(current->pid==entered_pid && current->debugger && current->debug_step &&
+       (current->state==Q9A_SLEEPING || current->state==Q9A_WAITING || current->state==Q9A_READING)) current->debug_syscall=1;
     if (current->pid==entered_pid && current->state && current->state!=Q9A_ZOMBIE) deliver_signal(current);
     if (current->pid == entered_pid && current->state) current->system_cycles += counter() - entered_at;
     /* A completed service keeps its remaining time slice. Blocking, explicit

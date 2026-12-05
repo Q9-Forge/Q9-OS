@@ -34,21 +34,41 @@ static void unlink_io_module(void *context, const struct q9a_module_view *view)
         Q9X_ModDirUnlink(&directory, &modules[i]); return;
     }
 }
+#include "drivers/low_memory.h"
+static int instantiate_io_module(void *context,const struct q9a_module_view *view,
+                                 uint64_t ceiling,struct q9a_native_allocation *out)
+{
+    (void)context;
+    Q9X_ModDirEntry *m=0;
+    for(unsigned i=0;i<directory.capacity;i++) if(modules[i].module==view->image) { m=&modules[i];break; }
+    if(!m || !q9a_driver_profile(m->module,&m->info)) return -205;
+    size_t size=(size_t)m->info.data_size+4095;void *allocation=0;
+    uint32_t error=q9a_allocate_below(arena,&size,&allocation,ceiling?ceiling:UINTPTR_MAX);
+    if(error) return -(int)error;
+    memset(allocation,0,size);
+    uintptr_t base=((uintptr_t)allocation+4095)&~(uintptr_t)4095;
+    if(!q9a_data_initialize(m->module,&m->info,(void *)base,m->info.data_size,(uintptr_t)m->module,base)) {
+        system_release(allocation,size);return -205;
+    }
+    *out=(struct q9a_native_allocation){{(void *)base,(q9a_driver_entry)(uintptr_t)(m->module+m->info.exec_offset)},allocation,size};
+    return 0;
+}
 static void start_ioman(void)
 {
     struct q9a_io_dependencies deps = {.switch_fiber=q9a_switch_fiber,.counter=counter,.allocate=system_allocate, .release=system_release, .link_module = link_io_module,
-        .unlink_module = unlink_io_module, .driver_state = driver_state, .driver_size = sizeof(driver_state),
-        .console_state = scf_state, .remote_state = remote_state, .remote_size = sizeof(remote_state[0]),
-        .transport_state = transport_state, .transport_size = sizeof(transport_state[0]),
-        .remote_count = Q9A_REMOTE_DEVICES, .path_limit = init_config.paths};
+        .unlink_module=unlink_io_module,.instantiate=instantiate_io_module,.path_limit=init_config.paths,.remote_count=Q9A_REMOTE_DEVICES,
+        .services={Q9A_DRIVER_ABI,0,q9a_early_putchar},.boot_context=q9a_boot_context(),.system_device=init_config.system_device};
+    deps.services.mailbox=q9a_firmware_call;
     Q9X_ModDirEntry *m = require_io_module(init_config.ioman, Q9X_MT_SYSTEM);
     q9a_io_init init = (q9a_io_init)(uintptr_t)(m->module + m->info.exec_offset);
     if (init(io_state, sizeof(io_state), &deps, &io) || io.abi != Q9A_IO_ABI ||
         !ticker_function((uintptr_t)io.fork, m) || !ticker_function((uintptr_t)io.exit, m) ||
         !ticker_function((uintptr_t)io.cancel, m) || !ticker_function((uintptr_t)io.dispatch, m) || !ticker_function((uintptr_t)io.poll,m) ||
-        !ticker_function((uintptr_t)io.ready,m) || !ticker_function((uintptr_t)io.interrupt,m) || !ticker_function((uintptr_t)io.abandon,m)) {
+        !ticker_function((uintptr_t)io.ready,m) || !ticker_function((uintptr_t)io.interrupt,m) || !ticker_function((uintptr_t)io.abandon,m) ||
+        !ticker_function((uintptr_t)io.diagnostic,m) || !ticker_function((uintptr_t)io.control,m)) {
         q9a_puts("Q9 ARM64: invalid console descriptor or attachment\r\n"); q9a_kernel_fault();
     }
+    q9a_set_console(io.diagnostic,io_state);
 }
 
 static void start_ticker(void)

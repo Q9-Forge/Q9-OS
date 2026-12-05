@@ -5,11 +5,14 @@
 #define Q9A_DESCRIPTOR_H
 #include "io.h"
 #include "module_bytes.h"
+enum { Q9_BIND_INPUT,Q9_BIND_OUTPUT,Q9_BIND_MIRROR,Q9_BIND_CONTROL,Q9_BIND_COUNT };
+struct q9a_device_binding { char module[32];uint64_t ceiling; };
 struct q9a_descriptor {
     char manager[32], driver[32];
     struct q9a_device_config device;
     struct q9a_scf_path_options path;
     struct q9a_scf_lu_options unit;
+    struct q9a_device_binding bindings[Q9_BIND_COUNT];
 };
 static inline int q9a_desc_range(uint32_t off, uint32_t count, uint32_t end)
 { return off >= 88 && off <= end && count <= end-off; }
@@ -46,12 +49,35 @@ static inline int q9a_descriptor_parse(const struct q9a_module_view *v, struct q
     if (!q9a_desc_name(d->manager, m, q9a_read32(c+16), names, v->name) ||
         !q9a_desc_name(d->driver, m, q9a_read32(c+20), names, v->name)) return 0;
     d->device.irq = q9a_read32(c+56); d->device.baud = q9a_read32(c+60); d->device.clock = q9a_read32(c+64);
-    if (q9a_read32(c+68)) return 0;
     uint8_t *bytes = (uint8_t *)&d->path;
     for (size_t i = 0; i < sizeof(d->path); i++) bytes[i] = m[path+i];
     bytes = (uint8_t *)&d->unit;
     for (size_t i = 0; i < sizeof(d->unit); i++) bytes[i] = m[unit+i];
     return q9a_scf_options_valid(&d->path, &d->unit);
+}
+/* Driver-specific extension parsing; IOMan only parses the common descriptor. */
+static inline int q9a_descriptor_bindings(const struct q9a_module_view *v,struct q9a_descriptor *d)
+{
+    const uint8_t *m=v->image,*c=m+v->entry;
+    uint32_t names=v->entry+72+sizeof(d->path)+sizeof(d->unit);
+    uint32_t bindings=q9a_read32(c+68);
+    for(unsigned i=0;i<Q9_BIND_COUNT;i++) { d->bindings[i].module[0]=0;d->bindings[i].ceiling=0; }
+    if(bindings) {
+        if(bindings<names || !q9a_desc_range(bindings,72,v->name) ||
+           q9a_read32(m+bindings)!=1 || q9a_read32(m+bindings+4)!=Q9_BIND_COUNT) return 0;
+        for(unsigned i=0;i<Q9_BIND_COUNT;i++) {
+            const uint8_t *binding=m+bindings+8+i*16;
+            uint32_t name=q9a_read32(binding);
+            if(q9a_read32(binding+4)) return 0;
+            d->bindings[i].ceiling=q9a_read64(binding+8);
+            if(name) {
+                if(!q9a_desc_name(d->bindings[i].module,m,name,names,bindings)) return 0;
+            } else if(d->bindings[i].ceiling) return 0;
+        }
+        if((!d->bindings[Q9_BIND_INPUT].module[0] && !d->bindings[Q9_BIND_MIRROR].module[0]) ||
+           (!d->bindings[Q9_BIND_OUTPUT].module[0] && !d->bindings[Q9_BIND_MIRROR].module[0])) return 0;
+    }
+    return 1;
 }
 struct q9a_remote_descriptor { char manager[32], driver[32], root[33]; struct q9a_device_config device; };
 static inline int q9a_remote_descriptor_parse(const struct q9a_module_view *v, struct q9a_remote_descriptor *d)
@@ -81,4 +107,19 @@ static inline int q9a_remote_descriptor_parse(const struct q9a_module_view *v, s
     return d->device.timeout_ms && d->device.timeout_ms<=5000 && d->device.slots && d->device.slots<=32 && d->device.stride;
 }
 
+/* Q9 native block descriptor: dd_com + explicit primary partition number. */
+struct q9a_block_descriptor { char manager[32],driver[32];uint32_t partition,mode; };
+static inline int q9a_block_descriptor_parse(const struct q9a_module_view *v,struct q9a_block_descriptor *d)
+{
+    if(!v || v->size<92 || v->size>UINT32_MAX || !q9a_desc_range(v->entry,72,v->name) || v->name>=v->size-4) return 0;
+    const uint8_t *m=v->image,*c=m+v->entry;
+    if(q9a_read64(c) || q9a_read16(c+8) || q9a_read16(c+10)!=40 || q9a_read16(c+12)!=1 ||
+       q9a_read16(c+24)!=3 || q9a_read16(c+26) || q9a_read32(c+28) || q9a_read32(c+32) ||
+       q9a_read32(c+36) || q9a_read32(c+40)!=3 || q9a_read32(c+44)!=72 ||
+       q9a_read32(c+52) || q9a_read32(c+56) || q9a_read32(c+60) || q9a_read32(c+64) || q9a_read32(c+68)) return 0;
+    d->mode=q9a_read16(c+14);d->partition=q9a_read32(c+48);
+    return d->mode && d->mode<=3 && d->partition>=1 && d->partition<=4 &&
+        q9a_desc_name(d->manager,m,q9a_read32(c+16),v->entry+72,v->name) &&
+        q9a_desc_name(d->driver,m,q9a_read32(c+20),v->entry+72,v->name);
+}
 #endif

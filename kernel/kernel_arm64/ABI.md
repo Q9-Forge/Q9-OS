@@ -49,26 +49,46 @@ may be loaded from disk through Q$Load or the fork fallback.
 
 ## Kernel system module and boot handoff
 
-`kernel.mod` uses the same header/tag/parity/CRC contract. Its entry offset
-is taken from the linked `_start` symbol rather than assumed to be 0x58.
-Its preferred physical load address, `0x40200000`, is held in the
-loader bundle profile alongside the AArch64 execution ABI tag, outside the
-module header. The loader requires that address; relocating the kernel is not
-implemented. M$Data at 0x2c is the zero-filled BSS extent after the image;
-M$Stack at 0x30 reserves 64 KiB following it. The file/BSS boundary is aligned
-to 16 bytes. Kernel mutable state lives outside the checksummed image in BSS.
+`kernel.mod` uses the portable revision-2 header, parity and CRC. There is
+one ARM64 kernel binary for Pi and QEMU. It is linked at zero, with an entry
+offset of `0x800`, and must be loaded on a 4096-byte boundary. The two loaders
+currently use `0x00200000` and `0x40200000`; neither address is a kernel constant.
 
-QEMU loads `q9boot.elf` at `0x40080000`. The loader validates the system module,
-copies it and initializes its BSS/stack reservation, publishes instructions
-to the instruction cache, and calls its recorded entry in EL1. x0 points to
-`q9a_boot_info` (`boot_info.h`): magic 0x5141424f4f543031, count, and a pointer
-to start/end/ABI records for boot module images. The table and boot module images
-remain resident in the boot region below `0x40200000`; the kernel checks their
-ranges before validation/registration. The kernel has one permanent directory
-link and cannot be forked as a user program.
+The kernel's immutable image includes the initialized-data load copy. Writable
+state is at load-base + `0x200000`; BSS and the 64 KiB kernel stack are reserved
+by the common linker layout. M$Data describes the runtime extent following the
+file image and M$Stack describes the stack. The native profile at `0x58` is
+`<QII`: magic `0x315049434b394151`, fixup count, reserved zero, followed by sorted
+32-bit offsets into initialized writable data. Each record identifies an aligned
+64-bit pointer to which entry adds the actual image base. The build rejects
+absolute code relocations and fixups outside writable data. No executable or
+checksummed bytes are changed at entry. M$IDATA and M$IDREF remain zero for
+this kernel-specific profile; user and device module data tables are unchanged.
 
-These are draft ARM64 boot/module extensions, not claims that a 68k or x86
-kernel can run unchanged under this loader.
+At EL1 entry, x0 points to `q9a_boot_info` (`boot_info.h`), and x1 points to
+`q9a_boot_environment` (`boot_environment.h`). The latter has a magic, ABI and
+structure size, physical loader/stream/module bounds, an opaque firmware context,
+and up to 64 sorted page-aligned usable memory ranges. An optional loader-owned
+`activate_memory` callback enables platform MMU/cache mappings after the kernel
+validates and places boot modules; its entry must be inside the loader region. Loaders exclude firmware,
+boot images, module scratch, kernel state and stacks from those ranges. The
+kernel rejects unsupported contracts and memory overlapping known boot regions.
+The raw-stream magic makes count a byte length and modules a byte-buffer pointer;
+the kernel checks every module and builds the normal start/end/ABI directory.
+The legacy embedded loader can still supply the ordinary module directory.
+
+A system module named `platform` exports `q9a_platform_init`. It fills a
+versioned `q9a_platform_ops` with idle, power/reset and optional firmware-call
+callbacks. The kernel validates callback addresses against the module and holds
+a permanent link. IOMan receives the optional firmware service without the
+kernel knowing its hardware meaning. Timer and interrupt-controller operations
+remain in the init-selected ticker module. The platform module has no user
+syscall interface. The kernel itself contains no board-selection conditionals,
+firmware parser, device registers, or fixed physical link address.
+
+The kernel has one permanent directory link and cannot be forked as a user
+program. These are native ARM64 contracts, not a claim that a 68k or x86 kernel
+can run unchanged under this loader.
 
 ## Service entry
 
@@ -1162,3 +1182,60 @@ appends when the tail's age is at least the incoming age. Under the default
 zero minimum/maximum policy, saturating aging preserves this ordering, so
 make_ready omits a redundant reorder pass. Configured minimum/capped policies
 keep it. Scheduler behavior and program interfaces are unchanged.
+
+
+### Q9 SS_RENAME extension (0x5139)
+
+`I$SetStt` takes an open directory path in x0, SS_RENAME in x1, a pointer to
+`struct q9a_rename` in x2 and its exact 128-byte size in x3. The structure holds
+two NUL-terminated 64-byte leaf names. IOMan copies this input into the owned
+file-manager job. fatfm renames a closed regular file within that directory,
+refusing overwrite, open source files, directory sources and path traversal.
+Success returns zero; unsupported managers return their unsupported-status error.
+
+### Descriptor-owned Pi console dependencies (native I/O ABI 16)
+
+IOMan opens the device descriptor and attaches its named manager and driver.
+The character driver receives the resident descriptor view and generic module
+acquisition and quiescence services. IOMan does not interpret the Pi console's
+input, output, mirror or control bindings. `scpicns` reads those extensions,
+acquires and starts the auxiliary modules, owns their instances, and provides
+byte I/O and control callbacks. It also selects which instances remain active
+until a RAM-update handoff. Rebuild the kernel, IOMan, SCF and character drivers
+together for this ABI change.
+
+## Native user-process debugger
+
+`Q9A_DEBUG` (0xf8) takes x0 pointing to `q9a_debug_request` and x1 equal to
+its exact structure size. `debug_abi.h` defines the versioned native ARM64
+interface; this is not a Microware F_DEBUG or F_SYSDBG binary ABI. Launch
+copies the bounded pathname/parameter data and creates a child stopped at
+entry, before it can execute. Disk loads use the normal asynchronous loader
+and retry path. Status returns the saved EL0 registers and target memory bounds.
+
+All requests require that the target belongs to this debugger and is its child,
+with the usual owner/superuser check. Register and memory edits require a stop.
+PC must remain in the primary module's code; SP must be aligned inside the
+private stack. PSTATE is never writable through the API. Memory transfers are
+bounded to 4096 bytes and validated on both sides; writes can reach only the
+target's private data, stack and owned allocations, never shared text or kernel
+memory. Clearing/changing hardware breakpoints also requires a stop.
+
+On every exception return the kernel restores DBGBVR/DBGBCR slots for only the
+selected debug target, with EL0-only matching. Other contexts have those slots
+disabled. MDSCR/SS controls single-step; breakpoint step-over temporarily disables
+matching, executes one instruction, then restores breakpoints. Lower-EL debug
+exceptions stop only the debug target. Other EL0 faults stop for inspection with
+PC/ESR/FAR, while ordinary non-debugged faults retain their existing behavior.
+A step across a blocking syscall stops after completion, before the next user
+instruction. Pauses preserve the prior waiting/I/O state for continuation.
+
+Signals remain queued during a stop; kill still ends the target. Ordinary
+activation cannot bypass a debug stop. On debugger death the kernel terminates
+its remaining targets, preventing stranded suspended processes. The utility
+reaps target exit status through the ordinary wait service.
+
+Verify with `python3 tests/debug_test.py`: real QEMU breakpoints and steps,
+blocking SVC completion, unchanged shared text, another instance of the same
+module, target ownership, rejected ranges/register edits, pending signals,
+fault inspection, pause/continue, and debugger-death cleanup.

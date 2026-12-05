@@ -36,7 +36,7 @@ struct q9a_identity {
 _Static_assert(sizeof(struct q9a_identity)==16, "identity ABI");
 #define Q9A_FORK 40
 #define Q9A_MAX_PARAMS 4096U
-/* Largest extra memory a fork may request: the whole 16 MiB allocator region (kernel.ld). */
+/* Largest extra memory a fork may request: 16 MiB (subject to available loader-supplied RAM). */
 #define Q9A_MAX_EXTRA_MEMORY 0x1000000U
 struct q9a_fork_request {
     uint64_t mod_name, params;
@@ -88,6 +88,9 @@ _Static_assert(offsetof(struct q9a_fork_params,params)==24, "fork entry register
 #define Q9A_PERM_DEFAULT 0x113U /* owner rw, group/public read */
 #define Q9A_SS_SIZE 2U
 #define Q9A_SS_ATTR 0x1cU
+/* Q9 extension: rename a closed file within an open directory. */
+#define Q9A_SS_RENAME 0x5139U
+struct q9a_rename { char old_name[64], new_name[64]; };
 #define Q9A_I_DELETE 0x87
 #define Q9A_I_CHDIR 0x86
 #define Q9A_MODE_EXEC 4U

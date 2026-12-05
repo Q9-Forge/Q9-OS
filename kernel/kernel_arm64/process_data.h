@@ -6,7 +6,7 @@
 #include "q9x86_module.h"
 #include "module_bytes.h"
 
-/* Largest static data area of a module: the whole 16 MiB allocator region (kernel.ld). */
+/* Largest static data area of a module: 16 MiB (subject to available loader-supplied RAM). */
 #define Q9A_MAX_MODULE_DATA 0x1000000U
 struct pd_cursor { uint32_t pos, upper, remaining, last, seen; };
 /* -1 malformed, 0 terminator, 1 reference. Lists must be sorted and unique. */

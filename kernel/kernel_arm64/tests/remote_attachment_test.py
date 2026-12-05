@@ -14,7 +14,10 @@ out=root/'build/remote-attachment-test'
 subprocess.run(['sh',str(root/'build.sh'),str(out)],check=True,env={**os.environ,'Q9A_RESIDENT_COMMANDS':'all'})
 elf=(out/'q9boot.elf').read_bytes(); dd=(out/'modules/dd.mod').read_bytes()
 rows=subprocess.check_output(['llvm-nm','-n',str(out/'q9boot.elf')],text=True).splitlines()
-address=next(int(r.split()[0],16) for r in rows if len(r.split())==3 and r.split()[2]=='module_dd')
+address=next(int(r.split()[0],16) for r in rows if len(r.split())==3 and r.split()[2]=='q9boot_file')
+stream=(out/'q9boot').read_bytes()
+assert stream.count(dd)==1
+address+=stream.index(dd)
 phoff=struct.unpack_from('<Q',elf,32)[0];step,count=struct.unpack_from('<HH',elf,54)
 location=None
 for i in range(count):

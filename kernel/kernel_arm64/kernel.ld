@@ -1,27 +1,28 @@
+/* One page-relocatable ARM64 image for every board. */
 ENTRY(_start)
 SECTIONS
 {
-    /* QEMU virt RAM begins at 0x40000000; leave room for its device tree. */
-    . = 0x40200000;
+    . = 0;
     .module_header : { KEEP(*(.module_header)) }
+    . = 0x800;
     .text : { KEEP(*(.text.boot)) *(.text .text.*) }
+    ASSERT(_start == 0x800, "fixed raw-boot entry moved")
     .rodata : ALIGN(16) { *(.rodata .rodata.*) }
-    .data : ALIGN(16) { *(.data .data.*) BYTE(0); . = ALIGN(. + 4, 16) - 4;
-        __module_crc = .; LONG(0); }
-    .bss (NOLOAD) : ALIGN(16) {
-        __bss_start = .;
-        *(.bss .bss.*) *(COMMON)
-        . = ALIGN(16);
-        __bss_end = .;
+    __data_load = ALIGN(., 16);
+    .data 0x200000 : AT(__data_load) {
+        __data_start = .; *(.data .data.*) . = ALIGN(8);
+        __got_start = .; *(.got) __got_end = .; BYTE(0); . = ALIGN(16); __data_end = .;
     }
-    .stack (NOLOAD) : ALIGN(16) {
-        . += 0x10000;
-        __stack_top = .;
+    .image_crc (__data_load + SIZEOF(.data)) : AT(__data_load + SIZEOF(.data)) {
+        . = ALIGN(. + 4, 4096) - 4; __module_crc = .; LONG(0);
     }
+    __image_end = .;
+    .bss __image_end (NOLOAD) : AT(__image_end) {
+        __bss_start = .; *(.bss .bss.*) *(COMMON) . = ALIGN(16);
+    }
+    ASSERT(ADDR(.bss) + SIZEOF(.bss) <= 0x200000, "kernel BSS overlaps initialized state")
+    __bss_end = __data_end;
+    .stack __data_end (NOLOAD) : AT(__data_end) { . += 0x10000; __stack_top = .; }
+    ASSERT(__stack_top < 0x600000, "kernel exceeds reserved bootstrap window")
     /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) }
-    /* Allocator region: 16 MiB of RAM above the 2 MiB kernel window. Both ends are
-       2 MiB aligned so the identity map can grant it with whole blocks. */
-    __q9a_heap_start = 0x40400000;
-    __q9a_heap_end = __q9a_heap_start + 0x1000000;
-    ASSERT(__stack_top <= __q9a_heap_start, "kernel overlaps the allocator region")
 }

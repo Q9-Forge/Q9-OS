@@ -34,7 +34,7 @@ def expect(marker, start=0):
     while marker not in log[start:]:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            raise AssertionError(f'timed out waiting for {marker!r}')
+            raise AssertionError(f'timed out waiting for {marker!r}; console tail: {bytes(log[-2000:])!r}')
         for key, _ in selector.select(remaining):
             data = os.read(key.fileobj.fileno(), 4096)
             if not data:
@@ -141,17 +141,17 @@ try:
     command(b'help\r', b'shell: command & | wait | kill pid | exit')
     command(b'version\r\n', b'Q9 ARM64 0.2')
     baseline = command(b'  mem  \r', b'Current total free RAM:')
-    assert b'K-bytes' in baseline and b'Total RAM at startup:' not in baseline
+    assert b' MB' in baseline and b'Total RAM at startup:' not in baseline
     baseline = command(b'mfree -e\r', b'Free memory map:')
     initial_free = sum(size for _, size in memory_map(baseline))
-    assert b'16384.00 K-bytes' in baseline and b'0.02 K-bytes' in baseline
+    assert initial_free > 100*1024*1024, baseline
     names = command(b'mdir\r', b'Module Directory')
     assert b'Addr ' not in names and all(name in names for name in [b'kernel', b'tkvirt', b'q9sh', b'term'])
     directory = command(b'mdir -e\r', b'Module name')
     check_columns(directory, 'mdir')
     rows = module_rows(directory)
-    assert list(rows)[:10] == [b'kernel', b'tkvirt', b'init', b'ioman', b'scf', b'scpl011', b'term', b'rfm', b'dwio', b'dd'], list(rows)
-    assert all(row[4] == (b'Sys' if name == b'rtvirt' else b'Prog') for name, row in list(rows.items())[10:])
+    assert list(rows)[:11] == [b'kernel', b'platform', b'tkvirt', b'init', b'ioman', b'scf', b'scpl011', b'term', b'rfm', b'dwio', b'dd'], list(rows)
+    assert all(row[4] == (b'Sys' if name == b'rtvirt' else b'Prog') for name, row in list(rows.items())[11:])
     assert b'q9kernel' not in rows
     assert rows[b'kernel'][4:] == [b'Sys', b'a000', b'1', b'1', b'kernel']
     assert rows[b'tkvirt'][4:] == [b'Sys', b'a000', b'1', b'1', b'tkvirt']
@@ -178,6 +178,13 @@ try:
     command(b'dump -m init 99999\r', b'offset outside module')
     command(b'dump -m init garbage\r', b'invalid starting offset')
     command(b'dump /dd/test\r', b'unable to open')
+    # First /dd use lazily allocates the resident RFM and DWIO workspaces.
+    # Check the exact one-time cost, then keep testing for per-process leaks.
+    attached_free = sum(size for _, size in memory_map(command(b'mfree -e\r', b'Free memory map:')))
+    assert initial_free-attached_free == 4*(24576+16384), (initial_free, attached_free)
+    initial_free = attached_free
+    command(b'dump /dd/test\r', b'unable to open')
+    assert_free(initial_free)
     after_dump = module_rows(command(b'mdir -e\r', b'Module name'))
     assert after_dump[b'init'][7] == b'1' and after_dump[b'dump'][7] == b'0'
     descriptor = command(b'ident -m term\r', b'Descriptor off:')

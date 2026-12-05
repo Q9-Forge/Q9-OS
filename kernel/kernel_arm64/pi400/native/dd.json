@@ -1,0 +1,7 @@
+{
+  "name": "dd",
+  "manager": "fatfm",
+  "driver": "sdpi",
+  "partition": 1,
+  "mode": 3
+}

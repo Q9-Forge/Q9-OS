@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Real Mac protocol + receiver + FAT manager, with independent disk verification."""
+from pathlib import Path
+import importlib.util, os, shutil, struct, subprocess, sys, tempfile, zlib
+here=Path(__file__).resolve().parents[2];root=here.parents[1]
+sys.path.insert(0,str(here/'pi400/native'))
+import install_tool
+from install_tool import InstallSerial, install, plan
+from update_tool import package
+spec=importlib.util.spec_from_file_location('fixture',here/'tests/fatfm/manager_test.py')
+fixture=importlib.util.module_from_spec(spec);spec.loader.exec_module(fixture)
+first,total,fatsz=fixture.first,fixture.total,fixture.fatsz
+base=(first+32+2*fatsz)*512
+old=b'previous bootfile'
+def seed():
+    image=fixture.disk_image()
+    def entry(at,name,cluster,size,attr):
+        image[at:at+11]=name;image[at+11]=attr
+        struct.pack_into('<H',image,at+26,cluster);struct.pack_into('<I',image,at+28,size)
+    entry(base,b'Q9BOOT     ',3,len(old),32)
+    entry(base+32,b'CMDS       ',4,0,16)
+    entry(base+1024,b'.          ',4,0,16);entry(base+1056,b'..         ',0,0,16)
+    image[base+512:base+512+len(old)]=old
+    for fat in range(2):
+        for c in (3,4):struct.pack_into('<I',image,(first+32+fat*fatsz)*512+c*4,0xfffffff)
+    return image
+
+def files(image):
+    fat=first*512+32*512
+    def chain(c):
+        out=bytearray();seen=set()
+        while c<0xffffff8:
+            assert 2<=c<total and c not in seen;seen.add(c)
+            out+=image[base+(c-2)*512:base+(c-1)*512]
+            c=struct.unpack_from('<I',image,fat+c*4)[0]&0xfffffff
+        return out
+    result={}
+    def walk(c,parent):
+        parts={};data=chain(c)
+        for at in range(0,len(data),32):
+            e=data[at:at+32]
+            if not e[0]:break
+            if e[0]==229:parts={};continue
+            if e[11]==15:
+                parts[e[0]&31]=bytes(e[1:11]+e[14:26]+e[28:32]);continue
+            if parts:
+                name=b''.join(parts[n] for n in sorted(parts)).decode('utf-16le').split('\0')[0].rstrip('\uffff');parts={}
+            else:
+                name=e[:8].decode().rstrip();ext=e[8:11].decode().rstrip()
+                if ext:name+='.'+ext
+            if name in ('.','..') or e[11]&8:continue
+            child=(struct.unpack_from('<H',e,20)[0]<<16)|struct.unpack_from('<H',e,26)[0]
+            path=(parent+name).lower()
+            if e[11]&16:walk(child,path+'/')
+            else:result[path]=bytes(chain(child)[:struct.unpack_from('<I',e,28)[0]]) if child else b''
+    walk(2,'');return result
+
+class Pipe(InstallSerial):
+    def __init__(self,p):self.p=p;self.fd=p.stdout.fileno();self.buffer=bytearray()
+    def write(self,data):self.p.stdin.write(data);self.p.stdin.flush()
+
+with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
+    tmp=Path(tmp);exe=tmp/'test';disk=tmp/'disk.img'
+    env=dict(os.environ)
+    if sys.platform=='darwin':env['SDKROOT']=subprocess.check_output(['xcrun','--show-sdk-path'],text=True).strip()
+    subprocess.run([shutil.which('clang') or 'cc','-std=c11','-O1','-g','-Wall','-Wextra','-Werror',
+        '-fsanitize=address,undefined','-DQ9_INSTALL_TEST','-I'+str(here),'-I'+str(here/'tests/install'),
+        str(here/'tests/install/install_test.c'),str(here/'programs/usbinstall.c'),
+        str(root/'fileman/fatfm/fatfm.c'),str(root/'fileman/fatfm/vendor/ff.c'),
+        str(root/'fileman/fatfm/vendor/ffunicode.c'),'-o',str(exe)],check=True,env=env)
+    for mode in ('normal','unchanged','same-size-changed','boot-handoff','crc-error','disk-error','commit-error','truncated','bad-name'):
+        disk.write_bytes(seed())
+        p=subprocess.Popen([str(exe),str(disk),mode],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        link=Pipe(p)
+        try:
+            if mode=='normal':
+                items=plan(sys.argv[1]);messages=[];install(link,items,progress=messages.append)
+                for name,data in items:
+                    assert f'Uploading {name}: 0%' in messages
+                    assert f'Uploading {name}: 100%' in messages
+                    assert messages.index(f'Uploading {name}: 100%')<messages.index(f'Installed {name}')
+            elif mode=='unchanged':
+                messages=[]
+                assert install(link,[('q9boot',old)],package(bytes.fromhex('df4f03d5')+bytes(60)),progress=messages.append)==0
+                assert 'Unchanged: q9boot' in messages and not any(m.startswith('Uploading ') for m in messages)
+            elif mode=='same-size-changed':
+                items=[('q9boot',b'X'*len(old))]
+                assert install(link,items,progress=lambda s:None)==1
+            elif mode=='boot-handoff':
+                packet=package(bytes.fromhex('df4f03d5')+bytes(60))
+                calls=[];original=install_tool.transfer
+                install_tool.transfer=lambda connection,payload:calls.append((connection,payload))
+                try:install(link,[('q9boot',b'new boot bytes')],packet,progress=lambda s:None)
+                finally:install_tool.transfer=original
+                assert calls==[(link,packet)]
+            elif mode in ('disk-error','commit-error'):
+                try:install(link,[('q9boot',b'new boot bytes')],progress=lambda s:None)
+                except ValueError:pass
+                else:raise AssertionError('failure not reported')
+            else:
+                link.write(b'HELLO\r');link.expect(b'Q9INSTALL READY 4')
+                if mode=='bad-name':
+                    link.write(b'FILE 00000001 00000000 CMDS/../bad\r')
+                else:
+                    link.write(b'FILE 00000004 00000000 q9boot\r');link.expect(b'Q9INSTALL SEND')
+                    if mode=='crc-error':
+                        link.write(b'00000000\r');link.acknowledge('q9boot',100)
+                if mode!='truncated':
+                    try:link.expect(b'Q9INSTALL INSTALLED')
+                    except ValueError:pass
+                    else:raise AssertionError('invalid input accepted')
+        finally:
+            p.stdin.close();code=p.wait(timeout=20);errors=p.stderr.read().decode()
+        assert code==(0 if mode in ('normal','unchanged','same-size-changed','boot-handoff') else 1),(mode,code,errors)
+        after=disk.read_bytes();fixture.check_fats(after);actual=files(after)
+        if mode in ('normal','same-size-changed'):
+            for name,data in items:assert actual[name.lower()]==data,name
+            assert actual['q9boot.old']==old
+        elif mode=='boot-handoff':
+            assert actual['q9boot']==b'new boot bytes'
+        else:
+            assert actual['q9boot']==old,(mode,actual.keys())
+            if mode in ('unchanged','crc-error','truncated','bad-name'):assert after==seed()
+        print('PASS',mode)
+print('USB SD installer protocol, FAT writes/readback, backups and failure handling passed')

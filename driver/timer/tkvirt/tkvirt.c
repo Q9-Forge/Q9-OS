@@ -1,8 +1,9 @@
 /* tkvirt: QEMU virt GICv2 + nonsecure physical ARM timer, EL1 system module. */
 #include "system.h"
+#include "platform.h"
 #include <stdint.h>
-#define GICD ((uintptr_t)0x08000000)
-#define GICC ((uintptr_t)0x08010000)
+#define GICD ((uintptr_t)Q9A_GICD_BASE)
+#define GICC ((uintptr_t)Q9A_GICC_BASE)
 #define TIMER_IRQ 30U
 #define REG32(base, offset) (*(volatile uint32_t *)((base) + (offset)))
 
@@ -36,6 +37,15 @@ int q9a_ticker_start(uint32_t hz, struct q9a_ticker_ops *ops)
        Only the timer PPI is enabled; UART input is polled by the scheduler. */
     REG32(GICD, 0) = 0;
     REG32(GICC, 0) = 0;
+#ifdef Q9A_BOARD_PI400
+    unsigned int banks=(REG32(GICD,4)&31U)+1;
+    for(unsigned int i=0;i<banks;i++) {
+        REG32(GICD,0x180+4*i)=0xffffffff;
+        REG32(GICD,0x280+4*i)=0xffffffff;
+        REG32(GICD,0x380+4*i)=0xffffffff;
+    }
+    REG32(GICD,0x80)=0xffffffff;
+#endif
     REG32(GICD, 0x180) = 1U << TIMER_IRQ;
     REG32(GICD, 0x280) = 1U << TIMER_IRQ;
     *(volatile uint8_t *)(GICD + 0x400 + TIMER_IRQ) = 0x80;
