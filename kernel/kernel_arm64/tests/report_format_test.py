@@ -1,5 +1,19 @@
 #!/usr/bin/env python3
-"""Exercise canonical ARM64 report formatting with deterministic snapshots."""
+#--------------------------------------------------------------------------------------------------
+# File:         report_format_test.py
+#
+# Description:  Verify ARM64 process and memory report formatting.
+# Owner:        cla / afoe
+# Version:      0.11
+#
+# This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+#
+# Edition History
+#---------+-----+--------------------------------------------------------------------------+------
+# Date    | Ver.| Description                                                              | By
+#---------+-----+--------------------------------------------------------------------------+------
+# 26-12-05| 0.11| Update zero-owner output to its native 0.0 representation                   | luc
+#---------+-----+--------------------------------------------------------------------------+------
 from pathlib import Path
 import os
 import shutil
@@ -13,6 +27,7 @@ out.mkdir(parents=True, exist_ok=True)
 for name in ('process.h', 'types.h'):
     shutil.copyfile(tools/'ports/arm64/include'/name, out/name)
 shutil.copyfile(root/'abi.h', out/'abi.h')
+shutil.copyfile(root/'execution_profile.h', out/'execution_profile.h')
 (out/'snapshots.c').write_text(r'''
 #include <string.h>
 #include <process.h>
@@ -42,6 +57,14 @@ for tool in ('procs', 'mfree'):
     subprocess.run([cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-D__Q9_ARM64__=1',
         '-I'+str(out), str(tools/'SYSTEM'/tool/(tool+'.c')), str(out/'snapshots.c'), '-o', str(out/tool)], check=True)
 
+#--------------------------------------------------------------------------------------------------
+# Function:     run
+# Description:  Run one report command and check its exit status.
+# Parameter:    tool                                 command name
+#               *args                                command-line arguments
+#               status                               expected status
+# Return:       bytes                                output with normalized line endings
+#--------------------------------------------------------------------------------------------------
 def run(tool, *args, status=0):
     result = subprocess.run([str(out/tool), *args], capture_output=True)
     assert result.returncode == status, (tool, args, result.stdout, result.stderr)
@@ -50,24 +73,24 @@ def run(tool, *args, status=0):
 regular = run('procs')
 rows = [line.split() for line in regular.splitlines() if line.split() and line.split()[0].isdigit()]
 assert len(rows) == 6 and [r[6] for r in rows] == [b'a', b'*', b'w', b'w', b's', b'z']
-assert all(r[2:5] == [b'-', b'128', b'2.25k'] and r[7:9] == [b'01:00.06', b'1:01:01'] for r in rows)
+assert all(r[2:5] == [b'0.0', b'128', b'2.25k'] and r[7:9] == [b'01:00.06', b'1:01:01'] for r in rows)
 assert rows[-1][5] == b'130' and all(r[5] == b'0' for r in rows[:-1])
 assert len([line for line in run('procs','2').splitlines() if line.split() and line.split()[0].isdigit()]) == 1
 alternate = run('procs','-a')
 assert b'CPU Time' not in alternate and b'F$calls' in alternate
-assert all(line.split()[2:8] == [b'-',b'5',b'3',b'Sleep',b'17',b'33']
+assert all(line.split()[2:8] == [b'0',b'5',b'3',b'Sleep',b'17',b'33']
     for line in alternate.splitlines() if line.split() and line.split()[0].isdigit())
 both = run('procs','-bx')
 assert b'CPU Time' in both and b'F$calls' in both and both.count(b'Preemptions 7') == 6
 run('procs','1junk',status=1)
 run('procs','4294967296',status=1)
 run('procs','99',status=1)
-assert run('mfree').strip() == b'Current total free RAM:     1.01 K-bytes'
+assert run('mfree').strip() == b'Current total free RAM:     1.01 KB'
 summary = run('mfree','-s')
-assert b'0.02 K-bytes' in summary and b'2048.00 K-bytes' in summary and b'Free memory map:' not in summary
+assert b'16 B' in summary and b'2.00 MB' in summary and b'Free memory map:' not in summary
 extended = run('mfree','-e')
 assert b'Number of memory segments: 2' in extended and b'Segment Address' in extended
-assert b'$0000000040200300 $0000000000000010 0.02 K-bytes' in extended
-assert b'$0000000040500000 $00000000000003ff 1.00 K-bytes' in extended
+assert b'$0000000040200300 $0000000000000010 16 B' in extended
+assert b'$0000000040500000 $00000000000003ff 1023 B' in extended
 assert b'Color' not in extended and b'Prio' not in extended
-print('PASS OS-9 process tables, states, filtering, times, counters and memory report rounding/map sizes')
+print('PASS Q9 process tables, states, filtering, times, counters and memory report rounding/map sizes')
