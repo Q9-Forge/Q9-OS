@@ -5,7 +5,9 @@
 #include <stddef.h>
 #include "scf_options.h"
 #include "rfm.h"
-#define Q9A_IO_ABI 13U
+#include "drivers/native.h"
+#define Q9A_IO_ABI 16U
+#define Q9A_CHAR_STATE_SIZE 4096U
 #define Q9A_IO_STATE_SIZE 16384U
 #define Q9A_SCF_STATE_SIZE 65536U
 #define Q9A_IO_AGAIN (-256)
@@ -20,9 +22,20 @@ struct q9a_char_ops {
     void *state;
     int (*read)(void *);
     void (*write)(void *, unsigned char);
+    int (*control)(void *, uint32_t);
 };
 struct q9a_device_config { uint64_t port; uint32_t irq, baud, clock, mode, timeout_ms, slots, stride; };
-typedef int (*q9a_char_init)(void *, size_t, const struct q9a_device_config *, struct q9a_char_ops *);
+struct q9a_module_view;
+/* Driver-owned descriptor extensions use only generic lifetime services. */
+struct q9a_device_environment {
+    const struct q9a_module_view *descriptor;
+    void *context;
+    int (*acquire)(void *,const char *,unsigned,uint64_t,struct q9a_driver_instance *);
+    int (*quiesce)(void *,const struct q9a_driver_instance *,size_t);
+    struct q9a_driver_services services;
+    const void *boot_context;
+};
+typedef int (*q9a_char_init)(void *, size_t, const struct q9a_device_config *, struct q9a_char_ops *, const struct q9a_device_environment *);
 struct q9a_file_ops {
     uint32_t abi;
     int (*open)(void *, unsigned int, unsigned int);
@@ -56,6 +69,11 @@ struct q9a_io_dependencies {
     void *transport_state;
     size_t transport_size;
     uint32_t remote_count;
+    /* Generic private-state module instantiation; IOMan owns device policy. */
+    int (*instantiate)(void *,const struct q9a_module_view *,uint64_t,struct q9a_native_allocation *);
+    struct q9a_driver_services services;
+    const void *boot_context;
+    const char *system_device;
 };
 struct q9a_io_request {
     uint32_t service, pid;
@@ -71,6 +89,8 @@ struct q9a_io_ops {
     int (*ready)(void *,uint32_t,uint64_t);
     int (*interrupt)(void *,uint32_t);
     void (*abandon)(void *,uint32_t,uint32_t);
+    void (*diagnostic)(void *,unsigned char);
+    int (*control)(void *,uint32_t);
 };
 typedef int (*q9a_io_init)(void *, size_t, const struct q9a_io_dependencies *, struct q9a_io_ops *);
 #endif

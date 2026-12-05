@@ -1,0 +1,6 @@
+# Preserve the pinned third-party files byte-for-byte, including CRLF.
+# Q9 sources and ffconf.h retain normal whitespace checking.
+diskio.h -text -whitespace
+ff.c -text -whitespace
+ff.h -text -whitespace
+ffunicode.c -text -whitespace

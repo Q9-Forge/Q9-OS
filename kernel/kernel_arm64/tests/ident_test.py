@@ -64,3 +64,40 @@ for name in ('good', 'bad-crc', 'bad-parity'):
 result = subprocess.run([str(out/'ident'), '-mq', str(out/'good.mod'), str(out/'bad-crc.mod')], capture_output=True)
 assert result.returncode == 1 and b' . init' in result.stdout and b' ? init' in result.stdout
 print('PASS ident silent and quick status reporting')
+
+# File mode must inspect every module in a raw bootfile, including later errors.
+bootfile = (root/'build/q9boot').read_bytes()
+names = []
+offset = 0
+while offset < len(bootfile):
+    size = struct.unpack_from('<I', bootfile, offset + 4)[0]
+    name = struct.unpack_from('<I', bootfile, offset + 12)[0]
+    names.append(bootfile[offset + name:].split(b'\0', 1)[0])
+    offset += size
+assert offset == len(bootfile) and len(names) > 1
+for label, data, expected in [('bundle', bootfile, 0),
+                              ('truncated-bundle', bootfile[:-1], 1),
+                              ('trailing-bytes', bootfile + b'bad', 1)]:
+    path = out/(label+'.mod'); path.write_bytes(data)
+    result = subprocess.run([str(out/'ident'), '-q', str(path)], capture_output=True)
+    assert result.returncode == expected, (label, result.stdout, result.stderr)
+    if not expected:
+        lines = result.stdout.splitlines()
+        assert len(lines) == len(names), result.stdout
+        assert all(line.endswith(b' . ' + name) for line, name in zip(lines, names)), result.stdout
+    print('PASS ident '+label)
+bad = bytearray(bootfile)
+second = struct.unpack_from('<I', bad, 4)[0]
+bad[second + 88] ^= 1
+path = out/'bad-later-crc.mod'; path.write_bytes(bad)
+result = subprocess.run([str(out/'ident'), '-s', str(path)], capture_output=True)
+assert result.returncode == 1 and len(result.stdout.splitlines()) == 1, result.stdout
+assert result.stdout.rstrip().endswith(b' ? ' + names[1]), result.stdout
+print('PASS ident later module CRC and silent scanning')
+
+result = subprocess.run([str(out/'ident'), str(out/'bundle.mod')], capture_output=True)
+assert result.returncode == 0, result.stderr
+assert result.stdout.count(b'\r\rFormat:') == len(names) - 1, result.stdout
+result = subprocess.run([str(out/'ident'), '-q', str(out/'bundle.mod')], capture_output=True)
+assert b'\r\r' not in result.stdout, result.stdout
+print('PASS ident blank line between full module reports only')

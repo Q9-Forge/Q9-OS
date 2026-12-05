@@ -4,6 +4,7 @@
 #ifdef Q9A_IDENTITY_MMU
 static uint64_t level1[512] __attribute__((aligned(4096)));
 static uint64_t level2[512] __attribute__((aligned(4096)));
+static uint64_t boot_pages[512] __attribute__((aligned(4096)));
 static uint64_t kernel_pages[512] __attribute__((aligned(4096)));
 #endif
 void q9a_enable_identity_mmu(void *heap, __SIZE_TYPE__ size)
@@ -14,13 +15,15 @@ void q9a_enable_identity_mmu(void *heap, __SIZE_TYPE__ size)
     level1[1]=(uintptr_t)level2|3;
     /* virt RAM: 128 MiB at 0x40000000. Boot module code is user-readable
        and executable at EL0/EL1, but never user-writable (implicit ARM PXN). */
-    for (unsigned int i=0;i<64;i++) {
-        uintptr_t block=UINT64_C(0x40000000)+(uintptr_t)i*0x200000;
-        level2[i]=block|1|(1U<<2)|(3U<<8)|(1U<<10);
-        /* Allocator blocks hold process memory: EL0 read/write (AP=01). */
-        if (block>=(uintptr_t)heap && block<(uintptr_t)heap+size) level2[i]|=1U<<6;
+    for (unsigned int i=0;i<64;i++)
+        level2[i]=(UINT64_C(0x40000000)+(uint64_t)i*0x200000)|1|(1U<<2)|(3U<<8)|(1U<<10);
+    for(unsigned i=8;i<64;i++) level2[i]|=1U<<6;
+    level2[0]=(uintptr_t)boot_pages|3;
+    for(unsigned i=0;i<512;i++) {
+        uintptr_t page=UINT64_C(0x40000000)+(uintptr_t)i*4096;
+        boot_pages[i]=page|3|(1U<<2)|(3U<<8)|(1U<<10);
+        if(page>=0x40100000) boot_pages[i]|=3U<<6;
     }
-    level2[0]|=3U<<6; /* immutable resident module images */
     level2[1]=(uintptr_t)kernel_pages|3;
     for (unsigned int i=0;i<512;i++) {
         uintptr_t page=UINT64_C(0x40200000)+(uintptr_t)i*4096;

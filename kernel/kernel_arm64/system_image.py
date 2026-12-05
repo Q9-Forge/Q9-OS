@@ -4,29 +4,34 @@ import json
 import shutil
 import sys
 
-DISK_COMMANDS = ('version', 'uptime', 'echo', 'sleep', 'dir', 'pwd', 'dump', 'ident', 'tmode', 'del', 'load', 'link', 'unlink', 'makdir', 'deldir', 'date')
+DISK_COMMANDS = ('version', 'uptime', 'echo', 'sleep', 'dir', 'pwd', 'dump', 'ident', 'tmode', 'del', 'load', 'link', 'unlink', 'makdir', 'deldir', 'date', 'mfree', 'mdir', 'procs', 'fault', 'reboot', 'halt', 'probe', 'spin')
+
+PI_DISK_COMMANDS = DISK_COMMANDS + ('update', 'usbstat', 'sdinfo', 'usbinstall')
 
 
-def stage(build):
+def stage(build, names=DISK_COMMANDS):
     build = Path(build)
     image = build / 'rootfs'
     commands = image / 'DD/CMDS'
     commands.mkdir(parents=True, exist_ok=True)
-    for name in DISK_COMMANDS:
+    for name in names:
         shutil.copyfile(build / 'modules' / (name + '.mod'), commands / name)
         (commands / name).chmod(0o755)
     shutil.copyfile(build / 'modules/init.mod', image / 'DD/init.mod')
-    (image / 'commands.json').write_text(json.dumps(list(DISK_COMMANDS), indent=2) + '\n')
+    (image / 'commands.json').write_text(json.dumps(list(names), indent=2) + '\n')
 
 
 def install(build, share):
     image = Path(build) / 'rootfs'
     destination = Path(share) / 'DD/CMDS'
     destination.mkdir(parents=True, exist_ok=True)
-    for name in DISK_COMMANDS:
+    for name in json.loads((image / 'commands.json').read_text()):
         shutil.copyfile(image / 'DD/CMDS' / name, destination / name)
         (destination / name).chmod(0o755)
     shutil.copyfile(image / 'DD/init.mod', Path(share) / 'DD/init.mod')
+    bootfile = Path(build) / 'q9boot'
+    if bootfile.is_file():
+        shutil.copyfile(bootfile, Path(share) / 'DD/q9boot')
 
 
 if __name__ == '__main__':

@@ -138,6 +138,16 @@ static int queue_signal(struct process *p, uint32_t code);
 
 static void end_process(struct process *p, uint32_t status)
 {
+    /* A dead debugger must not strand stopped or running debug targets. */
+    for(unsigned i=0;i<process_capacity;i++) {
+        struct process *child=processes[i];
+        if(child && child->debugger==p->pid) {
+            child->debugger=0;child->parent=0;
+            if(child->state==Q9A_ZOMBIE) release_process(child);
+            else end_process(child,Q9A_S_KILL);
+        }
+    }
+    p->debug_stopped=p->debug_step=p->debug_skip=0;
     io.exit(io_state, p->pid);
     set_state(p,Q9A_ZOMBIE);
     p->status = status;

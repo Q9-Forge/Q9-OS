@@ -41,6 +41,7 @@ static int may_run(const struct process *p)
 
 static void make_ready(struct process *p)
 {
+    if(p->debug_stopped) return;
     dequeue(p); p->state=0;
     for(struct process *other=process_queues[Q9A_READY].head;other;other=other->queue_next)
         other->age=q9a_sched_age(other->priority,other->age,init_config.min_priority,init_config.max_age);

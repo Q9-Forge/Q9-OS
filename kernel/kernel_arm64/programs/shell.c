@@ -96,7 +96,11 @@ int q9a_program(const char *parameters)
     (void)parameters;
     char line[257];
     if (intercept(shell_signal).value<0) return 1;
+#ifdef Q9A_BOARD_PI400
+    put("Q9 Pi 400 native shell. Type help.\r\nq9> ");
+#else
     put("Q9 ARM64 shell (EL0). Type help; Ctrl-A X exits QEMU.\r\nq9> ");
+#endif
     for (;;) {
         reap_background("",0);
         struct result input=call3(Q9A_I_READLN,0,(uintptr_t)line,sizeof(line)-1);
@@ -130,7 +134,11 @@ int q9a_program(const char *parameters)
         else if (syntax || (!*command && redirects.mask)) put("Invalid redirection syntax.\r\n");
         else if (redirect_paths(&redirects) < 0) put("Cannot redirect: unable to open/create file.\r\n");
         else if (equal(command, "help")) {
+#ifdef Q9A_BOARD_PI400
+            put("sdinfo: identify SD card and read partitions\r\nusbstat: USB connection status\r\nupdate: receive a native Pi image over USB and restart from RAM\r\n");
+#endif
             put("version mfree (mem) mdir dir makdir del deldir dump ident tmode procs uptime date echo sleep fault probe spin reboot halt\r\n");
+    put("More installed commands: dir /dd/CMDS\r\n");
             put("shell: command & | wait | kill pid | exit | < input > output >> errors\r\n");
             put("modules: load file | link name | unlink name\r\n");
             put("directories: chd path | chx path | pwd [-x]\r\n");

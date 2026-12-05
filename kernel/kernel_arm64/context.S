@@ -89,10 +89,13 @@ q9a_irq_entry:
     b q9a_copy_frame
 .global q9a_enter_user
 q9a_enter_user:
-    ldr x1, =__stack_top
+    adrp x1, __stack_top
+    add x1, x1, :lo12:__stack_top
     mov sp, x1
     sub sp, sp, #FRAME_SIZE
 q9a_copy_frame:
+    /* C may clobber scratch registers; x0 returns the selected saved frame. */
+    bl q9a_debug_restore
     mov x1, sp
     mov x2, #FRAME_BLOCKS
 1:

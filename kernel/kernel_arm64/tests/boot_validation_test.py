@@ -13,7 +13,7 @@ from init_module import build_init
 root = Path(__file__).resolve().parents[1]
 out = root / 'build/validation-test'
 subprocess.run(['sh', str(root/'build.sh'), str(out)], check=True,
-               env={**os.environ, 'Q9A_VARIANT': 'console', 'Q9A_RESIDENT_COMMANDS': 'all'})
+               env={**os.environ, 'Q9A_BOOT_SOURCE': 'embedded', 'Q9A_VARIANT': 'console', 'Q9A_RESIDENT_COMMANDS': 'all'})
 elf = (out/'q9boot.elf').read_bytes()
 module = (out/'kernel.mod').read_bytes()
 
@@ -128,9 +128,13 @@ for field, name in [(104, 'manager'), (108, 'driver'), (12, 'descriptor')]:
 info_location = file_offset(elf, symbols(out/'q9boot.elf')['q9a_boot_info'])
 data = bytearray(elf)
 count, table = struct.unpack_from('<QQ', data, info_location + 8)
-# tkvirt is the first boot-list entry. Remove it from the handoff only.
-struct.pack_into('<QQ', data, info_location + 8, count - 1, table + 24)
+# Platform is first; preserve it while omitting the second (ticker) record.
+data[table_location+24:table_location+(count-1)*24] = elf[table_location+48:table_location+count*24]
+struct.pack_into('<Q', data, info_location + 8, count - 1)
 cases.append(('ticker-missing', data, b'required ticker tkvirt not found', True, False))
+data = bytearray(elf)
+struct.pack_into('<QQ', data, info_location + 8, count - 1, table + 24)
+cases.append(('platform-missing', data, b'required platform module not found', True, False))
 init_location = file_offset(elf, symbols(out/'q9boot.elf')['module_init'])
 init_module = (out/'modules/init.mod').read_bytes()
 record = struct.unpack_from('<I', init_module, 0x24)[0]

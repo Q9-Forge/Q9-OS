@@ -38,6 +38,12 @@ int q9a_program(const char *args, const struct q9a_fork_params *startup)
     (void)args; number((uint64_t)call(Q9A_TICKS, 0, 0).value / 100); put(" seconds\r\n");
 #elif Q9A_COMMAND == 9
     (void)args; __asm__ volatile(".inst 0x00000000");
+#elif Q9A_COMMAND == 35
+    (void)args; return call(Q9A_POWER, 4, 0).value ? 1 : 0;
+#elif Q9A_COMMAND == 34
+    (void)args; return call(Q9A_POWER, 3, 0).value ? 1 : 0;
+#elif Q9A_COMMAND == 33
+    (void)args; return call(Q9A_POWER, 2, 0).value ? 1 : 0;
 #elif Q9A_COMMAND == 10
     (void)args; (void)call(Q9A_POWER, 1, 0);
 #elif Q9A_COMMAND == 11
@@ -168,7 +174,13 @@ int q9a_program(const char *args, const struct q9a_fork_params *startup)
     complete=call(Q9A_WAIT,(uint64_t)structured.value,0);
     if (complete.value!=structured.value || complete.extra) return 64;
     request.mem_size=Q9A_MAX_EXTRA_MEMORY;
-    if (call(Q9A_FORK,(uintptr_t)&request,0).value!=-207) return 74; /* Exceeds the free part of the 16 MiB heap. */
+    structured=call(Q9A_FORK,(uintptr_t)&request,0);
+    if(structured.value<0) {
+        if(structured.value!=-207 || fork_before.largest>Q9A_MAX_EXTRA_MEMORY+65536U) return 74;
+    } else {
+        complete=call(Q9A_WAIT,(uint64_t)structured.value,0);
+        if(complete.value!=structured.value || complete.extra) return 74;
+    }
     request=(struct q9a_fork_request){.mod_name=(uintptr_t)"version"};
     if (call(Q9A_FORK,0,0).value!=-225 || call(Q9A_FORK,(uintptr_t)&request,1).value!=-225) return 65;
     request.path_count=33;

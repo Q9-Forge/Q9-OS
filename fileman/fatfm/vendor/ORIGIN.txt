@@ -1,0 +1,15 @@
+FatFs R0.16 with upstream and Zephyr fixes.
+Source: https://github.com/zephyrproject-rtos/fatfs
+Commit: 4f60a12c58c3de4246857ad87c40239ecd93349b
+Original project: https://elm-chan.org/fsw/ff/
+License: see notices in ff.c, ff.h and ffunicode.c.
+
+ff.c, ff.h, diskio.h and ffunicode.c are copied without modification.
+ffconf.h is the upstream template configured for Q9: read/write, LFN,
+CP437, one volume, 512-byte sectors, shared sector buffer, 32 file locks,
+no formatting/exFAT/trim, no RTC (1980-01-01), ignore FSInfo hints, 8-byte sector-buffer alignment.
+
+ff.c SHA256 878a9e66ccbffca1892ea4a436694f614656cde8ecddec88decb25c88fe75b82
+ff.h SHA256 740f5f0b32638cf61202a8335f301baffe9cac38ccd18b9a06c852edd6afa2a2
+diskio.h SHA256 1c2b29f53e061c55d43b2e412c3a61320b2621bac7561a05e275514baa44785a
+ffunicode.c SHA256 3f1632c1f1e64b0b683b0d7e51341b9870728f398604869dd8211f1819509a8e

@@ -22,6 +22,12 @@
                 if (f->x[2]>UINT32_MAX) { f->x[0]=(uint64_t)-225; break; }
                 r.count=f->x[2];
             }
+            if (operation==Q9A_I_SETSTT && b==Q9A_SS_RENAME) {
+                r.buffer=f->x[2];r.count=f->x[3];
+                if(r.count!=sizeof(struct q9a_rename) || !user_range((void *)(uintptr_t)r.buffer,r.count,0)) {
+                    f->x[0]=(uint64_t)-225;break;
+                }
+            }
             if ((operation == Q9A_I_GETSTT || operation == Q9A_I_SETSTT) && b == Q9A_SS_PATHOPT) {
                 r.buffer = f->x[2]; r.count = f->x[3];
                 if (r.count != sizeof(struct q9a_scf_path_options) ||

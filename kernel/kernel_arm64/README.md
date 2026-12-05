@@ -5,8 +5,8 @@ The default system provides q9sh, timer-preempted processes, native IOMan/SCF,
 and disk commands served by the Swift DriveWire RFM server.
 
 For a Pi 400 running 64-bit Linux, [the KVM launcher](pi400/README.md) runs
-this system on the Pi CPU with virtual hardware. Standalone Pi boot remains
-separate work; the Linux host supplies its display, keyboard and USB support.
+this system on the Pi CPU with virtual hardware. Native Pi SD boot uses the
+same ARM64 kernel module with separate Pi platform and device modules.
 
 ## Build and run
 
@@ -25,12 +25,62 @@ The sibling Q9-Tools checkout supplies the canonical system-command sources
 and `ports/arm64` runtime; override its location with `Q9_TOOLS_ROOT`.
 
 The kernel is packaged as `build/kernel.mod`; `build/q9arm64.elf` retains its
-symbols. The boot loader and resident modules are bundled as `build/q9boot.elf`.
+symbols. `build/q9boot` is a raw stream of complete Q9 modules: kernel first, then
+startup modules, using the same format as Pi SD boot. QEMU's `build/q9boot.elf`
+contains the small bootstrap and that stream in a separate load segment at
+`0x40800000`. The bootstrap copies the raw stream to `0x40200000` and enters
+the kernel at offset `0x800`; the kernel validates the stream and places startup
+modules on pages in `0x40100000..0x40200000`. The bootstrap does not interpret
+module headers. Rebuild the ELF after changing `q9boot`.
+
+This is the default `Q9A_BOOT_SOURCE=memory` path. Set
+`Q9A_BOOT_SOURCE=embedded` to exercise the previous embedded-module loader.
+The Pi default remains `Q9A_BOOT_SOURCE=sd`, reading the stream from FAT32.
 Individual commands are available as `build/modules/*.mod`, with corresponding
 ELF files for debugging. Q9 executes the modules, not their ELF intermediates.
 The build stages a filesystem at `build/rootfs/DD/CMDS`. Normal `run.sh`
 starts DriveWire and installs these commands into `build/rfm-share/DD/CMDS`.
-A standalone QEMU boot without that filesystem has only the resident tools.
+All utility commands live in `CMDS`, outside `q9boot`. The build uses
+Q9-Tools `ports/arm64/commands.json` as its canonical tool manifest; the current
+QEMU image installs 46 commands, including native Q9 diagnostics. The bootfile retains
+the kernel, startup configuration, drivers, file managers, `sysgo`, and `q9sh`.
+A standalone QEMU boot without DriveWire can start the shell but cannot load
+the disk commands.
+
+## Shared ARM64 kernel
+
+Pi and QEMU builds produce byte-for-byte identical `kernel.mod` files when
+built with the same console/test variant. The image is linked at zero and
+runs at any supported page-aligned load address; the loaders currently choose
+`0x00200000` for Pi and `0x40200000` for QEMU. Initialized absolute pointers
+are relocated into private writable state. The checksummed code/load image
+is never patched. Board flags, firmware routines and MMIO constants are not
+compiled into the kernel.
+
+The versioned `boot_environment.h` contract supplies usable physical memory,
+loader/module/stream bounds, and an opaque firmware context. The Pi loader
+parses firmware RAM and excludes reservations; the virt loader supplies the
+configured 128 MiB RAM layout, reserving its first 16 MiB. QEMU therefore has
+112 MiB available to the allocator, rather than the former fixed 1 MiB heap.
+The configured RAM size in the virt loader and launcher must agree.
+
+Each bootfile contains a system module named `platform`. Its implementation
+supplies idle, power/reset and optional firmware operations. Init-selected
+ticker modules own timer/GIC operations; descriptor-selected drivers own device
+I/O. The kernel validates and permanently links the platform module before
+initializing IOMan. Early output is a loader callback. The kernel does not
+interpret the firmware device tree.
+
+Verification:
+
+```sh
+python3 tests/boot/relocation_test.py build/test
+python3 tests/boot/kernel_identity_test.py build build/platform-pi
+```
+
+The relocation test uses the shared test variant on QEMU `virt` and `raspi4b`,
+including CRC and malformed boot-contract rejection. It stops before native
+driver startup; this does not replace a physical Pi boot check.
 
 ## Shell
 
@@ -83,6 +133,17 @@ Sleep requests follow OS-9 timing: zero is indefinite, one tick yields, and
 larger counts wait n-1 interrupts before becoming ready. `sleep -s` uses
 1/256-second requests converted by the kernel's 100 Hz clock. Signals can wake sleepers; `kill` sends S_KILL and terminates a process with
 status 4. Intercept handlers and timed waits are supported (see ABI.md).
+
+## User debugger
+
+`debug program [arguments]` launches a child stopped at entry. Use `r` for
+registers, `l` for instructions, `d`/`e` for memory, `b`/`c` for hardware
+breakpoints, `t` to step, `g` to continue, `p` to pause, and `q` to terminate.
+A fault stops for inspection rather than terminating the debugged child.
+The debugger lives in `/dd/CMDS`, outside `q9boot`, and uses a bounded native
+service that permits only its own child. Shared module code is not patched.
+This is an initial ARM64 user debugger, without source symbols or kernel debugging.
+See Q9-Tools `SYSTEM/debug/README.md` for the full command list and limitations.
 
 ## Startup configuration
 
@@ -143,7 +204,7 @@ sh kernel/kernel_arm64/run_rfm.sh
 The launcher starts the release Swift DriveWire server, supplies a dedicated
 virtio-console connection, and stops its owned server when QEMU exits. Default
 host files live under `build/rfm-share/DD`. The launcher creates `DD/CMDS`
-and refreshes the fifteen managed command files plus `DD/init.mod`, preserving
+and refreshes the managed command files plus `DD/init.mod`, preserving
 unrelated files. Pass a share directory as the first argument, or override `Q9A_DRIVEWIRE_SERVER` and
 `Q9A_DRIVEWIRE_PORT`. Rebuild the sibling server with `swift build -c release`
 from `DriveWire/swift` when updating guest protocol support.
@@ -252,13 +313,14 @@ remain unsupported. See ABI.md for group-reuse limits and the native execution
 prefix. Run `python3 tests/module_loading_test.py` for real DriveWire coverage.
 
 
-The default boot image excludes these disk commands: `version`, `uptime`,
-`echo`, `sleep`, `dir`, `pwd`, `dump`, `ident`, `tmode`, `del`, `load`, `link`, `unlink`, `makdir` and `deldir`. They are stored
-as extensionless executable module files in `/dd/CMDS`, loaded on demand, and
-unloaded after their last link is released. `sysgo`, `q9sh`, `mdir`, `mfree`,
-`procs`, `reboot`, `halt` and diagnostics remain resident. No filesystem or
-server is needed for those recovery commands. If CMDS cannot be selected,
-sysgo reports it and still starts the resident shell.
+The default boot image excludes all utility commands. They are stored as
+extensionless executable module files in `/dd/CMDS` and loaded on demand.
+The availability report is `build/rootfs/arm64-tools.json`; missing kernel
+services and architecture-specific tools are listed explicitly and are not
+installed as placeholders. Use `dir /dd/CMDS` to list installed commands.
+The bootfile retains `sysgo` and `q9sh` as startup processes, along with the
+kernel, platform, configuration, managers and drivers. If CMDS cannot be
+selected, sysgo reports it and still starts the resident shell.
 
 `Q9A_RESIDENT_COMMANDS=all sh build.sh` builds the explicit all-resident test
 profile; the normal default is `core`. Isolated console and attachment tests
@@ -493,4 +555,136 @@ over DriveWire; it needs a DriveWire server and the virtio console, for example
 Q9A_MMU=identity Q9A_DHF=1 Q9A_DD_CONFIG=driver/remote/dhf/desc/dd.json \
 Q9A_EXTRA_DEVICES=driver/remote/dhf/desc/h1.json:driver/remote/dwio/desc/h0.json \
 sh kernel/kernel_arm64/build.sh kernel/kernel_arm64/build/dhf
+```
+
+### Native Pi 400 RAM updates
+
+The native build includes a resident `update` command and packages
+`q9pi400.q9u` alongside `q9pi400.img`. Install the receiver once using the
+normal Linux tryboot procedure. For subsequent development updates, run
+`update` at the Q9 prompt, then on the Mac:
+
+```sh
+python3 kernel/kernel_arm64/pi400/native/update_tool.py send \
+  kernel/kernel_arm64/build/modular/q9pi400.q9u
+```
+
+The sender selects only the Q9 USB CDC VID/PID (`cafe:4009`). An explicit
+`--port /dev/cu.usbmodem...` may be used for a verified Q9 device. No third-party
+Python packages are required. The receiver waits 60 seconds; Escape cancels.
+A stalled transfer times out after 10 seconds per 4 KiB block. Transfers are
+acknowledged, and the receiver requires a final `BOOT` message after validation.
+An invalid header, checksum, target, size, entry instruction, or incomplete
+transfer leaves the current image running. CRC32 detects transfer corruption;
+it is not image authentication. Only transfer trusted builds.
+
+The format is a 32-byte little-endian header (`<8s6I`): magic `Q9PIUPD1`,
+version 1, board 400, image size, CRC32, load address `0x80000`, entry address
+`0x80000`, followed by the raw standalone image (maximum 1 MiB).
+The receiver checks the firmware memory map before using reserved staging RAM
+at `0x800000`, a preserved device tree at `0xe00000`, and a position-independent
+handoff stub at `0xf00000`. All lie in the low 16 MiB already excluded from the
+allocator. Before overwriting boot RAM, it halts xHCI DMA, disconnects USB CDC,
+disables timer interrupts, and enters the new loader at EL1 with the device tree
+in x0. This currently requires the native MMU/data-cache-off profile.
+
+RAM updates do not change the SD card. A power cycle returns to the normal SD
+boot configuration. USB enumeration and complete warm-device reinitialization
+still require testing on the physical Pi; the handoff itself is covered by
+`tests/usb/update_jump_test.py` on QEMU's Pi 4 model. Format and sender tests are
+in `tests/usb/update_format_test.c` and `tests/usb/update_tool_test.py`.
+
+Native startup is quiet by default. Build with `Q9A_PI_DEBUG=1` to include
+PCIe/USB register diagnostics, enumeration status, framebuffer mode, and the
+firmware RAM summary. Initialization failures remain visible in normal builds.
+
+
+### Pi hardware driver modules
+
+The native kernel no longer links the display renderer, USB host controller,
+keyboard HID stack, or TinyUSB device stack. Three boot-resident OS-9 driver
+modules provide that hardware support:
+
+| Module | Source | Responsibility |
+| --- | --- | --- |
+| `vidpi` | `driver/video/pi400` | HDMI framebuffer, circular scrolling, visible underline cursor |
+| `usbhost` | `driver/usb/pi400`, `driver/usb/host`, `driver/usb/xhci` | PCIe/VL805, USB bus enumeration, HID keyboard input |
+| `usbdev` | `driver/usb/pi400/device.c`, pinned TinyUSB | USB CDC connection to the Mac, including update transport |
+| `scusb` | `pi400/native/scusb.c` | SCF console combining display, keyboard and serial driver instances |
+
+The loader retains its early framebuffer console for boot failures. The kernel
+keeps memory discovery, firmware mailbox access, reboot/update policy and small
+driver-instance adapters. Hardware code resides in separately sealed `.mod`
+files and appears in the module directory.
+
+`drivers/native.h` defines the versioned EL1 driver ABI. Each hardware driver has
+immutable shared code and private, page-aligned data initialized from validated
+OS-9 idata/idref tables. The entry gate in `drivers/entry.S` installs the instance
+in x28 and restores the caller's x28 on return; nested cross-driver calls use the
+same gate. Drivers receive explicit firmware and diagnostic services rather than
+referencing kernel symbols. `usbhost` private storage, including its DMA pool,
+must fit the supported first-GiB DMA window. The display verifies its framebuffer
+lies within firmware's GPU reservation before using it.
+
+The kernel validates and links each module before attachment. Instances and
+module references are retained for the device lifetime; live hot-unload is not
+exposed. General user `load` still cannot introduce privileged driver code.
+The ARM64 instance test (`tests/drivers/instance_test.py`) checks relocation,
+isolated state, nested calls, context preservation and immutable code. The
+framebuffer test covers cursor positioning/restoration and scrolling fallback.
+
+
+The native driver build uses `-fno-strict-aliasing`, as required by TinyUSB's
+OSAL event queue. Its event copies use `intptr_t` aliases; compiling without that
+flag can cause a correctly received SET_ADDRESS request to be processed as zero
+at `-O2`. `tests/usb/device_queue_test.c` covers that failure with the actual
+TinyUSB queue implementation (compile with the native TinyUSB includes and the
+same aliasing flag).
+## Pi 400 SD and FAT32
+
+The native Pi image includes `sdpi`, a separate driver module with private
+state. `sdinfo` initializes the BCM2711 EMMC2 controller on demand, identifies
+an SDHC/SDXC card, reads sector zero twice, compares the results, and reads
+the boot sector of each in-bounds primary MBR partition. It reports card size,
+clock, partition locations, and FAT boot-sector hints. Normal boot stays quiet.
+
+The SD transport uses single-sector 512-byte PIO reads and writes, one-bit
+signaling at up to 25 MHz, and no DMA. `sdinfo` itself remains read-only.
+`fatfm` is an independent file-manager module with private state. IOMan attaches
+it to `/dd` using `pi400/native/dd.json`, which selects primary MBR partition 1.
+It supports open/create/read/write/readln/writeln/seek/close, directory enumeration,
+mkdir/delete, chdir, size/position/descriptor queries, and truncation/extension.
+File loading uses the existing kernel loader through these normal I/O services.
+
+The block device is initialized on the first `sdinfo` or `/dd` operation. Normal
+boot stays quiet. The file manager verifies the partition and FAT32 volume, bounds
+all filesystem I/O to that partition, and synchronizes file data and metadata after
+writes. The MBR and other partitions are never exposed to FatFs for writing.
+
+See [the file-manager notes](../../fileman/fatfm/README.md) for configuration,
+filename/attribute limits and tests. The host image tests and packaged ARM64
+IOMan integration test pass. Native SD initialization has been confirmed on the
+Pi 400; FAT32 directory/file hardware verification is still pending.
+Standard-capacity SDSC, SDUC, GPT, extended partitions, exFAT, filesystem formatting,
+and persistent boot-image installation are not supported by this implementation.
+
+An absent or unsupported card does not prevent booting the shell or running the
+USB updater. Controller failures have deadlines and retain diagnostic state.
+After a filesystem I/O error, that mount rejects further operations until reboot,
+preventing retries from writing through stale cached metadata.
+
+Hardware references:
+
+- [Raspberry Pi BCM2711 device tree](https://github.com/raspberrypi/linux/blob/rpi-6.18.y/arch/arm/boot/dts/broadcom/bcm2711.dtsi)
+- [Pi 400 firmware GPIO assignments](https://github.com/raspberrypi/linux/blob/rpi-6.18.y/arch/arm/boot/dts/broadcom/bcm2711-rpi-400.dts)
+- [Firmware power and clock mailbox interface](https://github.com/raspberrypi/firmware/wiki/Mailbox-property-interface)
+
+Run the host model with sanitizers:
+
+```sh
+SDKROOT=$(xcrun --sdk macosx --show-sdk-path) /usr/bin/clang \
+  -std=c11 -Wall -Wextra -Werror -O2 -fsanitize=address,undefined \
+  kernel/kernel_arm64/tests/sd/sdhost_test.c driver/block/pi400/sdhost.c \
+  -o /private/tmp/q9-sdhost-test
+/private/tmp/q9-sdhost-test
 ```

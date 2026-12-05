@@ -68,9 +68,8 @@ static int rfm_open(void *ctx, unsigned int path, const char *name, unsigned int
     struct state *s = ctx;
     unsigned char request[264], status;
     unsigned int n = 0;
-    unsigned int access = mode & 3;
     unsigned int allowed = mode & 0x100 ? (0x2100U | 0x10U | 0x20U | 0x40U | 7U) : (0x80U | 0x40U | 7U);
-    if ((mode & ~allowed) || ((mode & 0x80) && (access & 2)) ||
+    if ((mode & ~allowed) ||
         path >= 32 || s->open[path] || !name || name[0] != '/') return -203;
     char wire_name[256];
     int mapped = wire_path(s, name, wire_name);
@@ -130,7 +129,7 @@ static int rfm_readln(void *ctx, unsigned int path, void *buffer, unsigned int c
 static int rfm_write(void *ctx, unsigned int path, const void *buffer, unsigned int count, int line)
 {
     struct state *s = ctx;
-    if (path >= 32 || !(s->open[path] & 2) || s->broken || count > 4096) return -203;
+    if (path >= 32 || !(s->open[path] & 2) || (s->open[path]&0x80) || s->broken || count > 4096) return -203;
     if (!count) return 0;
     unsigned char status, request[5] = {0xd6, line ? 10 : 8, (unsigned char)path, count >> 8, count};
     if (s->driver.begin(s->driver.state)) return failed(s);
@@ -192,6 +191,31 @@ static int rfm_close(void *ctx, unsigned int path)
     if (transmit(s, request, sizeof(request)) || receive(s, &status, 1)) return -1;
     return -(int)status;
 }
+/* Translate the native bounded rename job into the DriveWire SS.Rename record. */
+static int rfm_rename(struct state *s,const struct q9a_rfm_job *j)
+{
+    if(j->path>=32 || !s->open[j->path]) return -201;
+    if((s->open[j->path]&0x82)!=0x82) return -203;
+    if(j->data_size!=128 || !j->data) return -225;
+    unsigned char request[64],reply;
+    for(unsigned i=0;i<sizeof(request);i++) ((volatile unsigned char *)request)[i]=0;
+    request[0]=0xd6;request[1]=0x0c;request[2]=(unsigned char)j->path;request[3]=0x2d;
+    for(unsigned part=0;part<2;part++) {
+        const unsigned char *name=j->data+64*part;unsigned n=0;
+        while(n<64 && name[n]) {
+            if(n==29 || name[n]<=32 || name[n]>=127 || name[n]=='/' || name[n]=='\\' || name[n]==':') return -215;
+            request[4+30*part+n]=name[n];n++;
+        }
+        if(!n || (n==1 && name[0]=='.') || (n==2 && name[0]=='.' && name[1]=='.')) return -215;
+    }
+    unsigned char probe[4]={0xd6,0x0b,(unsigned char)j->path,0x2d};
+    if(s->driver.begin(s->driver.state)) return failed(s);
+    if(transmit(s,probe,sizeof(probe)) || receive(s,&reply,1)) return -1;
+    if(reply) return -(int)reply;
+    if(s->driver.begin(s->driver.state)) return failed(s);
+    if(transmit(s,request,sizeof(request)) || receive(s,&reply,1)) return -1;
+    return -(int)reply;
+}
 /* Only this continuation accesses the wire. Jobs own all request/reply storage. */
 static int run_job(struct state *s,struct q9a_rfm_job *j)
 {
@@ -210,7 +234,7 @@ static int run_job(struct state *s,struct q9a_rfm_job *j)
     case Q9R_DESCRIPTOR:return rfm_descriptor(s,j->path,j->data,j->count);
     case Q9R_REMOVE:return rfm_remove(s,j->name,j->mode);
     case Q9R_MKDIR:return rfm_mkdir(s,j->name,j->permissions);
-    case Q9R_SETSTAT:return rfm_setstat(s,j->path,j->argument,j->value);
+    case Q9R_SETSTAT:return j->argument==0x5139U?rfm_rename(s,j):rfm_setstat(s,j->path,j->argument,j->value);
     }
     return -225;
 }
