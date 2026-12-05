@@ -2,6 +2,8 @@
 """Build and boot Q9 ARM64 against the QEMU DHF host filesystem device, also through /h1,
 a second name for the same device."""
 import os
+from contextlib import ExitStack
+import socket
 import selectors
 import shutil
 import subprocess
@@ -17,12 +19,15 @@ if not qemu.is_file():
     raise SystemExit('Build QEMU with the Q9 DHF overlay or set Q9A_DHF_QEMU')
 
 
-def boot(image, root, readonly=False):
+def boot(image, root, readonly=False, drivewire=None):
     escaped_root = str(root).replace(',', ',,')
     options = f'q9-dhf,root={escaped_root},readonly={"on" if readonly else "off"}'
+    transport=[] if drivewire is None else ['-global','virtio-mmio.force-legacy=false',
+        '-device','virtio-serial-device','-chardev',f'socket,id=dw,host=127.0.0.1,port={drivewire}',
+        '-device','virtconsole,chardev=dw']
     return subprocess.Popen([str(qemu), '-machine', 'virt,gic-version=2', '-accel', 'tcg',
         '-cpu', 'cortex-a72', '-m', '128M', '-kernel', str(image), '-nographic',
-        '-nic', 'none', '-device', options], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        '-nic', 'none', '-device', options, *transport], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT)
 
 
@@ -46,7 +51,9 @@ def expect(process, marker, timeout=15):
 def command(process, text):
     process.stdin.write(text.encode() + b'\r')
     process.stdin.flush()
-    return expect(process, b'q9> ')
+    result=expect(process, b'q9> ')
+    if os.environ.get('Q9A_TEST_TRACE')=='1': print(text,repr(result),flush=True)
+    return result
 
 
 def stop(process):
@@ -59,7 +66,7 @@ def stop(process):
         process.wait()
 
 
-with tempfile.TemporaryDirectory(prefix='q9-dhf-') as temporary:
+with tempfile.TemporaryDirectory(prefix='q9-dhf-') as temporary, ExitStack() as cleanup:
     temp = Path(temporary)
     build = temp / 'build'
     env = os.environ.copy()
@@ -68,7 +75,8 @@ with tempfile.TemporaryDirectory(prefix='q9-dhf-') as temporary:
     env['Q9A_DHF'] = '1'
     env['Q9A_RFM_TEST'] = '1'
     env.pop('Q9A_DD_CONFIG', None)
-    env['Q9A_EXTRA_DEVICES'] = str(repository / 'driver/remote/dhf/desc/h1.json')
+    env['Q9A_EXTRA_DEVICES'] = os.pathsep.join(str(repository / p) for p in
+        ('driver/remote/dhf/desc/h1.json','driver/remote/dwio/desc/h0.json'))
     subprocess.run(['sh', str(arm / 'build.sh'), str(build)], env=env, check=True)
     share = temp / 'share'
     shutil.copytree(build / 'rootfs/DD', share)
@@ -81,11 +89,34 @@ with tempfile.TemporaryDirectory(prefix='q9-dhf-') as temporary:
     secret.write_text('PRIVATE_EXTERNAL_SENTINEL')
     (share / 'escape').symlink_to(secret)
 
-    process = boot(build / 'q9boot.elf', share)
+    dw_root=temp/'drivewire';(dw_root/'DD').mkdir(parents=True)
+    (dw_root/'DD/drivewire.txt').write_bytes(b'DriveWire integration marker\r\n')
+    with socket.socket() as reservation:
+        reservation.bind(('127.0.0.1',0));dw_port=reservation.getsockname()[1]
+    server_binary=Path(os.environ.get('Q9A_DRIVEWIRE_SERVER',workspace/'DriveWire/swift/.build/release/drivewire-server'))
+    server=subprocess.Popen([str(server_binary),'--tcp-port',str(dw_port),'--rfm-root',str(dw_root)],
+        stdout=cleanup.enter_context((temp/'drivewire.log').open('wb')),stderr=subprocess.STDOUT)
+    cleanup.callback(stop,server)
+    deadline=time.monotonic()+10
+    while True:
+        if server.poll() is not None: raise AssertionError('DriveWire server exited')
+        try:
+            with socket.create_connection(('127.0.0.1',dw_port),timeout=.1): pass
+            break
+        except OSError:
+            if time.monotonic()>deadline: raise
+            time.sleep(.1)
+    time.sleep(.1)
+    process = boot(build / 'q9boot.elf', share, drivewire=dw_port)
     try:
         expect(process, b'q9> ')
         assert b'Q9 ARM64' in command(process, 'version')
         assert b'hello.txt' in command(process, 'dir /dd')
+        assert b'drivewire.txt' in command(process,'dir /h0')
+        assert b'44 72 69 76 65 57 69 72' in command(process,'dump /h0/drivewire.txt')
+        command(process,'copy /h0/drivewire.txt /dd/from-drivewire.txt')
+        assert (share/'from-drivewire.txt').read_bytes()==b'DriveWire integration marker\r\n'
+
         assert b'PRIVATE_EXTERNAL_SENTINEL' not in command(process, 'dump /dd/escape')
         assert b'Q9 DHF host file' in command(process, 'dump /dd/hello.txt')
         command(process, 'echo hello > /dd/test.txt')
@@ -140,4 +171,4 @@ with tempfile.TemporaryDirectory(prefix='q9-dhf-') as temporary:
         assert not (share / 'blocked.txt').exists(), output
     finally:
         stop(process)
-print('PASS Q9 ARM64 DHF boot, host read/write, directory operations, read-only mode and the /h1 alias')
+print('PASS Q9 ARM64 DHF boot, host read/write, directory operations, read-only mode, the /h1 alias and simultaneous /h0 DriveWire')

@@ -1,7 +1,7 @@
 /* User-process debugger. Hardware state belongs to the selected EL0 context;
  * immutable shared text is never patched, and debugger buffers stay bounded. */
 #include "debug_abi.h"
-_Static_assert(sizeof(struct frame)==sizeof(struct q9a_debug_registers),"debug frame ABI");
+_Static_assert(__builtin_offsetof(struct frame,fpcr)==sizeof(struct q9a_debug_registers),"debug general-register prefix ABI");
 static unsigned debug_capacity(void)
 {
     uint64_t feature;
@@ -78,7 +78,7 @@ static int64_t debug_service(uintptr_t pointer,uint64_t size)
             .reason=p->debug_reason,.status=p->status,.stopped=p->debug_stopped,
             .image=(uintptr_t)p->image,.image_size=p->image_size,.data=(uintptr_t)p->data,.data_size=p->data_size,
             .stack=(uintptr_t)p->stack,.stack_size=p->stack_size,.syndrome=p->debug_syndrome,.far=p->debug_far};
-        memcpy(&out.registers,&p->frame,sizeof(p->frame));
+        memcpy(&out.registers,&p->frame,sizeof(out.registers));
         memcpy(out.breakpoints,p->debug_breakpoints,sizeof(out.breakpoints));
         memcpy((void *)(uintptr_t)r.buffer,&out,sizeof(out));return 0;
     }

@@ -22,7 +22,7 @@ symbols={r.split()[2]:int(r.split()[0],16) for r in rows if len(r.split())==3}
 server_binary=Path(os.environ.get('Q9A_DRIVEWIRE_SERVER',root.parents[2]/'DriveWire/swift/.build/release/drivewire-server'))
 with tempfile.TemporaryDirectory(prefix='q9-debug-test-') as tmp:
     share=Path(tmp);install(out,share)
-    for name in ('debugloop','debugguard','debugsleep'):
+    for name in ('debugloop','debugguard','debugsleep','debugfp'):
         shutil.copyfile(out/'modules'/(name+'.mod'),share/'DD/CMDS'/name)
         (share/'DD/CMDS'/name).chmod(0o755)
     with socket.socket() as reservation:
@@ -104,6 +104,14 @@ with tempfile.TemporaryDirectory(prefix='q9-debug-test-') as tmp:
         assert b'0000000000000011' in command('r x9')
         command('t');assert b'0000000000000055' in command('r x9')
         command('c');assert b'exited status 7' in command('g',b'q9> ')
+        fp_rows=subprocess.check_output(['llvm-nm','-n',str(out/'modules/debugfp.elf')],text=True).splitlines()
+        fp_symbols={r.split()[2]:int(r.split()[0],16) for r in fp_rows if len(r.split())==3}
+        fp_launch=command('debug debugfp')
+        fp_entry=int(re.search(rb'Entry PC=\$([0-9A-F]+)',fp_launch)[1],16)
+        fp_stop=fp_entry-0x58+fp_symbols['q9_debug_fp_stop']
+        command(f'b ${fp_stop:x}');assert b'Breakpoint' in command('g')
+        assert b'Step' in command('t')
+        command('c');assert b'exited status 7' in command('g',b'q9> ')
         launch=command('debug fault');assert b'Entry PC=' in launch
         fault=command('g');assert b'Fault PC=' in fault and b'ESR=' in fault,fault
         assert b'Target terminated' in command('q',b'q9> ')
@@ -114,7 +122,7 @@ with tempfile.TemporaryDirectory(prefix='q9-debug-test-') as tmp:
         assert b'x0 ' in command('r')
         command('q',b'q9> ')
         qemu.stdin.write(b'halt\r');qemu.stdin.flush();assert qemu.wait(timeout=5)==0
-        print('Debugger launch, registers, bounded memory/edit, hardware breakpoints, step, continue, faults, pause and exit passed.')
+        print('Debugger launch, registers, bounded memory/edit, hardware breakpoints, SIMD literal/private loads and state across stepping/SVC, continue, faults, pause and exit passed.')
     finally:
         if qemu and qemu.poll() is None:
             qemu.terminate()

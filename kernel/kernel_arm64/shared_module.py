@@ -50,17 +50,18 @@ def build_shared(raw, name_offset, stack_size=16384):
     data=bytearray(elf.bytes(data_sec))
     bss=elf.by_name.get('.bss')
     data_size=max(data_sec[3]+data_sec[5],bss[3]+bss[5] if bss else 0)-data_start
-    if data_size>0x100000: raise ValueError('private data exceeds 1 MiB')
+    if data_size>0x1000000: raise ValueError('private data exceeds 16 MiB')
     code_refs=[];data_refs=[]
     # Relocations allowed in immutable code. Data address ADRPs become x28-relative ADDs.
-    pc_relative={260,261,273,274,275,277,278,279,280,282,283,284,285,286}
-    low12={277,278,284,285,286}
+    pc_relative={260,261,273,274,275,277,278,279,280,282,283,284,285,286,299}
+    low12={277,278,284,285,286,299}
     for section,place,kind,symbol,addend in elf.relocations():
         if section not in immutable|{'.data'}: continue
         target=symbol[4]+addend
         target_section=elf.names[symbol[3]] if symbol[3]<len(elf.names) else ''
         private=target_section in ('.data','.bss')
         if section in immutable:
+            if kind in (311,312): raise ValueError('GOT code references are unsupported; compile all module objects with -fvisibility=hidden and mark external data/address-taken function declarations hidden')
             if kind not in pc_relative: raise ValueError(f'unsupported code relocation {kind}')
             if not private: continue
             offset=target-data_start

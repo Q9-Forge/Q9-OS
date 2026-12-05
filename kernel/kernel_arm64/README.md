@@ -688,3 +688,29 @@ SDKROOT=$(xcrun --sdk macosx --show-sdk-path) /usr/bin/clang \
   -o /private/tmp/q9-sdhost-test
 /private/tmp/q9-sdhost-test
 ```
+
+## December 2026 upstream integration
+
+`work/pi400-upstream` consolidates the native Pi work on upstream main at
+`89e9a37`, including #70–#74. Q9-Tools uses `work/pi400-tools-upstream`, rebased
+on its main at `7c9a6a2`. The original development branches are preserved.
+The shared kernel retains loader-supplied memory ranges (112 MiB usable with
+the standard 128 MiB QEMU setup), 16 MiB module data, 2 MiB module files,
+FP/SIMD context switching, DHF and four remote drives. Debugger status exports
+only the general-register prefix of the larger saved frame.
+
+The debugger test includes SIMD constant and private-data loads (relocation 299)
+and checks their state across breakpoints, single stepping and a blocking SVC.
+`tests/dhf_test.py` additionally exercises simultaneous DHF `/dd`, alias `/h1`
+and DriveWire `/h0`, including copying a file between transports. Set
+`Q9A_DHF_QEMU` to a DHF-enabled QEMU executable to run it.
+
+The upstream mixed QCC/Clang test reproduces its pre-LP64 baseline of 5/38
+passing cases on this kernel. All eight native compiler tools build and install,
+but a native hello-world compile faults in `qcir`; the same image and input fault
+on untouched upstream Q9-OS main. This remains a compiler integration issue to
+coordinate with the QCC maintainers. It is not a passing native compiler smoke test.
+
+Module-link exit semantics are unchanged by this integration. Kernel accounting
+and loader changes remain coordinated with the library and `qlarm64` work;
+the LP64/AAPCS64 compiler changes stay on the compiler team's feature branch.

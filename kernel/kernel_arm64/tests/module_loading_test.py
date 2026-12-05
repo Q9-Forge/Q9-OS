@@ -164,7 +164,7 @@ with tempfile.TemporaryDirectory() as tmp:
         # Sticky zero-link residency, forced retirement and indivisible group pressure.
         ignore_sticky=os.environ.get('Q9A_STICKY_IGNORE')=='1'
         assert b'diskhello: cache' in command('sticky-single cache')
-        assert b'loaded \"diskhello\"' in command('load -s diskhello')
+        assert command('load -s diskhello')==b''
         assert module_links()[b'diskhello']==1
         rows=[row.split() for row in command('mdir -e').splitlines()]
         assert any(len(row)==9 and row[-1]==b'diskhello' and int(row[5],16)&0x4000 for row in rows)
@@ -213,7 +213,9 @@ with tempfile.TemporaryDirectory() as tmp:
             result=command('probe sticky-unlink')
             assert b'sticky address unlink PASS' in result and b'Exit status' not in result,result
             assert b'diskhello: directory' in command('sticky-single directory')
-            count=64-len(module_links())
+            # mdir and load are both transient disk commands; exceed the table
+            # by one rather than merely filling it after mdir exits.
+            count=65-len(module_links())
             pressure=commands/'sticky-dir-pressure'
             pressure.write_bytes(b''.join(data_module(f'pressure{i:03d}') for i in range(count)))
             pressure.chmod(0o755)
@@ -237,7 +239,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
         initial=command('mdir -e')
         names={row.split()[-1].decode() for row in initial.splitlines() if len(row.split())==9}
-        assert not names.intersection(DISK_COMMANDS),initial
+        assert not (names-{'mdir'}).intersection(DISK_COMMANDS),initial
         assert re.fullmatch(rb'[A-Z][a-z]+ [0-9]{1,2}, [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}\r\n',command('date'))
         (commands/'load').rename(commands/'load-hidden')
         assert b'Cannot fork command:' in command('load diskhello')
@@ -387,7 +389,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'diskhello: alias' in command('renamed alias')
         assert b'diskhello: explicit' in command('/dd/CMDS/renamed explicit')
         assert b'Cannot fork command' in command('not-executable')
-        assert command('load diskhello')==b'loaded \"diskhello\"\r\n'
+        assert command('load diskhello')==b''
         assert module_links()[b'diskhello']==1
         assert command('link diskhello')==b''
         assert command('link DISKHELLO')==b''
@@ -408,7 +410,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'error 000:216' in command('chd /dd/absent-directory')
         assert b'error 000:216' in command('dir /dd/absent-directory')
         # A child's primary link keeps the code alive when the shell unlinks it.
-        assert command('load diskhello')==b'loaded \"diskhello\"\r\n'
+        assert command('load diskhello')==b''
         launched=command('diskhello sleep &')
         child=int(re.search(rb'\[(\d+)\]',launched)[1])
         assert command('unlink diskhello')==b''
@@ -416,35 +418,35 @@ with tempfile.TemporaryDirectory() as tmp:
         command(f'kill {child}'); command('wait')
         assert b'diskhello' not in command('mdir -e')
         # Load a group, leave an unlinked member visible, then release it atomically.
-        assert command('load bundle')==b'loaded \"bundle\"\r\n'
+        assert command('load bundle')==b''
         assert b'diskother' in command('mdir -e')
         assert command('unlink diskhello')==b''
         assert b'diskother' not in command('mdir -e')
-        assert command('load data-only')==b'loaded \"data-only\"\r\n'
+        assert command('load data-only')==b''
         assert b'diskdata' in command('mdir -e')
         assert command('unlink diskdata')==b''
-        assert b'loaded \"quoted name\"' in command('load "quoted name"')
+        assert command('load "quoted name"')==b''
         assert command('unlink diskhello')==b''
         result=command('load -z=/dd/load-list')
-        assert b'loaded \"diskhello\"' in result and b'loaded \"diskother\"' in result,result
+        assert result==b'',result
         assert command('unlink diskhello')==b'' and command('unlink diskother')==b''
         assert b'missing module file names' in command('load')
         assert b'memory colors are not supported' in command('load -c=SYSRAM diskhello')
         assert b'Error #000:232' in command('load bad-crc')
         assert b'diskhello' not in command('mdir -e')
         result=command('load -i bad-crc diskhello')
-        assert b'Error #000:232' in result and b'loaded \"diskhello\"' in result,result
+        assert b'Error #000:232' in result,result
         assert command('unlink diskhello')==b''
         assert command('load -l diskhello')==b'diskhello\r\n'
         command('exit')
         assert b'diskhello' in command('mdir -e')
         assert command('unlink diskhello')==b''
-        assert b'loaded \"from-data\"' in command('load -d from-data')
+        assert command('load -d from-data')==b''
         assert command('unlink diskhello')==b''
-        assert b'loaded \"/dd/CMDS/diskhello\"' in command('load -d=/dd/CMDS diskhello')
+        assert command('load -d=/dd/CMDS diskhello')==b''
         assert command('unlink diskhello')==b''
         result=command('load diskhello diskother')
-        assert b'loaded \"diskhello\"' in result and b'loaded \"diskother\"' in result,result
+        assert result==b'',result
         assert command('unlink diskhello')==b'' and command('unlink diskother')==b''
         assert b'load' not in module_links()
         assert command('load -l diskhello diskother')==b'diskhello\r\ndiskother\r\n'
@@ -491,13 +493,17 @@ with tempfile.TemporaryDirectory() as tmp:
         assert not any(name.startswith((b'growth',b'expanded',b'sticky')) for name in cleaned)
         assert b'process services PASS' in command('probe process')
 
-        assert module_links()[b'halt']==0
+        assert b'halt' not in module_links()
+        assert command('load -l halt')==b'halt\r\n'
+        assert module_links()[b'halt']==1
         assert command('unlink halt')==b''
         assert b'halt' not in module_links()
         assert b'Error #000:221' in command('link halt')
         assert command('load -l version')==b'version\r\n'
+        assert command('load -l fault')==b'fault\r\n'
         assert command('link fault')==b''
-        assert module_links()[b'fault']==1
+        assert module_links()[b'fault']==2
+        assert command('unlink fault')==b''
         assert command('unlink fault')==b''
         assert b'fault' not in module_links()
         assert command('link version')==b''
@@ -506,13 +512,13 @@ with tempfile.TemporaryDirectory() as tmp:
         assert module_links()[b'version']==1
         assert command('unlink version')==b''
         assert b'version' not in module_links()
-        # An active boot program cannot lose its primary reference.
+        # An active disk program cannot lose its primary reference.
         launched=command('spin &')
         spinner=int(re.search(rb'\[(\d+)\]',launched)[1])
         assert b'Error #000:209' in command('unlink spin')
         assert module_links()[b'spin']==1
         command(f'kill {spinner}');command('wait')
-        assert command('unlink spin')==b''
+        assert b'Error #000:221' in command('unlink spin')
         assert b'spin' not in module_links()
         # Reload halt from the fixture disk so shutdown remains available offline.
         assert command('load -l halt')==b'halt\r\n'

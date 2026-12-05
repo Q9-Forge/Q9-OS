@@ -181,7 +181,7 @@ try:
     # First /dd use lazily allocates the resident RFM and DWIO workspaces.
     # Check the exact one-time cost, then keep testing for per-process leaks.
     attached_free = sum(size for _, size in memory_map(command(b'mfree -e\r', b'Free memory map:')))
-    assert initial_free-attached_free == 24576+16384, (initial_free, attached_free)
+    assert initial_free-attached_free == 4*(24576+16384), (initial_free, attached_free)
     initial_free = attached_free
     command(b'dump /dd/test\r', b'unable to open')
     assert_free(initial_free)

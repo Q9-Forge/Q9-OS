@@ -246,7 +246,20 @@ static int process_test(const struct q9a_fork_params *startup)
         !process_reap(fork_program_paths("probe","proc-icpt",3).value,3)) return 137;
     const char *failures[]={"proc-bad-name","proc-bad-crc","proc-bad-args","proc-bad-mode","proc-no-memory","proc-wrong-type"};
     const unsigned int statuses[]={216,232,225,225,207,234};
-    for (unsigned int i=0;i<sizeof(statuses)/sizeof(statuses[0]);i++) if (!process_reap(fork_program_paths("probe",failures[i],3).value,statuses[i])) return 138;
+    for (unsigned int i=0;i<sizeof(statuses)/sizeof(statuses[0]);i++) {
+        struct result holding={0};
+        if(i==4) {
+            /* Leave room to fork, but not for Chain's 16 MiB request. This
+               must exercise ENOMEM even when the loader supplies >16 MiB. */
+            struct q9a_memory available;
+            if(call(Q9A_MEMORY,(uintptr_t)&available,0).value || available.largest<=1024*1024) return 138;
+            holding=request_memory((uint32_t)(available.largest-1024*1024),0);
+            if(holding.value<=0) return 138;
+        }
+        int passed=process_reap(fork_program_paths("probe",failures[i],3).value,statuses[i]);
+        if(holding.value && return_memory((void *)(uintptr_t)holding.value,(uint32_t)holding.extra).value) return 138;
+        if(!passed) return 138;
+    }
     if (call(Q9A_I_CLOSE,3,0).value || call(Q9A_I_CLOSE,4,0).value) return 139;
     if (call(Q9A_MEMORY,(uintptr_t)&after,0).value || before.free!=after.free) return 140;
     put("process services PASS\r\n"); return 0;

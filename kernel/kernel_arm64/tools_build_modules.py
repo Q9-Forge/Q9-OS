@@ -29,7 +29,7 @@ programs = [('platform', -17), ('tkvirt', -1), ('rtvirt', -10), ('scpl011', -4),
 known={name for name,_ in programs}
 programs += [(name,-18) for name in tool_manifest if name not in known]
 disk_programs = [('diskhello', 25), ('diskother', 26)] if os.environ.get('Q9A_LOAD_TEST') == '1' else []
-if os.environ.get('Q9A_DEBUG_TEST')=='1': disk_programs += [('debugloop',-19),('debugguard',-20),('debugsleep',-21)]
+if os.environ.get('Q9A_DEBUG_TEST')=='1': disk_programs += [('debugloop',-19),('debugguard',-20),('debugsleep',-21),('debugfp',-22)]
 if os.environ.get('Q9A_BOARD')=='pi400':
     programs += [('update', 33),('usbstat',34),('sdinfo',35),('usbinstall',36)]
     programs=[('tkbcm' if name=='tkvirt' else 'scpicns' if name=='scpl011' else name,command) for name,command in programs]
@@ -72,10 +72,10 @@ for name, command in programs:
     if name == 'usbinstall': source = here/'programs/usbinstall.c'
     if name == 'rfmcheck': source = here/'tests/modules/rfmcheck.c'
     if name in ('diskhello','diskother'): source = here/'tests/modules/diskhello.c'
-    if name in ('debugloop','debugguard','debugsleep'): source = here/'tests/modules'/(name+'.c')
+    if name in ('debugloop','debugguard','debugsleep','debugfp'): source = here/'tests/modules'/(name+'.c')
     if name == 'spin': source = here/'tests/modules/spin.S'
     extra = port_flags if name in canonical else ['-I'+str(here)] if name in ('platform', 'tkvirt', 'tkbcm', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','dhfmgr','dhfdrv', 'ioman', 'dwio') else []
-    subprocess.run([cc, *flags, *extra, *(['-Wno-deprecated-non-prototype'] if name=='iso2kr' else []), '-DQ9A_COMMAND='+str(command), '-c', str(source), '-o', str(obj)], check=True)
+    subprocess.run([cc, *[f for f in flags if name!='debugfp' or f!='-mgeneral-regs-only'], *extra, *(['-Wno-deprecated-non-prototype'] if name=='iso2kr' else []), '-DQ9A_COMMAND='+str(command), '-c', str(source), '-o', str(obj)], check=True)
     system_entry = folder/'system_start.o'
     if name in ('platform', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','dhfmgr','dhfdrv', 'ioman', 'dwio'):
         system_entry = folder/(name+'_start.o')
@@ -134,7 +134,7 @@ for name, command in programs:
     system = name in ('platform', 'tkvirt', 'tkbcm', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','dhfmgr','dhfdrv', 'ioman', 'dwio')
     if system and bss_size:
         raise SystemExit(f'{name} must keep mutable state in the kernel-provided operations block')
-    struct.pack_into('<HHHH', header, 0x10, 0x555, 0xe01 if name in ('scpl011', 'scpicns','dhfmgr','dhfdrv', 'dwio') else 0xd01 if name in ('rfm', 'scf','dhfmgr') else 0xc01 if system else 0x101, 0xa000 if system else 0x8000, 1)
+    struct.pack_into('<HHHH', header, 0x10, 0x555, 0xe01 if name in ('scpl011', 'scpicns','dhfdrv', 'dwio') else 0xd01 if name in ('rfm', 'scf','dhfmgr') else 0xc01 if system else 0x101, 0xa000 if system else 0x8000, 1)
     struct.pack_into('<I', header, 0x24, 0x58)
     struct.pack_into('<I', header, 0x2c, bss_size)
     struct.pack_into('<I', header, 0x30, 0 if system else 16384)
@@ -179,7 +179,7 @@ programs.append(('init', -2))
 # The kernel payload is emitted first by the loader build. Keep the remaining
 # image layout and directory registration order in the same functional groups.
 core_order = (['platform', 'tkbcm', 'init', 'ioman', 'fatfm', 'sdpi', remote_config['name'],
-               'scf', 'vidpi', 'usbhost', 'usbdev', 'maintpi', 'scpicns','dhfmgr','dhfdrv', descriptor['name'], 'sysgo', 'q9sh']
+               'scf', 'vidpi', 'usbhost', 'usbdev', 'maintpi', 'scpicns', descriptor['name'], 'sysgo', 'q9sh']
               if pi400 else ['platform', 'tkvirt', 'init', 'ioman', 'scf', 'scpl011', descriptor['name'],
                              'rfm', 'dwio', remote_config['name'], *extra_names, 'rtvirt'])
 by_name = dict(programs)

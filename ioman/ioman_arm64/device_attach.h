@@ -73,7 +73,11 @@ static int attach_device(struct state *s, const char *pathname)
         s->attached=1;
     } else if(kind==1) {
         struct q9a_block_descriptor config;
-        if(s->remote_attached || !q9a_block_descriptor_parse(&descriptor,&config)) goto invalid;
+        if(!q9a_block_descriptor_parse(&descriptor,&config)) goto invalid;
+        unsigned int slot;
+        for(slot=0;slot<s->remote_count && s->remotes[slot].attached;slot++) { }
+        if(slot==s->remote_count) goto invalid;
+        struct remote_device *r=&s->remotes[slot];
         if(deps->link_module(deps->module_context,config.manager,13,&manager) ||
            deps->link_module(deps->module_context,config.driver,14,&driver)) goto invalid;
         if(native_module(s,config.driver,14,0,1,&s->block) ||
@@ -82,12 +86,12 @@ static int attach_device(struct state *s, const char *pathname)
             .mode=config.mode,.block=s->block};
         memcpy(fat.device,name,i+1);
         if(q9a_driver_call(&s->local_fileman,Q9D_START,(uintptr_t)&fat,sizeof(fat))) goto invalid;
-        s->remote=(struct q9a_rfm_ops){.abi=Q9A_RFM_ABI,.submit=local_submit,
+        r->ops=(struct q9a_rfm_ops){.abi=Q9A_RFM_ABI,.submit=local_submit,
             .cancel=local_cancel,.poll=local_poll,.interrupt=local_interrupt};
-        deps->remote_state=&s->local_fileman;
-        memcpy(s->remote_name,name,i+1);
-        if(q9ioman_register_backend(&s->manager,s->remote_name,&s->remote_backend,s)) goto invalid;
-        s->remote_mode=config.mode;s->remote_attached=1;
+        r->manager_state=&s->local_fileman;
+        memcpy(r->name,name,i+1);
+        if(q9ioman_register_backend(&s->manager,r->name,&r->backend,r)) goto invalid;
+        r->mode=config.mode;r->attached=1;
     } else if(kind==0x8000) {
         if(!deps->switch_fiber || !deps->counter) goto invalid;
         struct q9a_remote_descriptor config;
@@ -108,14 +112,14 @@ static int attach_device(struct state *s, const char *pathname)
         for(slot=0;slot<s->remote_count && s->remotes[slot].attached;slot++) { }
         if(slot==s->remote_count) goto invalid;
         struct remote_device *r=&s->remotes[slot];
-        void *transport_state=(unsigned char *)deps->transport_state+slot*deps->transport_size;
-        r->manager_state=(unsigned char *)deps->remote_state+slot*deps->remote_size;
         if(deps->link_module(deps->module_context,config.manager,13,&manager) ||
             deps->link_module(deps->module_context,config.driver,14,&driver)) goto invalid;
         if(!callable(&manager,(uintptr_t)manager.image+manager.entry) || !callable(&driver,(uintptr_t)driver.image+driver.entry)) goto invalid;
-        if(!deps->remote_state) { deps->remote_size=Q9A_RFM_STATE_SIZE;deps->remote_state=deps->allocate(deps->remote_size); }
-        if(!deps->transport_state) { deps->transport_size=Q9A_DWIO_STATE_SIZE;deps->transport_state=deps->allocate(deps->transport_size); }
+        if(!deps->remote_state) { deps->remote_size=Q9A_RFM_STATE_SIZE;deps->remote_state=deps->allocate(s->remote_count*deps->remote_size); }
+        if(!deps->transport_state) { deps->transport_size=Q9A_DWIO_STATE_SIZE;deps->transport_state=deps->allocate(s->remote_count*deps->transport_size); }
         if(!deps->remote_state || !deps->transport_state) goto invalid;
+        void *transport_state=(unsigned char *)deps->transport_state+slot*deps->transport_size;
+        r->manager_state=(unsigned char *)deps->remote_state+slot*deps->remote_size;
         q9a_dwio_init init_driver=(q9a_dwio_init)(uintptr_t)(driver.image+driver.entry);
         struct q9a_dwio_ops transport;
         if(init_driver(transport_state,deps->transport_size,&config.device,&transport) || transport.abi!=Q9A_DWIO_ABI ||
