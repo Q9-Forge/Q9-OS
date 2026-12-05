@@ -54,7 +54,7 @@ void q9boot_main(const void *tree) {
                 obj=out/(src.stem+'.o');objects.append(str(obj))
                 subprocess.run([cc,*flags,'-c',str(src),'-o',str(obj)],check=True)
             script=out/'boot.ld'
-            script.write_text((here/'boot/boot.ld').read_text().replace('0x40080000',hex(base+0x80000)).replace('0x40200000',hex(base+0x100000)))
+            script.write_text((here/'boot/boot.ld').read_text().replace('0x40100000',hex(base+0x80000)).replace('0x40300000',hex(base+0x100000)))
             elf=out/'loader.elf'
             subprocess.run(['ld.lld','-m','aarch64elf','-T',str(script),'-o',str(elf),*objects],check=True)
             image=out/'loader.img'

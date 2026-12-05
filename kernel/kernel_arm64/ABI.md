@@ -52,7 +52,7 @@ may be loaded from disk through Q$Load or the fork fallback.
 `kernel.mod` uses the portable revision-2 header, parity and CRC. There is
 one ARM64 kernel binary for Pi and QEMU. It is linked at zero, with an entry
 offset of `0x800`, and must be loaded on a 4096-byte boundary. The two loaders
-currently use `0x00200000` and `0x40200000`; neither address is a kernel constant.
+currently use `0x00200000` and `0x40300000`; neither address is a kernel constant.
 
 The kernel's immutable image includes the initialized-data load copy. Writable
 state is at load-base + `0x200000`; BSS and the 64 KiB kernel stack are reserved
@@ -1062,11 +1062,13 @@ leap/century boundaries, 2038 and UINT32_MAX through the shared date command.
 Q9A_MMU=identity enables normal WBWA, inner-shareable RAM at 0x40000000
 and privileged Device-nGnRnE MMIO below it. Boot module images are read-only
 at EL0/EL1 so EL1 callbacks remain executable: ARM treats EL0-writable memory
-as privileged execute-never. Kernel code/data use privileged mappings. The
-16-MiB arena at 0x40400000 (2-MiB blocks above the kernel window) is EL0 writable
-and supports disk program execution.
+as privileged execute-never. The rest of the first 16 MiB (device tree, loader,
+kernel code/data, raw stream) uses privileged mappings. The usable RAM ranges
+from the boot environment are mapped EL0 writable in 2-MiB blocks and support
+disk program execution; the loader trims them to whole blocks below 4 GiB, and
+addresses outside them stay unmapped.
 The shared arena is not separated by process; software syscall buffer validation
-remains necessary. The fixed map matches virt's 128-MiB launcher profile.
+remains necessary. The map follows the RAM size selected with QEMU's `-m`.
 
 This mode fixes virtio ring corruption reproduced on the Pi 400's real
 Cortex-A72 KVM host; the old MMU-off map remains the default for existing
