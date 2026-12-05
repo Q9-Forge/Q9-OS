@@ -58,6 +58,8 @@ with tempfile.TemporaryDirectory() as tmp:
     fixtures['duplicate-group']=hello+hello
     fixtures['system-code']=(out/'modules/ioman.mod').read_bytes()
     fixtures['data-only']=data_module('diskdata')
+    restricted=bytearray(data_module('restricted'));struct.pack_into('<H',restricted,16,0)
+    fixtures['restricted']=seal(restricted)
     def sticky_program(source,name,sticky=True):
         m=bytearray(source);offset=struct.unpack_from('<I',m,12)[0]
         assert len(name)==9
@@ -376,6 +378,48 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'process services PASS' in result, result
         assert re.search(rb'\b1\.2\s+129\b',result),result
         assert b'Exit status' not in result, result
+        assert command('load restricted')==b''
+        assert b'module permissions PASS' in command('probe links-denied')
+        assert module_links()[b'restricted']==1
+        assert command('unlink restricted')==b''
+        assert b'restricted' not in module_links()
+        # Explicit load/link references survive every process termination path.
+        for mode in ('normal','user','chain','fault'):
+            result=command('probe links-'+mode)
+            if mode=='fault': assert b'process fault' in result,result
+            else: assert b'Exit status' not in result,result
+            assert module_links()[b'diskhello']==(2 if mode=='user' else 1)
+            if mode=='user':
+                assert b'non-root unlink PASS' in command('probe links-unlink-user')
+                assert module_links()[b'diskhello']==1
+                assert command('unlink diskhello')==b''
+            else: assert command('unlink diskhello')==b''
+            assert b'diskhello' not in module_links()
+        assert b'probe' not in module_links()
+        assert b'Exit status' not in command('probe links-self')
+        assert module_links()[b'probe']==1  # primary released, explicit self-link kept
+        assert command('unlink probe')==b''
+        assert b'probe' not in module_links()
+        start=len(log)
+        launched=command('probe links-kill &')
+        child=int(re.search(rb'\[(\d+)\]',launched)[1]);expect(b'explicit link ready',start)
+        assert module_links()[b'diskhello']==1
+        command(f'kill {child}');command('wait')
+        assert b'probe' not in module_links() and module_links()[b'diskhello']==1
+        assert command('unlink diskhello')==b''
+        assert b'diskhello' not in module_links()
+        # Release a live child's explicit reference, then reuse its module slot.
+        # Its subsequent death must not consume a reference to the new module.
+        start=len(log)
+        launched=command('probe links-kill &')
+        child=int(re.search(rb'\[(\d+)\]',launched)[1]);expect(b'explicit link ready',start)
+        assert command('unlink diskhello')==b''
+        assert b'diskhello' not in module_links()
+        assert command('load diskother')==b''
+        command(f'kill {child}');command('wait')
+        assert b'probe' not in module_links() and module_links()[b'diskother']==1
+        assert command('unlink diskother')==b''
+        assert b'diskother' not in module_links()
         result=command('probe loader')
         assert b'module loader PASS' in result, result
         assert b'Exit status' not in result, result
@@ -478,12 +522,12 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'module growth PASS' in result and b'Exit status' not in result,result
         grown=module_links()
         assert (share/'DD/growth-header').read_bytes()[:2]==b'\x79\xff'
-        assert len(grown)>400 and grown[b'growth000']==1 and grown[b'expanded299']==0
+        assert len(grown)>400 and grown[b'growth000']==2 and grown[b'expanded299']==1
         assert grown[b'stickymod']==-1 and grown[b'stickyaux']==1 and grown[b'stickydata']==0
         assert b'expanded299' in command('mdir -u')
         assert command('link expanded299')==b''
-        assert module_links()[b'expanded299']==1
-        assert command('unlink expanded299')==b''
+        assert module_links()[b'expanded299']==2
+        assert command('unlink expanded299 expanded299')==b''
         assert command('unlink stickyaux')==b'' and command('unlink stickyaux')==b''
         assert command('unlink stickydata')==b''
         assert command('unlink growth000')==b'' and command('unlink growth000')==b''
@@ -526,7 +570,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'Cannot fork command' in command('diskhello offline')
         assert b'shell:' in command('help')
         qemu.stdin.write(b'halt\r'); qemu.stdin.flush(); qemu.wait(timeout=5)
-        print('PASS expandable module tables (>400 entries), sticky references/reclaim, typed directory deletion/deldir, file creation/makdir, user memory and process services, disk lookup, native ABI validation, links/groups, private data, rollback, cleanup and offline recovery')
+        print('PASS expandable module tables (>400 entries), sticky references/reclaim, typed directory deletion/deldir, file creation/makdir, user memory and process services, disk lookup, native ABI validation, global explicit links across exit/Chain/fault/kill and slot reuse, links/groups, private data, rollback, cleanup and offline recovery')
     finally:
         if qemu and qemu.poll() is None: qemu.terminate(); qemu.wait(timeout=5)
         if server.poll() is None: server.terminate(); server.wait(timeout=5)

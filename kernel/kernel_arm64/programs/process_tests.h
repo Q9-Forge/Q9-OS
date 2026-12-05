@@ -58,8 +58,7 @@ static int process_child(const char *args, const struct q9a_fork_params *startup
         struct result other=fork_program_paths("probe","proc-wait",0);
         if (other.value<=0 || call(Q9A_SUSER,0x10003,0).value) return 104;
         if (call(Q9A_SUSER,0x20003,0).value!=-164 || call(Q9A_SUSER,0,0).value!=-164 ||
-            call(Q9A_SPRIOR,parent,1).value!=-224 || call(Q9A_SPRIOR,(uint64_t)other.value,1).value!=-224 ||
-            call(Q9A_LINK,(uintptr_t)"probe",Q9A_LINK_KEEP).value!=-164) return 105;
+            call(Q9A_SPRIOR,parent,1).value!=-224 || call(Q9A_SPRIOR,(uint64_t)other.value,1).value!=-224) return 105;
         if (call(Q9A_SUSER,0x10002,0).value || identity(&id) || id.owner!=0x10002 ||
             call(Q9A_SPRIOR,id.pid,129).value) return 106;
         if (!process_reap(fork_program_paths("procs","",3).value,0)) return 145;

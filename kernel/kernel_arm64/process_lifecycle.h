@@ -151,12 +151,8 @@ static void end_process(struct process *p, uint32_t status)
     io.exit(io_state, p->pid);
     set_state(p,Q9A_ZOMBIE);
     p->status = status;
-    while(p->module_links) {
-        struct module_reference *ref=p->module_links;
-        p->module_links=ref->next;
-        while(ref->count) { ref->count--; (void)unlink_module(&modules[ref->slot]); }
-        system_release(ref,sizeof(*ref));
-    }
+    /* F$Exit releases only the primary module reference. Explicit F$Link/F$Load
+       references belong to the module directory and survive process death. */
     (void)unlink_module(p->module);
     free_process_memory(p);
     /* Surviving children become parentless; dead children need no waiter. */

@@ -12,7 +12,7 @@ source.write_text(r'''
 #include "process.h"
 #include "q9x86_arena.h"
 #include "q9x86_errno.h"
-struct module_state { uint16_t retained; uint8_t debit,pinned; };
+struct module_state { uint16_t explicit_links; uint8_t debit,pinned; };
 static Q9X_ModDirEntry bootstrap[64],*modules=bootstrap;
 static struct module_state bootstrap_state[64],*module_state=bootstrap_state;
 static Q9X_ModDir directory;
@@ -34,16 +34,16 @@ int main(void) {
     directory.entries=modules;directory.capacity=directory.count=64;
     for(unsigned int i=0;i<64;i++) {
         modules[i].info.size=100+i;modules[i].link_count=i;
-        module_state[i].retained=i;module_state[i].debit=i&1;module_state[i].pinned=(i>>1)&1;
+        module_state[i].explicit_links=i;module_state[i].debit=i&1;module_state[i].pinned=(i>>1)&1;
     }
     live.module=modules+42;retired.module=modules+63;
     assert(!reserve_module_slots(1) && directory.capacity==128 && directory.entries==modules);
     assert(live.module==modules+42 && retired.module==modules+63);
     for(unsigned int i=0;i<64;i++) {
         assert(modules[i].info.size==100+i && modules[i].link_count==i);
-        assert(module_state[i].retained==i && module_state[i].debit==(i&1) && module_state[i].pinned==((i>>1)&1));
+        assert(module_state[i].explicit_links==i && module_state[i].debit==(i&1) && module_state[i].pinned==((i>>1)&1));
     }
-    for(unsigned int i=64;i<128;i++) assert(!modules[i].module && !module_state[i].retained && !module_state[i].debit);
+    for(unsigned int i=64;i<128;i++) assert(!modules[i].module && !module_state[i].explicit_links && !module_state[i].debit);
     Q9X_ModDirEntry *old=modules;size_t available=arena.free_size;
     directory.count=128;fail=1;
     assert(reserve_module_slots(1)==Q9_ERR_MEMFUL && modules==old && directory.capacity==128 && arena.free_size==available);
@@ -52,7 +52,7 @@ int main(void) {
     assert(reserve_module_slots(1)==Q9_ERR_DIRFUL && allocations==before && modules==old);
     init_config.compat=0;
     assert(!reserve_module_slots(129) && directory.capacity==512);
-    assert(live.module==modules+42 && retired.module==modules+63 && module_state[42].retained==42);
+    assert(live.module==modules+42 && retired.module==modules+63 && module_state[42].explicit_links==42);
     system_release(module_storage,512*(sizeof(*modules)+sizeof(*module_state)));
     assert(arena.free_size==arena.total_size);free(ram);return 0;
 }
@@ -61,4 +61,4 @@ subprocess.run([os.environ.get('Q9A_HOST_CC','cc'),'-std=c11','-Wall','-Wextra',
  '-fsanitize=address,undefined','-g','-I'+str(root),'-I'+str(root.parent/'kernel_x86'),str(source),
  str(root.parent/'kernel_x86/q9x86_arena.c'),'-o',str(out/'check')],check=True)
 subprocess.run([str(out/'check')],check=True)
-print('PASS module relocation, primary pointers, sticky/retained/pinned state, fixed mode and OOM rollback; ASan/UBSan')
+print('PASS module relocation, primary pointers, sticky/explicit_links/pinned state, fixed mode and OOM rollback; ASan/UBSan')
