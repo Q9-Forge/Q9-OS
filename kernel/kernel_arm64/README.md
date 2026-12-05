@@ -28,9 +28,9 @@ The kernel is packaged as `build/kernel.mod`; `build/q9arm64.elf` retains its
 symbols. `build/q9boot` is a raw stream of complete Q9 modules: kernel first, then
 startup modules, using the same format as Pi SD boot. QEMU's `build/q9boot.elf`
 contains the small bootstrap and that stream in a separate load segment at
-`0x40800000`. The bootstrap copies the raw stream to `0x40200000` and enters
+`0x40900000`. The bootstrap copies the raw stream to `0x40300000` and enters
 the kernel at offset `0x800`; the kernel validates the stream and places startup
-modules on pages in `0x40100000..0x40200000`. The bootstrap does not interpret
+modules on pages in `0x40200000..0x40300000`. The bootstrap does not interpret
 module headers. Rebuild the ELF after changing `q9boot`.
 
 This is the default `Q9A_BOOT_SOURCE=memory` path. Set
@@ -52,17 +52,18 @@ the disk commands.
 Pi and QEMU builds produce byte-for-byte identical `kernel.mod` files when
 built with the same console/test variant. The image is linked at zero and
 runs at any supported page-aligned load address; the loaders currently choose
-`0x00200000` for Pi and `0x40200000` for QEMU. Initialized absolute pointers
+`0x00200000` for Pi and `0x40300000` for QEMU. Initialized absolute pointers
 are relocated into private writable state. The checksummed code/load image
 is never patched. Board flags, firmware routines and MMIO constants are not
 compiled into the kernel.
 
 The versioned `boot_environment.h` contract supplies usable physical memory,
 loader/module/stream bounds, and an opaque firmware context. The Pi loader
-parses firmware RAM and excludes reservations; the virt loader supplies the
-configured 128 MiB RAM layout, reserving its first 16 MiB. QEMU therefore has
-112 MiB available to the allocator, rather than the former fixed 1 MiB heap.
-The configured RAM size in the virt loader and launcher must agree.
+parses firmware RAM and excludes reservations; the virt loader reads the RAM
+selected with QEMU's `-m` from QEMU's device tree with the same parser. Both
+reserve the first 16 MiB, so `-m 128M` leaves 112 MiB to the allocator and
+`-m 256M` leaves 240 MiB. See [boot/README.md](boot/README.md) for the virt
+layout and the fallback without a device tree.
 
 Each bootfile contains a system module named `platform`. Its implementation
 supplies idle, power/reset and optional firmware operations. Init-selected

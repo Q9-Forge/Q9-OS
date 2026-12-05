@@ -40,7 +40,7 @@ case "${Q9A_BOARD:-virt}" in
         esac
         export Q9A_INIT_CONFIG=${Q9A_INIT_CONFIG:-"$here/pi400/native/init.json"}
         export Q9A_TERM_CONFIG=${Q9A_TERM_CONFIG:-"$here/pi400/native/term.json"}
-        sed -e 's/0x40080000/0x00080000/g' -e 's/0x40200000/0x00200000/g' "$here/boot/boot.ld" > "$out/boot-pi.ld"
+        sed -e 's/0x40100000/0x00080000/g' -e 's/0x40300000/0x00200000/g' "$here/boot/boot.ld" > "$out/boot-pi.ld"
         boot_script="$out/boot-pi.ld"
         if [ "${Q9A_MMU:-off}" != off ]; then echo "Native Pi currently requires Q9A_MMU=off" >&2; exit 2; fi ;;
     *) echo "Q9A_BOARD must be virt or pi400" >&2; exit 2 ;;
@@ -85,8 +85,8 @@ import sys
 out=Path(sys.argv[1])
 (out/'bootfile.S').write_text('.section .bootfile,"a"\n.global q9boot_file, q9boot_file_end\nq9boot_file:\n.incbin "'+str(out/'q9boot')+'"\nq9boot_file_end:\n')
 PYBOOT
-    sed -e 's/__boot_stack_top < 0x40200000/__boot_stack_top < 0x40100000/' -e '/\/DISCARD\//i\
-    .bootfile 0x40800000 : { KEEP(*(.bootfile)) }' "$boot_script" > "$out/boot-memory.ld"
+    sed -e 's/__boot_stack_top < 0x40300000/__boot_stack_top < 0x40200000/' -e '/\/DISCARD\//i\
+    .bootfile 0x40900000 : { KEEP(*(.bootfile)) }' "$boot_script" > "$out/boot-memory.ld"
     boot_script="$out/boot-memory.ld"
     set -- "$here/boot/entry.S" "$here/boot/loader.c" "$out/bootfile.S"
 elif [ "$Q9A_BOOT_SOURCE" = sd ]; then
@@ -114,6 +114,12 @@ done
 if [ "${Q9A_BOARD:-virt}" = pi400 ]; then
     Q9_TOOLS_ROOT=${Q9_TOOLS_ROOT:-"$here/../../../Q9-Tools"} sh "$here/pi400/native/build_platform.sh" "$out" "$cc"
     set -- "$@" "$out/pinative_memory.o" "$out/pinative_firmware.o"
+else
+    # virt reads QEMU's device tree with the same FDT memory parser as Pi.
+    "$cc" --target=aarch64-none-elf -mcpu=cortex-a72 -std=c11 -O2 -ffreestanding -fno-builtin \
+        -fno-stack-protector -mgeneral-regs-only -mstrict-align -Wall -Wextra -Werror -I"$here/boot" \
+        -c "$here/pi400/native/memory.c" -o "$out/boot_fdt_memory.o"
+    set -- "$@" "$out/boot_fdt_memory.o"
 fi
 if [ "${Q9A_BOOT_SOURCE:-embedded}" = embedded ]; then
     set -- "$@" "$out/boot_kernel_payload.o" "$out/boot_bootmodules.o"

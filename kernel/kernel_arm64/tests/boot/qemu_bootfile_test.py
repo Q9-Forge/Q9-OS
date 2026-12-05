@@ -22,8 +22,8 @@ for index in range(phcount):
     kind = struct.unpack_from('<I', elf, p)[0]
     offset, address = struct.unpack_from('<QQ', elf, p + 8)
     size = struct.unpack_from('<Q', elf, p + 32)[0]
-    if kind == 1 and address <= 0x40800000 < address + size:
-        location = offset + 0x40800000 - address
+    if kind == 1 and address <= 0x40900000 < address + size:
+        location = offset + 0x40900000 - address
 assert location is not None, 'raw bootfile must have a loadable ELF segment'
 assert elf[location:location + len(stream)] == stream
 kernel_size = struct.unpack_from('<I', stream, 4)[0]

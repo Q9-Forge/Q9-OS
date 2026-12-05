@@ -22,6 +22,11 @@ extern const uint8_t q9boot_kernel[], q9boot_kernel_end[];
 #elif defined(Q9A_SD_BOOT)
 extern const char *q9_boot_sd(struct q9a_boot_info *,void *,size_t);
 #endif
+#ifndef Q9A_BOARD_PI400
+/* QEMU virt leaves x0 zero for ELF images; its device tree, when it fits below
+ * the loader, is at the start of RAM. environment.c validates it. */
+static const void *const firmware_tree=(const void *)(uintptr_t)Q9A_FIRMWARE_TREE_ADDRESS;
+#endif
 #define KERNEL_ADDRESS ((uint64_t)Q9A_KERNEL_ADDRESS)
 #define RAM_END ((uint64_t)Q9A_RAM_END)
 
@@ -99,10 +104,7 @@ void q9boot_main(const void *firmware_dtb)
     for(uintptr_t p=KERNEL_ADDRESS;p<KERNEL_ADDRESS+handoff.count;p+=line_size)
         __asm__ volatile("dc cvau, %0" : : "r"(p) : "memory");
     __asm__ volatile("dsb ish; ic iallu; dsb ish; isb" : : : "memory");
-    const void *tree=0;
-#ifdef Q9A_BOARD_PI400
-    tree=firmware_tree;
-#endif
+    const void *tree=firmware_tree;
     if(q9_boot_environment(&environment,tree,&handoff)) {
         put("Q9 boot: invalid usable memory map\r\n");for(;;) __asm__ volatile("wfe");
     }
@@ -136,10 +138,7 @@ void q9boot_main(const void *firmware_dtb)
     __asm__ volatile("dsb ish; ic iallu; dsb ish; isb" : : : "memory");
     struct q9a_boot_info handoff=q9a_boot_info;
     handoff.early_put=early_put;
-    const void *tree=0;
-#ifdef Q9A_BOARD_PI400
-    tree=firmware_tree;
-#endif
+    const void *tree=firmware_tree;
     if(q9_boot_environment(&environment,tree,&handoff)) fail();
     ((void (*)(const struct q9a_boot_info *,const struct q9a_boot_environment *))(uintptr_t)
         (address+entry))(&handoff,&environment);

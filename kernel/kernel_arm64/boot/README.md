@@ -66,11 +66,34 @@ with a limit of 128 modules including the kernel. All these regions lie within
 the low 16 MiB already reserved by the native memory manager. The bootstrap's
 code, DTB copy, BSS and stack are link-checked to end below `0x100000`.
 
+## QEMU virt layout and RAM
+
+QEMU `virt` copies its 1-MiB device tree to the start of RAM (`0x40000000`)
+only when the ELF image leaves that space free; with ELF images, `x0` is zero.
+The virt loader therefore starts at `0x40100000`:
+
+| Range | Use |
+|-------|-----|
+| `0x40000000..0x40100000` | QEMU device tree |
+| `0x40100000..0x40200000` | loader, its page tables and stack |
+| `0x40200000..0x40300000` | handoff and boot modules |
+| `0x40300000..` | kernel (at most 6 MiB including BSS and stack) |
+| `0x40900000..` | raw `q9boot` stream (at most 1 MiB) |
+
+The loader reads the memory nodes, `/memreserve/` entries and reserved-memory
+nodes with the Pi parser (`pi400/native/memory.c`). Like on Pi, everything
+below `0x41000000` is excluded, and RAM above 4 GiB is not used. So
+`-m 256M` gives `0x41000000..0x50000000`. With `Q9A_MMU=identity`, ranges
+are trimmed to the 2-MiB blocks that `identity_mmu.c` maps; addresses outside
+them stay unmapped. Without a valid device tree the loader falls back to the
+128-MiB profile (`0x41000000..0x48000000`) and passes no firmware context.
+
 ## Verification
 
 ```sh
 python3 kernel/kernel_arm64/tests/boot/boot_test.py kernel/kernel_arm64/build/sdboot/q9boot
 python3 kernel/kernel_arm64/tests/boot/entry_test.py kernel/kernel_arm64/build/sdboot
+python3 kernel/kernel_arm64/tests/boot/virt_memory_test.py
 ```
 
 The host test uses the real read-only FatFs adapter against a fragmented FAT32
@@ -81,3 +104,9 @@ at the virt and Pi load addresses on QEMU virt/raspi4b. It verifies successful
 entry, corrupt-module rejection and malformed environment rejection. It stops before
 driver startup; physical Pi SD boot and disk-command execution still require
 hardware confirmation.
+
+`virt_memory_test.py` runs the loader's environment code on the host against
+device trees dumped from QEMU (several `-m` sizes, a reservation, a missing
+tree) with and without the identity MMU. It then boots both MMU variants with
+different `-m` sizes and checks that `mfree` grows with the RAM. It needs the
+DHF QEMU (`Q9A_DHF_QEMU`) and Q9-Tools (`Q9_TOOLS_ROOT`).
