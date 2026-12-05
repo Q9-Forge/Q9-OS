@@ -1,5 +1,19 @@
 #!/usr/bin/env python3
-"""Build native Pi hardware as independently validated OS-9 driver modules."""
+#--------------------------------------------------------------------------------------------------
+# File:         tools_build_drivers.py
+#
+# Description:  Build and validate native Q9-System Pi hardware drivers.
+# Owner:        cla / afoe
+# Version:      0.11
+#
+# This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+#
+# Edition History
+#---------+-----+--------------------------------------------------------------------------+------
+# Date    | Ver.| Description                                                              | By
+#---------+-----+--------------------------------------------------------------------------+------
+# 26-12-05| 0.11| Clarify native Q9-System driver description                                 | luc
+#---------+-----+--------------------------------------------------------------------------+------
 from pathlib import Path
 import os
 import struct

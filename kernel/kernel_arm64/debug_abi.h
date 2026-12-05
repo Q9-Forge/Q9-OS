@@ -1,4 +1,19 @@
-/* Native Q9 ARM64 user-debug service; not a Microware binary ABI. */
+//-------------------------------------------------------------------------------------------------
+// File:         debug_abi.h
+//
+// Description:  Versioned native ARM64 user-debug service interface.
+// Owner:        cla / afoe
+// Version:      1.1
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-11-25| 1.0 | Initial interface                                                        | cla
+// 26-12-05| 1.1 | Clarify native Q9-System interface                                        | luc
+//---------+-----+--------------------------------------------------------------------------+------
 #ifndef Q9A_DEBUG_ABI_H
 #define Q9A_DEBUG_ABI_H
 #include <stdint.h>

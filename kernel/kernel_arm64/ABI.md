@@ -6,9 +6,9 @@ starting point; the register and pointer interfaces are specific to ARM64.
 
 ## Module image
 
-Images use the documented portable OS-9 88-byte common header, in little-endian
+Images use the portable Q9-System 88-byte common header, in little-endian
 byte order. Sync is `0xff79` (bytes `79 FF`); the format revision is 2, matching
-the verified Microware ARM container conventions. The old custom `0xA641` system-revision tag is gone.
+the Q9 ARM container profile. The old custom `0xA641` system-revision tag is gone.
 Program type/language is program/object (`0x0101`); system modules use
 system/object (`0x0c01`) with system-state and reentrant attributes (`0xa0`).
 Header parity at 0x56 is the one's complement XOR of the preceding 43 words;
@@ -24,7 +24,7 @@ includes this trailer. CRC32 is no longer stored at 0x18: that field is m_needs;
 
 See [MODULE_FORMAT.md](MODULE_FORMAT.md) for the field map, references and
 compatibility boundary. This establishes the documented common container and
-CRC conventions; the verified XiSys ARMv7 sample also uses sync 0xff79. That ARM32 sample does not establish an ARM64 identifier or make
+CRC conventions; a verified ARMv7 sample also uses sync 0xff79. That ARM32 sample does not establish an ARM64 identifier or make
 ARM32 code executable on AArch64.
 
 A program entry is at offset 0x58, 4-byte aligned. The image is loaded at a
@@ -177,7 +177,7 @@ Process snapshots include a preemption counter.
 
 `init` uses system/object type, supervisor/reentrant attributes, read-only
 permissions 0111 and no BSS or stack. Its `m_exec` is the module-relative offset
-to the portable OS-9 `init_data` configuration record, not executable code.
+to the portable Q9-System `init_data` configuration record, not executable code.
 The kernel uses the existing portable `Q9X_InitParse` reader and additionally
 validates this port's supported profile before initializing I/O or processes.
 The table need not start at 0x58. Strings are module-relative offsets; zero
@@ -240,7 +240,7 @@ Console reads optionally request `Q9A_READ_NOTIFY_CHILD`. A child exit wakes
 an opted-in blocked reader with `Q9A_READ_CHILD` (-2), leaving pending UART
 input untouched. A completed child already present when the read starts also
 produces this event, closing the poll/read race. Ordinary reads with flags
-zero keep their original behavior. The event does not transfer a byte and
+zero keep their existing behavior. The event does not transfer a byte and
 does not itself collect the child.
 
 `q9sh` reads whole command lines with I$ReadLn. SCF owns editing, echo and
@@ -270,9 +270,9 @@ and mutable contexts use native pointers, without storing them in the shared
 core's 32-bit operation arguments. The kernel validates user ranges before
 dispatch. Boot/fault diagnostics may still write the UART directly.
 
-The service numbers match OS-9 I/O calls; this is a native AArch64 register ABI,
-not binary compatibility with another OS-9 port. SVC #0, x8 selects service.
-Results are returned in x0, with negative Q9/OS-9 error codes on failure.
+The service numbers follow the Q9-System I/O table; this is a native AArch64 register ABI,
+independent of the 68k and x86 calling conventions. SVC #0, x8 selects service.
+Results are returned in x0, with negative Q9 error codes on failure.
 
 | Service | Number | Arguments | Result |
 |---|---|---|---|
@@ -341,8 +341,8 @@ kernel does not execute a nested SVC during bootstrap.
 
 The descriptor has a Q9 LP64 dd_com/SCF organization and versioned native
 extension. Path and logical-unit options are separate. The concrete sizes,
-mapping-type numbers and extension are Q9 ABI choices, not a claimed Microware
-ARM64 standard. See [term format](../../driver/scf/scpl011/desc/README.md).
+mapping-type numbers and extension are Q9 ABI choices, with no external
+compatibility claim. See [term format](../../driver/scf/scpl011/desc/README.md).
 GetStt/SetStt support the SCF path-option buffer at native code 0. The current table supports
 one attached SCF logical unit and up to `Q9A_REMOTE_DEVICES` (4) remote drives (RFM or DHF).
 Alternative output devices and dynamically attaching multiple UARTs remain future work.
@@ -412,7 +412,7 @@ names and three-byte opaque IDs. Directory handles support seek and close.
 
 Native I$GetStt code 0x20 (SS.FDInf) takes x2 pointing to a 260-byte
 `q9a_fd_info` block and x3 equal to 260. Its first u32 is a nonzero 24-bit ID;
-the remaining 256 bytes receive the server's synthesized OS-9 file descriptor.
+the remaining 256 bytes receive the server's synthesized Q9-System file descriptor.
 The kernel validates the buffer, IOMan dispatches through the directory's file
 manager, and RFM performs the request through dwio. Invalid sizes/IDs return
 -225, and using a file handle returns -203. The wire operation always returns
@@ -433,7 +433,7 @@ I$ChgDir (0x86) takes x0 pathname, x1 0 (data) or 4 (execution). It resolves,
 opens the target as a directory, and closes that validation path before
 committing; failure leaves the old directory unchanged. No local path slot is
 consumed by a successful change. The lexical normalizer supports dot and
-OS-9 multi-dot parent components, clamping parents at the selected device root.
+multi-dot parent components, clamping parents at the selected device root.
 
 Native service Q9A_DIRECTORIES (0xf7) takes x0 pointing to a 512-byte block
 containing data[256] and execution[256], with x1 zero. User ranges are checked.
@@ -475,7 +475,7 @@ Mode-zero handling is isolated in the native adapter: the shared 68k I/O core
 retains its existing zero-mode convention. SCF metadata-only paths support
 status requests while denying reads/writes; SCF execute/exclusive opens return
 E$BMode because those modes are not implemented for console devices. RFM uses
-the host account's permissions, rather than emulating OS-9 user/group identities.
+the host account's permissions, rather than emulating Q9 owner/group identities.
 
 ## Fork and startup contract (execution ABI 0xa647)
 
@@ -617,7 +617,7 @@ mask clears. A wait interrupted by a signal returns child PID/status zero and
 remaining timeout in x2, leaving children available for later collection.
 A non-deadly signal suspends a blocked read while its handler runs, and
 Q$RTE resumes that read. Further reads inside such an intercept return -250
-until the original read resumes or is canceled. I/O-deadly signals cancel
+until the pending read resumes or is canceled. I/O-deadly signals cancel
 active and suspended reads, release IOMan's reader ownership, discard SCF's
 partial line, and complete native reads with -233 (legacy byte reads: -1).
 The interrupting code is returned in x1. A masked pending I/O-deadly signal
@@ -704,7 +704,7 @@ length boundaries with ASan/UBSan; the integration suite runs a maximum-sized
 File input storage is page-aligned. Allocation temporarily reserves alignment
 headroom, then returns its unused prefix and suffix immediately; only the
 rounded file size remains allocated. If fragmentation prevents that reservation,
-the reader falls back to its original unaligned allocation.
+the reader falls back to its prior unaligned allocation.
 
 After validation, a file whose modules are all new and already match their
 planned offsets transfers its input buffer directly into the load group. This
@@ -762,7 +762,7 @@ do not unregister idle boot programs. Boot storage is reserved by the loader
 and is not returned to the arena. Referenced programs, pinned system modules
 and members of a still-live disk group return E$ModBsy (209) when the caller
 has no releasable reference. A name absent from the directory returns E$MNF
-(221). A reboot restores the original boot directory.
+(221). A reboot restores the previous boot directory.
 
 Tools render native errors as `%03u:%03u`, splitting the 32-bit value into
 16-bit group and number fields. Field widths are minima. Exit statuses and
@@ -772,10 +772,9 @@ zero and retain their current framing.
 
 ## Process identity, priority, ownership and chain
 
-These services implement the behaviors described by the OS-9 Technical Manual
-F_CHAIN (pp. 115–117), F_ID (pp. 229–230), F_SPRIOR (p. 273) and
-F_SUSER (p. 286), using native register arguments rather than ARM32 parameter
-blocks. No execution ABI revision changes: these are additional services.
+These services define Q9-System behavior for process ID, priority, ownership and
+chain, using native register arguments rather than ARM32 parameter blocks. No
+execution ABI revision changes: these are additional services.
 
 Q$ID writes a 16-byte `q9a_identity`: PID (u32), priority (u16), queue age
 (u16), scheduling constant (i32), owner (u32). Schedule is zero: this port
@@ -818,8 +817,7 @@ nonreentrant disk self-chain, failed-chain exit statuses and arena cleanup.
 
 ## User memory allocation
 
-Q$SRqMem/Q$SRtMem follow F_SRQMEM/F_SRTMEM in the OS-9 Technical Manual
-(pp. 274–276), using the existing Q9 arena. Requests and returns round upward
+Q$SRqMem/Q$SRtMem use the existing Q9 arena. Requests and returns round upward
 to 16 bytes; returned addresses are 16-byte aligned. Q$SRqMem returns the
 actual byte count in x1, including for the largest-free-block request
 (`0xffffffff`). Allocations are zeroed. Allocation errors are negative in x0
@@ -829,9 +827,9 @@ nonzero colors return E$NoRAM (237), rather than silently ignoring color.
 
 Each process may hold 64 blocks. Arena exhaustion or a full ownership table
 returns E$MemFul (207). Q$SRtMem accepts only a complete owned block at its
-original address and rounded size. Interior, partial, foreign, stack/module
+base address and rounded size. Interior, partial, foreign, stack/module
 and already-returned blocks fail with E$BPAddr (210). Zero-sized returns are
-successful no-ops. A request's original unrounded count may be used to return
+successful no-ops. A request's unrounded count may be used to return
 its block. Invalid native return-size widths also produce 210.
 
 Owned blocks are readable/writable syscall buffers, including pathname,
@@ -864,9 +862,8 @@ constant-pool alignment to four bytes.
 
 ## Scheduler controls
 
-The policy follows the OS-9 Technical Manual, Chapter 2 (pp. 44–45),
-F_APROC (pp. 108–109), F_SSPD (p. 277), and the supported subset of
-F_GETSYS/F_SETSYS. Init's system_priority, min_priority and max_age fields
+The policy follows Q9-System scheduling behavior and the supported subset of
+F_APROC, F_SSPD and F_GETSYS/F_SETSYS. Init's system_priority, min_priority and max_age fields
 accept 0–65535. Default policy remains 128/0/0.
 
 A ready task whose priority or age is below min_priority neither runs nor ages.
@@ -918,9 +915,8 @@ TH_PREEMPT alarms and general system-global access remain unimplemented.
 
 ## Directory creation and file metadata (execution ABI 0xa647)
 
-I$Create and I$MakDir follow the OS-9 Technical Manual I_CREATE (pp. 321–322),
-I_MAKDIR (pp. 354–355), SS_ATTR (p. 367) and SS_SIZE (p. 389). Both calls take
-pathname in x0, mode in x1, permissions in x2 and a u32 size in x3. Oversized
+I$Create and I$MakDir use the following Q9 permissions and host-filesystem behavior.
+Both calls take pathname in x0, mode in x1, permissions in x2 and a u32 size in x3. Oversized
 permission/size arguments return 225. Create returns a caller path; MakDir
 returns zero and allocates no caller path. Relative names use data or execution
 directory according to mode bit 4. MakDir fails on SCF/non-multifile devices.
@@ -933,7 +929,7 @@ The default helper permission is 0x113: owner read/write, group/public read
 (POSIX 0644). Explicit zero requests no permissions. Open paths retain their
 granted access after permissions change; later opens check live host permissions.
 Guest owner IDs are still not mapped onto host accounts: the server account owns
-new files/directories. Full OS-9 account-based filesystem security remains a gap.
+new files/directories. Full Q9 account-based filesystem security remains a gap.
 
 Mode Q9A_MODE_SIZE (0x2000) applies the initial file size, including zero.
 Without it, size is ignored. File contents beyond a truncated EOF are lost;
@@ -962,7 +958,7 @@ error closes the handle but may leave a created/truncated file or directory.
 Rebuild the kernel, boot bundle and all modules for ABI 0xa647. Old 0xa646
 modules are rejected so uninitialized x2/x3 registers cannot become permissions
 or file sizes. Native IOMan interface is 11 and the RFM interface is 8. The
-DriveWire status additions require the matching server. The NitrOS-9 RFM client
+DriveWire status additions require the matching server. The RFM client
 currently rejects these unimplemented setters locally, retaining its framing.
 
 The real DriveWire module suite tests leaf/execution-relative creation, existing
@@ -974,9 +970,8 @@ metadata payloads, directory identity, invalid/readonly paths and cursor rules.
 
 ## File versus directory deletion
 
-The Using OS-9 reference (pp. 41–42) distinguishes del (files) from deldir
-(directories and their contents, following a Delete/List/Quit prompt). The ARM64
-shared deldir command now implements that behavior. It is the fifteenth disk
+Q9 distinguishes `del` (files) from `deldir` (directories and their contents,
+following a Delete/List/Quit prompt). The ARM64 shared deldir command now implements that behavior. It is the fifteenth disk
 utility and retains -x, -z and -z=file. -e is accepted but does not overwrite
 sectors. A missing/unreadable list is an error. With -z stdin, directory names
 and confirmation answers share that input stream; -z=file reads names from the
@@ -1055,8 +1050,6 @@ Q9's existing date arithmetic. Local timezone/DST configuration, calendar
 conversion syscalls, time adjustment and absolute alarms remain unimplemented.
 No ARM32 time ABI compatibility is implied.
 
-Reference: OS-9 Technical Manual F_STIME pp. 280–282 and F_TIME pp. 294–295;
-Device Descriptor and Configuration Module Reference m_compat table p. 134.
 Hardware references: [QEMU virt map](https://github.com/qemu/qemu/blob/master/hw/arm/virt.c)
 and [PL031 implementation](https://github.com/qemu/qemu/blob/master/hw/rtc/pl031.c).
 Validation: tests/time_test.py covers fixed RTC boot, manual/no-RTC operation,
@@ -1143,7 +1136,7 @@ the worker; virtio completion interrupts resume it. Timer interrupts enforce
 the descriptor timeout. Other processes remain schedulable throughout a wait.
 
 The requesting process sleeps in the reading queue. Its saved SVC is retried
-with the original token to collect the result without retransmitting the
+with the same token to collect the result without retransmitting the
 request. File acquisition for Load, Fork and Chain retains its stage and
 private buffers across waits; Chain preserves the old image until acquisition
 completes. Pending operations own no user-buffer pointers.
@@ -1157,10 +1150,10 @@ remain unchanged. Rebuild kernel, IOMan/SCF, RFM and DWIO together.
 RFM job storage uses one allocation for an 88-byte header, an optional payload
 and an optional NUL-terminated pathname. Requests without a pathname reserve
 96 arena bytes for the header, down from 336 with the fixed pathname field
-and 4,416 with both original fixed buffers. Open, delete and mkdir append only
+and 4,416 with both fixed buffers. Open, delete and mkdir append only
 the actual pathname length plus its terminator (at most 256 bytes). Requests
 without names hold a null name pointer. Overlong names are rejected before
-allocation. Retried requests retain the original owned copy.
+allocation. Retried requests retain the owned copy.
 
 Reads and writes append the requested byte count; descriptor requests append
 at most 256 bytes. A maximum 4,096-byte transfer uses 4,192 rounded bytes.
@@ -1208,7 +1201,7 @@ together for this ABI change.
 
 `Q9A_DEBUG` (0xf8) takes x0 pointing to `q9a_debug_request` and x1 equal to
 its exact structure size. `debug_abi.h` defines the versioned native ARM64
-interface; this is not a Microware F_DEBUG or F_SYSDBG binary ABI. Launch
+interface; it does not claim compatibility with other Q9-System ports. Launch
 copies the bounded pathname/parameter data and creates a child stopped at
 entry, before it can execute. Disk loads use the normal asynchronous loader
 and retry path. Status returns the saved EL0 registers and target memory bounds.

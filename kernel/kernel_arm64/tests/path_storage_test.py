@@ -1,5 +1,19 @@
 #!/usr/bin/env python3
-"""Directory sharing, transactional ChgDir and exact allocation cleanup."""
+#--------------------------------------------------------------------------------------------------
+# File:         path_storage_test.py
+#
+# Description:  Verify directory sharing, transactional changes and allocation cleanup.
+# Owner:        cla / afoe
+# Version:      0.11
+#
+# This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+#
+# Edition History
+#---------+-----+--------------------------------------------------------------------------+------
+# Date    | Ver.| Description                                                              | By
+#---------+-----+--------------------------------------------------------------------------+------
+# 26-12-05| 0.11| Remove stale fixture fields from the state setup                           | luc
+#---------+-----+--------------------------------------------------------------------------+------
 from pathlib import Path
 import os,subprocess
 root=Path(__file__).resolve().parents[1];repo=root.parents[1]
@@ -56,9 +70,9 @@ int main(void) {
  struct process_paths *parent=find(&s,1),*child=find(&s,2);
  assert(parent->directories[0]==child->directories[1] && parent->directories[0]->references==4);
  snapshot(&s,2,"/dd","/dd");
- s.remote_attached=1;strcpy(s.remote_name,"/dd");
- Q9IOMAN_BackendOps backend={.open=open_dir,.close=close_dir};
- assert(!q9ioman_register_backend(&s.manager,"/dd",&backend,&s));
+ s.remotes[0].attached=1;strcpy(s.remotes[0].name,"/dd");
+ s.remotes[0].backend=(Q9IOMAN_BackendOps){.open=open_dir,.close=close_dir};
+ assert(!q9ioman_register_backend(&s.manager,"/dd",&s.remotes[0].backend,&s));
  struct q9a_io_request r={.service=Q9A_I_CHDIR,.pid=2,.buffer=(uintptr_t)"/dd/child",.token=10};
  fail=1;assert(dispatch(&s,&r)==-207 && !opens && !child->chdir_name);fail=0;
  snapshot(&s,2,"/dd","/dd");
