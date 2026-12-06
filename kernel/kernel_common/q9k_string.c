@@ -5,7 +5,7 @@
  *               (see q9k_string.h). Compiled once per program, or pulled in by the header in
  *               header-only mode (Q9K_HEADER_ONLY, see q9k_base.h).
  * Owner:        afoe / gud
- * Version:      0.10
+ * Version:      0.11
  *
  * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
  *
@@ -14,6 +14,7 @@
  * Date    | Ver.| Description                                                              | By
  *---------+-----+--------------------------------------------------------------------------+------
  * 26-12-06| 0.10| Initial version                                                          | gud
+ * 26-12-06| 0.11| Compare pointers via uintptr_t in q9k_memmove to avoid relational UB     | gud
  *---------+-----+--------------------------------------------------------------------------+------
  */
 
@@ -65,7 +66,7 @@ Q9K_API void *q9k_memmove(void *dst, const void *src, size_t count)
 
     if (count == 0U || dst == NULL || src == NULL || d == s)
         return dst;
-    if (d < s) {
+    if ((uintptr_t)d < (uintptr_t)s) {
         for (i = 0U; i < count; ++i)
             d[i] = s[i];
     } else {
