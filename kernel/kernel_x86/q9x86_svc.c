@@ -18,6 +18,7 @@
 // 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
 // 26-11-27| 0.13| Q$Chkmem checks the memory of user-state processes                      | afoe
 // 26-11-27| 0.14| No switch inside services entered through the globals (sys_calls)      | afoe
+// 26-12-06| 0.15| Delegate Q$Sleep 1/256 s conversion to kernel_common/q9k_time            | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_alarm.h"
@@ -37,6 +38,7 @@
 #include "q9x86_string.h"
 #include "q9x86_sysglob.h"
 #include "q9x86_task.h"
+#include "../kernel_common/q9k_time.h"
 
 #define CONWRITE_MAX     1024U          /* longest text of one console write */
 #define KERNEL_SERVICE_TAG 0x51395356U  /* "VS9Q": slot holds a C handler */
@@ -1398,14 +1400,9 @@ static uint32_t svc_sleep(uint8_t *block, void *context)
     Q9X_PbPut32(block, Q9X_SLEEP_SIGNAL, 0U);
     if (cur == Q9X_g.sched.idle)
         return Q9_ERR_OK;                /* the system process does not sleep */
-    if ((ticks & SLEEP_FRACTION) != 0U) {
+    if ((ticks & Q9K_TIME_FRAC_BIT) != 0U) {
         /* 1/256 s -> ticks, rounded up; at least one tick. */
-        uint32_t fraction = ticks & ~SLEEP_FRACTION;
-        uint32_t seconds = fraction >> SLEEP_FRAC_BITS;
-        uint32_t hz = Q9X_g.init.ticks_per_second;
-
-        ticks = seconds * hz
-                + ((fraction & (SLEEP_FRAC_ONE - 1U)) * hz + SLEEP_FRAC_ONE - 1U) / SLEEP_FRAC_ONE;
+        ticks = q9k_time_interval_to_ticks_ceil(ticks, Q9X_g.init.ticks_per_second);
         if (ticks == 0U)
             ticks = 1U;
         Q9X_PbPut32(block, Q9X_SLEEP_TICKS, ticks);

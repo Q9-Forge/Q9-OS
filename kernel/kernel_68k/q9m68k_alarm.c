@@ -5,7 +5,7 @@
 //               to the process that set them. Also the hardware clock reader (RTC72421) and the
 //               console input signal of the kernel's own console.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-12-06| 0.11| Delegate interval conversion to kernel_common/q9k_time                   | gud
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Q$Alarm, function in D1.w:
@@ -33,6 +34,7 @@
 // system globals: no module reads alarm nodes.
 
 #include "q9m68k_config.h"
+#include "q9k_time.h"
 
 typedef unsigned long  Q9_u32;
 typedef unsigned short Q9_u16;
@@ -105,13 +107,8 @@ static void   Q9M_SetU32(Q9_u32 addr, Q9_u32 value) { *(volatile Q9_u32 *)addr =
 //-------------------------------------------------------------------------------------------------
 Q9_u32 Q9M_AlarmIntervalToTicks(Q9_u32 interval)
 {
-    Q9_u32 n;
-
-    if ((interval & 0x80000000UL) == 0UL)
-        return interval;
-    n = interval & 0x7FFFFFFFUL;
-    return (n / 256UL) * Q9M_TICKS_PER_SEC
-         + (((n % 256UL) * Q9M_TICKS_PER_SEC + 255UL) / 256UL);
+    return (Q9_u32)q9k_time_interval_to_ticks_ceil((uint32_t)interval,
+                                                   (uint32_t)Q9M_TICKS_PER_SEC);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -69,6 +69,11 @@ All files, macros and functions in this directory use the `q9k_` / `Q9K_` prefix
 - `q9k_fmt.h` / `q9k_fmt.c`: minimal freestanding printf-style formatter (`q9k_vformat`,
   `q9k_format`, `q9k_vsnprintf`, `q9k_snprintf`) with native-width arithmetic, overflow and NULL
   guards; `kernel_x86/q9x86_fmt.{h,c}` forwards `Q9X_PutcFn` and `Q9X_VFormat` to it.
+- `q9k_time.h` / `q9k_time.c`: Q9-System interval and `Q$Sleep` tick decoding
+  (`q9k_time_interval_to_ticks_floor`, `q9k_time_interval_to_ticks_ceil`, `q9k_sleep_ticks`),
+  converting bit-31 `1/256`-second intervals with exact 32-bit overflow saturation; shared by
+  `kernel_68k` (`q9m68k_alarm.c`, `q9m68k_procsleep.c`), `kernel_x86` (`q9x86_alarm.c`,
+  `q9x86_svc.c`) and `kernel_arm64` (`sleep.h`).
 
 ## Linkage Modes and Kernel Integration
 
@@ -112,6 +117,6 @@ sh kernel/kernel_common/tests/run_tests.sh
 The test script compiles and runs `tests/test_q9k_modcheck.c`, `tests/test_q9k_string.c`,
 `tests/test_q9k_arena.c`, `tests/test_q9k_errno.c`, `tests/test_q9k_module.c`,
 `tests/test_q9k_moddir.c`, `tests/test_q9k_ringbuf.c`, `tests/test_q9k_date.c`,
-`tests/test_q9k_bitmap.c` and `tests/test_q9k_fmt.c` with
+`tests/test_q9k_bitmap.c`, `tests/test_q9k_fmt.c` and `tests/test_q9k_time.c` with
 `-Wall -Wextra -Werror -pedantic` in six configurations each: C89 and C11, with external
 linkage, `Q9K_HEADER_ONLY`, and `Q9K_NO_STDINT`.

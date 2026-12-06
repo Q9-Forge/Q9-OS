@@ -8,7 +8,7 @@
 //               the owner, a system-state alarm calls its routine with EAX = data and EBX = system
 //               globals. Cyclic alarms are put back, all others are freed.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -17,6 +17,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-12-06| 0.11| Delegate 1/256 s interval conversion to kernel_common/q9k_time           | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_alarm.h"
@@ -25,6 +26,7 @@
 #include "q9x86_svcnum.h"
 #include "q9x86_sysglob.h"
 #include "q9x86_task.h"
+#include "../kernel_common/q9k_time.h"
 
 #define KERNEL_SERVICE_TAG 0x51395356U  /* same tag as in q9x86_svc.c */
 
@@ -91,12 +93,7 @@ static uint32_t ticks_per_second(void)
 //-------------------------------------------------------------------------------------------------
 static uint32_t to_ticks(uint32_t time)
 {
-    uint32_t rate = ticks_per_second();
-
-    if ((time & TIME_256THS) == 0U)
-        return time;
-    time &= ~TIME_256THS;
-    return (time >> 8) * rate + (((time & 0xFFU) * rate) >> 8);
+    return q9k_time_interval_to_ticks_floor(time, ticks_per_second());
 }
 
 //-------------------------------------------------------------------------------------------------

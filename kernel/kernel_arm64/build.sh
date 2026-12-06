@@ -60,17 +60,18 @@ python3 "$here/tools_build_modules.py" "$out" "$cc" "$ld"
 for source in "$here/main.c" "$here/runtime.c" "$here/context.S" "$here/entry.S" "$here/kernel_header.S" \
     "$kcommon/q9k_endian.c" "$kcommon/q9k_modcheck.c" "$kcommon/q9k_string.c" \
     "$kcommon/q9k_arena.c" "$kcommon/q9k_module.c" "$kcommon/q9k_initmod.c" \
-    "$kcommon/q9k_moddir.c"; do
+    "$kcommon/q9k_moddir.c" "$kcommon/q9k_time.c"; do
     name=$(basename "$source"); name=${name%.*}
     "$cc" --target=aarch64-none-elf -mcpu=cortex-a72 -std=c11 -O2 -g \
         -ffreestanding -fno-builtin -fno-stack-protector -fpie -fvisibility=hidden -fno-jump-tables \
-        $kernel_defs -DQ9X_MODULE_SYNC=0xFF79U -DQ9K_PROVIDE_LIBC_STRING -mgeneral-regs-only -mstrict-align \
+        $kernel_defs -DQ9X_MODULE_SYNC=0xFF79U -DQ9K_PROVIDE_LIBC_STRING -DQ9K_EXTERNAL_LINKAGE \
+        -mgeneral-regs-only -mstrict-align \
         -Wall -Wextra -Werror -I"$common" -I"$kcommon" \
         -c "$source" -o "$out/$name.o"
 done
 # Paths are passed as distinct arguments, including workspaces with spaces.
 set --
-for name in main runtime context entry kernel_header q9k_endian q9k_modcheck q9k_string q9k_arena q9k_module q9k_initmod q9k_moddir; do
+for name in main runtime context entry kernel_header q9k_endian q9k_modcheck q9k_string q9k_arena q9k_module q9k_initmod q9k_moddir q9k_time; do
     set -- "$@" "$out/$name.o"
 done
 "$ld" -m aarch64elf --emit-relocs --no-relax -T "$kernel_script" --build-id=none \

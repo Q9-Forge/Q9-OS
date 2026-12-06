@@ -2,16 +2,17 @@
 #ifndef Q9A_SLEEP_H
 #define Q9A_SLEEP_H
 #include <stdint.h>
+#if !defined(Q9K_BASE_H) && !defined(Q9K_HEADER_ONLY) && !defined(Q9K_EXTERNAL_LINKAGE)
+#define Q9K_HEADER_ONLY
+#endif
+#include "../kernel_common/q9k_time.h"
+
 static inline uint64_t q9a_sleep_delay(uint32_t request, uint32_t hz)
 {
-    uint64_t count = request;
-    if (request & 0x80000000U) {
-        count = request & 0x7fffffffU;
-        if (!count) return UINT64_MAX;
-        count = count * hz / 256;
-        if (!count) count = 1;
-        if (count > UINT32_MAX) count = UINT32_MAX;
-    }
-    return count ? count - 1 : UINT64_MAX;
+    uint32_t ticks = 0U;
+
+    if (!q9k_sleep_ticks(request, hz, &ticks))
+        return UINT64_MAX;
+    return (uint64_t)ticks;
 }
 #endif

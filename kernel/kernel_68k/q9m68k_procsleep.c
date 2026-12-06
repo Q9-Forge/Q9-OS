@@ -4,7 +4,7 @@
 // Description:  Sleeping and signals: Q$Sleep ($0A), Q$Send ($08), Q$SigMask ($57) and Q$Icpt
 //               ($09, registering the intercept routine; running it is in q9m68k_icpt.c).
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-12-06| 0.11| Delegate 1/256 s tick conversion to kernel_common/q9k_time               | gud
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Q$Sleep   in:  D0.l = ticks (bit 31 set: the low 31 bits are 1/256 seconds)
@@ -28,6 +29,7 @@
 // Q$Icpt    in:  A0 = intercept routine, A6 = its data pointer;  out: D0 = pending signals
 
 #include "q9m68k_config.h"
+#include "q9k_time.h"
 
 typedef unsigned long  Q9_u32;
 typedef unsigned short Q9_u16;
@@ -113,13 +115,8 @@ Q9_u32 Q9M_ProcSleep(Q9_u32 callerDesc, Q9_u32 ticksIn)
     Q9_u32 ticks;
     Q9_u32 frameBase;
 
-    if (ticksIn & 0x80000000UL) {
-        // 1/256 s to ticks at 100 ticks/s: value * 100 / 256 = value * 25 / 64 (a shift instead
-        // of a division; overflows only for sleeps of many years).
-        ticks = ((ticksIn & 0x7FFFFFFFUL) * 25UL) >> 6;
-    } else {
-        ticks = ticksIn;
-    }
+    ticks = (Q9_u32)q9k_time_interval_to_ticks_floor((uint32_t)ticksIn,
+                                                     (uint32_t)Q9M_TICKS_PER_SEC);
 
     frameBase = Q9M_GetU32(callerDesc + Q9M_PROCDESC_SAVEDSP_OFF);
     Q9M_SetFrameReg(frameBase, 0, 0);
