@@ -15,6 +15,7 @@
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Named constants instead of numbers                                       | cla
 // 26-12-06| 0.12| Delegate QLink primitives and aging step to kernel_common/q9k_sched      | gud
+// 26-12-06| 0.13| Preserve exact x86 step-by-one capped aging via q9k_sched_age_capped     | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_proc.h"
@@ -103,8 +104,7 @@ void Q9X_SchedActivate(Q9X_Sched *sched, Q9X_Process *process)
     for (link = sched->active.next; link != &sched->active; link = link->next) {
         Q9X_Process *waiting = (Q9X_Process *)link;
 
-        waiting->age = q9k_sched_age_step(waiting->priority, waiting->age,
-                                          0U, sched->max_age);
+        waiting->age = q9k_sched_age_capped(waiting->age, sched->max_age);
     }
 
     process->age = process->priority;

@@ -67,6 +67,15 @@ static void test_policy(void)
     check_u32("eligible age < min", (uint32_t)q9k_sched_eligible(120U, 99U, 100U), Q9K_FALSE);
     check_u32("eligible exact min", (uint32_t)q9k_sched_eligible(100U, 100U, 100U), Q9K_TRUE);
     check_u32("eligible min == 0", (uint32_t)q9k_sched_eligible(0U, 0U, 0U), Q9K_TRUE);
+
+    /* Step-by-one capped aging (x86 semantics). */
+    check_u32("age_capped 2 max 10 -> 3", (uint32_t)q9k_sched_age_capped(2U, 10U), 3U);
+    check_u32("age_capped 9 max 10 -> 10", (uint32_t)q9k_sched_age_capped(9U, 10U), 10U);
+    check_u32("age_capped 10 max 10 -> 10", (uint32_t)q9k_sched_age_capped(10U, 10U), 10U);
+    check_u32("age_capped 20 max 10 -> 20", (uint32_t)q9k_sched_age_capped(20U, 10U), 20U);
+    check_u32("age_capped 0 max 0 -> 1", (uint32_t)q9k_sched_age_capped(0U, 0U), 1U);
+    check_u32("age_capped 65535 max 0 -> 65535",
+              (uint32_t)q9k_sched_age_capped(65535U, 0U), 65535U);
 }
 
 typedef struct test_item {

@@ -216,6 +216,25 @@ int main(void)
         assert(sched.resched == 1U);
         Q9X_SchedSleep(&sched, queued, 0U);
         assert(Q9X_SchedSwitch(&sched) == running);
+
+        /* ---- max_age cap: age increments by 1 up to max_age, never jumps to priority ---- */
+        Q9X_SchedRemove(&sched, queued);
+        sched.max_age = 10U;
+        queued->priority = 20U;
+        Q9X_SchedActivate(&sched, queued);            /* age starts at priority (20) */
+        queued->age = 2U;                             /* simulate lower age while waiting */
+        running->priority = 5U;
+        Q9X_SchedActivate(&sched, running);           /* queued must age 2 -> 3, not jump to 20 */
+        assert(queued->age == 3U);
+        queued->age = 10U;
+        Q9X_SchedRemove(&sched, running);
+        Q9X_SchedActivate(&sched, running);           /* capped at max_age (10) */
+        assert(queued->age == 10U);
+        queued->age = 20U;
+        Q9X_SchedRemove(&sched, running);
+        Q9X_SchedActivate(&sched, running);           /* already above max_age stays unchanged */
+        assert(queued->age == 20U);
+        sched.max_age = 0U;
     }
     return 0;
 }

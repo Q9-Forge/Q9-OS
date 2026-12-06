@@ -5,7 +5,7 @@
  *               linked queue (Q9K_QLink), shared by the 68k, x86 and ARM64 kernels. Plain
  *               C89/C11, supports external and header-only linkage (see q9k_base.h).
  * Owner:        afoe / gud
- * Version:      0.10
+ * Version:      0.11
  *
  * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
  *
@@ -14,6 +14,7 @@
  * Date    | Ver.| Description                                                              | By
  *---------+-----+--------------------------------------------------------------------------+------
  * 26-12-06| 0.10| Initial version                                                          | gud
+ * 26-12-06| 0.11| Add q9k_sched_age_capped for step-by-one capped aging (x86 semantics)    | gud
  *---------+-----+--------------------------------------------------------------------------+------
  */
 
@@ -54,6 +55,17 @@ Q9K_API int q9k_sched_eligible(uint16_t priority, uint16_t age, uint16_t minimum
  *-------------------------------------------------------------------------------------------------*/
 Q9K_API uint16_t q9k_sched_age_step(uint16_t priority, uint16_t age,
                                     uint16_t minimum, uint16_t maximum);
+
+/*-------------------------------------------------------------------------------------------------
+ * Function:     q9k_sched_age_capped
+ * Description:  Increments age by 1 if age < limit, where limit = (maximum != 0 ? maximum :
+ *               0xFFFF). Leaves ages already at or above limit unchanged (exact x86
+ *               Q9X_SchedActivate aging semantics).
+ * Parameter:    uint16_t age                     current scheduling age
+ *               uint16_t maximum                 maximum aging cap (0 = UINT16_MAX)
+ * Return:       uint16_t                         updated scheduling age
+ *-------------------------------------------------------------------------------------------------*/
+Q9K_API uint16_t q9k_sched_age_capped(uint16_t age, uint16_t maximum);
 
 /*-------------------------------------------------------------------------------------------------
  * Function:     q9k_qlink_init

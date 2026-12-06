@@ -4,7 +4,7 @@
  * Description:  Implementation of Q9-System scheduler priority/aging policy and circular intrusive
  *               doubly linked queue primitives (see q9k_sched.h). Plain C89/C11.
  * Owner:        afoe / gud
- * Version:      0.10
+ * Version:      0.11
  *
  * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
  *
@@ -13,6 +13,7 @@
  * Date    | Ver.| Description                                                              | By
  *---------+-----+--------------------------------------------------------------------------+------
  * 26-12-06| 0.10| Initial version                                                          | gud
+ * 26-12-06| 0.11| Add q9k_sched_age_capped for step-by-one capped aging (x86 semantics)    | gud
  *---------+-----+--------------------------------------------------------------------------+------
  */
 
@@ -38,6 +39,13 @@ Q9K_API uint16_t q9k_sched_age_step(uint16_t priority, uint16_t age,
     }
     limit = (maximum != 0U) ? maximum : (uint16_t)0xFFFFU;
     return (age < limit) ? (uint16_t)(age + 1U) : limit;
+}
+
+Q9K_API uint16_t q9k_sched_age_capped(uint16_t age, uint16_t maximum)
+{
+    uint16_t limit = (maximum != 0U) ? maximum : (uint16_t)0xFFFFU;
+
+    return (age < limit) ? (uint16_t)(age + 1U) : age;
 }
 
 Q9K_API void q9k_qlink_init(Q9K_QLink *link)
