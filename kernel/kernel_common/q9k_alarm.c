@@ -4,7 +4,7 @@
  * Description:  Implementation of Q9-System alarm countdown, wrap-safe deadline comparison and
  *               absolute time-to-ticks arithmetic (see q9k_alarm.h). Pure 32-bit C89/C11.
  * Owner:        afoe / gud
- * Version:      0.10
+ * Version:      0.11
  *
  * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
  *
@@ -13,6 +13,7 @@
  * Date    | Ver.| Description                                                              | By
  *---------+-----+--------------------------------------------------------------------------+------
  * 26-12-06| 0.10| Initial version                                                          | gud
+ * 26-12-06| 0.11| Use pure unsigned bit-31 check in q9k_alarm_deadline_due                 | gud
  *---------+-----+--------------------------------------------------------------------------+------
  */
 
@@ -22,7 +23,9 @@
 
 Q9K_API int q9k_alarm_deadline_due(uint32_t due, uint32_t now)
 {
-    return ((int32_t)(due - now) <= 0) ? Q9K_TRUE : Q9K_FALSE;
+    uint32_t diff = (uint32_t)(due - now);
+
+    return (diff == 0U || (diff & (uint32_t)0x80000000U) != 0U) ? Q9K_TRUE : Q9K_FALSE;
 }
 
 Q9K_API int q9k_alarm_abs_due(uint32_t target_day, uint32_t target_sec,

@@ -6,7 +6,7 @@
  *               for ARM64). Pure 32-bit unsigned/signed arithmetic without 64-bit division.
  *               Plain C89/C11, supports external and header-only linkage (see q9k_base.h).
  * Owner:        afoe / gud
- * Version:      0.10
+ * Version:      0.11
  *
  * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
  *
@@ -15,6 +15,7 @@
  * Date    | Ver.| Description                                                              | By
  *---------+-----+--------------------------------------------------------------------------+------
  * 26-12-06| 0.10| Initial version                                                          | gud
+ * 26-12-06| 0.11| Use pure unsigned bit-31 check in q9k_alarm_deadline_due                 | gud
  *---------+-----+--------------------------------------------------------------------------+------
  */
 
@@ -28,7 +29,7 @@
 /*-------------------------------------------------------------------------------------------------
  * Function:     q9k_alarm_deadline_due
  * Description:  Wrap-safe 32-bit tick/deadline comparison: returns Q9K_TRUE when now has reached
- *               or passed due (using signed difference (int32_t)(due - now) <= 0).
+ *               or passed due (pure unsigned modular check: diff == 0 or bit 31 of diff set).
  * Parameter:    uint32_t due                     target tick/deadline
  *               uint32_t now                     current tick counter
  * Return:       int                              Q9K_TRUE if due, else Q9K_FALSE
