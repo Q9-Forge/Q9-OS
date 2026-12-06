@@ -6,6 +6,7 @@
 #include "descriptor.h"
 #include "module_native.h"
 #include "fatfm.h"
+#include "../../manager/pipe/pipe_common/pipe.h"
 #include "../ioman_68k/q9ioman.h"
 /* Freestanding compiler helper for native-width structure copies. */
 void *memcpy(void *destination, const void *source, size_t count)
@@ -16,6 +17,7 @@ void *memset(void *destination, int value, size_t count)
 struct path_name { uint32_t references,length;char text[]; };
 struct remote_device;
 struct process_paths {
+    struct q9_pipe_job *pipe_pending;
     uint32_t pid;uint16_t paths[32];struct path_name *directories[2];
     struct q9a_rfm_job *pending;struct remote_device *pending_device;
     uint16_t chdir_system;struct path_name *chdir_name;uint64_t chdir_token;
@@ -37,13 +39,15 @@ struct remote_device {
 struct state {
     Q9IOMAN_Manager manager;
     Q9IOMAN_Path paths[PATHS];
-    Q9IOMAN_BackendOps term_backend;
+    Q9IOMAN_BackendOps term_backend,pipe_backend;
+    struct q9_pipe_ops pipe;void *pipe_state;
+    char pipe_name[33];unsigned int pipe_attached;
     struct q9a_io_dependencies deps;
     struct process_paths *caller;
     uint64_t token;unsigned int exiting;
     struct process_paths **processes;
     unsigned int process_capacity;
-    uint16_t references[PATHS + 1];
+    uint32_t references[PATHS + 1];
     uint32_t reader[PATHS + 1];
     unsigned char term_used[PATHS];
     void *buffer;
@@ -74,6 +78,8 @@ static int attach_device(struct state *,const char *);
 
 #include "remote_jobs.h"
 
+#include "pipe_paths.h"
+
 #include "process_paths.h"
 
 #include "path_services.h"
@@ -86,6 +92,7 @@ int q9a_ioman_start(void *ctx, size_t size, const struct q9a_io_dependencies *de
     unsigned char *p = ctx; for (size_t i = 0; i < sizeof(struct state); i++) p[i] = 0;
     struct state *s = ctx; s->deps = *deps;
     s->term_backend.open = term_open; s->term_backend.operate = term_operate; s->term_backend.close = term_close;
+    s->pipe_backend.open=pipe_open;s->pipe_backend.operate=pipe_operate;s->pipe_backend.close=pipe_close;
     s->remote_count = deps->remote_count ? deps->remote_count : 1;
     if (s->remote_count > Q9A_REMOTE_DEVICES) s->remote_count = Q9A_REMOTE_DEVICES;
     for (unsigned int i = 0; i < Q9A_REMOTE_DEVICES; i++) {

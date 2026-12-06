@@ -76,6 +76,10 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
                             (const char *)(uintptr_t)r->buffer);
         if (error) return error;
         if ((error = attach_device(s, name))) return error;
+        if(s->pipe_attached && same_device(s->pipe_name,name)) {
+            unsigned i=0;while(s->pipe_name[i]) i++;
+            return s->pipe.remove(s->pipe_state,name[i]=='/'?name+i+1:"");
+        }
         struct remote_device *drive = remote_named(s, name);
         if (!drive || !(drive->mode & 2)) return -203;
         return remote_path_job(drive,Q9R_REMOVE,name,(unsigned int)r->argument,0);
@@ -124,7 +128,7 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
         if (r->service == Q9A_I_DUP) {
             if(p->pending && p->pending->operation==Q9R_CLOSE) return -250;
             if (r->path >= 32 || !p->paths[r->path]) return -201;
-            system = p->paths[r->path];
+            system = p->paths[r->path];pipe_reference(s,system,1);
         } else {
             uint64_t allowed = 3 | Q9A_MODE_EXEC | Q9A_MODE_SHARE | (r->service == Q9A_I_CREATE ?
                 Q9A_MODE_EXCL | Q9A_MODE_APPEND | Q9A_MODE_SIZE : Q9A_MODE_DIR);
@@ -166,12 +170,12 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
     }
     if (arg > UINT32_MAX || r->count > UINT32_MAX) return -225;
     uint16_t system = p->paths[r->path];
-    if (op == Q9IOMAN_OP_SET_STATUS && s->reader[system]) return -250;
+    if (op == Q9IOMAN_OP_SET_STATUS && !is_pipe(s,system) && s->reader[system]) return -250;
     int reading = op == Q9IOMAN_OP_READ || op == Q9IOMAN_OP_READ_LINE;
-    if (reading && s->reader[system] && s->reader[system] != p->pid) return Q9A_IO_AGAIN;
+    if (reading && !is_pipe(s,system) && s->reader[system] && s->reader[system] != p->pid) return Q9A_IO_AGAIN;
     Q9IOMAN_Result result;
     Q9IOMAN_Status code = q9ioman_operate(&s->manager, p->paths[r->path], op, (uint32_t)arg, (uint32_t)r->count, 0, &result);
-    if (reading) s->reader[system] = s->error == Q9A_IO_AGAIN ? p->pid : 0;
+    if (reading && !is_pipe(s,system)) s->reader[system] = s->error == Q9A_IO_AGAIN ? p->pid : 0;
     if (code) return s->error ? s->error : -(int)q9ioman_status_to_error(code);
     if (reading && r->count && !result.transferred) return -211;
     return op == Q9IOMAN_OP_GET_STATUS ? result.value : result.transferred;

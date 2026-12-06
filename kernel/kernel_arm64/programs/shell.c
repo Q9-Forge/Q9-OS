@@ -91,6 +91,8 @@ static int redirect_paths(struct redirects *r)
     return 0;
 }
 
+#include "pipelines.h"
+
 int q9a_program(const char *parameters)
 {
     (void)parameters;
@@ -123,6 +125,13 @@ int q9a_program(const char *parameters)
             line[--used] = 0;
             while (used && line[used - 1] == ' ') line[--used] = 0;
         }
+        char *stages[PIPE_STAGES];int stage_count=pipeline_split(command,stages);
+        if(stage_count!=1) {
+            if(overflow) put("Command too long (127 characters maximum).\r\n");
+            else if(stage_count<0) put("Invalid pipeline syntax (maximum 8 stages).\r\n");
+            else (void)pipeline(stages,(unsigned)stage_count,background);
+            put("q9> ");in_command=0;continue;
+        }
         struct redirects redirects;
         int syntax = redirections(command, &redirects);
         while (*command == ' ' || *command == '\t') command++;
@@ -140,6 +149,7 @@ int q9a_program(const char *parameters)
             put("version mfree (mem) mdir dir makdir del deldir dump ident tmode procs uptime date echo sleep fault probe spin reboot halt\r\n");
     put("More installed commands: dir /dd/CMDS\r\n");
             put("shell: command & | wait | kill pid | exit | < input > output >> errors\r\n");
+            put("pipelines: command ! command (also |), up to 8 stages\r\n");
             put("modules: load file | link name | unlink name\r\n");
             put("directories: chd path | chx path | pwd [-x]\r\n");
             put("Q9-Tools options: mfree -e, mdir -e, dump -m init, ident -m init, procs -a, echo -n, sleep -s seconds\r\n");

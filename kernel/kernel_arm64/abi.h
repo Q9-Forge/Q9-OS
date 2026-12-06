@@ -86,7 +86,11 @@ _Static_assert(offsetof(struct q9a_fork_params,params)==24, "fork entry register
 #define Q9A_I_MAKDIR 0x85
 #define Q9A_MODE_SIZE 0x2000U
 #define Q9A_PERM_DEFAULT 0x113U /* owner rw, group/public read */
+#define Q9A_SS_READY 1U
 #define Q9A_SS_SIZE 2U
+#define Q9A_SS_EOF 6U
+#define Q9A_SS_SSIG 26U
+#define Q9A_SS_RELEA 27U
 #define Q9A_SS_ATTR 0x1cU
 /* Q9 extension: rename a closed file within an open directory. */
 #define Q9A_SS_RENAME 0x5139U

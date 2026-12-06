@@ -1241,3 +1241,26 @@ Verify with `python3 tests/debug_test.py`: real QEMU breakpoints and steps,
 blocking SVC completion, unchanged shared text, another instance of the same
 module, target ownership, rejected ranges/register edits, pending signals,
 fault inspection, pause/continue, and debugger-death cleanup.
+
+### PIPEMAN and shell pipelines (native I/O ABI 17)
+
+`pipeman.mod` and the `/pipe` descriptor expose CPU-independent in-memory FIFOs
+through ordinary IOMan paths. No new kernel pipe syscall is introduced. See
+`manager/pipe/README.md` for names, lifetime, supported status calls and tests.
+The descriptor uses LP64 dd_com kind 2/class 3, no driver or port, extension
+version 1/size 72 and a u32 buffer capacity at extension offset 48; other reserved
+fields must be zero. Names and offsets are module-relative and validated.
+
+IOMan retains an endpoint reference for every inherited or duplicated local
+path. Its backend uses owned, token-tagged jobs for blocking transfers; ready
+jobs use the existing suspended-I/O retry path. Exit and cancellation detach jobs
+before releasing paths or allocations. IOMan dependency ABI 17 adds a signal
+callback for deferred SS_SSig notifications; notification delivery occurs after
+the manager finishes polling, so a signal handler may safely cancel pending I/O.
+
+`q9sh` supports `producer ! consumer` and `producer | consumer`, up to eight
+external-command stages, including per-stage redirection and background jobs.
+Only standard paths are inherited by stages. The shell closes its construction
+references after spawning all children and waits only after the whole pipeline
+is running. Built-ins cannot be pipeline stages; setup failure restores standard
+paths, closes temporary references, terminates started children and reaps them.

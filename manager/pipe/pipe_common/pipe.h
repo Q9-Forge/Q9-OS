@@ -1,0 +1,36 @@
+/* CPU-neutral private-state PIPEMAN interface. No process or register layouts. */
+#ifndef Q9_PIPE_H
+#define Q9_PIPE_H
+#include <stdint.h>
+#include <stddef.h>
+#define Q9_PIPE_ABI 1U
+#define Q9_PIPE_STATE_SIZE 8192U
+#define Q9_PIPE_PATHS 64U
+#define Q9_PIPE_NAME 28U
+#define Q9_PIPE_AGAIN (-256)
+enum { Q9P_READ,Q9P_READLN,Q9P_WRITE,Q9P_WRITLN };
+struct q9_pipe_job {
+    struct q9_pipe_job *next;
+    uint64_t token;
+    uint32_t pid,path,operation,count,progress,waiting,done;
+    int32_t result;
+    unsigned char *data;
+};
+struct q9_pipe_services { void *(*allocate)(size_t);void (*release)(void *,size_t); };
+struct q9_pipe_ops {
+    uint32_t abi;
+    int (*open)(void *,const char *,uint32_t,uint32_t *);
+    int (*reference)(void *,uint32_t,int);
+    int (*close)(void *,uint32_t);
+    int (*remove)(void *,const char *);
+    void (*submit)(void *,struct q9_pipe_job *);
+    void (*cancel)(void *,struct q9_pipe_job *);
+    void (*poll)(void *);
+    int (*status)(void *,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t);
+    int (*notification)(void *,uint32_t *,uint32_t *);
+    void (*exit)(void *,uint32_t);
+    int (*info)(void *,uint32_t,uint32_t,unsigned char [256]);
+};
+typedef int (*q9_pipe_init_fn)(void *,size_t,uint32_t,const struct q9_pipe_services *,struct q9_pipe_ops *);
+int q9_pipe_init(void *,size_t,uint32_t,const struct q9_pipe_services *,struct q9_pipe_ops *);
+#endif
