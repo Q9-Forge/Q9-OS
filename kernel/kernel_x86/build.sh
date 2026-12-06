@@ -28,6 +28,7 @@
 # 26-11-27| 0.22| Test module q9nopre: system state is not preempted                      | afoe
 # 26-12-06| 0.23| Link kernel_common primitives (endian, modcheck, string)                 | gud
 # 26-12-06| 0.24| Link kernel_common q9k_time                                              | gud
+# 26-12-06| 0.25| Link kernel_common q9k_sched                                             | gud
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh build.sh [output-directory]            (default: ./build)
@@ -99,7 +100,7 @@ for name in $c_sources; do
     "$cc" $cflags -c "$name.c" -o "$outdir/obj/$name.o"
     objects="$objects $outdir/obj/$name.o"
 done
-for name in q9k_endian q9k_modcheck q9k_string q9k_time; do
+for name in q9k_endian q9k_modcheck q9k_string q9k_time q9k_sched; do
     # shellcheck disable=SC2086
     "$cc" $cflags -c "$kcommon/$name.c" -o "$outdir/obj/$name.o"
     objects="$objects $outdir/obj/$name.o"

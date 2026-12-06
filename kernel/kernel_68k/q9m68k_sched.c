@@ -4,7 +4,7 @@
 // Description:  Preemptive scheduler: active (ready) queue with priority and age, wait queue,
 //               sleep queue, the tick work and the choice of the next process.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-26| 0.11| No switch while the process is inside a manager service (P$Preempt)     | cla
+// 26-12-06| 0.12| Delegate aging calculation to kernel_common/q9k_sched                    | gud
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Rules:
@@ -36,6 +37,7 @@
 // spinlock here.
 
 #include "q9m68k_config.h"
+#include "q9k_sched.h"
 
 extern unsigned long Q9M_AlarmTick(void);   // q9m68k_alarm.c
 extern unsigned long Q9M_ClockTick(void);   // q9m68k_clock.c
@@ -326,15 +328,13 @@ static void Q9M_SchedAgeAll(void)
     Q9_u16 maxAge = Q9M_GetU16(Q9M_SCHED_MAXAGE_ADDR);
 
     while (node != Q9M_READYQ_SENTINEL_ADDR) {
-        Q9_u16 age = Q9M_GetU16(node + Q9M_PROCDESC_AGE_OFF);
+        uint16_t pty = (uint16_t)Q9M_GetU8(node + Q9M_PROCDESC_PRIORITY_OFF);
+        uint16_t age = (uint16_t)Q9M_GetU16(node + Q9M_PROCDESC_AGE_OFF);
 
-        if (maxAge == 0U) {
-            if (age != 0xFFFFU)
-                Q9M_SetU16(node + Q9M_PROCDESC_AGE_OFF, (Q9_u16)(age + 1));
-        } else if ((Q9_u16)Q9M_GetU8(node + Q9M_PROCDESC_PRIORITY_OFF) >= maxAge) {
-            // maximum age active, high priority: does not age
-        } else if (age < maxAge) {
-            Q9M_SetU16(node + Q9M_PROCDESC_AGE_OFF, (Q9_u16)(age + 1));   // low priority: up to the maximum
+        if (maxAge == 0U || pty < maxAge) {
+            uint16_t nextAge = q9k_sched_age_step(pty, age, 0U, (uint16_t)maxAge);
+            if (nextAge != age)
+                Q9M_SetU16(node + Q9M_PROCDESC_AGE_OFF, (Q9_u16)nextAge);
         }
 
         node = Q9M_GetU32(node + Q9M_READYQ_NEXT_OFF);

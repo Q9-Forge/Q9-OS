@@ -4,7 +4,7 @@
 // Description:  Scheduler queues. Active queue with Q9 style aging (age = priority on insert, all
 //               others age by one), sleep queue as a delta list, tick-driven time slicing.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Named constants instead of numbers                                       | cla
+// 26-12-06| 0.12| Delegate QLink primitives and aging step to kernel_common/q9k_sched      | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_proc.h"
@@ -22,58 +23,11 @@
 /* Interrupt nesting of a process inside a service (system state). */
 #define IN_SERVICE_DEPTH 1U
 
-/* ---- queue primitives ---------------------------------------------------- */
-
-//-------------------------------------------------------------------------------------------------
-// Function:     q_init
-// Description:  Make a link an empty queue / an unqueued node.
-// Parameter:    Q9X_QLink *link                  queue head or node
-// Return:       void                             Nothing.
-//-------------------------------------------------------------------------------------------------
-static void q_init(Q9X_QLink *link)
-{
-    link->next = link;
-    link->prev = link;
-}
-
-//-------------------------------------------------------------------------------------------------
-// Function:     q_empty
-// Description:  Non-zero when the queue has no members.
-// Parameter:    const Q9X_QLink *queue           queue head
-// Return:       int                              non-zero when empty
-//-------------------------------------------------------------------------------------------------
-static int q_empty(const Q9X_QLink *queue)
-{
-    return queue->next == queue;
-}
-
-//-------------------------------------------------------------------------------------------------
-// Function:     q_remove
-// Description:  Unlink a node; the node points to itself afterwards.
-// Parameter:    Q9X_QLink *node                  directory node
-// Return:       void                             Nothing.
-//-------------------------------------------------------------------------------------------------
-static void q_remove(Q9X_QLink *node)
-{
-    node->prev->next = node->next;
-    node->next->prev = node->prev;
-    q_init(node);
-}
-
-//-------------------------------------------------------------------------------------------------
-// Function:     q_insert_before
-// Description:  Insert node directly in front of position.
-// Parameter:    Q9X_QLink *position              node to insert before
-//               Q9X_QLink *node                  directory node
-// Return:       void                             Nothing.
-//-------------------------------------------------------------------------------------------------
-static void q_insert_before(Q9X_QLink *position, Q9X_QLink *node)
-{
-    node->prev = position->prev;
-    node->next = position;
-    position->prev->next = node;
-    position->prev = node;
-}
+/* ---- queue primitives (delegated to kernel_common/q9k_sched) ------------- */
+#define q_init          q9k_qlink_init
+#define q_empty         q9k_qlink_empty
+#define q_remove        q9k_qlink_remove
+#define q_insert_before q9k_qlink_insert_before
 
 //-------------------------------------------------------------------------------------------------
 // Function:     may_run
@@ -148,10 +102,9 @@ void Q9X_SchedActivate(Q9X_Sched *sched, Q9X_Process *process)
     /* Age everybody who is already waiting (anti-starvation). */
     for (link = sched->active.next; link != &sched->active; link = link->next) {
         Q9X_Process *waiting = (Q9X_Process *)link;
-        uint16_t limit = sched->max_age != 0U ? sched->max_age : UINT16_MAX;
 
-        if (waiting->age < limit)
-            ++waiting->age;
+        waiting->age = q9k_sched_age_step(waiting->priority, waiting->age,
+                                          0U, sched->max_age);
     }
 
     process->age = process->priority;

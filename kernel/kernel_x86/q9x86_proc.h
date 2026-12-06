@@ -4,7 +4,7 @@
 // Description:  Process descriptor, process table and scheduler queues (portable part,
 //               host-testable).
 // Owner:        cla / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Named constants instead of numbers                                       | cla
 // 26-11-27| 0.12| sys_calls: services entered without INT (system state)                  | afoe
+// 26-12-06| 0.13| Forward Q9X_QLink to kernel_common/q9k_sched.h                           | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_PROC_H
@@ -22,6 +23,8 @@
 
 #include <stddef.h>
 #include <stdint.h>
+
+#include "../kernel_common/q9k_sched.h"
 
 /* Process states. */
 #define Q9X_PROC_FREE     0U   /* descriptor slot unused */
@@ -61,10 +64,7 @@ typedef struct {
 } Q9X_MemBlock;
 
 /* Circular doubly linked queue link; an unqueued link points to itself. */
-typedef struct Q9X_QLink {
-    struct Q9X_QLink *next;
-    struct Q9X_QLink *prev;
-} Q9X_QLink;
+typedef Q9K_QLink Q9X_QLink;
 
 /* Process descriptor. The queue link must stay the first member. */
 typedef struct Q9X_Process {

@@ -74,6 +74,11 @@ All files, macros and functions in this directory use the `q9k_` / `Q9K_` prefix
   converting bit-31 `1/256`-second intervals with exact 32-bit overflow saturation; shared by
   `kernel_68k` (`q9m68k_alarm.c`, `q9m68k_procsleep.c`), `kernel_x86` (`q9x86_alarm.c`,
   `q9x86_svc.c`) and `kernel_arm64` (`sleep.h`).
+- `q9k_sched.h` / `q9k_sched.c`: Q9-System priority/aging policy (`q9k_sched_eligible`,
+  `q9k_sched_age_step`) and circular intrusive doubly linked queue (`Q9K_QLink`,
+  `q9k_qlink_init`, `q9k_qlink_empty`, `q9k_qlink_remove`, `q9k_qlink_insert_before`,
+  `q9k_qlink_push_tail`); shared by `kernel_68k` (`q9m68k_sched.c`), `kernel_x86`
+  (`q9x86_proc.h`, `q9x86_sched.c`) and `kernel_arm64` (`scheduler.h`).
 
 ## Linkage Modes and Kernel Integration
 
@@ -117,6 +122,7 @@ sh kernel/kernel_common/tests/run_tests.sh
 The test script compiles and runs `tests/test_q9k_modcheck.c`, `tests/test_q9k_string.c`,
 `tests/test_q9k_arena.c`, `tests/test_q9k_errno.c`, `tests/test_q9k_module.c`,
 `tests/test_q9k_moddir.c`, `tests/test_q9k_ringbuf.c`, `tests/test_q9k_date.c`,
-`tests/test_q9k_bitmap.c`, `tests/test_q9k_fmt.c` and `tests/test_q9k_time.c` with
+`tests/test_q9k_bitmap.c`, `tests/test_q9k_fmt.c`, `tests/test_q9k_time.c` and
+`tests/test_q9k_sched.c` with
 `-Wall -Wextra -Werror -pedantic` in six configurations each: C89 and C11, with external
 linkage, `Q9K_HEADER_ONLY`, and `Q9K_NO_STDINT`.
