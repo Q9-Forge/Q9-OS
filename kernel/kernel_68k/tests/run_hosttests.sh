@@ -10,7 +10,7 @@
 #               Environment: CC (default cc), Q9M_HOSTTEST_KEEP=1 keeps the work directory.
 #               Exit code 0 = all suites passed.
 # Owner:        cla / afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -19,6 +19,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+# 26-12-06| 0.11| Pass kernel_common include path and Q9K_HEADER_ONLY to host tests        | gud
 #---------+-----+--------------------------------------------------------------------------+------
 
 set -u
@@ -42,7 +43,8 @@ for src in "$TESTS"/test_q9m68k_*.c; do
     # The debug suites check code that only the development kernel builds (-DQ9M_DEBUG).
     EXTRA=""
     case "$name" in *dbg*|*trace*|*ringbuf*) EXTRA="-DQ9M_DEBUG" ;; esac
-    if ! $CC -Wall -Wextra -DQ9M_KERNEL_DEVELOPMENT -DQ9M_ALLOC_STANDARD $EXTRA -I"$KDIR" \
+    if ! $CC -Wall -Wextra -DQ9M_KERNEL_DEVELOPMENT -DQ9M_ALLOC_STANDARD -DQ9K_HEADER_ONLY $EXTRA \
+            -I"$KDIR" -I"$KDIR/../kernel_common" \
             -o "$exe" "$src" > "$log" 2>&1; then
         echo "FAIL  $name  (compile)"
         [ "$VERBOSE" = 1 ] && tail -15 "$log" | sed 's/^/        /'

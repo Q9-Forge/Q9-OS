@@ -8,7 +8,7 @@
 //               directory and links the first one. The block is returned when the last of its
 //               modules is unlinked.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -18,6 +18,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Comments: error names instead of numbers, named offsets, wording         | cla
+// 26-12-06| 0.12| Use kernel_common for data module header parity                          | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_load.h"
@@ -27,6 +28,11 @@
 #include "q9x86_string.h"
 #include "q9x86_svcnum.h"
 #include "q9x86_sysglob.h"
+
+#ifndef Q9K_HEADER_ONLY
+#define Q9K_HEADER_ONLY
+#endif
+#include "../kernel_common/q9k_modcheck.h"
 
 #define KERNEL_SERVICE_TAG 0x51395356U  /* same tag as in q9x86_svc.c */
 
@@ -313,12 +319,10 @@ static uint32_t svc_datmod(uint8_t *block, void *context)
     uint32_t length = 0U;
     uint32_t module_size;
     uint32_t exec;
-    uint16_t parity = 0U;
     size_t granted;
     void *memory = NULL;
     uint8_t *mod;
     uint32_t error;
-    uint32_t i;
 
     (void)context;
     if (name == NULL || name[0] == '/')
@@ -348,9 +352,7 @@ static uint32_t svc_datmod(uint8_t *block, void *context)
     Q9X_PbPut16(mod, Q9X_MH_EDIT, 1U);
     Q9X_PbPut32(mod, Q9X_MH_EXEC, exec);
     memcpy(mod + DATMOD_NAME_OFFSET, name, length);
-    for (i = 0U; i < Q9X_MH_PARITY; i += 2U)
-        parity ^= Q9X_PbGet16(mod, i);
-    Q9X_PbPut16(mod, Q9X_MH_PARITY, (uint16_t)~parity);
+    (void)q9k_header_parity_set_le16(mod, Q9X_MODULE_HEADER_SIZE);
 
     error = Q9X_ModDirInsert(&Q9X_g.moddir, mod, module_size, &entry);
     if (error != Q9_ERR_OK) {

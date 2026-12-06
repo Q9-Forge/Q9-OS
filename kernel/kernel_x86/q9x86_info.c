@@ -7,7 +7,7 @@
 //               the system identification (Q$Sysid); Q$Suser changes the user ID. Q$Cctl is
 //               accepted; the x86 caches need no software maintenance.
 // Owner:        cla / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -18,6 +18,7 @@
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Named constants instead of numbers                                       | cla
 // 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
+// 26-12-06| 0.13| Delegate module CRC and header parity to kernel_common                   | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_info.h"
@@ -30,12 +31,12 @@
 #include "q9x86_svcnum.h"
 #include "q9x86_sysglob.h"
 
+#ifndef Q9K_HEADER_ONLY
+#define Q9K_HEADER_ONLY
+#endif
+#include "../kernel_common/q9k_modcheck.h"
+
 #define KERNEL_SERVICE_TAG 0x51395356U  /* same tag as in q9x86_svc.c */
-#define MODULE_CRC_CONSTANT 0x00800FE3U /* CRC over a whole valid module */
-#define CRC24_MASK        0x00FFFFFFU /* 24 bits */
-#define CRC24_CARRY       0x01000000U /* bit shifted out of the 24 bits */
-#define CRC24_POLY        0x00800063U /* generator polynomial */
-#define CRC24_START       0x00FFFFFFU /* start value */
 
 /* Q$Strap table: pairs of u32 (vector, routine), ended by STRAP_END. */
 #define STRAP_VECTOR      0U
@@ -371,32 +372,6 @@ static uint32_t svc_sysid(uint8_t *block, void *context)
 }
 
 //-------------------------------------------------------------------------------------------------
-// Function:     crc24
-// Description:  Run the 24-bit module CRC (polynomial 0x800063) over a memory range.
-// Parameter:    const uint8_t *data              first byte
-//               uint32_t count                   number of bytes
-//               uint32_t crc                     accumulator to continue from (low 24 bits used)
-// Return:       uint32_t                         The new accumulator (24 bits).
-//-------------------------------------------------------------------------------------------------
-static uint32_t crc24(const uint8_t *data, uint32_t count, uint32_t crc)
-{
-    uint32_t i;
-    uint32_t bit;
-
-    crc &= CRC24_MASK;
-    for (i = 0U; i < count; ++i) {
-        crc ^= (uint32_t)data[i] << 16;
-        for (bit = 0U; bit < 8U; ++bit) {
-            crc <<= 1;
-            if ((crc & CRC24_CARRY) != 0U)
-                crc ^= CRC24_POLY;
-        }
-        crc &= CRC24_MASK;
-    }
-    return crc;
-}
-
-//-------------------------------------------------------------------------------------------------
 // Function:     svc_crc
 // Description:  Q$Crc: run the 24-bit module CRC (polynomial 0x800063) over a memory range,
 //               continuing from the accumulator in the block. Started with 0xFFFFFF over a whole
@@ -413,7 +388,7 @@ static uint32_t svc_crc(uint8_t *block, void *context)
 
     (void)context;
     Q9X_PbPut32(block, Q9X_CRC_ACCUM,
-                crc24(data, count, Q9X_PbGet32(block, Q9X_CRC_ACCUM)));
+                q9k_crc24_update(Q9X_PbGet32(block, Q9X_CRC_ACCUM), data, (size_t)count));
     return Q9_ERR_OK;
 }
 
@@ -430,11 +405,7 @@ static uint32_t svc_crc(uint8_t *block, void *context)
 static uint32_t svc_setcrc(uint8_t *block, void *context)
 {
     uint8_t *mod = (uint8_t *)Q9X_PbGet32(block, Q9X_SETCRC_HEAD);
-    static const uint8_t zero = 0U;
-    uint16_t parity = 0U;
     uint32_t size;
-    uint32_t crc;
-    uint32_t i;
 
     (void)context;
     if (mod == NULL || Q9X_PbGet16(mod, Q9X_MH_SYNC) != Q9X_MODULE_SYNC)
@@ -442,15 +413,8 @@ static uint32_t svc_setcrc(uint8_t *block, void *context)
     size = Q9X_PbGet32(mod, Q9X_MH_SIZE);
     if (size < Q9X_MH_PARITY + 6U)
         return Q9_ERR_BMID;
-    for (i = 0U; i < Q9X_MH_PARITY; i += 2U)
-        parity ^= Q9X_PbGet16(mod, i);
-    Q9X_PbPut16(mod, Q9X_MH_PARITY, (uint16_t)~parity);
-    crc = crc24(mod, size - 4U, CRC24_START);
-    crc = crc24(&zero, 1U, crc) ^ CRC24_MASK;
-    mod[size - 4U] = 0U;
-    mod[size - 3U] = (uint8_t)(crc >> 16);
-    mod[size - 2U] = (uint8_t)(crc >> 8);
-    mod[size - 1U] = (uint8_t)crc;
+    (void)q9k_header_parity_set_le16(mod, Q9X_MODULE_HEADER_SIZE);
+    (void)q9k_crc24_store_word(mod, (size_t)size);
     return Q9_ERR_OK;
 }
 
@@ -478,7 +442,7 @@ static uint32_t svc_vmodul(uint8_t *block, void *context)
     size = Q9X_PbGet32(mod, Q9X_MH_SIZE);
     if (size > room || size < Q9X_MH_PARITY + 6U)
         return Q9_ERR_BMID;
-    if (crc24(mod, size, CRC24_START) != MODULE_CRC_CONSTANT)
+    if (!q9k_crc24_check(mod, (size_t)size))
         return Q9_ERR_BMCRC;
     return Q9X_ModDirInsert(&Q9X_g.moddir, mod, size, NULL);
 }

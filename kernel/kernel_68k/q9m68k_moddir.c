@@ -5,7 +5,7 @@
 //               Q$UnLoad, Q$CRC, Q$SetCRC, Q$GModDr, Q$DatMod. Q$Link searches the in-memory
 //               directory only; loading from disk is Q$Load.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-12-06| 0.11| Delegate endian reads, module CRC and header parity to kernel_common     | gud
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Directory entry (16 bytes, the kernel's own layout; no module reads it):
@@ -27,6 +28,8 @@
 // directory list; a slot is always in exactly one of them.
 
 #include "q9m68k_config.h"
+#include "q9k_endian.h"
+#include "q9k_modcheck.h"
 
 typedef unsigned long  Q9_u32;
 typedef unsigned short Q9_u16;
@@ -177,14 +180,12 @@ static void   Q9M_SetU32(Q9_u32 addr, Q9_u32 value) { *(volatile Q9_u32 *)addr =
 //-------------------------------------------------------------------------------------------------
 static Q9_u16 Q9M_GetU16BE(Q9_u32 addr)
 {
-    const Q9_u8 *p = (const Q9_u8 *)addr;
-    return (Q9_u16)((p[0] << 8) | p[1]);
+    return (Q9_u16)q9k_read_u16_be((const uint8_t *)addr);
 }
 
 static Q9_u32 Q9M_ReadU32BE(const Q9_u8 *p)
 {
-    return ((Q9_u32)p[0] << 24) | ((Q9_u32)p[1] << 16) |
-           ((Q9_u32)p[2] << 8) | (Q9_u32)p[3];
+    return (Q9_u32)q9k_read_u32_be(p);
 }
 
 static void Q9M_SetU8(Q9_u32 addr, Q9_u8 value) { *(volatile Q9_u8 *)addr = value; }
@@ -662,8 +663,6 @@ void Q9M_ModDirResTotals(Q9_u32 *outLinks, Q9_u32 *outEntries)
 //-------------------------------------------------------------------------------------------------
 Q9_u32 Q9M_ModDirValidateAndAdd(const Q9_u8 *hdr, Q9_u32 size, Q9_u16 *outError)
 {
-    Q9_u32 crc;
-    Q9_u32 i;
     Q9_u32 realSize;
     Q9_u32 directorySlot;
     Q9_u16 tyLang;
@@ -692,19 +691,7 @@ Q9_u32 Q9M_ModDirValidateAndAdd(const Q9_u8 *hdr, Q9_u32 size, Q9_u16 *outError)
     }
     tyLang = Q9M_GetU16BE((Q9_u32)(unsigned long)hdr + Q9M_MH_TYLANG);
 
-    crc = 0xFFFFFFUL;
-    for (i = 0; i < realSize; i++) {
-        Q9_u32 bit;
-
-        crc = (crc ^ ((Q9_u32)hdr[i] << 16)) & 0xFFFFFFUL;
-        for (bit = 0; bit < 8; bit++) {
-            if (crc & 0x800000UL)
-                crc = ((crc << 1) ^ 0x800063UL) & 0xFFFFFFUL;
-            else
-                crc = (crc << 1) & 0xFFFFFFUL;
-        }
-    }
-    if (crc != 0x00800FE3UL) {
+    if (!q9k_crc24_check(hdr, (size_t)realSize)) {
         *outError = Q9M_E_BMCRC;
         return 0;
     }
@@ -829,32 +816,7 @@ void Q9M_SysUnloadImpl(void)
 //-------------------------------------------------------------------------------------------------
 Q9_u32 Q9M_CrcAccumulate(Q9_u32 accum, Q9_u32 addr, Q9_u32 count)
 {
-    const volatile Q9_u8 *p = (const volatile Q9_u8 *)addr;
-    Q9_u32 c0 = (accum >> 16) & 0xFFUL;
-    Q9_u32 c1 = (accum >> 8) & 0xFFUL;
-    Q9_u32 c2 = accum & 0xFFUL;
-    Q9_u32 i;
-
-    for (i = 0; i < count; ++i) {
-        Q9_u32 a = ((Q9_u32)p[i] ^ c0) & 0xFFUL;
-
-        c0 = c1;
-        c1 = c2;
-        c1 ^= (a >> 7) & 0xFFUL;
-        c2 = (a << 1) & 0xFFUL;
-        c1 ^= (a >> 2) & 0xFFUL;
-        c2 ^= (a << 6) & 0xFFUL;
-        a ^= (a << 1) & 0xFFUL;
-        a ^= (a << 2) & 0xFFUL;
-        a ^= (a << 4) & 0xFFUL;
-        a &= 0xFFUL;
-        if (a & 0x80UL) {
-            c0 ^= 0x80UL;
-            c2 ^= 0x21UL;
-        }
-    }
-
-    return (c0 << 16) | (c1 << 8) | c2;
+    return (Q9_u32)q9k_crc24_update((uint32_t)accum, (const uint8_t *)addr, (size_t)count);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -888,11 +850,8 @@ void Q9M_SysCrcImpl(void)
 //-------------------------------------------------------------------------------------------------
 Q9_u32 Q9M_ModSetCRC(Q9_u32 modAddr, Q9_u16 *outError)
 {
-    volatile Q9_u8 *m = (volatile Q9_u8 *)modAddr;
+    uint8_t *m = (uint8_t *)modAddr;
     Q9_u32 size;
-    Q9_u32 parity = 0;
-    Q9_u32 crc;
-    Q9_u32 i;
 
     *outError = 0;
 
@@ -905,23 +864,14 @@ Q9_u32 Q9M_ModSetCRC(Q9_u32 modAddr, Q9_u16 *outError)
         return 0;
     }
 
-    size = ((Q9_u32)m[Q9M_MH_SIZE] << 24) | ((Q9_u32)m[Q9M_MH_SIZE + 1] << 16) |
-           ((Q9_u32)m[Q9M_MH_SIZE + 2] << 8) | (Q9_u32)m[Q9M_MH_SIZE + 3];
+    size = (Q9_u32)q9k_read_u32_be(m + Q9M_MH_SIZE);
     if (size < Q9M_MH_HEADER_SIZE + Q9M_MH_CRC_SIZE) {
         *outError = Q9M_E_BMID;
         return 0;
     }
 
-    for (i = 0; i < Q9M_MH_PARITY; i += 2)
-        parity ^= ((Q9_u32)m[i] << 8) | (Q9_u32)m[i + 1];
-    parity = (~parity) & 0xFFFFUL;
-    m[Q9M_MH_PARITY]     = (Q9_u8)(parity >> 8);
-    m[Q9M_MH_PARITY + 1] = (Q9_u8)parity;
-
-    crc = Q9M_CrcAccumulate(0xFFFFFFFFUL, modAddr, size - Q9M_MH_CRC_SIZE);
-    m[size - 3] = (Q9_u8)(((crc >> 16) & 0xFFUL) ^ 0xFFUL);
-    m[size - 2] = (Q9_u8)(((crc >> 8) & 0xFFUL) ^ 0xFFUL);
-    m[size - 1] = (Q9_u8)((crc & 0xFFUL) ^ 0xFFUL);
+    (void)q9k_header_parity_set_be16(m, Q9M_MH_HEADER_SIZE);
+    (void)q9k_crc24_store(m, (size_t)size);
     return 1;
 }
 
@@ -1017,7 +967,6 @@ Q9_u32 Q9M_ModCreateData(Q9_u32 dataSize, Q9_u16 attrRev, Q9_u16 access,
     Q9_u32 total;
     Q9_u32 hdr;
     Q9_u32 i;
-    Q9_u32 crc;
 
     *outHdr = 0;
     *outData = 0;
@@ -1071,20 +1020,8 @@ Q9_u32 Q9M_ModCreateData(Q9_u32 dataSize, Q9_u16 attrRev, Q9_u16 access,
         Q9M_SetU8(hdr + nameOff + i, (Q9_u8)name[i]);
 
     // Header parity and CRC, the same computation as Q$SetCRC.
-    {
-        Q9_u32 parity = 0;
-
-        for (i = 0; i < Q9M_MH_PARITY; i += 2)
-            parity ^= ((Q9_u32)Q9M_GetU8Raw(hdr + i) << 8) | (Q9_u32)Q9M_GetU8Raw(hdr + i + 1);
-        parity = (~parity) & 0xFFFFUL;
-        Q9M_SetU8(hdr + Q9M_MH_PARITY, (Q9_u8)(parity >> 8));
-        Q9M_SetU8(hdr + Q9M_MH_PARITY + 1, (Q9_u8)parity);
-    }
-
-    crc = Q9M_CrcAccumulate(0xFFFFFFFFUL, hdr, total - Q9M_MH_CRC_SIZE);
-    Q9M_SetU8(hdr + total - 3, (Q9_u8)(((crc >> 16) & 0xFFUL) ^ 0xFFUL));
-    Q9M_SetU8(hdr + total - 2, (Q9_u8)(((crc >> 8) & 0xFFUL) ^ 0xFFUL));
-    Q9M_SetU8(hdr + total - 1, (Q9_u8)((crc & 0xFFUL) ^ 0xFFUL));
+    (void)q9k_header_parity_set_be16((uint8_t *)hdr, Q9M_MH_HEADER_SIZE);
+    (void)q9k_crc24_store((uint8_t *)hdr, (size_t)total);
 
     if (Q9M_ModDirValidateAndAdd((const Q9_u8 *)hdr, total, outError) == 0) {
         Q9M_FreeMem(hdr, total);

@@ -7,7 +7,7 @@
 #               runtime is linked: the assembler entry in q9m68k_entry.a starts the kernel and
 #               provides the runtime symbols the compiler expects.
 # Owner:        cla / afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -16,6 +16,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+# 26-12-06| 0.11| Include kernel_common (q9k_endian, q9k_modcheck) in the 68k build        | gud
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: ./build.sh [output directory]   (default: ./build)
@@ -49,7 +50,8 @@ CFILES="q9m68k_cinit q9m68k_modcheck q9m68k_modsearch q9m68k_initext q9m68k_aren
         q9m68k_procend q9m68k_procsleep q9m68k_sysmem q9m68k_debug q9m68k_ssvc q9m68k_iopath
         q9m68k_procapi q9m68k_traplink q9m68k_setsys q9m68k_date q9m68k_alarm q9m68k_clock
         q9m68k_bitmap q9m68k_blkmap q9m68k_sema q9m68k_chain q9m68k_icpt q9m68k_strap
-        q9m68k_event q9m68k_nproc q9m68k_mem q9m68k_ringbuf q9m68k_trace q9m68k_dbg"
+        q9m68k_event q9m68k_nproc q9m68k_mem q9m68k_ringbuf q9m68k_trace q9m68k_dbg
+        q9k_endian q9k_modcheck"
 # Test modules from tests/modules.
 TESTMODS="forkchild trace hellosvc chaintgt nproctgt evsigtgt icptsleep openleak trapfail
           tlinkerr dbgchild dbgtest semchild semtest alarmtest os9p2 p2test setsystest timetest
@@ -114,7 +116,10 @@ if [ -f "$SRCDIR/tools/setsys_table.py" ] && [ -f "$SRCDIR/docs/KERNEL_SETSYS_VA
         echo "== BUILD ABORTED: Q\$SetSys variables (docs/KERNEL_SETSYS_VARIABLES.md) =="; exit 1; }
 fi
 
-cp "$SRCDIR"/q9m68k_entry.a "$SRCDIR"/q9m68k_*.c "$SRCDIR"/q9m68k_*.h .
+COMMONDIR="$SRCDIR/../kernel_common"
+cp "$SRCDIR"/q9m68k_entry.a "$SRCDIR"/q9m68k_*.c "$SRCDIR"/q9m68k_*.h \
+   "$COMMONDIR"/q9k_base.h "$COMMONDIR"/q9k_endian.h "$COMMONDIR"/q9k_endian.c \
+   "$COMMONDIR"/q9k_modcheck.h "$COMMONDIR"/q9k_modcheck.c .
 
 source "$MWOS_DIR/tools/macos/env/os9-toolchain.sh"
 
@@ -190,7 +195,7 @@ case "${Q9M_BOOT:-test}" in
     sysgo) CDEFS="$CDEFS -dQ9M_BOOT_SYSGO" ;;
     *) echo "ERROR: Q9M_BOOT must be test or sysgo" >&2; exit 2 ;;
 esac
-CDEFS="$CDEFS -dQ9M_ALLOC_STANDARD -dQ9M_BOOT_STARTUP $CPU_DEF $MMU_DEF $FPU_DEF $MMU_MODE_DEF -tp=$XCC_TARGET"
+CDEFS="$CDEFS -dQ9M_ALLOC_STANDARD -dQ9M_BOOT_STARTUP -dQ9K_NO_STDINT $CPU_DEF $MMU_DEF $FPU_DEF $MMU_MODE_DEF -tp=$XCC_TARGET"
 MMU_STATE=off; [ -n "$MMU_DEF" ] && MMU_STATE=on
 FPU_STATE=off; [ -n "$FPU_DEF" ] && FPU_STATE=on
 echo "== Target CPU: $CPU_TYPE (r68 $R68_CPU_OPT, xcc -tp=$XCC_TARGET, MMU=$MMU_STATE/$MMU_MODE, FPU=$FPU_STATE) =="

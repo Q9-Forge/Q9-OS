@@ -5,7 +5,7 @@
 //               file size and computing the header parity, then verify it with the kernel
 //               validator.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,9 +14,16 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-12-06| 0.11| Use kernel_common for size write and header parity                       | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_module.h"
+
+#ifndef Q9K_HEADER_ONLY
+#define Q9K_HEADER_ONLY
+#endif
+#include "../kernel_common/q9k_endian.h"
+#include "../kernel_common/q9k_modcheck.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,9 +40,8 @@ int main(int argc, char **argv)
     Q9X_ModuleInfo info;
     char name[64];
     uint8_t *image;
-    uint16_t parity = 0;
+    uint16_t parity;
     long size;
-    long i;
     FILE *file;
 
     if (argc != 2) {
@@ -60,17 +66,9 @@ int main(int argc, char **argv)
 
     /* Patch header field size, then the parity word: complement of the XOR of the
      * other header words (XOR of all 44 words = $FFFF). */
-    image[Q9X_MH_SIZE] = (uint8_t)size;
-    image[Q9X_MH_SIZE + 1U] = (uint8_t)(size >> 8);
-    image[Q9X_MH_SIZE + 2U] = (uint8_t)(size >> 16);
-    image[Q9X_MH_SIZE + 3U] = (uint8_t)(size >> 24);
-    image[Q9X_MH_PARITY] = 0;
-    image[Q9X_MH_PARITY + 1U] = 0;
-    for (i = 0; i < (long)Q9X_MODULE_HEADER_SIZE; i += 2)
-        parity ^= (uint16_t)(image[i] | ((uint16_t)image[i + 1] << 8));
-    parity = (uint16_t)~parity;
-    image[Q9X_MH_PARITY] = (uint8_t)parity;
-    image[Q9X_MH_PARITY + 1U] = (uint8_t)(parity >> 8);
+    q9k_write_u32_le(image + Q9X_MH_SIZE, (uint32_t)size);
+    (void)q9k_header_parity_set_le16(image, Q9X_MODULE_HEADER_SIZE);
+    parity = q9k_read_u16_le(image + Q9X_MH_PARITY);
 
     if (Q9X_ValidateModule(image, (uint32_t)size, &info) != Q9X_MODULE_OK ||
         Q9X_ModuleName(image, (uint32_t)size, name, sizeof(name))
