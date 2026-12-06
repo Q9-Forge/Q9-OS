@@ -6,7 +6,7 @@
 //               range, Q$AllBit takes it, Q$DelBit gives it back (a file manager keeps the
 //               cluster use of a disk this way).
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-12-06| 0.11| Delegate bitmap operations to kernel_common/q9k_bitmap                   | gud
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Q$SchBit  in:  D0.w = first bit to search, D1.w = bits needed, A0 = bitmap start,
@@ -34,13 +35,15 @@
 // services, this code is not used; it serves the kernel without such a manager.
 
 #include "q9m68k_config.h"
+#include "q9k_bitmap.h"
+#include "q9k_errno.h"
 
 typedef unsigned long  Q9_u32;
 typedef unsigned short Q9_u16;
 typedef unsigned char  Q9_u8;
 
 #ifndef Q9M_E_BPADDR
-#define Q9M_E_BPADDR 0xD2U
+#define Q9M_E_BPADDR Q9K_ERR_BPADDR
 #endif
 
 // Scratch cells for the assembler bridge (after the system clock at $1B20..$1B3F).
@@ -59,39 +62,23 @@ static void   Q9M_SetU32(Q9_u32 addr, Q9_u32 value) { *(volatile Q9_u32 *)addr =
 #endif
 
 //-------------------------------------------------------------------------------------------------
-// Function:     Q9M_BitGetByte
-// Description:  Reads one byte of a bitmap.
-// Parameter:    Q9_u32 base                      bitmap start address
-//               Q9_u32 index                     byte index
-// Return:       Q9_u8                            byte
+// Function:     Q9M_BitmapSpanBytes
+// Description:  Computes the byte span needed to address bits [firstBit .. firstBit + count - 1]
+//               without uint32_t overflow (used by the Q$AllBit/Q$DelBit 68k adapters).
+// Parameter:    uint32_t firstBit                first zero-based bit
+//               uint32_t count                   number of bits (must be > 0)
+// Return:       size_t                           minimum byte length covering the bit range
 //-------------------------------------------------------------------------------------------------
-static Q9_u8 Q9M_BitGetByte(Q9_u32 base, Q9_u32 index)
+static size_t Q9M_BitmapSpanBytes(uint32_t firstBit, uint32_t count)
 {
-    return *(volatile Q9_u8 *)(base + index);
-}
+    uint32_t lastBit;
 
-//-------------------------------------------------------------------------------------------------
-// Function:     Q9M_BitSetByte
-// Description:  Writes one byte of a bitmap.
-// Parameter:    Q9_u32 base                      bitmap start address
-//               Q9_u32 index                     byte index
-//               Q9_u8 value                      new byte
-// Return:       void
-//-------------------------------------------------------------------------------------------------
-static void Q9M_BitSetByte(Q9_u32 base, Q9_u32 index, Q9_u8 value)
-{
-    *(volatile Q9_u8 *)(base + index) = value;
-}
-
-//-------------------------------------------------------------------------------------------------
-// Function:     Q9M_BitMask
-// Description:  Mask of a bit inside its byte; the only place that defines the bit order.
-// Parameter:    Q9_u32 bit                       bit number
-// Return:       Q9_u8                            mask
-//-------------------------------------------------------------------------------------------------
-static Q9_u8 Q9M_BitMask(Q9_u32 bit)
-{
-    return (Q9_u8)(0x80U >> (bit & 7U));
+    if (count > (uint32_t)0xFFFFFFFFUL - firstBit) {
+        lastBit = (uint32_t)0xFFFFFFFFUL;
+    } else {
+        lastBit = firstBit + count - 1U;
+    }
+    return (size_t)(lastBit >> 3) + 1U;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -103,7 +90,12 @@ static Q9_u8 Q9M_BitMask(Q9_u32 bit)
 //-------------------------------------------------------------------------------------------------
 int Q9M_BitmapTest(Q9_u32 base, Q9_u32 bit)
 {
-    return (Q9M_BitGetByte(base, bit >> 3) & Q9M_BitMask(bit)) ? 1 : 0;
+    uint32_t b = (uint32_t)bit;
+
+    if (base == 0UL)
+        return 0;
+    return q9k_bitmap_test((const uint8_t *)(uintptr_t)base,
+                           (size_t)(b >> 3) + 1U, b);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -116,13 +108,13 @@ int Q9M_BitmapTest(Q9_u32 base, Q9_u32 bit)
 //-------------------------------------------------------------------------------------------------
 void Q9M_BitmapAllocate(Q9_u32 base, Q9_u32 firstBit, Q9_u32 count)
 {
-    Q9_u32 bit;
+    uint32_t f = (uint32_t)firstBit;
+    uint32_t c = (uint32_t)count;
 
-    for (bit = firstBit; bit < firstBit + count; bit++) {
-        Q9_u32 index = bit >> 3;
-        Q9M_BitSetByte(base, index,
-                       (Q9_u8)(Q9M_BitGetByte(base, index) | Q9M_BitMask(bit)));
-    }
+    if (base == 0UL || c == 0U)
+        return;
+    (void)q9k_bitmap_allocate((uint8_t *)(uintptr_t)base,
+                              Q9M_BitmapSpanBytes(f, c), f, c);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -135,13 +127,13 @@ void Q9M_BitmapAllocate(Q9_u32 base, Q9_u32 firstBit, Q9_u32 count)
 //-------------------------------------------------------------------------------------------------
 void Q9M_BitmapDeallocate(Q9_u32 base, Q9_u32 firstBit, Q9_u32 count)
 {
-    Q9_u32 bit;
+    uint32_t f = (uint32_t)firstBit;
+    uint32_t c = (uint32_t)count;
 
-    for (bit = firstBit; bit < firstBit + count; bit++) {
-        Q9_u32 index = bit >> 3;
-        Q9M_BitSetByte(base, index,
-                       (Q9_u8)(Q9M_BitGetByte(base, index) & (Q9_u8)~Q9M_BitMask(bit)));
-    }
+    if (base == 0UL || c == 0U)
+        return;
+    (void)q9k_bitmap_deallocate((uint8_t *)(uintptr_t)base,
+                                Q9M_BitmapSpanBytes(f, c), f, c);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -161,10 +153,9 @@ void Q9M_BitmapDeallocate(Q9_u32 base, Q9_u32 firstBit, Q9_u32 count)
 int Q9M_BitmapSearch(Q9_u32 base, Q9_u32 endExclusive, Q9_u32 firstBit,
                      Q9_u32 count, Q9_u32 *outStart, Q9_u32 *outCount)
 {
-    Q9_u32 totalBits;
-    Q9_u32 bit;
-    Q9_u32 runStart = 0UL, runLength = 0UL;
-    Q9_u32 bestStart = 0UL, bestLength = 0UL;
+    uint32_t foundStart = 0U;
+    uint32_t foundCount = 0U;
+    int ok;
 
     *outStart = 0UL;
     *outCount = 0UL;
@@ -173,32 +164,14 @@ int Q9M_BitmapSearch(Q9_u32 base, Q9_u32 endExclusive, Q9_u32 firstBit,
     // largest block of 0.
     if (base == 0UL || endExclusive <= base)
         return 0;
-    totalBits = (endExclusive - base) * 8UL;
-    if (firstBit >= totalBits)
-        return 0;
 
-    for (bit = firstBit; bit < totalBits; bit++) {
-        if (Q9M_BitmapTest(base, bit)) {
-            runLength = 0UL;
-            continue;
-        }
-        if (runLength == 0UL)
-            runStart = bit;
-        runLength++;
-        if (runLength > bestLength) {
-            bestStart = runStart;
-            bestLength = runLength;
-        }
-        if (count != 0UL && runLength >= count) {
-            *outStart = runStart;
-            *outCount = count;
-            return 1;
-        }
-    }
-
-    *outStart = bestStart;
-    *outCount = bestLength;
-    return 0;
+    ok = q9k_bitmap_search((const uint8_t *)(uintptr_t)base,
+                           (size_t)(endExclusive - base),
+                           (uint32_t)firstBit, (uint32_t)count,
+                           &foundStart, &foundCount);
+    *outStart = (Q9_u32)foundStart;
+    *outCount = (Q9_u32)foundCount;
+    return ok;
 }
 
 //-------------------------------------------------------------------------------------------------

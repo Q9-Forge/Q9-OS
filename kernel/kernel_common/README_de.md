@@ -64,6 +64,10 @@ Alle Dateien, Makros und Funktionen in diesem Verzeichnis tragen das Präfix `q9
   `q9k_date_days_in_month`, `q9k_date_is_valid`, `q9k_date_to_julian`, `q9k_date_from_julian`,
   `q9k_date_weekday`, `q9k_date_pack_julian`, `q9k_date_unpack_gregor`), genutzt von
   `kernel_68k` (`q9m68k_date.c`) und für alle Kernel verfügbar.
+- `q9k_bitmap.h` / `q9k_bitmap.c`: MSB-first Q9-System-Bitmap-Allokator (`q9k_bitmap_mask`,
+  `q9k_bitmap_test`, `q9k_bitmap_allocate`, `q9k_bitmap_deallocate`, `q9k_bitmap_search` für
+  `Q$SchBit` / `Q$AllBit` / `Q$DelBit`), genutzt von `kernel_68k` (`q9m68k_bitmap.c`) und für
+  alle Kernel verfügbar.
 
 ## Linkage-Modi und Einbindung der drei Kernel
 
@@ -74,9 +78,9 @@ unterstützt beide Modelle aus derselben Implementierung ohne Code-Duplikation:
    Jede `q9k_*.c`-Datei wird einmal kompiliert und mit dem Kernel gelinkt.
    - `kernel_68k`: `build.sh` kopiert `q9k_*.h` und `q9k_*.c` ins Build-Verzeichnis, setzt
      `-dQ9K_NO_STDINT` für den 68k-Cross-Compiler und linkt `q9k_endian`, `q9k_modcheck`,
-     `q9k_string`, `q9k_arena`, `q9k_ringbuf` sowie `q9k_date` am Ende von `CFILES`.
-     `q9m68k_modcheck.c`, `q9m68k_moddir.c`, `q9m68k_modsearch.c`, `q9m68k_ringbuf.c` und
-     `q9m68k_date.c` delegieren an `kernel_common`; die festen 68k-Systemglobalen-Layouts
+     `q9k_string`, `q9k_arena`, `q9k_ringbuf`, `q9k_date` sowie `q9k_bitmap` am Ende von `CFILES`.
+     `q9m68k_modcheck.c`, `q9m68k_moddir.c`, `q9m68k_modsearch.c`, `q9m68k_ringbuf.c`,
+     `q9m68k_date.c` und `q9m68k_bitmap.c` delegieren an `kernel_common`; die festen 68k-Systemglobalen-Layouts
      (`Q9_D_ARENA` bei `$03FC`, `Q9_D_MODDIR` bei `$03C`) bleiben aus ABI-Gründen unverändert.
    - `kernel_x86`: `q9x86_errno.h`, `q9x86_arena.h`, `q9x86_module.h`, `q9x86_initmod.h` und
      `q9x86_moddir.h` leiten `Q9_ERR_*`, `Q9X_Arena*`, `Q9X_Module*`, `Q9X_Init*` und
@@ -105,6 +109,7 @@ sh kernel/kernel_common/tests/run_tests.sh
 
 Das Testskript kompiliert und startet `tests/test_q9k_modcheck.c`, `tests/test_q9k_string.c`,
 `tests/test_q9k_arena.c`, `tests/test_q9k_errno.c`, `tests/test_q9k_module.c`,
-`tests/test_q9k_moddir.c`, `tests/test_q9k_ringbuf.c` und `tests/test_q9k_date.c` mit
+`tests/test_q9k_moddir.c`, `tests/test_q9k_ringbuf.c`, `tests/test_q9k_date.c` und
+`tests/test_q9k_bitmap.c` mit
 `-Wall -Wextra -Werror -pedantic` in jeweils sechs Konfigurationen: C89 und C11, mit externer
 Linkage, `Q9K_HEADER_ONLY` und `Q9K_NO_STDINT`.
