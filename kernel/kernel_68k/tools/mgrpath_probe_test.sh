@@ -11,7 +11,7 @@
 #               Q$Read(N,16) returns 16 bytes "ABCDEFGH...", Q$Close(N) frees path[N], and no
 #               exception (vector 0).
 # Owner:        cla / afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -20,6 +20,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+# 26-12-06| 0.11| Pass Q9K_COMMON_DIR to build.sh when building from a copied tree         | gud
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: tools/mgrpath_probe_test.sh
@@ -44,7 +45,7 @@ rm -rf "$WORK/src/build"
 ENTRY="$WORK/src/q9m68k_entry.a"
 sed -i.bak 's/^Q9M_TestMgrPathProbe equ 0/Q9M_TestMgrPathProbe equ 1/' "$ENTRY"
 grep -q '^Q9M_TestMgrPathProbe equ 1' "$ENTRY" || { echo "switch Q9M_TestMgrPathProbe not found" >&2; exit 1; }
-( cd "$WORK/src" && ./build.sh "$WORK/kb" ) > "$WORK/build.log" 2>&1 || true
+( cd "$WORK/src" && Q9K_COMMON_DIR="$KDIR/../kernel_common" ./build.sh "$WORK/kb" ) > "$WORK/build.log" 2>&1 || true
 if grep -qE 'operand size|Errors: 0*[1-9]' "$WORK/build.log" || [ ! -f "$WORK/kb/q9kernel" ]; then
     echo "FAIL  kernel build with probe failed"; exit 1
 fi

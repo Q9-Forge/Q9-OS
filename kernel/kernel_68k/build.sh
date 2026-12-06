@@ -7,7 +7,7 @@
 #               runtime is linked: the assembler entry in q9m68k_entry.a starts the kernel and
 #               provides the runtime symbols the compiler expects.
 # Owner:        cla / afoe
-# Version:      0.17
+# Version:      0.18
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -23,6 +23,7 @@
 # 26-12-06| 0.15| Include kernel_common q9k_ringbuf in the 68k build                       | gud
 # 26-12-06| 0.16| Include kernel_common q9k_date in the 68k build                          | gud
 # 26-12-06| 0.17| Include kernel_common q9k_bitmap in the 68k build                        | gud
+# 26-12-06| 0.18| Allow overriding kernel_common path via Q9K_COMMON_DIR                   | gud
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: ./build.sh [output directory]   (default: ./build)
@@ -35,6 +36,7 @@
 #   Q9M_TRACEBOOT       1 = service trace on from the start (development kernel only)
 #   Q9M_SRCDEBUG        "file.c ...": compile these files with -g and write .lines maps
 #   MWOS                Microware installation (default /Volumes/SSD1TB/projects/MWOS)
+#   Q9K_COMMON_DIR      kernel_common directory (default $SRCDIR/../kernel_common)
 #
 # The build starts from a clean output directory and scans every tool output for errors, so an
 # old .r can never make a broken source "build".
@@ -122,7 +124,7 @@ if [ -f "$SRCDIR/tools/setsys_table.py" ] && [ -f "$SRCDIR/docs/KERNEL_SETSYS_VA
         echo "== BUILD ABORTED: Q\$SetSys variables (docs/KERNEL_SETSYS_VARIABLES.md) =="; exit 1; }
 fi
 
-COMMONDIR="$SRCDIR/../kernel_common"
+COMMONDIR="${Q9K_COMMON_DIR:-$SRCDIR/../kernel_common}"
 cp "$SRCDIR"/q9m68k_entry.a "$SRCDIR"/q9m68k_*.c "$SRCDIR"/q9m68k_*.h \
    "$COMMONDIR"/q9k_base.h "$COMMONDIR"/q9k_errno.h \
    "$COMMONDIR"/q9k_endian.h "$COMMONDIR"/q9k_endian.c \
