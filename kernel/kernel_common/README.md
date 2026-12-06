@@ -66,6 +66,9 @@ All files, macros and functions in this directory use the `q9k_` / `Q9K_` prefix
   `q9k_bitmap_test`, `q9k_bitmap_allocate`, `q9k_bitmap_deallocate`, `q9k_bitmap_search` for
   `Q$SchBit` / `Q$AllBit` / `Q$DelBit`), used by `kernel_68k` (`q9m68k_bitmap.c`) and available
   to all kernels.
+- `q9k_fmt.h` / `q9k_fmt.c`: minimal freestanding printf-style formatter (`q9k_vformat`,
+  `q9k_format`, `q9k_vsnprintf`, `q9k_snprintf`) with native-width arithmetic, overflow and NULL
+  guards; `kernel_x86/q9x86_fmt.{h,c}` forwards `Q9X_PutcFn` and `Q9X_VFormat` to it.
 
 ## Linkage Modes and Kernel Integration
 
@@ -80,10 +83,11 @@ both models from a single implementation without duplicating code:
      `q9m68k_modcheck.c`, `q9m68k_moddir.c`, `q9m68k_modsearch.c`, `q9m68k_ringbuf.c`,
      `q9m68k_date.c` and `q9m68k_bitmap.c` delegate to `kernel_common`, while keeping the fixed 68k system global
      layouts (`Q9_D_ARENA` at `$03FC`, `Q9_D_MODDIR` at `$03C`) for ABI compatibility.
-   - `kernel_x86`: `q9x86_errno.h`, `q9x86_arena.h`, `q9x86_module.h`, `q9x86_initmod.h` and
-     `q9x86_moddir.h` forward `Q9_ERR_*`, `Q9X_Arena*`, `Q9X_Module*`, `Q9X_Init*` and
-     `Q9X_ModDir*` to `kernel_common`; `build.sh` links `q9k_endian.c`, `q9k_modcheck.c`,
-     `q9k_string.c` together with the forwarding translation units.
+   - `kernel_x86`: `q9x86_errno.h`, `q9x86_arena.h`, `q9x86_module.h`, `q9x86_initmod.h`,
+     `q9x86_moddir.h` and `q9x86_fmt.h` forward `Q9_ERR_*`, `Q9X_Arena*`, `Q9X_Module*`,
+     `Q9X_Init*`, `Q9X_ModDir*` and `Q9X_VFormat` to `kernel_common`; `build.sh` links
+     `q9k_endian.c`, `q9k_modcheck.c`, `q9k_string.c` together with the forwarding translation
+     units.
    - `kernel_arm64`: `build.sh` compiles and links all shared C modules (`q9k_endian.c`,
      `q9k_modcheck.c`, `q9k_string.c` with `-DQ9K_PROVIDE_LIBC_STRING`, `q9k_arena.c`,
      `q9k_module.c`, `q9k_initmod.c`, `q9k_moddir.c`) directly from `kernel_common` — zero
@@ -107,7 +111,7 @@ sh kernel/kernel_common/tests/run_tests.sh
 
 The test script compiles and runs `tests/test_q9k_modcheck.c`, `tests/test_q9k_string.c`,
 `tests/test_q9k_arena.c`, `tests/test_q9k_errno.c`, `tests/test_q9k_module.c`,
-`tests/test_q9k_moddir.c`, `tests/test_q9k_ringbuf.c`, `tests/test_q9k_date.c` and
-`tests/test_q9k_bitmap.c` with
+`tests/test_q9k_moddir.c`, `tests/test_q9k_ringbuf.c`, `tests/test_q9k_date.c`,
+`tests/test_q9k_bitmap.c` and `tests/test_q9k_fmt.c` with
 `-Wall -Wextra -Werror -pedantic` in six configurations each: C89 and C11, with external
 linkage, `Q9K_HEADER_ONLY`, and `Q9K_NO_STDINT`.
