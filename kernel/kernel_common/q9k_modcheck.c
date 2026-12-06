@@ -5,7 +5,7 @@
  *               q9k_modcheck.h). Compiled once per program, or pulled in by the header in
  *               header-only mode (Q9K_HEADER_ONLY, see q9k_base.h).
  * Owner:        afoe / gud
- * Version:      0.10
+ * Version:      0.11
  *
  * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
  *
@@ -14,6 +14,7 @@
  * Date    | Ver.| Description                                                              | By
  *---------+-----+--------------------------------------------------------------------------+------
  * 26-12-06| 0.10| Initial version                                                          | gud
+ * 26-12-06| 0.11| Avoid size_t overflow in q9k_header_xor loop bound                       | gud
  *---------+-----+--------------------------------------------------------------------------+------
  */
 
@@ -164,7 +165,9 @@ Q9K_PRIVATE uint16_t q9k_header_xor(const uint8_t *header, size_t length, int or
     uint16_t sum = 0U;
     size_t i;
 
-    for (i = 0; i + 1U < length; i += 2U) {
+    if (length < 2U)
+        return 0U;
+    for (i = 0U; i < length - 1U; i += 2U) {
         if (order == Q9K_ORDER_BE)
             sum ^= q9k_read_u16_be(header + i);
         else
