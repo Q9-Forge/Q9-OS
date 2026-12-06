@@ -34,9 +34,9 @@ All files, macros and functions in this directory use the `q9k_` / `Q9K_` prefix
   - ASCII case folding and module name matching: `q9k_tolower_ascii`, `q9k_strcasecmp_ascii`,
     `q9k_strncasecmp_ascii`, `q9k_is_modname_char`, `q9k_modname_eq_nul`,
     `q9k_modname_eq_highbit`.
-  - Optional freestanding standard C wrappers (`memset`, `memcpy`, `memmove`, `memcmp`, `strlen`)
-    enabled by defining `Q9K_PROVIDE_LIBC_STRING` when compiling `q9k_string.c` (with
-    `-fno-builtin`).
+  - Optional freestanding standard C wrappers (`memset`, `memcpy`, `memcmp`, `strlen`) enabled by
+    defining `Q9K_PROVIDE_LIBC_STRING` when compiling `q9k_string.c` (with `-fno-builtin`), plus
+    optional `memmove` via `Q9K_PROVIDE_LIBC_MEMMOVE`.
 - `q9k_arena.h` / `q9k_arena.c`: portable system memory arena (`Q9K_Arena`, 16-byte granularity,
   address-sorted free list, top-down allocation, neighbour coalescing, overflow and overlap
   checks):

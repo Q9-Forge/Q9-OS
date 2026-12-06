@@ -35,9 +35,9 @@ Alle Dateien, Makros und Funktionen in diesem Verzeichnis tragen das Präfix `q9
   - ASCII-Case-Folding und Modulnamen-Vergleich: `q9k_tolower_ascii`, `q9k_strcasecmp_ascii`,
     `q9k_strncasecmp_ascii`, `q9k_is_modname_char`, `q9k_modname_eq_nul`,
     `q9k_modname_eq_highbit`.
-  - Optionale freestanding Standard-C-Wrapper (`memset`, `memcpy`, `memmove`, `memcmp`, `strlen`),
+  - Optionale freestanding Standard-C-Wrapper (`memset`, `memcpy`, `memcmp`, `strlen`),
     aktivierbar über `Q9K_PROVIDE_LIBC_STRING` beim Kompilieren von `q9k_string.c` (mit
-    `-fno-builtin`).
+    `-fno-builtin`), sowie optionales `memmove` über `Q9K_PROVIDE_LIBC_MEMMOVE`.
 - `q9k_arena.h` / `q9k_arena.c`: Portabler Systemspeicher-Arena-Allokator (`Q9K_Arena`,
   16-Byte-Granularität, adress-sortierte Freiliste, Top-Down-Allokation, Nachbar-Coalescing,
   Überlauf- und Überlappungsprüfungen):

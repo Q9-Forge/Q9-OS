@@ -7,10 +7,10 @@
  *               modes (see q9k_base.h).
  *
  *               Freestanding kernels and drivers that also need the standard C symbols memset,
- *               memcpy, memmove, memcmp and strlen compile q9k_string.c with
- *               Q9K_PROVIDE_LIBC_STRING (and -fno-builtin).
+ *               memcpy, memcmp and strlen compile q9k_string.c with Q9K_PROVIDE_LIBC_STRING (and
+ *               -fno-builtin). Define Q9K_PROVIDE_LIBC_MEMMOVE as well if memmove is needed.
  * Owner:        afoe / gud
- * Version:      0.10
+ * Version:      0.11
  *
  * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
  *
@@ -19,6 +19,7 @@
  * Date    | Ver.| Description                                                              | By
  *---------+-----+--------------------------------------------------------------------------+------
  * 26-12-06| 0.10| Initial version                                                          | gud
+ * 26-12-06| 0.11| Split optional libc memmove wrapper behind Q9K_PROVIDE_LIBC_MEMMOVE      | gud
  *---------+-----+--------------------------------------------------------------------------+------
  */
 
@@ -53,9 +54,12 @@ Q9K_API int q9k_modname_eq_highbit(const uint8_t *module_name, size_t max_len,
 #if defined(Q9K_PROVIDE_LIBC_STRING)
 void *memset(void *destination, int value, size_t count);
 void *memcpy(void *destination, const void *source, size_t count);
-void *memmove(void *destination, const void *source, size_t count);
 int memcmp(const void *left, const void *right, size_t count);
 size_t strlen(const char *text);
+#endif
+
+#if defined(Q9K_PROVIDE_LIBC_MEMMOVE)
+void *memmove(void *destination, const void *source, size_t count);
 #endif
 
 #ifdef Q9K_HEADER_ONLY

@@ -5,7 +5,7 @@
  *               (see q9k_string.h). Compiled once per program, or pulled in by the header in
  *               header-only mode (Q9K_HEADER_ONLY, see q9k_base.h).
  * Owner:        afoe / gud
- * Version:      0.11
+ * Version:      0.12
  *
  * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
  *
@@ -15,6 +15,7 @@
  *---------+-----+--------------------------------------------------------------------------+------
  * 26-12-06| 0.10| Initial version                                                          | gud
  * 26-12-06| 0.11| Compare pointers via uintptr_t in q9k_memmove to avoid relational UB     | gud
+ * 26-12-06| 0.12| Split optional libc memmove wrapper behind Q9K_PROVIDE_LIBC_MEMMOVE      | gud
  *---------+-----+--------------------------------------------------------------------------+------
  */
 
@@ -382,7 +383,7 @@ Q9K_API int q9k_modname_eq_highbit(const uint8_t *module_name, size_t max_len,
 #if defined(Q9K_PROVIDE_LIBC_STRING) && !defined(Q9K_HEADER_ONLY)
 
 /*-------------------------------------------------------------------------------------------------
- * Function:     memset / memcpy / memmove / memcmp / strlen
+ * Function:     memset / memcpy / memcmp / strlen
  * Description:  Freestanding standard C wrappers delegating to q9k_* for kernels and drivers
  *               built with -fno-builtin.
  * Parameter:    standard C parameters
@@ -399,11 +400,6 @@ void *memcpy(void *destination, const void *source, size_t count)
     return q9k_memcpy(destination, source, count);
 }
 
-void *memmove(void *destination, const void *source, size_t count)
-{
-    return q9k_memmove(destination, source, count);
-}
-
 int memcmp(const void *left, const void *right, size_t count)
 {
     return q9k_memcmp(left, right, count);
@@ -415,5 +411,23 @@ size_t strlen(const char *text)
 }
 
 #endif /* Q9K_PROVIDE_LIBC_STRING && !Q9K_HEADER_ONLY */
+
+#if defined(Q9K_PROVIDE_LIBC_MEMMOVE) && !defined(Q9K_HEADER_ONLY)
+
+/*-------------------------------------------------------------------------------------------------
+ * Function:     memmove
+ * Description:  Optional freestanding standard C memmove wrapper delegating to q9k_memmove.
+ *               Kept separate from Q9K_PROVIDE_LIBC_STRING so drivers that provide their own
+ *               memmove do not collide at link time.
+ * Parameter:    standard C parameters
+ * Return:       destination
+ *-------------------------------------------------------------------------------------------------
+ */
+void *memmove(void *destination, const void *source, size_t count)
+{
+    return q9k_memmove(destination, source, count);
+}
+
+#endif /* Q9K_PROVIDE_LIBC_MEMMOVE && !Q9K_HEADER_ONLY */
 
 #endif /* Q9K_STRING_C */
