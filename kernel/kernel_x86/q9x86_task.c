@@ -18,6 +18,7 @@
 // 26-11-25| 0.11| Named constants instead of numbers                                       | cla
 // 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
 // 26-11-27| 0.13| Signals wait while the receiver is in a service entered without INT    | afoe
+// 26-12-06| 0.14| Delegate Q$Sigmask level arithmetic to kernel_common/q9k_sig             | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_task.h"
@@ -32,6 +33,7 @@
 #include "q9x86_sema.h"
 #include "q9x86_string.h"
 #include "q9x86_sysglob.h"
+#include "../kernel_common/q9k_sig.h"
 
 #define EXC_FRAME_SIZE 0x14U    /* bytes an exception routine finds on its stack */
 #define SIGMASK_UP     1U       /* Q$Sigmask: one level more */
@@ -1543,14 +1545,9 @@ uint32_t Q9X_TaskSignalMask(uint32_t mode)
 {
     Q9X_Process *current = Q9X_g.sched.current;
 
-    if (mode == 0U)
-        current->sig_mask = 0U;
-    else if (mode == SIGMASK_UP && current->sig_mask != SIGMASK_MAX)
-        ++current->sig_mask;
-    else if (mode == SIGMASK_DOWN && current->sig_mask != 0U)
-        --current->sig_mask;
-    else if (mode != SIGMASK_UP && mode != SIGMASK_DOWN)
+    if (mode != 0U && mode != SIGMASK_UP && mode != SIGMASK_DOWN)
         return Q9_ERR_PARAM;
+    current->sig_mask = q9k_sig_mask_step(current->sig_mask, (int32_t)mode);
     if (current->os_desc != NULL)
         Q9X_PbPut16(current->os_desc, Q9X_OD_SIG_MASK, current->sig_mask);
     return Q9_ERR_OK;

@@ -86,6 +86,12 @@ Alle Dateien, Makros und Funktionen in diesem Verzeichnis tragen das Präfix `q9
   `q9k_event_is_name_char`, `q9k_event_name_len`, `q9k_event_name_eq_cs`,
   `q9k_event_name_eq_ci`); gemeinsam genutzt von `kernel_68k` (`q9m68k_event.c`) und
   `kernel_x86` (`q9x86_event.c`).
+- `q9k_sig.h` / `q9k_sig.c`: Q9-System-Signal-Klassifizierung (`q9k_sig_is_kill`,
+  `q9k_sig_is_wakeup`, `q9k_sig_is_system`, `q9k_sig_is_maskable`), `Q$SigMask`-Stufenarithmetik
+  (`q9k_sig_mask_step`), Reservierungspolitik für Systemsignale (`q9k_sig_can_enqueue`) und
+  portabler Signal-FIFO-Ringpuffer (`Q9K_SigQueue`); gemeinsam genutzt von `kernel_68k`
+  (`q9m68k_procsleep.c`), `kernel_x86` (`q9x86_task.c`) und `kernel_arm64`
+  (`process_signals.h`).
 
 ## Linkage-Modi und Einbindung der drei Kernel
 
@@ -130,6 +136,6 @@ Das Testskript kompiliert und startet `tests/test_q9k_modcheck.c`, `tests/test_q
 `tests/test_q9k_arena.c`, `tests/test_q9k_errno.c`, `tests/test_q9k_module.c`,
 `tests/test_q9k_moddir.c`, `tests/test_q9k_ringbuf.c`, `tests/test_q9k_date.c`,
 `tests/test_q9k_bitmap.c`, `tests/test_q9k_fmt.c`, `tests/test_q9k_time.c`,
-`tests/test_q9k_sched.c` und `tests/test_q9k_event.c` mit
+`tests/test_q9k_sched.c`, `tests/test_q9k_event.c` und `tests/test_q9k_sig.c` mit
 `-Wall -Wextra -Werror -pedantic` in jeweils sechs Konfigurationen: C89 und C11, mit externer
 Linkage, `Q9K_HEADER_ONLY` und `Q9K_NO_STDINT`.

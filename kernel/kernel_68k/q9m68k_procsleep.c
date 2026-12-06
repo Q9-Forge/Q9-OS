@@ -14,6 +14,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-12-06| 0.11| Delegate 1/256 s tick conversion to kernel_common/q9k_time               | gud
+// 26-12-06| 0.12| Delegate signal maskability check to kernel_common/q9k_sig               | gud
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Q$Sleep   in:  D0.l = ticks (bit 31 set: the low 31 bits are 1/256 seconds)
@@ -30,6 +31,7 @@
 
 #include "q9m68k_config.h"
 #include "q9k_time.h"
+#include "q9k_sig.h"
 
 typedef unsigned long  Q9_u32;
 typedef unsigned short Q9_u16;
@@ -229,16 +231,16 @@ int Q9M_ProcSend(Q9_u16 pid, Q9_u16 signal, Q9_u16 *outError)
         *outError = 0x00E0U;      // no such process
         return 0;
     }
-    if (signal != Q9M_SIGNAL_WAKE) {
+    if (!q9k_sig_is_wakeup((uint16_t)signal)) {
         Q9M_SetU16(desc + Q9M_PROCDESC_SIGNAL_OFF, signal);
     }
 
-    if (signal != Q9M_SIGNAL_KILL && signal != Q9M_SIGNAL_WAKE
+    if (q9k_sig_is_maskable((uint16_t)signal)
         && Q9M_GetU8(desc + Q9M_PROCDESC_SIGLVL_OFF) != 0) {
         return 1;                 // masked: stays pending
     }
 
-    if (signal != Q9M_SIGNAL_WAKE && desc != Q9M_GetU32(Q9_D_PROC)) {
+    if (!q9k_sig_is_wakeup((uint16_t)signal) && desc != Q9M_GetU32(Q9_D_PROC)) {
         (void)Q9M_IcptDeliver(desc, signal);
     }
 

@@ -1,5 +1,6 @@
 /* Signal queues, intercept frames and interrupted I/O. Included by runtime.c. */
 /* All return contexts are kernel-owned, including NZCV and the private data base. */
+#include "../kernel_common/q9k_sig.h"
 static int signal_code_address(const struct process *p, uintptr_t address)
 {
     return !(address & 3) && p->module->info.idata_offset >= 92 &&
@@ -7,8 +8,10 @@ static int signal_code_address(const struct process *p, uintptr_t address)
 }
 static uint32_t pending_deadly(const struct process *p)
 {
-    for (uint32_t i=0;i<p->signal_count;i++)
-        if (p->signals[(p->signal_head+i)%MAX_SIGNALS] < 32) return p->signals[(p->signal_head+i)%MAX_SIGNALS];
+    for (uint32_t i=0;i<p->signal_count;i++) {
+        uint32_t sig=p->signals[(p->signal_head+i)%MAX_SIGNALS];
+        if (sig<=0xFFFFU && q9k_sig_is_system((uint16_t)sig)) return sig;
+    }
     return 0;
 }
 static void deliver_signal(struct process *p)
@@ -62,7 +65,7 @@ static void cancel_block_reads(struct process *p, const struct user_block *block
 static int queue_signal(struct process *p, uint32_t code)
 {
     if (code==Q9A_S_KILL) { end_process(p,code); return 0; }
-    if (code==Q9A_S_WAKE) {
+    if (code<=0xFFFFU && q9k_sig_is_wakeup((uint16_t)code)) {
         if(p->debug_stopped && p->debug_saved_state==Q9A_SLEEPING) {
             p->frame.x[0]=0;p->frame.x[1]=code;p->debug_saved_state=Q9A_READY;return 0;
         }
@@ -72,9 +75,10 @@ static int queue_signal(struct process *p, uint32_t code)
         return 0;
     }
     uint32_t capacity=init_config.max_signals;
-    if (p->signal_count>=capacity || (code>=32 && p->signal_count==capacity-1 && !pending_deadly(p))) return -233;
+    uint16_t sig_class=(code<=0xFFFFU) ? (uint16_t)code : (uint16_t)(Q9K_SIG_SYSTEM_LAST + 1U);
+    if (!q9k_sig_can_enqueue(p->signal_count, capacity, sig_class, pending_deadly(p) != 0U)) return -233;
     p->signals[(p->signal_head+p->signal_count++)%MAX_SIGNALS]=code;
-    if (code<32) interrupt_reads(p,code);
+    if (q9k_sig_is_system(sig_class)) interrupt_reads(p,code);
     if(p->debug_stopped) {
         if(code<32 && (p->debug_saved_state==Q9A_SLEEPING || p->debug_saved_state==Q9A_WAITING)) {
             p->frame.x[0]=(uint64_t)(int64_t)(p->debug_saved_state==Q9A_WAITING && p->wait_id?-233:0);
