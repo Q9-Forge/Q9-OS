@@ -1,9 +1,10 @@
 //-------------------------------------------------------------------------------------------------
 // File:         q9m68k_ringbuf.c
 //
-// Description:  Record-oriented ring buffer (see q9m68k_ringbuf.h).
+// Description:  Record-oriented ring buffer for kernel_68k (compatibility adapter delegating to
+//               kernel_common/q9k_ringbuf).
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -12,9 +13,60 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-12-06| 0.11| Delegate ring buffer operations to kernel_common/q9k_ringbuf             | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9m68k_ringbuf.h"
+#include "q9k_ringbuf.h"
+
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9M_RingBufLostBridge
+// Description:  Adapts Q9RingBufLostFmt (Q9_u32) to Q9K_RingBufLostFmt (uint32_t).
+// Parameter:    uint8_t *out                     marker output buffer
+//               uint32_t lost_count              dropped records
+//               void *ctx                        pointer to Q9RingBuf
+// Return:       uint32_t                         formatted marker length
+//-------------------------------------------------------------------------------------------------
+static uint32_t Q9M_RingBufLostBridge(uint8_t *out, uint32_t lost_count, void *ctx)
+{
+    const Q9RingBuf *rb = (const Q9RingBuf *)ctx;
+
+    if (rb == 0 || rb->lostFmt == 0)
+        return 0U;
+    return (uint32_t)rb->lostFmt(out, (Q9_u32)lost_count);
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9M_RingBufToCommon / Q9M_RingBufFromCommon
+// Description:  Syncs the 68k Q9RingBuf descriptor with a temporary Q9K_RingBuf view.
+// Parameter:    Q9RingBuf *rb                    68k descriptor
+//               Q9K_RingBuf *k                   common descriptor
+// Return:       void
+//-------------------------------------------------------------------------------------------------
+static void Q9M_RingBufToCommon(Q9RingBuf *rb, Q9K_RingBuf *k)
+{
+    k->data = rb->data;
+    k->size = (uint32_t)rb->size;
+    k->write_off = (uint32_t)rb->writeOff;
+    k->read_off = (uint32_t)rb->readOff;
+    k->used = (uint32_t)rb->used;
+    k->written_count = (uint32_t)rb->writtenCount;
+    k->lost_count = (uint32_t)rb->lostCount;
+    k->lost_fmt = (rb->lostFmt != 0) ? Q9M_RingBufLostBridge : NULL;
+    k->lost_ctx = rb;
+    k->mode = rb->mode;
+    k->id = rb->id;
+    k->name[0] = '\0';
+}
+
+static void Q9M_RingBufFromCommon(Q9RingBuf *rb, const Q9K_RingBuf *k)
+{
+    rb->writeOff = (Q9_u32)k->write_off;
+    rb->readOff = (Q9_u32)k->read_off;
+    rb->used = (Q9_u32)k->used;
+    rb->writtenCount = (Q9_u32)k->written_count;
+    rb->lostCount = (Q9_u32)k->lost_count;
+}
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9RingBufInit
@@ -27,30 +79,25 @@
 // Return:       void
 //-------------------------------------------------------------------------------------------------
 void Q9RingBufInit(Q9RingBuf *rb, Q9_u8 *data, Q9_u32 size,
-                    Q9_u8 id, const char *name, Q9_u8 mode)
+                   Q9_u8 id, const char *name, Q9_u8 mode)
 {
+    Q9K_RingBuf k;
     Q9_u32 i;
 
-    rb->data = data;
-    rb->size = size;
-    rb->writeOff = 0;
-    rb->readOff = 0;
-    rb->used = 0;
-    rb->writtenCount = 0;
-    rb->lostCount = 0;
+    q9k_ringbuf_init(&k, data, (uint32_t)size, id, name, mode);
+    rb->data = k.data;
+    rb->size = (Q9_u32)k.size;
     rb->lostFmt = 0;
-    rb->mode = mode;
-    rb->id = id;
-
-    for (i = 0; i < sizeof(rb->name) - 1 && name[i] != '\0'; i++)
-        rb->name[i] = name[i];
-    rb->name[i] = '\0';
+    rb->mode = k.mode;
+    rb->id = k.id;
+    Q9M_RingBufFromCommon(rb, &k);
+    for (i = 0; i < sizeof(rb->name); ++i)
+        rb->name[i] = k.name[i];
 }
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9RingBufSetLostFormatter
-// Description:  Sets the marker formatter (separate from init, so an instance without its own
-//               record format simply leaves it out).
+// Description:  Sets the marker formatter.
 // Parameter:    Q9RingBuf *rb                    description block
 //               Q9RingBufLostFmt fmt             formatter, 0 = none
 // Return:       void
@@ -61,167 +108,58 @@ void Q9RingBufSetLostFormatter(Q9RingBuf *rb, Q9RingBufLostFmt fmt)
 }
 
 //-------------------------------------------------------------------------------------------------
-// Function:     RecLenAt / CopyIn
-// Description:  Length of the record that starts at off; copy bytes in at off (both circular).
-// Parameter:    const Q9RingBuf *rb / Q9RingBuf *rb   description block
-//               Q9_u32 off                       offset
-//               const Q9_u8 *src, Q9_u32 len     data (CopyIn)
-// Return:       Q9_u32 record length / void
-//-------------------------------------------------------------------------------------------------
-static Q9_u32 RecLenAt(const Q9RingBuf *rb, Q9_u32 off)
-{
-    Q9_u32 lenOff = off + Q9RINGBUF_LENOFF;
-    if (lenOff >= rb->size)
-        lenOff -= rb->size;
-    return (Q9_u32)rb->data[lenOff];
-}
-
-static void CopyIn(Q9RingBuf *rb, Q9_u32 off, const Q9_u8 *src, Q9_u32 len)
-{
-    Q9_u32 i;
-    for (i = 0; i < len; i++) {
-        Q9_u32 at = off + i;
-        if (at >= rb->size)
-            at -= rb->size;
-        rb->data[at] = src[i];
-    }
-}
-
-//-------------------------------------------------------------------------------------------------
 // Function:     Q9RingBufWrite
-// Description:  Writes one record (recLen includes the length field already coded by the
-//               caller; this module copies bytes only). In overwrite mode old records are
-//               dropped at the read head until the record and a marker fit; each counts as
-//               lost. The marker takes the last bytes of the freed span, directly before the new
-//               read head, which is moved back onto it: written at the read head itself it would
-//               destroy the oldest surviving record. The marker does not count as written.
+// Description:  Writes one record via kernel_common/q9k_ringbuf_write.
 // Parameter:    Q9RingBuf *rb                    description block
 //               const Q9_u8 *rec                 record
 //               Q9_u32 recLen                    full record length
-// Return:       int                              1 = written, 0 = dropped (halt mode and full,
-//                                                or recLen > size)
+// Return:       int                              1 = written, 0 = dropped
 //-------------------------------------------------------------------------------------------------
 int Q9RingBufWrite(Q9RingBuf *rb, const Q9_u8 *rec, Q9_u32 recLen)
 {
-    Q9_u32 free;
-    Q9_u32 lostThisOp = 0;
-    Q9_u32 markerLen = 0;
-    Q9_u8 markerBuf[Q9RINGBUF_LOSTMARKER_MAX];
+    Q9K_RingBuf k;
+    int ok;
 
-    if (recLen == 0 || recLen > rb->size)
-        return 0;
-
-    free = rb->size - rb->used;
-
-    if (recLen > free) {
-        if (rb->mode == Q9RB_MODE_HALT) {
-            rb->lostCount++;
-            return 0;
-        }
-        // The marker length does not depend on the count, so it is measured once here; the
-        // real count is written at the end.
-        if (rb->lostFmt != 0) {
-            markerLen = rb->lostFmt(markerBuf, 0);
-            if (markerLen > rb->size)
-                markerLen = 0;      // buffer too small for any marker: counter only
-        }
-
-        while (recLen + markerLen > free) {
-            Q9_u32 oldLen = RecLenAt(rb, rb->readOff);
-            if (oldLen == 0 || oldLen > rb->used) {
-                // Broken state (should never happen): empty the buffer instead of looping.
-                rb->readOff = rb->writeOff;
-                rb->used = 0;
-                free = rb->size;
-                break;
-            }
-            rb->readOff += oldLen;
-            if (rb->readOff >= rb->size)
-                rb->readOff -= rb->size;
-            rb->used -= oldLen;
-            free += oldLen;
-            rb->lostCount++;
-            lostThisOp++;
-        }
-
-        if (lostThisOp > 0 && rb->lostFmt != 0 && markerLen > 0) {
-            Q9_u32 finalLen = rb->lostFmt(markerBuf, lostThisOp);
-            Q9_u32 markerPos = rb->readOff + rb->size - markerLen;
-            if (markerPos >= rb->size)
-                markerPos -= rb->size;
-
-            CopyIn(rb, markerPos, markerBuf, finalLen);
-            rb->readOff = markerPos;
-            rb->used += finalLen;
-            free -= finalLen;
-        }
-    }
-
-    CopyIn(rb, rb->writeOff, rec, recLen);
-    rb->writeOff += recLen;
-    if (rb->writeOff >= rb->size)
-        rb->writeOff -= rb->size;
-    rb->used += recLen;
-    rb->writtenCount++;
-    return 1;
+    Q9M_RingBufToCommon(rb, &k);
+    ok = q9k_ringbuf_write(&k, rec, (uint32_t)recLen);
+    Q9M_RingBufFromCommon(rb, &k);
+    return ok ? 1 : 0;
 }
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9RingBufRead
-// Description:  Copies whole records from the read offset, up to maxBytes, and moves the read
-//               offset by exactly those records.
+// Description:  Copies whole records via kernel_common/q9k_ringbuf_read.
 // Parameter:    Q9RingBuf *rb                    description block
 //               Q9_u8 *dst                       target
 //               Q9_u32 maxBytes                  target size
 //               Q9_u32 *lostOut                  optional: receives the lost counter
 // Return:       Q9_u32                           bytes copied
 //-------------------------------------------------------------------------------------------------
-Q9_u32 Q9RingBufRead(Q9RingBuf *rb, Q9_u8 *dst, Q9_u32 maxBytes,
-                      Q9_u32 *lostOut)
+Q9_u32 Q9RingBufRead(Q9RingBuf *rb, Q9_u8 *dst, Q9_u32 maxBytes, Q9_u32 *lostOut)
 {
-    Q9_u32 copied = 0;
-    Q9_u32 off = rb->readOff;
-    Q9_u32 remaining = rb->used;
+    Q9K_RingBuf k;
+    uint32_t lost = 0U;
+    uint32_t copied;
 
+    Q9M_RingBufToCommon(rb, &k);
+    copied = q9k_ringbuf_read(&k, dst, (uint32_t)maxBytes, &lost);
+    Q9M_RingBufFromCommon(rb, &k);
     if (lostOut != 0)
-        *lostOut = rb->lostCount;
-
-    while (remaining > 0) {
-        Q9_u32 recLen = RecLenAt(rb, off);
-        Q9_u32 i;
-
-        if (recLen == 0 || recLen > remaining)
-            break;              // broken state: stop rather than return garbage
-        if (copied + recLen > maxBytes)
-            break;              // the next record does not fit as a whole
-
-        for (i = 0; i < recLen; i++) {
-            Q9_u32 src = off + i;
-            if (src >= rb->size)
-                src -= rb->size;
-            dst[copied + i] = rb->data[src];
-        }
-        copied += recLen;
-        off += recLen;
-        if (off >= rb->size)
-            off -= rb->size;
-        remaining -= recLen;
-    }
-
-    rb->readOff = off;
-    rb->used = remaining;
-    return copied;
+        *lostOut = (Q9_u32)lost;
+    return (Q9_u32)copied;
 }
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9RingBufClear
-// Description:  Drops the content; the counters stay (records written is a running total).
+// Description:  Drops the content; the counters stay.
 // Parameter:    Q9RingBuf *rb                    description block
 // Return:       void
 //-------------------------------------------------------------------------------------------------
 void Q9RingBufClear(Q9RingBuf *rb)
 {
-    rb->writeOff = 0;
-    rb->readOff = 0;
-    rb->used = 0;
+    Q9K_RingBuf k;
+
+    Q9M_RingBufToCommon(rb, &k);
+    q9k_ringbuf_clear(&k);
+    Q9M_RingBufFromCommon(rb, &k);
 }

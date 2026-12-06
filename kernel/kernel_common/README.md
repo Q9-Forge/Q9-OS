@@ -55,6 +55,9 @@ All files, macros and functions in this directory use the `q9k_` / `Q9K_` prefix
 - `q9k_moddir.h` / `q9k_moddir.c`: portable module directory (`Q9K_ModDir`, memory scan,
   hierarchical sub-directories, case-insensitive lookup by name/type, revision replacement,
   link counting and loaded group memory release), shared by `kernel_x86` and `kernel_arm64`.
+- `q9k_ringbuf.h` / `q9k_ringbuf.c`: record-oriented ring buffer (`Q9K_RingBuf`, variable
+  record lengths, overwrite/halt modes, optional lost-record marker formatter, running counters),
+  used by `kernel_68k` (`q9m68k_ringbuf.c`) and available to all kernels.
 
 ## Linkage Modes and Kernel Integration
 

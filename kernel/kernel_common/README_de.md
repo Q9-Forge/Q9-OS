@@ -57,6 +57,9 @@ Alle Dateien, Makros und Funktionen in diesem Verzeichnis tragen das Präfix `q9
   hierarchische Unterverzeichnisse, case-insensitive Suche nach Name/Typ, Revisions-Ersetzung,
   Link-Zähler und Gruppen-Speicherfreigabe), gemeinsam genutzt von `kernel_x86` und
   `kernel_arm64`.
+- `q9k_ringbuf.h` / `q9k_ringbuf.c`: Record-orientierter Ringpuffer (`Q9K_RingBuf`, variable
+  Record-Längen, Overwrite-/Halt-Modus, optionaler Lost-Marker-Formatter, laufende Zähler),
+  genutzt von `kernel_68k` (`q9m68k_ringbuf.c`) und für alle Kernel verfügbar.
 
 ## Linkage-Modi und Einbindung der drei Kernel
 
