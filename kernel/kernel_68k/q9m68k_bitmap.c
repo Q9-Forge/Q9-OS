@@ -73,8 +73,8 @@ static size_t Q9M_BitmapSpanBytes(uint32_t firstBit, uint32_t count)
 {
     uint32_t lastBit;
 
-    if (count > (uint32_t)0xFFFFFFFFUL - firstBit) {
-        lastBit = (uint32_t)0xFFFFFFFFUL;
+    if (count > (uint32_t)0xFFFFFFFFU - firstBit) {
+        lastBit = (uint32_t)0xFFFFFFFFU;
     } else {
         lastBit = firstBit + count - 1U;
     }

@@ -4,7 +4,7 @@
  * Description:  Implementation of the Q9-System bitmap allocation primitives (Q$SchBit,
  *               Q$AllBit, Q$DelBit). Plain C89/C11, byte-wise access, MSB-first bit order.
  * Owner:        afoe / gud
- * Version:      0.10
+ * Version:      0.11
  *
  * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
  *
@@ -13,6 +13,7 @@
  * Date    | Ver.| Description                                                              | By
  *---------+-----+--------------------------------------------------------------------------+------
  * 26-12-06| 0.10| Initial version                                                          | gud
+ * 26-12-06| 0.11| Replace UL integer suffixes with uint32_t / U constants                  | gud
  *---------+-----+--------------------------------------------------------------------------+------
  */
 
@@ -21,7 +22,8 @@
 #endif
 
 /* Maximum number of whole bytes whose bit count fits in uint32_t without overflow. */
-#define Q9K_BITMAP_MAX_BYTES ((size_t)(0xFFFFFFFFUL / 8UL))
+#define Q9K_BITMAP_MAX_BITS  ((uint32_t)0xFFFFFFFFU)
+#define Q9K_BITMAP_MAX_BYTES ((size_t)(Q9K_BITMAP_MAX_BITS / 8U))
 
 /*-------------------------------------------------------------------------------------------------
  * Function:     q9k_bitmap_total_bits
@@ -33,7 +35,7 @@
 Q9K_PRIVATE uint32_t q9k_bitmap_total_bits(size_t byte_len)
 {
     if (byte_len > Q9K_BITMAP_MAX_BYTES) {
-        return (uint32_t)0xFFFFFFFFUL;
+        return Q9K_BITMAP_MAX_BITS;
     }
     return (uint32_t)(byte_len * 8U);
 }

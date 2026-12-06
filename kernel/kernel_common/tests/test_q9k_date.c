@@ -208,13 +208,13 @@ static void test_packed_julian_gregor(void)
         CHECK(q9k_date_is_valid(Q9K_DATE_MAX_YEAR, 12U, 31U) == Q9K_TRUE);
         CHECK(q9k_date_is_valid(Q9K_DATE_MAX_YEAR + 1U, 1U, 1U) == Q9K_FALSE);
         CHECK(q9k_date_to_julian(Q9K_DATE_MAX_YEAR + 1U, 1U, 1U) == 0U);
-        CHECK(q9k_date_to_julian((uint32_t)0xFFFFFFFFUL, 12U, 31U) == 0U);
+        CHECK(q9k_date_to_julian((uint32_t)0xFFFFFFFFU, 12U, 31U) == 0U);
 
         CHECK(q9k_date_from_julian(0U, &ry, &rm, &rd) == Q9K_FALSE);
         CHECK(ry == 0U && rm == 0U && rd == 0U);
         CHECK(q9k_date_from_julian(Q9K_DATE_MIN_JULIAN - 1U, &ry, &rm, &rd) == Q9K_FALSE);
         CHECK(q9k_date_from_julian(Q9K_DATE_MAX_JULIAN + 1U, &ry, &rm, &rd) == Q9K_FALSE);
-        CHECK(q9k_date_from_julian((uint32_t)0xFFFFFFFFUL, &ry, &rm, &rd) == Q9K_FALSE);
+        CHECK(q9k_date_from_julian((uint32_t)0xFFFFFFFFU, &ry, &rm, &rd) == Q9K_FALSE);
 
         /* Packed Q$Gregor 16-bit year ceiling (65535-12-31) and rejection above/below. */
         CHECK(q9k_date_to_julian(Q9K_DATE_PACKED_MAX_YEAR, 12U, 31U)
@@ -224,10 +224,10 @@ static void test_packed_julian_gregor(void)
         CHECK(q9k_date_unpack_gregor(0U, Q9K_DATE_PACKED_MAX_JULIAN + 1U, &out_t, &out_d)
               == Q9K_FALSE);
         CHECK(q9k_date_unpack_gregor(0U, Q9K_DATE_MIN_JULIAN - 1U, &out_t, &out_d) == Q9K_FALSE);
-        CHECK(q9k_date_unpack_gregor(0U, (uint32_t)0xFFFFFFFFUL, &out_t, &out_d) == Q9K_FALSE);
+        CHECK(q9k_date_unpack_gregor(0U, (uint32_t)0xFFFFFFFFU, &out_t, &out_d) == Q9K_FALSE);
 
         /* Weekday stays overflow-free at UINT32_MAX. */
-        CHECK(q9k_date_weekday((uint32_t)0xFFFFFFFFUL) < 7U);
+        CHECK(q9k_date_weekday((uint32_t)0xFFFFFFFFU) < 7U);
     }
 }
 

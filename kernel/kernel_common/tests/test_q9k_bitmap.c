@@ -95,9 +95,9 @@ static void test_allocate_deallocate(void)
               q9k_bitmap_allocate(map, sizeof(map), 60U, 100U), 4U);
     check_u32("clamped last nibble set", (uint32_t)map[7], 0x0FU);
     check_u32("alloc overflow count clamped",
-              q9k_bitmap_allocate(map, sizeof(map), 62U, (uint32_t)0xFFFFFFFFUL), 2U);
+              q9k_bitmap_allocate(map, sizeof(map), 62U, (uint32_t)0xFFFFFFFFU), 2U);
     check_u32("dealloc clamps past end",
-              q9k_bitmap_deallocate(map, sizeof(map), 60U, (uint32_t)0xFFFFFFFFUL), 4U);
+              q9k_bitmap_deallocate(map, sizeof(map), 60U, (uint32_t)0xFFFFFFFFU), 4U);
     check_u32("clamped last nibble cleared", (uint32_t)map[7], 0x00U);
 
     /* Out-of-bounds start bit and NULL/zero guards. */
