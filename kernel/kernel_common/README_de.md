@@ -92,6 +92,11 @@ Alle Dateien, Makros und Funktionen in diesem Verzeichnis tragen das Präfix `q9
   portabler Signal-FIFO-Ringpuffer (`Q9K_SigQueue`); gemeinsam genutzt von `kernel_68k`
   (`q9m68k_procsleep.c`), `kernel_x86` (`q9x86_task.c`) und `kernel_arm64`
   (`process_signals.h`).
+- `q9k_sema.h` / `q9k_sema.c`: Q9-System-Semaphor-Zustands-/Zähltransitionen
+  (`q9k_sema_qlen_inc`, `q9k_sema_qlen_dec`, `q9k_sema_try_acquire`, `q9k_sema_acquire_step`,
+  `q9k_sema_release_step`, `q9k_sema_abort_wait`) sowie portabler `Q9K_QLink`-Semaphor
+  (`Q9K_Sema`); gemeinsam genutzt von `kernel_68k` (`q9m68k_sema.c`) und `kernel_x86`
+  (`q9x86_sema.c`).
 
 ## Linkage-Modi und Einbindung der drei Kernel
 
@@ -136,6 +141,7 @@ Das Testskript kompiliert und startet `tests/test_q9k_modcheck.c`, `tests/test_q
 `tests/test_q9k_arena.c`, `tests/test_q9k_errno.c`, `tests/test_q9k_module.c`,
 `tests/test_q9k_moddir.c`, `tests/test_q9k_ringbuf.c`, `tests/test_q9k_date.c`,
 `tests/test_q9k_bitmap.c`, `tests/test_q9k_fmt.c`, `tests/test_q9k_time.c`,
-`tests/test_q9k_sched.c`, `tests/test_q9k_event.c` und `tests/test_q9k_sig.c` mit
+`tests/test_q9k_sched.c`, `tests/test_q9k_event.c`, `tests/test_q9k_sig.c` und
+`tests/test_q9k_sema.c` mit
 `-Wall -Wextra -Werror -pedantic` in jeweils sechs Konfigurationen: C89 und C11, mit externer
 Linkage, `Q9K_HEADER_ONLY` und `Q9K_NO_STDINT`.

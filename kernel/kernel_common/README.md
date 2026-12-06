@@ -89,6 +89,10 @@ All files, macros and functions in this directory use the `q9k_` / `Q9K_` prefix
   (`q9k_sig_mask_step`), reserved-slot admission policy (`q9k_sig_can_enqueue`) and portable
   FIFO ring buffer (`Q9K_SigQueue`); shared by `kernel_68k` (`q9m68k_procsleep.c`), `kernel_x86`
   (`q9x86_task.c`) and `kernel_arm64` (`process_signals.h`).
+- `q9k_sema.h` / `q9k_sema.c`: Q9-System semaphore count/state transitions
+  (`q9k_sema_qlen_inc`, `q9k_sema_qlen_dec`, `q9k_sema_try_acquire`, `q9k_sema_acquire_step`,
+  `q9k_sema_release_step`, `q9k_sema_abort_wait`) and portable `Q9K_QLink`-backed `Q9K_Sema`;
+  shared by `kernel_68k` (`q9m68k_sema.c`) and `kernel_x86` (`q9x86_sema.c`).
 
 ## Linkage Modes and Kernel Integration
 
@@ -133,6 +137,7 @@ The test script compiles and runs `tests/test_q9k_modcheck.c`, `tests/test_q9k_s
 `tests/test_q9k_arena.c`, `tests/test_q9k_errno.c`, `tests/test_q9k_module.c`,
 `tests/test_q9k_moddir.c`, `tests/test_q9k_ringbuf.c`, `tests/test_q9k_date.c`,
 `tests/test_q9k_bitmap.c`, `tests/test_q9k_fmt.c`, `tests/test_q9k_time.c`,
-`tests/test_q9k_sched.c`, `tests/test_q9k_event.c` and `tests/test_q9k_sig.c` with
+`tests/test_q9k_sched.c`, `tests/test_q9k_event.c`, `tests/test_q9k_sig.c` and
+`tests/test_q9k_sema.c` with
 `-Wall -Wextra -Werror -pedantic` in six configurations each: C89 and C11, with external
 linkage, `Q9K_HEADER_ONLY`, and `Q9K_NO_STDINT`.

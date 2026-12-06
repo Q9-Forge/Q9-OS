@@ -31,6 +31,7 @@
 # 26-12-06| 0.25| Link kernel_common q9k_sched                                             | gud
 # 26-12-06| 0.26| Link kernel_common q9k_event                                             | gud
 # 26-12-06| 0.27| Link kernel_common q9k_sig                                               | gud
+# 26-12-06| 0.28| Link kernel_common q9k_sema                                              | gud
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh build.sh [output-directory]            (default: ./build)
@@ -102,7 +103,7 @@ for name in $c_sources; do
     "$cc" $cflags -c "$name.c" -o "$outdir/obj/$name.o"
     objects="$objects $outdir/obj/$name.o"
 done
-for name in q9k_endian q9k_modcheck q9k_string q9k_time q9k_sched q9k_event q9k_sig; do
+for name in q9k_endian q9k_modcheck q9k_string q9k_time q9k_sched q9k_event q9k_sig q9k_sema; do
     # shellcheck disable=SC2086
     "$cc" $cflags -c "$kcommon/$name.c" -o "$outdir/obj/$name.o"
     objects="$objects $outdir/obj/$name.o"

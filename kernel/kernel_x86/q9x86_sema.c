@@ -17,6 +17,7 @@
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Named constants instead of numbers                                       | cla
 // 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
+// 26-12-06| 0.13| Delegate semaphore count/state transitions to kernel_common/q9k_sema     | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_sema.h"
@@ -24,6 +25,7 @@
 #include "q9x86_osproc.h"
 #include "q9x86_svcnum.h"
 #include "q9x86_sysglob.h"
+#include "../kernel_common/q9k_sema.h"
 
 /*
  * Semaphore record (0x30 bytes, in the caller's memory):
@@ -108,14 +110,14 @@ static uint32_t op_p(uint8_t *sem, uint8_t *block)
     uint8_t *head = ring_head(sem);
     uint8_t *last;
 
-    if ((Q9X_PbGet32(sem, SEM_FLAGS) & SEM_F_COUNTING) != 0U) {
-        Q9X_PbPut32(sem, SEM_COUNT, Q9X_PbGet32(sem, SEM_COUNT) + 1U);
-        if (Q9X_PbGet32(sem, SEM_VALUE) == 0U) {
-            Q9X_PbPut32(sem, SEM_VALUE, 1U);
-            return Q9_ERR_OK;
-        }
-    }
-    if (Q9X_PbGet32(sem, SEM_VALUE) == 0U)
+    int counting = (Q9X_PbGet32(sem, SEM_FLAGS) & SEM_F_COUNTING) != 0U;
+    uint32_t value = Q9X_PbGet32(sem, SEM_VALUE);
+    uint32_t count = Q9X_PbGet32(sem, SEM_COUNT);
+    int acquired = q9k_sema_acquire_step(&value, &count, counting);
+
+    Q9X_PbPut32(sem, SEM_VALUE, value);
+    Q9X_PbPut32(sem, SEM_COUNT, count);
+    if (acquired)
         return Q9_ERR_OK;
     if (cur == Q9X_g.sched.idle || Q9X_g.irq_depth != 0U ||
         cur->os_desc == NULL)
@@ -147,23 +149,19 @@ static uint32_t op_v(uint8_t *sem)
 {
     int counting = (Q9X_PbGet32(sem, SEM_FLAGS) & SEM_F_COUNTING) != 0U;
     uint8_t *first = (uint8_t *)Q9X_PbGet32(sem, SEM_FIRST);
-    uint32_t error = Q9_ERR_OK;
+    int has_waiter = (first != NULL && first != ring_head(sem));
+    uint32_t value = Q9X_PbGet32(sem, SEM_VALUE);
+    uint32_t count = Q9X_PbGet32(sem, SEM_COUNT);
+    uint32_t error = q9k_sema_release_step(&value, &count, counting, has_waiter)
+        ? Q9_ERR_OK : Q9_ERR_PARAM;
 
-    if (counting) {
-        Q9X_PbPut32(sem, SEM_VALUE, 0U);
-        Q9X_PbPut32(sem, SEM_COUNT, Q9X_PbGet32(sem, SEM_COUNT) - 1U);
-    }
-    if (Q9X_PbGet32(sem, SEM_COUNT) == 0xFFFFFFFFU) {
-        Q9X_PbPut32(sem, SEM_COUNT, 0U);
-        error = Q9_ERR_PARAM;
-    }
-    if (first != NULL && first != ring_head(sem)) {
+    Q9X_PbPut32(sem, SEM_VALUE, value);
+    Q9X_PbPut32(sem, SEM_COUNT, count);
+    if (has_waiter) {
         uint32_t id = Q9X_PbGet32(first, Q9X_OD_ID);
         Q9X_Process *p = id > Q9X_PID_MAX ? NULL
             : Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)id);
 
-        if (counting)
-            Q9X_PbPut32(sem, SEM_VALUE, 1U);
         dequeue(first);
         if (p != NULL) {
             if (p->sema_block != NULL)
@@ -220,14 +218,20 @@ static uint32_t svc_sema(uint8_t *block, void *context)
     }
     case SEM_OP_V:
         return op_v(sem);
-    case SEM_OP_TRY:
+    case SEM_OP_TRY: {
+        uint32_t value;
+        uint32_t count;
+
         if ((Q9X_PbGet32(sem, SEM_FLAGS) & SEM_F_COUNTING) == 0U)
             return Q9_ERR_UNKSVC;
-        if (Q9X_PbGet32(sem, SEM_VALUE) != 0U)
+        value = Q9X_PbGet32(sem, SEM_VALUE);
+        count = Q9X_PbGet32(sem, SEM_COUNT);
+        if (!q9k_sema_try_acquire(&value, &count))
             return SEM_E_BUSY;
-        Q9X_PbPut32(sem, SEM_COUNT, Q9X_PbGet32(sem, SEM_COUNT) + 1U);
-        Q9X_PbPut32(sem, SEM_VALUE, 1U);
+        Q9X_PbPut32(sem, SEM_VALUE, value);
+        Q9X_PbPut32(sem, SEM_COUNT, count);
         return Q9_ERR_OK;
+    }
     default:
         return Q9_ERR_PARAM;
     }
@@ -249,8 +253,11 @@ void Q9X_SemaAbort(Q9X_Process *process)
     sem = (uint8_t *)Q9X_PbGet32(process->sema_block, Q9X_SEMA_ADDR);
     if (process->os_desc != NULL)
         dequeue(process->os_desc);
-    if ((Q9X_PbGet32(sem, SEM_FLAGS) & SEM_F_COUNTING) != 0U)
-        Q9X_PbPut32(sem, SEM_COUNT, Q9X_PbGet32(sem, SEM_COUNT) - 1U);
+    if ((Q9X_PbGet32(sem, SEM_FLAGS) & SEM_F_COUNTING) != 0U) {
+        uint32_t count = Q9X_PbGet32(sem, SEM_COUNT);
+        q9k_sema_abort_wait(&count, 1);
+        Q9X_PbPut32(sem, SEM_COUNT, count);
+    }
     process->sema_block = NULL;
 }
 

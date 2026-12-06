@@ -7,7 +7,7 @@
 //               waking up, the user code tries its "tas" again, so V only has to wake the first
 //               waiter; it does not hand the semaphore over.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-12-06| 0.11| Delegate queue length inc/dec and op constants to kernel_common/q9k_sema | gud
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Q$Sema    in:  D0.l = semaphore (A0 holds it too), D1.w = operation: 1 = P, 2 = V
@@ -27,6 +28,7 @@
 // queue at a time, and while it waits for a semaphore it is not ready to run.
 
 #include "q9m68k_config.h"
+#include "q9k_sema.h"
 
 typedef unsigned long  Q9_u32;
 typedef unsigned short Q9_u16;
@@ -71,8 +73,8 @@ static void Q9M_SetU8(Q9_u32 addr, unsigned char value) { *(volatile unsigned ch
 #define Q9M_SEMA_OFF_OWNER  20UL   // current owner
 #endif
 
-#define Q9M_SEMA_P 1UL
-#define Q9M_SEMA_V 2UL
+#define Q9M_SEMA_P ((Q9_u32)Q9K_SEMA_OP_P)
+#define Q9M_SEMA_V ((Q9_u32)Q9K_SEMA_OP_V)
 
 // Scratch cells for the assembler bridge (after Q$GBlkMp at $1B58..$1B7F).
 #ifndef Q9M_SEMA_SCRATCH_PTR
@@ -109,7 +111,7 @@ void Q9M_SemaEnqueue(Q9_u32 sema, Q9_u32 desc)
     }
     Q9M_SetU32(sema + Q9M_SEMA_OFF_QPREV, desc);
     Q9M_SetU32(sema + Q9M_SEMA_OFF_LENGTH,
-               Q9M_GetU32(sema + Q9M_SEMA_OFF_LENGTH) + 1UL);
+               (Q9_u32)q9k_sema_qlen_inc((uint32_t)Q9M_GetU32(sema + Q9M_SEMA_OFF_LENGTH)));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -134,7 +136,8 @@ Q9_u32 Q9M_SemaDequeue(Q9_u32 sema)
 
     {
         Q9_u32 length = Q9M_GetU32(sema + Q9M_SEMA_OFF_LENGTH);
-        Q9M_SetU32(sema + Q9M_SEMA_OFF_LENGTH, length ? length - 1UL : 0UL);
+        Q9M_SetU32(sema + Q9M_SEMA_OFF_LENGTH,
+                   (Q9_u32)q9k_sema_qlen_dec((uint32_t)length));
     }
     return head;
 }
