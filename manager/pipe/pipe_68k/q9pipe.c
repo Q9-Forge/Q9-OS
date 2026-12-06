@@ -28,6 +28,8 @@
 //   - A read returns as soon as some data was transferred (for ReadLn at the end of a line); a
 //     write blocks until everything is in the pipe.
 
+#include "../pipe_common/ring.h"
+
 typedef unsigned char u8;
 typedef unsigned short u16;
 typedef unsigned long u32;
@@ -371,10 +373,7 @@ static long do_read(struct pipe_ctx *c, int line)
         while (L(pb + PB_COUNT) != 0 && done < want) {
             head = L(pb + PB_HEAD);
             ch = B(pb + PB_DATA + head);
-            head = head + 1;
-            if (head >= size) {
-                head = 0;
-            }
+            head = q9_pipe_next(head, size);
             L(pb + PB_HEAD) = head;
             L(pb + PB_COUNT) = L(pb + PB_COUNT) - 1;
             B(dst + done) = (u8)ch;
@@ -439,10 +438,7 @@ static long do_write(struct pipe_ctx *c, int line)
             ch = B(src + done);
             tail = L(pb + PB_TAIL);
             B(pb + PB_DATA + tail) = (u8)ch;
-            tail = tail + 1;
-            if (tail >= size) {
-                tail = 0;
-            }
+            tail = q9_pipe_next(tail, size);
             L(pb + PB_TAIL) = tail;
             L(pb + PB_COUNT) = L(pb + PB_COUNT) + 1;
             done = done + 1;

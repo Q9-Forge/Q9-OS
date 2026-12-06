@@ -11,10 +11,10 @@
 #define Q9A_PROCESS 23
 #define Q9A_YIELD 24
 #define Q9A_LINK 32
-#define Q9A_LINK_KEEP 0x10000U /* retain a named resident module after command exit */
+#define Q9A_LINK_KEEP 0x10000U /* deprecated no-op: all explicit links survive exit */
 #define Q9A_LOAD 33
 #define Q9A_LOAD_STICKY 0x200U /* retain loaded modules at zero links */
-#define Q9A_LOAD_KEEP 0x100U /* explicit system-resident load, released by Q$UnLoad */
+#define Q9A_LOAD_KEEP 0x100U /* deprecated no-op: all explicit loads survive exit */
 #define Q9A_UNLINK 36
 #define Q9A_UNLOAD 37
 #define Q9A_TIME 28
@@ -86,7 +86,11 @@ _Static_assert(offsetof(struct q9a_fork_params,params)==24, "fork entry register
 #define Q9A_I_MAKDIR 0x85
 #define Q9A_MODE_SIZE 0x2000U
 #define Q9A_PERM_DEFAULT 0x113U /* owner rw, group/public read */
+#define Q9A_SS_READY 1U
 #define Q9A_SS_SIZE 2U
+#define Q9A_SS_EOF 6U
+#define Q9A_SS_SSIG 26U
+#define Q9A_SS_RELEA 27U
 #define Q9A_SS_ATTR 0x1cU
 /* Q9 extension: rename a closed file within an open directory. */
 #define Q9A_SS_RENAME 0x5139U

@@ -74,6 +74,7 @@ int q9a_program(const char *args, const struct q9a_fork_params *startup)
     if (equal(args,"process")) return process_test(startup);
     if (args[0]=='p' && args[1]=='r' && args[2]=='o' && args[3]=='c' && args[4]=='-') return process_child(args,startup);
     if (equal(args,"loader")) return loader_test(startup);
+    if (args[0]=='l' && args[1]=='i' && args[2]=='n' && args[3]=='k' && args[4]=='s' && args[5]=='-') return loader_lifetime(args);
     if (equal(args,"loader-leak")) return loader_leak();
     if (equal(args,"signals")) return signal_test(startup);
     if (equal(args,"signal-console")) return signal_console_test(startup);

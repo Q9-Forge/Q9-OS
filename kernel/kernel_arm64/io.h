@@ -6,7 +6,7 @@
 #include "scf_options.h"
 #include "rfm.h"
 #include "drivers/native.h"
-#define Q9A_IO_ABI 16U
+#define Q9A_IO_ABI 17U
 #define Q9A_CHAR_STATE_SIZE 4096U
 #define Q9A_IO_STATE_SIZE 16384U
 #define Q9A_SCF_STATE_SIZE 65536U
@@ -74,6 +74,7 @@ struct q9a_io_dependencies {
     struct q9a_driver_services services;
     const void *boot_context;
     const char *system_device;
+    int (*send_signal)(uint32_t,uint32_t);
 };
 struct q9a_io_request {
     uint32_t service, pid;

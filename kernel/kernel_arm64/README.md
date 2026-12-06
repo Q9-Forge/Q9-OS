@@ -341,7 +341,7 @@ until explicitly unlinked. `load` itself unloads after its normal command exit.
 
 `link` and `unlink` also build from their shared Q9-Tools `SYSTEM/` sources and
 run as `/dd/CMDS/link` and `/dd/CMDS/unlink`; the shell has no module-management
-built-ins. `link name` adds one retained resident reference, and `unlink name`
+built-ins. `link name` adds one explicit resident reference, and `unlink name`
 releases one. They support multiple names, `-?`, `-z` and `-z=file`. References
 survive utility/shell exit; running processes keep their own references.
 `unlink -f` is not supported. The integration test verifies link counts, list
@@ -712,6 +712,24 @@ but a native hello-world compile faults in `qcir`; the same image and input faul
 on untouched upstream Q9-OS main. This remains a compiler integration issue to
 coordinate with the QCC maintainers. It is not a passing native compiler smoke test.
 
-Module-link exit semantics are unchanged by this integration. Kernel accounting
+The initial integration at 8bd28c6 kept module-link exit semantics unchanged. Kernel accounting
 and loader changes remain coordinated with the library and `qlarm64` work;
 the LP64/AAPCS64 compiler changes stay on the compiler team's feature branch.
+
+### OS-9 explicit module-link lifetime
+
+Explicit Q$Link/Q$Load references now survive process exit, faults, kills and
+Chain. Only the primary reference is released automatically. Another process
+with module read access can explicitly release a reference by address or name;
+primary and kernel/device references remain protected. The tools no longer use
+KEEP flags. Legacy KEEP bits remain accepted as no-ops for existing binaries.
+The loader suite checks persistence, cross-process unlink, non-root access,
+permission denial and directory growth while references survive.
+
+### Pipes
+
+The ARM64/Pi bootfile now includes the separate PIPEMAN file manager and `/pipe`
+descriptor. Use `echo hello ! grep hello` (or `|`) for concurrent shell pipelines;
+up to eight external-command stages are supported. Named pipes use `/pipe/name`,
+and `dir /pipe` lists them. `count` reads stdin when no filename is supplied.
+See [PIPEMAN](../../manager/pipe/README.md) for lifetime, status calls and tests.

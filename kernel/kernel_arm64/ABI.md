@@ -108,8 +108,8 @@ This does not implement the x86 parameter-block or 68k register ABI.
 | Yield | 24 | no arguments |
 | Q$Link | 32 | x0 name, x1 type/language (zero fields wildcard; 0x10000 retains a system link); returns module address in x0, execution address in x1 |
 | Q$Load | 33 | x0 filename, x1 mode (0/4 execution directory, 1 data directory, 5 read+execute; 0x100 retains a system link); returns module/execution addresses |
-| Q$UnLink | 36 | x0 module address, x1=0; release one caller-owned link |
-| Q$UnLoad | 37 | x0 module name, x1=0; release one caller-owned or superuser-retained link by name |
+| Q$UnLink | 36 | x0 module address, x1=0; release one global explicit reference |
+| Q$UnLoad | 37 | x0 module name, x1=0; release one global explicit reference by name |
 | Q$AProc | 4 | x0 PID, x1=0; activate another live process |
 | Q$SSpd | 59 | x0 PID (zero=self), x1=0; suspend a live process |
 | Q$GetSys | 41 | x0 supported global offset, x1=2; returns unsigned 16-bit value |
@@ -657,23 +657,30 @@ on the DriveWire share, and sysgo selects it before starting the shell. Fifteen
 utilities are excluded from the default boot bundle and loaded on demand.
 
 `load`, `link` and `unlink` are separately forked shared Q9-Tools commands
-installed in /dd/CMDS; q9sh has no module-management built-ins. `load` calls
-`q9_load_resident` with Q9A_LOAD_KEEP (0x100) in Q$Load's mode argument. `link`
-uses `q9_link_resident`, which sets Q9A_LINK_KEEP (0x10000) above Q$Link's
-16-bit type/language selector, and searches resident modules only. Both
-request a system-retained link. These native extensions require group zero;
-other owners receive -164. Such links survive utility and shell exit and can
-be released by a superuser Q$UnLoad call. A normal Q$Load without this flag
-still records a process-owned link and releases it at process exit. Q$UnLoad
-is used by `q9_unload_resident`/`unlink` and releases a caller-owned reference
-first, then a retained reference; Q$UnLink
-by address releases caller-owned references; group zero may also retire an idle
-sticky module. Neither can release another
-process's primary/explicit link. Fork does not inherit explicit links.
-Running children retain their own primary links when retained links are dropped.
-Linked module bytes become valid read-only syscall source buffers until unlink.
-Nonreentrant modules reject another link while busy; header read permissions
-are checked for non-superuser callers.
+installed in /dd/CMDS; q9sh has no module-management built-ins. Every successful
+Q$Link or Q$Load adds one explicit module-directory reference. These references
+survive normal exit, faults, signals and Chain. Exit and Chain release the old
+primary module reference only; kernel/device references remain separate.
+
+Q$UnLink by module address and Q$UnLoad by name each release one explicit
+reference, including a reference created by another live or exited process.
+Module read permissions apply; ordinary users do not need group-zero privilege
+to create or release an accessible explicit reference. Neither call can consume
+a running process's primary reference or a kernel/device reference. With no
+explicit reference left, named unload reports E$ModBsy for a referenced module;
+address unlink reports E$MNF unless the existing idle-sticky retirement rule applies.
+Sticky load and idle module retirement remain privileged extensions.
+
+The old Q9A_LINK_KEEP (0x10000) and Q9A_LOAD_KEEP (0x100) bits are accepted as
+no-ops for existing binaries. New tools use ordinary Q$Link/Q$Load calls without
+these bits. `q9_link_resident`, `q9_load_resident` and `q9_unload_resident` remain
+bring-up adapter names pending the shared OS-9 library transition.
+
+Immutable bytes of an explicitly linked module can be read as syscall source
+buffers by callers with module read permission. Module data is not made writable.
+The last explicit unlink removes that access unless the module is the caller's
+primary image. Fork takes its own primary reference; it does not duplicate explicit
+references. Nonreentrant modules reject another link while busy.
 
 The loader reads a sized RFM file in chunks of at most 4096 bytes. Maximum file
 size is 2 MiB. The module directory starts at 64 slots and doubles as
@@ -742,22 +749,22 @@ Important load errors include -205 malformed header/file, -206 directory full,
 found, -231 duplicate group member, -232 bad CRC, -234 unsupported executable
 profile/type, -236 bad header parity, and backend I/O/permission errors.
 `tests/module_loading_test.py` exercises real DriveWire files, code/data sharing,
-per-process links, group lifetime, repeated load/free cycles, malformed-file
+global explicit links, exit/Chain/fault/kill persistence, group lifetime, repeated load/free cycles, malformed-file
 rollback, directory capacity, permissions, multi-buffer reads and offline recovery.
 
 
 The standalone `link`/`unlink` tools accept multiple names, `-?`, `-z` (stdin)
 and `-z=file`. `unlink -f` is explicitly unsupported on ARM64. Each successful
-unlink releases exactly one reference. Primary process references and other
-processes' explicit links cannot be removed by these commands. A utility's
+unlink releases exactly one explicit reference. Primary process and kernel/device
+references cannot be removed by these commands. A utility's
 own primary module link keeps its executing code resident through the exit
-system call, including `unlink unlink` after an explicit retained load.
+system call, including `unlink unlink` after an explicit load.
 
 
 ## Named unload and grouped diagnostics
 
-Superuser Q$UnLoad may unregister a boot program with no references, or after
-releasing its last owned/retained reference. Ordinary process exit and Q$UnLink
+Q$UnLoad may unregister a boot program after releasing its last explicit
+reference. Unregistering an already idle boot program requires group zero. Ordinary process exit and Q$UnLink
 do not unregister idle boot programs. Boot storage is reserved by the loader
 and is not returned to the arena. Referenced programs, pinned system modules
 and members of a still-live disk group return E$ModBsy (209) when the caller
@@ -789,7 +796,7 @@ group-zero owner is a superuser, including nonzero user numbers. Q$SUser
 allows arbitrary changes by a group-zero caller or a process whose primary
 module is owned by group zero. Otherwise it permits changing only to the
 primary module's owner; other attempts return E$Permit (164). Module links,
-retained module operations and signal permission checks use the same group-zero
+sticky module operations and signal permission checks use the same group-zero
 rule. This does not map owners onto the host account used by RFM.
 
 Q$Chain consumes the same request structure as Q$Fork, preserving PID, parent,
@@ -799,8 +806,8 @@ positions. The old primary module is unlinked before resolving/loading the new
 one, allowing a nonreentrant disk program to chain to itself. Old private data
 and stack are freed. New initialized data/BSS, parameters and entry registers
 are prepared using the same code as fork. Zero priority retains the old priority;
-a nonzero priority replaces it. Explicit module references remain caller-owned
-until unlinked or process exit.
+a nonzero priority replaces it. Explicit module references remain in the module directory until explicitly
+unlinked; Chain and exit do not release them.
 
 Successful chain clears intercept registrations, active intercept contexts,
 pending signals, masks and suspended reads. Chain is supported from inside an
@@ -1106,10 +1113,10 @@ to exercise `B_GHOST`; `Q9A_STICKY_ONLY=1` runs only sticky scenarios.
 ### Expandable module directory
 
 The ARM64 adapter continues to use Q9's shared module-directory implementation.
-When more slots are needed, it allocates a larger entry array and sticky/retained
+When more slots are needed, it allocates a larger entry array and sticky/explicit-reference
 bookkeeping together, preserves indexes, rebases primary process pointers and
-then releases the old allocation. Explicit process-owned links use sparse resource
-records keyed by stable slot indexes; they impose no separate 64-module limit.
+then releases the old allocation. Explicit reference counts live alongside the
+entries and impose no separate 64-module limit or per-process resource records.
 Load candidates are allocated according to validated file-size bounds rather than
 using a fixed stack array. Reused candidate groups remain pinned during reclaim
 and resizing. A failed table allocation preserves the previous table and pointers.
@@ -1125,7 +1132,7 @@ enough slots.
 
 Validation: `tests/module_table_test.py` checks allocation failure and relocation
 with ASan/UBSan. `tests/module_loading_test.py` loads over 400 modules while keeping
-primary references, explicit links, retained links and sticky debits alive across
+primary references, explicit links and sticky debits alive across
 resizing, verifies listings beyond 256 entries, then unlinks/reclaims the groups.
 Set `Q9A_MODULE_FIXED=1` for a fixed-capacity rejection/rollback test.
 
@@ -1234,3 +1241,26 @@ Verify with `python3 tests/debug_test.py`: real QEMU breakpoints and steps,
 blocking SVC completion, unchanged shared text, another instance of the same
 module, target ownership, rejected ranges/register edits, pending signals,
 fault inspection, pause/continue, and debugger-death cleanup.
+
+### PIPEMAN and shell pipelines (native I/O ABI 17)
+
+`pipeman.mod` and the `/pipe` descriptor expose CPU-independent in-memory FIFOs
+through ordinary IOMan paths. No new kernel pipe syscall is introduced. See
+`manager/pipe/README.md` for names, lifetime, supported status calls and tests.
+The descriptor uses LP64 dd_com kind 2/class 3, no driver or port, extension
+version 1/size 72 and a u32 buffer capacity at extension offset 48; other reserved
+fields must be zero. Names and offsets are module-relative and validated.
+
+IOMan retains an endpoint reference for every inherited or duplicated local
+path. Its backend uses owned, token-tagged jobs for blocking transfers; ready
+jobs use the existing suspended-I/O retry path. Exit and cancellation detach jobs
+before releasing paths or allocations. IOMan dependency ABI 17 adds a signal
+callback for deferred SS_SSig notifications; notification delivery occurs after
+the manager finishes polling, so a signal handler may safely cancel pending I/O.
+
+`q9sh` supports `producer ! consumer` and `producer | consumer`, up to eight
+external-command stages, including per-stage redirection and background jobs.
+Only standard paths are inherited by stages. The shell closes its construction
+references after spawning all children and waits only after the whole pipeline
+is running. Built-ins cannot be pipeline stages; setup failure restores standard
+paths, closes temporary references, terminates started children and reaps them.
