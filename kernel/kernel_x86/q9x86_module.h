@@ -1,10 +1,10 @@
 //-------------------------------------------------------------------------------------------------
 // File:         q9x86_module.h
 //
-// Description:  Q9/x86 module header validation and initialized-data relocation primitives (raw
-//               byte access, host-testable).
+// Description:  Q9/x86 module header validation and initialized-data relocation primitives
+//               (compatibility facade forwarding to kernel_common/q9k_module.h).
 // Owner:        cla / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,113 +14,69 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Named constants instead of numbers                                       | cla
-// 26-11-27| 0.12| Module type of data modules (Q9X_MT_DATA)                               | afoe
+// 26-11-27| 0.12| Module type of data modules (Q9X_MT_DATA)                                | afoe
+// 26-12-06| 0.13| Forward Q9X_Module* constants, types and API to kernel_common/q9k_module | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_MODULE_H
 #define Q9X86_MODULE_H
 
-#include <stdint.h>
+#include "../kernel_common/q9k_module.h"
 
-/*
- * The loader works on raw bytes deliberately. A module may be unaligned,
- * and host structs would hide the Q9 little-endian contract.
- */
-#define Q9X_MODULE_HEADER_SIZE 0x58U
+#define Q9X_MODULE_HEADER_SIZE     Q9K_MODULE_HEADER_SIZE
 #ifndef Q9X_MODULE_SYNC
-#define Q9X_MODULE_SYNC        0x4AFCU
+#define Q9X_MODULE_SYNC            Q9K_MODULE_SYNC
 #endif
-#define Q9X_MODULE_PARITY_OK   0xFFFFU  /* XOR over all 44 header words */
+#define Q9X_MODULE_PARITY_OK       Q9K_MODULE_PARITY_OK
 
-/* Byte offsets of the Q9 common module header (mh_com). */
-#define Q9X_MH_SYNC    0x00U   /* u16 architecture sync word */
-#define Q9X_MH_SYSREV  0x02U   /* u16 system revision */
-#define Q9X_MH_SIZE    0x04U   /* u32 module size */
-#define Q9X_MH_OWNER   0x08U   /* u32 owner group.user */
-#define Q9X_MH_NAME    0x0CU   /* u32 offset to module name */
-#define Q9X_MH_ACCESS  0x10U   /* u16 access permissions */
-#define Q9X_MH_TYLAN   0x12U   /* u16 type (high byte) / language (low) */
-#define Q9X_MH_ATTREV  0x14U   /* u16 attributes (high) / revision (low) */
-#define Q9X_MH_EDIT    0x16U   /* u16 edition */
-#define Q9X_MH_EXEC    0x24U   /* u32 offset to execution entry */
-#define Q9X_MH_EXCPT   0x28U   /* u32 offset to exception entry */
-#define Q9X_MH_DATA    0x2CU   /* u32 static data size */
-#define Q9X_MH_STACK   0x30U   /* u32 stack size */
-#define Q9X_MH_IDATA   0x34U   /* u32 offset to initialized data */
-#define Q9X_MH_IDREF   0x38U   /* u32 offset to data reference lists */
-#define Q9X_MH_DBIAS   0x44U   /* u32 bias added to the static data pointer */
-#define Q9X_MH_PARITY  0x56U   /* u16 header parity (~XOR of words 0..42) */
-#define Q9X_MA_SUPSTAT 0x20U    /* attribute: module runs in system state */
+#define Q9X_MH_SYNC                Q9K_MH_SYNC
+#define Q9X_MH_SYSREV              Q9K_MH_SYSREV
+#define Q9X_MH_SIZE                Q9K_MH_SIZE
+#define Q9X_MH_OWNER               Q9K_MH_OWNER
+#define Q9X_MH_NAME                Q9K_MH_NAME
+#define Q9X_MH_ACCESS              Q9K_MH_ACCESS
+#define Q9X_MH_TYLAN               Q9K_MH_TYLAN
+#define Q9X_MH_ATTREV              Q9K_MH_ATTREV
+#define Q9X_MH_EDIT                Q9K_MH_EDIT
+#define Q9X_MH_EXEC                Q9K_MH_EXEC
+#define Q9X_MH_EXCPT               Q9K_MH_EXCPT
+#define Q9X_MH_DATA                Q9K_MH_DATA
+#define Q9X_MH_STACK               Q9K_MH_STACK
+#define Q9X_MH_IDATA               Q9K_MH_IDATA
+#define Q9X_MH_IDREF               Q9K_MH_IDREF
+#define Q9X_MH_INIT                Q9K_MH_INIT
+#define Q9X_MH_TERM                Q9K_MH_TERM
+#define Q9X_MH_DBIAS               Q9K_MH_DBIAS
+#define Q9X_MH_PARITY              Q9K_MH_PARITY
+#define Q9X_MA_SUPSTAT             Q9K_MA_SUPSTAT
 
-/* Module type codes (high byte of header field tylan). */
-#define Q9X_MT_ANY     0x00U   /* wildcard for directory searches */
-#define Q9X_MT_PROGRAM 0x01U   /* program module */
-#define Q9X_MT_SUBROUTINE 0x02U /* subroutine library (Q$Slink) */
-#define Q9X_MT_DATA       0x04U /* data module */
-#define Q9X_MT_TRAPLIB    0x0BU /* trap handler (Q$Tlink) */
-#define Q9X_MH_INIT    0x3CU   /* u32 offset to the init routine (trap handler) */
-#define Q9X_MH_TERM    0x40U   /* u32 offset to its term routine */
-#define Q9X_MT_DESCRIPTOR 0x0FU /* device descriptor */
-#define Q9X_MT_DRIVER  0x0EU   /* device driver */
-#define Q9X_MT_FILEMAN 0x0DU   /* file manager */
-#define Q9X_MT_SYSTEM  0x0CU   /* system module (kernel) */
+#define Q9X_MT_ANY                 Q9K_MT_ANY
+#define Q9X_MT_PROGRAM             Q9K_MT_PROGRAM
+#define Q9X_MT_SUBROUTINE          Q9K_MT_SUBROUTINE
+#define Q9X_MT_DATA                Q9K_MT_DATA
+#define Q9X_MT_TRAPLIB             Q9K_MT_TRAPLIB
+#define Q9X_MT_DESCRIPTOR          Q9K_MT_DESCRIPTOR
+#define Q9X_MT_DRIVER              Q9K_MT_DRIVER
+#define Q9X_MT_FILEMAN             Q9K_MT_FILEMAN
+#define Q9X_MT_SYSTEM              Q9K_MT_SYSTEM
 
-enum Q9X_ModuleError {
-    Q9X_MODULE_OK = 0,
-    Q9X_MODULE_BAD_ARGUMENT,
-    Q9X_MODULE_TOO_SMALL,
-    Q9X_MODULE_BAD_SYNC,
-    Q9X_MODULE_BAD_SIZE,
-    Q9X_MODULE_BAD_NAME,
-    Q9X_MODULE_BAD_PARITY,
-    Q9X_MODULE_BAD_OFFSET,
-    Q9X_MODULE_BAD_RELOCATION
-};
+#define Q9X_ModuleError            Q9K_ModuleError
+#define Q9X_MODULE_OK              Q9K_MODULE_OK
+#define Q9X_MODULE_BAD_ARGUMENT    Q9K_MODULE_BAD_ARGUMENT
+#define Q9X_MODULE_TOO_SMALL       Q9K_MODULE_TOO_SMALL
+#define Q9X_MODULE_BAD_SYNC        Q9K_MODULE_BAD_SYNC
+#define Q9X_MODULE_BAD_SIZE        Q9K_MODULE_BAD_SIZE
+#define Q9X_MODULE_BAD_NAME        Q9K_MODULE_BAD_NAME
+#define Q9X_MODULE_BAD_PARITY      Q9K_MODULE_BAD_PARITY
+#define Q9X_MODULE_BAD_OFFSET      Q9K_MODULE_BAD_OFFSET
+#define Q9X_MODULE_BAD_RELOCATION  Q9K_MODULE_BAD_RELOCATION
 
-/* Decoded header fields of a validated module. */
-typedef struct {
-    uint32_t size;
-    uint32_t name_offset;
-    uint32_t exec_offset;
-    uint32_t data_size;
-    uint32_t stack_size;
-    uint32_t idata_offset;
-    uint32_t idref_offset;
-    uint32_t data_bias;
-    uint16_t type;
-    uint16_t language;
-    uint16_t attributes;
-    uint16_t revision;
-    uint16_t edition;
-} Q9X_ModuleInfo;
+typedef Q9K_ModuleInfo Q9X_ModuleInfo;
 
-/* Validate the standard Q9/x86 header and all offsets used by it. */
-enum Q9X_ModuleError Q9X_ValidateModule(const uint8_t *module,
-                                        uint32_t available_size,
-                                        Q9X_ModuleInfo *info);
-
-/* Return the absolute entry address after loading a module at load_address. */
-uint32_t Q9X_ModuleEntry(const uint8_t *module, uint32_t load_address);
-
-/* Return non-zero when the module carries initialized-data/relocation tables. */
-int Q9X_ModuleRequiresRelocation(const Q9X_ModuleInfo *info);
-
-/*
- * Initialize the Q9/x86 static-data area and apply its two terminated
- * relocation-list families. The first family contains code pointers and uses
- * load_address; the second contains data pointers and uses data_address.
- */
-enum Q9X_ModuleError Q9X_ApplyRelocations(const uint8_t *module,
-                                          uint32_t module_size,
-                                          uint8_t *data,
-                                          uint32_t data_size,
-                                          uint32_t load_address,
-                                          uint32_t data_address);
-
-/* Copy the NUL-terminated module name into caller storage. */
-enum Q9X_ModuleError Q9X_ModuleName(const uint8_t *module,
-                                    uint32_t available_size,
-                                    char *destination,
-                                    uint32_t destination_size);
+#define Q9X_ValidateModule            q9k_module_validate
+#define Q9X_ModuleEntry               q9k_module_entry
+#define Q9X_ModuleRequiresRelocation  q9k_module_requires_relocation
+#define Q9X_ApplyRelocations          q9k_module_init_data
+#define Q9X_ModuleName                q9k_module_name
 
 #endif /* Q9X86_MODULE_H */

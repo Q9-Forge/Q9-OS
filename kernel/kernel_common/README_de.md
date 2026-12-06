@@ -45,6 +45,14 @@ Alle Dateien, Makros und Funktionen in diesem Verzeichnis tragen das Präfix `q9
     `q9k_arena_free`, `q9k_arena_largest_free`.
   - Fehlercodes entsprechen der Q9-System-Schnittstelle (`Q9K_ARENA_OK`, `Q9K_ARENA_ERR_MEMFUL`,
     `Q9K_ARENA_ERR_BPADDR`, `Q9K_ARENA_ERR_PARAM`).
+- `q9k_module.h` / `q9k_module.c`: Bereichsgeprüfte Little-Endian-Q9-System-Modulvalidierung
+  und Initialdaten-Relokation (`Q9K_ModuleInfo`, `q9k_module_validate`, `q9k_module_entry`,
+  `q9k_module_requires_relocation`, `q9k_module_init_data`, `q9k_module_name`), gemeinsam
+  genutzt von `kernel_x86` und `kernel_arm64` (konfigurierbares Sync-Wort über
+  `Q9K_MODULE_SYNC` / `Q9X_MODULE_SYNC`).
+- `q9k_initmod.h` / `q9k_initmod.c`: Parser für das Little-Endian-Q9-System-`"init"`-Modul
+  (`Q9K_InitConfig`, `q9k_initmod_parse`), gemeinsam genutzt von `kernel_x86` und
+  `kernel_arm64`.
 
 ## Linkage-Modi und Einbindung der drei Kernel
 
@@ -56,24 +64,25 @@ unterstützt beide Modelle aus derselben Implementierung ohne Code-Duplikation:
    - `kernel_68k`: `build.sh` kopiert `q9k_*.h` und `q9k_*.c` ins Build-Verzeichnis, setzt
      `-dQ9K_NO_STDINT` für den 68k-Cross-Compiler und linkt `q9k_endian`, `q9k_modcheck`,
      `q9k_string` sowie `q9k_arena` am Ende von `CFILES`. `q9m68k_modcheck.c`, `q9m68k_moddir.c`
-     und `q9m68k_modsearch.c` delegieren Endian-Zugriffe, Modul-CRC, Big-Endian-Kopfparität und
-     Modulnamen-Vergleiche an `kernel_common`. `q9m68k_arena.c` behält aus ABI-Gründen sein
-     festes 68k-Systemglobalen-Layout (`Q9_D_ARENA` bei `$03FC`, Head/Tail-Zeiger für
-     `q9m68k_blkmap.c`) und nutzt `q9k_arena_round_up`.
-   - `kernel_x86`: `q9x86_arena.h` leitet `Q9X_Arena*` auf `q9k_arena_*` weiter; `q9x86_arena.c`
-     kompiliert `kernel_common/q9k_arena.c` mit externer Linkage.
+     und `q9m68k_modsearch.c` delegieren Endian-Zugriffe, Modul-CRC, Big-Endian-Kopfparität,
+     gemeinsame Fehlercodes und Modulnamen-Vergleiche an `kernel_common`. `q9m68k_arena.c`
+     behält aus ABI-Gründen sein festes 68k-Systemglobalen-Layout (`Q9_D_ARENA` bei `$03FC`,
+     Head/Tail-Zeiger für `q9m68k_blkmap.c`) und nutzt `q9k_arena_round_up`.
+   - `kernel_x86`: `q9x86_errno.h`, `q9x86_arena.h`, `q9x86_module.h` und `q9x86_initmod.h`
+     leiten `Q9_ERR_*`, `Q9X_Arena*`, `Q9X_Module*` und `Q9X_Init*` an `kernel_common` weiter;
+     `build.sh` linkt `q9k_endian.c`, `q9k_modcheck.c`, `q9k_string.c` zusammen mit den
+     Wrapper-Übersetzungseinheiten.
    - `kernel_arm64`: `build.sh`, `tools_build_drivers.py` sowie die eigenständigen
-     ARM64-Treiber-/Boot-/Arena-Tests kompilieren `q9k_string.c` (mit `-DQ9K_PROVIDE_LIBC_STRING`)
-     und `q9k_arena.c` direkt aus `kernel_common`.
+     ARM64-Tests kompilieren `q9k_endian.c`, `q9k_modcheck.c`, `q9k_string.c` (mit
+     `-DQ9K_PROVIDE_LIBC_STRING`), `q9k_arena.c`, `q9k_module.c` und `q9k_initmod.c` direkt
+     aus `kernel_common`.
 2. **Header-only-Modus (`Q9K_HEADER_ONLY`):**
    Wird `Q9K_HEADER_ONLY` vor dem Einbinden eines `q9k_*.h`-Headers definiert, werden alle
    `q9k_`-Funktionen zu `static inline` und der Header zieht die zugehörige `q9k_*.c`-Datei ein.
    - `kernel_68k`-Host-Tests (`tests/run_hosttests.sh`): übergeben `-DQ9K_HEADER_ONLY` und
      `-I../kernel_common`, sodass jede einzelne Host-Testdatei ohne zusätzliche Link-Objekte baut.
-   - `kernel_x86`: `q9x86_module.c`, `q9x86_modfix.c`, `q9x86_info.c`, `q9x86_load.c`,
-     `q9x86_moddir.c` und `q9x86_string.c` binden `../kernel_common/q9k_*.h` mit
-     `Q9K_HEADER_ONLY` ein. Dadurch funktionieren auch externe Aufrufer von `q9x86_module.c` und
-     `q9x86_string.h` ohne zusätzliche Include-Flags.
+   - `kernel_x86`: `q9x86_modfix.c`, `q9x86_info.c`, `q9x86_load.c`, `q9x86_moddir.c` und
+     `q9x86_string.c` nutzen `Q9K_HEADER_ONLY`, sodass externe Aufrufer autark bleiben.
    - `kernel_arm64`: `module_bytes.h` und `module_format.h` binden `../kernel_common/q9k_*.h`
      mit `Q9K_HEADER_ONLY` ein und passen damit nahtlos in den Header-basierten ARM64-Unity-Build
      und alle Host-/QEMU-Tests.
@@ -84,6 +93,7 @@ unterstützt beide Modelle aus derselben Implementierung ohne Code-Duplikation:
 sh kernel/kernel_common/tests/run_tests.sh
 ```
 
-Das Testskript kompiliert und startet `tests/test_q9k_modcheck.c`, `tests/test_q9k_string.c` und
-`tests/test_q9k_arena.c` mit `-Wall -Wextra -Werror -pedantic` in jeweils sechs Konfigurationen:
-C89 und C11, mit externer Linkage, `Q9K_HEADER_ONLY` und `Q9K_NO_STDINT`.
+Das Testskript kompiliert und startet `tests/test_q9k_modcheck.c`, `tests/test_q9k_string.c`,
+`tests/test_q9k_arena.c`, `tests/test_q9k_errno.c` und `tests/test_q9k_module.c` mit
+`-Wall -Wextra -Werror -pedantic` in jeweils sechs Konfigurationen: C89 und C11, mit externer
+Linkage, `Q9K_HEADER_ONLY` und `Q9K_NO_STDINT`.

@@ -55,6 +55,7 @@ llvm-objcopy -O binary --only-section=.text "$OUT/ioman.elf" "$OUT/ioman"
 # Host tool from the kernel that sets size and parity and checks the module.
 if [ ! -x "$OUT/q9x86_modfix" ]; then
     "$HOSTCC" -std=c11 -DQ9X_HOSTED -I"$kernel" "$kernel/q9x86_modfix.c" "$kernel/q9x86_module.c" \
-        -o "$OUT/q9x86_modfix"
+        "$repo/kernel/kernel_common/q9k_endian.c" "$repo/kernel/kernel_common/q9k_modcheck.c" \
+        "$repo/kernel/kernel_common/q9k_string.c" -o "$OUT/q9x86_modfix"
 fi
 "$OUT/q9x86_modfix" "$OUT/ioman"

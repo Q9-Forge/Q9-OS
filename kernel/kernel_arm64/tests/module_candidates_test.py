@@ -42,6 +42,6 @@ int main(void) {
     return 0;
 }
 ''')
-subprocess.run([os.environ.get('Q9A_HOST_CC','cc'),'-std=c11','-Wall','-Wextra','-Werror',
+subprocess.run([os.environ.get('Q9A_HOST_CC','cc'),'-std=c11','-Wall','-Wextra','-Werror','-DQ9K_HEADER_ONLY',
  '-fsanitize=address,undefined','-g','-I'+str(root),'-I'+str(root.parent/'kernel_x86'),str(source),'-o',str(out/'check')],check=True)
 subprocess.run([str(out/'check')],check=True)

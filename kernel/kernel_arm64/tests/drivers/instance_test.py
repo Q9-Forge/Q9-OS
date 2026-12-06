@@ -56,7 +56,9 @@ fixture:
 fixture_end:
 ''')
     objs=[compile(start,'start'),compile(here/'tests/drivers/instance.c','instance'),
-          compile(here.parent/'kernel_x86/q9x86_module.c','module'),
+          compile(here.parent/'kernel_common/q9k_endian.c','endian'),
+          compile(here.parent/'kernel_common/q9k_modcheck.c','modcheck'),
+          compile(here.parent/'kernel_common/q9k_module.c','module'),
           compile(here.parent/'kernel_common/q9k_string.c','string',['-DQ9K_PROVIDE_LIBC_STRING'])]
     ld=out/'test.ld';ld.write_text('ENTRY(_start)\nSECTIONS { . = 0x40080000; .text : { *(.text.start) *(.text*) } .rodata : { *(.rodata*) } .data : { *(.data*) } .bss : { *(.bss*) } . += 0x10000; stack_top = .; }')
     subprocess.run(['ld.lld','-m','aarch64elf','-T',str(ld),'-o',str(out/'test.elf'),*objs],check=True)

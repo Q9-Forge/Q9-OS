@@ -26,6 +26,7 @@
 # 26-11-27| 0.20| Test module q9iodl for two attaches of one device at the same time      | afoe
 # 26-11-27| 0.21| Test module q9iomp for the buffer checks behind the I/O services        | afoe
 # 26-11-27| 0.22| Test module q9nopre: system state is not preempted                      | afoe
+# 26-12-06| 0.23| Link kernel_common primitives (endian, modcheck, string)                 | gud
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh build.sh [output-directory]            (default: ./build)
@@ -38,6 +39,7 @@
 set -eu
 
 srcdir=$(cd "$(dirname "$0")" && pwd)
+kcommon=$(cd "$srcdir/../kernel_common" && pwd)
 outdir=${1:-"$srcdir/build"}
 variant=${Q9X_VARIANT:-test}
 
@@ -96,13 +98,19 @@ for name in $c_sources; do
     "$cc" $cflags -c "$name.c" -o "$outdir/obj/$name.o"
     objects="$objects $outdir/obj/$name.o"
 done
+for name in q9k_endian q9k_modcheck q9k_string; do
+    # shellcheck disable=SC2086
+    "$cc" $cflags -c "$kcommon/$name.c" -o "$outdir/obj/$name.o"
+    objects="$objects $outdir/obj/$name.o"
+done
 # shellcheck disable=SC2086
 "$ld" -m elf_i386 -T q9x86_kernel.ld --build-id=none -z max-page-size=0x1000 \
     -o "$outdir/q9kernel.elf" $objects
 
 # ---- test modules and boot file ----------------------------------------------
 "$hostcc" -std=c11 -Wall -Wextra -Werror -DQ9X_HOSTED -I"$srcdir" \
-    q9x86_modfix.c q9x86_module.c -o "$outdir/q9x86_modfix"
+    q9x86_modfix.c q9x86_module.c "$kcommon/q9k_endian.c" "$kcommon/q9k_modcheck.c" \
+    "$kcommon/q9k_string.c" -o "$outdir/q9x86_modfix"
 : > "$outdir/bootfile"
 for name in $modules; do
     # shellcheck disable=SC2086

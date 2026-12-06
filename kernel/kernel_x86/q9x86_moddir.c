@@ -17,12 +17,12 @@
 // 26-12-06| 0.12| Delegate case-insensitive name compare and name_char to q9k_string       | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9x86_moddir.h"
-#include "q9x86_errno.h"
-
 #ifndef Q9K_HEADER_ONLY
 #define Q9K_HEADER_ONLY
 #endif
+
+#include "q9x86_moddir.h"
+#include "q9x86_errno.h"
 #include "../kernel_common/q9k_string.h"
 
 #include <stddef.h>

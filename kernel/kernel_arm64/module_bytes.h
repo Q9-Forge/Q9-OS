@@ -2,7 +2,7 @@
 #ifndef Q9A_MODULE_BYTES_H
 #define Q9A_MODULE_BYTES_H
 #include <stdint.h>
-#ifndef Q9K_HEADER_ONLY
+#if !defined(Q9K_BASE_H) && !defined(Q9K_HEADER_ONLY)
 #define Q9K_HEADER_ONLY
 #endif
 #include "../kernel_common/q9k_endian.h"

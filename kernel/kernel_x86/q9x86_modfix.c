@@ -17,11 +17,11 @@
 // 26-12-06| 0.11| Use kernel_common for size write and header parity                       | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9x86_module.h"
-
 #ifndef Q9K_HEADER_ONLY
 #define Q9K_HEADER_ONLY
 #endif
+
+#include "q9x86_module.h"
 #include "../kernel_common/q9k_endian.h"
 #include "../kernel_common/q9k_modcheck.h"
 
