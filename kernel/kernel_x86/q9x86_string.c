@@ -4,7 +4,7 @@
 // Description:  Freestanding memset/memcpy/memcmp/strlen for the kernel build (the compiler may
 //               also emit calls to them).
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,11 +13,17 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-12-06| 0.11| Delegate freestanding string/memory primitives to kernel_common            | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_string.h"
 
 #ifndef Q9X_HOSTED
+
+#ifndef Q9K_HEADER_ONLY
+#define Q9K_HEADER_ONLY
+#endif
+#include "../kernel_common/q9k_string.h"
 
 //-------------------------------------------------------------------------------------------------
 // Function:     memset
@@ -29,11 +35,7 @@
 //-------------------------------------------------------------------------------------------------
 void *memset(void *destination, int value, size_t count)
 {
-    unsigned char *d = (unsigned char *)destination;
-
-    while (count-- != 0U)
-        *d++ = (unsigned char)value;
-    return destination;
+    return q9k_memset(destination, value, count);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -46,12 +48,7 @@ void *memset(void *destination, int value, size_t count)
 //-------------------------------------------------------------------------------------------------
 void *memcpy(void *destination, const void *source, size_t count)
 {
-    unsigned char *d = (unsigned char *)destination;
-    const unsigned char *s = (const unsigned char *)source;
-
-    while (count-- != 0U)
-        *d++ = *s++;
-    return destination;
+    return q9k_memcpy(destination, source, count);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -64,14 +61,7 @@ void *memcpy(void *destination, const void *source, size_t count)
 //-------------------------------------------------------------------------------------------------
 int memcmp(const void *left, const void *right, size_t count)
 {
-    const unsigned char *l = (const unsigned char *)left;
-    const unsigned char *r = (const unsigned char *)right;
-
-    for (; count != 0U; --count, ++l, ++r) {
-        if (*l != *r)
-            return (int)*l - (int)*r;
-    }
-    return 0;
+    return q9k_memcmp(left, right, count);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -82,11 +72,7 @@ int memcmp(const void *left, const void *right, size_t count)
 //-------------------------------------------------------------------------------------------------
 size_t strlen(const char *text)
 {
-    size_t length = 0U;
-
-    while (text[length] != '\0')
-        ++length;
-    return length;
+    return q9k_strlen(text);
 }
 
 #else

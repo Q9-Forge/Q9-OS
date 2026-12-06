@@ -8,7 +8,7 @@
 //               stop at the first match: of several modules with the same name the one with
 //               the highest revision wins.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -17,6 +17,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-12-06| 0.11| Delegate big-endian read and name compare to kernel_common               | gud
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Testing: Q9M_NamesMatch is covered by tests/test_q9m68k_modsearch.c. The scan itself reads
@@ -24,6 +25,8 @@
 // is covered by the emulator runs.
 
 #include "q9m68k_config.h"
+#include "q9k_endian.h"
+#include "q9k_string.h"
 
 typedef unsigned long  Q9_u32;
 typedef unsigned short Q9_u16;
@@ -51,8 +54,7 @@ extern int Q9M_ValidModuleHeader(const Q9_u8 *addr, Q9_u32 availableLen);  // q9
 //-------------------------------------------------------------------------------------------------
 static Q9_u32 Q9M_ReadU32BE(const Q9_u8 *p)
 {
-    return ((Q9_u32)p[0] << 24) | ((Q9_u32)p[1] << 16) |
-           ((Q9_u32)p[2] << 8) | (Q9_u32)p[3];
+    return (Q9_u32)q9k_read_u32_be(p);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -66,20 +68,7 @@ static Q9_u32 Q9M_ReadU32BE(const Q9_u8 *p)
 //-------------------------------------------------------------------------------------------------
 static int Q9M_NamesMatch(const Q9_u8 *moduleName, Q9_u32 nameMaxLen, const char *targetName)
 {
-    Q9_u32 i;
-
-    for (i = 0; i < nameMaxLen; i++) {
-        Q9_u8 a = moduleName[i];
-        Q9_u8 b = (Q9_u8)targetName[i];
-        Q9_u8 aLower = (a >= 'A' && a <= 'Z') ? (Q9_u8)(a + ('a' - 'A')) : a;
-        Q9_u8 bLower = (b >= 'A' && b <= 'Z') ? (Q9_u8)(b + ('a' - 'A')) : b;
-
-        if (aLower != bLower)
-            return 0;
-        if (a == 0)                 // both names end here
-            return 1;
-    }
-    return 0;                       // no end within nameMaxLen: no safe match
+    return q9k_modname_eq_nul(moduleName, (size_t)nameMaxLen, targetName);
 }
 
 //-------------------------------------------------------------------------------------------------

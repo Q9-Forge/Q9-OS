@@ -15,6 +15,7 @@ else
 fi
 ld=${Q9A_LD:-ld.lld}
 common="$here/../kernel_x86"
+kcommon="$here/../kernel_common"
 case "${Q9A_VARIANT:-console}" in
     console) defs= ;;
     test) defs=-DQ9A_TEST ;;
@@ -55,19 +56,20 @@ esac
 kernel_defs=
 if [ "${Q9A_VARIANT:-console}" = test ]; then kernel_defs=-DQ9A_TEST; fi
 python3 "$here/tools_build_modules.py" "$out" "$cc" "$ld"
-# Reuse Q9's existing arena, module validation and directory implementations.
+# Reuse Q9's existing arena, module validation, directory and kernel_common string implementations.
 for source in "$here/main.c" "$here/runtime.c" "$here/context.S" "$here/entry.S" "$here/kernel_header.S" \
     "$common/q9x86_arena.c" "$common/q9x86_module.c" "$common/q9x86_moddir.c" \
-    "$common/q9x86_string.c" "$common/q9x86_initmod.c"; do
+    "$kcommon/q9k_string.c" "$common/q9x86_initmod.c"; do
     name=$(basename "$source"); name=${name%.*}
     "$cc" --target=aarch64-none-elf -mcpu=cortex-a72 -std=c11 -O2 -g \
         -ffreestanding -fno-builtin -fno-stack-protector -fpie -fvisibility=hidden -fno-jump-tables \
-        $kernel_defs -DQ9X_MODULE_SYNC=0xFF79U -mgeneral-regs-only -mstrict-align -Wall -Wextra -Werror -I"$common" \
+        $kernel_defs -DQ9X_MODULE_SYNC=0xFF79U -DQ9K_PROVIDE_LIBC_STRING -mgeneral-regs-only -mstrict-align \
+        -Wall -Wextra -Werror -I"$common" -I"$kcommon" \
         -c "$source" -o "$out/$name.o"
 done
 # Paths are passed as distinct arguments, including workspaces with spaces.
 set --
-for name in main runtime context entry kernel_header q9x86_arena q9x86_module q9x86_moddir q9x86_string q9x86_initmod; do
+for name in main runtime context entry kernel_header q9x86_arena q9x86_module q9x86_moddir q9k_string q9x86_initmod; do
     set -- "$@" "$out/$name.o"
 done
 "$ld" -m aarch64elf --emit-relocs --no-relax -T "$kernel_script" --build-id=none \
@@ -104,7 +106,7 @@ for source in "$@"; do
         -fno-builtin -fno-stack-protector -mgeneral-regs-only -mstrict-align \
         -Wall -Wextra -Werror $defs -c "$source" -o "$out/boot_$name.o"
 done
-set -- "$out/boot_entry.o" "$out/boot_loader.o" "$out/q9x86_string.o"
+set -- "$out/boot_entry.o" "$out/boot_loader.o" "$out/q9k_string.o"
 for source in "$here/boot/environment.c" "$here/identity_mmu.c"; do
     name=$(basename "$source" .c)
     "$cc" --target=aarch64-none-elf -mcpu=cortex-a72 -O2 -ffreestanding -fno-builtin -mgeneral-regs-only \

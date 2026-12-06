@@ -24,6 +24,16 @@ All files, macros and functions in this directory use the `q9k_` / `Q9K_` prefix
   - 16-bit header parity (XOR of all header words equals `0xFFFF`):
     `q9k_header_parity_ok_be16`, `q9k_header_parity_ok_le16`,
     `q9k_header_parity_set_be16`, `q9k_header_parity_set_le16`.
+- `q9k_string.h` / `q9k_string.c`: freestanding byte-wise memory/string primitives and
+  Q9-System module name helpers:
+  - Memory and string operations: `q9k_memcpy`, `q9k_memmove`, `q9k_memset`, `q9k_memcmp`,
+    `q9k_strlen`, `q9k_strnlen`, `q9k_strcmp`, `q9k_strncmp`, `q9k_strncpy`.
+  - ASCII case folding and module name matching: `q9k_tolower_ascii`, `q9k_strcasecmp_ascii`,
+    `q9k_strncasecmp_ascii`, `q9k_is_modname_char`, `q9k_modname_eq_nul`,
+    `q9k_modname_eq_highbit`.
+  - Optional freestanding standard C wrappers (`memset`, `memcpy`, `memmove`, `memcmp`, `strlen`)
+    enabled by defining `Q9K_PROVIDE_LIBC_STRING` when compiling `q9k_string.c` (with
+    `-fno-builtin`).
 
 ## Linkage Modes and Kernel Integration
 
@@ -33,18 +43,22 @@ both models from a single implementation without duplicating code:
 1. **External linkage (default):**
    Each `q9k_*.c` file is compiled once and linked with the kernel.
    - `kernel_68k`: `build.sh` copies `q9k_*.h` and `q9k_*.c` into its build directory, passes
-     `-dQ9K_NO_STDINT` to the 68k cross compiler and links `q9k_endian` and `q9k_modcheck` at
-     the end of `CFILES`. `q9m68k_modcheck.c` and `q9m68k_moddir.c` delegate endian reads,
-     module CRC and big-endian header parity to `kernel_common`.
+     `-dQ9K_NO_STDINT` to the 68k cross compiler and links `q9k_endian`, `q9k_modcheck` and
+     `q9k_string` at the end of `CFILES`. `q9m68k_modcheck.c`, `q9m68k_moddir.c` and
+     `q9m68k_modsearch.c` delegate endian reads, module CRC, big-endian header parity and module
+     name matching to `kernel_common`.
+   - `kernel_arm64`: `build.sh`, `tools_build_drivers.py` and the standalone ARM64 driver/boot
+     tests compile `q9k_string.c` with `-DQ9K_PROVIDE_LIBC_STRING` instead of linking
+     `kernel_x86/q9x86_string.c`.
 2. **Header-only mode (`Q9K_HEADER_ONLY`):**
    Defining `Q9K_HEADER_ONLY` before including a `q9k_*.h` header turns every `q9k_` function
    into `static inline` and pulls in the matching `q9k_*.c` implementation.
    - `kernel_68k` host tests (`tests/run_hosttests.sh`): pass `-DQ9K_HEADER_ONLY` and
      `-I../kernel_common` so every single-file host test compiles without extra link inputs.
-   - `kernel_x86`: `q9x86_module.c`, `q9x86_modfix.c`, `q9x86_info.c` and `q9x86_load.c`
-     include `../kernel_common/q9k_*.h` with `Q9K_HEADER_ONLY`. This also keeps external
-     consumers of `q9x86_module.c` (such as `ioman_x86` and `kernel_arm64` host tests) working
-     without extra include flags.
+   - `kernel_x86`: `q9x86_module.c`, `q9x86_modfix.c`, `q9x86_info.c`, `q9x86_load.c`,
+     `q9x86_moddir.c` and `q9x86_string.c` include `../kernel_common/q9k_*.h` with
+     `Q9K_HEADER_ONLY`. This keeps external consumers of `q9x86_module.c` and `q9x86_string.h`
+     working without extra include flags.
    - `kernel_arm64`: `module_bytes.h` and `module_format.h` include `../kernel_common/q9k_*.h`
      with `Q9K_HEADER_ONLY`, fitting cleanly into the header-based ARM64 unity build and all
      standalone host/QEMU tests.
@@ -55,6 +69,6 @@ both models from a single implementation without duplicating code:
 sh kernel/kernel_common/tests/run_tests.sh
 ```
 
-The test script compiles and runs `tests/test_q9k_modcheck.c` with `-Wall -Wextra -Werror -pedantic`
-in six configurations: C89 and C11, each with external linkage, `Q9K_HEADER_ONLY`, and
-`Q9K_NO_STDINT`.
+The test script compiles and runs `tests/test_q9k_modcheck.c` and `tests/test_q9k_string.c`
+with `-Wall -Wextra -Werror -pedantic` in six configurations each: C89 and C11, with external
+linkage, `Q9K_HEADER_ONLY`, and `Q9K_NO_STDINT`.

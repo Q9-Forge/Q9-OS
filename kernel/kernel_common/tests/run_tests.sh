@@ -6,7 +6,7 @@
 #               external linkage and in header-only mode (Q9K_HEADER_ONLY), plus the no-stdint
 #               fallback path (Q9K_NO_STDINT).
 # Owner:        afoe / gud
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -15,6 +15,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-12-06| 0.10| Initial version                                                          | gud
+# 26-12-06| 0.11| Add test_q9k_string suite across all six build configurations            | gud
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh run_tests.sh
@@ -52,11 +53,18 @@ run_case() {
 
 cd "$srcdir"
 
-run_case c89_ext    -std=c89 ""                              tests/test_q9k_modcheck.c q9k_endian.c q9k_modcheck.c
-run_case c89_ho     -std=c89 "-DQ9K_HEADER_ONLY"             tests/test_q9k_modcheck.c
-run_case c89_nostdi -std=c89 "-DQ9K_NO_STDINT"               tests/test_q9k_modcheck.c q9k_endian.c q9k_modcheck.c
-run_case c11_ext    -std=c11 ""                              tests/test_q9k_modcheck.c q9k_endian.c q9k_modcheck.c
-run_case c11_ho     -std=c11 "-DQ9K_HEADER_ONLY"             tests/test_q9k_modcheck.c
-run_case c11_nostdi -std=c11 "-DQ9K_NO_STDINT -DQ9K_HEADER_ONLY" tests/test_q9k_modcheck.c
+run_case modcheck_c89_ext    -std=c89 ""                                tests/test_q9k_modcheck.c q9k_endian.c q9k_modcheck.c
+run_case modcheck_c89_ho     -std=c89 "-DQ9K_HEADER_ONLY"               tests/test_q9k_modcheck.c
+run_case modcheck_c89_nostdi -std=c89 "-DQ9K_NO_STDINT"                 tests/test_q9k_modcheck.c q9k_endian.c q9k_modcheck.c
+run_case modcheck_c11_ext    -std=c11 ""                                tests/test_q9k_modcheck.c q9k_endian.c q9k_modcheck.c
+run_case modcheck_c11_ho     -std=c11 "-DQ9K_HEADER_ONLY"               tests/test_q9k_modcheck.c
+run_case modcheck_c11_nostdi -std=c11 "-DQ9K_NO_STDINT -DQ9K_HEADER_ONLY" tests/test_q9k_modcheck.c
+
+run_case string_c89_ext      -std=c89 ""                                tests/test_q9k_string.c q9k_string.c
+run_case string_c89_ho       -std=c89 "-DQ9K_HEADER_ONLY"               tests/test_q9k_string.c
+run_case string_c89_nostdi   -std=c89 "-DQ9K_NO_STDINT"                 tests/test_q9k_string.c q9k_string.c
+run_case string_c11_ext      -std=c11 ""                                tests/test_q9k_string.c q9k_string.c
+run_case string_c11_ho       -std=c11 "-DQ9K_HEADER_ONLY"               tests/test_q9k_string.c
+run_case string_c11_nostdi   -std=c11 "-DQ9K_NO_STDINT -DQ9K_HEADER_ONLY" tests/test_q9k_string.c
 
 echo "All kernel_common host tests passed."

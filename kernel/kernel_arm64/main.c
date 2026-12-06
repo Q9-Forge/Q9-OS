@@ -4,7 +4,10 @@
 #include "boot_modules.h"
 #include "q9x86_arena.h"
 #include "q9x86_errno.h"
-#include "q9x86_string.h"
+#ifndef Q9K_PROVIDE_LIBC_STRING
+#define Q9K_PROVIDE_LIBC_STRING
+#endif
+#include "../kernel_common/q9k_string.h"
 
 #define CPACR_FPEN_NO_TRAP (UINT64_C(3) << 20)
 static const struct q9a_boot_environment *environment;

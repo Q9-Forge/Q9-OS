@@ -4,7 +4,7 @@
 #
 # Description:  Build and validate native Q9-System Pi hardware drivers.
 # Owner:        cla / afoe
-# Version:      0.11
+# Version:      0.12
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -13,6 +13,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-12-05| 0.11| Clarify native Q9-System driver description                                 | luc
+# 26-12-06| 0.12| Use kernel_common/q9k_string.c instead of kernel_x86/q9x86_string.c      | gud
 #---------+-----+--------------------------------------------------------------------------+------
 from pathlib import Path
 import os
@@ -37,12 +38,12 @@ if subprocess.check_output(['git','-C',str(tiny),'rev-parse','HEAD'],text=True).
 native=here/'pi400/native'
 usb=repo/'driver/usb'
 video=repo/'driver/video/pi400'
-common=repo/'kernel/kernel_x86/q9x86_string.c'
+common=repo/'kernel/kernel_common/q9k_string.c'
 # TinyUSB's OSAL queue copies events through intptr_t aliases; its upstream
 # build requires -fno-strict-aliasing. Omitting it corrupts event handling at O2.
 flags=['--target=aarch64-none-elf','-mcpu=cortex-a72','-std=c11','-O2','-g','-ffreestanding','-fno-builtin','-fno-strict-aliasing',
        '-fno-stack-protector','-fpie','-fvisibility=hidden','-fno-jump-tables','-ffixed-x28','-mgeneral-regs-only',
-       '-mstrict-align','-Wall','-Wextra','-Werror','-DQ9A_DRIVER_MODULE=1',
+       '-mstrict-align','-Wall','-Wextra','-Werror','-DQ9A_DRIVER_MODULE=1','-DQ9K_PROVIDE_LIBC_STRING',
        '-DQ9A_PI_DEBUG='+os.environ.get('Q9A_PI_DEBUG','0'),'-DQ9A_PI_RECOVERY='+os.environ.get('Q9A_PI_RECOVERY','0'),
        '-I'+str(repo/'fileman/fatfm/vendor'),'-I'+str(here),'-I'+str(native),'-I'+str(native/'include'),'-I'+str(tiny/'src'),
        '-I'+str(Path(os.environ['Q9_TOOLS_ROOT'])/'ports/arm64/include')]

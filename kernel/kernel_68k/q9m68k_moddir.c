@@ -5,7 +5,7 @@
 //               Q$UnLoad, Q$CRC, Q$SetCRC, Q$GModDr, Q$DatMod. Q$Link searches the in-memory
 //               directory only; loading from disk is Q$Load.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-12-06| 0.11| Delegate endian reads, module CRC and header parity to kernel_common     | gud
+// 26-12-06| 0.12| Delegate module name character and match checks to q9k_string            | gud
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Directory entry (16 bytes, the kernel's own layout; no module reads it):
@@ -30,6 +31,7 @@
 #include "q9m68k_config.h"
 #include "q9k_endian.h"
 #include "q9k_modcheck.h"
+#include "q9k_string.h"
 
 typedef unsigned long  Q9_u32;
 typedef unsigned short Q9_u16;
@@ -222,10 +224,7 @@ static Q9_u16 Q9M_ModDirGetU16(Q9_u32 addr)
 //-------------------------------------------------------------------------------------------------
 static int Q9M_ModDirIsNameChar(Q9_u8 c)
 {
-    return (c >= '0' && c <= '9') ||
-           (c >= 'A' && c <= 'Z') ||
-           (c >= 'a' && c <= 'z') ||
-           c == '_' || c == '.' || c == '$';
+    return q9k_is_modname_char(c);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -241,32 +240,7 @@ static int Q9M_ModDirIsNameChar(Q9_u8 c)
 //-------------------------------------------------------------------------------------------------
 static int Q9M_ModDirNamesMatch(const Q9_u8 *moduleName, Q9_u32 nameMaxLen, const char *targetName)
 {
-    Q9_u32 i;
-
-    for (i = 0; i < nameMaxLen; i++) {
-        Q9_u8 a = moduleName[i];
-        Q9_u8 b = (Q9_u8)targetName[i];
-        Q9_u8 aEnd = (Q9_u8)(a & 0x80U);
-        Q9_u8 aLower;
-        Q9_u8 bLower;
-
-        if (a == 0)
-            return Q9M_ModDirIsNameChar(b) ? 0 : 1;
-
-        a = (Q9_u8)(a & 0x7fU);
-        b = (Q9_u8)(b & 0x7fU);
-        aLower = (a >= 'A' && a <= 'Z') ? (Q9_u8)(a + ('a' - 'A')) : a;
-        bLower = (b >= 'A' && b <= 'Z') ? (Q9_u8)(b + ('a' - 'A')) : b;
-
-        if (aLower != bLower)
-            return 0;
-
-        if (aEnd) {
-            b = (Q9_u8)targetName[i + 1U];
-            return b == 0 || !Q9M_ModDirIsNameChar((Q9_u8)(b & 0x7fU));
-        }
-    }
-    return 0;
+    return q9k_modname_eq_highbit(moduleName, (size_t)nameMaxLen, targetName);
 }
 
 //-------------------------------------------------------------------------------------------------

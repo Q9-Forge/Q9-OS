@@ -50,9 +50,10 @@ void q9boot_main(const void *tree) {
             ('overlapping-memory',f'env.memory[0].start={hex(base+0x200000)};',False)]:
             source.write_text(original.replace('MALFORMED',malformed))
             objects=[]
-            for src in [here/'boot/entry.S',source,here.parent/'kernel_x86/q9x86_string.c']:
+            for src in [here/'boot/entry.S',source,here.parent/'kernel_common/q9k_string.c']:
                 obj=out/(src.stem+'.o');objects.append(str(obj))
-                subprocess.run([cc,*flags,'-c',str(src),'-o',str(obj)],check=True)
+                extra=['-DQ9K_PROVIDE_LIBC_STRING'] if src.name=='q9k_string.c' else []
+                subprocess.run([cc,*flags,*extra,'-c',str(src),'-o',str(obj)],check=True)
             script=out/'boot.ld'
             script.write_text((here/'boot/boot.ld').read_text().replace('0x40100000',hex(base+0x80000)).replace('0x40300000',hex(base+0x100000)))
             elf=out/'loader.elf'

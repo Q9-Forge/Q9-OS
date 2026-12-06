@@ -4,7 +4,7 @@
 // Description:  Module directory. Modules are found by scanning memory for the sync word and
 //               validating each hit, the boot-time method before a file system exists.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,23 +14,18 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Named constants instead of numbers                                       | cla
+// 26-12-06| 0.12| Delegate case-insensitive name compare and name_char to q9k_string       | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_moddir.h"
 #include "q9x86_errno.h"
 
-#include <stddef.h>
+#ifndef Q9K_HEADER_ONLY
+#define Q9K_HEADER_ONLY
+#endif
+#include "../kernel_common/q9k_string.h"
 
-//-------------------------------------------------------------------------------------------------
-// Function:     fold_case
-// Description:  Fold an ASCII letter to lower case (module names ignore case).
-// Parameter:    char c                           character
-// Return:       char                             lower-case character
-//-------------------------------------------------------------------------------------------------
-static char fold_case(char c)
-{
-    return (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
-}
+#include <stddef.h>
 
 //-------------------------------------------------------------------------------------------------
 // Function:     name_equal
@@ -41,11 +36,7 @@ static char fold_case(char c)
 //-------------------------------------------------------------------------------------------------
 static int name_equal(const char *left, const char *right)
 {
-    while (*left != '\0' && fold_case(*left) == fold_case(*right)) {
-        ++left;
-        ++right;
-    }
-    return *left == '\0' && *right == '\0';
+    return q9k_strcasecmp_ascii(left, right) == 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -56,8 +47,7 @@ static int name_equal(const char *left, const char *right)
 //-------------------------------------------------------------------------------------------------
 static int name_char(char c)
 {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-           (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '$';
+    return q9k_is_modname_char((uint8_t)c);
 }
 
 //-------------------------------------------------------------------------------------------------
