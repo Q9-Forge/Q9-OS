@@ -2,8 +2,10 @@
 
 Englische Fassung: [kernel_architecture.md](kernel_architecture.md)
 
-Stand: Entwurf 0.1 zur Durchsicht. **MUSS**, **DARF NICHT**, **SOLLTE** und **KANN** sind
-verbindlich; **offen** kennzeichnet, was noch zu entscheiden ist.
+Stand: Version 0.2 (2026-12-06). **MUSS**, **DARF NICHT**, **SOLLTE** und **KANN** sind
+verbindlich; **offen** kennzeichnet, was noch zu entscheiden ist. Die zustandslose Basis- und
+Kernel-Policy-Schicht in `kernel/kernel_common/` (16 Bausteine, 96 C89/C11-Hosttest-Konfigurationen)
+ist umgesetzt und in `kernel_68k`, `kernel_x86` und `kernel_arm64` angebunden.
 
 ## 1. Zweck
 
@@ -22,6 +24,7 @@ Diagnose.
 |---|---|---|
 | 68k | Verhalten des 68k-Kernels (`kernel_68k/`) und die Q9-Schnittstellendokumente | Hauptreferenz |
 | x86 | Schnittstelle von `kernel_x86/` (Aufrufblöcke, Editionen) | zweite Referenz |
+| ARM64 | `kernel_arm64/` (64-Bit LP64, `virt` und Pi 400 mit byte-identischem relokatierbarem `kernel.mod` und `boot_environment.h`-Vertrag) | dritte Referenz |
 | 6809 | Level und Dienstumfang noch zu wählen | offen |
 
 Jede Aussage zur Kompatibilität wird als **geprüft**, **dokumentiert**, **wahrscheinlich** oder
@@ -48,19 +51,34 @@ Bauoptionen: `Q9M_KERNEL_VARIANT=development|atomic` und eine eigene Allokator-O
 - **Plattform-Port**: RAM-Karte, Timer, Interrupt-Controller, frühe Konsole, Bootparameter,
   DMA-Grenzen, Quittierung der Geräte.
 
-## 5. Typen und Fehler
+## 5. Typen, Fehler und Build-Modell
 
-Die erste Umsetzung unterstützt 32-Bit-Ziele, ohne von der Breite von `long` oder Zeigern auf
-dem Host abzuhängen. Virtuelle und physische Adressen, Moduloffsets, Größen, Ticks, Objekt-IDs
-und `q9_status_t` sind eigene Typen; ihre Breiten werden beim Übersetzen geprüft. Gespeicherte
-Formate werden mit expliziten, endian-sicheren Lese- und Schreibfunktionen behandelt;
-Common-Zeiger werden nie als physische, Modul- oder Benutzeradressen gespeichert.
+`kernel/kernel_common/q9k_base.h` unterstützt sowohl 32-Bit- (`68k`, `x86`) als auch
+64-Bit-LP64-Ziele (`ARM64`), ohne von der Breite von `long` oder Host-Zeigern abzuhängen. Typen
+fester Breite (`uint8_t`, `int16_t`, `uint16_t`, `int32_t`, `uint32_t`, `size_t`, `uintptr_t`)
+stammen aus `<stdint.h>` oder dem `Q9K_NO_STDINT`-Fallback (für Toolchains ohne `<stdint.h>` wie
+den 68k-Cross-Compiler), abgesichert durch Compile-Zeit-Prüfungen einschließlich
+`sizeof(uintptr_t) == sizeof(void *)`. `long`, `unsigned long` und `UL`-Literale DÜRFEN in
+`kernel_common/` NICHT verwendet werden. Gespeicherte Formate werden mit expliziten,
+endian-sicheren Lese- und Schreibfunktionen (`q9k_endian`) behandelt; Common-Zeiger werden nie als
+physische, Modul- oder Benutzeradressen gespeichert.
 
-Common liefert `Q9_OK` oder interne `Q9_ERR_*`-Werte aus einem zielneutralen Statusraum. Jeder
-ABI-Adapter bildet sie ausdrücklich auf die äußeren Fehlernummern ab. Der erste Satz umfasst
-ungültiges Argument oder ungültige Adresse, Speicher- oder Ressourcenmangel, nicht gefunden,
-existiert, belegt, keine Berechtigung, nicht unterstützt, Zeitüberschreitung, unterbrochen,
-beschädigt, würde blockieren und unbekannter Dienst.
+`kernel_common/` nutzt ein **Dual-Linkage-Modell** aus derselben C89/C11-Quellbasis:
+
+- **Externe Linkage (Standard):** Jede `q9k_*.c`-Datei wird einmal kompiliert und als Objektdatei
+  gelinkt (genutzt von `kernel_68k/build.sh` mit `-dQ9K_NO_STDINT`, `kernel_x86/build.sh` und
+  `kernel_arm64/build.sh` mit `-DQ9K_EXTERNAL_LINKAGE`).
+- **Header-only (`Q9K_HEADER_ONLY`):** Wird `Q9K_HEADER_ONLY` vor dem ersten `q9k_*.h`-Include
+  definiert, werden `Q9K_API`/`Q9K_PRIVATE` zu `static inline` und der Header zieht die zugehörige
+  `.c`-Implementierung ein (genutzt von Single-File-Hosttests und eigenständigen Test-Builds).
+  `q9k_base.h` erzwingt einen Mode-Mix-Schutz, damit beide Modi innerhalb einer Übersetzungseinheit
+  nicht versehentlich gemischt werden können.
+
+Common liefert `Q9K_ERR_OK` (`0`) oder gemeinsame `Q9K_ERR_*`-Werte (`q9k_errno.h`). Jeder
+ABI-Adapter bildet sie ausdrücklich ab, wo sein äußerer Fehlerraum abweicht (siehe Abschnitt 22).
+Der gemeinsame Fehlersatz umfasst ungültiges Argument oder ungültige Adresse, Speicher- oder
+Ressourcenmangel, nicht gefunden, existiert, belegt, keine Berechtigung, nicht unterstützt,
+Zeitüberschreitung, unterbrochen, beschädigt, würde blockieren und unbekannter Dienst.
 
 ## 6. Objekte und Besitz
 
@@ -161,8 +179,10 @@ ignoriert; unbekannte geforderte Fähigkeiten brechen den Boot sauber ab.
 
 ## 13. Module und Lader
 
-6809, 68k und x86 behalten getrennte Parser und Lader, die neutrale Metadaten liefern. Jeder
-Parser prüft Sync-Bytes, Mindestkopf, Grenzen, Offsetrechnung, Parität und CRC, Namen,
+6809, 68k, x86 und ARM64 behalten zielspezifische Lader und ABI-Adapter, teilen sich aber
+neutrale Validierungs- und Verzeichnislogik, wo die Formate übereinstimmen (`q9k_modcheck` über
+68k/x86/ARM64; `q9k_module`, `q9k_initmod` und `q9k_moddir` über Little-Endian-x86 und ARM64).
+Jeder Parser prüft Sync-Bytes, Mindestkopf, Grenzen, Offsetrechnung, Parität und CRC, Namen,
 Relokations- und Initialisierungslisten und Zielanforderungen. Common verwaltet Referenzen und
 Lebensdauer und liest einen fremden Kopf nie über einen nativen Cast.
 
@@ -228,20 +248,22 @@ Ein konformer Port hält Zielregister und Dienstnummern aus Common heraus, liest
 und grenzensicher, bildet jeden äußeren Aufruf auf Adapter, Dienst und Fehler ab, hält die
 geforderten Kontexte ein, ändert Wartezustände atomar, beachtet MMU-Politiken, hat
 Development-Diagnose und keine in Atomic, hinterlässt bei Beschädigung oder Mangel keine halben
-Objekte, hält 68k bootfähig und baut und bootet am Ende den x86-Kernel.
+Objekte und hält den 68k-, x86- und ARM64-Kernel bau- und bootfähig.
 
-Reihenfolge:
+Reihenfolge und Stand:
 
-1. Common-Typen, Statuswerte, undurchsichtige Objekte.
-2. Port-Header um die bestehenden 68k-Routinen.
-3. Dienst- und Fehlermatrix über die ABIs.
-4. Neutrale Modulmetadaten und Parsergrenzen.
-5. Common-Hilfen mit geringem Risiko.
-6. Endgültige Prozess-/Thread- und Sperrentscheidungen.
-7. Scheduler und Wartezustände nach Common.
-8. MMU-Politik des Init-Moduls.
-9. x86-Adapter und -Port.
-10. Weitere CPUs, Buddy-Allokator, vielleicht SMP.
+1. Common-Typen, Statuswerte, Dual-Linkage-Basis (`q9k_base`, `q9k_errno`) — **umgesetzt**.
+2. Endian-, Modulprüf-, String-, Arena- und Formatierer-Primitive (`q9k_endian`, `q9k_modcheck`,
+   `q9k_string`, `q9k_arena`, `q9k_ringbuf`, `q9k_date`, `q9k_bitmap`, `q9k_fmt`) — **umgesetzt**.
+3. Gemeinsame Little-Endian-Modulvalidierung, Init-Parser und Modulverzeichnis (`q9k_module`,
+   `q9k_initmod`, `q9k_moddir`) — **umgesetzt** (`kernel_arm64/build.sh` kompiliert null
+   `kernel_x86/*.c`).
+4. Kernel-Policy-Bausteine (`q9k_time`, `q9k_sched`, `q9k_event`, `q9k_sig`, `q9k_sema`,
+   `q9k_alarm`) — **umgesetzt**.
+5. Endgültige P0-Entscheidungen zu Prozess-/Thread-Modell, Sperrreihenfolge und I/O-Grenze — **offen**.
+6. Gemeinsamer Prozess-/Thread-Lebenszyklus, Wartezustände und `ioman_common` — **offen**.
+7. MMU-Politik des Init-Moduls — **offen**.
+8. Weitere CPUs (6809), Buddy-Allokator, vielleicht SMP — **offen**.
 
 ## 21. Offene Entscheidungen
 
@@ -264,21 +286,61 @@ Reihenfolge:
 Die P0-Punkte werden entschieden, bevor größere Teile nach `kernel_common/` wandern. P1-Punkte
 dürfen beim Umzug verfeinert werden, aber keine einzelne CPU-Umsetzung entscheidet sie allein.
 
-## 22. Kandidaten für kernel_common
+## 22. Umgesetzter Stand in `kernel_common/` und verifizierte ABI-Grenzen
 
-Teile, die es in beiden Kerneln gibt. Welche Fassung die Grundlage ist, wird je Teil gemeinsam
-entschieden; bis dahin wird nichts doppelt übertragen.
+Die zustandslose Basis- und Kernel-Policy-Schicht in `kernel/kernel_common/` ist umgesetzt und in
+96 C89/C11-Hosttest-Konfigurationen verifiziert (`-Wall -Wextra -Werror -pedantic`, external,
+`Q9K_HEADER_ONLY` und `Q9K_NO_STDINT`). Als zentraler Entkopplungs-Meilenstein kompiliert
+`kernel/kernel_arm64/build.sh` heute **null** `.c`-Dateien aus `kernel/kernel_x86/`.
 
-| 68k-Teil | Aufgabe | x86-Gegenstück |
+| Baustein | Aufgabe | Nutzer |
 |---|---|---|
-| `arena` | Systemspeicher, Freiliste | `q9x86_arena` |
-| `sysmem`, `mem` | `Q$SRqMem`/`Q$SRtMem`, Prozessspeicher | `q9x86_arena`, `q9x86_svc` |
-| `alarm` | Alarme | `q9x86_alarm` |
-| `event` | Ereignisse | `q9x86_event` |
-| `sema` | Semaphore | `q9x86_sema` |
-| `sched`, `procsleep` | Warteschlangen, Schlafen, Aufwecken | `q9x86_sched` |
-| `moddir`, `modsearch` | Moduldirectory, Suche | `q9x86_moddir`, `q9x86_mdnode` |
-| `modcheck` | Modulkopf und Prüfsumme | `q9x86_modcheck` |
-| `initext` | Init-Modul, Erweiterungsmodule | `q9x86_initmod` |
-| `procapi`, `procend`, `nproc`, `chain` | Fork, Exit, Wait, Chain | `q9x86_proc`, `q9x86_task`, `q9x86_load` |
-| `debug`, `trace`, `ringbuf` | Diagnoseausgabe | `q9x86_debug`, `q9x86_fmt` |
+| `q9k_base` | Typen fester Breite (`Q9K_NO_STDINT`), Dual-Linkage & Mode-Mix-Schutz | 68k, x86, ARM64 |
+| `q9k_errno` | Gemeinsame Q9-System-Kernel-Fehlercodes (`Q9K_ERR_*`) | 68k, x86, ARM64 |
+| `q9k_endian` | Endian- und alignment-sichere 16-/32-Bit-Lese-/Schreibhelfer | 68k, x86, ARM64 |
+| `q9k_modcheck` | 24-Bit-Modul-CRC (`0x800063`) und 16-Bit-Kopfparität | 68k, x86, ARM64 |
+| `q9k_string` | Byteweise Speicher-/String-Primitive, Modulnamen-Vergleich, optionale libc-Wrapper | 68k, x86, ARM64 |
+| `q9k_arena` | Systemspeicher-Arena (16-Byte-Granularität, Freiliste, Coalescing) | 68k (`round_up`), x86, ARM64 |
+| `q9k_module` | Little-Endian-Modulvalidierung und Initialdaten-Relokation | x86, ARM64 |
+| `q9k_initmod` | Parser für das Little-Endian-`"init"`-Konfigurationsmodul | x86, ARM64 |
+| `q9k_moddir` | Hierarchisches Modulverzeichnis, Suche, Revisions-Ersetzung, Link-Zähler | x86, ARM64 |
+| `q9k_ringbuf` | Record-orientierter Ringpuffer (Overwrite/Halt, Lost-Marker) | 68k (bereit für x86/ARM64) |
+| `q9k_date` | Kalender- & Julian-Tag-Arithmetik (`Q$Julian`/`Q$Gregor`, begrenzte 32-Bit) | 68k (bereit für x86/ARM64) |
+| `q9k_bitmap` | MSB-first-Bitmap-Allokator (`Q$SchBit`/`Q$AllBit`/`Q$DelBit`) | 68k (bereit für x86/ARM64) |
+| `q9k_fmt` | Freestanding `printf`/`snprintf`-Formatierer (native Wortbreite) | x86 (bereit für 68k/ARM64) |
+| `q9k_time` | Überlauffreie 32-Bit-`1/256`-s-Umrechnung (`floor`/`ceil`) & `Q$Sleep`-Dekodierung | 68k, x86, ARM64 |
+| `q9k_sched` | Prioritäts-/Alterungspolitik (`age_step`/`age_capped`) & intrusive `Q9K_QLink`-Queue | 68k, x86, ARM64 |
+| `q9k_event` | Signierte 32-Bit-Sättigungsaddition, Bereichs- & Namenshelfer (`Q$Event`) | 68k, x86 (bereit für ARM64) |
+| `q9k_sig` | Signal-Klassifizierung, `Q$SigMask`-Schritt, Reservierungsregel & `Q9K_SigQueue` | 68k, x86, ARM64 |
+| `q9k_sema` | Semaphor-Zähl-/Zustandstransitionen & `Q9K_QLink`-Semaphor (`Q9K_Sema`, `Q$Sema`) | 68k, x86 (bereit für ARM64) |
+| `q9k_alarm` | Countdown-/Zyklusschritt, unsigned wrap-sichere Deadline & Absolutzeit (`Q$Alarm`) | 68k, x86 (bereit für ARM64) |
+
+### Verifizierte ABI-Grenzen in den Ziel-Adaptern
+
+Die Integration über alle drei Kernel hat echte Architektur-/ABI-Unterschiede bestätigt, die
+bewusst in den Ziel-Adaptern bleiben und nicht in `kernel_common/` eingeebnet werden dürfen:
+
+- **Speicher- und Modullayouts:** 68k behält feste RAM-Layouts (`Q9_D_ARENA` bei `$03FC`,
+  `Q9_D_MODDIR` bei `$03C`), Big-Endian-`$30`-Byte-Köpfe und 3-Byte-CRC; x86 und ARM64 nutzen
+  Little-Endian-`$58`-Byte-Köpfe mit 4-Byte-Prüfsequenz und architekturspezifischen Sync-Wörtern
+  (`Q9K_MODULE_SYNC` `0x4AFC` auf x86 vs. `0xFF79` auf ARM64).
+- **Fehlercode-Abbildungen:** 68k behält seine Event-Fehlercodes (`0xBD..0xBF`, `0xF8`) sowie
+  `Q9M_E_BNAM = 0xCE`, wo sie von x86/ARM64 `Q9K_ERR_EV*` abweichen.
+- **Signalcodes:** ARM64 definiert `Q9A_S_KILL = 4` (`kernel_arm64/abi.h`), während 68k und x86
+  `Q9K_SIG_KILL = 0` verwenden.
+- **Scheduler-Alterung oberhalb `max_age`:** x86 altert schrittweise bis zum Deckel
+  (`q9k_sched_age_capped`), ARM64 setzt wartende Hochprioritätsprozesse oberhalb `max_age` auf
+  `priority` (`q9k_sched_age_step`), und 68k belässt bereits vorgealterte Hochprioritätsprozesse
+  unverändert, sobald `max_age` gesetzt wird.
+- **Event-Namensregeln:** 68k vergleicht Event-Namen case-sensitiv (max. 11 druckbare
+  Nicht-Leerzeichen, nicht NUL-terminiert); x86 vergleicht NUL-terminierte Namen ASCII
+  case-insensitiv (max. 63 Zeichen).
+
+### Nächste Phase
+
+Nach Abstimmung und Merge der offenen ARM64-Pull-Requests:
+
+1. Abbau der letzten `#include "q9x86_*.h"`-Fassaden-Header in `kernel_arm64/`, sodass ARM64
+   durchgängig direkt `kernel_common/q9k_*.h` einbindet.
+2. Klärung der P0-Architekturentscheidungen (Abschnitt 21) für einheitliche Prozess-/Thread-
+   Lebenszyklen, Sperrreihenfolge und `ioman_common/`.
