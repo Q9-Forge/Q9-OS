@@ -6,7 +6,7 @@
 //               operation changes the value. Table, records and the operation rules follow the Q9
 //               interface.
 // Owner:        cla / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -17,6 +17,7 @@
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Named constants instead of numbers                                       | cla
 // 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
+// 26-12-06| 0.13| Delegate saturating add, range and name compare to kernel_common/q9k_event | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_event.h"
@@ -25,6 +26,7 @@
 #include "q9x86_string.h"
 #include "q9x86_svcnum.h"
 #include "q9x86_sysglob.h"
+#include "../kernel_common/q9k_event.h"
 
 #define EVENT_SLOTS   64U       /* event table size without an init module */
 #define EVENT_SLOTS_MIN 8U      /* smallest table taken from an init module */
@@ -75,13 +77,7 @@ static uint8_t *event_table;    /* also in the globals at Q9X_OG_EVENT_TABLE */
 //-------------------------------------------------------------------------------------------------
 static int32_t sat_add(int32_t a, int32_t b)
 {
-    int64_t sum = (int64_t)a + (int64_t)b;
-
-    if (sum > INT32_MAX)
-        return INT32_MAX;
-    if (sum < INT32_MIN)
-        return INT32_MIN;
-    return (int32_t)sum;
+    return q9k_event_add_sat(a, b);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -131,17 +127,6 @@ static void slot_set(uint32_t index, uint32_t value)
 }
 
 //-------------------------------------------------------------------------------------------------
-// Function:     fold
-// Description:  Upper-case ASCII letter for name comparisons.
-// Parameter:    char c                           character
-// Return:       char                             upper-case character
-//-------------------------------------------------------------------------------------------------
-static char fold(char c)
-{
-    return (c >= 'a' && c <= 'z') ? (char)(c - 'a' + 'A') : c;
-}
-
-//-------------------------------------------------------------------------------------------------
 // Function:     name_length
 // Description:  Length of a valid event name, 0 when invalid.
 // Parameter:    const char *name                 name
@@ -172,14 +157,11 @@ static uint8_t *find_by_name(const char *name)
     for (i = 1U; i <= count; ++i) {
         uint8_t *ev = slot_entry(i);
         const char *other;
-        uint32_t k = 0U;
 
         if (((uint32_t)ev & 1U) != 0U)
             continue;
         other = (const char *)Q9X_PbGet32(ev, Q9X_EVR_NAME);
-        while (fold(other[k]) == fold(name[k]) && name[k] != '\0')
-            ++k;
-        if (other[k] == '\0' && name[k] == '\0')
+        if (q9k_event_name_eq_ci(other, name))
             return ev;
     }
     return NULL;
@@ -346,8 +328,9 @@ static int condition_met(uint8_t *ev, const uint8_t *block, int *tstset)
     case Q9X_EVOP_CHANGE:
         return bits != Q9X_PbGet32(block, Q9X_EV_PATTERN);
     default:                            /* WAIT, WAITR: value range */
-        return value >= (int32_t)Q9X_PbGet32(block, Q9X_EV_MIN) &&
-               value <= (int32_t)Q9X_PbGet32(block, Q9X_EV_MAX);
+        return q9k_event_in_range(value,
+                                  (int32_t)Q9X_PbGet32(block, Q9X_EV_MIN),
+                                  (int32_t)Q9X_PbGet32(block, Q9X_EV_MAX));
     }
 }
 

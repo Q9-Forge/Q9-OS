@@ -7,7 +7,7 @@
 //               value range in which it wants to be woken. Example: a printer pool with start
 //               value = number of printers, wait increment -1, signal increment +1.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-12-06| 0.11| Delegate saturating add, range and name char to kernel_common/q9k_event  | gud
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Function code in D1.w:
@@ -48,6 +49,7 @@
 // full.
 
 #include "q9m68k_config.h"
+#include "q9k_event.h"
 
 typedef unsigned long  Q9_u32;
 typedef unsigned short Q9_u16;
@@ -149,7 +151,7 @@ static int Q9M_EventSlotFree(Q9_u32 slot)
 //-------------------------------------------------------------------------------------------------
 static int Q9M_EventNameChar(Q9_u8 c)
 {
-    return (c > 0x20U && c < 0x7FU) ? 1 : 0;
+    return q9k_event_is_name_char((uint8_t)c);
 }
 
 static int Q9M_EventNameMatches(Q9_u32 slot, Q9_u32 nameAddr)
@@ -397,18 +399,7 @@ int Q9M_EventRead(Q9_u32 id, Q9_u32 *outValue, Q9_u16 *outError)
 //-------------------------------------------------------------------------------------------------
 static Q9_u32 Q9M_EventAddSaturating(Q9_u32 value, long delta)
 {
-    long v = (long)(value & 0x7FFFFFFFUL);
-    long r;
-
-    if (value & 0x80000000UL)
-        v -= 0x40000000L + 0x40000000L;   // two steps, so a 32-bit target does not overflow
-
-    r = v + delta;
-    if (r > 0x7FFFFFFFL || (delta > 0L && r < v))
-        return 0x7FFFFFFFUL;
-    if (r < -0x40000000L - 0x40000000L || (delta < 0L && r > v))
-        return 0x80000000UL;
-    return (Q9_u32)r & 0xFFFFFFFFUL;
+    return (Q9_u32)(uint32_t)q9k_event_add_sat((int32_t)(uint32_t)value, (int32_t)delta);
 }
 
 // Wait queue: head and tail in the event, the processes chained through the field the active
@@ -416,20 +407,15 @@ static Q9_u32 Q9M_EventAddSaturating(Q9_u32 value, long delta)
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9M_EventValueInRange
-// Description:  Signed 32-bit range test (sign from bit 31, see Q9M_EventAddSaturating).
+// Description:  Signed 32-bit range test (delegated to kernel_common/q9k_event).
 // Parameter:    Q9_u32 value, minValue, maxValue  value and range
 // Return:       int                              1 if min <= value <= max
 //-------------------------------------------------------------------------------------------------
 static int Q9M_EventValueInRange(Q9_u32 value, Q9_u32 minValue, Q9_u32 maxValue)
 {
-    long v   = (long)(value    & 0x7FFFFFFFUL);
-    long lo  = (long)(minValue & 0x7FFFFFFFUL);
-    long hi  = (long)(maxValue & 0x7FFFFFFFUL);
-
-    if (value    & 0x80000000UL) v  -= 0x40000000L + 0x40000000L;
-    if (minValue & 0x80000000UL) lo -= 0x40000000L + 0x40000000L;
-    if (maxValue & 0x80000000UL) hi -= 0x40000000L + 0x40000000L;
-    return (v >= lo && v <= hi) ? 1 : 0;
+    return q9k_event_in_range((int32_t)(uint32_t)value,
+                              (int32_t)(uint32_t)minValue,
+                              (int32_t)(uint32_t)maxValue);
 }
 
 //-------------------------------------------------------------------------------------------------

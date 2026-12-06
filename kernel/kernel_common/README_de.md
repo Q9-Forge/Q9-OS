@@ -81,6 +81,11 @@ Alle Dateien, Makros und Funktionen in diesem Verzeichnis tragen das Präfix `q9
   `q9k_qlink_init`, `q9k_qlink_empty`, `q9k_qlink_remove`, `q9k_qlink_insert_before`,
   `q9k_qlink_push_tail`); gemeinsam genutzt von `kernel_68k` (`q9m68k_sched.c`), `kernel_x86`
   (`q9x86_proc.h`, `q9x86_sched.c`) und `kernel_arm64` (`scheduler.h`).
+- `q9k_event.h` / `q9k_event.c`: Q9-System-Event-Arithmetik, Bereichs- und Namenshelfer
+  (`q9k_event_sign_extend16`, `q9k_event_add_sat`, `q9k_event_in_range`,
+  `q9k_event_is_name_char`, `q9k_event_name_len`, `q9k_event_name_eq_cs`,
+  `q9k_event_name_eq_ci`); gemeinsam genutzt von `kernel_68k` (`q9m68k_event.c`) und
+  `kernel_x86` (`q9x86_event.c`).
 
 ## Linkage-Modi und Einbindung der drei Kernel
 
@@ -124,7 +129,7 @@ sh kernel/kernel_common/tests/run_tests.sh
 Das Testskript kompiliert und startet `tests/test_q9k_modcheck.c`, `tests/test_q9k_string.c`,
 `tests/test_q9k_arena.c`, `tests/test_q9k_errno.c`, `tests/test_q9k_module.c`,
 `tests/test_q9k_moddir.c`, `tests/test_q9k_ringbuf.c`, `tests/test_q9k_date.c`,
-`tests/test_q9k_bitmap.c`, `tests/test_q9k_fmt.c`, `tests/test_q9k_time.c` und
-`tests/test_q9k_sched.c` mit
+`tests/test_q9k_bitmap.c`, `tests/test_q9k_fmt.c`, `tests/test_q9k_time.c`,
+`tests/test_q9k_sched.c` und `tests/test_q9k_event.c` mit
 `-Wall -Wextra -Werror -pedantic` in jeweils sechs Konfigurationen: C89 und C11, mit externer
 Linkage, `Q9K_HEADER_ONLY` und `Q9K_NO_STDINT`.

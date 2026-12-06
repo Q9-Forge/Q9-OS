@@ -6,7 +6,7 @@
  *               functions (external or header-only). Plain C89/C11, no compiler extensions
  *               beyond an optional inline keyword.
  * Owner:        afoe / gud
- * Version:      0.11
+ * Version:      0.12
  *
  * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
  *
@@ -16,6 +16,7 @@
  *---------+-----+--------------------------------------------------------------------------+------
  * 26-12-06| 0.10| Initial version                                                          | gud
  * 26-12-06| 0.11| Provide uintptr_t fallback under Q9K_NO_STDINT                           | gud
+ * 26-12-06| 0.12| Provide int16_t and int32_t fallbacks under Q9K_NO_STDINT                | gud
  *---------+-----+--------------------------------------------------------------------------+------
  *
  * Linkage modes (chosen by the including translation unit, the same for the whole unit):
@@ -39,11 +40,15 @@
 
 #ifdef Q9K_NO_STDINT
 typedef unsigned char  uint8_t;
+typedef signed short   int16_t;
 typedef unsigned short uint16_t;
+typedef signed int     int32_t;
 typedef unsigned int   uint32_t;
 typedef size_t         uintptr_t;
 /* Fails to compile when the assumptions above do not hold. */
+typedef char q9k_check_int16_size[(sizeof(int16_t) == 2U) ? 1 : -1];
 typedef char q9k_check_uint16_size[(sizeof(uint16_t) == 2U) ? 1 : -1];
+typedef char q9k_check_int32_size[(sizeof(int32_t) == 4U) ? 1 : -1];
 typedef char q9k_check_uint32_size[(sizeof(uint32_t) == 4U) ? 1 : -1];
 typedef char q9k_check_uintptr_size[(sizeof(uintptr_t) == sizeof(void *)) ? 1 : -1];
 #else
