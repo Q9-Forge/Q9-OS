@@ -4,7 +4,7 @@
  * Description:  Calendar and Julian day arithmetic implementation (see q9k_date.h). Compiled once
  *               per program, or pulled in by the header in header-only mode (Q9K_HEADER_ONLY).
  * Owner:        afoe / gud
- * Version:      0.10
+ * Version:      0.11
  *
  * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
  *
@@ -13,6 +13,7 @@
  * Date    | Ver.| Description                                                              | By
  *---------+-----+--------------------------------------------------------------------------+------
  * 26-12-06| 0.10| Initial version                                                          | gud
+ * 26-12-06| 0.11| Guard 32-bit arithmetic against year and Julian day overflows            | gud
  *---------+-----+--------------------------------------------------------------------------+------
  */
 
@@ -91,8 +92,11 @@ Q9K_API uint32_t q9k_date_days_in_month(uint32_t year, uint32_t month)
  */
 Q9K_API int q9k_date_is_valid(uint32_t year, uint32_t month, uint32_t day)
 {
-    uint32_t max_day = q9k_date_days_in_month(year, month);
+    uint32_t max_day;
 
+    if (year > Q9K_DATE_MAX_YEAR)
+        return Q9K_FALSE;
+    max_day = q9k_date_days_in_month(year, month);
     if (max_day == 0U || day < 1U || day > max_day)
         return Q9K_FALSE;
     if (year == Q9K_DATE_GREG_YEAR && month == Q9K_DATE_GREG_MONTH &&
@@ -127,7 +131,7 @@ Q9K_API uint32_t q9k_date_to_julian(uint32_t year, uint32_t month, uint32_t day)
     uint32_t y;
     uint32_t m;
 
-    if (month < 1U || month > 12U || day < 1U || day > 31U)
+    if (year > Q9K_DATE_MAX_YEAR || month < 1U || month > 12U || day < 1U || day > 31U)
         return 0U;
 
     a = (14U - month) / 12U;
@@ -145,15 +149,17 @@ Q9K_API uint32_t q9k_date_to_julian(uint32_t year, uint32_t month, uint32_t day)
 /*-------------------------------------------------------------------------------------------------
  * Function:     q9k_date_from_julian
  * Description:  Converts a Q9 midnight-based Julian day number back to a calendar date.
+ *               Rejects values outside [Q9K_DATE_MIN_JULIAN .. Q9K_DATE_MAX_JULIAN] to avoid
+ *               32-bit unsigned overflow or year underflow.
  * Parameter:    uint32_t julian                  Q9 day number
- *               uint32_t *out_year               optional: receives year
- *               uint32_t *out_month              optional: receives month (1..12)
- *               uint32_t *out_day                optional: receives day (1..31)
- * Return:       void                             nothing
+ *               uint32_t *out_year               optional: receives year (0 on error)
+ *               uint32_t *out_month              optional: receives month 1..12 (0 on error)
+ *               uint32_t *out_day                optional: receives day 1..31 (0 on error)
+ * Return:       int                              Q9K_TRUE on success, Q9K_FALSE if out of range
  *-------------------------------------------------------------------------------------------------
  */
-Q9K_API void q9k_date_from_julian(uint32_t julian, uint32_t *out_year,
-                                  uint32_t *out_month, uint32_t *out_day)
+Q9K_API int q9k_date_from_julian(uint32_t julian, uint32_t *out_year,
+                                 uint32_t *out_month, uint32_t *out_day)
 {
     uint32_t l;
     uint32_t n;
@@ -163,6 +169,16 @@ Q9K_API void q9k_date_from_julian(uint32_t julian, uint32_t *out_year,
     uint32_t year;
     uint32_t month;
     uint32_t day;
+
+    if (julian < Q9K_DATE_MIN_JULIAN || julian > Q9K_DATE_MAX_JULIAN) {
+        if (out_year != NULL)
+            *out_year = 0U;
+        if (out_month != NULL)
+            *out_month = 0U;
+        if (out_day != NULL)
+            *out_day = 0U;
+        return Q9K_FALSE;
+    }
 
     julian += 1U;   /* convert to astronomical JDN */
 
@@ -196,18 +212,20 @@ Q9K_API void q9k_date_from_julian(uint32_t julian, uint32_t *out_year,
         *out_month = month;
     if (out_day != NULL)
         *out_day = day;
+    return Q9K_TRUE;
 }
 
 /*-------------------------------------------------------------------------------------------------
  * Function:     q9k_date_weekday
- * Description:  Computes the day of the week from a Q9 midnight-based Julian day number.
+ * Description:  Computes the day of the week from a Q9 midnight-based Julian day number without
+ *               32-bit addition overflow.
  * Parameter:    uint32_t julian                  Q9 day number
  * Return:       uint32_t                         weekday: 0 = Sunday .. 6 = Saturday
  *-------------------------------------------------------------------------------------------------
  */
 Q9K_API uint32_t q9k_date_weekday(uint32_t julian)
 {
-    return (julian + 2U) % 7U;
+    return ((julian % 7U) + 2U) % 7U;
 }
 
 /*-------------------------------------------------------------------------------------------------
@@ -299,11 +317,14 @@ Q9K_API int q9k_date_unpack_gregor(uint32_t seconds, uint32_t julian,
     uint32_t day;
     uint32_t packed_time;
 
-    if (out_packed_time == NULL || out_packed_date == NULL || julian == 0U)
+    if (out_packed_time == NULL || out_packed_date == NULL)
+        return Q9K_FALSE;
+    if (julian < Q9K_DATE_MIN_JULIAN || julian > Q9K_DATE_PACKED_MAX_JULIAN)
         return Q9K_FALSE;
     if (!q9k_time_from_seconds(seconds, &packed_time))
         return Q9K_FALSE;
-    q9k_date_from_julian(julian, &year, &month, &day);
+    if (!q9k_date_from_julian(julian, &year, &month, &day) || year > Q9K_DATE_PACKED_MAX_YEAR)
+        return Q9K_FALSE;
     *out_packed_time = packed_time;
     *out_packed_date = (year << 16) | (month << 8) | day;
     return Q9K_TRUE;

@@ -6,7 +6,7 @@
  *               Julian day numbers and weekdays, multi-century date -> Julian -> date roundtrip,
  *               and packed Q$Julian / Q$Gregor conversions.
  * Owner:        afoe / gud
- * Version:      0.10
+ * Version:      0.11
  *
  * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
  *
@@ -15,6 +15,7 @@
  * Date    | Ver.| Description                                                              | By
  *---------+-----+--------------------------------------------------------------------------+------
  * 26-12-06| 0.10| Initial version                                                          | gud
+ * 26-12-06| 0.11| Add 32-bit overflow and boundary tests for year and Julian inputs        | gud
  *---------+-----+--------------------------------------------------------------------------+------
  */
 
@@ -181,7 +182,7 @@ static void test_packed_julian_gregor(void)
     CHECK(q9k_date_unpack_gregor(secs, jul, &out_t, &out_d) == Q9K_TRUE);
     CHECK(out_t == packed_time && out_d == packed_date);
 
-    /* Error cases. */
+    /* Error cases and 32-bit overflow / range boundaries. */
     CHECK(q9k_date_pack_julian(24U << 16, packed_date, &secs, &jul) == Q9K_FALSE);
     CHECK(q9k_date_pack_julian(packed_time, (2026U << 16) | (13U << 8) | 1U, &secs, &jul)
           == Q9K_FALSE);
@@ -189,6 +190,45 @@ static void test_packed_julian_gregor(void)
     CHECK(q9k_date_unpack_gregor(Q9K_DATE_SECS_PER_DAY, jul, &out_t, &out_d) == Q9K_FALSE);
     CHECK(q9k_date_unpack_gregor(0U, 0U, &out_t, &out_d) == Q9K_FALSE);
     CHECK(q9k_date_unpack_gregor(0U, jul, NULL, &out_d) == Q9K_FALSE);
+
+    /* Exact lower/upper representable bounds and overflow rejection. */
+    {
+        uint32_t ry = 99U;
+        uint32_t rm = 99U;
+        uint32_t rd = 99U;
+
+        CHECK(q9k_date_to_julian(Q9K_DATE_MIN_YEAR, 1U, 1U) == Q9K_DATE_MIN_JULIAN);
+        CHECK(q9k_date_from_julian(Q9K_DATE_MIN_JULIAN, &ry, &rm, &rd) == Q9K_TRUE);
+        CHECK(ry == Q9K_DATE_MIN_YEAR && rm == 1U && rd == 1U);
+
+        CHECK(q9k_date_to_julian(Q9K_DATE_MAX_YEAR, 12U, 31U) == Q9K_DATE_MAX_JULIAN);
+        CHECK(q9k_date_from_julian(Q9K_DATE_MAX_JULIAN, &ry, &rm, &rd) == Q9K_TRUE);
+        CHECK(ry == Q9K_DATE_MAX_YEAR && rm == 12U && rd == 31U);
+
+        CHECK(q9k_date_is_valid(Q9K_DATE_MAX_YEAR, 12U, 31U) == Q9K_TRUE);
+        CHECK(q9k_date_is_valid(Q9K_DATE_MAX_YEAR + 1U, 1U, 1U) == Q9K_FALSE);
+        CHECK(q9k_date_to_julian(Q9K_DATE_MAX_YEAR + 1U, 1U, 1U) == 0U);
+        CHECK(q9k_date_to_julian((uint32_t)0xFFFFFFFFUL, 12U, 31U) == 0U);
+
+        CHECK(q9k_date_from_julian(0U, &ry, &rm, &rd) == Q9K_FALSE);
+        CHECK(ry == 0U && rm == 0U && rd == 0U);
+        CHECK(q9k_date_from_julian(Q9K_DATE_MIN_JULIAN - 1U, &ry, &rm, &rd) == Q9K_FALSE);
+        CHECK(q9k_date_from_julian(Q9K_DATE_MAX_JULIAN + 1U, &ry, &rm, &rd) == Q9K_FALSE);
+        CHECK(q9k_date_from_julian((uint32_t)0xFFFFFFFFUL, &ry, &rm, &rd) == Q9K_FALSE);
+
+        /* Packed Q$Gregor 16-bit year ceiling (65535-12-31) and rejection above/below. */
+        CHECK(q9k_date_to_julian(Q9K_DATE_PACKED_MAX_YEAR, 12U, 31U)
+              == Q9K_DATE_PACKED_MAX_JULIAN);
+        CHECK(q9k_date_unpack_gregor(0U, Q9K_DATE_PACKED_MAX_JULIAN, &out_t, &out_d) == Q9K_TRUE);
+        CHECK(out_d == ((Q9K_DATE_PACKED_MAX_YEAR << 16) | (12U << 8) | 31U));
+        CHECK(q9k_date_unpack_gregor(0U, Q9K_DATE_PACKED_MAX_JULIAN + 1U, &out_t, &out_d)
+              == Q9K_FALSE);
+        CHECK(q9k_date_unpack_gregor(0U, Q9K_DATE_MIN_JULIAN - 1U, &out_t, &out_d) == Q9K_FALSE);
+        CHECK(q9k_date_unpack_gregor(0U, (uint32_t)0xFFFFFFFFUL, &out_t, &out_d) == Q9K_FALSE);
+
+        /* Weekday stays overflow-free at UINT32_MAX. */
+        CHECK(q9k_date_weekday((uint32_t)0xFFFFFFFFUL) < 7U);
+    }
 }
 
 /*-------------------------------------------------------------------------------------------------
