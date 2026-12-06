@@ -6,7 +6,7 @@
 #               external linkage and in header-only mode (Q9K_HEADER_ONLY), plus the no-stdint
 #               fallback path (Q9K_NO_STDINT).
 # Owner:        afoe / gud
-# Version:      0.11
+# Version:      0.12
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -16,6 +16,7 @@
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-12-06| 0.10| Initial version                                                          | gud
 # 26-12-06| 0.11| Add test_q9k_string suite across all six build configurations            | gud
+# 26-12-06| 0.12| Add test_q9k_arena suite across all six build configurations             | gud
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh run_tests.sh
@@ -66,5 +67,12 @@ run_case string_c89_nostdi   -std=c89 "-DQ9K_NO_STDINT"                 tests/te
 run_case string_c11_ext      -std=c11 ""                                tests/test_q9k_string.c q9k_string.c
 run_case string_c11_ho       -std=c11 "-DQ9K_HEADER_ONLY"               tests/test_q9k_string.c
 run_case string_c11_nostdi   -std=c11 "-DQ9K_NO_STDINT -DQ9K_HEADER_ONLY" tests/test_q9k_string.c
+
+run_case arena_c89_ext       -std=c89 ""                                tests/test_q9k_arena.c q9k_arena.c
+run_case arena_c89_ho        -std=c89 "-DQ9K_HEADER_ONLY"               tests/test_q9k_arena.c
+run_case arena_c89_nostdi    -std=c89 "-DQ9K_NO_STDINT"                 tests/test_q9k_arena.c q9k_arena.c
+run_case arena_c11_ext       -std=c11 ""                                tests/test_q9k_arena.c q9k_arena.c
+run_case arena_c11_ho        -std=c11 "-DQ9K_HEADER_ONLY"               tests/test_q9k_arena.c
+run_case arena_c11_nostdi    -std=c11 "-DQ9K_NO_STDINT -DQ9K_HEADER_ONLY" tests/test_q9k_arena.c
 
 echo "All kernel_common host tests passed."

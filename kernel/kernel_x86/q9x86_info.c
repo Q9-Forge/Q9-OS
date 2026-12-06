@@ -21,6 +21,10 @@
 // 26-12-06| 0.13| Delegate module CRC and header parity to kernel_common                   | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
+#ifndef Q9K_HEADER_ONLY
+#define Q9K_HEADER_ONLY
+#endif
+
 #include "q9x86_info.h"
 #include "q9x86_config.h"
 #include "q9x86_errno.h"
@@ -30,10 +34,6 @@
 #include "q9x86_string.h"
 #include "q9x86_svcnum.h"
 #include "q9x86_sysglob.h"
-
-#ifndef Q9K_HEADER_ONLY
-#define Q9K_HEADER_ONLY
-#endif
 #include "../kernel_common/q9k_modcheck.h"
 
 #define KERNEL_SERVICE_TAG 0x51395356U  /* same tag as in q9x86_svc.c */

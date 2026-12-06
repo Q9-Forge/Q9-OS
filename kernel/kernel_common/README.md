@@ -34,6 +34,13 @@ All files, macros and functions in this directory use the `q9k_` / `Q9K_` prefix
   - Optional freestanding standard C wrappers (`memset`, `memcpy`, `memmove`, `memcmp`, `strlen`)
     enabled by defining `Q9K_PROVIDE_LIBC_STRING` when compiling `q9k_string.c` (with
     `-fno-builtin`).
+- `q9k_arena.h` / `q9k_arena.c`: portable system memory arena (`Q9K_Arena`, 16-byte granularity,
+  address-sorted free list, top-down allocation, neighbour coalescing, overflow and overlap
+  checks):
+  - `q9k_arena_round_up`, `q9k_arena_init`, `q9k_arena_add_region`, `q9k_arena_alloc`,
+    `q9k_arena_free`, `q9k_arena_largest_free`.
+  - Error codes match the Q9-System interface (`Q9K_ARENA_OK`, `Q9K_ARENA_ERR_MEMFUL`,
+    `Q9K_ARENA_ERR_BPADDR`, `Q9K_ARENA_ERR_PARAM`).
 
 ## Linkage Modes and Kernel Integration
 
@@ -43,13 +50,17 @@ both models from a single implementation without duplicating code:
 1. **External linkage (default):**
    Each `q9k_*.c` file is compiled once and linked with the kernel.
    - `kernel_68k`: `build.sh` copies `q9k_*.h` and `q9k_*.c` into its build directory, passes
-     `-dQ9K_NO_STDINT` to the 68k cross compiler and links `q9k_endian`, `q9k_modcheck` and
-     `q9k_string` at the end of `CFILES`. `q9m68k_modcheck.c`, `q9m68k_moddir.c` and
-     `q9m68k_modsearch.c` delegate endian reads, module CRC, big-endian header parity and module
-     name matching to `kernel_common`.
-   - `kernel_arm64`: `build.sh`, `tools_build_drivers.py` and the standalone ARM64 driver/boot
-     tests compile `q9k_string.c` with `-DQ9K_PROVIDE_LIBC_STRING` instead of linking
-     `kernel_x86/q9x86_string.c`.
+     `-dQ9K_NO_STDINT` to the 68k cross compiler and links `q9k_endian`, `q9k_modcheck`,
+     `q9k_string` and `q9k_arena` at the end of `CFILES`. `q9m68k_modcheck.c`, `q9m68k_moddir.c`
+     and `q9m68k_modsearch.c` delegate endian reads, module CRC, big-endian header parity and
+     module name matching to `kernel_common`. `q9m68k_arena.c` keeps its fixed 68k system global
+     layout (`Q9_D_ARENA` at `$03FC`, head/tail pointers read by `q9m68k_blkmap.c`) for ABI
+     compatibility and reuses `q9k_arena_round_up`.
+   - `kernel_x86`: `q9x86_arena.h` forwards `Q9X_Arena*` to `q9k_arena_*`; `q9x86_arena.c`
+     compiles `kernel_common/q9k_arena.c` with external linkage.
+   - `kernel_arm64`: `build.sh`, `tools_build_drivers.py` and the standalone ARM64 driver/boot/
+     arena tests compile `q9k_string.c` (with `-DQ9K_PROVIDE_LIBC_STRING`) and `q9k_arena.c`
+     directly from `kernel_common`.
 2. **Header-only mode (`Q9K_HEADER_ONLY`):**
    Defining `Q9K_HEADER_ONLY` before including a `q9k_*.h` header turns every `q9k_` function
    into `static inline` and pulls in the matching `q9k_*.c` implementation.
@@ -69,6 +80,6 @@ both models from a single implementation without duplicating code:
 sh kernel/kernel_common/tests/run_tests.sh
 ```
 
-The test script compiles and runs `tests/test_q9k_modcheck.c` and `tests/test_q9k_string.c`
-with `-Wall -Wextra -Werror -pedantic` in six configurations each: C89 and C11, with external
-linkage, `Q9K_HEADER_ONLY`, and `Q9K_NO_STDINT`.
+The test script compiles and runs `tests/test_q9k_modcheck.c`, `tests/test_q9k_string.c` and
+`tests/test_q9k_arena.c` with `-Wall -Wextra -Werror -pedantic` in six configurations each:
+C89 and C11, with external linkage, `Q9K_HEADER_ONLY`, and `Q9K_NO_STDINT`.

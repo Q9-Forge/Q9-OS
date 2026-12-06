@@ -6,7 +6,7 @@
  *               functions (external or header-only). Plain C89/C11, no compiler extensions
  *               beyond an optional inline keyword.
  * Owner:        afoe / gud
- * Version:      0.10
+ * Version:      0.11
  *
  * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
  *
@@ -15,6 +15,7 @@
  * Date    | Ver.| Description                                                              | By
  *---------+-----+--------------------------------------------------------------------------+------
  * 26-12-06| 0.10| Initial version                                                          | gud
+ * 26-12-06| 0.11| Provide uintptr_t fallback under Q9K_NO_STDINT                           | gud
  *---------+-----+--------------------------------------------------------------------------+------
  *
  * Linkage modes (chosen by the including translation unit, the same for the whole unit):
@@ -40,9 +41,11 @@
 typedef unsigned char  uint8_t;
 typedef unsigned short uint16_t;
 typedef unsigned int   uint32_t;
-/* Fails to compile when the assumption above does not hold. */
+typedef size_t         uintptr_t;
+/* Fails to compile when the assumptions above do not hold. */
 typedef char q9k_check_uint16_size[(sizeof(uint16_t) == 2U) ? 1 : -1];
 typedef char q9k_check_uint32_size[(sizeof(uint32_t) == 4U) ? 1 : -1];
+typedef char q9k_check_uintptr_size[(sizeof(uintptr_t) == sizeof(void *)) ? 1 : -1];
 #else
 #include <stdint.h>
 #endif

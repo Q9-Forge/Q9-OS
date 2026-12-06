@@ -6,7 +6,7 @@
 //               self-referencing queue (q9m68k_cinit.c); Q9M_ArenaInit enters the free RAM once
 //               its size is known.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-12-06| 0.11| Use q9k_arena_round_up from kernel_common while keeping 68k Q9_D_ARENA   | gud
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // - The internal layout of the arena is not visible to any module; only the results of
@@ -28,6 +29,7 @@
 //   in the middle of an update followed by another allocator call would see a half-updated list.
 
 #include "q9m68k_config.h"
+#include "q9k_arena.h"
 
 #if !defined(Q9M_ALLOC_STANDARD)
 #error "q9m68k_arena.c only implements Q9M_ALLOC_STANDARD; Q9M_ALLOC_BUDDY is missing"
@@ -97,7 +99,7 @@ static void Q9M_SetU32(Q9_u32 addr, Q9_u32 value)
 //-------------------------------------------------------------------------------------------------
 static Q9_u32 Q9M_RoundUp16(Q9_u32 n)
 {
-    return (n + (Q9M_ALLOC_GRANULARITY - 1)) & ~(Q9_u32)(Q9M_ALLOC_GRANULARITY - 1);
+    return (Q9_u32)q9k_arena_round_up((size_t)n);
 }
 
 //-------------------------------------------------------------------------------------------------
