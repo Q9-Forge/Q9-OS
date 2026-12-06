@@ -10,7 +10,7 @@
  *               Q9_ERR_BPADDR, Q9_ERR_PARAM). Supports both external and header-only linkage
  *               (see q9k_base.h).
  * Owner:        afoe / gud
- * Version:      0.10
+ * Version:      0.11
  *
  * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
  *
@@ -19,6 +19,7 @@
  * Date    | Ver.| Description                                                              | By
  *---------+-----+--------------------------------------------------------------------------+------
  * 26-12-06| 0.10| Initial version                                                          | gud
+ * 26-12-06| 0.11| Derive arena error codes from q9k_errno.h                                | gud
  *---------+-----+--------------------------------------------------------------------------+------
  */
 
@@ -26,15 +27,16 @@
 #define Q9K_ARENA_H
 
 #include "q9k_base.h"
+#include "q9k_errno.h"
 
 /* Allocation granularity in bytes (Q9-System interface). */
 #define Q9K_ARENA_GRANULE    16U
 
-/* Return codes (matching the Q9-System error numbers). */
-#define Q9K_ARENA_OK         0x00U  /* no error */
-#define Q9K_ARENA_ERR_MEMFUL 0xCFU  /* memory full */
-#define Q9K_ARENA_ERR_BPADDR 0xD2U  /* bad address, misaligned or overlapping free memory */
-#define Q9K_ARENA_ERR_PARAM  0xE1U  /* bad parameter (NULL, zero size or overflow) */
+/* Return codes (derived from q9k_errno.h). */
+#define Q9K_ARENA_OK         Q9K_ERR_OK
+#define Q9K_ARENA_ERR_MEMFUL Q9K_ERR_MEMFUL
+#define Q9K_ARENA_ERR_BPADDR Q9K_ERR_BPADDR
+#define Q9K_ARENA_ERR_PARAM  Q9K_ERR_PARAM
 
 /* Header stored inside every free block. */
 typedef struct Q9K_ArenaBlock {

@@ -1,9 +1,10 @@
 //-------------------------------------------------------------------------------------------------
 // File:         q9x86_errno.h
 //
-// Description:  Kernel error codes of the Q9-OS x86 kernel.
+// Description:  Kernel error codes of the Q9-OS x86 kernel (compatibility facade forwarding to
+//               kernel_common/q9k_errno.h).
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -12,60 +13,55 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-12-06| 0.11| Forward Q9_ERR_* constants to kernel_common/q9k_errno.h                  | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_ERRNO_H
 #define Q9X86_ERRNO_H
 
-/*
- * The numbers follow the Q9 error numbering (group 0); existing
- * programs depend on them, so they must not change.
- */
-#define Q9_ERR_OK      0x00U   /* no error */
-#define Q9_ERR_BADVEC  0x85U   /* Q$Strap: exception vector out of range */
-#define Q9_ERR_PERMIT  0xA4U   /* caller is not the superuser */
-#define Q9_ERR_DIFFER  0xA5U   /* Q$Cmpnam: names differ */
-#define Q9_ERR_EVNTID  0xA7U   /* invalid event ID */
-#define Q9_ERR_EVNF    0xA8U   /* event not found */
-#define Q9_ERR_EVBUSY  0xA9U   /* event in use (create, delete) */
-#define Q9_ERR_EVPARM  0xAAU   /* impossible event parameters */
-#define Q9_ERR_NOTME   0xB0U   /* interrupt routine: not my interrupt */
-#define Q9_ERR_SLOT    0xB3U   /* library slot invalid or in use */
-#define Q9_ERR_USRST   0xB5U   /* usemaphore needs a reset (owner ended) */
-#define Q9_ERR_USNORST 0xB6U   /* EV_RESET on a usemaphore without need */
-#define Q9_ERR_EAGAIN  0x70001U /* non-blocking operation would block */
-#define Q9_ERR_TSTATE  0xB0001U /* thread state does not allow it (detach
-                                  twice, chain with threads) */
-#define Q9_ERR_WAITSIG 0xB1U  /* wait for one child ended by a signal
-                                 (service 93; also preset by Q$Sema) */
-#define Q9_ERR_LOCKID  0xC6U  /* invalid lock ID */
-#define Q9_ERR_NOLOCK  0xC7U   /* lock not obtained */
-#define Q9_ERR_VCTBSY  0xD4U   /* interrupt vector already in use */
-#define Q9_ERR_BMID    0xCDU   /* bad module ID (sync word) */
-#define Q9_ERR_DIRFUL  0xCEU   /* module directory full */
-#define Q9_ERR_MEMFUL  0xCFU   /* memory full */
-#define Q9_ERR_UNKSVC  0xD0U   /* unknown service request */
-#define Q9_ERR_MODBSY  0xD1U   /* module busy (still linked) */
-#define Q9_ERR_BPADDR  0xD2U   /* bad address / boundary error */
-#define Q9_ERR_MNF     0xDDU   /* module not found */
-#define Q9_ERR_NOCLK   0xDEU   /* no clock running (Q$Alarm) */
-#define Q9_ERR_IPRCID  0xE0U   /* illegal process ID */
-#define Q9_ERR_PARAM   0xE1U   /* bad parameter */
-#define Q9_ERR_NOCHLD  0xE2U   /* process has no children */
-#define Q9_ERR_ITRAP   0xE3U   /* illegal trap number, slot in use, or not
-                                 a trap handler module */
-#define Q9_ERR_PRCABT  0xE4U  /* process aborted (kill signal) */
-#define Q9_ERR_PRCFUL  0xE5U   /* process table full */
-#define Q9_ERR_KWNMOD  0xE7U   /* module already known */
-#define Q9_ERR_BMCRC   0xE8U   /* bad module CRC */
-#define Q9_ERR_USIGP   0xE9U  /* signal queue of the receiver is full;
-                                 also: a wait ended by a signal */
-#define Q9_ERR_DELSP   0xDFU   /* deleting stack memory (Q$Mem) */
-#define Q9_ERR_DNE     0xEEU   /* directory not empty (Q$Delmdir) */
-#define Q9_ERR_NEMOD   0xEAU  /* not an executable program module */
-#define Q9_ERR_BNAM   0xEBU   /* bad name */
-#define Q9_ERR_BMHP    0xECU   /* bad module header parity */
-#define Q9_ERR_NORAM   0xEDU   /* no RAM available */
-#define Q9_ERR_DEADLK  0xFEU   /* lock wait would deadlock */
+#include "../kernel_common/q9k_errno.h"
+
+#define Q9_ERR_OK      Q9K_ERR_OK
+#define Q9_ERR_BADVEC  Q9K_ERR_BADVEC
+#define Q9_ERR_PERMIT  Q9K_ERR_PERMIT
+#define Q9_ERR_DIFFER  Q9K_ERR_DIFFER
+#define Q9_ERR_EVNTID  Q9K_ERR_EVNTID
+#define Q9_ERR_EVNF    Q9K_ERR_EVNF
+#define Q9_ERR_EVBUSY  Q9K_ERR_EVBUSY
+#define Q9_ERR_EVPARM  Q9K_ERR_EVPARM
+#define Q9_ERR_NOTME   Q9K_ERR_NOTME
+#define Q9_ERR_SLOT    Q9K_ERR_SLOT
+#define Q9_ERR_USRST   Q9K_ERR_USRST
+#define Q9_ERR_USNORST Q9K_ERR_USNORST
+#define Q9_ERR_EAGAIN  Q9K_ERR_EAGAIN
+#define Q9_ERR_TSTATE  Q9K_ERR_TSTATE
+#define Q9_ERR_WAITSIG Q9K_ERR_WAITSIG
+#define Q9_ERR_LOCKID  Q9K_ERR_LOCKID
+#define Q9_ERR_NOLOCK  Q9K_ERR_NOLOCK
+#define Q9_ERR_VCTBSY  Q9K_ERR_VCTBSY
+#define Q9_ERR_BMID    Q9K_ERR_BMID
+#define Q9_ERR_DIRFUL  Q9K_ERR_DIRFUL
+#define Q9_ERR_MEMFUL  Q9K_ERR_MEMFUL
+#define Q9_ERR_UNKSVC  Q9K_ERR_UNKSVC
+#define Q9_ERR_MODBSY  Q9K_ERR_MODBSY
+#define Q9_ERR_BPADDR  Q9K_ERR_BPADDR
+#define Q9_ERR_MNF     Q9K_ERR_MNF
+#define Q9_ERR_NOCLK   Q9K_ERR_NOCLK
+#define Q9_ERR_IPRCID  Q9K_ERR_IPRCID
+#define Q9_ERR_PARAM   Q9K_ERR_PARAM
+#define Q9_ERR_NOCHLD  Q9K_ERR_NOCHLD
+#define Q9_ERR_ITRAP   Q9K_ERR_ITRAP
+#define Q9_ERR_PRCABT  Q9K_ERR_PRCABT
+#define Q9_ERR_PRCFUL  Q9K_ERR_PRCFUL
+#define Q9_ERR_KWNMOD  Q9K_ERR_KWNMOD
+#define Q9_ERR_BMCRC   Q9K_ERR_BMCRC
+#define Q9_ERR_USIGP   Q9K_ERR_USIGP
+#define Q9_ERR_DELSP   Q9K_ERR_DELSP
+#define Q9_ERR_DNE     Q9K_ERR_DNE
+#define Q9_ERR_NEMOD   Q9K_ERR_NEMOD
+#define Q9_ERR_BNAM    Q9K_ERR_BNAM
+#define Q9_ERR_BMHP    Q9K_ERR_BMHP
+#define Q9_ERR_NORAM   Q9K_ERR_NORAM
+#define Q9_ERR_DEADLK  Q9K_ERR_DEADLK
 
 #endif /* Q9X86_ERRNO_H */

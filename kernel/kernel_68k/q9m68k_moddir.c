@@ -5,7 +5,7 @@
 //               Q$UnLoad, Q$CRC, Q$SetCRC, Q$GModDr, Q$DatMod. Q$Link searches the in-memory
 //               directory only; loading from disk is Q$Load.
 // Owner:        cla / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,7 @@
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-12-06| 0.11| Delegate endian reads, module CRC and header parity to kernel_common     | gud
 // 26-12-06| 0.12| Delegate module name character and match checks to q9k_string            | gud
+// 26-12-06| 0.13| Derive shared module/memory error codes from q9k_errno.h                 | gud
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Directory entry (16 bytes, the kernel's own layout; no module reads it):
@@ -29,6 +30,7 @@
 // directory list; a slot is always in exactly one of them.
 
 #include "q9m68k_config.h"
+#include "q9k_errno.h"
 #include "q9k_endian.h"
 #include "q9k_modcheck.h"
 #include "q9k_string.h"
@@ -100,11 +102,11 @@ extern void Q9M_MemTraceEmit(Q9_u32 operation, Q9_u32 requested,
 #define Q9M_VMODUL_RETBUF 0x1650UL
 #endif
 
-#define Q9M_E_MNF    0x00DDU // module not found
-#define Q9M_E_BMID   0x00CDU // bad module id
-#define Q9M_E_BMHP   0x00ECU // bad module header parity
-#define Q9M_E_BMCRC  0x00E8U // bad module CRC
-#define Q9M_E_MEMFUL 0x00CFU // memory full
+#define Q9M_E_MNF    Q9K_ERR_MNF    // module not found
+#define Q9M_E_BMID   Q9K_ERR_BMID   // bad module id
+#define Q9M_E_BMHP   Q9K_ERR_BMHP   // bad module header parity
+#define Q9M_E_BMCRC  Q9K_ERR_BMCRC  // bad module CRC
+#define Q9M_E_MEMFUL Q9K_ERR_MEMFUL // memory full
 
 // Q$FModul scratch block ($2418..$2433; the alarm table occupies $1A00..).
 #define Q9M_FMODUL_SCRATCH_TYLANG 0x2418UL

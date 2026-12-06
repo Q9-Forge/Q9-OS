@@ -13,6 +13,9 @@ All files, macros and functions in this directory use the `q9k_` / `Q9K_` prefix
 
 - `q9k_base.h`: fixed-width types (with `Q9K_NO_STDINT` fallback for compilers without `<stdint.h>`),
   linkage mode macros (`Q9K_API`, `Q9K_PRIVATE`) and boolean constants (`Q9K_FALSE`, `Q9K_TRUE`).
+- `q9k_errno.h`: shared Q9-System kernel error codes (`Q9K_ERR_*`). Core module, memory and
+  process codes are identical across 68k, x86 and ARM64; `kernel_x86/q9x86_errno.h` forwards
+  `Q9_ERR_*` to `q9k_errno.h`, and `q9k_arena.h` derives its return codes from it.
 - `q9k_endian.h` / `q9k_endian.c`: alignment- and byte-order-independent 16- and 32-bit
   big-endian and little-endian readers and writers (`q9k_read_u16_be`, `q9k_read_u16_le`,
   `q9k_read_u32_be`, `q9k_read_u32_le`, `q9k_write_u16_be`, `q9k_write_u16_le`,

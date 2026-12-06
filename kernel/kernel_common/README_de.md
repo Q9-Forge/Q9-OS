@@ -13,6 +13,10 @@ Alle Dateien, Makros und Funktionen in diesem Verzeichnis tragen das Präfix `q9
 
 - `q9k_base.h`: Typen fester Breite (mit `Q9K_NO_STDINT`-Fallback für Compiler ohne `<stdint.h>`),
   Linkage-Makros (`Q9K_API`, `Q9K_PRIVATE`) und Wahrheitswerte (`Q9K_FALSE`, `Q9K_TRUE`).
+- `q9k_errno.h`: gemeinsame Q9-System-Kernel-Fehlercodes (`Q9K_ERR_*`). Kern-Fehlercodes für
+  Module, Speicher und Prozesse sind über 68k, x86 und ARM64 identisch;
+  `kernel_x86/q9x86_errno.h` leitet `Q9_ERR_*` auf `q9k_errno.h` weiter, und `q9k_arena.h`
+  leitet seine Rückgabecodes daraus ab.
 - `q9k_endian.h` / `q9k_endian.c`: alignment- und byte-order-unabhängige 16- und 32-Bit-Lese- und
   Schreibhelfer für Big-Endian und Little-Endian (`q9k_read_u16_be`, `q9k_read_u16_le`,
   `q9k_read_u32_be`, `q9k_read_u32_le`, `q9k_write_u16_be`, `q9k_write_u16_le`,

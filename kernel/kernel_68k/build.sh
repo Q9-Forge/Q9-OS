@@ -7,7 +7,7 @@
 #               runtime is linked: the assembler entry in q9m68k_entry.a starts the kernel and
 #               provides the runtime symbols the compiler expects.
 # Owner:        cla / afoe
-# Version:      0.13
+# Version:      0.14
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -19,6 +19,7 @@
 # 26-12-06| 0.11| Include kernel_common (q9k_endian, q9k_modcheck) in the 68k build        | gud
 # 26-12-06| 0.12| Include kernel_common q9k_string in the 68k build                        | gud
 # 26-12-06| 0.13| Include kernel_common q9k_arena in the 68k build                         | gud
+# 26-12-06| 0.14| Copy kernel_common q9k_errno.h into the 68k build                        | gud
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: ./build.sh [output directory]   (default: ./build)
@@ -120,7 +121,8 @@ fi
 
 COMMONDIR="$SRCDIR/../kernel_common"
 cp "$SRCDIR"/q9m68k_entry.a "$SRCDIR"/q9m68k_*.c "$SRCDIR"/q9m68k_*.h \
-   "$COMMONDIR"/q9k_base.h "$COMMONDIR"/q9k_endian.h "$COMMONDIR"/q9k_endian.c \
+   "$COMMONDIR"/q9k_base.h "$COMMONDIR"/q9k_errno.h \
+   "$COMMONDIR"/q9k_endian.h "$COMMONDIR"/q9k_endian.c \
    "$COMMONDIR"/q9k_modcheck.h "$COMMONDIR"/q9k_modcheck.c \
    "$COMMONDIR"/q9k_string.h "$COMMONDIR"/q9k_string.c \
    "$COMMONDIR"/q9k_arena.h "$COMMONDIR"/q9k_arena.c .
