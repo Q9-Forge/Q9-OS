@@ -18,6 +18,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-12-06| 0.11| Delegate 1/256 s interval conversion to kernel_common/q9k_time           | gud
+// 26-12-06| 0.12| Delegate wrap-safe deadline check to kernel_common/q9k_alarm             | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_alarm.h"
@@ -27,6 +28,7 @@
 #include "q9x86_sysglob.h"
 #include "q9x86_task.h"
 #include "../kernel_common/q9k_time.h"
+#include "../kernel_common/q9k_alarm.h"
 
 #define KERNEL_SERVICE_TAG 0x51395356U  /* same tag as in q9x86_svc.c */
 
@@ -107,7 +109,7 @@ static void list_insert(uint8_t **list, uint8_t *alarm)
 {
     uint32_t due = Q9X_PbGet32(alarm, AL_DUE);
 
-    while (*list != NULL && (int32_t)(Q9X_PbGet32(*list, AL_DUE) - due) <= 0)
+    while (*list != NULL && q9k_alarm_deadline_due(Q9X_PbGet32(*list, AL_DUE), due))
         list = (uint8_t **)(*list + AL_NEXT);
     Q9X_PbPut32(alarm, AL_NEXT, (uint32_t)*list);
     *list = alarm;
@@ -246,7 +248,7 @@ void Q9X_AlarmTick(Q9X_TrapFrame *frame)
     uint32_t seconds = now_seconds();
 
     while (tick_list != NULL &&
-           (int32_t)(Q9X_PbGet32(tick_list, AL_DUE) - ticks) <= 0) {
+           q9k_alarm_deadline_due(Q9X_PbGet32(tick_list, AL_DUE), ticks)) {
         uint8_t *alarm = tick_list;
 
         tick_list = (uint8_t *)Q9X_PbGet32(alarm, AL_NEXT);

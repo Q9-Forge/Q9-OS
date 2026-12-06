@@ -93,6 +93,10 @@ All files, macros and functions in this directory use the `q9k_` / `Q9K_` prefix
   (`q9k_sema_qlen_inc`, `q9k_sema_qlen_dec`, `q9k_sema_try_acquire`, `q9k_sema_acquire_step`,
   `q9k_sema_release_step`, `q9k_sema_abort_wait`) and portable `Q9K_QLink`-backed `Q9K_Sema`;
   shared by `kernel_68k` (`q9m68k_sema.c`) and `kernel_x86` (`q9x86_sema.c`).
+- `q9k_alarm.h` / `q9k_alarm.c`: Q9-System alarm countdown, wrap-safe deadline comparison and
+  absolute time-to-ticks arithmetic (`q9k_alarm_deadline_due`, `q9k_alarm_abs_due`,
+  `q9k_alarm_tick_step`, `q9k_alarm_abs_to_ticks`); shared by `kernel_68k` (`q9m68k_alarm.c`)
+  and `kernel_x86` (`q9x86_alarm.c`).
 
 ## Linkage Modes and Kernel Integration
 
@@ -137,7 +141,7 @@ The test script compiles and runs `tests/test_q9k_modcheck.c`, `tests/test_q9k_s
 `tests/test_q9k_arena.c`, `tests/test_q9k_errno.c`, `tests/test_q9k_module.c`,
 `tests/test_q9k_moddir.c`, `tests/test_q9k_ringbuf.c`, `tests/test_q9k_date.c`,
 `tests/test_q9k_bitmap.c`, `tests/test_q9k_fmt.c`, `tests/test_q9k_time.c`,
-`tests/test_q9k_sched.c`, `tests/test_q9k_event.c`, `tests/test_q9k_sig.c` and
-`tests/test_q9k_sema.c` with
+`tests/test_q9k_sched.c`, `tests/test_q9k_event.c`, `tests/test_q9k_sig.c`,
+`tests/test_q9k_sema.c` and `tests/test_q9k_alarm.c` with
 `-Wall -Wextra -Werror -pedantic` in six configurations each: C89 and C11, with external
 linkage, `Q9K_HEADER_ONLY`, and `Q9K_NO_STDINT`.

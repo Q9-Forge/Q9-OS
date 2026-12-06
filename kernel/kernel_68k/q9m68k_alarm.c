@@ -15,6 +15,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-12-06| 0.11| Delegate interval conversion to kernel_common/q9k_time                   | gud
+// 26-12-06| 0.12| Delegate tick countdown and abs due check to kernel_common/q9k_alarm     | gud
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Q$Alarm, function in D1.w:
@@ -35,6 +36,7 @@
 
 #include "q9m68k_config.h"
 #include "q9k_time.h"
+#include "q9k_alarm.h"
 
 typedef unsigned long  Q9_u32;
 typedef unsigned short Q9_u16;
@@ -497,27 +499,16 @@ Q9_u32 Q9M_AlarmTick(void)
                 Q9M_ClockRead(&nowDay, &nowSec);
                 haveNow = 1;
             }
-            if (nowDay < day)
+            if (!q9k_alarm_abs_due((uint32_t)day, (uint32_t)Q9M_GetU32(Q9M_ALARM_SEC(i)),
+                                   (uint32_t)nowDay, (uint32_t)nowSec))
                 continue;
-            if (nowDay == day && nowSec < Q9M_GetU32(Q9M_ALARM_SEC(i)))
-                continue;
-        } else if (ticks > 1UL) {
-            Q9M_SetU32(Q9M_ALARM_TICKS(i), ticks - 1UL);
-            continue;
-        }
+            {
+                Q9_u32 packed = Q9M_GetU32(Q9M_ALARM_SIGNAL(i));
+                Q9_u16 signal = (Q9_u16)(packed & 0xFFFFUL);
+                Q9_u16 err = 0;
 
-        {
-            Q9_u32 packed = Q9M_GetU32(Q9M_ALARM_SIGNAL(i));
-            Q9_u16 signal = (Q9_u16)(packed & 0xFFFFUL);
-            Q9_u32 cycle  = Q9M_GetU32(Q9M_ALARM_CYCLE(i));
-            Q9_u16 err = 0;
-
-            Q9M_ProcSend((Q9_u16)Q9M_GetU32(Q9M_ALARM_PID(i)), signal, &err);
-            fired++;
-
-            if (cycle != 0UL) {
-                Q9M_SetU32(Q9M_ALARM_TICKS(i), cycle);
-            } else {
+                Q9M_ProcSend((Q9_u16)Q9M_GetU32(Q9M_ALARM_PID(i)), signal, &err);
+                fired++;
                 Q9M_SetU32(Q9M_ALARM_ID(i), 0UL);
                 Q9M_SetU32(Q9M_ALARM_PID(i), 0UL);
                 Q9M_SetU32(Q9M_ALARM_SIGNAL(i), 0UL);
@@ -525,6 +516,37 @@ Q9_u32 Q9M_AlarmTick(void)
                 Q9M_SetU32(Q9M_ALARM_DAY(i), 0UL);
                 Q9M_SetU32(Q9M_ALARM_SEC(i), 0UL);
                 Q9M_SetU32(Q9M_ALARM_CYCLE(i), 0UL);
+            }
+            continue;
+        }
+
+        {
+            uint32_t rem = (uint32_t)ticks;
+            uint32_t cycle = (uint32_t)Q9M_GetU32(Q9M_ALARM_CYCLE(i));
+            int active = 0;
+
+            if (!q9k_alarm_tick_step(&rem, cycle, &active)) {
+                Q9M_SetU32(Q9M_ALARM_TICKS(i), (Q9_u32)rem);
+                continue;
+            }
+            {
+                Q9_u32 packed = Q9M_GetU32(Q9M_ALARM_SIGNAL(i));
+                Q9_u16 signal = (Q9_u16)(packed & 0xFFFFUL);
+                Q9_u16 err = 0;
+
+                Q9M_ProcSend((Q9_u16)Q9M_GetU32(Q9M_ALARM_PID(i)), signal, &err);
+                fired++;
+                if (active) {
+                    Q9M_SetU32(Q9M_ALARM_TICKS(i), (Q9_u32)rem);
+                } else {
+                    Q9M_SetU32(Q9M_ALARM_ID(i), 0UL);
+                    Q9M_SetU32(Q9M_ALARM_PID(i), 0UL);
+                    Q9M_SetU32(Q9M_ALARM_SIGNAL(i), 0UL);
+                    Q9M_SetU32(Q9M_ALARM_TICKS(i), 0UL);
+                    Q9M_SetU32(Q9M_ALARM_DAY(i), 0UL);
+                    Q9M_SetU32(Q9M_ALARM_SEC(i), 0UL);
+                    Q9M_SetU32(Q9M_ALARM_CYCLE(i), 0UL);
+                }
             }
         }
     }
