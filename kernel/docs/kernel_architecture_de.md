@@ -4,8 +4,9 @@ Englische Fassung: [kernel_architecture.md](kernel_architecture.md)
 
 Stand: Version 0.2 (2026-12-06). **MUSS**, **DARF NICHT**, **SOLLTE** und **KANN** sind
 verbindlich; **offen** kennzeichnet, was noch zu entscheiden ist. Die zustandslose Basis- und
-Kernel-Policy-Schicht in `kernel/kernel_common/` (16 Bausteine, 96 C89/C11-Hosttest-Konfigurationen)
-ist umgesetzt und in `kernel_68k`, `kernel_x86` und `kernel_arm64` angebunden.
+Kernel-Policy-Schicht in `kernel/kernel_common/` (19 Komponenten, 16 Hosttest-Suiten / 96
+C89/C11-Konfigurationen) ist umgesetzt und in `kernel_68k`, `kernel_x86` und `kernel_arm64`
+angebunden.
 
 ## 1. Zweck
 
@@ -288,10 +289,11 @@ dürfen beim Umzug verfeinert werden, aber keine einzelne CPU-Umsetzung entschei
 
 ## 22. Umgesetzter Stand in `kernel_common/` und verifizierte ABI-Grenzen
 
-Die zustandslose Basis- und Kernel-Policy-Schicht in `kernel/kernel_common/` ist umgesetzt und in
-96 C89/C11-Hosttest-Konfigurationen verifiziert (`-Wall -Wextra -Werror -pedantic`, external,
-`Q9K_HEADER_ONLY` und `Q9K_NO_STDINT`). Als zentraler Entkopplungs-Meilenstein kompiliert
-`kernel/kernel_arm64/build.sh` heute **null** `.c`-Dateien aus `kernel/kernel_x86/`.
+Die zustandslose Basis- und Kernel-Policy-Schicht in `kernel/kernel_common/` (19 Komponenten) ist
+umgesetzt und in 16 Hosttest-Suiten mit je 6 C89/C11-Konfigurationen verifiziert (96 Testläufe,
+`-Wall -Wextra -Werror -pedantic`, external, `Q9K_HEADER_ONLY` und `Q9K_NO_STDINT`). Als zentraler
+Entkopplungs-Meilenstein kompiliert `kernel/kernel_arm64/build.sh` heute **null** `.c`-Dateien aus
+`kernel/kernel_x86/`.
 
 | Baustein | Aufgabe | Nutzer |
 |---|---|---|

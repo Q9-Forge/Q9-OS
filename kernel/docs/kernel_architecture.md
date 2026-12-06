@@ -4,8 +4,8 @@ German version: [kernel_architecture_de.md](kernel_architecture_de.md)
 
 Status: version 0.2 (2026-12-06). **MUST**, **MUST NOT**, **SHOULD** and **MAY** are normative;
 **open** marks matters still to be decided. The stateless foundation and kernel-policy layer in
-`kernel/kernel_common/` (16 building blocks, 96 C89/C11 host test configurations) is implemented
-and wired across `kernel_68k`, `kernel_x86` and `kernel_arm64`.
+`kernel/kernel_common/` (19 components, 16 host test suites / 96 C89/C11 configurations) is
+implemented and wired across `kernel_68k`, `kernel_x86` and `kernel_arm64`.
 
 ## 1. Purpose
 
@@ -273,10 +273,11 @@ while parts move, but no single CPU implementation decides them on its own.
 
 ## 22. Implemented `kernel_common/` modules and verified ABI boundaries
 
-The stateless foundation and kernel-policy layer in `kernel/kernel_common/` is implemented and
-verified across 96 C89/C11 host test configurations (`-Wall -Wextra -Werror -pedantic`, external,
-`Q9K_HEADER_ONLY` and `Q9K_NO_STDINT`). As a key decoupling milestone, `kernel/kernel_arm64/build.sh`
-now compiles **zero** `.c` files from `kernel/kernel_x86/`.
+The stateless foundation and kernel-policy layer in `kernel/kernel_common/` (19 components) is
+implemented and verified across 16 host test suites in 6 C89/C11 configurations each (96 test
+runs, `-Wall -Wextra -Werror -pedantic`, external, `Q9K_HEADER_ONLY` and `Q9K_NO_STDINT`). As a
+key decoupling milestone, `kernel/kernel_arm64/build.sh` now compiles **zero** `.c` files from
+`kernel/kernel_x86/`.
 
 | Module | Scope | Consumers |
 |---|---|---|
