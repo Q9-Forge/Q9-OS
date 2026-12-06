@@ -58,6 +58,10 @@ All files, macros and functions in this directory use the `q9k_` / `Q9K_` prefix
 - `q9k_ringbuf.h` / `q9k_ringbuf.c`: record-oriented ring buffer (`Q9K_RingBuf`, variable
   record lengths, overwrite/halt modes, optional lost-record marker formatter, running counters),
   used by `kernel_68k` (`q9m68k_ringbuf.c`) and available to all kernels.
+- `q9k_date.h` / `q9k_date.c`: calendar and Julian day arithmetic (`q9k_date_is_leap_year`,
+  `q9k_date_days_in_month`, `q9k_date_is_valid`, `q9k_date_to_julian`, `q9k_date_from_julian`,
+  `q9k_date_weekday`, `q9k_date_pack_julian`, `q9k_date_unpack_gregor`), used by `kernel_68k`
+  (`q9m68k_date.c`) and available to all kernels.
 
 ## Linkage Modes and Kernel Integration
 
@@ -68,11 +72,10 @@ both models from a single implementation without duplicating code:
    Each `q9k_*.c` file is compiled once and linked with the kernel.
    - `kernel_68k`: `build.sh` copies `q9k_*.h` and `q9k_*.c` into its build directory, passes
      `-dQ9K_NO_STDINT` to the 68k cross compiler and links `q9k_endian`, `q9k_modcheck`,
-     `q9k_string` and `q9k_arena` at the end of `CFILES`. `q9m68k_modcheck.c`, `q9m68k_moddir.c`
-     and `q9m68k_modsearch.c` delegate endian reads, module CRC, big-endian header parity,
-     shared error codes and module name matching to `kernel_common`, while keeping the fixed
-     68k system global layouts (`Q9_D_ARENA` at `$03FC`, `Q9_D_MODDIR` at `$03C`) for ABI
-     compatibility.
+     `q9k_string`, `q9k_arena`, `q9k_ringbuf` and `q9k_date` at the end of `CFILES`.
+     `q9m68k_modcheck.c`, `q9m68k_moddir.c`, `q9m68k_modsearch.c`, `q9m68k_ringbuf.c` and
+     `q9m68k_date.c` delegate to `kernel_common`, while keeping the fixed 68k system global
+     layouts (`Q9_D_ARENA` at `$03FC`, `Q9_D_MODDIR` at `$03C`) for ABI compatibility.
    - `kernel_x86`: `q9x86_errno.h`, `q9x86_arena.h`, `q9x86_module.h`, `q9x86_initmod.h` and
      `q9x86_moddir.h` forward `Q9_ERR_*`, `Q9X_Arena*`, `Q9X_Module*`, `Q9X_Init*` and
      `Q9X_ModDir*` to `kernel_common`; `build.sh` links `q9k_endian.c`, `q9k_modcheck.c`,
@@ -99,6 +102,7 @@ sh kernel/kernel_common/tests/run_tests.sh
 ```
 
 The test script compiles and runs `tests/test_q9k_modcheck.c`, `tests/test_q9k_string.c`,
-`tests/test_q9k_arena.c`, `tests/test_q9k_errno.c`, `tests/test_q9k_module.c` and
-`tests/test_q9k_moddir.c` with `-Wall -Wextra -Werror -pedantic` in six configurations each:
-C89 and C11, with external linkage, `Q9K_HEADER_ONLY`, and `Q9K_NO_STDINT`.
+`tests/test_q9k_arena.c`, `tests/test_q9k_errno.c`, `tests/test_q9k_module.c`,
+`tests/test_q9k_moddir.c`, `tests/test_q9k_ringbuf.c` and `tests/test_q9k_date.c` with
+`-Wall -Wextra -Werror -pedantic` in six configurations each: C89 and C11, with external
+linkage, `Q9K_HEADER_ONLY`, and `Q9K_NO_STDINT`.

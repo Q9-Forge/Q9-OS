@@ -60,6 +60,10 @@ Alle Dateien, Makros und Funktionen in diesem Verzeichnis tragen das Präfix `q9
 - `q9k_ringbuf.h` / `q9k_ringbuf.c`: Record-orientierter Ringpuffer (`Q9K_RingBuf`, variable
   Record-Längen, Overwrite-/Halt-Modus, optionaler Lost-Marker-Formatter, laufende Zähler),
   genutzt von `kernel_68k` (`q9m68k_ringbuf.c`) und für alle Kernel verfügbar.
+- `q9k_date.h` / `q9k_date.c`: Kalender- und Julian-Tag-Arithmetik (`q9k_date_is_leap_year`,
+  `q9k_date_days_in_month`, `q9k_date_is_valid`, `q9k_date_to_julian`, `q9k_date_from_julian`,
+  `q9k_date_weekday`, `q9k_date_pack_julian`, `q9k_date_unpack_gregor`), genutzt von
+  `kernel_68k` (`q9m68k_date.c`) und für alle Kernel verfügbar.
 
 ## Linkage-Modi und Einbindung der drei Kernel
 
@@ -70,11 +74,10 @@ unterstützt beide Modelle aus derselben Implementierung ohne Code-Duplikation:
    Jede `q9k_*.c`-Datei wird einmal kompiliert und mit dem Kernel gelinkt.
    - `kernel_68k`: `build.sh` kopiert `q9k_*.h` und `q9k_*.c` ins Build-Verzeichnis, setzt
      `-dQ9K_NO_STDINT` für den 68k-Cross-Compiler und linkt `q9k_endian`, `q9k_modcheck`,
-     `q9k_string` sowie `q9k_arena` am Ende von `CFILES`. `q9m68k_modcheck.c`, `q9m68k_moddir.c`
-     und `q9m68k_modsearch.c` delegieren Endian-Zugriffe, Modul-CRC, Big-Endian-Kopfparität,
-     gemeinsame Fehlercodes und Modulnamen-Vergleiche an `kernel_common`; die festen
-     68k-Systemglobalen-Layouts (`Q9_D_ARENA` bei `$03FC`, `Q9_D_MODDIR` bei `$03C`) bleiben aus
-     ABI-Gründen unverändert.
+     `q9k_string`, `q9k_arena`, `q9k_ringbuf` sowie `q9k_date` am Ende von `CFILES`.
+     `q9m68k_modcheck.c`, `q9m68k_moddir.c`, `q9m68k_modsearch.c`, `q9m68k_ringbuf.c` und
+     `q9m68k_date.c` delegieren an `kernel_common`; die festen 68k-Systemglobalen-Layouts
+     (`Q9_D_ARENA` bei `$03FC`, `Q9_D_MODDIR` bei `$03C`) bleiben aus ABI-Gründen unverändert.
    - `kernel_x86`: `q9x86_errno.h`, `q9x86_arena.h`, `q9x86_module.h`, `q9x86_initmod.h` und
      `q9x86_moddir.h` leiten `Q9_ERR_*`, `Q9X_Arena*`, `Q9X_Module*`, `Q9X_Init*` und
      `Q9X_ModDir*` an `kernel_common` weiter; `build.sh` linkt `q9k_endian.c`, `q9k_modcheck.c`,
@@ -101,6 +104,7 @@ sh kernel/kernel_common/tests/run_tests.sh
 ```
 
 Das Testskript kompiliert und startet `tests/test_q9k_modcheck.c`, `tests/test_q9k_string.c`,
-`tests/test_q9k_arena.c`, `tests/test_q9k_errno.c`, `tests/test_q9k_module.c` und
-`tests/test_q9k_moddir.c` mit `-Wall -Wextra -Werror -pedantic` in jeweils sechs
-Konfigurationen: C89 und C11, mit externer Linkage, `Q9K_HEADER_ONLY` und `Q9K_NO_STDINT`.
+`tests/test_q9k_arena.c`, `tests/test_q9k_errno.c`, `tests/test_q9k_module.c`,
+`tests/test_q9k_moddir.c`, `tests/test_q9k_ringbuf.c` und `tests/test_q9k_date.c` mit
+`-Wall -Wextra -Werror -pedantic` in jeweils sechs Konfigurationen: C89 und C11, mit externer
+Linkage, `Q9K_HEADER_ONLY` und `Q9K_NO_STDINT`.

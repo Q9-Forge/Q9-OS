@@ -1,10 +1,11 @@
 //-------------------------------------------------------------------------------------------------
 // File:         q9m68k_date.c
 //
-// Description:  Date conversion: Q$Julian (callcode $20) and Q$Gregor (callcode $54). Both are
-//               pure arithmetic (no clock, no process state) and fully testable on the host.
+// Description:  Date conversion: Q$Julian (callcode $20) and Q$Gregor (callcode $54). Delegates
+//               all calendar and Julian arithmetic to kernel_common/q9k_date while keeping the
+//               68k scratch-cell bridge intact.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,22 +14,12 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-12-06| 0.11| Delegate calendar and Julian arithmetic to kernel_common/q9k_date        | gud
 //---------+-----+--------------------------------------------------------------------------+------
-//
-// Q$Julian  in:  D0.l = time (00hhmmss), D1.l = date (yyyymmdd)
-//           out: D0.l = seconds since midnight, D1.l = julian day number
-// Q$Gregor  in:  D0.l = seconds since midnight, D1.l = julian day number
-//           out: D0.l = time (00hhmmss), D1.l = date (yyyymmdd)
-//
-// Encoding: the date is a set of fields, not a decimal number: year in the high word, then one
-// byte month and one byte day. The time has a zero high byte, then hour, minute, second.
-//
-// Day numbers count from midnight, so they are one below the astronomical julian day number
-// (which counts from noon): 1 Jan 1970 is 2440587. The weekday is (day number + 2) mod 7,
-// 0 = Sunday. The gregorian calendar starts on 15 Oct 1582; earlier dates use the julian leap
-// year rule.
 
 #include "q9m68k_config.h"
+#include "q9k_date.h"
+#include "q9k_errno.h"
 
 typedef unsigned long  Q9_u32;
 typedef unsigned short Q9_u16;
@@ -48,53 +39,20 @@ typedef unsigned short Q9_u16;
 #define Q9M_DATE_SCRATCH_SUCCESS 0x193CUL // Q9_u32: 0/1
 #endif
 
-#define Q9M_E_BPADDR 0x00D2U // bad parameter or address
-
-// First gregorian day as a Q9 day number; selects the branch in Q9M_DateFromJulian.
-#define Q9M_JULIAN_GREGORIAN_START 2299160UL
+#define Q9M_E_BPADDR Q9K_ERR_BPADDR // bad parameter or address
 
 static Q9_u32 Q9M_GetU32(Q9_u32 addr) { return *(volatile Q9_u32 *)addr; }
 static void   Q9M_SetU32(Q9_u32 addr, Q9_u32 value) { *(volatile Q9_u32 *)addr = value; }
 
 //-------------------------------------------------------------------------------------------------
-// Function:     Q9M_DateIsGregorian
-// Description:  Tells whether a date falls under the gregorian calendar.
-// Parameter:    Q9_u32 year, month, day          calendar date
-// Return:       int                              1 if gregorian, else 0
-//-------------------------------------------------------------------------------------------------
-static int Q9M_DateIsGregorian(Q9_u32 year, Q9_u32 month, Q9_u32 day)
-{
-    if (year != 1582)
-        return year > 1582;
-    if (month != 10)
-        return month > 10;
-    return day >= 15;
-}
-
-//-------------------------------------------------------------------------------------------------
 // Function:     Q9M_JulianFromDate
-// Description:  Calendar date to day number (integer day count formula, minus one for the
-//               midnight-based count).
+// Description:  Calendar date to Q9 midnight-based day number.
 // Parameter:    Q9_u32 year, month, day          calendar date
 // Return:       Q9_u32                           day number, 0 for an invalid date
 //-------------------------------------------------------------------------------------------------
 Q9_u32 Q9M_JulianFromDate(Q9_u32 year, Q9_u32 month, Q9_u32 day)
 {
-    Q9_u32 a, y, m;
-
-    if (month < 1 || month > 12 || day < 1 || day > 31)
-        return 0;
-
-    a = (14UL - month) / 12UL;
-    y = year + 4800UL - a;
-    m = month + 12UL * a - 3UL;
-
-    if (Q9M_DateIsGregorian(year, month, day)) {
-        return day + (153UL * m + 2UL) / 5UL + 365UL * y
-               + y / 4UL - y / 100UL + y / 400UL - 32045UL - 1UL;
-    }
-    return day + (153UL * m + 2UL) / 5UL + 365UL * y
-           + y / 4UL - 32083UL - 1UL;
+    return (Q9_u32)q9k_date_to_julian((uint32_t)year, (uint32_t)month, (uint32_t)day);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -107,34 +65,14 @@ Q9_u32 Q9M_JulianFromDate(Q9_u32 year, Q9_u32 month, Q9_u32 day)
 void Q9M_DateFromJulian(Q9_u32 julian, Q9_u32 *outYear, Q9_u32 *outMonth,
                         Q9_u32 *outDay)
 {
-    Q9_u32 l, n, i, j, k;
+    uint32_t year = 0U;
+    uint32_t month = 0U;
+    uint32_t day = 0U;
 
-    julian += 1UL;   // back to the astronomical day number
-
-    if (julian >= Q9M_JULIAN_GREGORIAN_START + 1UL) {
-        l = julian + 68569UL;
-        n = (4UL * l) / 146097UL;
-        l = l - (146097UL * n + 3UL) / 4UL;
-        i = (4000UL * (l + 1UL)) / 1461001UL;
-        l = l - (1461UL * i) / 4UL + 31UL;
-        j = (80UL * l) / 2447UL;
-        *outDay = l - (2447UL * j) / 80UL;
-        l = j / 11UL;
-        *outMonth = j + 2UL - 12UL * l;
-        *outYear = 100UL * (n - 49UL) + i + l;
-        return;
-    }
-
-    j = julian + 1402UL;
-    k = (j - 1UL) / 1461UL;
-    l = j - 1461UL * k;
-    n = (l - 1UL) / 365UL - l / 1461UL;
-    i = l - 365UL * n + 30UL;
-    j = (80UL * i) / 2447UL;
-    *outDay = i - (2447UL * j) / 80UL;
-    i = j / 11UL;
-    *outMonth = j + 2UL - 12UL * i;
-    *outYear = 4UL * k + n + i - 4716UL;
+    q9k_date_from_julian((uint32_t)julian, &year, &month, &day);
+    *outYear = (Q9_u32)year;
+    *outMonth = (Q9_u32)month;
+    *outDay = (Q9_u32)day;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -150,31 +88,21 @@ void Q9M_DateFromJulian(Q9_u32 julian, Q9_u32 *outYear, Q9_u32 *outMonth,
 int Q9M_ProcJulian(Q9_u32 packedTime, Q9_u32 packedDate,
                    Q9_u32 *outSeconds, Q9_u32 *outJulian, Q9_u16 *outError)
 {
-    Q9_u32 year  = (packedDate >> 16) & 0xFFFFUL;
-    Q9_u32 month = (packedDate >> 8) & 0xFFUL;
-    Q9_u32 day   = packedDate & 0xFFUL;
-    Q9_u32 hour  = (packedTime >> 16) & 0xFFUL;
-    Q9_u32 min   = (packedTime >> 8) & 0xFFUL;
-    Q9_u32 sec   = packedTime & 0xFFUL;
-    Q9_u32 julian;
+    uint32_t seconds = 0U;
+    uint32_t julian = 0U;
 
     *outError = 0;
     *outSeconds = 0;
     *outJulian = 0;
 
-    if (hour > 23 || min > 59 || sec > 59) {
+    if (!q9k_date_pack_julian((uint32_t)packedTime, (uint32_t)packedDate,
+                              &seconds, &julian)) {
         *outError = Q9M_E_BPADDR;
         return 0;
     }
 
-    julian = Q9M_JulianFromDate(year, month, day);
-    if (julian == 0) {
-        *outError = Q9M_E_BPADDR;
-        return 0;
-    }
-
-    *outSeconds = hour * 3600UL + min * 60UL + sec;
-    *outJulian = julian;
+    *outSeconds = (Q9_u32)seconds;
+    *outJulian = (Q9_u32)julian;
     return 1;
 }
 
@@ -191,23 +119,21 @@ int Q9M_ProcJulian(Q9_u32 packedTime, Q9_u32 packedDate,
 int Q9M_ProcGregor(Q9_u32 seconds, Q9_u32 julian,
                    Q9_u32 *outTime, Q9_u32 *outDate, Q9_u16 *outError)
 {
-    Q9_u32 year, month, day;
+    uint32_t packedTime = 0U;
+    uint32_t packedDate = 0U;
 
     *outError = 0;
     *outTime = 0;
     *outDate = 0;
 
-    if (julian == 0 || seconds >= 24UL * 3600UL) {
+    if (!q9k_date_unpack_gregor((uint32_t)seconds, (uint32_t)julian,
+                                &packedTime, &packedDate)) {
         *outError = Q9M_E_BPADDR;
         return 0;
     }
 
-    Q9M_DateFromJulian(julian, &year, &month, &day);
-
-    *outTime = ((seconds / 3600UL) << 16) |
-               (((seconds / 60UL) % 60UL) << 8) |
-               (seconds % 60UL);
-    *outDate = (year << 16) | (month << 8) | day;
+    *outTime = (Q9_u32)packedTime;
+    *outDate = (Q9_u32)packedDate;
     return 1;
 }
 

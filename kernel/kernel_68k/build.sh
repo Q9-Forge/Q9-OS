@@ -7,7 +7,7 @@
 #               runtime is linked: the assembler entry in q9m68k_entry.a starts the kernel and
 #               provides the runtime symbols the compiler expects.
 # Owner:        cla / afoe
-# Version:      0.15
+# Version:      0.16
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -21,6 +21,7 @@
 # 26-12-06| 0.13| Include kernel_common q9k_arena in the 68k build                         | gud
 # 26-12-06| 0.14| Copy kernel_common q9k_errno.h into the 68k build                        | gud
 # 26-12-06| 0.15| Include kernel_common q9k_ringbuf in the 68k build                       | gud
+# 26-12-06| 0.16| Include kernel_common q9k_date in the 68k build                          | gud
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: ./build.sh [output directory]   (default: ./build)
@@ -55,7 +56,7 @@ CFILES="q9m68k_cinit q9m68k_modcheck q9m68k_modsearch q9m68k_initext q9m68k_aren
         q9m68k_procapi q9m68k_traplink q9m68k_setsys q9m68k_date q9m68k_alarm q9m68k_clock
         q9m68k_bitmap q9m68k_blkmap q9m68k_sema q9m68k_chain q9m68k_icpt q9m68k_strap
         q9m68k_event q9m68k_nproc q9m68k_mem q9m68k_ringbuf q9m68k_trace q9m68k_dbg
-        q9k_endian q9k_modcheck q9k_string q9k_arena q9k_ringbuf"
+        q9k_endian q9k_modcheck q9k_string q9k_arena q9k_ringbuf q9k_date"
 # Test modules from tests/modules.
 TESTMODS="forkchild trace hellosvc chaintgt nproctgt evsigtgt icptsleep openleak trapfail
           tlinkerr dbgchild dbgtest semchild semtest alarmtest os9p2 p2test setsystest timetest
@@ -127,7 +128,8 @@ cp "$SRCDIR"/q9m68k_entry.a "$SRCDIR"/q9m68k_*.c "$SRCDIR"/q9m68k_*.h \
    "$COMMONDIR"/q9k_modcheck.h "$COMMONDIR"/q9k_modcheck.c \
    "$COMMONDIR"/q9k_string.h "$COMMONDIR"/q9k_string.c \
    "$COMMONDIR"/q9k_arena.h "$COMMONDIR"/q9k_arena.c \
-   "$COMMONDIR"/q9k_ringbuf.h "$COMMONDIR"/q9k_ringbuf.c .
+   "$COMMONDIR"/q9k_ringbuf.h "$COMMONDIR"/q9k_ringbuf.c \
+   "$COMMONDIR"/q9k_date.h "$COMMONDIR"/q9k_date.c .
 
 source "$MWOS_DIR/tools/macos/env/os9-toolchain.sh"
 
