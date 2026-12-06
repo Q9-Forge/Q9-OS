@@ -5,7 +5,7 @@
 # Description:  Builds the user-state programs of the Q9-System with the QCC chain and the Q9 C
 #               library only: sysgo, q9sh, tsmon, login, su, tmode, xmode, mkdatmod.
 # Owner:        cla / afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -14,6 +14,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
+# 26-12-06| 0.11| Replace obsolete qir68k -os9 flag with -native                           | gud
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh build.sh [program ...]   (default: all programs)
@@ -40,7 +41,7 @@ mkdir -p "$OUT"
 compile() {
     "$Q9CMDS/qcpp" ${4:+-D$4} -I"$DEFS" -I"$here/lib" "$1" "$OUT/$2.i"
     "$Q9CMDS/qcir" "@$OUT/$2.i" > "$OUT/$2.ir"
-    "$Q9CMDS/qir68k" "$OUT/$2.ir" "$OUT/$2.s68" -os9 -remotedata $3
+    "$Q9CMDS/qir68k" "$OUT/$2.ir" "$OUT/$2.s68" -native -remotedata $3
     "$Q9CMDS/qo68k" "$OUT/$2.s68" "$OUT/$2_o.s68"
     "$Q9CMDS/qr68k" "$OUT/$2_o.s68" "$OUT/$2.r"
 }

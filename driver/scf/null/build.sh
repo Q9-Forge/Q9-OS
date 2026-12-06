@@ -5,7 +5,7 @@
 # Description:  Builds the null driver null (device of pipes and /nil) with the QCC chain: C part
 #               q9null.c, entry q9null_68k_entry.a.
 # Owner:        cla / afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -14,6 +14,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
+# 26-12-06| 0.11| Update qir68k output flag from -os9 to -native                           | gud
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Environment:
@@ -34,7 +35,7 @@ mkdir -p "$OUT"
 # C part (-part: no module header, it comes from the entry file)
 "$Q9CMDS/qcpp" "$here/q9null.c" "$OUT/q9null.i"
 "$Q9CMDS/qcir" "@$OUT/q9null.i" > "$OUT/q9null.ir"
-"$Q9CMDS/qir68k" "$OUT/q9null.ir" "$OUT/q9null.s68" -os9 -part
+"$Q9CMDS/qir68k" "$OUT/q9null.ir" "$OUT/q9null.s68" -native -part
 "$Q9CMDS/qo68k" "$OUT/q9null.s68" "$OUT/q9null_o.s68"
 "$Q9CMDS/qr68k" "$OUT/q9null_o.s68" "$OUT/q9null.r"
 "$Q9CMDS/qr68k" "$here/q9null_68k_entry.a" "$OUT/q9null_68k_entry.r"

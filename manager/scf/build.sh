@@ -5,7 +5,7 @@
 # Description:  Builds the SCF file manager module scf (terminals) with the QCC chain: C part
 #               scf_68k/q9scf.c, entry scf_68k/q9scf_68k_entry.a.
 # Owner:        cla / afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -14,6 +14,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
+# 26-12-06| 0.11| Update qir68k output flag from -os9 to -native                           | gud
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Environment:
@@ -34,7 +35,7 @@ mkdir -p "$OUT"
 # C part (-part: no module header, it comes from the entry file)
 "$Q9CMDS/qcpp" "$here/scf_68k/q9scf.c" "$OUT/q9scf.i"
 "$Q9CMDS/qcir" "@$OUT/q9scf.i" > "$OUT/q9scf.ir"
-"$Q9CMDS/qir68k" "$OUT/q9scf.ir" "$OUT/q9scf.s68" -os9 -part
+"$Q9CMDS/qir68k" "$OUT/q9scf.ir" "$OUT/q9scf.s68" -native -part
 "$Q9CMDS/qo68k" "$OUT/q9scf.s68" "$OUT/q9scf_o.s68"
 "$Q9CMDS/qr68k" "$OUT/q9scf_o.s68" "$OUT/q9scf.r"
 "$Q9CMDS/qr68k" "$here/scf_68k/q9scf_68k_entry.a" "$OUT/q9scf_68k_entry.r"
