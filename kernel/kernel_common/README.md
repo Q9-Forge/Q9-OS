@@ -52,6 +52,9 @@ All files, macros and functions in this directory use the `q9k_` / `Q9K_` prefix
 - `q9k_initmod.h` / `q9k_initmod.c`: reader for the little-endian Q9-System `"init"`
   configuration module (`Q9K_InitConfig`, `q9k_initmod_parse`), shared by `kernel_x86` and
   `kernel_arm64`.
+- `q9k_moddir.h` / `q9k_moddir.c`: portable module directory (`Q9K_ModDir`, memory scan,
+  hierarchical sub-directories, case-insensitive lookup by name/type, revision replacement,
+  link counting and loaded group memory release), shared by `kernel_x86` and `kernel_arm64`.
 
 ## Linkage Modes and Kernel Integration
 
@@ -64,26 +67,27 @@ both models from a single implementation without duplicating code:
      `-dQ9K_NO_STDINT` to the 68k cross compiler and links `q9k_endian`, `q9k_modcheck`,
      `q9k_string` and `q9k_arena` at the end of `CFILES`. `q9m68k_modcheck.c`, `q9m68k_moddir.c`
      and `q9m68k_modsearch.c` delegate endian reads, module CRC, big-endian header parity,
-     shared error codes and module name matching to `kernel_common`. `q9m68k_arena.c` keeps its
-     fixed 68k system global layout (`Q9_D_ARENA` at `$03FC`, head/tail pointers read by
-     `q9m68k_blkmap.c`) for ABI compatibility and reuses `q9k_arena_round_up`.
-   - `kernel_x86`: `q9x86_errno.h`, `q9x86_arena.h`, `q9x86_module.h` and `q9x86_initmod.h`
-     forward `Q9_ERR_*`, `Q9X_Arena*`, `Q9X_Module*` and `Q9X_Init*` to `kernel_common`;
-     `build.sh` links `q9k_endian.c`, `q9k_modcheck.c`, `q9k_string.c` together with the
-     forwarding translation units.
-   - `kernel_arm64`: `build.sh`, `tools_build_drivers.py` and the standalone ARM64 tests
-     compile `q9k_endian.c`, `q9k_modcheck.c`, `q9k_string.c` (with `-DQ9K_PROVIDE_LIBC_STRING`),
-     `q9k_arena.c`, `q9k_module.c` and `q9k_initmod.c` directly from `kernel_common`.
+     shared error codes and module name matching to `kernel_common`, while keeping the fixed
+     68k system global layouts (`Q9_D_ARENA` at `$03FC`, `Q9_D_MODDIR` at `$03C`) for ABI
+     compatibility.
+   - `kernel_x86`: `q9x86_errno.h`, `q9x86_arena.h`, `q9x86_module.h`, `q9x86_initmod.h` and
+     `q9x86_moddir.h` forward `Q9_ERR_*`, `Q9X_Arena*`, `Q9X_Module*`, `Q9X_Init*` and
+     `Q9X_ModDir*` to `kernel_common`; `build.sh` links `q9k_endian.c`, `q9k_modcheck.c`,
+     `q9k_string.c` together with the forwarding translation units.
+   - `kernel_arm64`: `build.sh` compiles and links all shared C modules (`q9k_endian.c`,
+     `q9k_modcheck.c`, `q9k_string.c` with `-DQ9K_PROVIDE_LIBC_STRING`, `q9k_arena.c`,
+     `q9k_module.c`, `q9k_initmod.c`, `q9k_moddir.c`) directly from `kernel_common` — zero
+     `kernel_x86/*.c` sources remain in `kernel_arm64/build.sh`.
 2. **Header-only mode (`Q9K_HEADER_ONLY`):**
    Defining `Q9K_HEADER_ONLY` before including a `q9k_*.h` header turns every `q9k_` function
    into `static inline` and pulls in the matching `q9k_*.c` implementation.
    - `kernel_68k` host tests (`tests/run_hosttests.sh`): pass `-DQ9K_HEADER_ONLY` and
      `-I../kernel_common` so every single-file host test compiles without extra link inputs.
-   - `kernel_x86`: `q9x86_modfix.c`, `q9x86_info.c`, `q9x86_load.c`, `q9x86_moddir.c` and
-     `q9x86_string.c` use `Q9K_HEADER_ONLY` so external consumers stay self-contained.
-   - `kernel_arm64`: `module_bytes.h` and `module_format.h` include `../kernel_common/q9k_*.h`
-     with `Q9K_HEADER_ONLY`, fitting cleanly into the header-based ARM64 unity build and all
-     standalone host/QEMU tests.
+   - `kernel_x86`: `q9x86_modfix.c`, `q9x86_info.c`, `q9x86_load.c` and `q9x86_string.c` use
+     `Q9K_HEADER_ONLY` so external consumers stay self-contained.
+   - `kernel_arm64`: `module_bytes.h` and `module_format.h` enable `Q9K_HEADER_ONLY` when
+     included standalone, fitting cleanly into both the ARM64 kernel build and all standalone
+     host/QEMU tests.
 
 ## Running Host Tests
 
@@ -92,6 +96,6 @@ sh kernel/kernel_common/tests/run_tests.sh
 ```
 
 The test script compiles and runs `tests/test_q9k_modcheck.c`, `tests/test_q9k_string.c`,
-`tests/test_q9k_arena.c`, `tests/test_q9k_errno.c` and `tests/test_q9k_module.c` with
-`-Wall -Wextra -Werror -pedantic` in six configurations each: C89 and C11, with external
-linkage, `Q9K_HEADER_ONLY`, and `Q9K_NO_STDINT`.
+`tests/test_q9k_arena.c`, `tests/test_q9k_errno.c`, `tests/test_q9k_module.c` and
+`tests/test_q9k_moddir.c` with `-Wall -Wextra -Werror -pedantic` in six configurations each:
+C89 and C11, with external linkage, `Q9K_HEADER_ONLY`, and `Q9K_NO_STDINT`.
