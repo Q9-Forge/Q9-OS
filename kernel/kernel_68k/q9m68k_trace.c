@@ -1,9 +1,10 @@
 //-------------------------------------------------------------------------------------------------
 // File:         q9m68k_trace.c
 //
-// Description:  Record format and filter logic of the service trace (see q9m68k_trace.h).
+// Description:  Record format and filter logic of the service trace for kernel_68k
+//               (compatibility adapter delegating to kernel_common/q9k_trace).
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -12,9 +13,47 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-12-06| 0.11| Delegate trace wire format and filter logic to kernel_common/q9k_trace   | isa
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9m68k_trace.h"
+#include "q9k_trace.h"
+
+//-------------------------------------------------------------------------------------------------
+// Function:     Q9M_TraceFilterToCommon / Q9M_TraceFilterFromCommon
+// Description:  Converts between the 68k Q9TraceFilter struct and Q9K_TraceFilter.
+// Parameter:    const Q9TraceFilter *src / Q9K_TraceFilter *dst
+// Return:       void
+//-------------------------------------------------------------------------------------------------
+static void Q9M_TraceFilterToCommon(const Q9TraceFilter *src, Q9K_TraceFilter *dst)
+{
+    unsigned i;
+    for (i = 0; i < Q9TRACE_MASK_BYTES; i++) {
+        dst->syscall_mask[i] = src->syscallMask[i];
+        dst->internal_mask[i] = src->internalMask[i];
+    }
+    dst->pid = (uint16_t)src->pid;
+    dst->user = (uint16_t)src->user;
+    dst->path = (uint16_t)src->path;
+    dst->file_id = (uint32_t)src->fileId;
+    dst->error_only = src->errorOnly;
+    dst->detail = src->detail;
+}
+
+static void Q9M_TraceFilterFromCommon(Q9TraceFilter *dst, const Q9K_TraceFilter *src)
+{
+    unsigned i;
+    for (i = 0; i < Q9TRACE_MASK_BYTES; i++) {
+        dst->syscallMask[i] = src->syscall_mask[i];
+        dst->internalMask[i] = src->internal_mask[i];
+    }
+    dst->pid = (Q9_u16)src->pid;
+    dst->user = (Q9_u16)src->user;
+    dst->path = (Q9_u16)src->path;
+    dst->fileId = (Q9_u32)src->file_id;
+    dst->errorOnly = src->error_only;
+    dst->detail = src->detail;
+}
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9TraceFilterInit
@@ -25,17 +64,12 @@
 //-------------------------------------------------------------------------------------------------
 void Q9TraceFilterInit(Q9TraceFilter *f)
 {
-    unsigned i;
-    for (i = 0; i < Q9TRACE_MASK_BYTES; i++) {
-        f->syscallMask[i] = 0xff;
-        f->internalMask[i] = 0x00;
-    }
-    f->pid = 0;
-    f->user = 0;
-    f->path = 0xffff;
-    f->fileId = 0;
-    f->errorOnly = 0;
-    f->detail = 1;
+    Q9K_TraceFilter kf;
+
+    if (f == 0)
+        return;
+    q9k_trace_filter_init(&kf);
+    Q9M_TraceFilterFromCommon(f, &kf);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -47,95 +81,48 @@ void Q9TraceFilterInit(Q9TraceFilter *f)
 //-------------------------------------------------------------------------------------------------
 void Q9TraceMaskSet(Q9_u8 mask[Q9TRACE_MASK_BYTES], unsigned code)
 {
-    mask[code >> 3] = (Q9_u8)(mask[code >> 3] | (1u << (code & 7)));
+    q9k_trace_mask_set(mask, (uint32_t)code);
 }
 
 void Q9TraceMaskClear(Q9_u8 mask[Q9TRACE_MASK_BYTES], unsigned code)
 {
-    mask[code >> 3] = (Q9_u8)(mask[code >> 3] & ~(1u << (code & 7)));
+    q9k_trace_mask_clear(mask, (uint32_t)code);
 }
 
 int Q9TraceMaskTest(const Q9_u8 mask[Q9TRACE_MASK_BYTES], unsigned code)
 {
-    return (mask[code >> 3] & (1u << (code & 7))) != 0;
+    return q9k_trace_mask_test(mask, (uint32_t)code) ? 1 : 0;
 }
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9TraceShouldLog
-// Description:  Filter decision, made before a record is stored. Internal functions need detail
-//               level 3. "Errors only" drops return records without carry here; keeping the
-//               matching entry record or dropping it with its return is up to the caller (only
-//               it knows the outcome), so entry records are never dropped here.
+// Description:  Filter decision via kernel_common/q9k_trace_should_log.
 // Parameter:    const Q9TraceFilter *f           filter
 //               const Q9TraceEvent *ev           event
 // Return:       int                              1 = store, 0 = drop
 //-------------------------------------------------------------------------------------------------
 int Q9TraceShouldLog(const Q9TraceFilter *f, const Q9TraceEvent *ev)
 {
-    int isIntern = (ev->recType == Q9TRACE_REC_INTERN_ENTRY ||
-                    ev->recType == Q9TRACE_REC_INTERN_RETURN);
+    Q9K_TraceFilter kf;
+    Q9K_TraceEvent kev;
 
-    if (isIntern && f->detail < 3)
+    if (f == 0 || ev == 0)
         return 0;
-
-    if (isIntern) {
-        if (!Q9TraceMaskTest(f->internalMask, ev->code))
-            return 0;
-    } else {
-        if (!Q9TraceMaskTest(f->syscallMask, ev->code))
-            return 0;
-    }
-
-    if (f->pid != 0 && f->pid != ev->pid)
-        return 0;
-
-    if (f->user != 0 && f->user != ev->user)
-        return 0;
-
-    if (f->path != 0xffff && ev->path != 0xffff && f->path != ev->path)
-        return 0;
-
-    if (f->fileId != 0 && ev->fileId != 0 && f->fileId != ev->fileId)
-        return 0;
-
-    if (f->errorOnly) {
-        if ((ev->recType == Q9TRACE_REC_RETURN ||
-             ev->recType == Q9TRACE_REC_INTERN_RETURN) && !ev->carrySet)
-            return 0;
-    }
-
-    return 1;
-}
-
-//-------------------------------------------------------------------------------------------------
-// Function:     PutHeader
-// Description:  Writes the 12-byte record head.
-// Parameter:    Q9_u8 *out                       target
-//               ...                              head fields
-// Return:       Q9_u32                           head length
-//-------------------------------------------------------------------------------------------------
-static Q9_u32 PutHeader(Q9_u8 *out, Q9_u8 recType, Q9_u8 recLen, Q9_u8 code,
-                        Q9_u8 flags, Q9_u16 pid, Q9_u32 tick, Q9_u16 fineTime)
-{
-    out[0] = recType;
-    out[1] = recLen;
-    out[2] = code;
-    out[3] = flags;
-    out[4] = (Q9_u8)(pid >> 8);
-    out[5] = (Q9_u8)(pid & 0xff);
-    out[6] = (Q9_u8)(tick >> 24);
-    out[7] = (Q9_u8)(tick >> 16);
-    out[8] = (Q9_u8)(tick >> 8);
-    out[9] = (Q9_u8)(tick & 0xff);
-    out[10] = (Q9_u8)(fineTime >> 8);
-    out[11] = (Q9_u8)(fineTime & 0xff);
-    return Q9TRACE_HDR_LEN;
+    Q9M_TraceFilterToCommon(f, &kf);
+    kev.rec_type = ev->recType;
+    kev.code = ev->code;
+    kev.pid = (uint16_t)ev->pid;
+    kev.user = (uint16_t)ev->user;
+    kev.path = (uint16_t)ev->path;
+    kev.file_id = (uint32_t)ev->fileId;
+    kev.is_return = ev->isReturn;
+    kev.carry_set = ev->carrySet;
+    return q9k_trace_should_log(&kf, &kev) ? 1 : 0;
 }
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9TraceBuildRecord
-// Description:  Builds an entry/return or internal entry/return record with an already coded
-//               payload; longer payloads are cut to Q9TRACE_MAX_REC and flagged truncated.
+// Description:  Builds an entry/return or internal entry/return record via q9k_trace_build_record.
 // Parameter:    Q9_u8 *out                       target (at least Q9TRACE_MAX_REC bytes)
 //               Q9_u8 recType, code              record type, callcode/function id
 //               unsigned depth                   nesting depth
@@ -149,38 +136,16 @@ Q9_u32 Q9TraceBuildRecord(Q9_u8 *out, Q9_u8 recType, Q9_u8 code,
                            Q9_u16 pid, Q9_u32 tick, Q9_u16 fineTime,
                            const Q9_u8 *payload, Q9_u32 payloadLen)
 {
-    Q9_u8 flags;
-    Q9_u32 maxPayload;
-    Q9_u32 i;
-
-    if (recType != Q9TRACE_REC_ENTRY && recType != Q9TRACE_REC_RETURN &&
-        recType != Q9TRACE_REC_INTERN_ENTRY && recType != Q9TRACE_REC_INTERN_RETURN)
-        return 0;
-
-    flags = (Q9_u8)(depth & Q9TRACE_FLAG_DEPTH_MASK);
-    if (carrySet)
-        flags = (Q9_u8)(flags | Q9TRACE_FLAG_CARRY);
-
-    maxPayload = Q9TRACE_MAX_REC - Q9TRACE_HDR_LEN;
-    if (payloadLen > maxPayload) {
-        payloadLen = maxPayload;
-        flags = (Q9_u8)(flags | Q9TRACE_FLAG_TRUNC);
-    }
-
-    PutHeader(out, recType, (Q9_u8)(Q9TRACE_HDR_LEN + payloadLen), code,
-              flags, pid, tick, fineTime);
-
-    for (i = 0; i < payloadLen; i++)
-        out[Q9TRACE_HDR_LEN + i] = payload[i];
-
-    return Q9TRACE_HDR_LEN + payloadLen;
+    return (Q9_u32)q9k_trace_build_record(out, recType, code,
+                                          (uint32_t)depth, carrySet,
+                                          (uint16_t)pid, (uint32_t)tick,
+                                          (uint16_t)fineTime,
+                                          payload, (uint32_t)payloadLen);
 }
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9TraceBuildLostRecord / Q9TraceBuildProcInfoRecord / Q9TraceBuildTimeBaseRecord
-// Description:  Record types 5 (records lost: 4-byte count), 6 (process info: 2-byte user) and
-//               7 (time base: 4-byte raw date/time; tick and fine time of the head are the
-//               reference pair for the decoder).
+// Description:  Control record builders delegating to kernel_common/q9k_trace.
 // Parameter:    Q9_u8 *out                       target
 //               ...                              head fields and payload value
 // Return:       Q9_u32                           record length
@@ -188,63 +153,56 @@ Q9_u32 Q9TraceBuildRecord(Q9_u8 *out, Q9_u8 recType, Q9_u8 code,
 Q9_u32 Q9TraceBuildLostRecord(Q9_u8 *out, Q9_u16 pid, Q9_u32 tick,
                                Q9_u16 fineTime, Q9_u32 lostCount)
 {
-    PutHeader(out, Q9TRACE_REC_LOST, Q9TRACE_HDR_LEN + 4, 0, 0, pid, tick, fineTime);
-    out[Q9TRACE_HDR_LEN + 0] = (Q9_u8)(lostCount >> 24);
-    out[Q9TRACE_HDR_LEN + 1] = (Q9_u8)(lostCount >> 16);
-    out[Q9TRACE_HDR_LEN + 2] = (Q9_u8)(lostCount >> 8);
-    out[Q9TRACE_HDR_LEN + 3] = (Q9_u8)(lostCount & 0xff);
-    return Q9TRACE_HDR_LEN + 4;
+    return (Q9_u32)q9k_trace_build_lost_record(out, (uint16_t)pid, (uint32_t)tick,
+                                               (uint16_t)fineTime, (uint32_t)lostCount);
 }
 
 Q9_u32 Q9TraceBuildProcInfoRecord(Q9_u8 *out, Q9_u16 pid, Q9_u32 tick,
                                    Q9_u16 fineTime, Q9_u16 user)
 {
-    PutHeader(out, Q9TRACE_REC_PROCINFO, Q9TRACE_HDR_LEN + 2, 0, 0, pid, tick, fineTime);
-    out[Q9TRACE_HDR_LEN + 0] = (Q9_u8)(user >> 8);
-    out[Q9TRACE_HDR_LEN + 1] = (Q9_u8)(user & 0xff);
-    return Q9TRACE_HDR_LEN + 2;
+    return (Q9_u32)q9k_trace_build_procinfo_record(out, (uint16_t)pid, (uint32_t)tick,
+                                                   (uint16_t)fineTime, (uint16_t)user);
 }
 
 Q9_u32 Q9TraceBuildTimeBaseRecord(Q9_u8 *out, Q9_u32 tick, Q9_u16 fineTime,
                                    Q9_u32 timeRaw)
 {
-    PutHeader(out, Q9TRACE_REC_TIMEBASE, Q9TRACE_HDR_LEN + 4, 0, 0, 0, tick, fineTime);
-    out[Q9TRACE_HDR_LEN + 0] = (Q9_u8)(timeRaw >> 24);
-    out[Q9TRACE_HDR_LEN + 1] = (Q9_u8)(timeRaw >> 16);
-    out[Q9TRACE_HDR_LEN + 2] = (Q9_u8)(timeRaw >> 8);
-    out[Q9TRACE_HDR_LEN + 3] = (Q9_u8)(timeRaw & 0xff);
-    return Q9TRACE_HDR_LEN + 4;
+    return (Q9_u32)q9k_trace_build_timebase_record(out, (uint32_t)tick,
+                                                   (uint16_t)fineTime, (uint32_t)timeRaw);
 }
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9TraceDecodeHeader
-// Description:  Splits the 12-byte head of a record into its fields.
+// Description:  Splits the 12-byte head of a record into its fields via q9k_trace_decode_header.
 // Parameter:    const Q9_u8 *rec                 record
 //               Q9TraceRecHdr *hdr               receives the fields
 // Return:       void
 //-------------------------------------------------------------------------------------------------
 void Q9TraceDecodeHeader(const Q9_u8 *rec, Q9TraceRecHdr *hdr)
 {
-    hdr->recType = rec[0];
-    hdr->recLen = rec[1];
-    hdr->code = rec[2];
-    hdr->flags = rec[3];
-    hdr->pid = (Q9_u16)(((Q9_u16)rec[4] << 8) | rec[5]);
-    hdr->tick = ((Q9_u32)rec[6] << 24) | ((Q9_u32)rec[7] << 16) |
-                ((Q9_u32)rec[8] << 8) | (Q9_u32)rec[9];
-    hdr->fineTime = (Q9_u16)(((Q9_u16)rec[10] << 8) | rec[11]);
+    Q9K_TraceRecHdr kh;
+
+    if (rec == 0 || hdr == 0)
+        return;
+    if (q9k_trace_decode_header(rec, &kh)) {
+        hdr->recType = kh.rec_type;
+        hdr->recLen = kh.rec_len;
+        hdr->code = kh.code;
+        hdr->flags = kh.flags;
+        hdr->pid = (Q9_u16)kh.pid;
+        hdr->tick = (Q9_u32)kh.tick;
+        hdr->fineTime = (Q9_u16)kh.fine_time;
+    }
 }
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9TraceLostRecordFormatter
 // Description:  Marker formatter for the ring buffer (Q9RingBufLostFmt): a records-lost record.
-//               Process id and ticks are not known at this level and are 0; type and position
-//               mark it well enough. The length is always 16, independent of the count.
 // Parameter:    Q9_u8 *out                       target
 //               Q9_u32 lostCount                 records lost
 // Return:       Q9_u32                           record length (16)
 //-------------------------------------------------------------------------------------------------
 Q9_u32 Q9TraceLostRecordFormatter(Q9_u8 *out, Q9_u32 lostCount)
 {
-    return Q9TraceBuildLostRecord(out, 0, 0, 0, lostCount);
+    return (Q9_u32)q9k_trace_lost_formatter(out, (uint32_t)lostCount, 0);
 }

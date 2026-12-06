@@ -4,7 +4,7 @@ Englische Fassung: [kernel_architecture.md](kernel_architecture.md)
 
 Stand: Version 0.2 (2026-12-06). **MUSS**, **DARF NICHT**, **SOLLTE** und **KANN** sind
 verbindlich; **offen** kennzeichnet, was noch zu entscheiden ist. Die zustandslose Basis- und
-Kernel-Policy-Schicht in `kernel/kernel_common/` (19 Komponenten, 16 Hosttest-Suiten / 96
+Kernel-Policy-Schicht in `kernel/kernel_common/` (20 Komponenten, 17 Hosttest-Suiten / 102
 C89/C11-Konfigurationen) ist umgesetzt und in `kernel_68k`, `kernel_x86` und `kernel_arm64`
 angebunden.
 
@@ -259,8 +259,8 @@ Reihenfolge und Stand:
 3. Gemeinsame Little-Endian-Modulvalidierung, Init-Parser und Modulverzeichnis (`q9k_module`,
    `q9k_initmod`, `q9k_moddir`) — **umgesetzt** (`kernel_arm64/build.sh` kompiliert null
    `kernel_x86/*.c`).
-4. Kernel-Policy-Bausteine (`q9k_time`, `q9k_sched`, `q9k_event`, `q9k_sig`, `q9k_sema`,
-   `q9k_alarm`) — **umgesetzt**.
+4. Kernel-Policy- und Diagnose-Bausteine (`q9k_time`, `q9k_sched`, `q9k_event`, `q9k_sig`,
+   `q9k_sema`, `q9k_alarm`, `q9k_trace`) — **umgesetzt**.
 5. Endgültige P0-Entscheidungen zu Prozess-/Thread-Modell, Sperrreihenfolge und I/O-Grenze — **offen**.
 6. Gemeinsamer Prozess-/Thread-Lebenszyklus, Wartezustände und `ioman_common` — **offen**.
 7. MMU-Politik des Init-Moduls — **offen**.
@@ -289,8 +289,8 @@ dürfen beim Umzug verfeinert werden, aber keine einzelne CPU-Umsetzung entschei
 
 ## 22. Umgesetzter Stand in `kernel_common/` und verifizierte ABI-Grenzen
 
-Die zustandslose Basis- und Kernel-Policy-Schicht in `kernel/kernel_common/` (19 Komponenten) ist
-umgesetzt und in 16 Hosttest-Suiten mit je 6 C89/C11-Konfigurationen verifiziert (96 Testläufe,
+Die zustandslose Basis- und Kernel-Policy-Schicht in `kernel/kernel_common/` (20 Komponenten) ist
+umgesetzt und in 17 Hosttest-Suiten mit je 6 C89/C11-Konfigurationen verifiziert (102 Testläufe,
 `-Wall -Wextra -Werror -pedantic`, external, `Q9K_HEADER_ONLY` und `Q9K_NO_STDINT`). Als zentraler
 Entkopplungs-Meilenstein kompiliert `kernel/kernel_arm64/build.sh` heute **null** `.c`-Dateien aus
 `kernel/kernel_x86/`.
@@ -316,6 +316,7 @@ Entkopplungs-Meilenstein kompiliert `kernel/kernel_arm64/build.sh` heute **null*
 | `q9k_sig` | Signal-Klassifizierung, `Q$SigMask`-Schritt, Reservierungsregel & `Q9K_SigQueue` | 68k, x86, ARM64 |
 | `q9k_sema` | Semaphor-Zähl-/Zustandstransitionen & `Q9K_QLink`-Semaphor (`Q9K_Sema`, `Q$Sema`) | 68k, x86 (bereit für ARM64) |
 | `q9k_alarm` | Countdown-/Zyklusschritt, unsigned wrap-sichere Deadline & Absolutzeit (`Q$Alarm`) | 68k, x86 (bereit für ARM64) |
+| `q9k_trace` | 12-Byte-Big-Endian-Trace-Format, Ereignisfilter & `Q9K_RingBuf`-Lost-Formatter | 68k (bereit für x86/ARM64) |
 
 ### Verifizierte ABI-Grenzen in den Ziel-Adaptern
 

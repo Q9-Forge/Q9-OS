@@ -101,6 +101,10 @@ Alle Dateien, Makros und Funktionen in diesem Verzeichnis tragen das Präfix `q9
   und Absolutzeit-in-Ticks-Arithmetik (`q9k_alarm_deadline_due`, `q9k_alarm_abs_due`,
   `q9k_alarm_tick_step`, `q9k_alarm_abs_to_ticks`); gemeinsam genutzt von `kernel_68k`
   (`q9m68k_alarm.c`) und `kernel_x86` (`q9x86_alarm.c`).
+- `q9k_trace.h` / `q9k_trace.c`: portables 12-Byte-Big-Endian-Service-Trace-Format,
+  Ereignisfilter (`Q9K_TraceFilter` / `q9k_trace_should_log`), Kontrollsatz-Builder (`LOST`,
+  `PROCINFO`, `TIMEBASE`) sowie `Q9K_RingBufLostFmt`-Callback (`q9k_trace_lost_formatter`);
+  genutzt von `kernel_68k` (`q9m68k_trace.c`), bereit für `kernel_x86` / `kernel_arm64`.
 
 ## Linkage-Modi und Einbindung der drei Kernel
 
@@ -146,6 +150,6 @@ Das Testskript kompiliert und startet `tests/test_q9k_modcheck.c`, `tests/test_q
 `tests/test_q9k_moddir.c`, `tests/test_q9k_ringbuf.c`, `tests/test_q9k_date.c`,
 `tests/test_q9k_bitmap.c`, `tests/test_q9k_fmt.c`, `tests/test_q9k_time.c`,
 `tests/test_q9k_sched.c`, `tests/test_q9k_event.c`, `tests/test_q9k_sig.c`,
-`tests/test_q9k_sema.c` und `tests/test_q9k_alarm.c` mit
+`tests/test_q9k_sema.c`, `tests/test_q9k_alarm.c` und `tests/test_q9k_trace.c` mit
 `-Wall -Wextra -Werror -pedantic` in jeweils sechs Konfigurationen: C89 und C11, mit externer
 Linkage, `Q9K_HEADER_ONLY` und `Q9K_NO_STDINT`.

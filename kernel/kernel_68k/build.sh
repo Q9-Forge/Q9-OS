@@ -30,6 +30,7 @@
 # 26-12-06| 0.22| Include kernel_common q9k_sig in the 68k build                           | gud
 # 26-12-06| 0.23| Include kernel_common q9k_sema in the 68k build                          | gud
 # 26-12-06| 0.24| Include kernel_common q9k_alarm in the 68k build                         | gud
+# 26-12-06| 0.25| Include kernel_common q9k_trace in the 68k build                         | isa
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: ./build.sh [output directory]   (default: ./build)
@@ -65,7 +66,7 @@ CFILES="q9m68k_cinit q9m68k_modcheck q9m68k_modsearch q9m68k_initext q9m68k_aren
         q9m68k_procapi q9m68k_traplink q9m68k_setsys q9m68k_date q9m68k_alarm q9m68k_clock
         q9m68k_bitmap q9m68k_blkmap q9m68k_sema q9m68k_chain q9m68k_icpt q9m68k_strap
         q9m68k_event q9m68k_nproc q9m68k_mem q9m68k_ringbuf q9m68k_trace q9m68k_dbg
-        q9k_endian q9k_modcheck q9k_string q9k_arena q9k_ringbuf q9k_date q9k_bitmap q9k_time q9k_sched q9k_event q9k_sig q9k_sema q9k_alarm"
+        q9k_endian q9k_modcheck q9k_string q9k_arena q9k_ringbuf q9k_date q9k_bitmap q9k_time q9k_sched q9k_event q9k_sig q9k_sema q9k_alarm q9k_trace"
 # Test modules from tests/modules.
 TESTMODS="forkchild trace hellosvc chaintgt nproctgt evsigtgt icptsleep openleak trapfail
           tlinkerr dbgchild dbgtest semchild semtest alarmtest os9p2 p2test setsystest timetest
@@ -145,7 +146,8 @@ cp "$SRCDIR"/q9m68k_entry.a "$SRCDIR"/q9m68k_*.c "$SRCDIR"/q9m68k_*.h \
    "$COMMONDIR"/q9k_event.h "$COMMONDIR"/q9k_event.c \
    "$COMMONDIR"/q9k_sig.h "$COMMONDIR"/q9k_sig.c \
    "$COMMONDIR"/q9k_sema.h "$COMMONDIR"/q9k_sema.c \
-   "$COMMONDIR"/q9k_alarm.h "$COMMONDIR"/q9k_alarm.c .
+   "$COMMONDIR"/q9k_alarm.h "$COMMONDIR"/q9k_alarm.c \
+   "$COMMONDIR"/q9k_trace.h "$COMMONDIR"/q9k_trace.c .
 
 source "$MWOS_DIR/tools/macos/env/os9-toolchain.sh"
 

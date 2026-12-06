@@ -6,7 +6,7 @@
 #               external linkage and in header-only mode (Q9K_HEADER_ONLY), plus the no-stdint
 #               fallback path (Q9K_NO_STDINT).
 # Owner:        afoe / gud
-# Version:      0.25
+# Version:      0.26
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -30,6 +30,7 @@
 # 26-12-06| 0.23| Add test_q9k_sig suite across all six build configurations               | gud
 # 26-12-06| 0.24| Add test_q9k_sema suite across all six build configurations              | gud
 # 26-12-06| 0.25| Add test_q9k_alarm suite across all six build configurations             | gud
+# 26-12-06| 0.26| Add test_q9k_trace suite across all six build configurations             | isa
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh run_tests.sh
@@ -178,5 +179,12 @@ run_case alarm_c89_nostdi    -std=c89 "-DQ9K_NO_STDINT"                 tests/te
 run_case alarm_c11_ext       -std=c11 ""                                tests/test_q9k_alarm.c q9k_alarm.c
 run_case alarm_c11_ho        -std=c11 "-DQ9K_HEADER_ONLY"               tests/test_q9k_alarm.c
 run_case alarm_c11_nostdi    -std=c11 "-DQ9K_NO_STDINT -DQ9K_HEADER_ONLY" tests/test_q9k_alarm.c
+
+run_case trace_c89_ext       -std=c89 ""                                tests/test_q9k_trace.c q9k_trace.c q9k_endian.c q9k_ringbuf.c
+run_case trace_c89_ho        -std=c89 "-DQ9K_HEADER_ONLY"               tests/test_q9k_trace.c
+run_case trace_c89_nostdi    -std=c89 "-DQ9K_NO_STDINT"                 tests/test_q9k_trace.c q9k_trace.c q9k_endian.c q9k_ringbuf.c
+run_case trace_c11_ext       -std=c11 ""                                tests/test_q9k_trace.c q9k_trace.c q9k_endian.c q9k_ringbuf.c
+run_case trace_c11_ho        -std=c11 "-DQ9K_HEADER_ONLY"               tests/test_q9k_trace.c
+run_case trace_c11_nostdi    -std=c11 "-DQ9K_NO_STDINT -DQ9K_HEADER_ONLY" tests/test_q9k_trace.c
 
 echo "All kernel_common host tests passed."
