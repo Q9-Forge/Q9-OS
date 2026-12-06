@@ -63,7 +63,11 @@ static int loader_test(const struct q9a_fork_params *startup)
     if(link.value!=(int64_t)address || call(Q9A_UNLINK,(uint64_t)loaded.value,0).value || !loader_present("diskhello",&links,0) || links) return 176;
     if(call(Q9A_UNLINK,(uint64_t)link.value,0).value || loader_present("diskhello",0,0) || loader_present("diskother",0,0)) return 177;
     a=fork_program_paths("probe","loader-leak",3);
-    if(a.value<=0 || call(Q9A_WAIT,(uint64_t)a.value,0).extra || loader_present("diskhello",0,0) || loader_present("diskother",0,0)) return 178;
+    if(a.value<=0 || call(Q9A_WAIT,(uint64_t)a.value,0).extra ||
+        !loader_present("diskhello",&links,&address) || links!=2 || !loader_present("diskother",&links,0) || links!=1) return 178;
+    /* Another process releases the child's surviving explicit links by address. */
+    if(call(Q9A_UNLINK,address,0).value || call(Q9A_UNLINK,address,0).value ||
+       !loader_present("diskother",0,&address) || call(Q9A_UNLINK,address,0).value || loader_present("diskhello",0,0) || loader_present("diskother",0,0)) return 178;
     call(Q9A_MEMORY,(uintptr_t)&after,0);
     if(after.free!=before.free) return 179;
     /* The largest module file loads (enough free RAM, no pressure) and keeps its size. */
@@ -100,7 +104,7 @@ static int loader_leak(void)
     struct result a=call(Q9A_LOAD,(uintptr_t)"bundle",0);
     if(a.value<=0 || call(Q9A_LINK,(uintptr_t)"diskhello",0).value!=a.value ||
         call(Q9A_LINK,(uintptr_t)"diskother",0).value<=0) return 180;
-    return 0; /* Exit must release every recorded user link. */
+    return 0; /* Explicit links must survive exit; the parent releases them. */
 }
 
 static int sticky_pressure(void)
@@ -141,7 +145,7 @@ static int loader_growth(void)
     struct result old=call(Q9A_LINK,(uintptr_t)"growth000",0);
     struct result own=call(Q9A_LINK,(uintptr_t)"probe",0);
     if(old.value<=0 || own.value<=0) return 190;
-    struct result loaded=call(Q9A_LOAD,(uintptr_t)"growth-b",4|Q9A_LOAD_KEEP|Q9A_LOAD_STICKY);
+    struct result loaded=call(Q9A_LOAD,(uintptr_t)"growth-b",4|Q9A_LOAD_STICKY);
     if(loaded.value<=0) return 191;
     uint32_t links; uint64_t address;
     if(!loader_present("growth000",&links,&address) || address!=(uint64_t)old.value || links!=2 ||
@@ -154,6 +158,39 @@ static int loader_growth(void)
         call(Q9A_I_CLOSE,(uint64_t)output.value,0).value) return 195;
     if(high.value<=0 || !loader_present("expanded299",&links,0) || links!=1 ||
         call(Q9A_UNLINK,(uint64_t)own.value,0).value) return 193;
-    /* Exit must release old and high-slot explicit links after directory moves. */
+    /* Explicit old and high-slot links survive exit after directory moves. */
     put("module growth PASS\r\n");return 0;
+}
+
+/* Driven by the host lifetime tests; no KEEP flags are used here. */
+static int loader_lifetime(const char *mode)
+{
+    if(equal(mode,"links-denied")) {
+        uint64_t address;
+        if(call(Q9A_SUSER,0x10002,0).value || !loader_present("restricted",0,&address)) return 180;
+        if(call(Q9A_LINK,(uintptr_t)"restricted",0).value!=-164 ||
+           call(Q9A_UNLOAD,(uintptr_t)"restricted",0).value!=-164 ||
+           call(Q9A_UNLINK,address,0).value!=-164 || call3(Q9A_I_WRITE,1,address,4).value!=-225) return 181;
+        put("module permissions PASS\r\n");return 0;
+    }
+    if(equal(mode,"links-unlink-user")) {
+        if(call(Q9A_SUSER,0x10003,0).value) return 180;
+        if(call(Q9A_UNLOAD,(uintptr_t)"diskhello",0).value) return 181;
+        put("non-root unlink PASS\r\n");return 0;
+    }
+    if(equal(mode,"links-self")) {
+        if(call(Q9A_LINK,(uintptr_t)"probe",0).value<=0) return 180;
+        return 0;
+    }
+    if(equal(mode,"links-user") && call(Q9A_SUSER,0x10002,0).value) return 180;
+    struct result link=call(Q9A_LOAD,(uintptr_t)"diskhello",0);
+    if(link.value<=0) return 180;
+    if(equal(mode,"links-user") && call(Q9A_LINK,(uintptr_t)"diskhello",0).value!=link.value) return 181;
+    if(equal(mode,"links-kill")) { put("explicit link ready\r\n");call(Q9A_SLEEP,0,0);return 181; }
+    if(equal(mode,"links-fault")) { *(volatile uint64_t *)(uintptr_t)UINT64_MAX=0;return 181; }
+    if(equal(mode,"links-chain")) {
+        struct q9a_fork_request request={.mod_name=(uintptr_t)"version",.path_count=3};
+        chain_program(&request);
+    }
+    return 0;
 }

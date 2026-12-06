@@ -16,7 +16,6 @@ struct intercept_context {
     uint32_t state, pending, legacy, events;
 };
 struct user_block { void *address; size_t size; };
-struct module_reference { struct module_reference *next; uint32_t slot; uint16_t count; };
 struct process {
     struct process *queue_prev, *queue_next;
     struct frame frame;
@@ -44,7 +43,6 @@ struct process {
     struct user_block blocks[Q9A_MAX_MEMORY_BLOCKS];
     uint64_t calls, io_calls, user_cycles, system_cycles, preemptions, created_at, last_service, read_bytes, written_bytes;
     Q9X_ModDirEntry *module;
-    struct module_reference *module_links;
     uintptr_t module_address;
     char module_name[32];
 };

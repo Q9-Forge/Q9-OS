@@ -70,9 +70,7 @@ static uint32_t module_link_error(const Q9X_ModDirEntry *entry)
 {
     if (!(entry->info.attributes&0x80) && entry->link_count &&
         !(current && current->chain_loading && entry==current->module && entry->link_count==1)) return Q9_ERR_MODBSY;
-    uint32_t owner=q9a_read32(entry->module+8), access=q9a_read16(entry->module+16), caller=current?current->owner:0;
-    unsigned int shift=caller==owner ? 0 : (caller>>16)==(owner>>16) ? 4:8;
-    if (!superuser(caller) && !(access&(1U<<shift))) return Q9_ERR_PERMIT;
+    if (!module_readable(entry,current?current->owner:0)) return Q9_ERR_PERMIT;
     return entry->link_count==UINT16_MAX?Q9_ERR_MODBSY:0;
 }
 static uint32_t link_module(Q9X_ModDirEntry *entry)

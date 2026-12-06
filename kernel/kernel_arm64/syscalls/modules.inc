@@ -4,11 +4,10 @@
         f->x[0]=(uint64_t)(int64_t)-225;
         uint64_t selector=operation==Q9A_LINK ? b&~(uint64_t)Q9A_LINK_KEEP : b;
         if (selector>UINT16_MAX || !user_string(name,(const char *)a,sizeof(name)) || !name[0]) break;
-        int retain=(operation==Q9A_LOAD && (b&Q9A_LOAD_KEEP)) || (operation==Q9A_LINK && (b&Q9A_LINK_KEEP));
-        if((retain || (operation==Q9A_LOAD && (b&Q9A_LOAD_STICKY))) && !superuser(current->owner)) { f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT; break; }
-        struct module_reference *spare=0;
-        if(!retain && !(spare=system_allocate(sizeof(*spare)))) {
-            f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_MEMFUL; break;
+        /* KEEP bits remain accepted for old binaries; every explicit link now
+           has OS-9 lifetime. Only the sticky load extension is privileged. */
+        if(operation==Q9A_LOAD && (b&Q9A_LOAD_STICKY) && !superuser(current->owner)) {
+            f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT; break;
         }
         uint32_t error;
         if (operation==Q9A_LOAD) {
@@ -19,18 +18,8 @@
             if(!error && (selector&255) && (selector&255)!=module->info.language) error=Q9_ERR_MNF;
             if(!error) error=link_module(module);
         }
-        if(error) {
-            if(spare) system_release(spare,sizeof(*spare));
-            f->x[0]=(uint64_t)(int64_t)-(int)error; break;
-        }
-        if(retain) module_state[module-modules].retained++;
-        else {
-            uint32_t slot=(uint32_t)(module-modules);
-            struct module_reference *ref=current->module_links;
-            while(ref && ref->slot!=slot) ref=ref->next;
-            if(ref) { ref->count++; system_release(spare,sizeof(*spare)); }
-            else { spare->slot=slot; spare->count=1; spare->next=current->module_links; current->module_links=spare; }
-        }
+        if(error) { f->x[0]=(uint64_t)(int64_t)-(int)error; break; }
+        module_state[module-modules].explicit_links++;
         f->x[0]=(uintptr_t)module->module; f->x[1]=module->info.exec_offset?(uintptr_t)module->module+module->info.exec_offset:0;
         break;
     }
@@ -44,15 +33,13 @@
             (void)Q9X_ModDirFind(&directory,name,0,&module);
         }
         if(b || !module) break;
-        struct module_reference **previous=&current->module_links;
-        while(*previous && (*previous)->slot!=(uint32_t)(module-modules)) previous=&(*previous)->next;
-        if(*previous) {
-            struct module_reference *ref=*previous;
-            if(!--ref->count) { *previous=ref->next; system_release(ref,sizeof(*ref)); }
-        }
-        else if(operation==Q9A_UNLOAD && superuser(current->owner) && module_state[module-modules].retained)
-            module_state[module-modules].retained--;
-        else {
+        if(module_state[module-modules].explicit_links) {
+            /* Explicit links are global, but still require module read access. */
+            if(!module_readable(module,current->owner)) {
+                f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT;break;
+            }
+            module_state[module-modules].explicit_links--;
+        } else {
             if(operation==Q9A_UNLOAD || sticky_module(module)) {
                 if (module->link_count || (module->info.type!=Q9X_MT_PROGRAM &&
                     !(module->group && module->info.type==Q9X_MT_DATA)))
