@@ -107,6 +107,13 @@ All files, macros and functions in this directory use the `q9k_` / `Q9K_` prefix
   single priority 1, stable FIFO ordering for equal priorities, compact removal and
   claim-on-first-match dispatch; used by `kernel_x86` (`q9x86_irqtab.c`) and ready for
   `kernel_68k` / `kernel_arm64`.
+- `q9k_lock.h` / `q9k_lock.c`: target-independent Q9-System kernel lock state machine
+  (`Q$Crlk` / `Q$Acqlk` / `Q$Caqlk` / `Q$Rellk` / `Q$Waitlk` / `Q$Ddlk`): pure owner-transition,
+  waiter-priority and cycle-detection helpers (`q9k_lock_try_owner`, `q9k_lock_waiter_precedes`,
+  `q9k_lock_check_deadlock`) plus a portable `Q9K_QLink`-backed lock (`Q9K_Lock`,
+  `Q9K_LockWaiter`, `q9k_lock_init`, `q9k_lock_try_acquire`, `q9k_lock_acquire_or_enqueue`,
+  `q9k_lock_release`, `q9k_lock_handoff`, `q9k_lock_remove_waiter`); used by `kernel_x86`
+  (`q9x86_lock.c`) and ready for `kernel_68k` / `kernel_arm64`.
 
 ## Linkage Modes and Kernel Integration
 
@@ -152,7 +159,7 @@ The test script compiles and runs `tests/test_q9k_modcheck.c`, `tests/test_q9k_s
 `tests/test_q9k_moddir.c`, `tests/test_q9k_ringbuf.c`, `tests/test_q9k_date.c`,
 `tests/test_q9k_bitmap.c`, `tests/test_q9k_fmt.c`, `tests/test_q9k_time.c`,
 `tests/test_q9k_sched.c`, `tests/test_q9k_event.c`, `tests/test_q9k_sig.c`,
-`tests/test_q9k_sema.c`, `tests/test_q9k_alarm.c`, `tests/test_q9k_trace.c` and
-`tests/test_q9k_irqtab.c` with
+`tests/test_q9k_sema.c`, `tests/test_q9k_alarm.c`, `tests/test_q9k_trace.c`,
+`tests/test_q9k_irqtab.c` and `tests/test_q9k_lock.c` with
 `-Wall -Wextra -Werror -pedantic` in six configurations each: C89 and C11, with external
 linkage, `Q9K_HEADER_ONLY`, and `Q9K_NO_STDINT`.

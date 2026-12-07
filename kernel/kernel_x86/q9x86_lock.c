@@ -7,7 +7,7 @@
 //               signal arrives. The record and the queue have the Q9 layout, because RBF queues
 //               itself on a lock without calling the kernel.
 // Owner:        cla / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -18,8 +18,10 @@
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Named constants instead of numbers                                       | cla
 // 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
+// 26-12-07| 0.13| Delegate owner transitions, waiter priority and Q$Ddlk to q9k_lock       | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
+#include "../kernel_common/q9k_lock.h"
 #include "q9x86_lock.h"
 #include "q9x86_errno.h"
 #include "q9x86_osproc.h"
@@ -112,8 +114,9 @@ static void enqueue(uint8_t *lock, uint8_t *desc)
     uint8_t *pos = ring_next(head);
     uint8_t *prev;
 
-    while (pos != head && Q9X_PbGet32(desc, Q9X_OD_SCHED) <=
-                          Q9X_PbGet32(pos, Q9X_OD_SCHED))
+    while (pos != head &&
+           !q9k_lock_waiter_precedes(Q9X_PbGet32(desc, Q9X_OD_SCHED),
+                                     Q9X_PbGet32(pos, Q9X_OD_SCHED)))
         pos = ring_next(pos);
     prev = ring_prev(pos);
     Q9X_PbPut32(desc, Q9X_OD_LOCK_PREV, (uint32_t)prev);
@@ -262,12 +265,10 @@ static uint32_t svc_acqlk(uint8_t *block, void *context)
         return Q9_ERR_LOCKID;
     Q9X_PbPut32(block, Q9X_LK_SIGNAL, 0U);
     owner = Q9X_PbGet32(lock, LK_OWNER);
-    if (owner == 0U) {
-        Q9X_PbPut32(lock, LK_OWNER, Q9X_g.sched.current->id);
+    if (q9k_lock_try_owner(&owner, Q9X_g.sched.current->id) == Q9_ERR_OK) {
+        Q9X_PbPut32(lock, LK_OWNER, owner);
         return Q9_ERR_OK;
     }
-    if (owner == Q9X_g.sched.current->id)
-        return Q9_ERR_OK;
     return wait_for_lock(lock, block);
 }
 
@@ -287,10 +288,9 @@ static uint32_t svc_caqlk(uint8_t *block, void *context)
     if (lock == NULL)
         return Q9_ERR_LOCKID;
     owner = Q9X_PbGet32(lock, LK_OWNER);
-    if (owner == 0U)
-        Q9X_PbPut32(lock, LK_OWNER, Q9X_g.sched.current->id);
-    else if (owner != Q9X_g.sched.current->id)
+    if (q9k_lock_try_owner(&owner, Q9X_g.sched.current->id) != Q9_ERR_OK)
         return Q9_ERR_NOLOCK;
+    Q9X_PbPut32(lock, LK_OWNER, owner);
     return Q9_ERR_OK;
 }
 
@@ -335,6 +335,27 @@ static uint32_t svc_waitlk(uint8_t *block, void *context)
 }
 
 //-------------------------------------------------------------------------------------------------
+// Function:     ddlk_lookup_waits_for
+// Description:  Q9K_LockWaitsForFn callback for q9k_lock_check_deadlock: resolves proc_id to its
+//               OD_WAITS_FOR field in the x86 process table.
+// Parameter:    uint32_t proc_id                 process ID to inspect
+//               uint32_t *out_waits_for          output receiving the target ID (0 if none)
+//               void *ctx                        unused
+// Return:       int                              1 when proc_id is valid, 0 otherwise
+//-------------------------------------------------------------------------------------------------
+static int ddlk_lookup_waits_for(uint32_t proc_id, uint32_t *out_waits_for, void *ctx)
+{
+    const Q9X_Process *p = proc_id > Q9X_PID_MAX ? NULL
+        : Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)proc_id);
+
+    (void)ctx;
+    if (p == NULL || p->os_desc == NULL)
+        return 0;
+    *out_waits_for = Q9X_PbGet32(p->os_desc, OD_WAITS_FOR);
+    return 1;
+}
+
+//-------------------------------------------------------------------------------------------------
 // Function:     svc_ddlk
 // Description:  Q$Ddlk: record which process the caller is about to wait for, unless that would
 //               close a cycle of waiting processes.
@@ -346,22 +367,16 @@ static uint32_t svc_ddlk(uint8_t *block, void *context)
 {
     uint32_t target = Q9X_PbGet32(block, Q9X_LK_PROCID);
     uint8_t *own = Q9X_g.sched.current->os_desc;
-    uint32_t id = target;
-    uint32_t steps = 0U;
+    uint32_t rc;
 
     (void)context;
     if (own == NULL)
         return Q9_ERR_IPRCID;
-    while (id != 0U) {
-        const Q9X_Process *p = id > Q9X_PID_MAX ? NULL
-            : Q9X_ProcLookup(&Q9X_g.procs, (uint16_t)id);
-
-        if (p == NULL || p->os_desc == NULL)
-            return Q9_ERR_IPRCID;
-        id = Q9X_PbGet32(p->os_desc, OD_WAITS_FOR);
-        if (id == Q9X_g.sched.current->id || ++steps > Q9X_g.procs.capacity)
-            return Q9_ERR_DEADLK;
-    }
+    rc = q9k_lock_check_deadlock(Q9X_g.sched.current->id, target,
+                                 Q9X_g.procs.capacity, ddlk_lookup_waits_for,
+                                 NULL);
+    if (rc != Q9_ERR_OK)
+        return rc;
     Q9X_PbPut32(own, OD_WAITS_FOR, target);
     return Q9_ERR_OK;
 }
