@@ -1,0 +1,77 @@
+#!/bin/sh
+#--------------------------------------------------------------------------------------------------
+# File:         build.sh
+#
+# Description:  Builds the pure Q9 x86 user-state programs (sysgo, q9sh, echo, mdir, mfree, procs)
+#               with clang as position-independent code, checks that every module holds zero
+#               absolute relocations or GOT entries, and finishes the headers with q9x86_modfix.
+# Owner:        gud / afoe
+# Version:      0.10
+#
+# This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+#
+# Edition History
+#---------+-----+--------------------------------------------------------------------------+------
+# Date    | Ver.| Description                                                              | By
+#---------+-----+--------------------------------------------------------------------------+------
+# 26-12-07| 0.10| Initial version for pure Q9 x86 image                                    | gud
+#---------+-----+--------------------------------------------------------------------------+------
+#
+# Environment: CC (clang), LD (ld.lld), HOSTCC (cc), OUT (default ./build)
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+kernel=$repo/kernel/kernel_x86
+OUT=${OUT:-$here/build}
+[ -d /opt/homebrew/bin ] && PATH="/opt/homebrew/bin:$PATH"
+[ -d /opt/homebrew/opt/llvm/bin ] && PATH="$PATH:/opt/homebrew/opt/llvm/bin"
+if [ -n "${CC:-}" ]; then
+    cc=$CC
+elif [ "$(uname -s)" = Darwin ]; then
+    cc=$(xcrun --find clang)
+else
+    cc=clang
+fi
+LD=${LD:-ld.lld}
+HOSTCC=${HOSTCC:-cc}
+mkdir -p "$OUT"
+
+target="--target=i386-unknown-none-elf -march=i386"
+cflags="$target -std=c11 -O2 -ffreestanding -fpie -fvisibility=hidden -fno-jump-tables \
+-fno-stack-protector -fno-asynchronous-unwind-tables -fno-strict-aliasing -mgeneral-regs-only \
+-Wall -Wextra -Werror -I$here -I$repo/include -I$kernel"
+
+if [ ! -x "$OUT/q9x86_modfix" ]; then
+    "$HOSTCC" -std=c11 -DQ9X_HOSTED -I"$kernel" "$kernel/q9x86_modfix.c" "$kernel/q9x86_module.c" \
+        -o "$OUT/q9x86_modfix"
+fi
+
+"$cc" $cflags -c "$here/q9rt_x86.c" -o "$OUT/q9rt_x86.o"
+
+build_prog() {
+    name=$1
+    src=$2
+    data_sz=$3
+    stack_sz=$4
+    "$cc" $target -I"$kernel" \
+        -DQ9X_MOD_NAME="\"$name\"" \
+        -DQ9X_MOD_DATA="$data_sz" \
+        -DQ9X_MOD_STACK="$stack_sz" \
+        -c "$here/q9rt_x86_entry.S" -o "$OUT/${name}_entry.o"
+    "$cc" $cflags -c "$here/$src" -o "$OUT/${name}.o"
+    "$LD" -m elf_i386 -static -T "$here/q9prog_x86.ld" --emit-relocs \
+        -o "$OUT/${name}.elf" "$OUT/${name}_entry.o" "$OUT/q9rt_x86.o" "$OUT/${name}.o"
+    if llvm-readelf -r "$OUT/${name}.elf" | grep -E "R_386_(32|RELATIVE|GLOB_DAT|JUMP_SLOT|GOT32|GOT32X) " ; then
+        echo "cmds/x86/$name: absolute relocations or GOT entries found" >&2
+        exit 1
+    fi
+    llvm-objcopy -O binary --only-section=.text "$OUT/${name}.elf" "$OUT/$name"
+    "$OUT/q9x86_modfix" "$OUT/$name"
+}
+
+build_prog sysgo sysgo_x86.c 256 8192
+build_prog q9sh  q9sh_x86.c  4096 8192
+build_prog echo  echo_x86.c  256 4096
+build_prog mdir  mdir_x86.c  8192 4096
+build_prog mfree mfree_x86.c 256 4096
+build_prog procs procs_x86.c 2048 4096
