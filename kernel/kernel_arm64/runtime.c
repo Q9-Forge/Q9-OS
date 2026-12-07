@@ -36,7 +36,7 @@ extern const uint8_t q9a_kernel_module[];
 static Q9X_Arena *arena;
 static Q9X_ModDir directory;
 #define INITIAL_MODULE_SLOTS 64U
-struct module_state { uint16_t retained; uint8_t debit, pinned; };
+struct module_state { uint16_t explicit_links; uint8_t debit, pinned; };
 static Q9X_ModDirEntry initial_modules[INITIAL_MODULE_SLOTS], *modules=initial_modules;
 static struct module_state initial_module_state[INITIAL_MODULE_SLOTS], *module_state=initial_module_state;
 static void *module_storage;
@@ -84,6 +84,14 @@ static int inside(uintptr_t p, size_t n, uintptr_t base, size_t size)
     return p >= base && p - base <= size && n <= size - (p - base);
 }
 
+/* Shared module bytes and explicit unlink use the same header read policy. */
+static int module_readable(const Q9X_ModDirEntry *module,uint32_t caller)
+{
+    uint32_t owner=q9a_read32(module->module+8),access=q9a_read16(module->module+16);
+    unsigned shift=caller==owner?0:(caller>>16)==(owner>>16)?4:8;
+    return !(caller>>16) || (access&(1U<<shift));
+}
+
 static int user_range(const void *ptr, size_t n, int write)
 {
     uintptr_t p = (uintptr_t)ptr;
@@ -93,9 +101,12 @@ static int user_range(const void *ptr, size_t n, int write)
         if (current->blocks[i].address && inside(p,n,(uintptr_t)current->blocks[i].address,current->blocks[i].size)) return 1;
     if (write) return 0;
     if (inside(p,n,(uintptr_t)current->image,current->image_size)) return 1;
-    for(struct module_reference *ref=current->module_links;ref;ref=ref->next) {
-        const Q9X_ModDirEntry *m=&modules[ref->slot];
-        if(ref->count && m->module && inside(p,n,(uintptr_t)m->module,m->info.size)) return 1;
+    for(unsigned int i=0;i<directory.capacity;i++) {
+        const Q9X_ModDirEntry *m=&modules[i];
+        if(m->module && module_state[i].explicit_links &&
+           inside(p,n,(uintptr_t)m->module,m->info.size)) {
+            return module_readable(m,current->owner);
+        }
     }
     return 0;
 }
