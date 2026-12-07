@@ -6,7 +6,7 @@
 //               invoked with parameter "once" (used by automated QEMU smoke tests), sysgo exits
 //               cleanly after q9sh ends; otherwise it restarts q9sh in a loop.
 // Owner:        gud / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image                                    | gud
+// 26-12-07| 0.11| Set default data (/dd) and execution (/dd/CMDS) directories if present   | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9rt_x86.h"
@@ -35,6 +36,8 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
     }
 
     q9_putln(Q9_PATH_STDOUT, "Q9-OS/x86 pure Q9 system starting...");
+    (void)q9_chgdir("/dd", (uint16_t)(Q9_DIR | Q9_UPDATE));
+    (void)q9_chgdir("/dd/CMDS", (uint16_t)(Q9_DIR | Q9_EXEC));
     for (;;) {
         int32_t pid = q9_fork("q9sh", "", 1U, 3U);
         if (pid < 0) {

@@ -4,7 +4,7 @@
 // Description:  Pure Q9 x86 configuration module "init": configures ioman, console "/term",
 //               first process "sysgo", process/path/event limits and clock rate.
 // Owner:        gud / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image                                    | gud
+// 26-12-07| 0.11| Set system device to /dd (step 2)                                        | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
@@ -33,7 +34,7 @@ mod_entry:
     .long str_revision - mod_start      /* 0x10 revision string */
     .long str_sysgo - mod_start         /* 0x14 first process module */
     .long str_params - mod_start        /* 0x18 its parameter string */
-    .long 0                             /* 0x1C system device (none yet) */
+    .long str_sysdev - mod_start        /* 0x1C system device */
     .long str_console - mod_start       /* 0x20 console */
     .long 0                             /* 0x24 customization modules */
     .long 0                             /* 0x28 ticker */
@@ -70,6 +71,8 @@ str_sysgo:
     .asciz "sysgo"
 str_params:
     .asciz Q9X_SYSGO_PARAMS
+str_sysdev:
+    .asciz "/dd"
 str_console:
     .asciz "/term"
 str_ioman:

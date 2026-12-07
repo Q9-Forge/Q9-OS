@@ -6,7 +6,7 @@
 //               helpers. No global variables; per-process mutable state lives in the static data
 //               area passed in EBX at process entry.
 // Owner:        gud / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image                                    | gud
+// 26-12-07| 0.11| Add q9_chgdir, q9_makdir, q9_delete, q9_seek, q9_load (step 2)           | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9RT_X86_H
@@ -27,6 +28,7 @@
 #define Q9_WRITE        2U
 #define Q9_UPDATE       3U
 #define Q9_EXEC         4U
+#define Q9_DIR          0x80U
 
 #define Q9_PATH_STDIN   0U
 #define Q9_PATH_STDOUT  1U
@@ -35,6 +37,7 @@
 #define Q9_ERR_OK       0U
 #define Q9_ERR_EOF      0xD3U
 #define Q9_ERR_PNNF     0xD8U
+#define Q9_ERR_CEF      0xDAU
 #define Q9_ERR_MNF      0xDDU
 
 #pragma GCC visibility push(hidden)
@@ -75,6 +78,11 @@ int32_t q9_read(uint32_t path, void *buf, uint32_t count);
 int32_t q9_readln(uint32_t path, void *buf, uint32_t count);
 int32_t q9_write(uint32_t path, const void *buf, uint32_t count);
 int32_t q9_writln(uint32_t path, const void *buf, uint32_t count);
+int32_t q9_seek(uint32_t path, uint32_t pos);
+int32_t q9_chgdir(const char *name, uint16_t mode);
+int32_t q9_makdir(const char *name, uint16_t mode, uint32_t perm);
+int32_t q9_delete(const char *name, uint16_t mode);
+int32_t q9_load(const char *name, uint32_t mode);
 int32_t q9_fork(const char *name, const char *params, uint32_t parsize, uint16_t paths);
 int32_t q9_wait(uint32_t *status);
 int32_t q9_sleep(uint32_t ticks);

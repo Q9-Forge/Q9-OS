@@ -2,12 +2,12 @@
 #--------------------------------------------------------------------------------------------------
 # File:         run_x86_qemu.sh
 #
-# Description:  Boots a built pure Q9 x86 image (q9kernel.elf + bootfile) in qemu-system-i386.
-#               Without Q9X_INPUT it attaches COM1 interactively to the current terminal (exit
-#               QEMU with Ctrl-A X). With Q9X_INPUT it drives COM1 via named pipes with a hard
-#               timeout.
+# Description:  Boots a built pure Q9 x86 image (q9kernel.elf + bootfile + optional disk.img) in
+#               qemu-system-i386. Without Q9X_INPUT it attaches COM1 interactively to the current
+#               terminal (exit QEMU with Ctrl-A X). With Q9X_INPUT it drives COM1 via named pipes
+#               with a hard timeout.
 # Owner:        gud / afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -16,6 +16,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-12-07| 0.10| Initial version for pure Q9 x86 image                                    | gud
+# 26-12-07| 0.11| Attach IDE RBF disk.img when present (step 2)                            | gud
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh tools/image/x86/run_x86_qemu.sh [image-directory]
@@ -30,10 +31,16 @@ if [ ! -f "$imgdir/q9kernel.elf" ] || [ ! -f "$imgdir/bootfile" ]; then
     sh "$here/mk_x86_image.sh" "$imgdir"
 fi
 
+disk_opt=""
+if [ -f "$imgdir/disk.img" ]; then
+    disk_opt="-drive file=$imgdir/disk.img,format=raw,if=ide,index=0,snapshot=on"
+fi
+
 if [ -z "${Q9X_INPUT:-}" ]; then
+    # shellcheck disable=SC2086
     exec qemu-system-i386 -machine pc -cpu qemu32 -m "${Q9X_QEMU_MEM:-64}" \
         -kernel "$imgdir/q9kernel.elf" -initrd "$imgdir/bootfile" \
-        -nographic -no-reboot
+        $disk_opt -nographic -no-reboot
 fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/q9x86-run.XXXXXX")
@@ -42,9 +49,10 @@ mkfifo "$work/com1.in" "$work/com1.out"
 cat "$work/com1.out" > "$work/serial.log" &
 reader_pid=$!
 
+# shellcheck disable=SC2086
 qemu-system-i386 -machine pc -cpu qemu32 -m "${Q9X_QEMU_MEM:-64}" \
     -kernel "$imgdir/q9kernel.elf" -initrd "$imgdir/bootfile" \
-    -display none -serial "pipe:$work/com1" -no-reboot &
+    $disk_opt -display none -serial "pipe:$work/com1" -no-reboot &
 qemu_pid=$!
 
 (

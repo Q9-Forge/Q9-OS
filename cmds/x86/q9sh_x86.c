@@ -2,12 +2,13 @@
 // File:         q9sh_x86.c
 //
 // Description:  Interactive Q9 shell (module "q9sh") for the pure Q9 x86 image: reads command
-//               lines via Q$ReadLn on path 0, supports built-in commands (help, ver, set, unset,
-//               env, wait, kill, exit), I/O redirection (<, >, >>), background execution (&),
-//               and forks external program modules from the module directory (echo, mdir, mfree,
-//               procs, ...). Position-independent code without global variables.
+//               lines via Q$ReadLn on path 0, supports built-in commands (help, ver, chd, chx,
+//               set, unset, env, wait, kill, exit), I/O redirection (<, >, >>), pipelines
+//               (cmd1 | cmd2 over /pipe), background execution (&), and forks external modules
+//               (with automatic Q$Load from the execution directory /dd/CMDS on QErr$MNF).
+//               Position-independent code without global variables.
 // Owner:        gud / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +17,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image                                    | gud
+// 26-12-07| 0.11| Add chd/chx, file redirection (>file), pipelines (|), and Q$Load fallback| gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9rt_x86.h"
@@ -31,9 +33,12 @@ typedef struct {
     char args[LINE_MAX];
     char redir_in[PATH_MAX_LEN];
     char redir_out[PATH_MAX_LEN];
+    char cmd2[PATH_MAX_LEN];
+    char args2[LINE_MAX];
     char env[MAX_ENV][ENV_LEN];
     uint32_t env_count;
     uint32_t last_status;
+    uint32_t pipe_seq;
     int quit;
 } Q9SH_State;
 
@@ -122,16 +127,31 @@ static void env_unset(Q9SH_State *st, const char *name)
     }
 }
 
-static int32_t redirect_path(uint32_t target_path, const char *dev_name, uint16_t mode)
+static int32_t redirect_fd(uint32_t target_path, uint32_t new_path)
 {
-    int32_t p = q9_open(dev_name, mode);
+    int32_t saved = q9_dup(target_path);
+
+    (void)q9_close(target_path);
+    (void)q9_dup(new_path);             // acquires lowest free path = target_path
+    return saved;
+}
+
+static int32_t redirect_open(uint32_t target_path, const char *name, uint16_t mode, int create_out)
+{
+    int32_t p;
     int32_t saved;
 
+    if (create_out) {
+        (void)q9_delete(name, Q9_WRITE);
+        p = q9_create(name, mode, 0x3FU);
+        if (p < 0)
+            p = q9_open(name, mode);
+    } else {
+        p = q9_open(name, mode);
+    }
     if (p < 0)
         return p;
-    saved = q9_dup(target_path);
-    (void)q9_close(target_path);
-    (void)q9_dup((uint32_t)p);          // acquires lowest free path = target_path
+    saved = redirect_fd(target_path, (uint32_t)p);
     (void)q9_close((uint32_t)p);
     return saved;
 }
@@ -145,39 +165,46 @@ static void restore_path(uint32_t target_path, int32_t saved)
     (void)q9_close((uint32_t)saved);
 }
 
-//-------------------------------------------------------------------------------------------------
-// Function:     parse_line
-// Description:  Parse one command line into command name, argument string, optional < / >
-//               redirections and trailing '&' background flag.
-// Parameter:    Q9SH_State *st                   shell state
-//               int *bg                          out: 1 if trailing '&'
-// Return:       int                              1 if a command was parsed, 0 for empty/comment
-//-------------------------------------------------------------------------------------------------
-static int parse_line(Q9SH_State *st, int *bg)
+// Fork a program module; if not in memory (QErr$MNF), attempt Q$Load from execution directory.
+static int32_t fork_with_load(const char *cmd, const char *args)
 {
-    const char *p = st->line;
+    uint32_t plen = q9_strlen(args);
+    int32_t pid = q9_fork(cmd, args, plen + 1U, 3U);
+
+    if (pid == -(int32_t)Q9_ERR_MNF) {
+        if (q9_load(cmd, Q9_EXEC | Q9_READ) == 0)
+            pid = q9_fork(cmd, args, plen + 1U, 3U);
+    }
+    return pid;
+}
+
+static void parse_simple(const char *src, char *cmd, char *args,
+                         char *redir_in, char *redir_out, int *bg)
+{
+    const char *p = src;
     uint32_t alen = 0U;
 
-    st->cmd[0] = '\0';
-    st->args[0] = '\0';
-    st->redir_in[0] = '\0';
-    st->redir_out[0] = '\0';
-    *bg = 0;
+    cmd[0] = '\0';
+    args[0] = '\0';
+    if (redir_in != 0)
+        redir_in[0] = '\0';
+    if (redir_out != 0)
+        redir_out[0] = '\0';
+    if (bg != 0)
+        *bg = 0;
 
     while (*p != '\0' && is_space(*p))
         ++p;
     if (*p == '\0' || *p == '#')
-        return 0;
+        return;
 
-    // First token: command name.
     {
         const char *start = p;
         while (*p != '\0' && !is_space(*p))
             ++p;
-        copy_str(st->cmd, PATH_MAX_LEN, start, (uint32_t)(p - start));
+        copy_str(cmd, PATH_MAX_LEN, start, (uint32_t)(p - start));
     }
 
-    // Remaining tokens: redirections (<, >, >>), trailing '&', or argument text.
     while (*p != '\0') {
         const char *tok;
         uint32_t tlen;
@@ -191,28 +218,115 @@ static int parse_line(Q9SH_State *st, int *bg)
             ++p;
         tlen = (uint32_t)(p - tok);
 
-        if (tlen == 1U && tok[0] == '&') {
+        if (bg != 0 && tlen == 1U && tok[0] == '&') {
             *bg = 1;
             continue;
         }
-        if (tok[0] == '>' && tlen > 1U) {
+        if (redir_out != 0 && tok[0] == '>' && tlen > 1U) {
             uint32_t skip = (tok[1] == '>') ? 2U : 1U;
-            copy_str(st->redir_out, PATH_MAX_LEN, tok + skip, tlen - skip);
+            copy_str(redir_out, PATH_MAX_LEN, tok + skip, tlen - skip);
             continue;
         }
-        if (tok[0] == '<' && tlen > 1U) {
-            copy_str(st->redir_in, PATH_MAX_LEN, tok + 1U, tlen - 1U);
+        if (redir_in != 0 && tok[0] == '<' && tlen > 1U) {
+            copy_str(redir_in, PATH_MAX_LEN, tok + 1U, tlen - 1U);
             continue;
         }
         if (alen > 0U && alen + 1U < LINE_MAX)
-            st->args[alen++] = ' ';
+            args[alen++] = ' ';
         if (alen + tlen >= LINE_MAX)
             tlen = LINE_MAX - 1U - alen;
-        memcpy(st->args + alen, tok, tlen);
+        memcpy(args + alen, tok, tlen);
         alen += tlen;
     }
-    st->args[alen] = '\0';
-    return 1;
+    args[alen] = '\0';
+}
+
+static void build_pipe_name(char *out, uint32_t seq)
+{
+    const char *pfx = "/pipe/sh";
+    uint32_t i = 0U;
+    char digits[12];
+    uint32_t d = 0U;
+
+    while (pfx[i] != '\0') {
+        out[i] = pfx[i];
+        ++i;
+    }
+    if (seq == 0U) {
+        digits[d++] = '0';
+    } else {
+        while (seq != 0U) {
+            digits[d++] = (char)('0' + (seq % 10U));
+            seq /= 10U;
+        }
+    }
+    while (d > 0U)
+        out[i++] = digits[--d];
+    out[i] = '\0';
+}
+
+static void run_pipeline(Q9SH_State *st, const char *left, const char *right)
+{
+    char pname[32];
+    int32_t p_wr;
+    int32_t p_rd;
+    int32_t saved_out;
+    int32_t saved_in;
+    int32_t pid1;
+    int32_t pid2;
+    int bg_unused = 0;
+
+    parse_simple(left, st->cmd, st->args, 0, 0, &bg_unused);
+    parse_simple(right, st->cmd2, st->args2, 0, 0, &bg_unused);
+    if (st->cmd[0] == '\0' || st->cmd2[0] == '\0') {
+        q9_putln(Q9_PATH_STDERR, "q9sh: invalid pipeline");
+        return;
+    }
+
+    ++st->pipe_seq;
+    build_pipe_name(pname, st->pipe_seq);
+    p_wr = q9_open(pname, Q9_WRITE);
+    if (p_wr < 0) {
+        q9_puts(Q9_PATH_STDERR, "q9sh: cannot open pipe (error ");
+        q9_putu32(Q9_PATH_STDERR, (uint32_t)(-p_wr));
+        q9_putln(Q9_PATH_STDERR, ")");
+        return;
+    }
+    p_rd = q9_open(pname, Q9_READ);
+    if (p_rd < 0) {
+        (void)q9_close((uint32_t)p_wr);
+        q9_puts(Q9_PATH_STDERR, "q9sh: cannot open pipe read end (error ");
+        q9_putu32(Q9_PATH_STDERR, (uint32_t)(-p_rd));
+        q9_putln(Q9_PATH_STDERR, ")");
+        return;
+    }
+
+    saved_out = redirect_fd(Q9_PATH_STDOUT, (uint32_t)p_wr);
+    pid1 = fork_with_load(st->cmd, st->args);
+    restore_path(Q9_PATH_STDOUT, saved_out);
+    (void)q9_close((uint32_t)p_wr);
+
+    saved_in = redirect_fd(Q9_PATH_STDIN, (uint32_t)p_rd);
+    pid2 = fork_with_load(st->cmd2, st->args2);
+    restore_path(Q9_PATH_STDIN, saved_in);
+    (void)q9_close((uint32_t)p_rd);
+
+    if (pid1 > 0 || pid2 > 0) {
+        int left_open = (pid1 > 0) ? 1 : 0;
+        int right_open = (pid2 > 0) ? 1 : 0;
+        while (left_open || right_open) {
+            uint32_t status = 0U;
+            int32_t got = q9_wait(&status);
+            if (got < 0)
+                break;
+            if (got == pid1)
+                left_open = 0;
+            if (got == pid2) {
+                right_open = 0;
+                st->last_status = status;
+            }
+        }
+    }
 }
 
 static void run_command(Q9SH_State *st, int bg)
@@ -221,7 +335,7 @@ static void run_command(Q9SH_State *st, int bg)
     int32_t saved_out = -1;
 
     if (st->redir_in[0] != '\0') {
-        saved_in = redirect_path(Q9_PATH_STDIN, st->redir_in, Q9_READ);
+        saved_in = redirect_open(Q9_PATH_STDIN, st->redir_in, Q9_READ, 0);
         if (saved_in < 0) {
             q9_puts(Q9_PATH_STDERR, "q9sh: cannot open ");
             q9_puts(Q9_PATH_STDERR, st->redir_in);
@@ -232,7 +346,7 @@ static void run_command(Q9SH_State *st, int bg)
         }
     }
     if (st->redir_out[0] != '\0') {
-        saved_out = redirect_path(Q9_PATH_STDOUT, st->redir_out, Q9_WRITE);
+        saved_out = redirect_open(Q9_PATH_STDOUT, st->redir_out, Q9_WRITE, 1);
         if (saved_out < 0) {
             restore_path(Q9_PATH_STDIN, saved_in);
             q9_puts(Q9_PATH_STDERR, "q9sh: cannot open ");
@@ -254,10 +368,27 @@ static void run_command(Q9SH_State *st, int bg)
         }
         st->quit = 1;
     } else if (q9_strieq(st->cmd, "help")) {
-        q9_putln(Q9_PATH_STDOUT, "Q9-OS/x86 q9sh built-ins: help ver set unset env wait kill exit");
-        q9_putln(Q9_PATH_STDOUT, "External modules: echo mdir mfree procs");
+        q9_putln(Q9_PATH_STDOUT,
+                 "Q9-OS/x86 q9sh built-ins: help ver chd chx set unset env wait kill exit");
+        q9_putln(Q9_PATH_STDOUT,
+                 "External modules: echo mdir mfree procs dir list copy del makdir");
     } else if (q9_strieq(st->cmd, "ver")) {
-        q9_putln(Q9_PATH_STDOUT, "Q9-OS/x86 pure Q9 system (q9sh 0.10)");
+        q9_putln(Q9_PATH_STDOUT, "Q9-OS/x86 pure Q9 system (q9sh 0.11)");
+    } else if (q9_strieq(st->cmd, "chd") || q9_strieq(st->cmd, "chx")) {
+        uint16_t mode = q9_strieq(st->cmd, "chx")
+            ? (uint16_t)(Q9_DIR | Q9_EXEC) : (uint16_t)(Q9_DIR | Q9_UPDATE);
+        if (st->args[0] == '\0') {
+            q9_putln(Q9_PATH_STDERR, "usage: chd DIR");
+        } else {
+            int32_t rc = q9_chgdir(st->args, mode);
+            if (rc < 0) {
+                q9_puts(Q9_PATH_STDERR, st->cmd);
+                q9_puts(Q9_PATH_STDERR, ": error ");
+                q9_putu32(Q9_PATH_STDERR, (uint32_t)(-rc));
+                q9_putln(Q9_PATH_STDERR, "");
+                st->last_status = (uint32_t)(-rc);
+            }
+        }
     } else if (q9_strieq(st->cmd, "env")) {
         uint32_t i;
         for (i = 0U; i < st->env_count; ++i)
@@ -290,8 +421,7 @@ static void run_command(Q9SH_State *st, int bg)
             }
         }
     } else {
-        uint32_t plen = q9_strlen(st->args);
-        int32_t pid = q9_fork(st->cmd, st->args, plen + 1U, 3U);
+        int32_t pid = fork_with_load(st->cmd, st->args);
         if (pid < 0) {
             q9_puts(Q9_PATH_STDERR, "q9sh: ");
             q9_puts(Q9_PATH_STDERR, st->cmd);
@@ -333,7 +463,8 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
     q9_putln(Q9_PATH_STDOUT, "Q9-OS/x86 q9sh ready (type 'help' or 'exit')");
     while (!st->quit) {
         int32_t n;
-        int bg = 0;
+        char *bar = 0;
+        uint32_t i;
 
         q9_puts(Q9_PATH_STDOUT, "q9$ ");
         n = q9_readln(Q9_PATH_STDIN, st->line, LINE_MAX - 1U);
@@ -343,8 +474,23 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
             continue;
         }
         st->line[(uint32_t)n] = '\0';
-        if (parse_line(st, &bg))
-            run_command(st, bg);
+
+        // Check for a single pipeline operator '|'.
+        for (i = 0U; st->line[i] != '\0' && st->line[i] != '#'; ++i) {
+            if (st->line[i] == '|') {
+                bar = &st->line[i];
+                break;
+            }
+        }
+        if (bar != 0) {
+            *bar = '\0';
+            run_pipeline(st, st->line, bar + 1);
+        } else {
+            int bg = 0;
+            parse_simple(st->line, st->cmd, st->args, st->redir_in, st->redir_out, &bg);
+            if (st->cmd[0] != '\0')
+                run_command(st, bg);
+        }
     }
     return (int32_t)st->last_status;
 }

@@ -6,7 +6,7 @@
 #               with clang as position-independent code, checks that every module holds zero
 #               absolute relocations or GOT entries, and finishes the headers with q9x86_modfix.
 # Owner:        gud / afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -15,6 +15,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-12-07| 0.10| Initial version for pure Q9 x86 image                                    | gud
+# 26-12-07| 0.11| Add dir, list, copy, del, makdir and hello commands (step 2)             | gud
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Environment: CC (clang), LD (ld.lld), HOSTCC (cc), OUT (default ./build)
@@ -69,9 +70,15 @@ build_prog() {
     "$OUT/q9x86_modfix" "$OUT/$name"
 }
 
-build_prog sysgo sysgo_x86.c 256 8192
-build_prog q9sh  q9sh_x86.c  4096 8192
-build_prog echo  echo_x86.c  256 4096
-build_prog mdir  mdir_x86.c  8192 4096
-build_prog mfree mfree_x86.c 256 4096
-build_prog procs procs_x86.c 2048 4096
+build_prog sysgo  sysgo_x86.c  256  8192
+build_prog q9sh   q9sh_x86.c   4096 8192
+build_prog echo   echo_x86.c   256  4096
+build_prog mdir   mdir_x86.c   8192 4096
+build_prog mfree  mfree_x86.c  256  4096
+build_prog procs  procs_x86.c  2048 4096
+build_prog dir    dir_x86.c    256  4096
+build_prog list   list_x86.c   256  4096
+build_prog copy   copy_x86.c   256  4096
+build_prog del    del_x86.c    256  4096
+build_prog makdir makdir_x86.c 256  4096
+build_prog hello  hello_x86.c  256  4096
