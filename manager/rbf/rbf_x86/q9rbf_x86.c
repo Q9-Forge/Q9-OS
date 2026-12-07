@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
 // File:         q9rbf_x86.c
 //
-// Description:  x86 Random Block File Manager (module "rbf"): implements standard Q9/OS-9 RBF
+// Description:  x86 Random Block File Manager (module "rbf"): implements standard Q9 RBF
 //               on-disk format (LSN 0 identification sector, allocation bitmap at LSN 1..N,
 //               512-byte file descriptors with 5-byte BE segment lists, 32-byte directory
 //               entries with bit-7 terminated names). Supports Attach, Detach, Open, Create,

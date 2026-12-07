@@ -2,7 +2,7 @@
 // File:         q9rbf_x86.h
 //
 // Description:  x86 Random Block File Manager (module "rbf"): static storage layout, path
-//               descriptor extension, standard Q9/OS-9 RBF on-disk constants and internal
+//               descriptor extension, standard Q9 RBF on-disk constants and internal
 //               declarations. Position-independent code without global variables.
 // Owner:        gud / afoe
 // Version:      0.10

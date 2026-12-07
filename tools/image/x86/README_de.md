@@ -16,7 +16,7 @@ Baut und bootet ein zu 100 % aus eigenen Q9-Komponenten bestehendes 32-Bit-x86-S
 | `sysgo`, `q9sh` | `cmds/x86/` | Erster Prozess + interaktive Q9-Shell (Pipes, `chd`, `Q$Load`) |
 | `echo`, `mdir`, `mfree`, `procs` | `cmds/x86/` | Systemkommandos |
 | `dir`, `list`, `copy`, `del`, `makdir` | `cmds/x86/` | RBF-Datei- und Verzeichniskommandos |
-| `disk.img` (`/dd/CMDS/hello`, `/dd/SYS/`) | `tools/image/x86/mk_rbf_disk.py` | 2-MiB-Q9/OS-9-RBF-IDE-Disk-Image |
+| `disk.img` (`/dd/CMDS/hello`, `/dd/SYS/`) | `tools/image/x86/mk_rbf_disk.py` | 2-MiB-Q9-RBF-IDE-Disk-Image |
 
 Alle x86-Module werden mit `clang --target=i386-unknown-none-elf -fpie -fvisibility=hidden -fno-jump-tables` übersetzt und per `llvm-readelf -r` auf **0 absolute Relokationen und 0 GOT-Einträge** geprüft.
 

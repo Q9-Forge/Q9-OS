@@ -2,7 +2,7 @@
 #--------------------------------------------------------------------------------------------------
 # File:         mk_rbf_disk.py
 #
-# Description:  Generates a standard Q9/OS-9 RBF disk image (512-byte sectors) with LSN 0
+# Description:  Generates a standard Q9 RBF disk image (512-byte sectors) with LSN 0
 #               identification sector, allocation bitmap, root directory and arbitrary nested
 #               directories/files. Pure Python, zero third-party/reference binaries.
 # Owner:        gud / afoe
@@ -153,7 +153,7 @@ class RbfImage:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Create a pure Q9/OS-9 RBF disk image.")
+    ap = argparse.ArgumentParser(description="Create a pure Q9 RBF disk image.")
     ap.add_argument("-o", "--output", required=True, help="Output raw disk image path")
     ap.add_argument("--sectors", type=int, default=4096, help="Total 512-byte sectors (default 4096 = 2 MiB)")
     ap.add_argument("--volume", default="Q9X86", help="Volume name")

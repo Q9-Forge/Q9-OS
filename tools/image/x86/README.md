@@ -16,7 +16,7 @@ Builds and boots a 100% Q9-native 32-bit x86 system image (Multiboot kernel + bo
 | `sysgo`, `q9sh` | `cmds/x86/` | First user process + interactive Q9 shell (pipes, `chd`, `Q$Load`) |
 | `echo`, `mdir`, `mfree`, `procs` | `cmds/x86/` | Core system utilities |
 | `dir`, `list`, `copy`, `del`, `makdir` | `cmds/x86/` | RBF file & directory utilities |
-| `disk.img` (`/dd/CMDS/hello`, `/dd/SYS/`) | `tools/image/x86/mk_rbf_disk.py` | 2 MiB Q9/OS-9 RBF IDE disk image |
+| `disk.img` (`/dd/CMDS/hello`, `/dd/SYS/`) | `tools/image/x86/mk_rbf_disk.py` | 2 MiB Q9 RBF IDE disk image |
 
 All x86 modules are compiled with `clang --target=i386-unknown-none-elf -fpie -fvisibility=hidden -fno-jump-tables` and verified to contain **zero absolute relocations and zero GOT entries**.
 
