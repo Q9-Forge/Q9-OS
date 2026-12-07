@@ -6,7 +6,7 @@
 //               invoked with parameter "once" (used by automated QEMU smoke tests), sysgo exits
 //               cleanly after q9sh ends; otherwise it restarts q9sh in a loop.
 // Owner:        gud / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image                                    | gud
 // 26-12-07| 0.11| Set default data (/dd) and execution (/dd/CMDS) directories if present   | gud
+// 26-12-07| 0.12| Execute /dd/SYS/startup via q9sh before interactive shell (step 3)       | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9rt_x86.h"
@@ -38,6 +39,25 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
     q9_putln(Q9_PATH_STDOUT, "Q9-OS/x86 pure Q9 system starting...");
     (void)q9_chgdir("/dd", (uint16_t)(Q9_DIR | Q9_UPDATE));
     (void)q9_chgdir("/dd/CMDS", (uint16_t)(Q9_DIR | Q9_EXEC));
+
+    // Run /dd/SYS/startup through q9sh if present on the system disk.
+    {
+        int32_t sp = q9_open("/dd/SYS/startup", Q9_READ);
+        if (sp >= 0) {
+            const char *script = "/dd/SYS/startup";
+            int32_t spid;
+            (void)q9_close((uint32_t)sp);
+            spid = q9_fork("q9sh", script, q9_strlen(script) + 1U, 3U);
+            if (spid > 0) {
+                for (;;) {
+                    uint32_t st = 0U;
+                    int32_t got = q9_wait(&st);
+                    if (got == spid || got < 0)
+                        break;
+                }
+            }
+        }
+    }
     for (;;) {
         int32_t pid = q9_fork("q9sh", "", 1U, 3U);
         if (pid < 0) {

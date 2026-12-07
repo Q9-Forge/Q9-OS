@@ -6,7 +6,7 @@
 #               identification sector, allocation bitmap, root directory and arbitrary nested
 #               directories/files. Pure Python, zero third-party/reference binaries.
 # Owner:        gud / afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -15,6 +15,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-12-07| 0.10| Initial version for pure Q9 x86 image (step 2)                           | gud
+# 26-12-07| 0.11| Populate /dd/SYS/startup and /dd/SYS/password (step 3)                   | gud
 #---------+-----+--------------------------------------------------------------------------+------
 
 import argparse
@@ -165,7 +166,21 @@ def main() -> int:
     sys_fd = rbf.mkdir(rbf.root_fd, "SYS")
 
     rbf.add_file(sys_fd, "motd", b"Welcome to Q9-OS/x86 pure Q9 system!\r")
-    rbf.add_file(sys_fd, "startup", b"# Q9-OS/x86 startup procedure\rver\r")
+    rbf.add_file(
+        sys_fd,
+        "startup",
+        b"# Q9-OS/x86 startup procedure\r"
+        b"list /dd/SYS/motd\r"
+        b"date\r"
+        b"echo Q9-OS/x86 startup complete\r",
+    )
+    rbf.add_file(
+        sys_fd,
+        "password",
+        b"# user,pass,grp.usr,prio,execdir,datadir,shell\r"
+        b"root,,0.0,128,/dd/CMDS,/dd,q9sh\r"
+        b"guest,q9,0.10,128,/dd/CMDS,/dd,q9sh\r",
+    )
 
     for spec in args.cmd:
         if ":" in spec:

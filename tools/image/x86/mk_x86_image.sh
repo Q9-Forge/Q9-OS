@@ -8,7 +8,7 @@
 #               sc16550_x86, null_x86, pipe_x86, rbf_x86, ata_x86, sysgo, q9sh, echo, mdir,
 #               mfree, procs, dir, list, copy, del, makdir, and disk-resident /dd/CMDS/hello.
 # Owner:        gud / afoe
-# Version:      0.11
+# Version:      0.12
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -18,6 +18,7 @@
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-12-07| 0.10| Initial version for pure Q9 x86 image                                    | gud
 # 26-12-07| 0.11| Add pipeman, rbf, ata, file commands, and RBF disk.img (step 2)          | gud
+# 26-12-07| 0.12| Add disk-resident ident, date, tmode, login, tsmon to disk.img (step 3)  | gud
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh tools/image/x86/mk_x86_image.sh [output-directory]
@@ -69,7 +70,7 @@ echo "=== [5/8] rbf_x86 + ata_x86 ==="
 CC="$cc" LD="$ld" OUT="$outdir/rbf" sh "$repo/manager/rbf/rbf_x86/build.sh"
 CC="$cc" LD="$ld" OUT="$outdir/ata" sh "$repo/driver/rbf/ata_x86/build.sh"
 
-echo "=== [6/8] cmds/x86 (12 programs) ==="
+echo "=== [6/8] cmds/x86 (17 programs) ==="
 CC="$cc" LD="$ld" OUT="$outdir/cmds" sh "$repo/cmds/x86/build.sh"
 
 echo "=== [7/8] init + device descriptors (term, n0, pipe, dd) ==="
@@ -129,8 +130,14 @@ append_mod "$outdir/cmds/copy"       "cmds/x86/copy_x86.c"
 append_mod "$outdir/cmds/del"        "cmds/x86/del_x86.c"
 append_mod "$outdir/cmds/makdir"     "cmds/x86/makdir_x86.c"
 
-echo "=== [8/8] RBF IDE disk image (disk.img with /dd/CMDS/hello + /dd/SYS) ==="
-python3 "$here/mk_rbf_disk.py" -o "$outdir/disk.img" --cmd "$outdir/cmds/hello:hello"
+echo "=== [8/8] RBF IDE disk image (disk.img with /dd/CMDS + /dd/SYS) ==="
+python3 "$here/mk_rbf_disk.py" -o "$outdir/disk.img" \
+    --cmd "$outdir/cmds/hello:hello" \
+    --cmd "$outdir/cmds/ident:ident" \
+    --cmd "$outdir/cmds/date:date" \
+    --cmd "$outdir/cmds/tmode:tmode" \
+    --cmd "$outdir/cmds/login:login" \
+    --cmd "$outdir/cmds/tsmon:tsmon"
 
 echo "Built pure Q9 x86 image:"
 echo "  kernel:   $outdir/q9kernel.elf ($variant)"

@@ -16,7 +16,7 @@ Builds and boots a 100% Q9-native 32-bit x86 system image (Multiboot kernel + bo
 | `sysgo`, `q9sh` | `cmds/x86/` | First user process + interactive Q9 shell (pipes, `chd`, `Q$Load`) |
 | `echo`, `mdir`, `mfree`, `procs` | `cmds/x86/` | Core system utilities |
 | `dir`, `list`, `copy`, `del`, `makdir` | `cmds/x86/` | RBF file & directory utilities |
-| `disk.img` (`/dd/CMDS/hello`, `/dd/SYS/`) | `tools/image/x86/mk_rbf_disk.py` | 2 MiB Q9 RBF IDE disk image |
+| `disk.img` (`/dd/CMDS/`, `/dd/SYS/`) | `tools/image/x86/mk_rbf_disk.py` | 2 MiB Q9 RBF IDE disk image (`hello`, `ident`, `date`, `tmode`, `login`, `tsmon`, `startup`, `password`, `motd`) |
 
 All x86 modules are compiled with `clang --target=i386-unknown-none-elf -fpie -fvisibility=hidden -fno-jump-tables` and verified to contain **zero absolute relocations and zero GOT entries**.
 
@@ -29,6 +29,6 @@ sh tools/image/x86/mk_x86_image.sh /tmp/q9x86-image
 # Boot interactively in QEMU with IDE RBF disk (exit QEMU with Ctrl-A X)
 sh tools/image/x86/run_x86_qemu.sh /tmp/q9x86-image
 
-# Run automated QEMU smoke test (32 checks, with timeout)
+# Run automated QEMU smoke test (42 checks, with timeout)
 sh tools/image/x86/test_x86_image.sh
 ```

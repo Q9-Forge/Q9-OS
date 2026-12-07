@@ -6,7 +6,7 @@
 //               helpers. No global variables; per-process mutable state lives in the static data
 //               area passed in EBX at process entry.
 // Owner:        gud / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image                                    | gud
 // 26-12-07| 0.11| Add q9_chgdir, q9_makdir, q9_delete, q9_seek, q9_load (step 2)           | gud
+// 26-12-07| 0.12| Add getstat/setstat, link/unlink, time, suser, crc, hex helpers (step 3) | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9RT_X86_H
@@ -82,7 +83,14 @@ int32_t q9_seek(uint32_t path, uint32_t pos);
 int32_t q9_chgdir(const char *name, uint16_t mode);
 int32_t q9_makdir(const char *name, uint16_t mode, uint32_t perm);
 int32_t q9_delete(const char *name, uint16_t mode);
+int32_t q9_getstat(uint32_t path, uint16_t code, void *param);
+int32_t q9_setstat(uint32_t path, uint16_t code, const void *param);
 int32_t q9_load(const char *name, uint32_t mode);
+int32_t q9_link(const char *name, uint16_t tylan, const void **head);
+int32_t q9_unlink(const void *head);
+int32_t q9_time(uint32_t *seconds, uint32_t *ticks);
+int32_t q9_suser(uint32_t uid);
+int32_t q9_crc(const void *start, uint32_t count, uint32_t *accum);
 int32_t q9_fork(const char *name, const char *params, uint32_t parsize, uint16_t paths);
 int32_t q9_wait(uint32_t *status);
 int32_t q9_sleep(uint32_t ticks);
@@ -105,6 +113,8 @@ void     q9_puts(uint32_t path, const char *s);
 void     q9_putln(uint32_t path, const char *s);
 void     q9_putu32(uint32_t path, uint32_t v);
 void     q9_puthex8(uint32_t path, uint8_t v);
+void     q9_puthex16(uint32_t path, uint16_t v);
+void     q9_puthex32(uint32_t path, uint32_t v);
 
 #pragma GCC visibility pop
 
