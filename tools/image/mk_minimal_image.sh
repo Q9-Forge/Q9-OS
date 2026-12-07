@@ -7,7 +7,7 @@
 #               the programs of cmds/ and the Q9-Tools utilities built with QCC; optionally the
 #               QCC compiler stages and the third-party bash 1.12 port as standard shell.
 # Owner:        cla / afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -16,6 +16,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
+# 26-12-06| 0.11| Replace obsolete qir68k -os9 flag with -native                           | gud
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: tools/image/mk_minimal_image.sh <image> [atomic|development]   (default: atomic)
@@ -126,7 +127,7 @@ build_c() {
     shift 3
     "$T/qcpp" -I"$QDEFS" "$@" "$o.i" > "$o.log" 2>&1 &&
         "$T/qcir" @"$o.i" > "$o.ir" 2>>"$o.log" &&
-        "$T/qir68k" "$o.ir" "$o.s68" -os9 $dm >> "$o.log" 2>&1 &&
+        "$T/qir68k" "$o.ir" "$o.s68" -native $dm >> "$o.log" 2>&1 &&
         "$T/qo68k" "$o.s68" "${o}_o.s68" >> "$o.log" 2>&1 &&
         "$T/qr68k" "${o}_o.s68" "$o.r" >> "$o.log" 2>&1 &&
         "$T/ql68k" -a "$QLIB/q9_start.r" "$o.r" -l="$QLIB/qclib.l" -M="$st" -O="$o" -n="$n" \
@@ -174,7 +175,7 @@ EOF
             "$T/qcpp" -D_Q9OS -I"$QDEFS" -I"$S/Q9-Make/src" "$S/Q9-Make/src/$n.c" "$o/mk_$n.i" \
                     > "$o/mk_$n.log" 2>&1 &&
                 "$T/qcir" @"$o/mk_$n.i" > "$o/mk_$n.ir" 2>>"$o/mk_$n.log" &&
-                "$T/qir68k" "$o/mk_$n.ir" "$o/mk_$n.s68" -os9 -remotedata $po >> "$o/mk_$n.log" 2>&1 &&
+                "$T/qir68k" "$o/mk_$n.ir" "$o/mk_$n.s68" -native -remotedata $po >> "$o/mk_$n.log" 2>&1 &&
                 "$T/qo68k" "$o/mk_$n.s68" "$o/mk_${n}_o.s68" >> "$o/mk_$n.log" 2>&1 &&
                 "$T/qr68k" "$o/mk_${n}_o.s68" "$o/mk_$n.r" >> "$o/mk_$n.log" 2>&1 || die "qmake $n"
         done

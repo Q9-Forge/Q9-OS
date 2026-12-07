@@ -4,7 +4,7 @@
 # Description:  Builds the Q9 I/O manager: host regression tests (make test) and the 68k system
 #               module "ioman" with the Q9 C toolchain (make module, needs Q9_SDK).
 # Owner:        cla / afoe
-# Version:      0.13
+# Version:      0.14
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -16,6 +16,7 @@
 # 26-11-24| 0.11| 68k device layer, device tests, test build, peephole code generation     | cla
 # 26-11-26| 0.12| q9ioman_68k_procio.c; link order for a module over 32 KB                 | cla
 # 26-11-29| 0.13| Test build: test services linked together after the target code         | cla
+# 26-12-06| 0.14| Update qir68k output flag from -os9 to -native                           | gud
 #---------+-----+--------------------------------------------------------------------------+------
 
 CC     ?= cc
@@ -101,7 +102,7 @@ build/%.ir: build/%.i
 	$(Q9_QCIR) @$< > $@
 
 build/%.s68k: build/%.ir
-	$(Q9_QIR68K) $< $@ -os9 -part $(Q9_CGFLAGS)
+	$(Q9_QIR68K) $< $@ -native -part $(Q9_CGFLAGS)
 
 build/%.r: build/%.s68k
 	$(Q9_QR68K) $(Q9_RFLAGS) $< $@
