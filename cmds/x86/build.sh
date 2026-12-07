@@ -6,7 +6,7 @@
 #               with clang as position-independent code, checks that every module holds zero
 #               absolute relocations or GOT entries, and finishes the headers with q9x86_modfix.
 # Owner:        gud / afoe
-# Version:      0.11
+# Version:      0.12
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -16,6 +16,7 @@
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-12-07| 0.10| Initial version for pure Q9 x86 image                                    | gud
 # 26-12-07| 0.11| Add dir, list, copy, del, makdir and hello commands (step 2)             | gud
+# 26-12-07| 0.12| Add ident, date, tmode, login and tsmon commands (step 3)                | gud
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Environment: CC (clang), LD (ld.lld), HOSTCC (cc), OUT (default ./build)
@@ -82,3 +83,8 @@ build_prog copy   copy_x86.c   256  4096
 build_prog del    del_x86.c    256  4096
 build_prog makdir makdir_x86.c 256  4096
 build_prog hello  hello_x86.c  256  4096
+build_prog ident  ident_x86.c  32768 4096
+build_prog date   date_x86.c   256  4096
+build_prog tmode  tmode_x86.c  256  4096
+build_prog login  login_x86.c  256  4096
+build_prog tsmon  tsmon_x86.c  256  4096

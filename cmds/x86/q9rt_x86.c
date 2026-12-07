@@ -4,7 +4,7 @@
 // Description:  Position-independent user-state runtime for pure Q9 x86 programs: Q9/x86 I/O and
 //               kernel system call wrappers plus freestanding string and formatting helpers.
 // Owner:        gud / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image                                    | gud
 // 26-12-07| 0.11| Add q9_chgdir, q9_makdir, q9_delete, q9_seek, q9_load (step 2)           | gud
+// 26-12-07| 0.12| Add getstat/setstat, link/unlink, time, suser, crc, hex helpers (step 3) | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9rt_x86.h"
@@ -262,6 +263,32 @@ int32_t q9_delete(const char *name, uint16_t mode)
     return err != 0U ? -(int32_t)err : 0;
 }
 
+int32_t q9_getstat(uint32_t path, uint16_t code, void *param)
+{
+    uint8_t b[24];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_IO_GETSTAT, 1U, Q9_IO_GETSTAT_SIZE);
+    put32(b, Q9_IO_GETSTAT_PATH, path);
+    put16(b, Q9_IO_GETSTAT_CODE, code);
+    put32(b, Q9_IO_GETSTAT_PARAM, (uint32_t)(uintptr_t)param);
+    err = q9rt_syscall(b);
+    return err != 0U ? -(int32_t)err : 0;
+}
+
+int32_t q9_setstat(uint32_t path, uint16_t code, const void *param)
+{
+    uint8_t b[24];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_IO_SETSTAT, 1U, Q9_IO_SETSTAT_SIZE);
+    put32(b, Q9_IO_SETSTAT_PATH, path);
+    put16(b, Q9_IO_SETSTAT_CODE, code);
+    put32(b, Q9_IO_SETSTAT_PARAM, (uint32_t)(uintptr_t)param);
+    err = q9rt_syscall(b);
+    return err != 0U ? -(int32_t)err : 0;
+}
+
 int32_t q9_load(const char *name, uint32_t mode)
 {
     uint8_t b[Q9X_PB_MAXSIZE];
@@ -272,6 +299,77 @@ int32_t q9_load(const char *name, uint32_t mode)
     put32(b, Q9X_LOAD_MODE, mode);
     err = q9rt_syscall(b);
     return err != 0U ? -(int32_t)err : 0;
+}
+
+int32_t q9_link(const char *name, uint16_t tylan, const void **head)
+{
+    uint8_t b[Q9X_PB_MAXSIZE];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_SVC_LINK, 1U, Q9X_PB_MAXSIZE);
+    put32(b, Q9X_LINK_NAME, (uint32_t)(uintptr_t)name);
+    put16(b, Q9X_LINK_TYLAN, tylan);
+    err = q9rt_syscall(b);
+    if (err != 0U)
+        return -(int32_t)err;
+    if (head != 0)
+        *head = (const void *)(uintptr_t)get32(b, Q9X_LINK_HEAD);
+    return 0;
+}
+
+int32_t q9_unlink(const void *head)
+{
+    uint8_t b[Q9X_PB_MAXSIZE];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_SVC_UNLINK, 1U, Q9X_PB_MAXSIZE);
+    put32(b, Q9X_UNLINK_HEAD, (uint32_t)(uintptr_t)head);
+    err = q9rt_syscall(b);
+    return err != 0U ? -(int32_t)err : 0;
+}
+
+int32_t q9_time(uint32_t *seconds, uint32_t *ticks)
+{
+    uint8_t b[Q9X_PB_MAXSIZE];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_SVC_TIME, 1U, Q9X_PB_MAXSIZE);
+    err = q9rt_syscall(b);
+    if (err != 0U)
+        return -(int32_t)err;
+    if (seconds != 0)
+        *seconds = get32(b, Q9X_TIME_SECONDS);
+    if (ticks != 0)
+        *ticks = get32(b, Q9X_TIME_TICKS);
+    return 0;
+}
+
+int32_t q9_suser(uint32_t uid)
+{
+    uint8_t b[Q9X_PB_MAXSIZE];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_SVC_SUSER, 1U, Q9X_PB_MAXSIZE);
+    put32(b, Q9X_SUSER_ID, uid);
+    err = q9rt_syscall(b);
+    return err != 0U ? -(int32_t)err : 0;
+}
+
+int32_t q9_crc(const void *start, uint32_t count, uint32_t *accum)
+{
+    uint8_t b[Q9X_PB_MAXSIZE];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_SVC_CRC, 1U, Q9X_PB_MAXSIZE);
+    put32(b, Q9X_CRC_START, (uint32_t)(uintptr_t)start);
+    put32(b, Q9X_CRC_COUNT, count);
+    put32(b, Q9X_CRC_ACCUM, accum != 0 ? *accum : 0x00FFFFFFU);
+    err = q9rt_syscall(b);
+    if (err != 0U)
+        return -(int32_t)err;
+    if (accum != 0)
+        *accum = get32(b, Q9X_CRC_ACCUM);
+    return 0;
 }
 
 int32_t q9_fork(const char *name, const char *params, uint32_t parsize, uint16_t paths)
@@ -463,6 +561,18 @@ void q9_puthex8(uint32_t path, uint8_t v)
     hex[0] = (char)(hi < 10U ? ('0' + hi) : ('a' + hi - 10U));
     hex[1] = (char)(lo < 10U ? ('0' + lo) : ('a' + lo - 10U));
     (void)q9_write(path, hex, 2U);
+}
+
+void q9_puthex16(uint32_t path, uint16_t v)
+{
+    q9_puthex8(path, (uint8_t)((v >> 8) & 0xFFU));
+    q9_puthex8(path, (uint8_t)(v & 0xFFU));
+}
+
+void q9_puthex32(uint32_t path, uint32_t v)
+{
+    q9_puthex16(path, (uint16_t)((v >> 16) & 0xFFFFU));
+    q9_puthex16(path, (uint16_t)(v & 0xFFFFU));
 }
 
 #pragma GCC visibility pop

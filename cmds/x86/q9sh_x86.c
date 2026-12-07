@@ -8,7 +8,7 @@
 //               (with automatic Q$Load from the execution directory /dd/CMDS on QErr$MNF).
 //               Position-independent code without global variables.
 // Owner:        gud / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -18,6 +18,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image                                    | gud
 // 26-12-07| 0.11| Add chd/chx, file redirection (>file), pipelines (|), and Q$Load fallback| gud
+// 26-12-07| 0.12| Add script file execution (e.g. q9sh /dd/SYS/startup) and '*' comments   | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9rt_x86.h"
@@ -195,7 +196,7 @@ static void parse_simple(const char *src, char *cmd, char *args,
 
     while (*p != '\0' && is_space(*p))
         ++p;
-    if (*p == '\0' || *p == '#')
+    if (*p == '\0' || *p == '#' || *p == '*')
         return;
 
     {
@@ -451,47 +452,85 @@ static void run_command(Q9SH_State *st, int bg)
     restore_path(Q9_PATH_STDIN, saved_in);
 }
 
+static void exec_line(Q9SH_State *st)
+{
+    char *bar = 0;
+    uint32_t i;
+
+    for (i = 0U; st->line[i] != '\0' && st->line[i] != '#' && st->line[i] != '*'; ++i) {
+        if (st->line[i] == '|') {
+            bar = &st->line[i];
+            break;
+        }
+    }
+    if (bar != 0) {
+        *bar = '\0';
+        run_pipeline(st, st->line, bar + 1);
+    } else {
+        int bg = 0;
+        parse_simple(st->line, st->cmd, st->args, st->redir_in, st->redir_out, &bg);
+        if (st->cmd[0] != '\0')
+            run_command(st, bg);
+    }
+}
+
 int32_t q9_main(void *state, const Q9X_ForkParam *fp)
 {
     Q9SH_State *st = (Q9SH_State *)state;
+    char script[PATH_MAX_LEN];
+    uint32_t in_path = Q9_PATH_STDIN;
+    int interactive = 1;
 
-    (void)fp;
     memset(st, 0, sizeof(*st));
     env_set(st, "SHELL=q9sh");
     env_set(st, "TERM=/term");
 
-    q9_putln(Q9_PATH_STDOUT, "Q9-OS/x86 q9sh ready (type 'help' or 'exit')");
+    script[0] = '\0';
+    if (fp != 0 && fp->params != 0 && fp->param_size > 0U) {
+        uint32_t i = 0U;
+        uint32_t n = 0U;
+        while (i < fp->param_size && is_space(fp->params[i]))
+            ++i;
+        while (i < fp->param_size && fp->params[i] != '\0' && !is_space(fp->params[i]) &&
+               n + 1U < sizeof(script))
+            script[n++] = fp->params[i++];
+        script[n] = '\0';
+    }
+
+    if (script[0] != '\0') {
+        int32_t p = q9_open(script, Q9_READ);
+        if (p < 0) {
+            q9_puts(Q9_PATH_STDERR, "q9sh: cannot open ");
+            q9_puts(Q9_PATH_STDERR, script);
+            q9_puts(Q9_PATH_STDERR, " (error ");
+            q9_putu32(Q9_PATH_STDERR, (uint32_t)(-p));
+            q9_putln(Q9_PATH_STDERR, ")");
+            return 1;
+        }
+        in_path = (uint32_t)p;
+        interactive = 0;
+    }
+
+    if (interactive)
+        q9_putln(Q9_PATH_STDOUT, "Q9-OS/x86 q9sh ready (type 'help' or 'exit')");
     while (!st->quit) {
         int32_t n;
-        char *bar = 0;
-        uint32_t i;
 
-        q9_puts(Q9_PATH_STDOUT, "q9$ ");
-        n = q9_readln(Q9_PATH_STDIN, st->line, LINE_MAX - 1U);
+        if (interactive)
+            q9_puts(Q9_PATH_STDOUT, "q9$ ");
+        n = q9_readln(in_path, st->line, LINE_MAX - 1U);
         if (n < 0) {
             if (-n == (int32_t)Q9_ERR_EOF)
                 break;
             continue;
         }
+        if (n == 0)
+            break;
         st->line[(uint32_t)n] = '\0';
-
-        // Check for a single pipeline operator '|'.
-        for (i = 0U; st->line[i] != '\0' && st->line[i] != '#'; ++i) {
-            if (st->line[i] == '|') {
-                bar = &st->line[i];
-                break;
-            }
-        }
-        if (bar != 0) {
-            *bar = '\0';
-            run_pipeline(st, st->line, bar + 1);
-        } else {
-            int bg = 0;
-            parse_simple(st->line, st->cmd, st->args, st->redir_in, st->redir_out, &bg);
-            if (st->cmd[0] != '\0')
-                run_command(st, bg);
-        }
+        exec_line(st);
     }
+    if (!interactive)
+        (void)q9_close(in_path);
     return (int32_t)st->last_status;
 }
 
