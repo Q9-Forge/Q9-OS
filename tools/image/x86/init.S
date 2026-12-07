@@ -1,0 +1,78 @@
+//-------------------------------------------------------------------------------------------------
+// File:         init.S
+//
+// Description:  Pure Q9 x86 configuration module "init": configures ioman, console "/term",
+//               first process "sysgo", process/path/event limits and clock rate.
+// Owner:        gud / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-12-07| 0.10| Initial version for pure Q9 x86 image                                    | gud
+//---------+-----+--------------------------------------------------------------------------+------
+
+#include "q9x86_svcnum.h"
+#include "modmac.inc"
+
+#ifndef Q9X_SYSGO_PARAMS
+#define Q9X_SYSGO_PARAMS ""
+#endif
+
+    /* Type 0x0C (system), language 0, attributes 0x80. */
+    Q9X_MODHDR 0x0C, 0, 0x80, 0, 1, 0, 0
+
+mod_entry:
+    .long 0                             /* 0x00 top limit of free RAM */
+    .long 0                             /* 0x04 installation site code */
+    .long 80386                         /* 0x08 CPU class */
+    .long str_install - mod_start       /* 0x0C installation name */
+    .long str_revision - mod_start      /* 0x10 revision string */
+    .long str_sysgo - mod_start         /* 0x14 first process module */
+    .long str_params - mod_start        /* 0x18 its parameter string */
+    .long 0                             /* 0x1C system device (none yet) */
+    .long str_console - mod_start       /* 0x20 console */
+    .long 0                             /* 0x24 customization modules */
+    .long 0                             /* 0x28 ticker */
+    .long 0                             /* 0x2C real time clock */
+    .long str_ioman - mod_start         /* 0x30 I/O manager */
+    .long 0                             /* 0x34 user accounting */
+    .long 0                             /* 0x38 memory list */
+    .word 48                            /* 0x3C process table entries */
+    .word 32                            /* 0x3E path table entries */
+    .word 16                            /* 0x40 event table entries */
+    .word 100                           /* 0x42 ticks per second */
+    .word 2                             /* 0x44 ticks per time slice */
+    .word 128                           /* 0x46 initial system priority */
+    .word 0                             /* 0x48 minimum priority */
+    .word 0                             /* 0x4A maximum natural age */
+    .word 256                           /* 0x4C dispatch table entries */
+    .word 0                             /* 0x4E system specific flags */
+    .word 0                             /* 0x50 time zone */
+    .byte 0, 1, 0, 0                    /* 0x52 level/version */
+    .byte 0                             /* 0x56 compatibility flags */
+    .byte 0                             /* 0x57 reserved */
+    .word 32                            /* 0x58 maximum pending signals */
+    .long 0                             /* 0x5A pre-I/O module list */
+    .long 0                             /* 0x5E cache list */
+    .fill 20, 1, 0                      /* 0x62 reserved */
+
+mod_name:
+    .asciz "init"
+str_install:
+    .asciz "Q9-OS x86 pure Q9 system"
+str_revision:
+    .asciz "Q9-OS/x86 V0.1"
+str_sysgo:
+    .asciz "sysgo"
+str_params:
+    .asciz Q9X_SYSGO_PARAMS
+str_console:
+    .asciz "/term"
+str_ioman:
+    .asciz "ioman"
+
+mod_end:

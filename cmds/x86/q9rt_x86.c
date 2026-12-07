@@ -1,0 +1,406 @@
+//-------------------------------------------------------------------------------------------------
+// File:         q9rt_x86.c
+//
+// Description:  Position-independent user-state runtime for pure Q9 x86 programs: Q9/x86 I/O and
+//               kernel system call wrappers plus freestanding string and formatting helpers.
+// Owner:        gud / afoe
+// Version:      0.10
+//
+// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+//
+// Edition History
+//---------+-----+--------------------------------------------------------------------------+------
+// Date    | Ver.| Description                                                              | By
+//---------+-----+--------------------------------------------------------------------------+------
+// 26-12-07| 0.10| Initial version for pure Q9 x86 image                                    | gud
+//---------+-----+--------------------------------------------------------------------------+------
+
+#include "q9rt_x86.h"
+#include "q9iosvc_x86.h"
+#include "q9x86_svcnum.h"
+
+#pragma GCC visibility push(hidden)
+
+static uint16_t get16(const uint8_t *p, uint32_t off)
+{
+    return (uint16_t)(p[off] | ((uint16_t)p[off + 1U] << 8));
+}
+
+static uint32_t get32(const uint8_t *p, uint32_t off)
+{
+    return (uint32_t)get16(p, off) | ((uint32_t)get16(p, off + 2U) << 16);
+}
+
+static void put16(uint8_t *p, uint32_t off, uint16_t v)
+{
+    p[off + 0U] = (uint8_t)(v & 0xFFU);
+    p[off + 1U] = (uint8_t)((v >> 8) & 0xFFU);
+}
+
+static void put32(uint8_t *p, uint32_t off, uint32_t v)
+{
+    p[off + 0U] = (uint8_t)(v & 0xFFU);
+    p[off + 1U] = (uint8_t)((v >> 8) & 0xFFU);
+    p[off + 2U] = (uint8_t)((v >> 16) & 0xFFU);
+    p[off + 3U] = (uint8_t)((v >> 24) & 0xFFU);
+}
+
+static void pb_init(uint8_t *b, uint32_t total, uint16_t code, uint16_t edition, uint32_t size)
+{
+    uint32_t i;
+
+    for (i = 0U; i < total; ++i)
+        b[i] = 0U;
+    put16(b, Q9_PB_CODE, code);
+    put16(b, Q9_PB_EDITION, edition);
+    put32(b, Q9_PB_PARAM_SIZE, size);
+}
+
+void *memset(void *d, int c, size_t n)
+{
+    uint8_t *p = (uint8_t *)d;
+    size_t i;
+
+    for (i = 0U; i < n; ++i)
+        p[i] = (uint8_t)c;
+    return d;
+}
+
+void *memcpy(void *d, const void *s, size_t n)
+{
+    uint8_t *dp = (uint8_t *)d;
+    const uint8_t *sp = (const uint8_t *)s;
+    size_t i;
+
+    for (i = 0U; i < n; ++i)
+        dp[i] = sp[i];
+    return d;
+}
+
+uint32_t q9_strlen(const char *s)
+{
+    uint32_t n = 0U;
+
+    while (s[n] != '\0')
+        ++n;
+    return n;
+}
+
+int q9_streq(const char *a, const char *b)
+{
+    uint32_t i = 0U;
+
+    while (a[i] != '\0' && a[i] == b[i])
+        ++i;
+    return a[i] == b[i];
+}
+
+int q9_strieq(const char *a, const char *b)
+{
+    uint32_t i = 0U;
+
+    for (;; ++i) {
+        char ca = a[i];
+        char cb = b[i];
+        if (ca >= 'A' && ca <= 'Z')
+            ca = (char)(ca - 'A' + 'a');
+        if (cb >= 'A' && cb <= 'Z')
+            cb = (char)(cb - 'A' + 'a');
+        if (ca != cb)
+            return 0;
+        if (ca == '\0')
+            return 1;
+    }
+}
+
+int32_t q9_open(const char *name, uint16_t mode)
+{
+    uint8_t b[32];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_IO_OPEN, 1U, Q9_IO_OPEN_SIZE);
+    put32(b, Q9_IO_OPEN_NAME, (uint32_t)(uintptr_t)name);
+    put16(b, Q9_IO_OPEN_MODE, mode);
+    err = q9rt_syscall(b);
+    return err != 0U ? -(int32_t)err : (int32_t)get32(b, Q9_IO_OPEN_PATH);
+}
+
+int32_t q9_create(const char *name, uint16_t mode, uint32_t perm)
+{
+    uint8_t b[32];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_IO_CREATE, 1U, Q9_IO_CREATE_SIZE);
+    put32(b, Q9_IO_CREATE_NAME, (uint32_t)(uintptr_t)name);
+    put16(b, Q9_IO_CREATE_MODE, mode);
+    put32(b, Q9_IO_CREATE_PERM, perm);
+    err = q9rt_syscall(b);
+    return err != 0U ? -(int32_t)err : (int32_t)get32(b, Q9_IO_CREATE_PATH);
+}
+
+int32_t q9_close(uint32_t path)
+{
+    uint8_t b[24];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_IO_CLOSE, 1U, Q9_IO_CLOSE_SIZE);
+    put32(b, Q9_IO_CLOSE_PATH, path);
+    err = q9rt_syscall(b);
+    return err != 0U ? -(int32_t)err : 0;
+}
+
+int32_t q9_dup(uint32_t path)
+{
+    uint8_t b[32];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_IO_DUP, 1U, Q9_IO_DUP_SIZE);
+    put32(b, Q9_IO_DUP_PATH, path);
+    err = q9rt_syscall(b);
+    return err != 0U ? -(int32_t)err : (int32_t)get32(b, Q9_IO_DUP_NEW_PATH);
+}
+
+int32_t q9_read(uint32_t path, void *buf, uint32_t count)
+{
+    uint8_t b[32];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_IO_READ, 1U, Q9_IO_READ_SIZE);
+    put32(b, Q9_IO_READ_PATH, path);
+    put32(b, Q9_IO_READ_BUFFER, (uint32_t)(uintptr_t)buf);
+    put32(b, Q9_IO_READ_COUNT, count);
+    err = q9rt_syscall(b);
+    return err != 0U ? -(int32_t)err : (int32_t)get32(b, Q9_IO_READ_COUNT);
+}
+
+int32_t q9_readln(uint32_t path, void *buf, uint32_t count)
+{
+    uint8_t b[32];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_IO_READLN, 1U, Q9_IO_READLN_SIZE);
+    put32(b, Q9_IO_READLN_PATH, path);
+    put32(b, Q9_IO_READLN_BUFFER, (uint32_t)(uintptr_t)buf);
+    put32(b, Q9_IO_READLN_COUNT, count);
+    err = q9rt_syscall(b);
+    return err != 0U ? -(int32_t)err : (int32_t)get32(b, Q9_IO_READLN_COUNT);
+}
+
+int32_t q9_write(uint32_t path, const void *buf, uint32_t count)
+{
+    uint8_t b[32];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_IO_WRITE, 1U, Q9_IO_WRITE_SIZE);
+    put32(b, Q9_IO_WRITE_PATH, path);
+    put32(b, Q9_IO_WRITE_BUFFER, (uint32_t)(uintptr_t)buf);
+    put32(b, Q9_IO_WRITE_COUNT, count);
+    err = q9rt_syscall(b);
+    return err != 0U ? -(int32_t)err : (int32_t)get32(b, Q9_IO_WRITE_COUNT);
+}
+
+int32_t q9_writln(uint32_t path, const void *buf, uint32_t count)
+{
+    uint8_t b[32];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_IO_WRITLN, 1U, Q9_IO_WRITLN_SIZE);
+    put32(b, Q9_IO_WRITLN_PATH, path);
+    put32(b, Q9_IO_WRITLN_BUFFER, (uint32_t)(uintptr_t)buf);
+    put32(b, Q9_IO_WRITLN_COUNT, count);
+    err = q9rt_syscall(b);
+    return err != 0U ? -(int32_t)err : (int32_t)get32(b, Q9_IO_WRITLN_COUNT);
+}
+
+int32_t q9_fork(const char *name, const char *params, uint32_t parsize, uint16_t paths)
+{
+    uint8_t b[Q9X_PB_MAXSIZE];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_SVC_FORK, 1U, Q9X_PB_MAXSIZE);
+    put16(b, Q9X_FORK_PRIORITY, 0U);
+    put16(b, Q9X_FORK_PATHS, paths);
+    put32(b, Q9X_FORK_NAME, (uint32_t)(uintptr_t)name);
+    put32(b, Q9X_FORK_PARAMS, (uint32_t)(uintptr_t)params);
+    put32(b, Q9X_FORK_MEMSIZE, 0U);
+    put32(b, Q9X_FORK_PARSIZE, parsize);
+    put16(b, Q9X_FORK_TYLAN, 0U);
+    put16(b, Q9X_FORK_ORPHAN, 0U);
+    err = q9rt_syscall(b);
+    return err != 0U ? -(int32_t)err : (int32_t)get32(b, Q9X_FORK_PROCID);
+}
+
+int32_t q9_wait(uint32_t *status)
+{
+    uint8_t b[Q9X_PB_MAXSIZE];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_SVC_WAIT, 1U, Q9X_PB_MAXSIZE);
+    err = q9rt_syscall(b);
+    if (err != 0U)
+        return -(int32_t)err;
+    if (status != 0)
+        *status = get32(b, Q9X_WAIT_STATUS);
+    return (int32_t)get32(b, Q9X_WAIT_CHILD);
+}
+
+int32_t q9_sleep(uint32_t ticks)
+{
+    uint8_t b[Q9X_PB_MAXSIZE];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_SVC_SLEEP, 1U, Q9X_PB_MAXSIZE);
+    put32(b, Q9X_SLEEP_TICKS, ticks);
+    err = q9rt_syscall(b);
+    return err != 0U ? -(int32_t)err : 0;
+}
+
+int32_t q9_send(uint32_t pid, uint32_t sig)
+{
+    uint8_t b[Q9X_PB_MAXSIZE];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_SVC_SEND, 1U, Q9X_PB_MAXSIZE);
+    put32(b, Q9X_SEND_PROCID, pid);
+    put32(b, Q9X_SEND_SIGNAL, sig);
+    err = q9rt_syscall(b);
+    return err != 0U ? -(int32_t)err : 0;
+}
+
+int32_t q9_id(uint32_t *pid, uint16_t *prio)
+{
+    uint8_t b[Q9X_PB_MAXSIZE];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_SVC_ID, 1U, Q9X_PB_MAXSIZE);
+    err = q9rt_syscall(b);
+    if (err != 0U)
+        return -(int32_t)err;
+    if (pid != 0)
+        *pid = get32(b, Q9X_ID_PROCID);
+    if (prio != 0)
+        *prio = get16(b, Q9X_ID_PRIORITY);
+    return 0;
+}
+
+void q9_exit(uint32_t status)
+{
+    uint8_t b[Q9X_PB_MAXSIZE];
+
+    pb_init(b, sizeof(b), Q9_SVC_EXIT, 1U, Q9X_PB_MAXSIZE);
+    put32(b, Q9X_EXIT_STATUS, status);
+    (void)q9rt_syscall(b);
+    for (;;)
+        ;
+}
+
+int32_t q9_gblkmp(Q9X_MemInfo *info)
+{
+    uint8_t b[Q9X_PB_MAXSIZE];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_SVC_GBLKMP, 1U, Q9X_PB_MAXSIZE);
+    err = q9rt_syscall(b);
+    if (err != 0U)
+        return -(int32_t)err;
+    if (info != 0) {
+        info->granule = get32(b, Q9X_GBLKMP_MIN);
+        info->free_segs = get32(b, Q9X_GBLKMP_SEGS);
+        info->total_bytes = get32(b, Q9X_GBLKMP_TOTAL);
+        info->free_bytes = get32(b, Q9X_GBLKMP_FREE);
+    }
+    return 0;
+}
+
+int32_t q9_gmoddr(void *buf, uint32_t *count)
+{
+    uint8_t b[Q9X_PB_MAXSIZE];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_SVC_GMODDR, 1U, Q9X_PB_MAXSIZE);
+    put32(b, Q9X_GMODDR_BUFFER, (uint32_t)(uintptr_t)buf);
+    put32(b, Q9X_GMODDR_COUNT, count != 0 ? *count : 0U);
+    err = q9rt_syscall(b);
+    if (count != 0)
+        *count = get32(b, Q9X_GMODDR_COUNT);
+    return err != 0U ? -(int32_t)err : 0;
+}
+
+int32_t q9_gprdbt(void *buf, uint32_t *count)
+{
+    uint8_t b[Q9X_PB_MAXSIZE];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_SVC_GPRDBT, 1U, Q9X_PB_MAXSIZE);
+    put32(b, Q9X_GPRDBT_BUFFER, (uint32_t)(uintptr_t)buf);
+    put32(b, Q9X_GPRDBT_COUNT, count != 0 ? *count : 0U);
+    err = q9rt_syscall(b);
+    if (count != 0)
+        *count = get32(b, Q9X_GPRDBT_COUNT);
+    return err != 0U ? -(int32_t)err : 0;
+}
+
+int32_t q9_gprdsc(uint32_t pid, uint32_t type, void *buf, uint32_t *count)
+{
+    uint8_t b[Q9X_PB_MAXSIZE];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_SVC_GPRDSC, 2U, Q9X_PB_MAXSIZE);
+    put32(b, Q9X_GPRDSC_PROCID, pid);
+    put32(b, Q9X_GPRDSC_BUFFER, (uint32_t)(uintptr_t)buf);
+    put32(b, Q9X_GPRDSC_COUNT, count != 0 ? *count : 0U);
+    put32(b, Q9X_GPRDSC_TYPE, type);
+    err = q9rt_syscall(b);
+    if (count != 0)
+        *count = get32(b, Q9X_GPRDSC_COUNT);
+    return err != 0U ? -(int32_t)err : 0;
+}
+
+void q9_puts(uint32_t path, const char *s)
+{
+    uint32_t n = q9_strlen(s);
+
+    if (n > 0U)
+        (void)q9_write(path, s, n);
+}
+
+void q9_putln(uint32_t path, const char *s)
+{
+    char cr = '\r';
+
+    q9_puts(path, s);
+    (void)q9_writln(path, &cr, 1U);
+}
+
+void q9_putu32(uint32_t path, uint32_t v)
+{
+    char buf[12];
+    uint32_t i = 0U;
+
+    if (v == 0U) {
+        buf[0] = '0';
+        (void)q9_write(path, buf, 1U);
+        return;
+    }
+    while (v != 0U) {
+        buf[i++] = (char)('0' + (v % 10U));
+        v /= 10U;
+    }
+    while (i > 0U) {
+        --i;
+        (void)q9_write(path, &buf[i], 1U);
+    }
+}
+
+void q9_puthex8(uint32_t path, uint8_t v)
+{
+    char hex[2];
+    uint8_t hi = (uint8_t)((v >> 4) & 0x0FU);
+    uint8_t lo = (uint8_t)(v & 0x0FU);
+
+    hex[0] = (char)(hi < 10U ? ('0' + hi) : ('a' + hi - 10U));
+    hex[1] = (char)(lo < 10U ? ('0' + lo) : ('a' + lo - 10U));
+    (void)q9_write(path, hex, 2U);
+}
+
+#pragma GCC visibility pop
