@@ -4,7 +4,7 @@
 // Description:  Process descriptor, process table and scheduler queues (portable part,
 //               host-testable).
 // Owner:        cla / afoe
-// Version:      0.13
+// Version:      0.14
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,7 @@
 // 26-11-25| 0.11| Named constants instead of numbers                                       | cla
 // 26-11-27| 0.12| sys_calls: services entered without INT (system state)                  | afoe
 // 26-12-06| 0.13| Forward Q9X_QLink to kernel_common/q9k_sched.h                           | gud
+// 26-12-07| 0.14| Forward Q9X_PROC_*, PID/owner constants and Q9X_MemBlock to q9k_proc.h   | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9X86_PROC_H
@@ -24,16 +25,17 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "../kernel_common/q9k_proc.h"
 #include "../kernel_common/q9k_sched.h"
 
 /* Process states. */
-#define Q9X_PROC_FREE     0U   /* descriptor slot unused */
-#define Q9X_PROC_ACTIVE   1U   /* waiting in the active queue */
-#define Q9X_PROC_RUNNING  2U   /* owns the CPU */
-#define Q9X_PROC_SLEEPING 3U   /* timed or indefinite sleep */
-#define Q9X_PROC_DEAD     4U   /* terminated, resources not yet released */
-#define Q9X_PROC_WAITING  5U   /* in Q$Wait until a child terminates */
-#define Q9X_PROC_ZOMBIE   6U   /* released, status kept for the parent */
+#define Q9X_PROC_FREE     Q9K_PROC_FREE     /* descriptor slot unused */
+#define Q9X_PROC_ACTIVE   Q9K_PROC_ACTIVE   /* waiting in the active queue */
+#define Q9X_PROC_RUNNING  Q9K_PROC_RUNNING  /* owns the CPU */
+#define Q9X_PROC_SLEEPING Q9K_PROC_SLEEPING /* timed or indefinite sleep */
+#define Q9X_PROC_DEAD     Q9K_PROC_DEAD     /* terminated, resources not yet released */
+#define Q9X_PROC_WAITING  Q9K_PROC_WAITING  /* in Q$Wait until a child terminates */
+#define Q9X_PROC_ZOMBIE   Q9K_PROC_ZOMBIE   /* released, status kept for the parent */
 
 /* Signal codes (classic Q9 values). */
 #define Q9X_SIG_KILL      0U   /* unconditional termination */
@@ -41,9 +43,9 @@
 #define Q9X_SIG_ABORT     2U   /* keyboard abort */
 #define Q9X_SIG_INTERRUPT 3U   /* keyboard interrupt */
 #define Q9X_SIG_SYSTEM_LAST 0x1FU /* signals up to here are reserved for the system */
-#define Q9X_PID_MAX       0xFFFFU /* process and thread IDs are 16 bits */
-#define Q9X_OWNER_USER_MASK 0xFFFFU /* owner group.user: user number in the low half */
-#define Q9X_EXIT_TRAP_BASE 0x100U /* exit status of a process killed by trap n: base + n */
+#define Q9X_PID_MAX         Q9K_PID_MAX         /* process and thread IDs are 16 bits */
+#define Q9X_OWNER_USER_MASK Q9K_OWNER_USER_MASK /* owner group.user: user number in low half */
+#define Q9X_EXIT_TRAP_BASE  Q9K_EXIT_TRAP_BASE  /* exit status of a process killed by trap n */
 
 #define Q9X_SIG_QUEUE     4U   /* queue size without an init module value */
 #define Q9X_SIG_QUEUE_MAX 256U /* largest queue Q$Sigrs can set */
@@ -58,10 +60,7 @@
 #define Q9X_DBG_BLOCK     0x38U /* size of a Q$Dexec block */
 
 /* One block of system memory owned by a process (Q$SRqMem). */
-typedef struct {
-    void *address;              /* NULL = unused entry */
-    size_t size;
-} Q9X_MemBlock;
+typedef Q9K_ProcMemBlock Q9X_MemBlock;
 
 /* Circular doubly linked queue link; an unqueued link points to itself. */
 typedef Q9K_QLink Q9X_QLink;
@@ -153,18 +152,18 @@ typedef struct Q9X_Process {
     uint8_t attach_block[Q9X_DBG_BLOCK]; /* debugger: block for Q$Dattach */
 } Q9X_Process;
 
-#define Q9X_PROC_DEBUG     10U /* debugged process waiting for its debugger
-                                  (Q$Dexec), in no queue */
+#define Q9X_PROC_DEBUG     Q9K_PROC_DEBUG /* debugged process waiting for its debugger
+                                             (Q$Dexec), in no queue */
 #define Q9X_DBG_F_FORKED   0x01U /* started with Q$Dfork (ends with the
                                     debugger), else attached */
 #define Q9X_DBG_F_ENDED    0x02U /* called Q$Exit: only Q$Dexit is left */
 #define Q9X_DBG_F_RUNNING  0x04U /* runs for a Q$Dexec */
 
-#define Q9X_PROC_THREADEND 7U  /* main thread ended, other threads still run
-                                  (keeps the process resources) */
-#define Q9X_PROC_ALLOCATED 8U  /* descriptor from Q$Allprc, never runs */
-#define Q9X_PROC_SUSPENDED 9U  /* stopped by Q$Sspd, in no queue until
-                                  Q$Aproc or a signal activates it */
+#define Q9X_PROC_THREADEND Q9K_PROC_THREADEND /* main thread ended, other threads still run
+                                                 (keeps the process resources) */
+#define Q9X_PROC_ALLOCATED Q9K_PROC_ALLOCATED /* descriptor from Q$Allprc, never runs */
+#define Q9X_PROC_SUSPENDED Q9K_PROC_SUSPENDED /* stopped by Q$Sspd, in no queue until
+                                                 Q$Aproc or a signal activates it */
 #define Q9X_THREAD_DETACHED 0x02U   /* nobody asks for its status */
 #define Q9X_THREAD_ENDED    0x08U   /* thread exit was called */
 #define Q9X_THREAD_MAX      128U    /* threads per process */

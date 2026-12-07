@@ -5,7 +5,7 @@
 # Description:  Build the Q9-OS x86 kernel image (ELF32, Multiboot) and the test boot file with
 #               clang and ld.lld.
 # Owner:        cla / afoe
-# Version:      0.31
+# Version:      0.32
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -35,6 +35,7 @@
 # 26-12-06| 0.29| Link kernel_common q9k_alarm                                             | gud
 # 26-12-07| 0.30| Link kernel_common q9k_irqtab                                            | gud
 # 26-12-07| 0.31| Link kernel_common q9k_lock                                              | gud
+# 26-12-07| 0.32| Link kernel_common q9k_proc                                              | gud
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh build.sh [output-directory]            (default: ./build)
@@ -106,7 +107,7 @@ for name in $c_sources; do
     "$cc" $cflags -c "$name.c" -o "$outdir/obj/$name.o"
     objects="$objects $outdir/obj/$name.o"
 done
-for name in q9k_endian q9k_modcheck q9k_string q9k_time q9k_sched q9k_event q9k_sig q9k_sema q9k_alarm q9k_irqtab q9k_lock; do
+for name in q9k_endian q9k_modcheck q9k_string q9k_time q9k_sched q9k_event q9k_sig q9k_sema q9k_alarm q9k_irqtab q9k_lock q9k_proc; do
     # shellcheck disable=SC2086
     "$cc" $cflags -c "$kcommon/$name.c" -o "$outdir/obj/$name.o"
     objects="$objects $outdir/obj/$name.o"

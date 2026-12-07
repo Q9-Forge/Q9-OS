@@ -119,6 +119,13 @@ Alle Dateien, Makros und Funktionen in diesem Verzeichnis tragen das Präfix `q9
   `q9k_lock_acquire_or_enqueue`, `q9k_lock_release`, `q9k_lock_handoff`,
   `q9k_lock_remove_waiter`); genutzt von `kernel_x86` (`q9x86_lock.c`), bereit für
   `kernel_68k` / `kernel_arm64`.
+- `q9k_proc.h` / `q9k_proc.c`: zielunabhängige Prozesszustände (`Q9K_PROC_*`), wrap-sicherer
+  16-Bit-PID-Allokator (`Q9K_PidAlloc`, `q9k_pid_alloc_init`, `q9k_proc_next_pid`,
+  `q9k_proc_pid_valid`), Zustands-, Wait- und Privilegien-Helfer (`q9k_proc_is_live`,
+  `q9k_proc_can_wait`, `q9k_proc_state_name`, `q9k_proc_is_child_match`,
+  `q9k_proc_is_superuser`, `q9k_proc_can_control`, `q9k_proc_exit_trap_status`) sowie
+  Prozess-Speicherblockliste (`Q9K_ProcMemBlock`, `q9k_proc_mem_add`, `q9k_proc_mem_remove`);
+  genutzt von `kernel_x86` (`q9x86_proc.{h,c}`), bereit für `kernel_68k` / `kernel_arm64`.
 
 ## Linkage-Modi und Einbindung der drei Kernel
 
@@ -165,6 +172,6 @@ Das Testskript kompiliert und startet `tests/test_q9k_modcheck.c`, `tests/test_q
 `tests/test_q9k_bitmap.c`, `tests/test_q9k_fmt.c`, `tests/test_q9k_time.c`,
 `tests/test_q9k_sched.c`, `tests/test_q9k_event.c`, `tests/test_q9k_sig.c`,
 `tests/test_q9k_sema.c`, `tests/test_q9k_alarm.c`, `tests/test_q9k_trace.c`,
-`tests/test_q9k_irqtab.c` und `tests/test_q9k_lock.c` mit
+`tests/test_q9k_irqtab.c`, `tests/test_q9k_lock.c` und `tests/test_q9k_proc.c` mit
 `-Wall -Wextra -Werror -pedantic` in jeweils sechs Konfigurationen: C89 und C11, mit externer
 Linkage, `Q9K_HEADER_ONLY` und `Q9K_NO_STDINT`.

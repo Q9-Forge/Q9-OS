@@ -114,6 +114,13 @@ All files, macros and functions in this directory use the `q9k_` / `Q9K_` prefix
   `Q9K_LockWaiter`, `q9k_lock_init`, `q9k_lock_try_acquire`, `q9k_lock_acquire_or_enqueue`,
   `q9k_lock_release`, `q9k_lock_handoff`, `q9k_lock_remove_waiter`); used by `kernel_x86`
   (`q9x86_lock.c`) and ready for `kernel_68k` / `kernel_arm64`.
+- `q9k_proc.h` / `q9k_proc.c`: target-independent process states (`Q9K_PROC_*`), wrap-safe
+  16-bit PID allocator (`Q9K_PidAlloc`, `q9k_pid_alloc_init`, `q9k_proc_next_pid`,
+  `q9k_proc_pid_valid`), state/wait/privilege helpers (`q9k_proc_is_live`, `q9k_proc_can_wait`,
+  `q9k_proc_state_name`, `q9k_proc_is_child_match`, `q9k_proc_is_superuser`,
+  `q9k_proc_can_control`, `q9k_proc_exit_trap_status`) and per-process memory block tracking
+  (`Q9K_ProcMemBlock`, `q9k_proc_mem_add`, `q9k_proc_mem_remove`); used by `kernel_x86`
+  (`q9x86_proc.{h,c}`) and ready for `kernel_68k` / `kernel_arm64`.
 
 ## Linkage Modes and Kernel Integration
 
@@ -160,6 +167,6 @@ The test script compiles and runs `tests/test_q9k_modcheck.c`, `tests/test_q9k_s
 `tests/test_q9k_bitmap.c`, `tests/test_q9k_fmt.c`, `tests/test_q9k_time.c`,
 `tests/test_q9k_sched.c`, `tests/test_q9k_event.c`, `tests/test_q9k_sig.c`,
 `tests/test_q9k_sema.c`, `tests/test_q9k_alarm.c`, `tests/test_q9k_trace.c`,
-`tests/test_q9k_irqtab.c` and `tests/test_q9k_lock.c` with
+`tests/test_q9k_irqtab.c`, `tests/test_q9k_lock.c` and `tests/test_q9k_proc.c` with
 `-Wall -Wextra -Werror -pedantic` in six configurations each: C89 and C11, with external
 linkage, `Q9K_HEADER_ONLY`, and `Q9K_NO_STDINT`.
