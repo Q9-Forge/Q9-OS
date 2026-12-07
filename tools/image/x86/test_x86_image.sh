@@ -2,14 +2,14 @@
 #--------------------------------------------------------------------------------------------------
 # File:         test_x86_image.sh
 #
-# Description:  Automated QEMU smoke test for the pure Q9 x86 image (steps 1 + 2): builds the
-#               release kernel, all 23 bootfile Q9 modules and the RBF IDE disk.img (with
-#               /dd/CMDS/hello and /dd/SYS), boots in qemu-system-i386, drives q9sh over COM1
-#               and verifies console, fork/wait, /n0, /pipe pipelines, /dd RBF filesystem ops
-#               (dir, makdir, chd, create/write, list, copy, del), dynamic Q$Load from /dd/CMDS,
-#               and clean shutdown with a strict timeout.
+# Description:  Automated QEMU smoke test for the pure Q9 x86 image (steps 1 + 2 + 3): builds the
+#               release kernel, 23 bootfile Q9 modules and RBF IDE disk.img (with /dd/CMDS/{hello,
+#               ident,date,tmode,login,tsmon} and /dd/SYS/{motd,startup,password}), boots in
+#               qemu-system-i386, drives q9sh over COM1 and verifies startup script execution,
+#               console, fork/wait, /n0, /pipe pipelines, /dd RBF ops, dynamic Q$Load, ident,
+#               date, tmode, tsmon + login and clean shutdown with a strict timeout.
 # Owner:        gud / afoe
-# Version:      0.11
+# Version:      0.12
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -19,6 +19,7 @@
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-12-07| 0.10| Initial version for pure Q9 x86 image                                    | gud
 # 26-12-07| 0.11| Add /pipe, /dd RBF+ATA, file commands, and Q$Load checks (step 2)        | gud
+# 26-12-07| 0.12| Add startup, ident, date, tmode, tsmon/login checks (step 3)             | gud
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh tools/image/x86/test_x86_image.sh [work-directory]
@@ -26,7 +27,7 @@ set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 work=${1:-/tmp/q9x86-image-test}
-timeout_sec=${Q9X_QEMU_TIMEOUT:-30}
+timeout_sec=${Q9X_QEMU_TIMEOUT:-40}
 [ -d /opt/homebrew/bin ] && PATH="/opt/homebrew/bin:$PATH"
 
 rm -rf "$work"
@@ -51,11 +52,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Wait until q9sh prompt appears (max 10s), then feed commands paced over COM1.
+# Wait until q9sh prompt appears after /dd/SYS/startup (max 15s), then feed commands paced over COM1.
 (
     exec 3> "$work/com1.in"
     i=0
-    while [ "$i" -lt 100 ]; do
+    while [ "$i" -lt 150 ]; do
         if grep -q "q9\$ " "$work/serial.log" 2>/dev/null; then
             break
         fi
@@ -85,10 +86,23 @@ trap cleanup EXIT
         "del note.txt" \
         "list note.txt" \
         "hello" \
+        "ident /dd/CMDS/hello" \
+        "ident -m ioman" \
+        "date -t" \
+        "tmode" \
+        "tmode -echo" \
+        "tmode" \
+        "tmode echo" \
+        "tsmon -1" \
+        "" \
+        "guest" \
+        "q9" \
+        "echo inside login shell" \
+        "exit" \
         "exit"
     do
         printf '%s\r' "$cmd" >&3
-        sleep 0.3
+        sleep 0.35
     done
     sleep 1
     exec 3>&-
@@ -166,7 +180,7 @@ else
     echo "ok    /n0 redirection discarded stdout cleanly"
 fi
 
-# Step 2 checks: pipe_x86 + rbf_x86 + ata_x86 + file commands + Q$Load
+# Step 2 checks (11)
 check "mdir lists pipeman"                      "  pipeman ("
 check "mdir lists rbf"                          "  rbf ("
 check "mdir lists ata"                          "  ata ("
@@ -184,8 +198,20 @@ check "dir shows note.txt and copy.txt"         "  copy.txt"
 check "del removed note.txt (error 216 PNNF)"   "list: cannot open note.txt (error 216)"
 check "dynamic Q\$Load + exec /dd/CMDS/hello"   "hello from /dd/CMDS/hello (loaded from RBF disk)"
 
+# Step 3 checks (10): startup, ident, date, tmode, tsmon + login
+check "/dd/SYS/startup executed at boot"        "Q9-OS/x86 startup complete"
+check "ident /dd/CMDS/hello reports module"     "Module:        hello"
+check "ident -m ioman reports module"           "Module:        ioman"
+check "ident verifies header parity OK"         "Header parity: OK"
+check "date -t prints date and ticks"           "(ticks "
+check "tmode shows default SCF echo on"         "scf options: echo alf bse -upc"
+check "tmode -echo disables SCF echo"           "scf options: -echo alf bse -upc"
+check "tsmon prompts for login"                 "Q9-OS/x86 tsmon: press Enter to login"
+check "login authenticates guest via password"  "Logged in as guest"
+check "login sub-shell executes command"        "inside login shell"
+
 if [ "$fail" -ne 0 ]; then
     echo "PURE Q9 X86 IMAGE TEST FAILED" >&2
     exit 1
 fi
-echo "ALL TESTS OK (pure Q9 x86 image: 32/32 checks passed)"
+echo "ALL TESTS OK (pure Q9 x86 image: 42/42 checks passed)"
