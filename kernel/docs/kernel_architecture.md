@@ -4,7 +4,7 @@ German version: [kernel_architecture_de.md](kernel_architecture_de.md)
 
 Status: version 0.2 (2026-12-06). **MUST**, **MUST NOT**, **SHOULD** and **MAY** are normative;
 **open** marks matters still to be decided. The stateless foundation and kernel-policy layer in
-`kernel/kernel_common/` (20 components, 17 host test suites / 102 C89/C11 configurations) is
+`kernel/kernel_common/` (21 components, 18 host test suites / 108 C89/C11 configurations) is
 implemented and wired across `kernel_68k`, `kernel_x86` and `kernel_arm64`.
 
 ## 1. Purpose
@@ -244,7 +244,7 @@ Order and progress:
 3. Shared little-endian module validation, init parser and module directory (`q9k_module`,
    `q9k_initmod`, `q9k_moddir`) — **done** (`kernel_arm64/build.sh` compiles zero `kernel_x86/*.c`).
 4. Kernel policy & diagnostics building blocks (`q9k_time`, `q9k_sched`, `q9k_event`, `q9k_sig`,
-   `q9k_sema`, `q9k_alarm`, `q9k_trace`) — **done**.
+   `q9k_sema`, `q9k_alarm`, `q9k_trace`, `q9k_irqtab`) — **done**.
 5. Final P0 process/thread, lock order and I/O boundary decisions — **open**.
 6. Shared process/thread lifecycle, waits and `ioman_common` — **open**.
 7. MMU policy of the init module — **open**.
@@ -273,8 +273,8 @@ while parts move, but no single CPU implementation decides them on its own.
 
 ## 22. Implemented `kernel_common/` modules and verified ABI boundaries
 
-The stateless foundation and kernel-policy layer in `kernel/kernel_common/` (20 components) is
-implemented and verified across 17 host test suites in 6 C89/C11 configurations each (102 test
+The stateless foundation and kernel-policy layer in `kernel/kernel_common/` (21 components) is
+implemented and verified across 18 host test suites in 6 C89/C11 configurations each (108 test
 runs, `-Wall -Wextra -Werror -pedantic`, external, `Q9K_HEADER_ONLY` and `Q9K_NO_STDINT`). As a
 key decoupling milestone, `kernel/kernel_arm64/build.sh` now compiles **zero** `.c` files from
 `kernel/kernel_x86/`.
@@ -301,6 +301,7 @@ key decoupling milestone, `kernel/kernel_arm64/build.sh` now compiles **zero** `
 | `q9k_sema` | Semaphore count/state transitions & `Q9K_QLink`-backed `Q9K_Sema` (`Q$Sema`) | 68k, x86 (ready for ARM64) |
 | `q9k_alarm` | Countdown/cyclic step, unsigned wrap-safe deadline & abs-to-ticks (`Q$Alarm`) | 68k, x86 (ready for ARM64) |
 | `q9k_trace` | 12-byte big-endian trace wire format, event filter & `Q9K_RingBuf` lost formatter | 68k (ready for x86/ARM64) |
+| `q9k_irqtab` | Priority-ordered `Q$Irq` polling table, conflict rules & vector dispatch | x86 (ready for 68k/ARM64) |
 
 ### Verified ABI boundaries kept in target adapters
 

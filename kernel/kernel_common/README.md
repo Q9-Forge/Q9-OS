@@ -101,6 +101,12 @@ All files, macros and functions in this directory use the `q9k_` / `Q9K_` prefix
   filter (`Q9K_TraceFilter` / `q9k_trace_should_log`), control record builders (`LOST`,
   `PROCINFO`, `TIMEBASE`), and `Q9K_RingBufLostFmt` callback (`q9k_trace_lost_formatter`);
   used by `kernel_68k` (`q9m68k_trace.c`) and ready for `kernel_x86` / `kernel_arm64`.
+- `q9k_irqtab.h` / `q9k_irqtab.c`: target-independent, priority-ordered interrupt polling table
+  (`Q$Irq` semantics: `Q9K_IrqTable`, `q9k_irqtab_init`, `q9k_irqtab_add`, `q9k_irqtab_remove`,
+  `q9k_irqtab_count`, `q9k_irqtab_find`, `q9k_irqtab_dispatch`), enforcing exclusive priority 0,
+  single priority 1, stable FIFO ordering for equal priorities, compact removal and
+  claim-on-first-match dispatch; used by `kernel_x86` (`q9x86_irqtab.c`) and ready for
+  `kernel_68k` / `kernel_arm64`.
 
 ## Linkage Modes and Kernel Integration
 
@@ -146,6 +152,7 @@ The test script compiles and runs `tests/test_q9k_modcheck.c`, `tests/test_q9k_s
 `tests/test_q9k_moddir.c`, `tests/test_q9k_ringbuf.c`, `tests/test_q9k_date.c`,
 `tests/test_q9k_bitmap.c`, `tests/test_q9k_fmt.c`, `tests/test_q9k_time.c`,
 `tests/test_q9k_sched.c`, `tests/test_q9k_event.c`, `tests/test_q9k_sig.c`,
-`tests/test_q9k_sema.c`, `tests/test_q9k_alarm.c` and `tests/test_q9k_trace.c` with
+`tests/test_q9k_sema.c`, `tests/test_q9k_alarm.c`, `tests/test_q9k_trace.c` and
+`tests/test_q9k_irqtab.c` with
 `-Wall -Wextra -Werror -pedantic` in six configurations each: C89 and C11, with external
 linkage, `Q9K_HEADER_ONLY`, and `Q9K_NO_STDINT`.

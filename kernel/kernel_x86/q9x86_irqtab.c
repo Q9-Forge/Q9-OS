@@ -1,12 +1,12 @@
 //-------------------------------------------------------------------------------------------------
 // File:         q9x86_irqtab.c
 //
-// Description:  Q$Irq: interrupt routine lists of device drivers and system modules, kept in the
-//               Q9/x86 layout (one list per vector at Q9X_OG_IRQ_TABLE, 14-byte nodes sorted
-//               by priority, a shared end node of priority 0xFFFF), and the call of these routines
-//               when the vector is raised.
+// Description:  Q$Irq: interrupt routine lists of device drivers and system modules on Q9/x86.
+//               Delegates priority-ordered table management, conflict checks, add/remove and
+//               vector dispatch to kernel_common/q9k_irqtab while keeping x86 register-ABI
+//               dispatch (Q9X_NativeIrq) and the Q9X_OG_IRQ_TABLE_PTR publication local.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Comments: error names instead of numbers, named offsets, wording         | cla
+// 26-12-07| 0.12| Delegate table management and dispatch to kernel_common/q9k_irqtab       | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_irqtab.h"
@@ -24,7 +25,7 @@
 #include "q9x86_sysglob.h"
 
 /*
- * Rules taken over from the Q9 interface:
+ * Rules enforced by kernel_common/q9k_irqtab:
  *   - priority 0 claims a vector exclusively: it is refused when any
  *     routine is installed, and nothing can be added after it;
  *   - two routines of priority 1 cannot share a vector;
@@ -36,63 +37,44 @@
  * interrupt stack with interrupts enabled.
  */
 
-static uint8_t *end_node;       /* shared last node of every list */
+#define Q9X_IRQ_MAX_ENTRIES 64U
+
+static uint8_t *end_node;                   /* shared last node in os_globals layout */
+static Q9K_IrqEntry irq_slots[Q9X_IRQ_MAX_ENTRIES];
+static Q9K_IrqTable irq_table;
+
+/* Dispatch context passed from Q9X_IrqPoll to irq_dispatch_x86. */
+typedef struct {
+    Q9X_TrapFrame *frame;
+    uint32_t vector;
+    int is_irq;
+} Q9X_IrqPollCtx;
 
 //-------------------------------------------------------------------------------------------------
-// Function:     node_next
-// Description:  Next node of a routine list.
-// Parameter:    const uint8_t *node              directory node
-// Return:       uint8_t *                        next node
+// Function:     irq_dispatch_x86
+// Description:  x86 native ABI dispatch callback invoked by q9k_irqtab_dispatch for each
+//               registered handler on the active vector. Hardware vectors receive their statics
+//               in EAX and EBX; all others receive EAX of the interrupted context.
+// Parameter:    const Q9K_IrqEntry *entry        installed IRQ table entry
+//               void *ctx                        pointer to Q9X_IrqPollCtx
+// Return:       int                              1 when the handler claimed the interrupt, else 0
 //-------------------------------------------------------------------------------------------------
-static uint8_t *node_next(const uint8_t *node)
+static int irq_dispatch_x86(const Q9K_IrqEntry *entry, void *ctx)
 {
-    return (uint8_t *)Q9X_PbGet32(node, Q9X_IRQN_NEXT);
-}
+    const Q9X_IrqPollCtx *p = (const Q9X_IrqPollCtx *)ctx;
+    uint32_t routine = (uint32_t)entry->service;
+    uint32_t statics = (uint32_t)entry->data;
 
-//-------------------------------------------------------------------------------------------------
-// Function:     node_priority
-// Description:  Priority of a routine list node.
-// Parameter:    const uint8_t *node              directory node
-// Return:       uint16_t                         priority
-//-------------------------------------------------------------------------------------------------
-static uint16_t node_priority(const uint8_t *node)
-{
-    return Q9X_PbGet16(node, Q9X_IRQN_PRIORITY);
-}
-
-//-------------------------------------------------------------------------------------------------
-// Function:     list_head
-// Description:  First node of a vector's list.
-// Parameter:    uint32_t vector                  interrupt vector
-// Return:       uint8_t *                        first node
-//-------------------------------------------------------------------------------------------------
-static uint8_t *list_head(uint32_t vector)
-{
-    return (uint8_t *)Q9X_PbGet32(Q9X_g.os_globals,
-                                  Q9X_OG_IRQ_TABLE + 4U * vector);
-}
-
-//-------------------------------------------------------------------------------------------------
-// Function:     link_after
-// Description:  Make node follow prev (prev NULL: node becomes the list head).
-// Parameter:    uint32_t vector                  interrupt vector
-//               uint8_t *prev                    node before, NULL = list head
-//               uint8_t *node                    directory node
-// Return:       void                             Nothing.
-//-------------------------------------------------------------------------------------------------
-static void link_after(uint32_t vector, uint8_t *prev, uint8_t *node)
-{
-    if (prev == NULL)
-        Q9X_PbPut32(Q9X_g.os_globals, Q9X_OG_IRQ_TABLE + 4U * vector,
-                    (uint32_t)node);
-    else
-        Q9X_PbPut32(prev, Q9X_IRQN_NEXT, (uint32_t)node);
+    return Q9X_NativeIrq(routine, statics,
+                         p->is_irq ? statics : p->frame->eax,
+                         p->frame, p->vector) != Q9_ERR_NOTME;
 }
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9X_IrqTableInit
-// Description:  Allocate the end node, let every vector's list consist of it alone and publish the
-//               table address at Q9X_OG_IRQ_TABLE_PTR.
+// Description:  Initialize the shared Q9K_IrqTable backing store, allocate the os_globals end
+//               node, point every os_globals vector slot at it, and publish the table address
+//               at Q9X_OG_IRQ_TABLE_PTR.
 // Parameter:    void                             no parameter
 // Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_MEMFUL.
 //-------------------------------------------------------------------------------------------------
@@ -107,84 +89,11 @@ uint32_t Q9X_IrqTableInit(void)
     Q9X_PbPut32(end_node, Q9X_IRQN_STATICS, (uint32_t)end_node);
     Q9X_PbPut16(end_node, Q9X_IRQN_PRIORITY, (uint16_t)Q9X_IRQN_LAST);
     for (vector = 0U; vector < Q9X_IRQ_VECTORS; ++vector)
-        link_after(vector, NULL, end_node);
+        Q9X_PbPut32(Q9X_g.os_globals, Q9X_OG_IRQ_TABLE + 4U * vector,
+                    (uint32_t)end_node);
     Q9X_OsGlobalsPut32(Q9X_OG_IRQ_TABLE_PTR,
                        (uint32_t)(Q9X_g.os_globals + Q9X_OG_IRQ_TABLE));
-    return Q9_ERR_OK;
-}
-
-//-------------------------------------------------------------------------------------------------
-// Function:     irq_install
-// Description:  Insert a routine into a vector's list according to its priority.
-// Parameter:    uint32_t vector                  vector number (from the Q$Irq block)
-//               uint16_t priority                priority of the routine (from the Q$Irq block)
-//               uint32_t entry                   address of the routine
-//               uint32_t statics                 static storage, passed in EBX
-// Return:       uint32_t                         Q9_ERR_OK, Q9_ERR_VCTBSY or Q9_ERR_MEMFUL.
-//-------------------------------------------------------------------------------------------------
-static uint32_t irq_install(uint32_t vector, uint16_t priority,
-                            uint32_t entry, uint32_t statics)
-{
-    uint8_t *prev = NULL;
-    uint8_t *node = list_head(vector);
-    uint8_t *added;
-
-    /* Skip leading end-priority nodes that are not the last one. */
-    while (node_priority(node) == Q9X_IRQN_LAST && node_next(node) != NULL) {
-        prev = node;
-        node = node_next(node);
-    }
-    if (priority != Q9X_IRQN_LAST) {
-        uint16_t first = node_priority(node);
-
-        if (first == 0U || (first == 1U && priority == 1U) ||
-            (priority == 0U && node_next(node) != NULL))
-            return Q9_ERR_VCTBSY;
-    }
-
-    added = Q9X_KAlloc(Q9X_IRQN_SIZE);
-    if (added == NULL)
-        return Q9_ERR_MEMFUL;
-    Q9X_PbPut32(added, Q9X_IRQN_ENTRY, entry);
-    Q9X_PbPut32(added, Q9X_IRQN_STATICS, statics);
-    Q9X_PbPut16(added, Q9X_IRQN_PRIORITY, priority);
-
-    /* Ordinary priorities: behind all routines of equal or lower value. */
-    if (priority != 0U && priority != Q9X_IRQN_LAST) {
-        while (node_priority(node) <= priority) {
-            prev = node;
-            node = node_next(node);
-        }
-    }
-    Q9X_PbPut32(added, Q9X_IRQN_NEXT, (uint32_t)node);
-    link_after(vector, prev, added);
-    return Q9_ERR_OK;
-}
-
-//-------------------------------------------------------------------------------------------------
-// Function:     irq_remove
-// Description:  Take the routine with the given statics out of a vector's list.
-// Parameter:    uint32_t vector                  vector number
-//               uint32_t statics                 statics the routine was installed with
-// Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_PARAM when no such routine is
-//                                                installed.
-//-------------------------------------------------------------------------------------------------
-static uint32_t irq_remove(uint32_t vector, uint32_t statics)
-{
-    uint8_t *prev = NULL;
-    uint8_t *node = list_head(vector);
-
-    while (node_next(node) != NULL &&
-           Q9X_PbGet32(node, Q9X_IRQN_STATICS) != statics) {
-        prev = node;
-        node = node_next(node);
-    }
-    if (Q9X_PbGet32(node, Q9X_IRQN_STATICS) != statics)
-        return Q9_ERR_PARAM;
-    link_after(vector, prev, node_next(node));
-    return Q9X_ArenaFree(&Q9X_g.arena, node,
-                         (Q9X_IRQN_SIZE + Q9X_ARENA_GRANULE - 1U)
-                         & ~(Q9X_ARENA_GRANULE - 1U));
+    return q9k_irqtab_init(&irq_table, irq_slots, Q9X_IRQ_MAX_ENTRIES);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -201,27 +110,32 @@ uint32_t Q9X_IrqService(uint8_t *block, void *context)
     uint32_t vector = Q9X_PbGet16(block, Q9X_IRQ_VECTOR) & 0xFFU;
     uint32_t entry = Q9X_PbGet32(block, Q9X_IRQ_ENTRY);
     uint32_t statics = Q9X_PbGet32(block, Q9X_IRQ_STATICS);
+    uint16_t priority = Q9X_PbGet16(block, Q9X_IRQ_PRIORITY);
+    Q9K_IrqEntry item;
 
     (void)context;
     if (end_node == NULL)
         return Q9_ERR_UNKSVC;
 #ifdef Q9X_TRACE
     Q9X_KPrintf("Q9X: trace: Q$Irq vector %x priority %u routine %08x "
-                "statics %08x\n", vector,
-                (uint32_t)Q9X_PbGet16(block, Q9X_IRQ_PRIORITY), entry, statics);
+                "statics %08x\n", vector, (uint32_t)priority, entry, statics);
 #endif
     if (entry == 0U)
-        return irq_remove(vector, statics);
-    return irq_install(vector, Q9X_PbGet16(block, Q9X_IRQ_PRIORITY),
-                       entry, statics);
+        return q9k_irqtab_remove(&irq_table, vector, (uintptr_t)0U,
+                                 (uintptr_t)statics);
+    item.vector = vector;
+    item.priority = priority;
+    item.flags = 0U;
+    item.service = (uintptr_t)entry;
+    item.data = (uintptr_t)statics;
+    item.port = (uintptr_t)0U;
+    return q9k_irqtab_add(&irq_table, &item);
 }
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9X_IrqPoll
-// Description:  Call the routines installed for a vector in list order until one claims the
-//               interrupt (result other than QErr$NotMe). Routines of the hardware vectors get
-//               their statics in EAX and EBX (PIC dispatch), all others EAX of the interrupted
-//               context.
+// Description:  Call the routines installed for a vector in priority order until one claims the
+//               interrupt (result other than QErr$NotMe).
 // Parameter:    Q9X_TrapFrame *frame             register frame of the interrupted context
 //               uint32_t vector                  vector number
 // Return:       int                              Q9X_IRQ_NONE, Q9X_IRQ_HANDLED or
@@ -229,24 +143,14 @@ uint32_t Q9X_IrqService(uint8_t *block, void *context)
 //-------------------------------------------------------------------------------------------------
 int Q9X_IrqPoll(Q9X_TrapFrame *frame, uint32_t vector)
 {
-    uint8_t *node;
-    int is_irq = vector >= Q9X_VEC_IRQ_BASE &&
-        vector < Q9X_VEC_IRQ_BASE + Q9X_VEC_IRQ_COUNT;
-    int called = 0;
+    Q9X_IrqPollCtx ctx;
 
     if (end_node == NULL)
         return Q9X_IRQ_NONE;
-    for (node = list_head(vector & 0xFFU); node != NULL && node != end_node;
-         node = node_next(node)) {
-        uint32_t entry = Q9X_PbGet32(node, Q9X_IRQN_ENTRY);
-        uint32_t statics = Q9X_PbGet32(node, Q9X_IRQN_STATICS);
-
-        if (entry == 0U)
-            continue;
-        called = 1;
-        if (Q9X_NativeIrq(entry, statics, is_irq ? statics : frame->eax,
-                          frame, vector) != Q9_ERR_NOTME)
-            return Q9X_IRQ_HANDLED;
-    }
-    return called ? Q9X_IRQ_UNCLAIMED : Q9X_IRQ_NONE;
+    ctx.frame = frame;
+    ctx.vector = vector;
+    ctx.is_irq = vector >= Q9X_VEC_IRQ_BASE &&
+        vector < Q9X_VEC_IRQ_BASE + Q9X_VEC_IRQ_COUNT;
+    return q9k_irqtab_dispatch(&irq_table, vector & 0xFFU,
+                               irq_dispatch_x86, &ctx);
 }
