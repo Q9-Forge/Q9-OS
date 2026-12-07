@@ -4,7 +4,7 @@
 // Description:  Position-independent user-state runtime for pure Q9 x86 programs: Q9/x86 I/O and
 //               kernel system call wrappers plus freestanding string and formatting helpers.
 // Owner:        gud / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image                                    | gud
+// 26-12-07| 0.11| Add q9_chgdir, q9_makdir, q9_delete, q9_seek, q9_load (step 2)           | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9rt_x86.h"
@@ -210,6 +211,67 @@ int32_t q9_writln(uint32_t path, const void *buf, uint32_t count)
     put32(b, Q9_IO_WRITLN_COUNT, count);
     err = q9rt_syscall(b);
     return err != 0U ? -(int32_t)err : (int32_t)get32(b, Q9_IO_WRITLN_COUNT);
+}
+
+int32_t q9_seek(uint32_t path, uint32_t pos)
+{
+    uint8_t b[24];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_IO_SEEK, 1U, Q9_IO_SEEK_SIZE);
+    put32(b, Q9_IO_SEEK_PATH, path);
+    put32(b, Q9_IO_SEEK_OFFSET, pos);
+    err = q9rt_syscall(b);
+    return err != 0U ? -(int32_t)err : 0;
+}
+
+int32_t q9_chgdir(const char *name, uint16_t mode)
+{
+    uint8_t b[24];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_IO_CHGDIR, 1U, Q9_IO_CHGDIR_SIZE);
+    put32(b, Q9_IO_CHGDIR_NAME, (uint32_t)(uintptr_t)name);
+    put16(b, Q9_IO_CHGDIR_MODE, mode);
+    err = q9rt_syscall(b);
+    return err != 0U ? -(int32_t)err : 0;
+}
+
+int32_t q9_makdir(const char *name, uint16_t mode, uint32_t perm)
+{
+    uint8_t b[32];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_IO_MAKDIR, 1U, Q9_IO_MAKDIR_SIZE);
+    put32(b, Q9_IO_MAKDIR_NAME, (uint32_t)(uintptr_t)name);
+    put16(b, Q9_IO_MAKDIR_MODE, mode);
+    put32(b, Q9_IO_MAKDIR_PERM, perm);
+    err = q9rt_syscall(b);
+    return err != 0U ? -(int32_t)err : 0;
+}
+
+int32_t q9_delete(const char *name, uint16_t mode)
+{
+    uint8_t b[24];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_IO_DELETE, 1U, Q9_IO_DELETE_SIZE);
+    put32(b, Q9_IO_DELETE_NAME, (uint32_t)(uintptr_t)name);
+    put16(b, Q9_IO_DELETE_MODE, mode);
+    err = q9rt_syscall(b);
+    return err != 0U ? -(int32_t)err : 0;
+}
+
+int32_t q9_load(const char *name, uint32_t mode)
+{
+    uint8_t b[Q9X_PB_MAXSIZE];
+    uint32_t err;
+
+    pb_init(b, sizeof(b), Q9_SVC_LOAD, 1U, Q9X_PB_MAXSIZE);
+    put32(b, Q9X_LOAD_NAME, (uint32_t)(uintptr_t)name);
+    put32(b, Q9X_LOAD_MODE, mode);
+    err = q9rt_syscall(b);
+    return err != 0U ? -(int32_t)err : 0;
 }
 
 int32_t q9_fork(const char *name, const char *params, uint32_t parsize, uint16_t paths)
