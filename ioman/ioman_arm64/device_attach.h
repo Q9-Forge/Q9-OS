@@ -31,7 +31,7 @@ static int attach_device(struct state *s, const char *pathname)
 {
     struct q9a_io_dependencies *deps = &s->deps;
     if (!pathname || pathname[0] != '/' || !deps->link_module || !deps->unlink_module) return -225;
-    if ((s->attached && same_device(s->device_name,pathname)) || remote_named(s,pathname)) return 0;
+    if ((s->pipe_attached && same_device(s->pipe_name,pathname)) || (s->attached && same_device(s->device_name,pathname)) || remote_named(s,pathname)) return 0;
     char name[33]; name[0]='/'; unsigned int i;
     for (i=1;i<sizeof(name)-1 && pathname[i] && pathname[i]!='/';i++) {
         char c=pathname[i]; if(c>='A'&&c<='Z') c+='a'-'A';
@@ -71,6 +71,28 @@ static int attach_device(struct state *s, const char *pathname)
         s->device_mode=config.device.mode;
         if(q9ioman_register_backend(&s->manager,s->device_name,&s->term_backend,s)) goto invalid;
         s->attached=1;
+    } else if(kind==2) {
+        struct q9a_pipe_descriptor config;
+        if(s->pipe_attached || !q9a_pipe_descriptor_parse(&descriptor,&config)) goto invalid;
+        if(deps->link_module(deps->module_context,config.manager,13,&manager) ||
+           !callable(&manager,(uintptr_t)manager.image+manager.entry)) goto invalid;
+        void *state=deps->allocate(Q9_PIPE_STATE_SIZE);if(!state) goto invalid;
+        struct q9_pipe_services services={deps->allocate,deps->release};
+        struct q9_pipe_ops ops={0};q9_pipe_init_fn init=(q9_pipe_init_fn)(uintptr_t)(manager.image+manager.entry);
+        if(init(state,Q9_PIPE_STATE_SIZE,config.capacity,&services,&ops) || ops.abi!=Q9_PIPE_ABI ||
+           !callable(&manager,(uintptr_t)ops.open) || !callable(&manager,(uintptr_t)ops.reference) ||
+           !callable(&manager,(uintptr_t)ops.close) || !callable(&manager,(uintptr_t)ops.remove) ||
+           !callable(&manager,(uintptr_t)ops.submit) || !callable(&manager,(uintptr_t)ops.cancel) ||
+           !callable(&manager,(uintptr_t)ops.poll) || !callable(&manager,(uintptr_t)ops.status) ||
+           !callable(&manager,(uintptr_t)ops.notification) || !callable(&manager,(uintptr_t)ops.exit) ||
+           !callable(&manager,(uintptr_t)ops.info)) {
+            deps->release(state,Q9_PIPE_STATE_SIZE);goto invalid;
+        }
+        memcpy(s->pipe_name,name,i+1);
+        if(q9ioman_register_backend(&s->manager,s->pipe_name,&s->pipe_backend,s)) {
+            deps->release(state,Q9_PIPE_STATE_SIZE);goto invalid;
+        }
+        s->pipe_state=state;s->pipe=ops;s->pipe_attached=1;
     } else if(kind==1) {
         struct q9a_block_descriptor config;
         if(!q9a_block_descriptor_parse(&descriptor,&config)) goto invalid;

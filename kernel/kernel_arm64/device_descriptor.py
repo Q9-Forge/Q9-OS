@@ -122,3 +122,23 @@ def build_remote_descriptor(config):
     struct.pack_into('<I',image,36,entry)
     image+=bytes((-(len(image)+4))%16+4)
     return seal(image)
+
+
+def build_pipe_descriptor(config):
+    if set(config)!={'name','manager','capacity'}: raise ValueError('invalid pipe descriptor keys')
+    for field in ('name','manager'):
+        if not isinstance(config[field],str) or not re.fullmatch('[a-z][a-z0-9]{0,30}',config[field]):
+            raise ValueError('invalid pipe '+field)
+    if type(config['capacity']) is not int or not 64<=config['capacity']<=65536:
+        raise ValueError('invalid pipe buffer capacity')
+    entry=88;image=bytearray(entry+72)
+    manager=len(image);image+=config['manager'].encode()+b'\0'
+    name=len(image);image+=config['name'].encode()+b'\0'
+    struct.pack_into('<QHHHHIIHH',image,entry,0,0,0,2,3,manager,0,3,0)
+    struct.pack_into('<8I',image,entry+40,1,72,config['capacity'],0,0,0,0,0)
+    struct.pack_into('<HHI',image,0,MODULE_SYNC,FORMAT_REVISION,0)
+    struct.pack_into('<I',image,12,name)
+    struct.pack_into('<HHHH',image,16,0x111,0x0f01,0x8000,1)
+    struct.pack_into('<I',image,36,entry)
+    image+=bytes((-(len(image)+4))%16+4)
+    return seal(image)

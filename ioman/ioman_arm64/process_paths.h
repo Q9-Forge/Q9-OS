@@ -26,7 +26,7 @@ static int close_local(struct state *s, struct process_paths *p, unsigned int lo
         if(path->backend==&s->term_backend) s->deps.console.cancel(s->deps.console_state,path->backend_path);
     }
     if(s->references[system]>1) {
-        p->paths[local]=0;s->references[system]--;return 0;
+        pipe_reference(s,system,-1);p->paths[local]=0;s->references[system]--;return 0;
     }
     s->error=0;
     Q9IOMAN_Status code=q9ioman_close(&s->manager,system);
@@ -39,7 +39,7 @@ static void cancel_reads(void *ctx, uint32_t pid)
     struct state *s = ctx;
     struct process_paths *p=find(s,pid);
     if(p) {
-        cancel_remote(s,p);
+        cancel_pipe(s,p);cancel_remote(s,p);
         clear_chdir_name(s,p);
         if(p->chdir_system) {
             unsigned int old=s->exiting;s->exiting=1;
@@ -57,7 +57,7 @@ static void exit_process(void *ctx, uint32_t pid)
 {
     struct state *s = ctx; struct process_paths *p = find(s, pid);
     if (!p) return;
-    cancel_reads(ctx,pid);s->exiting=1;
+    cancel_reads(ctx,pid);if(s->pipe_attached) s->pipe.exit(s->pipe_state,pid);s->exiting=1;
     if(p->chdir_system) (void)q9ioman_close(&s->manager,p->chdir_system);
     for (unsigned int i = 0; i < 32; i++) if (p->paths[i]) (void)close_local(s, p, i);
     s->exiting=0;s->processes[pid-1]=0;
@@ -93,7 +93,7 @@ static int fork_process(void *ctx, uint32_t pid, uint32_t parent, const char *in
     }
     p->pid = pid; s->processes[pid-1]=p;
     if (source) {
-        for (unsigned int i = 0; i < inherit_count; i++) { p->paths[i] = source->paths[i]; if (p->paths[i]) s->references[p->paths[i]]++; }
+        for (unsigned int i = 0; i < inherit_count; i++) { p->paths[i] = source->paths[i]; if (p->paths[i]) { s->references[p->paths[i]]++;pipe_reference(s,p->paths[i],1); } }
     }
     return 0;
 }

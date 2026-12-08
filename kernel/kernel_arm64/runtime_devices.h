@@ -53,12 +53,14 @@ static int instantiate_io_module(void *context,const struct q9a_module_view *vie
     *out=(struct q9a_native_allocation){{(void *)base,(q9a_driver_entry)(uintptr_t)(m->module+m->info.exec_offset)},allocation,size};
     return 0;
 }
+static int io_signal(uint32_t pid,uint32_t code)
+{ struct process *p=find_process(pid);return p?queue_signal(p,code):-224; }
 static void start_ioman(void)
 {
     struct q9a_io_dependencies deps = {.switch_fiber=q9a_switch_fiber,.counter=counter,.allocate=system_allocate, .release=system_release, .link_module = link_io_module,
         .unlink_module=unlink_io_module,.instantiate=instantiate_io_module,.path_limit=init_config.paths,.remote_count=Q9A_REMOTE_DEVICES,
         .services={Q9A_DRIVER_ABI,0,q9a_early_putchar},.boot_context=q9a_boot_context(),.system_device=init_config.system_device};
-    deps.services.mailbox=q9a_firmware_call;
+    deps.services.mailbox=q9a_firmware_call;deps.send_signal=io_signal;
     Q9X_ModDirEntry *m = require_io_module(init_config.ioman, Q9X_MT_SYSTEM);
     q9a_io_init init = (q9a_io_init)(uintptr_t)(m->module + m->info.exec_offset);
     if (init(io_state, sizeof(io_state), &deps, &io) || io.abi != Q9A_IO_ABI ||

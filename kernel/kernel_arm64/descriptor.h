@@ -55,6 +55,21 @@ static inline int q9a_descriptor_parse(const struct q9a_module_view *v, struct q
     for (size_t i = 0; i < sizeof(d->unit); i++) bytes[i] = m[unit+i];
     return q9a_scf_options_valid(&d->path, &d->unit);
 }
+/* PIPEMAN has no hardware driver: kind 2/class 3, one bounded FIFO size. */
+struct q9a_pipe_descriptor { char manager[32];uint32_t capacity; };
+static inline int q9a_pipe_descriptor_parse(const struct q9a_module_view *v,struct q9a_pipe_descriptor *d)
+{
+    if(!v || v->size>UINT32_MAX || v->size<92 || !q9a_desc_range(v->entry,72,v->name) || v->name>=v->size-4) return 0;
+    const uint8_t *c=v->image+v->entry;
+    if(q9a_read64(c) || q9a_read16(c+8) || q9a_read16(c+10) || q9a_read16(c+12)!=2 ||
+       q9a_read16(c+14)!=3 || q9a_read32(c+20) || q9a_read16(c+24)!=3 || q9a_read16(c+26) ||
+       q9a_read32(c+28) || q9a_read32(c+32) || q9a_read32(c+36) ||
+       q9a_read32(c+40)!=1 || q9a_read32(c+44)!=72) return 0;
+    for(unsigned i=52;i<72;i+=4) if(q9a_read32(c+i)) return 0;
+    d->capacity=q9a_read32(c+48);
+    return d->capacity>=64 && d->capacity<=65536 &&
+        q9a_desc_name(d->manager,v->image,q9a_read32(c+16),v->entry+72,v->name);
+}
 /* Driver-specific extension parsing; IOMan only parses the common descriptor. */
 static inline int q9a_descriptor_bindings(const struct q9a_module_view *v,struct q9a_descriptor *d)
 {

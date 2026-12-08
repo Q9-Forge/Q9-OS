@@ -99,11 +99,18 @@ static int remote_ready(void *ctx,uint32_t pid,uint64_t token)
 {
     struct state *s=ctx;
     struct process_paths *p=pid && pid<=s->process_capacity?s->processes[pid-1]:0;
+    if(p && p->pipe_pending && p->pipe_pending->token==token) return (int)p->pipe_pending->done;
     return p && p->pending && p->pending->token==token?(int)p->pending->done:-1;
 }
 static void remote_poll(void *ctx)
 {
     struct state *s=ctx;
+    if(s->pipe_attached) {
+        s->pipe.poll(s->pipe_state);
+        uint32_t pid,signal;
+        while(s->pipe.notification(s->pipe_state,&pid,&signal))
+            if(s->deps.send_signal) (void)s->deps.send_signal(pid,signal);
+    }
     for(unsigned int i=0;i<s->remote_count;i++) {
         struct remote_device *r=&s->remotes[i];
         if(r->attached) { flush_closes(r);r->ops.poll(r->manager_state); }

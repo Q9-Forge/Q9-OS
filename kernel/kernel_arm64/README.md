@@ -725,3 +725,11 @@ primary and kernel/device references remain protected. The tools no longer use
 KEEP flags. Legacy KEEP bits remain accepted as no-ops for existing binaries.
 The loader suite checks persistence, cross-process unlink, non-root access,
 permission denial and directory growth while references survive.
+
+### Pipes
+
+The ARM64/Pi bootfile now includes the separate PIPEMAN file manager and `/pipe`
+descriptor. Use `echo hello ! grep hello` (or `|`) for concurrent shell pipelines;
+up to eight external-command stages are supported. Named pipes use `/pipe/name`,
+and `dir /pipe` lists them. `count` reads stdin when no filename is supplied.
+See [PIPEMAN](../../manager/pipe/README.md) for lifetime, status calls and tests.
