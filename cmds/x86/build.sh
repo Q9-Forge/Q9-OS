@@ -2,7 +2,7 @@
 #--------------------------------------------------------------------------------------------------
 # File:         build.sh
 #
-# Description:  Builds the pure Q9 x86 user-state programs (sysgo, q9sh, echo, mdir, mfree, procs)
+# Description:  Builds Q9 x86 session programs and canonical Q9-Tools commands
 #               with clang as position-independent code, checks that every module holds zero
 #               absolute relocations or GOT entries, and finishes the headers with q9x86_modfix.
 # Owner:        gud / afoe
@@ -73,18 +73,7 @@ build_prog() {
 
 build_prog sysgo  sysgo_x86.c  256  8192
 build_prog q9sh   q9sh_x86.c   4096 8192
-build_prog echo   echo_x86.c   256  4096
-build_prog mdir   mdir_x86.c   8192 4096
-build_prog mfree  mfree_x86.c  256  4096
-build_prog procs  procs_x86.c  2048 4096
-build_prog dir    dir_x86.c    256  4096
-build_prog list   list_x86.c   256  4096
-build_prog copy   copy_x86.c   256  4096
-build_prog del    del_x86.c    256  4096
-build_prog makdir makdir_x86.c 256  4096
-build_prog hello  hello_x86.c  256  4096
-build_prog ident  ident_x86.c  32768 4096
-build_prog date   date_x86.c   256  4096
-build_prog tmode  tmode_x86.c  256  4096
 build_prog login  login_x86.c  256  4096
 build_prog tsmon  tsmon_x86.c  256  4096
+
+CC="$cc" LD="$LD" python3 "$here/build_tools.py" "$OUT"

@@ -20,8 +20,8 @@ static uint64_t pool_pages[TABLE_ENTRIES] __attribute__((aligned(4096)));
 
 static int usable_block(const struct q9a_boot_environment *env,uint64_t address)
 {
-    for(uint64_t i=0;i<env->memory_count;i++)
-        if(address>=env->memory[i].start && address+BLOCK_SIZE<=env->memory[i].end) return 1;
+    for(uint64_t i=0;i<q9a_memory_count(env);i++)
+        if(address>=q9a_memory_start(env,i) && address+BLOCK_SIZE<=q9a_memory_end(env,i)) return 1;
     return 0;
 }
 #endif

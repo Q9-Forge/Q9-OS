@@ -49,7 +49,7 @@ CFILES="q9m68k_cinit q9m68k_modcheck q9m68k_modsearch q9m68k_initext q9m68k_aren
         q9m68k_procend q9m68k_procsleep q9m68k_sysmem q9m68k_debug q9m68k_ssvc q9m68k_iopath
         q9m68k_procapi q9m68k_traplink q9m68k_setsys q9m68k_date q9m68k_alarm q9m68k_clock
         q9m68k_bitmap q9m68k_blkmap q9m68k_sema q9m68k_chain q9m68k_icpt q9m68k_strap
-        q9m68k_event q9m68k_nproc q9m68k_mem q9m68k_ringbuf q9m68k_trace q9m68k_dbg"
+        q9m68k_event q9m68k_nproc q9m68k_mem q9m68k_ringbuf q9m68k_trace q9m68k_dbg q9m68k_boot"
 # Test modules from tests/modules.
 TESTMODS="forkchild trace hellosvc chaintgt nproctgt evsigtgt icptsleep openleak trapfail
           tlinkerr dbgchild dbgtest semchild semtest alarmtest os9p2 p2test setsystest timetest
@@ -114,6 +114,7 @@ if [ -f "$SRCDIR/tools/setsys_table.py" ] && [ -f "$SRCDIR/docs/KERNEL_SETSYS_VA
         echo "== BUILD ABORTED: Q\$SetSys variables (docs/KERNEL_SETSYS_VARIABLES.md) =="; exit 1; }
 fi
 
+cp "$SRCDIR/../kernel_common/boot_memory.h" q9_boot_memory.h
 cp "$SRCDIR"/q9m68k_entry.a "$SRCDIR"/q9m68k_*.c "$SRCDIR"/q9m68k_*.h .
 
 source "$MWOS_DIR/tools/macos/env/os9-toolchain.sh"

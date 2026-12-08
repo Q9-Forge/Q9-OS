@@ -215,6 +215,39 @@ Benutzerfehler liefern einen Fehler; behebbare Prozessfehler signalisieren oder 
 Prozess; Ressourcenmangel hinterlässt keine halben Objekte; beschädigter Kernelzustand führt in
 den Panic-Pfad; eine fehlende `required`-Fähigkeit bricht den Boot sauber ab.
 
+### 18.1 RAM-Erkennung durch den Bootloader (alle Ports)
+
+Jeder Port MUSS die anfänglich freien RAM-Blöcke vom Bootloader erhalten. Der Loader
+übernimmt die plattformspezifische Erkennung und sichere Prüfung, lädt Q9Boot und zieht
+alle belegten Bereiche ab. Firmwaretabellen, Hardwarekonfiguration und begrenzte RAM-Tests
+sind mögliche Verfahren; beliebige Adressen dürfen nicht durch Schreibproben untersucht
+werden. Physische Speicheraliase dürfen nicht mehrfach gezählt werden.
+
+Die Übergabe MUSS versioniert und begrenzt sein und explizite Datensatzgrößen sowie eine
+Blockanzahl enthalten. Jeder Block beschreibt physische Basisadresse, Länge in Bytes,
+Zugriffseigenschaften und Lebensdauer: sofort frei oder erst nach einem definierten
+Übergabeschritt freigebbar. Byteadressierbarer RAM und Speicher mit eingeschränkten
+Zugriffen müssen unterschieden werden. Die Adressdarstellung muss den physischen
+Adressraum des Ziels unabhängig von Host-Zeiger- und long-Breite abdecken.
+
+Firmware- und Gerätereservierungen, geladene Kernel- und Bootmodule, aktive Stacks,
+Seitentabellen und noch benötigte Übergabedaten dürfen nicht als frei gemeldet werden.
+Der Loader erhält die Übergabe, bis der Kernel sie kopiert oder verarbeitet hat.
+Rückgewinnbarer Speicher wird erst freigegeben, wenn weder Ausführung noch lebende
+Referenzen von ihm abhängen.
+
+Der Kernel prüft Grenzen, Überläufe, Ausrichtung, Überschneidungen und unterstützte
+Eigenschaften und initialisiert daraus seinen Allokator. Er DARF NICHT selbst weiteren
+RAM suchen oder stillschweigend auf eine feste Board-Speicherkarte zurückfallen.
+Gemeinsame Prüf- und Reservierungsregeln SOLLTEN eine gemeinsame Implementierung haben.
+
+Das gemeinsame bytekodierte v1-Format und seine Prüfung stehen in
+`kernel_common/boot_memory.h`. x86 normalisiert Multiboot vor KernelMain,
+ARM64 verwendet Boot-Environment-ABI 2 und ESP32 liest RBF Q9Boot vor dem
+Kerneleinsprung. Die Kompatibilitätsstufe für das bestehende 68k-ROM läuft
+vor CInit und ist weiterhin mit dem Kernel verpackt. Einzelheiten stehen in
+`kernel_common/README.md` und der englischen Architekturbeschreibung.
+
 ## 19. Ressourcengrenzen
 
 Grenzen für Prozesse, Threads, Pfade, Module, Ereignisse, Alarme und IRQs sind ausdrücklich

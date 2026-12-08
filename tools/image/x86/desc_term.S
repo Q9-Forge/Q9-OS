@@ -17,27 +17,31 @@
 
 #include "q9x86_svcnum.h"
 #include "modmac.inc"
+#ifndef Q9_TERM_PORT
+#define Q9_TERM_PORT 0x3F8
+#define Q9_TERM_DRIVER "sc16550"
+#endif
 
     /* Type 0x0F (Q9_MT_DEVDESC), language 0, attributes 0x80. */
     Q9X_MODHDR 0x0F, 0, 0x80, 0, 1, 0, 0
 
 /* Q9_DevDesc layout (include/q9io_x86.h): 24 bytes */
 mod_entry:
-    .long 0x000003F8                    /* 0x00 port: COM1 */
-    .word 0                             /* 0x04 unit */
-    .word 256                           /* 0x06 pd_size (>= sizeof(Q9SCFX_PathDesc)) */
-    .word 0                             /* 0x08 type: Q9_DT_SCF */
-    .word 3                             /* 0x0A mode: read + write */
+    .long Q9_TERM_PORT                    /* 0x00 port: COM1 */
+    .short 0                             /* 0x04 unit */
+    .short 256                           /* 0x06 pd_size (>= sizeof(Q9SCFX_PathDesc)) */
+    .short 0                             /* 0x08 type: Q9_DT_SCF */
+    .short 3                             /* 0x0A mode: read + write */
     .long str_fm - mod_start            /* 0x0C fm_name */
     .long str_drv - mod_start           /* 0x10 drv_name */
-    .word 1                             /* 0x14 dev_class: Q9_DC_SEQ */
-    .word 0                             /* 0x16 reserved */
+    .short 1                             /* 0x14 dev_class: Q9_DC_SEQ */
+    .short 0                             /* 0x16 reserved */
 
 mod_name:
     .asciz "term"
 str_fm:
     .asciz "scf"
 str_drv:
-    .asciz "sc16550"
+    .asciz Q9_TERM_DRIVER
 
 mod_end:

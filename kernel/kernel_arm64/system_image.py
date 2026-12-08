@@ -4,7 +4,7 @@ import json
 import shutil
 import sys
 
-DISK_COMMANDS = ('version', 'uptime', 'echo', 'sleep', 'dir', 'pwd', 'dump', 'ident', 'tmode', 'del', 'load', 'link', 'unlink', 'makdir', 'deldir', 'date', 'mfree', 'mdir', 'procs', 'fault', 'reboot', 'halt', 'probe', 'spin')
+DISK_COMMANDS = ('q9sh', 'version', 'uptime', 'echo', 'sleep', 'dir', 'pwd', 'dump', 'ident', 'tmode', 'del', 'load', 'link', 'unlink', 'makdir', 'deldir', 'date', 'mfree', 'mdir', 'procs', 'fault', 'reboot', 'halt', 'probe', 'spin')
 
 PI_DISK_COMMANDS = DISK_COMMANDS + ('update', 'usbstat', 'sdinfo', 'usbinstall')
 
@@ -14,6 +14,10 @@ def stage(build, names=DISK_COMMANDS):
     image = build / 'rootfs'
     commands = image / 'DD/CMDS'
     commands.mkdir(parents=True, exist_ok=True)
+    previous = image / 'commands.json'
+    if previous.is_file():
+        for name in set(json.loads(previous.read_text())) - set(names):
+            (commands / name).unlink(missing_ok=True)
     for name in names:
         shutil.copyfile(build / 'modules' / (name + '.mod'), commands / name)
         (commands / name).chmod(0o755)

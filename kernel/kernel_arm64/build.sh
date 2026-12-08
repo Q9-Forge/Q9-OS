@@ -35,7 +35,7 @@ case "${Q9A_BOARD:-virt}" in
         export Q9A_BOOT_SOURCE=${Q9A_BOOT_SOURCE:-sd}
         case "$Q9A_BOOT_SOURCE" in
             sd) defs="$defs -DQ9A_SD_BOOT=1"; export Q9A_RESIDENT_COMMANDS=${Q9A_RESIDENT_COMMANDS:-core} ;;
-            embedded) export Q9A_RESIDENT_COMMANDS=${Q9A_RESIDENT_COMMANDS:-all} ;;
+            embedded) export Q9A_RESIDENT_COMMANDS=${Q9A_RESIDENT_COMMANDS:-core} ;;
             *) echo "Q9A_BOOT_SOURCE must be sd or embedded" >&2; exit 2 ;;
         esac
         export Q9A_INIT_CONFIG=${Q9A_INIT_CONFIG:-"$here/pi400/native/init.json"}

@@ -73,7 +73,7 @@ cflags="$target -std=c11 -O2 -g -ffreestanding -fno-builtin -fno-pic \
 asflags="$target -I$srcdir"
 
 c_sources="q9x86_main q9x86_console q9x86_fmt q9x86_string q9x86_gdt
-q9x86_trap q9x86_irq q9x86_bootinfo q9x86_arena q9x86_module q9x86_moddir
+q9x86_trap q9x86_irq boot/multiboot q9x86_bootinfo q9x86_arena q9x86_module q9x86_moddir
 q9x86_proc q9x86_sched q9x86_syscall q9x86_svc q9x86_task q9x86_selftest
 q9x86_initmod q9x86_sysmod q9x86_irqtab q9x86_event q9x86_lock q9x86_info
 q9x86_mdnode q9x86_load q9x86_alarm q9x86_sema q9x86_debug"
@@ -81,7 +81,7 @@ s_sources="q9x86_entry q9x86_isr q9x86_native"
 modules="init q9sysmod sysgo q9child q9crash q9priv q9super q9nopre q9sig q9lock
 q9klock q9ilock q9event q9io q9iot q9iod q9iol q9iosv q9iothr q9ioal q9iocf q9iogs q9iopp q9iodl q9iomp q9sub q9chain q9trap q9thread q9dbgt"
 
-mkdir -p "$outdir/obj" "$outdir/mod"
+mkdir -p "$outdir/obj/boot" "$outdir/obj" "$outdir/mod"
 cd "$srcdir"
 
 # ---- kernel image -----------------------------------------------------------

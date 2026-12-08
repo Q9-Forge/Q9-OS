@@ -52,6 +52,10 @@ typedef struct Q9X_TrapFrame {
     uint32_t eflags;
     uint32_t user_esp;
     uint16_t user_ss, reserved2;
+#ifdef Q9_ARCH_XTENSA
+    uint32_t a0, a9, a10, a11, a12, a13, a14, a15;
+    uint32_t sar, lbeg, lend, lcount, ps, threadptr, reserved_xtensa[2];
+#endif
 } Q9X_TrapFrame;
 
 _Static_assert(__builtin_offsetof(Q9X_TrapFrame, ds) == Q9X_TF_DS, "frame ds");
@@ -73,7 +77,11 @@ _Static_assert(__builtin_offsetof(Q9X_TrapFrame, user_ss) == Q9X_TF_USER_SS, "fr
 _Static_assert(sizeof(Q9X_TrapFrame) == Q9X_TF_SIZE, "frame size");
 
 /* Size of the frame for a same-privilege (ring 0) interrupt. */
+#ifdef Q9_ARCH_XTENSA
+#define Q9X_TRAPFRAME_KERNEL_SIZE Q9X_TF_SIZE
+#else
 #define Q9X_TRAPFRAME_KERNEL_SIZE 0x38U
+#endif
 
 /* CR0 value recorded in the frame of a new process (PE | ET | NE). */
 #define Q9X_CR0_INITIAL   0x00000031U
@@ -92,6 +100,9 @@ typedef void (*Q9X_TrapHandler)(Q9X_TrapFrame *frame);
 
 /* ---- inline CPU primitives ---------------------------------------------- */
 
+#ifdef Q9_ARCH_XTENSA
+#include "../kernel_esp32/cpu.h"
+#else
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9X_Out8
 // Description:  Write one byte to an I/O port.
@@ -165,6 +176,12 @@ static inline void Q9X_IrqWait(void)
 {
     __asm__ volatile("sti; hlt");
 }
+
+static inline void Q9X_CpuReschedule(void)
+{ __asm__ volatile("int $0x81" ::: "memory"); }
+static inline void Q9X_CpuWaitLocked(void)
+{ __asm__ volatile("sti; hlt; cli" ::: "memory"); }
+#endif
 
 /* ---- q9x86_gdt.c ---------------------------------------------------------- */
 

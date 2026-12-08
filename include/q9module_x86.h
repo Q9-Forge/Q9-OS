@@ -34,7 +34,11 @@ typedef union {
 
 // ---- header check -----------------------------------------------------------------------------
 
+#ifdef Q9_ARCH_XTENSA
+#define Q9_MOD_SYNC      0x5854U
+#else
 #define Q9_MOD_SYNC      0x4AFCU        // first word of every x86 module
+#endif
 #define Q9_MOD_REVISION  2U             // module format revision (sysrev field)
 #define Q9_MOD_CRC_POLY  0x800FE3U      // CRC polynomial; a valid module leaves this remainder
 #define Q9_MOD_PARITY_SIZE 0x56U        // header bytes covered by the parity word

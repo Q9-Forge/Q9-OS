@@ -43,11 +43,20 @@
 #define Q9X_EXIT_TRAP_BASE 0x100U /* exit status of a process killed by trap n: base + n */
 
 #define Q9X_SIG_QUEUE     4U   /* queue size without an init module value */
+#ifdef Q9_ARCH_XTENSA
+#define Q9X_SIG_QUEUE_MAX 32U
+#define Q9X_FRAME_WORDS   32U
+#else
 #define Q9X_SIG_QUEUE_MAX 256U /* largest queue Q$Sigrs can set */
 #define Q9X_FRAME_WORDS   16U  /* 32-bit words of a full trap frame */
+#endif
 /* System memory blocks tracked per process; large programs own several
  * hundred blocks. */
+#ifdef Q9_ARCH_XTENSA
+#define Q9X_PROC_MEMBLOCKS 32U
+#else
 #define Q9X_PROC_MEMBLOCKS 1024U
+#endif
 #define Q9X_PROC_LIBS     16U  /* subroutine library slots per process */
 #define Q9X_PROC_TRAPS    16U  /* trap handler slots per process */
 #define Q9X_PROC_USEMA    16U  /* usemaphore links kept per process */

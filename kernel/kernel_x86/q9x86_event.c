@@ -21,6 +21,7 @@
 
 #include "q9x86_event.h"
 #include "q9x86_errno.h"
+#include "q9x86_cpu.h"
 #include "q9x86_osproc.h"
 #include "q9x86_string.h"
 #include "q9x86_svcnum.h"
@@ -309,7 +310,7 @@ static uint32_t wait_here(uint8_t *ev, uint8_t *block)
     queue_append(ev, cur);
     if (cur == Q9X_g.sched.idle) {
         while (cur->ev_record != NULL)
-            __asm__ volatile("sti; hlt; cli" : : : "memory");
+            Q9X_CpuWaitLocked();
         return Q9_ERR_OK;
     }
     Q9X_SchedSleep(&Q9X_g.sched, cur, 0U);

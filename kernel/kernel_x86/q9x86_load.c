@@ -244,6 +244,12 @@ uint32_t Q9X_LoadModuleFile(const char *path, uint16_t mode,
         return error;
     }
 
+#ifdef Q9_ARCH_XTENSA
+    if ((Q9X_PbGet16(memory, Q9X_MH_TYLAN) & 255U) == 1U) {
+        extern uint32_t Q9E_LoadNative(uint8_t *,uint32_t,size_t,Q9X_ModDirEntry **);
+        return Q9E_LoadNative(memory,size,granted,first);
+    }
+#endif
     if (enter_modules((uint8_t *)memory, size, first) == 0U) {
         (void)Q9X_ArenaFree(&Q9X_g.arena, memory, granted);
     } else {
@@ -376,6 +382,10 @@ static uint32_t svc_datmod(uint8_t *block, void *context)
 //-------------------------------------------------------------------------------------------------
 static void release_group(uint8_t *group, uint32_t size)
 {
+#ifdef Q9_ARCH_XTENSA
+    extern void Q9E_ReleaseNative(uint8_t *);
+    Q9E_ReleaseNative(group);
+#endif
     (void)Q9X_ArenaFree(&Q9X_g.arena, group, size);
 }
 

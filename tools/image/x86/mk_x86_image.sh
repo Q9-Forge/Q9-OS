@@ -70,7 +70,7 @@ echo "=== [5/8] rbf_x86 + ata_x86 ==="
 CC="$cc" LD="$ld" OUT="$outdir/rbf" sh "$repo/manager/rbf/rbf_x86/build.sh"
 CC="$cc" LD="$ld" OUT="$outdir/ata" sh "$repo/driver/rbf/ata_x86/build.sh"
 
-echo "=== [6/8] cmds/x86 (17 programs) ==="
+echo "=== [6/8] session programs + canonical Q9-Tools ==="
 CC="$cc" LD="$ld" OUT="$outdir/cmds" sh "$repo/cmds/x86/build.sh"
 
 echo "=== [7/8] init + device descriptors (term, n0, pipe, dd) ==="
@@ -119,28 +119,21 @@ append_mod "$outdir/cfg/n0"          "tools/image/x86/desc_n0.S"
 append_mod "$outdir/cfg/pipe"        "tools/image/x86/desc_pipe.S"
 append_mod "$outdir/cfg/dd"          "tools/image/x86/desc_dd.S"
 append_mod "$outdir/cmds/sysgo"      "cmds/x86/sysgo_x86.c"
-append_mod "$outdir/cmds/q9sh"       "cmds/x86/q9sh_x86.c"
-append_mod "$outdir/cmds/echo"       "cmds/x86/echo_x86.c"
-append_mod "$outdir/cmds/mdir"       "cmds/x86/mdir_x86.c"
-append_mod "$outdir/cmds/mfree"      "cmds/x86/mfree_x86.c"
-append_mod "$outdir/cmds/procs"      "cmds/x86/procs_x86.c"
-append_mod "$outdir/cmds/dir"        "cmds/x86/dir_x86.c"
-append_mod "$outdir/cmds/list"       "cmds/x86/list_x86.c"
-append_mod "$outdir/cmds/copy"       "cmds/x86/copy_x86.c"
-append_mod "$outdir/cmds/del"        "cmds/x86/del_x86.c"
-append_mod "$outdir/cmds/makdir"     "cmds/x86/makdir_x86.c"
-
 echo "=== [8/8] RBF IDE disk image (disk.img with /dd/CMDS + /dd/SYS) ==="
-python3 "$here/mk_rbf_disk.py" -o "$outdir/disk.img" \
-    --cmd "$outdir/cmds/hello:hello" \
-    --cmd "$outdir/cmds/ident:ident" \
-    --cmd "$outdir/cmds/date:date" \
-    --cmd "$outdir/cmds/tmode:tmode" \
-    --cmd "$outdir/cmds/login:login" \
-    --cmd "$outdir/cmds/tsmon:tsmon"
+python3 - "$repo" "$outdir" <<'PYTHON'
+import json, os, subprocess, sys
+from pathlib import Path
+repo, out = map(Path, sys.argv[1:])
+tools = Path(os.environ.get('Q9_TOOLS_ROOT', repo.parent / 'Q9-Tools'))
+names = ['q9sh', 'login', 'tsmon', *json.loads((tools / 'ports/common/commands.json').read_text())]
+args = [sys.executable, str(repo / 'tools/image/x86/mk_rbf_disk.py'), '-o', str(out / 'disk.img')]
+for name in names:
+    args += ['--cmd', str(out / 'cmds' / name) + ':' + name]
+subprocess.run(args, check=True)
+PYTHON
 
 echo "Built pure Q9 x86 image:"
 echo "  kernel:   $outdir/q9kernel.elf ($variant)"
-echo "  bootfile: $bootfile ($(wc -c < "$bootfile" | tr -d ' ') bytes, 23 Q9 modules)"
+echo "  bootfile: $bootfile ($(wc -c < "$bootfile" | tr -d ' ') bytes, 13 Q9 modules)"
 echo "  disk:     $outdir/disk.img ($(wc -c < "$outdir/disk.img" | tr -d ' ') bytes, RBF)"
 echo "  manifest: $manifest"

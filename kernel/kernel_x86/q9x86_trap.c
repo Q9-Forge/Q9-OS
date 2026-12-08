@@ -29,6 +29,7 @@
 #define GATE_INT_DPL3 0xEEU     /* same, callable from ring 3 */
 #define VEC_INT3      3U        /* breakpoint instruction */
 
+#ifndef Q9_ARCH_XTENSA
 /* One 8-byte interrupt gate. */
 typedef struct __attribute__((packed)) {
     uint16_t offset_low;
@@ -46,6 +47,7 @@ typedef struct __attribute__((packed)) {
 
 static IdtEntry idt[IDT_ENTRIES];
 static IdtPointer idt_pointer;
+#endif
 
 /* Software dispatch table, indexed by vector number. */
 static Q9X_TrapHandler trap_table[IDT_ENTRIES];
@@ -63,6 +65,9 @@ uint32_t Q9X_TrapErrorCode;
 //-------------------------------------------------------------------------------------------------
 void Q9X_TrapInit(void)
 {
+#ifdef Q9_ARCH_XTENSA
+    Q9E_TrapInit();
+#else
     uint32_t vector;
 
     for (vector = 0U; vector < IDT_ENTRIES; ++vector) {
@@ -81,6 +86,7 @@ void Q9X_TrapInit(void)
     idt_pointer.limit = (uint16_t)(sizeof(idt) - 1U);
     idt_pointer.base = (uint32_t)idt;
     __asm__ volatile("lidt %0" : : "m"(idt_pointer));
+#endif
 }
 
 //-------------------------------------------------------------------------------------------------

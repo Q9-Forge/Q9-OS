@@ -191,6 +191,13 @@ static uint32_t svc_gprdsc(uint8_t *block, void *context)
     if (process == NULL || process->os_desc == NULL)
         return Q9_ERR_IPRCID;
 
+    size_t owned = process->memory_size + process->kstack_size;
+    if (process->os_desc) owned += Q9X_OD_SIZE;
+    if (process->os_data) owned += Q9X_PDA_SIZE;
+    for (uint32_t i = 0; i < Q9X_PROC_MEMBLOCKS; ++i)
+        if (process->blocks[i].address) owned += process->blocks[i].size;
+    Q9X_PbPut32(process->os_desc, Q9X_OD_OWNED_MEMORY, (uint32_t)owned);
+
     if (Q9X_PbGet16(block, Q9X_PB_EDITION) < 2U) {
         if (count > GPRDSC_OLD_MAX)
             count = GPRDSC_OLD_MAX;

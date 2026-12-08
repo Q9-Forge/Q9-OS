@@ -268,16 +268,16 @@ static void fill_dir(uint16_t number)
 }
 
 //-------------------------------------------------------------------------------------------------
-// Function:     collect
-// Description:  Put the modules and then the sub-directories of one directory into order[], each
-//               part sorted by name.
+// Function:     collect_slots
+// Description:  Put the modules and then the sub-directories of one directory into order[],
+//               preserving directory slot order.
 // Parameter:    uint16_t number                  directory number
 //               uint32_t *mods                   receives the number of modules (order[0..mods))
 //               uint32_t *dirs                   receives the number of sub-directories (after the
 //                                                modules)
 // Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
-static void collect(uint16_t number, uint32_t *mods, uint32_t *dirs)
+static void collect_slots(uint16_t number, uint32_t *mods, uint32_t *dirs)
 {
     const Q9X_ModDir *md = &Q9X_g.moddir;
     uint32_t n = 0U;
@@ -288,14 +288,19 @@ static void collect(uint16_t number, uint32_t *mods, uint32_t *dirs)
         if (md->entries[i].module != NULL && md->entries[i].dir == number)
             order[n++] = (uint16_t)i;
     }
-    sort_order(0U, n, 1);
     for (i = 1U; i < Q9X_MODDIR_DIRS; ++i) {
         if (md->dirs[i].used && md->dirs[i].parent == number)
             order[n + m++] = (uint16_t)(md->capacity + i);
     }
-    sort_order(n, m, 1);
     *mods = n;
     *dirs = m;
+}
+
+static void collect(uint16_t number, uint32_t *mods, uint32_t *dirs)
+{
+    collect_slots(number, mods, dirs);
+    sort_order(0U, *mods, 1);
+    sort_order(*mods, *dirs, 1);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -495,8 +500,9 @@ static uint32_t svc_getmdp(uint8_t *block, void *context)
 //-------------------------------------------------------------------------------------------------
 // Function:     svc_gmoddr
 // Description:  Q$Gmoddr: copy the nodes of the caller's current directory (first its
-//               sub-directories, then its modules, each in name order) into the buffer, as many
+//               sub-directories, then its modules; edition 1 name order, edition 2 slot order), as many
 //               whole nodes as fit into the byte count; the count is replaced by the bytes copied.
+//               Edition 3 adds an in/out node cursor; zero starts a traversal.
 // Parameter:    uint8_t *block                   parameter block (Q9X_GMODDR_*)
 //               void *context                    unused
 // Return:       uint32_t                         Q9_ERR_OK or Q9_ERR_BPADDR.
@@ -513,14 +519,23 @@ static uint32_t svc_gmoddr(uint8_t *block, void *context)
     (void)context;
     if (room != 0U && buffer == NULL)
         return Q9_ERR_BPADDR;
-    collect(Q9X_g.moddir.search[0], &mods, &dirs);
-    for (i = 0U; i < mods + dirs && room - copied >= Q9X_MD_NODE_SIZE; ++i) {
+    /* Edition 1 retains its name-ordered ABI. Edition 2 exposes directory
+     * slot order for tools that must preserve load/insertion order. */
+    if (Q9X_PbGet16(block, Q9X_PB_EDITION) >= 2U)
+        collect_slots(Q9X_g.moddir.search[0], &mods, &dirs);
+    else
+        collect(Q9X_g.moddir.search[0], &mods, &dirs);
+    uint32_t cursor = Q9X_PbGet16(block, Q9X_PB_EDITION) >= 3U
+        ? Q9X_PbGet32(block, Q9X_GMODDR_CURSOR) : 0U;
+    for (i = cursor; i < mods + dirs && room - copied >= Q9X_MD_NODE_SIZE; ++i) {
         /* sub-directories (behind the modules in order[]) come first */
         uint32_t k = i < dirs ? mods + i : i - dirs;
 
         memcpy(buffer + copied, node_of(order[k]), Q9X_MD_NODE_SIZE);
         copied += Q9X_MD_NODE_SIZE;
     }
+    if (Q9X_PbGet16(block, Q9X_PB_EDITION) >= 3U)
+        Q9X_PbPut32(block, Q9X_GMODDR_CURSOR, i);
     Q9X_PbPut32(block, Q9X_GMODDR_COUNT, copied);
     return Q9_ERR_OK;
 }
@@ -699,7 +714,9 @@ static void install(uint32_t code, Q9X_SvcHandler handler)
 void Q9X_MdNodeInstall(void)
 {
     install(Q9_SVC_GETMDP, svc_getmdp);
-    install(Q9_SVC_GMODDR, svc_gmoddr);
+    (void)Q9X_SvcSet(&Q9X_g.svc, Q9X_SVC_USER | Q9X_SVC_SYSTEM,
+                    Q9_SVC_GMODDR, (uint32_t)svc_gmoddr, 0U,
+                    KERNEL_SERVICE_TAG, 1U, 3U);
     install(Q9_SVC_MKMDIR, svc_mkmdir);
     install(Q9_SVC_CHMDIR, svc_chmdir);
     install(Q9_SVC_DELMDIR, svc_delmdir);

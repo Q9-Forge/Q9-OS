@@ -20,6 +20,7 @@
 #include "q9rt_x86.h"
 #include "q9iosvc_x86.h"
 #include "q9x86_svcnum.h"
+#include "q9x86_module.h"
 
 #pragma GCC visibility push(hidden)
 
@@ -289,7 +290,7 @@ int32_t q9_setstat(uint32_t path, uint16_t code, const void *param)
     return err != 0U ? -(int32_t)err : 0;
 }
 
-int32_t q9_load(const char *name, uint32_t mode)
+int32_t q9_load_module(const char *name, uint32_t mode, const void **head)
 {
     uint8_t b[Q9X_PB_MAXSIZE];
     uint32_t err;
@@ -298,7 +299,26 @@ int32_t q9_load(const char *name, uint32_t mode)
     put32(b, Q9X_LOAD_NAME, (uint32_t)(uintptr_t)name);
     put32(b, Q9X_LOAD_MODE, mode);
     err = q9rt_syscall(b);
+    if (!err && head) *head = (const void *)(uintptr_t)get32(b, Q9X_LOAD_HEAD);
     return err != 0U ? -(int32_t)err : 0;
+}
+
+int32_t q9_load(const char *name, uint32_t mode)
+{ return q9_load_module(name, mode, 0); }
+
+/* Fork a resident module or load it from disk, retaining only the child's link. */
+int32_t q9_fork_load(const char *name, const char *args, uint32_t length, uint16_t paths)
+{
+    int32_t pid = q9_fork(name, args, length, paths);
+    if (pid == -(int32_t)Q9_ERR_MNF) {
+        const void *head = 0;
+        int32_t error = q9_load_module(name, Q9_EXEC | Q9_READ, &head);
+        if (error) return error;
+        const char *leaf = (const char *)head + get32(head, Q9X_MH_NAME);
+        pid = q9_fork(leaf, args, length, paths);
+        (void)q9_unlink(head);
+    }
+    return pid;
 }
 
 int32_t q9_link(const char *name, uint16_t tylan, const void **head)
@@ -558,8 +578,8 @@ void q9_puthex8(uint32_t path, uint8_t v)
     uint8_t hi = (uint8_t)((v >> 4) & 0x0FU);
     uint8_t lo = (uint8_t)(v & 0x0FU);
 
-    hex[0] = (char)(hi < 10U ? ('0' + hi) : ('a' + hi - 10U));
-    hex[1] = (char)(lo < 10U ? ('0' + lo) : ('a' + lo - 10U));
+    hex[0] = (char)(hi < 10U ? ('0' + hi) : ('a' + hi - 10));
+    hex[1] = (char)(lo < 10U ? ('0' + lo) : ('a' + lo - 10));
     (void)q9_write(path, hex, 2U);
 }
 

@@ -22,6 +22,7 @@
 
 #include "q9x86_lock.h"
 #include "q9x86_errno.h"
+#include "q9x86_cpu.h"
 #include "q9x86_osproc.h"
 #include "q9x86_svcnum.h"
 #include "q9x86_sysglob.h"
@@ -197,7 +198,7 @@ static uint32_t wait_for_lock(uint8_t *lock, uint8_t *block)
         return Q9_ERR_NOLOCK;
     enqueue(lock, cur->os_desc);
     Q9X_SchedSleep(&Q9X_g.sched, cur, 0U);
-    __asm__ volatile("int $0x81" : : : "memory");   /* Q9X_VEC_RESCHED */
+    Q9X_CpuReschedule();   /* Q9X_VEC_RESCHED */
     Q9X_PbPut32(block, Q9X_LK_SIGNAL, wake_signal(cur));
     if (Q9X_PbGet32(lock, LK_OWNER) == cur->id)
         return Q9_ERR_OK;

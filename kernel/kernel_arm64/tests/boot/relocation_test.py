@@ -37,8 +37,9 @@ void q9boot_main(const void *tree) {
     env=(struct q9a_boot_environment){.magic=Q9A_BOOT_ENV_MAGIC,.abi=Q9A_BOOT_ENV_ABI,.size=sizeof(env),
         .loader_start=BASE+0x80000,.loader_end=BASE+0x100000,
         .module_start=BASE+0x100000,.module_size=0x100000,
-        .stream_start=BASE+0x800000,.stream_size=LENGTH,.memory_count=1,
-        .memory={{BASE+0x1000000,BASE+0x4000000}}};
+        .stream_start=BASE+0x800000,.stream_size=LENGTH};
+    q9_boot_memory_init(&env.memory);
+    q9_boot_memory_add(&env.memory,0,BASE+0x1000000,0,0x3000000,Q9_BOOT_RAM_BYTE,0);
     MALFORMED
     ((void (*)(const struct q9a_boot_info *,const struct q9a_boot_environment *))(BASE+0x200800))(&info,&env);
     for(;;) __asm__ volatile("wfe");

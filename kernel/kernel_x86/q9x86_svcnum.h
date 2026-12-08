@@ -563,6 +563,7 @@
 
 /* Q$Gmoddr */
 #define Q9X_GMODDR_BUFFER 12        /* in:  u32 buffer for 0x60-byte nodes */
+#define Q9X_GMODDR_CURSOR 20       /* edition 3: in/out slot-order node index */
 #define Q9X_GMODDR_COUNT  16        /* in/out: u32 buffer size / bytes copied */
 
 /* Q$Getmdp */

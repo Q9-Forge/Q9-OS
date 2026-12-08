@@ -29,6 +29,7 @@
 
 #include "q9m68k_sysglob.h"
 #include "q9m68k_config.h"
+#include "q9_boot_memory.h"
 
 typedef unsigned long  Q9_u32;
 typedef unsigned char  Q9_u8;
@@ -43,39 +44,6 @@ extern Q9_u32 Q9M_GetCpuCount(const Q9_u8 *initModAddr, Q9_u32 availableLen);
 extern void Q9M_ArenaInit(Q9_u32 freeBase, Q9_u32 freeSize);
 extern void Q9M_FreeMem(Q9_u32 addr, Q9_u32 size);   // q9m68k_arena.c
 
-// The diagnosis cells and the trap race ring of the dispatcher (q9m68k_entry.a: Q9M_ExcInfo_* at
-// $144020, Q9M_RaceRingBase $1440C0 with 8192 entries of 8 bytes, its index cell $1540C0 and the
-// trace cells up to $1541BB) are at fixed addresses in upper RAM. The arena must leave them out:
-// otherwise every trap overwrote free list nodes once the heap reached them.
-#define Q9M_RACERING_LO 0x144000UL   // start of the fixed diagnosis cells
-#define Q9M_RACERING_HI 0x1541C0UL   // end of the trace cells
-
-//-------------------------------------------------------------------------------------------------
-// Function:     Q9M_ArenaInitSkipRing
-// Description:  Enters the free RAM into the arena, without the fixed diagnosis area.
-// Parameter:    Q9_u32 freeBase                  start of the free RAM
-//               Q9_u32 top                       end of the free RAM
-// Return:       void
-//-------------------------------------------------------------------------------------------------
-static void Q9M_ArenaInitSkipRing(Q9_u32 freeBase, Q9_u32 top)
-{
-    int haveLow = 0;
-
-    if (top <= Q9M_RACERING_LO || freeBase >= Q9M_RACERING_HI) {
-        Q9M_ArenaInit(freeBase, top - freeBase);          // no overlap
-        return;
-    }
-    if (freeBase + 16UL <= Q9M_RACERING_LO) {              // part below the ring
-        Q9M_ArenaInit(freeBase, Q9M_RACERING_LO - freeBase);
-        haveLow = 1;
-    }
-    if (top >= Q9M_RACERING_HI + 16UL) {                   // part above the ring
-        if (haveLow)
-            Q9M_FreeMem(Q9M_RACERING_HI, top - Q9M_RACERING_HI);
-        else
-            Q9M_ArenaInit(Q9M_RACERING_HI, top - Q9M_RACERING_HI);
-    }
-}
 extern Q9_u32 Q9M_BuildExcTable(void);
 extern int Q9M_MmuInit(void);                // q9m68k_mmu.c: flat/MMU gate
 extern Q9_u32 Q9M_SetupTables(const Q9_u8 *initMod, Q9_u32 initLen);
@@ -248,14 +216,6 @@ static void Q9M_BootFail(Q9_u32 stage)
 #define Q9M_WAITQ_SENTINEL_ADDR 0x12A0UL
 #define Q9M_SLEEPQ_SENTINEL_ADDR 0x12F0UL
 
-// Lower bound of the arena. Memory order: globals, boot chain, arena; the real start is moved
-// behind the end of the highest boot module region below (large resident modules reach far).
-#define Q9M_FREEMEM_BASE    0x18000UL
-
-// The boot/system stack is at the end of RAM; the arena leaves its last Q9M_BOOTSTACK_SIZE bytes
-// free. Must match Q9M_StackSize in q9m68k_entry.a.
-#define Q9M_BOOTSTACK_SIZE  0x8000UL
-
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9M_PutU32 / Q9M_GetU32 / Q9M_PutU8 / Q9M_PutU16
 // Description:  Access to absolute addresses (= system global offsets). Narrow fields are
@@ -305,7 +265,7 @@ static void Q9M_InitEmptyQueue(Q9_u32 queueBase, Q9_u32 headOff, Q9_u32 tailOff)
 // Parameter:    none
 // Return:       only on failure (the caller halts)
 //-------------------------------------------------------------------------------------------------
-void Q9M_CInit(void)
+void Q9M_CInit(const struct q9_boot_memory *memory)
 {
     Q9M_BootFail(0);
     Q9M_MemTraceInit();
@@ -340,37 +300,22 @@ void Q9M_CInit(void)
     Q9M_InitEmptyQueue(Q9_D_ALMQ1,  0x0C, 0x10);
     Q9M_InitEmptyQueue(Q9_D_ALMQ2,  0x0C, 0x10);
 
-    // Arena: total RAM (saved from D0 by the assembler entry) minus boot modules and boot
-    // stack. An implausibly small RAM size leaves the arena empty instead of computing a
-    // wrapped-around size.
+    /* Only the validated loader map supplies allocator regions. */
     {
-        Q9_u32 totalRam = *(volatile Q9_u32 *)Q9_D_TOTRAM;
-        Q9_u32 freeBase = Q9M_FREEMEM_BASE;
-        Q9_u32 i;
-
-        // Start after the highest RAM region of the boot modules reported by the ROM.
-        for (i = 0; i < 64UL; i++) {
-            Q9_u32 base = Q9M_GetU32(Q9M_BOOTLIST_ADDR + i * 8UL);
-            Q9_u32 size = Q9M_GetU32(Q9M_BOOTLIST_ADDR + i * 8UL + 4UL);
-            Q9_u32 end;
-
-            if (base == 0)
-                break;
-            if (totalRam != 0 && base >= totalRam)
-                continue;
-            end = base + size;
-            if (end > freeBase)
-                freeBase = end;
+        Q9_u32 i,count,have=0;
+        if(!q9_boot_memory_valid(memory,0,0xfffffff0UL,16)) {Q9M_BootFail(6);return;}
+        count=q9_boot_u32(memory->bytes+8);
+        for(i=0;i<count;i++) {
+            const Q9_u8 *p=memory->bytes+16+i*24;
+            if(!(q9_boot_u32(p+16)&Q9_BOOT_RAM_BYTE) || q9_boot_u32(p+20)!=Q9_BOOT_RAM_FREE)continue;
+            if(have)Q9M_FreeMem(q9_boot_u32(p+4),q9_boot_u32(p+12));
+            else Q9M_ArenaInit(q9_boot_u32(p+4),q9_boot_u32(p+12));
+            have=1;
         }
-
-        freeBase = (freeBase + 15UL) & ~15UL;   // 16-byte aligned blocks
-        if (totalRam > freeBase + Q9M_BOOTSTACK_SIZE) {
-            Q9M_ArenaInitSkipRing(freeBase, totalRam - Q9M_BOOTSTACK_SIZE);
+        if(!have){Q9M_BootFail(6);return;}
 #ifdef Q9M_DEBUG
-            // The trace buffer needs the arena; a failure does not stop the boot.
-            Q9M_DbgInit();
+        Q9M_DbgInit();
 #endif
-        }
     }
 
     // Exception vector table (q9m68k_exctable.c), in the block the boot ROM provides.

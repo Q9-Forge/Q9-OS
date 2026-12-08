@@ -181,9 +181,7 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
     q9_puts(Q9_PATH_STDOUT, "Logged in as ");
     q9_putln(Q9_PATH_STDOUT, entry.user);
 
-    pid = q9_fork(entry.shell, "", 1U, 3U);
-    if (pid == -(int32_t)Q9_ERR_MNF && q9_load(entry.shell, Q9_EXEC | Q9_READ) == 0)
-        pid = q9_fork(entry.shell, "", 1U, 3U);
+    pid = q9_fork_load(entry.shell, "", 1U, 3U);
     if (pid < 0) {
         q9_puts(Q9_PATH_STDERR, "login: cannot start shell (error ");
         q9_putu32(Q9_PATH_STDERR, (uint32_t)(-pid));

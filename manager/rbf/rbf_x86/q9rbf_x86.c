@@ -45,6 +45,9 @@
 #define SS_POS          0x05U
 #define SS_EOF          0x06U
 #define SS_DEVNM        0x0EU
+#define SS_FD           0x0FU
+#define SS_FDINF        0x20U
+#define SS_RENAME       0x5139U /* two 64-byte leaf names */
 
 #pragma GCC visibility push(hidden)
 
@@ -767,6 +770,17 @@ static uint32_t rbf_getstat(uint8_t *block, Q9RBFX_PathDesc *pd)
         param[0] = (uint8_t)Q9_DT_RBF;
         return ERR_OK;
     }
+    if (code == SS_FD || code == SS_FDINF) {
+        uint8_t fd[Q9RBF_SEC_SIZE];
+        uint32_t lsn, err;
+        if (param == 0) return ERR_PARAM;
+        lsn = code == SS_FD ? pd->fd_lsn : le32(param, 0U);
+        if (lsn == 0U || lsn >= pd->dd_tot) return ERR_PARAM;
+        err = sec_read(pd->com.dev, lsn, fd);
+        if (err != ERR_OK) return err;
+        for (i = 0U; i < 256U; ++i) param[i + (code == SS_FDINF ? 4U : 0U)] = fd[i];
+        return ERR_OK;
+    }
     if (code == SS_SIZE) {
         if (param == 0)
             return ERR_PARAM;
@@ -799,6 +813,30 @@ static uint32_t rbf_setstat(uint8_t *block, Q9RBFX_PathDesc *pd)
     uint16_t code = le16(block, Q9_IO_SETSTAT_CODE);
     const uint8_t *param = (const uint8_t *)(uintptr_t)le32(block, Q9_IO_SETSTAT_PARAM);
 
+    if (code == SS_RENAME) {
+        uint32_t lengths[2], which, i, child, sector, offset, other, error;
+        uint8_t data[Q9RBF_SEC_SIZE];
+        if (param == 0 || !pd->is_dir || !(pd->com.mode & MODE_WRITE))
+            return ERR_BMODE;
+        for (which = 0U; which < 2U; ++which) {
+            const uint8_t *name = param + which * 64U;
+            for (i = 0U; i <= Q9RBF_DIR_NAME_MAX && name[i] != 0U; ++i)
+                if (name[i] < 33U || name[i] >= 127U || name[i] == '/') return ERR_BPNAM;
+            if (i == 0U || i > Q9RBF_DIR_NAME_MAX ||
+                (name[0] == '.' && (i == 1U || (i == 2U && name[1] == '.')))) return ERR_BPNAM;
+            lengths[which] = i;
+        }
+        error = dir_find(pd->com.dev, pd->fd_lsn, (const char *)param, lengths[0], &child, &sector, &offset);
+        if (error != ERR_OK) return error;
+        error = dir_find(pd->com.dev, pd->fd_lsn, (const char *)param + 64U, lengths[1], &other, 0, 0);
+        if (error == ERR_OK && other != child) return ERR_CEF;
+        if (error != ERR_OK && error != ERR_PNNF) return error;
+        error = sec_read(pd->com.dev, sector, data);
+        if (error != ERR_OK) return error;
+        dir_encode_name(data + offset, (const char *)param + 64U, lengths[1]);
+        put_be24(data + offset, 29U, child);
+        return sec_write(pd->com.dev, sector, data);
+    }
     if (code == SS_SIZE) {
         uint8_t fd[Q9RBF_SEC_SIZE];
         uint32_t new_sz;

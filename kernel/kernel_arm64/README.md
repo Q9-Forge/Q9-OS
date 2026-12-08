@@ -41,11 +41,11 @@ ELF files for debugging. Q9 executes the modules, not their ELF intermediates.
 The build stages a filesystem at `build/rootfs/DD/CMDS`. Normal `run.sh`
 starts DriveWire and installs these commands into `build/rfm-share/DD/CMDS`.
 All utility commands live in `CMDS`, outside `q9boot`. The build uses
-Q9-Tools `ports/arm64/commands.json` as its canonical tool manifest; the current
-QEMU image installs 46 commands, including native Q9 diagnostics. The bootfile retains
-the kernel, startup configuration, drivers, file managers, `sysgo`, and `q9sh`.
-A standalone QEMU boot without DriveWire can start the shell but cannot load
-the disk commands.
+Q9-Tools `ports/common/commands.json` as its canonical tool manifest; the current
+QEMU image installs 47 commands, including native Q9 diagnostics. The bootfile retains
+the kernel, startup configuration, drivers, file managers, and `sysgo`. `q9sh` loads from `/DD/CMDS`, so the
+QEMU console requires a compatible DriveWire server to reach the shell.
+Pi SD boot loads the shell from its FAT32 system disk.
 
 ## Shared ARM64 kernel
 

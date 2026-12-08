@@ -17,27 +17,31 @@
 
 #include "q9x86_svcnum.h"
 #include "modmac.inc"
+#ifndef Q9_DD_PORT
+#define Q9_DD_PORT 0x1f0
+#define Q9_DD_DRIVER "ata"
+#endif
 
     /* Type 0x0F (Q9_MT_DEVDESC), language 0, attributes 0x80. */
     Q9X_MODHDR 0x0F, 0, 0x80, 0, 1, 0, 0
 
 /* Q9_DevDesc layout (include/q9io_x86.h): 24 bytes */
 mod_entry:
-    .long 0x000001F0                    /* 0x00 port: primary IDE base I/O port */
-    .word 0                             /* 0x04 unit: master drive (0) */
-    .word 192                           /* 0x06 pd_size (>= sizeof(Q9RBFX_PathDesc)) */
-    .word 1                             /* 0x08 type: Q9_DT_RBF */
-    .word 0x87                          /* 0x0A mode: read + write + exec + dir */
+    .long Q9_DD_PORT                    /* 0x00 port: primary IDE base I/O port */
+    .short 0                             /* 0x04 unit: master drive (0) */
+    .short 192                           /* 0x06 pd_size (>= sizeof(Q9RBFX_PathDesc)) */
+    .short 1                             /* 0x08 type: Q9_DT_RBF */
+    .short 0x87                          /* 0x0A mode: read + write + exec + dir */
     .long str_fm - mod_start            /* 0x0C fm_name */
     .long str_drv - mod_start           /* 0x10 drv_name */
-    .word 2                             /* 0x14 dev_class: Q9_DC_RND */
-    .word 0                             /* 0x16 reserved */
+    .short 2                             /* 0x14 dev_class: Q9_DC_RND */
+    .short 0                             /* 0x16 reserved */
 
 mod_name:
     .asciz "dd"
 str_fm:
     .asciz "rbf"
 str_drv:
-    .asciz "ata"
+    .asciz Q9_DD_DRIVER
 
 mod_end:

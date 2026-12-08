@@ -25,6 +25,9 @@ SECTIONS {
         *(.text .text.*)
         *(.rodata .rodata.*)
     }
+    .data : { *(.data .data.*) }
+    .bss : { *(.bss .bss.* COMMON) }
+    ASSERT(SIZEOF(.data) == 0 && SIZEOF(.bss) == 0, "programs must use per-instance state")
     /DISCARD/ : {
         *(.comment)
         *(.note.*)

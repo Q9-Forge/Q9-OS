@@ -89,9 +89,9 @@ def host_tests(temp):
             expected = [(RESERVED_END, 0x42000000), (up(0x42100000), RAM_BASE + 256 * MiB)]
             assert context and ranges == expected, (mode, 'reserved', ranges, expected)
         for name, tree in (('missing', '-'), ('garbage', garbage)):
-            context, ranges = host_ranges(harness, tree)
-            assert not context and ranges == [(RESERVED_END, FALLBACK_END)], (mode, name, ranges)
-        print(f'host {mode}: QEMU trees, alignment, 4-GiB limit, reservations and fallback passed')
+            result = subprocess.run([str(harness),str(tree)],capture_output=True,text=True)
+            assert result.returncode==1 and result.stdout.strip()=='invalid', (mode,name,result.stdout)
+        print(f'host {mode}: QEMU trees, alignment, 4-GiB limit, reservations and invalid-map rejection passed')
 
 
 def expect(process, marker, timeout=30):
@@ -148,5 +148,5 @@ def qemu_tests(temp):
 with tempfile.TemporaryDirectory(prefix='q9-virt-memory-') as temporary:
     temp = Path(temporary)
     host_tests(temp)
-    qemu_tests(temp)
-print('PASS QEMU virt RAM discovery from the device tree')
+    if "--host-only" not in sys.argv:qemu_tests(temp)
+print('PASS loader RAM discovery from the device tree' + (' (host only)' if '--host-only' in sys.argv else ''))

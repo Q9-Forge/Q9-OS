@@ -1627,6 +1627,10 @@ static int module_owns(uint32_t addr, uint32_t size, int write)
             (!write || e->info.type == Q9X_MT_DATA))
             return 1;
     }
+#ifdef Q9_ARCH_XTENSA
+    extern int Q9E_NativeReadable(uint32_t,uint32_t);
+    if(!write && Q9E_NativeReadable(addr,size))return 1;
+#endif
     return 0;
 }
 
@@ -2224,7 +2228,7 @@ static void svc_trap(Q9X_TrapFrame *frame)
     if ((frame->cs & 3U) == 0U && Q9X_g.isr_depth > 1U &&
         Q9X_g.irq_depth == 0U && Q9X_g.sched.resched != 0U &&
         Q9X_g.sched.current->state != Q9X_PROC_RUNNING)
-        __asm__ volatile("int $0x81" : : : "memory");  /* Q9X_VEC_RESCHED */
+        Q9X_CpuReschedule();  /* Q9X_VEC_RESCHED */
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2296,7 +2300,7 @@ uint32_t Q9X_SvcFromSystem(uint8_t *block)
          current->state != Q9X_PROC_RUNNING)) {
         int blocked = current->state != Q9X_PROC_RUNNING;
 
-        __asm__ volatile("int $0x81" : : : "memory");  /* Q9X_VEC_RESCHED */
+        Q9X_CpuReschedule();  /* Q9X_VEC_RESCHED */
         /* Whoever ended the wait may have stored a result (event wait
          * aborted by a signal). */
         if (blocked && error == Q9_ERR_OK)
@@ -2425,5 +2429,8 @@ uint32_t Q9X_SvcInstall(void)
     install(Q9_SVC_Q9_TICKS, svc_ticks);
     // Hook the service vector last, when the tables are complete.
     Q9X_TrapSetHandler(Q9X_SVC_VECTOR, svc_trap);
+#ifdef Q9_ARCH_XTENSA
+    Q9E_FilterServices();
+#endif
     return Q9_ERR_OK;
 }
