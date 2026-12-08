@@ -22,6 +22,9 @@
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9rt_x86.h"
+#ifndef Q9_PLATFORM_NAME
+#define Q9_PLATFORM_NAME "x86"
+#endif
 
 #define LINE_MAX        256U
 #define MAX_ENV         16U
@@ -173,8 +176,12 @@ static int32_t fork_with_load(const char *cmd, const char *args)
     int32_t pid = q9_fork(cmd, args, plen + 1U, 3U);
 
     if (pid == -(int32_t)Q9_ERR_MNF) {
-        if (q9_load(cmd, Q9_EXEC | Q9_READ) == 0)
-            pid = q9_fork(cmd, args, plen + 1U, 3U);
+        if (q9_load(cmd, Q9_EXEC | Q9_READ) == 0) {
+            const char *name = cmd;
+            for (const char *p = cmd; *p; ++p)
+                if (*p == '/') name = p + 1;
+            pid = q9_fork(name, args, plen + 1U, 3U);
+        }
     }
     return pid;
 }
@@ -370,11 +377,11 @@ static void run_command(Q9SH_State *st, int bg)
         st->quit = 1;
     } else if (q9_strieq(st->cmd, "help")) {
         q9_putln(Q9_PATH_STDOUT,
-                 "Q9-OS/x86 q9sh built-ins: help ver chd chx set unset env wait kill exit");
+                 "Q9-OS/" Q9_PLATFORM_NAME " q9sh built-ins: help ver chd chx set unset env wait kill exit");
         q9_putln(Q9_PATH_STDOUT,
                  "External modules: echo mdir mfree procs dir list copy del makdir");
     } else if (q9_strieq(st->cmd, "ver")) {
-        q9_putln(Q9_PATH_STDOUT, "Q9-OS/x86 pure Q9 system (q9sh 0.11)");
+        q9_putln(Q9_PATH_STDOUT, "Q9-OS/" Q9_PLATFORM_NAME " pure Q9 system (q9sh 0.11)");
     } else if (q9_strieq(st->cmd, "chd") || q9_strieq(st->cmd, "chx")) {
         uint16_t mode = q9_strieq(st->cmd, "chx")
             ? (uint16_t)(Q9_DIR | Q9_EXEC) : (uint16_t)(Q9_DIR | Q9_UPDATE);
@@ -512,7 +519,7 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
     }
 
     if (interactive)
-        q9_putln(Q9_PATH_STDOUT, "Q9-OS/x86 q9sh ready (type 'help' or 'exit')");
+        q9_putln(Q9_PATH_STDOUT, "Q9-OS/" Q9_PLATFORM_NAME " q9sh ready (type 'help' or 'exit')");
     while (!st->quit) {
         int32_t n;
 

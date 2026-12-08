@@ -45,6 +45,8 @@
 #define SS_POS          0x05U
 #define SS_EOF          0x06U
 #define SS_DEVNM        0x0EU
+#define SS_FD           0x0FU
+#define SS_FDINF        0x20U
 
 #pragma GCC visibility push(hidden)
 
@@ -765,6 +767,17 @@ static uint32_t rbf_getstat(uint8_t *block, Q9RBFX_PathDesc *pd)
             return ERR_PARAM;
         zero_mem(param, 32U);
         param[0] = (uint8_t)Q9_DT_RBF;
+        return ERR_OK;
+    }
+    if (code == SS_FD || code == SS_FDINF) {
+        uint8_t fd[Q9RBF_SEC_SIZE];
+        uint32_t lsn, err;
+        if (param == 0) return ERR_PARAM;
+        lsn = code == SS_FD ? pd->fd_lsn : le32(param, 0U);
+        if (lsn == 0U || lsn >= pd->dd_tot) return ERR_PARAM;
+        err = sec_read(pd->com.dev, lsn, fd);
+        if (err != ERR_OK) return err;
+        for (i = 0U; i < 256U; ++i) param[i + (code == SS_FDINF ? 4U : 0U)] = fd[i];
         return ERR_OK;
     }
     if (code == SS_SIZE) {

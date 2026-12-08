@@ -54,7 +54,7 @@ int main(int argc,char **argv)
     struct q9a_boot_info info={Q9A_BOOT_FILE_MAGIC,sizeof(stream),(const void *)stream,0};
     if(q9_boot_environment(&env,tree,&info)) { puts("invalid"); return 1; }
     printf("context %d\n",env.firmware_context==tree);
-    for(uint64_t i=0;i<env.memory_count;i++)
-        printf("%#" PRIx64 " %#" PRIx64 "\n",env.memory[i].start,env.memory[i].end);
+    for(uint64_t i=0;i<q9a_memory_count(&env);i++)
+        printf("%#" PRIx64 " %#" PRIx64 "\n",q9a_memory_start(&env,i),q9a_memory_end(&env,i));
     return 0;
 }

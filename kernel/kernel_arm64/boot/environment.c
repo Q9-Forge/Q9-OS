@@ -36,23 +36,23 @@ int q9_boot_environment(struct q9a_boot_environment *env,const void *tree,
     if(!q9_memory_parse(tree,256*1024,&map) || !q9_memory_exclude(&map,0,Q9A_RESERVED_END) ||
        !q9_memory_exclude(&map,0xfc000000,UINT64_MAX-0xfc000000) || !q9_pi_memory_reservations(&map)) return -1;
 #else
-    /* QEMU's device tree describes the RAM selected with -m. Without a valid
-     * tree the loader keeps the 128-MiB profile. */
-    if(!q9_memory_parse(tree,Q9A_FIRMWARE_TREE_LIMIT,&map) || !q9_memory_exclude(&map,0,Q9A_RESERVED_END)) {
-        map=(struct q9_memory_map){.range={{Q9A_RESERVED_END,Q9A_RAM_END}},.count=1};
-        env->firmware_context=0;
-    }
+    /* A missing/corrupt firmware map is a boot error, never guessed RAM. */
+    if(!q9_memory_parse(tree,Q9A_FIRMWARE_TREE_LIMIT,&map) ||
+       !q9_memory_exclude(&map,0,Q9A_RESERVED_END)) return -1;
     if(!q9_memory_exclude(&map,(uint64_t)Q9A_USABLE_LIMIT,UINT64_MAX-(uint64_t)Q9A_USABLE_LIMIT)) return -1;
 #endif
+    for(unsigned i=1;i<map.count;i++) {
+        struct q9_memory_range value=map.range[i];unsigned j=i;
+        while(j && map.range[j-1].start>value.start){map.range[j]=map.range[j-1];j--;}
+        map.range[j]=value;
+    }
+    q9_boot_memory_init(&env->memory);
     for(unsigned i=0;i<map.count;i++) {
+        if(map.range[i].start>UINT64_MAX-(RANGE_ALIGNMENT-1))return -1;
         uint64_t start=(map.range[i].start+RANGE_ALIGNMENT-1)&~(RANGE_ALIGNMENT-1);
         uint64_t end=map.range[i].end&~(RANGE_ALIGNMENT-1);
-        if(start<end) env->memory[env->memory_count++]=(struct q9a_memory_range){start,end};
+        if(start<end && !q9_boot_memory_add(&env->memory,start>>32,start,(end-start)>>32,end-start,
+            Q9_BOOT_RAM_BYTE|Q9_BOOT_RAM_EXEC,0))return -1;
     }
-    for(uint64_t i=1;i<env->memory_count;i++) {
-        struct q9a_memory_range value=env->memory[i];uint64_t j=i;
-        while(j && env->memory[j-1].start>value.start) { env->memory[j]=env->memory[j-1];j--; }
-        env->memory[j]=value;
-    }
-    return env->memory_count?0:-1;
+    return q9_boot_memory_valid(&env->memory,UINT32_MAX,UINT32_MAX,RANGE_ALIGNMENT)?0:-1;
 }

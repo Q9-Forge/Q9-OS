@@ -33,16 +33,20 @@
  */
 .macro Q9X_MODHDR type, lang, attr, rev, edition, data, stack, excpt=0, init=0, term=0
     .text
+    .global mod_start, mod_entry
 mod_start:
-    .word 0x4AFC                        /* 0x00 header field sync */
-    .word 0x0002                        /* 0x02 header field sysrev */
+#ifndef Q9X_MODULE_SYNC
+#define Q9X_MODULE_SYNC 0x4AFC
+#endif
+    .short Q9X_MODULE_SYNC                        /* 0x00 header field sync */
+    .short 0x0002                        /* 0x02 header field sysrev */
     .long mod_end - mod_start           /* 0x04 header field size */
     .long 0                             /* 0x08 header field owner */
     .long mod_name - mod_start          /* 0x0C header field name */
-    .word 0x0555                        /* 0x10 header field access */
-    .word (\type << 8) | \lang          /* 0x12 header field tylan */
-    .word (\attr << 8) | \rev           /* 0x14 header field attrev */
-    .word \edition                      /* 0x16 header field edit */
+    .short 0x0555                        /* 0x10 header field access */
+    .short (\type << 8) | \lang          /* 0x12 header field tylan */
+    .short (\attr << 8) | \rev           /* 0x14 header field attrev */
+    .short \edition                      /* 0x16 header field edit */
     .long 0, 0, 0                       /* 0x18 needs, share, symbol */
     .long mod_entry - mod_start         /* 0x24 header field exec */
     .long \excpt                        /* 0x28 header field excpt */
@@ -52,7 +56,7 @@ mod_start:
     .long \init                         /* 0x3C header field init */
     .long \term                         /* 0x40 header field term */
     .fill 18, 1, 0                      /* 0x44 data bias, reserved */
-    .word 0                             /* 0x56 header parity */
+    .short 0                             /* 0x56 header parity */
 .endm
 
 /*

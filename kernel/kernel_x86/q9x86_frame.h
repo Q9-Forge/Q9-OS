@@ -36,6 +36,11 @@
 #define Q9X_TF_EFLAGS    0x34   // u32 flags
 #define Q9X_TF_USER_ESP  0x38   // u32 stack pointer (only when coming from ring 3)
 #define Q9X_TF_USER_SS   0x3C   // u16 stack segment (only when coming from ring 3)
+#ifdef Q9_ARCH_XTENSA
+#define Q9X_TF_SIZE      0x80
+#else
 #define Q9X_TF_SIZE      0x40   // size of the frame
+
+#endif
 
 #endif

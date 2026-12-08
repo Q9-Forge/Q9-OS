@@ -24,14 +24,14 @@
 /* Q9_DevDesc layout (include/q9io_x86.h): 24 bytes */
 mod_entry:
     .long 0                             /* 0x00 port */
-    .word 0                             /* 0x04 unit */
-    .word 128                           /* 0x06 pd_size (>= sizeof(Q9PIPEX_PathDesc)) */
-    .word 2                             /* 0x08 type: Q9_DT_PIPE */
-    .word 3                             /* 0x0A mode: read + write */
+    .short 0                             /* 0x04 unit */
+    .short 128                           /* 0x06 pd_size (>= sizeof(Q9PIPEX_PathDesc)) */
+    .short 2                             /* 0x08 type: Q9_DT_PIPE */
+    .short 3                             /* 0x0A mode: read + write */
     .long str_fm - mod_start            /* 0x0C fm_name */
     .long 0                             /* 0x10 drv_name (none) */
-    .word 1                             /* 0x14 dev_class: Q9_DC_SEQ */
-    .word 0                             /* 0x16 reserved */
+    .short 1                             /* 0x14 dev_class: Q9_DC_SEQ */
+    .short 0                             /* 0x16 reserved */
 
 mod_name:
     .asciz "pipe"

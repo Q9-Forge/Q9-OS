@@ -153,6 +153,15 @@ enum Q9X_ModuleError Q9X_ValidateModule(const uint8_t *module,
     if (read_u16_le(module + Q9X_MH_SYNC) != Q9X_MODULE_SYNC)
         return Q9X_MODULE_BAD_SYNC;
 
+#ifdef Q9_ARCH_XTENSA
+    /* Native LX6 modules execute in a fixed flash slot. Reject copied code
+     * rather than executing its absolute references at a different address.
+     * Language-zero configuration and data modules remain portable. */
+    if ((read_u16_le(module + Q9X_MH_TYLAN) & 255U) == 1U &&
+        ((uintptr_t)module < 0x3f400000U || (uintptr_t)module >= 0x3f7f0000U ||
+         read_u32_le(module + 0x48U) != (uintptr_t)module))
+        return Q9X_MODULE_BAD_RELOCATION;
+#endif
     module_size = read_u32_le(module + Q9X_MH_SIZE);
     name_offset = read_u32_le(module + Q9X_MH_NAME);
     exec_offset = read_u32_le(module + Q9X_MH_EXEC);

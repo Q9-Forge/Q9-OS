@@ -1208,7 +1208,7 @@ Q9M_NoRomDebugger:
         move.l  #$7FFFFFFF,_stklimit(a6)
         moveq   #'Y',d7                * diagnosis: _stklimit set
         bsr     Q9M_DiagWriteD7
-        Q9M_FARCALL     Q9M_CInit
+        Q9M_FARCALL     Q9M_LoaderStart
 
 *--------------------------------------------------------------------------------------------------
 * Function:     Q9M_IdleFallback

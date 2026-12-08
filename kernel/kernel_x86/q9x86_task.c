@@ -91,11 +91,20 @@ static void build_frame(Q9X_Process *process, uint32_t eip, uint32_t eax,
     frame->cr0 = Q9X_CR0_INITIAL;
     frame->eax = eax;
     frame->ebx = ebx;
+#ifdef Q9_ARCH_XTENSA
+    frame->eip = Q9E_CodeAddress(eip);
+    frame->user_esp = stack_pointer & ~15U;
+    frame->ps = 0x10U;
+    frame->threadptr = (uint32_t)Q9X_g.os_globals;
+#else
     frame->eip = eip;
+#endif
     frame->cs = process->user_state ? Q9X_SEL_UCODE : Q9X_SEL_KCODE;
     frame->eflags = Q9X_EFLAGS_BASE | Q9X_EFLAGS_IF | Q9X_EFLAGS_ID;
     if (process->user_state) {
+#ifndef Q9_ARCH_XTENSA
         frame->user_esp = stack_pointer;
+#endif
         frame->user_ss = Q9X_SEL_UDATA;
     }
     process->saved_frame = frame;
@@ -732,9 +741,14 @@ uint32_t Q9X_TaskCreateKernel(Q9X_TaskEntry entry, void *argument,
     if (error != Q9_ERR_OK)
         return error;
     sp = (uint32_t *)((uint8_t *)process->memory + process->memory_size);
+#ifdef Q9_ARCH_XTENSA
+    build_frame(process, (uint32_t)entry, (uint32_t)argument, 0U, (uint32_t)sp);
+    ((Q9X_TrapFrame *)process->saved_frame)->a0 = (uint32_t)Q9X_TaskExitStub;
+#else
     *--sp = (uint32_t)argument;
     *--sp = (uint32_t)Q9X_TaskExitStub;
     build_frame(process, (uint32_t)entry, 0U, 0U, (uint32_t)sp);
+#endif
     if (process_id != NULL)
         *process_id = process->id;
     Q9X_SchedActivate(&Q9X_g.sched, process);

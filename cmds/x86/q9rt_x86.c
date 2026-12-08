@@ -558,8 +558,8 @@ void q9_puthex8(uint32_t path, uint8_t v)
     uint8_t hi = (uint8_t)((v >> 4) & 0x0FU);
     uint8_t lo = (uint8_t)(v & 0x0FU);
 
-    hex[0] = (char)(hi < 10U ? ('0' + hi) : ('a' + hi - 10U));
-    hex[1] = (char)(lo < 10U ? ('0' + lo) : ('a' + lo - 10U));
+    hex[0] = (char)(hi < 10U ? ('0' + hi) : ('a' + hi - 10));
+    hex[1] = (char)(lo < 10U ? ('0' + lo) : ('a' + lo - 10));
     (void)q9_write(path, hex, 2U);
 }
 

@@ -1,0 +1,47 @@
+import os,subprocess,sys
+from seal import seal_crc
+from pathlib import Path
+ROOT=Path(__file__).resolve().parent
+OUT=ROOT/'build'
+prefix=os.environ.get('Q9E_CC','xtensa-esp32-elf-gcc').removesuffix('gcc')
+def run(*args):subprocess.run(list(map(str,args)),check=True)
+run(prefix+'objcopy','--only-section=.iram',OUT/'kernel.elf',OUT/'loader.elf')
+run(sys.executable,'-m','esptool','--chip','esp32','elf2image','--flash_mode','dio','--flash_freq','40m','--flash_size','4MB','-o',OUT/'loader.bin',OUT/'loader.elf')
+run(prefix+'objcopy','-O','binary','--only-section=.text','--only-section=.rodata','--only-section=.data',OUT/'kernel.elf',OUT/'kernel.bin')
+kernel=OUT/'kernel.bin'
+run(prefix+'objcopy','-O','binary','--only-section=.kernel_iram',OUT/'kernel.elf',OUT/'kernel-iram.bin')
+kernel.write_bytes(kernel.read_bytes()+(OUT/'kernel-iram.bin').read_bytes()+b'\0'*4)
+run(OUT/'modfix',kernel)
+seal_crc(kernel)
+flash=bytearray(b'\xff'*(4*1024*1024))
+loader=(OUT/'loader.bin').read_bytes()
+if 0x1000+len(loader)>0x10000:raise ValueError('loader exceeds reserved flash')
+flash[0x1000:0x1000+len(loader)]=loader
+mods=OUT/'modules'
+boot=bytearray(kernel.read_bytes())
+for p in sorted(mods.glob('*.bin')):
+ offset=int(p.stem.split('-')[0],16)+0x10000
+ if offset>=0x230000:continue
+ relative=offset-0x20000
+ if relative<len(boot):raise ValueError('overlapping boot modules')
+ boot.extend(b'\0'*(relative-len(boot)))
+ boot.extend(p.read_bytes())
+(OUT/'Q9Boot').write_bytes(boot)
+# Use the repository's RBF image builder and preserve a volume above the 64-KiB ROM-loader reservation.
+import importlib.util
+spec=importlib.util.spec_from_file_location('q9_rbf',ROOT.parents[1]/'tools/image/x86/mk_rbf_disk.py')
+rbf=importlib.util.module_from_spec(spec);spec.loader.exec_module(rbf)
+disk=rbf.RbfImage(8064,'Q9ESP32')
+disk.add_file(disk.root_fd,'Q9Boot',boot,att=0x2d,data_lsn=128)
+commands=disk.mkdir(disk.root_fd,'CMDS')
+system=disk.mkdir(disk.root_fd,'SYS')
+disk.add_file(system,'motd',b'Q9-OS on ESP32. /dd is persistent flash storage.\r')
+disk.add_file(system,'startup',b'list /dd/SYS/motd\recho Q9_STARTUP_OK\r')
+for p in sorted(mods.glob('*.bin')):
+ name=p.stem.split('-',1)[1]
+ offset=int(p.stem.split('-')[0],16)+0x10000
+ if offset >= 0x230000:
+  disk.add_file(commands,name,p.read_bytes(),att=0x2d,data_lsn=(offset-0x10000)//512)
+flash[0x10000:0x400000]=disk.img
+(OUT/'disk.img').write_bytes(disk.img)
+(OUT/'q9esp32-flash.bin').write_bytes(flash)

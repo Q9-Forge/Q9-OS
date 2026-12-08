@@ -73,7 +73,7 @@ static const struct q9a_boot_info *prepare_boot(const struct q9a_boot_info *inpu
 void q9a_main(const struct q9a_boot_info *boot_info, const struct q9a_boot_environment *env)
 {
     if(!env || env->magic!=Q9A_BOOT_ENV_MAGIC || env->abi!=Q9A_BOOT_ENV_ABI ||
-       env->size!=sizeof(*env) || !env->memory_count || env->memory_count>Q9A_BOOT_MEMORY_RANGES ||
+       env->size!=sizeof(*env) || !q9_boot_memory_valid(&env->memory,UINT32_MAX,UINT32_MAX,4096) || !q9a_memory_count(env) || q9a_memory_count(env)>Q9A_BOOT_MEMORY_RANGES ||
        env->loader_start>=env->loader_end || env->loader_end-env->loader_start<sizeof(*boot_info) ||
        (env->stream_size && env->module_size<0x2000) || env->module_size>0x100000 || (env->module_start&4095) ||
        env->module_start>UINTPTR_MAX-env->module_size ||
@@ -107,8 +107,10 @@ void q9a_main(const struct q9a_boot_info *boot_info, const struct q9a_boot_envir
     __asm__ volatile("msr cpacr_el1, %0; isb" : : "r"(cpacr) : "memory");
     Q9X_ArenaInit(&arena);
     uint64_t previous=0;
-    for(uint64_t i=0;i<env->memory_count;i++) {
-        uint64_t start=env->memory[i].start,end=env->memory[i].end;
+    for(uint64_t i=0;i<q9a_memory_count(env);i++) {
+        const unsigned char *record=env->memory.bytes+16+i*24;
+        if(!(q9_boot_u32(record+16)&Q9_BOOT_RAM_BYTE) || q9_boot_u32(record+20)!=Q9_BOOT_RAM_FREE)continue;
+        uint64_t start=q9a_memory_start(env,i),end=q9a_memory_end(env,i);
         if((start&4095) || (end&4095) || start>=end || start<previous ||
            (start<env->loader_end && end>env->loader_start) ||
            (start<env->module_start+env->module_size && end>env->module_start) ||

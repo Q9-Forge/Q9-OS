@@ -19,6 +19,13 @@
 #include "q9x86_svcnum.h"
 #include "modmac.inc"
 
+#ifndef Q9_INIT_CPU
+#define Q9_INIT_CPU 80386
+#define Q9_INIT_PROCS 48
+#define Q9_INIT_NAME "Q9-OS x86 pure Q9 system"
+#define Q9_INIT_REV "Q9-OS/x86 V0.1"
+#endif
+
 #ifndef Q9X_SYSGO_PARAMS
 #define Q9X_SYSGO_PARAMS ""
 #endif
@@ -29,7 +36,7 @@
 mod_entry:
     .long 0                             /* 0x00 top limit of free RAM */
     .long 0                             /* 0x04 installation site code */
-    .long 80386                         /* 0x08 CPU class */
+    .long Q9_INIT_CPU                         /* 0x08 CPU class */
     .long str_install - mod_start       /* 0x0C installation name */
     .long str_revision - mod_start      /* 0x10 revision string */
     .long str_sysgo - mod_start         /* 0x14 first process module */
@@ -42,21 +49,21 @@ mod_entry:
     .long str_ioman - mod_start         /* 0x30 I/O manager */
     .long 0                             /* 0x34 user accounting */
     .long 0                             /* 0x38 memory list */
-    .word 48                            /* 0x3C process table entries */
-    .word 32                            /* 0x3E path table entries */
-    .word 16                            /* 0x40 event table entries */
-    .word 100                           /* 0x42 ticks per second */
-    .word 2                             /* 0x44 ticks per time slice */
-    .word 128                           /* 0x46 initial system priority */
-    .word 0                             /* 0x48 minimum priority */
-    .word 0                             /* 0x4A maximum natural age */
-    .word 256                           /* 0x4C dispatch table entries */
-    .word 0                             /* 0x4E system specific flags */
-    .word 0                             /* 0x50 time zone */
+    .short Q9_INIT_PROCS                            /* 0x3C process table entries */
+    .short 32                            /* 0x3E path table entries */
+    .short 16                            /* 0x40 event table entries */
+    .short 100                           /* 0x42 ticks per second */
+    .short 2                             /* 0x44 ticks per time slice */
+    .short 128                           /* 0x46 initial system priority */
+    .short 0                             /* 0x48 minimum priority */
+    .short 0                             /* 0x4A maximum natural age */
+    .short 256                           /* 0x4C dispatch table entries */
+    .short 0                             /* 0x4E system specific flags */
+    .short 0                             /* 0x50 time zone */
     .byte 0, 1, 0, 0                    /* 0x52 level/version */
     .byte 0                             /* 0x56 compatibility flags */
     .byte 0                             /* 0x57 reserved */
-    .word 32                            /* 0x58 maximum pending signals */
+    .short 32                            /* 0x58 maximum pending signals */
     .long 0                             /* 0x5A pre-I/O module list */
     .long 0                             /* 0x5E cache list */
     .fill 20, 1, 0                      /* 0x62 reserved */
@@ -64,9 +71,9 @@ mod_entry:
 mod_name:
     .asciz "init"
 str_install:
-    .asciz "Q9-OS x86 pure Q9 system"
+    .asciz Q9_INIT_NAME
 str_revision:
-    .asciz "Q9-OS/x86 V0.1"
+    .asciz Q9_INIT_REV
 str_sysgo:
     .asciz "sysgo"
 str_params:

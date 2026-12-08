@@ -334,7 +334,11 @@ void Q9X_KernelMain(uint32_t signature, uint32_t info_address)
 
     /* Step 1: console and CPU tables. */
     Q9X_ConsoleInit();
+#ifdef Q9_ARCH_XTENSA
+    Q9X_KPrintf("\nQ9-OS ESP32 kernel %s (edition %u)\n",
+#else
     Q9X_KPrintf("\nQ9-OS x86 kernel %s (edition %u)\n",
+#endif
                 Q9X_KERNEL_VERSION, Q9X_KERNEL_EDITION);
     Q9X_GdtInit();
     Q9X_TrapInit();
@@ -349,6 +353,10 @@ void Q9X_KernelMain(uint32_t signature, uint32_t info_address)
     load_configuration();
     if (init_processes() != Q9_ERR_OK)
         Q9X_Panic("cannot allocate the process table", 0);
+#ifdef Q9_ARCH_XTENSA
+    if (Q9E_BindKernel() != Q9_ERR_OK)
+        Q9X_Panic("kernel module missing or invalid", 0);
+#endif
     Q9X_g.id = Q9X_SYSGLOB_ID;
     Q9X_KPrintf("Q9X: memory: %u KiB RAM, %u KiB free in arena\n",
                 Q9X_g.total_ram / 1024U,

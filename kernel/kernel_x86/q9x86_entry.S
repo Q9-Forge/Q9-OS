@@ -68,6 +68,12 @@ _start:
 
     pushl %ebx                          /* arg 2: Multiboot info address */
     pushl %edx                          /* arg 1: Multiboot loader signature */
+    call Q9X_LoaderPrepare
+    addl $8,%esp
+    testl %eax,%eax
+    jz halt
+    pushl %eax
+    pushl $0x51394231
     call Q9X_KernelMain
 halt:                                   /* Q9X_KernelMain never returns */
     cli

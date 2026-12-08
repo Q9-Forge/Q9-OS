@@ -1,0 +1,157 @@
+# Q9 on the original ESP32
+
+This target compiles the repository's Q9 C kernel, IOMan, SCF, pipe manager,
+RBF, system startup, and shell for the Xtensa LX6. User commands are compiled
+directly from the sibling Q9-Tools repository. It boots directly
+from SPI flash without FreeRTOS. ESP32-specific code supplies ROM startup,
+cache mapping, exception/context switching, timer interrupts, UART0, and the
+native module/service calling convention. The second CPU remains stopped.
+
+## Build and run
+
+Use Espressif's `xtensa-esp32-elf-gcc` toolchain (tested with GCC 14.2.0,
+esp-14.2.0_20250730), Python 3.9 or later, a host C compiler, and esptool 4.8.1.
+Set `Q9E_CC` to the compiler's absolute path if it is not on PATH. The build
+requires the sibling `../Q9-Tools` checkout with `ports/esp32`; set
+`Q9_TOOLS_ROOT` to use another location. Build with:
+
+```sh
+python3 -m venv kernel/kernel_esp32/build/venv
+kernel/kernel_esp32/build/venv/bin/pip install esptool==4.8.1
+kernel/kernel_esp32/build/venv/bin/python kernel/kernel_esp32/build_all.py
+```
+
+The output `build/q9esp32-flash.bin` is a complete 4 MiB image. It requires an
+original ESP32 with at least 4 MiB flash; ESP32-S2/S3/C3 are different targets.
+UART0 uses the ROM's 115200 baud console setting (8N1).
+
+For Espressif QEMU (tested with esp_develop_9.2.2_20250817):
+
+```sh
+export Q9E_QEMU=/path/to/qemu-system-xtensa
+python3 kernel/kernel_esp32/tests/system_test.py
+"$Q9E_QEMU" -M esp32 -nographic -drive file=kernel/kernel_esp32/build/q9esp32-flash.bin,if=mtd,format=raw,snapshot=on
+```
+
+For hardware, identify the board's `/dev/cu.*` port first. This command replaces
+its firmware and flash contents. Save any existing firmware before using it:
+
+```sh
+kernel/kernel_esp32/build/venv/bin/python -m esptool --chip esp32 --port /dev/cu.BOARD write_flash 0 kernel/kernel_esp32/build/q9esp32-flash.bin
+screen /dev/cu.BOARD 115200
+```
+
+Validated on an ESP32-D0WDQ6 revision 1 with 4 MiB flash: Q9Boot startup,
+on-demand commands, more than 32 KiB of writes surviving a hardware reset,
+module CRCs, runtime, memory and process tests. QEMU also covers cold restarts
+and rejection of missing or corrupt Q9Boot. `porttest` checks that a
+CPU-bound child can be preempted, killed, and reaped, plus child exit status.
+
+## Command sources
+
+`echo`, `mdir`, `mfree`, `procs`, `date`, `tmode`, `dir`, `list`, `copy`, `del`,
+`makdir`, `ident`, and `sleep` are built from `Q9-Tools/SYSTEM/<name>/<name>.c`.
+The build does not use their smaller `cmds/x86` implementations. `sysgo`,
+`q9sh`, `login`, and `tsmon` remain the existing Q9-OS session programs.
+
+`Q9-Tools/ports/esp32` adapts the shared freestanding runtime to Q9's
+parameter-block calls. ARM64 and ESP32 include the same portable implementation
+from `Q9-Tools/ports/common` for formatting, strings, stdio, allocation, calendar
+conversion and argv parsing; only service entry and state storage are port-specific.
+Each process has private runtime state held through
+reserved register a12. Commands use the existing argv parser (up to 1024 bytes
+and 32 arguments on ESP32), including quoting and escapes. There is no global
+writable command storage shared between processes. `dir` has room for 512 entries.
+
+Try `echo -n "two words" three`, `mdir -u`, `mfree -e`, `dir -e /dd`,
+`copy -v /dd/SYS/motd /dd/message`, and `ident -m echo`. Canonical `list`
+requires filenames; for a text pipeline use `echo hello | echo -z`.
+`ident` checks both header parity and the module CRC trailer. `kernel` is the
+actual flash-resident kernel image with a Q9 header and CRC, registered and held
+by the system process. `mdir` enumerates module-directory slots (boot/load order)
+and `mdir -e` prints eight-digit addresses on ESP32. The legacy name-ordered
+Q$GModDr edition 1 remains available; this adapter requests edition 3, which adds a resumable node cursor so extra
+subdirectories cannot truncate the module listing. Editions 1 and 2 are unchanged.
+
+## RAM accounting
+
+The current image manages about 301 KiB of byte-accessible internal RAM. With
+sysgo, q9sh, the mounted RAM overlay, and mfree running, the QEMU test reports
+about 181 KiB free. `mfree -e` shows the total and remaining free segments; its
+own allocations are included in the measurement.
+
+The allocator covers these ranges (end addresses are exclusive):
+
+| Start | End | Use |
+| --- | --- | --- |
+| 0x3ffae6e0 | 0x3ffb0000 | RAM above low ROM data |
+| kernel data end reported by Q9Boot | 0x3ffdc000 | Main data RAM after kernel globals |
+| 0x3ffe0440 | 0x3ffe3f20 | Reclaimed ROM startup-stack RAM |
+| 0x3ffe4350 | 0x40000000 | Remaining data/instruction-alias RAM |
+
+The ROM data reservations follow [Espressif's ESP32 memory layout](https://github.com/espressif/esp-idf/blob/v5.4.3/components/heap/port/esp32/memory_layout.c).
+The boot/system stack keeps 16 KiB at 0x3ffdc000–0x3ffe0000. Instruction-only
+and cache RAM are not added to the byte allocator; instruction aliases are not
+counted twice. Each user process currently also reserves a 16 KiB kernel stack
+in addition to its module data and user stack. `porttest` allocates, writes,
+re-reads and frees over 128 KiB and checks that the free-memory count recovers.
+
+`procs` MemSiz reports the process image, user and kernel stacks, descriptor/data
+records and outstanding SRqMem blocks. Shared module text, global tables and
+IOMan-owned storage are excluded, so adding process rows does not equal total
+used RAM. Unavailable age, preemption and byte counters display `-`.
+
+## Current architecture and limits
+
+The shared sources retain their existing `x86` filenames. Conditional CPU
+boundaries select Xtensa code; existing x86 defaults are preserved. The native
+ABI uses call0, 16-byte stack alignment, and a 128-byte saved context. The
+existing Q9 parameter blocks and service dispatcher are retained. Eight process
+slots, 32 module slots, and smaller per-process resource tables fit internal RAM.
+
+Native commands execute directly from aligned RBF file extents, with separate
+instruction and data aliases. They are loaded into the module directory on demand. Their header records the required mapped address. Moving a
+native module into RAM is rejected: arbitrary relocatable executable loading is
+not implemented. Module sync 0x5854 is an experimental target identifier.
+
+`/term` is UART0, `/n0` is the null device, `/pipe` uses Q9's pipe manager, and
+`/dd` uses Q9's RBF manager over a persistent 3.9375 MiB flash volume.
+The kernel writes complete 4 KiB erase blocks from a RAM buffer, preserving
+adjacent sectors, flushing caches and verifying the result. Writes are synchronous;
+there is no 16 KiB overlay limit. This simple backend has no wear leveling or
+power-failure transaction journal.
+
+The root contains `Q9Boot`, `CMDS` and `SYS`. The ROM-loaded bootstrap locates
+`Q9Boot` through the RBF root directory, validates the kernel CRC and enters the
+kernel entry recorded in its module header. The kernel copies its IRAM code from
+the bootfile before enabling its vectors. All 17 bootstrap modules come from that
+file; utilities in `/dd/CMDS` are absent from the initial module scan and load on
+demand through Q$Load. The loader passes the common versioned RAM block list;
+the kernel no longer supplies a board RAM map.
+
+This native profile requires Q9Boot to be contiguous at flash 0x20000 and command
+extents at their linked addresses. Moved/incompatible native modules are rejected;
+arbitrary relocation is not implemented. `pack.py` allocates those extents in the
+RBF bitmap, so normal data files cannot reuse them.
+
+The port runs trusted integer code without hardware user/kernel isolation.
+FPU context, SMP, Wi-Fi, Bluetooth, PSRAM, and CPU-specific debugger/thread/trap
+services are not implemented. Unsupported service slots are disabled in
+`Q9E_FilterServices`, including Q$Strap: Xtensa user exception callbacks are
+not yet implemented. `tmode` rejects unsupported page/delete-echo settings
+instead of reporting success without changing behavior. Flash layout: ROM loader
+at 0x1000 (reserved through 0x10000), RBF volume at 0x10000, Q9Boot extent
+at 0x20000 and command extents from 0x240000. Kernel headers map at 0x3f410000.
+
+Regression coverage includes a boot-time kernel call0 argument/return test,
+process allocation accounting, disabled Q$Strap, crowded module directories,
+unsupported tmode options, and `runtimecheck` (64-bit varargs, allocation, CRLF
+input and truncating write opens). `runtimecheck` uses the shared test source
+`Q9-Tools/ports/common/tests/runtime_check.c`.
+
+`tests/storage_test.py` verifies bootfile lookup/CRC rejection, demand loading,
+more than 32 KiB of writes, cold restart, and unchanged boot/command extents.
+
+For the hardware storage regression, close Serial and run
+`Q9E_PORT=/dev/cu.usbserial-0001 python3 kernel/kernel_esp32/tests/hardware_storage_test.py`
+with pyserial installed. It resets the board and creates/removes named test files.

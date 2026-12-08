@@ -45,6 +45,10 @@
 #define Q9X_OD_F_CALLS       0x00B8U    /* u32 kernel calls from user state */
 #define Q9X_OD_I_CALLS       0x00BCU    /* u32 I/O calls from user state */
 
+/* Live total: process image, kernel stack, descriptor/data records and
+ * SRqMem blocks. Shared modules, global tables and IOMan resources excluded. */
+#define Q9X_OD_OWNED_MEMORY 0x00C0U
+
 /* State flags. */
 #define Q9X_ODS_DEAD         0x00000001U
 #define Q9X_ODS_SYSTEM       0x00000080U /* sticky/supervisor-state process */

@@ -43,7 +43,7 @@ Atomic does not imply buddy; Development does not imply a hardware MMU. Build op
   format parsers and loaders belong here.
 - **CPU port**: interrupt state, context switch, atomic operations, barriers, fault entry, user
   copies, address-space activation, cache and TLB operations.
-- **Platform port**: RAM map, timers, interrupt controllers, early console, boot parameters,
+- **Platform port**: loader-side RAM discovery, timers, interrupt controllers, early console, boot parameters,
   DMA limits, device acknowledgement.
 
 ## 5. Types and errors
@@ -203,6 +203,38 @@ allocation.
 User errors return an error; recoverable process faults signal or end the process; resource
 failures leave no half-built object; corrupt kernel state panics; a missing `required`
 capability stops the boot cleanly.
+
+### 18.1 Loader-owned RAM discovery (all ports)
+
+Every port MUST obtain its initial free RAM blocks from its boot loader. The loader owns
+platform-specific discovery and safe validation, loads Q9Boot, and subtracts all occupied
+regions before entering the kernel. Firmware maps, hardware configuration and bounded RAM
+probes are discovery mechanisms; probing arbitrary addresses is forbidden. Physical aliases
+MUST NOT be counted twice.
+
+The handoff MUST be versioned and bounded, with explicit record sizes and a block count.
+Each block describes its physical base, byte length, access capabilities and lifetime:
+free on entry or reclaimable after a defined handoff milestone. Capabilities distinguish
+ordinary byte-addressable RAM from instruction-only or otherwise restricted memory; DMA
+constraints belong in the platform capability description. Address representation MUST cover
+the target physical address space without depending on host pointer or long width.
+
+Free blocks MUST exclude firmware/device reservations, loaded kernel and boot modules,
+active stacks, page tables and live handoff storage. The loader MUST preserve its handoff
+until the kernel has copied or consumed it. Reclaimable storage MUST NOT enter the allocator
+while execution or live references still depend on it.
+
+The kernel validates bounds, overflow, alignment, overlapping blocks and supported
+capabilities, then initializes its allocator from the supplied blocks. It MUST NOT probe
+for additional RAM or silently fall back to a board-specific fixed map. The common validation
+and reservation rules SHOULD have one shared implementation; discovery remains loader-specific.
+
+The shared byte-encoded v1 format and validator are defined in
+`kernel_common/boot_memory.h`; see `kernel_common/README.md` for field offsets
+and port adapters. x86 normalizes Multiboot before KernelMain; ARM64 uses boot
+environment ABI 2; ESP32 reads RBF Q9Boot and constructs the map before kernel
+entry. The 68k legacy-ROM compatibility stage runs before CInit and is still
+packaged with the kernel. Firmware discovery remains specific to the loader.
 
 ## 19. Resource limits
 

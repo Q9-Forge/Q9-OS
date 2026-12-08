@@ -22,8 +22,13 @@
 
 #define Q9X_CFG_TICK_HZ      100U      /* clock ticks per second (10 ms) */
 #define Q9X_CFG_SLICE_TICKS  2U        /* ticks per time slice */
+#ifdef Q9_ARCH_XTENSA
+#define Q9X_CFG_NPROC        8U
+#define Q9X_CFG_NMODULES     32U
+#else
 #define Q9X_CFG_NPROC        64U       /* process table size */
 #define Q9X_CFG_NMODULES     128U      /* module directory size */
+#endif
 #define Q9X_CFG_MIN_STACK    2048U     /* smallest process stack in bytes */
 #define Q9X_CFG_PRIORITY     128U      /* default process priority */
 #define Q9X_CFG_STARTUP      "sysgo"   /* first process module */

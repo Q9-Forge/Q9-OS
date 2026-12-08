@@ -73,6 +73,8 @@ class RbfImage:
         self.img[sec_idx * SEC_SIZE + off] |= bit_mask
 
     def _alloc_sector(self) -> int:
+        while self.next_lsn < self.sectors and self.img[SEC_SIZE + self.next_lsn // 8] & (0x80 >> (self.next_lsn & 7)):
+            self.next_lsn += 1
         if self.next_lsn >= self.sectors:
             raise RuntimeError("RBF image out of space")
         lsn = self.next_lsn
@@ -107,12 +109,25 @@ class RbfImage:
     def _add_dir_entry(self, dir_fd_lsn: int, name: str, child_fd_lsn: int) -> None:
         fd = self._read_sec(dir_fd_lsn)
         dsize = struct.unpack_from(">I", fd, 0x09)[0]
-        data_lsn = int.from_bytes(fd[FD_SEG_OFF : FD_SEG_OFF + 3], "big")
-        if dsize + DIR_ENT_SIZE > SEC_SIZE:
-            raise RuntimeError("directory exceeds 1 sector in generator")
+        sector_index, offset = divmod(dsize, SEC_SIZE)
+        data_lsn = None
+        for entry in range(FD_SEG_OFF, SEC_SIZE - 4, 5):
+            first = int.from_bytes(fd[entry:entry+3], "big")
+            count = int.from_bytes(fd[entry+3:entry+5], "big")
+            if not count:
+                data_lsn = self._alloc_sector()
+                fd[entry:entry+3] = data_lsn.to_bytes(3, "big")
+                fd[entry+3:entry+5] = (1).to_bytes(2, "big")
+                break
+            if sector_index < count:
+                data_lsn = first + sector_index
+                break
+            sector_index -= count
+        if data_lsn is None:
+            raise RuntimeError("directory segment table full")
         dsec = self._read_sec(data_lsn)
-        dsec[dsize : dsize + 28] = encode_name(name, 28)
-        dsec[dsize + 29 : dsize + 32] = child_fd_lsn.to_bytes(3, "big")
+        dsec[offset:offset+28] = encode_name(name, 28)
+        dsec[offset+29:offset+32] = child_fd_lsn.to_bytes(3, "big")
         self._write_sec(data_lsn, dsec)
         struct.pack_into(">I", fd, 0x09, dsize + DIR_ENT_SIZE)
         self._write_sec(dir_fd_lsn, fd)
@@ -124,7 +139,7 @@ class RbfImage:
         self._add_dir_entry(parent_fd, name, fd_lsn)
         return fd_lsn
 
-    def add_file(self, parent_fd: int, name: str, content: bytes, att: int = 0x3F) -> int:
+    def add_file(self, parent_fd: int, name: str, content: bytes, att: int = 0x3F, data_lsn: int = None) -> int:
         fd_lsn = self._alloc_sector()
         fd = bytearray(SEC_SIZE)
         fd[0] = att
@@ -132,11 +147,21 @@ class RbfImage:
         struct.pack_into(">I", fd, 0x09, len(content))
         nsecs = (len(content) + SEC_SIZE - 1) // SEC_SIZE
         if nsecs > 0:
-            first_lsn = self._alloc_sector()
-            for i in range(1, nsecs):
-                nxt = self._alloc_sector()
-                if nxt != first_lsn + i:
-                    raise RuntimeError("expected contiguous allocation")
+            if data_lsn is None:
+                first_lsn = self._alloc_sector()
+                for i in range(1, nsecs):
+                    nxt = self._alloc_sector()
+                    if nxt != first_lsn + i:
+                        raise RuntimeError("expected contiguous allocation")
+            else:
+                first_lsn = data_lsn
+                if first_lsn < 0 or first_lsn + nsecs > self.sectors:
+                    raise RuntimeError("fixed file extent outside disk")
+                for lsn in range(first_lsn, first_lsn + nsecs):
+                    if self.img[SEC_SIZE + lsn // 8] & (0x80 >> (lsn & 7)):
+                        raise RuntimeError("fixed file extent overlaps allocated data")
+                for lsn in range(first_lsn, first_lsn + nsecs):
+                    self._mark_used(lsn)
             for i in range(nsecs):
                 chunk = bytearray(SEC_SIZE)
                 part = content[i * SEC_SIZE : (i + 1) * SEC_SIZE]
