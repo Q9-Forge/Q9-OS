@@ -17,7 +17,7 @@ out = Path(sys.argv[1]).resolve()
 cc, ld = sys.argv[2:4]
 tools_root = Path(os.environ.get('Q9_TOOLS_ROOT', here.parents[2] / 'Q9-Tools')).resolve()
 port = tools_root / 'ports/arm64'
-tool_manifest=json.loads((port/'commands.json').read_text())
+tool_manifest=json.loads((tools_root/'ports/common/commands.json').read_text())
 canonical=set(tool_manifest)
 if not (port/'runtime.c').is_file():
     raise SystemExit('Q9-Tools ARM64 port not found; set Q9_TOOLS_ROOT to its checkout')
@@ -51,8 +51,6 @@ subprocess.run([cc, *flags, '-c', str(here/'programs/system_start.S'), '-o', str
 runtime_obj = folder/'tools_runtime.o'
 port_flags = ['-D__Q9_ARM64__=1', '-I'+str(port/'include'), '-I'+str(here)]
 subprocess.run([cc, *flags, *port_flags, '-c', str(port/'runtime.c'), '-o', str(runtime_obj)], check=True)
-extra_obj=folder/'tools_extra.o'
-subprocess.run([cc,*flags,*port_flags,'-c',str(port/'extra.c'),'-o',str(extra_obj)],check=True)
 for name, command in programs:
     if not re.fullmatch('[a-z][a-z0-9]*', name): raise SystemExit('module names must be lowercase')
     source = here.parents[1]/'driver/timer/tkvirt/tkvirt.c' if name in ('tkvirt','tkbcm') else tools_root/tool_manifest[name]['source'] if name in canonical else here/'programs'/('shell.c' if command == 0 else 'commands.c')
@@ -94,7 +92,6 @@ for name, command in programs:
         startup = folder/(name+'_crt.o')
         subprocess.run([cc, *flags, *port_flags, '-DQ9A_TOOL_NAME="'+name+'"', '-c', str(port/'start.c'), '-o', str(startup)], check=True)
         linked += [startup, runtime_obj]
-        if tool_manifest[name].get('extra'): linked.append(extra_obj)
     name_asm = folder/(name+'_name.S')
     name_obj = folder/(name+'_name.o')
     name_asm.write_text('.section .rodata.module_name, "a"\n.global q9a_module_name\nq9a_module_name:\n.asciz "'+name+'"\n')
@@ -192,7 +189,7 @@ programs=[item for item in programs if (not pi400 or item[0] not in ('rfm','dwio
 stage(out, disk_commands)
 (out/'rootfs/arm64-tools.json').write_text(json.dumps({
     'installed':{name:tool_manifest[name]['source'] for name in tool_manifest},
-    'unavailable':json.loads((port/'unsupported.json').read_text())},indent=2)+'\n')
+    'unavailable':json.loads((tools_root/'ports/common/unported.json').read_text())},indent=2)+'\n')
 assembly = ['.section .rodata.bootmodules, "a"']
 for name, _ in programs:
     module = folder/(name+'.mod')

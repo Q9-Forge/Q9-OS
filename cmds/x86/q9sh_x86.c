@@ -172,22 +172,7 @@ static void restore_path(uint32_t target_path, int32_t saved)
 // Fork a program module; if not in memory (QErr$MNF), attempt Q$Load from execution directory.
 static int32_t fork_with_load(const char *cmd, const char *args)
 {
-    uint32_t plen = q9_strlen(args);
-    int32_t pid = q9_fork(cmd, args, plen + 1U, 3U);
-
-    if (pid == -(int32_t)Q9_ERR_MNF) {
-        const void *loaded = 0;
-        int32_t error = q9_load_module(cmd, Q9_EXEC | Q9_READ, &loaded);
-        if (error) return error;
-        {
-            const char *name = cmd;
-            for (const char *p = cmd; *p; ++p)
-                if (*p == '/') name = p + 1;
-            pid = q9_fork(name, args, plen + 1U, 3U);
-            (void)q9_unlink(loaded);
-        }
-    }
-    return pid;
+    return q9_fork_load(cmd, args, q9_strlen(args) + 1U, 3U);
 }
 
 static void parse_simple(const char *src, char *cmd, char *args,

@@ -1,5 +1,5 @@
 """Build native Q9 resident modules from repository C sources, not substitutes."""
-import os,subprocess,struct
+import os,subprocess,struct,json
 from relocations import relocation_table
 from seal import seal_crc
 from pathlib import Path
@@ -111,14 +111,17 @@ build('pipeman',[ROOT/'manager/pipe/pipe_esp32/entry.c',ROOT/'manager/pipe/pipe_
 build('dd',[ROOT/'tools/image/x86/desc_dd.S'],config=True,extra=cfg+['-DQ9_DD_PORT=0x3f400000','-DQ9_DD_DRIVER="ramflash"'])
 build('rbf',[ROOT/'manager/rbf/rbf_esp32/entry.c',ROOT/'manager/rbf/rbf_x86/q9rbf_x86.c'],kind=13,data=128,extra=['-I'+str(ROOT/'manager/rbf/rbf_x86')])
 build('ramflash',[ROOT/'driver/rbf/ramflash_esp32/ramflash.c'],kind=14,data=32)
-# Q9-OS supplies boot/session programs; user utilities come from Q9-Tools.
-for name,data,stack in [('sysgo',256,8192),('q9sh',4096,8192),('login',256,8192),('tsmon',256,8192)]:
- build(name,[ROOT/'cmds/esp32/entry.S',ROOT/'cmds/x86/q9rt_x86.c',ROOT/f'cmds/x86/{name}_x86.c'],data=data,stack=stack,extra=['-I'+str(ROOT/'cmds/x86'),'-DQ9_PLATFORM_NAME="ESP32"','-DQ9_SYSTEM_BANNER="Q9-OS/ESP32 system starting..."'])
+# Only sysgo resides in Q9Boot; the shell and session programs load from disk.
+session_flags=['-I'+str(ROOT/'cmds/x86'),'-DQ9_PLATFORM_NAME="ESP32"','-DQ9_SYSTEM_BANNER="Q9-OS/ESP32 system starting..."']
+build('sysgo',[ROOT/'cmds/esp32/entry.S',ROOT/'cmds/x86/q9rt_x86.c',ROOT/'cmds/x86/sysgo_x86.c'],data=256,stack=8192,extra=session_flags)
 # Command link addresses are ELF origins only; QXR1 carries their relocations.
 next_offset=0x230000
 disk_commands=True
-for name in ['echo','mdir','mfree','procs','date','tmode','dir','list','copy','del','makdir','ident','sleep']:
- build(name,[ROOT/'cmds/esp32/tools_entry.S',ROOT/'cmds/x86/q9rt_x86.c',TOOLS/'ports/esp32/start.c',TOOLS/'ports/esp32/runtime.c',TOOLS/'ports/esp32/arithmetic.c',TOOLS/f'SYSTEM/{name}/{name}.c'],data=18700 if name=='dir' else 256,stack=8192,extra=['-D__Q9_XTENSA__','-ffixed-a12','-I'+str(TOOLS/'ports/esp32/include'),'-I'+str(TOOLS/'ports/arm64/include'),'-I'+str(ROOT/'kernel/kernel_arm64'),'-I'+str(ROOT/'cmds/x86'),f'-DQ9E_TOOL_NAME="{name}"'])
+for name,data in [('q9sh',4096),('login',256),('tsmon',256)]:
+ build(name,[ROOT/'cmds/esp32/entry.S',ROOT/'cmds/x86/q9rt_x86.c',ROOT/f'cmds/x86/{name}_x86.c'],data=data,stack=8192,extra=session_flags)
+tool_manifest=json.loads((TOOLS/'ports/common/commands.json').read_text())
+for name,item in tool_manifest.items():
+ build(name,[ROOT/'cmds/esp32/tools_entry.S',ROOT/'cmds/x86/q9rt_x86.c',TOOLS/'ports/esp32/start.c',TOOLS/'ports/esp32/runtime.c',TOOLS/'ports/esp32/arithmetic.c',TOOLS/item['source']],data=18700 if name=='dir' else 4096 if name=='debug' else 512,stack=8192 if name in ('echo','mdir','mfree','procs','date','tmode','dir','list','copy','del','makdir','ident','sleep') else min(item.get('stack',16384),16384),extra=['-D__Q9_XTENSA__','-ffixed-a12','-I'+str(TOOLS/'ports/esp32/include'),'-I'+str(TOOLS/'ports/arm64/include'),'-I'+str(ROOT/'kernel/kernel_arm64'),'-I'+str(ROOT/'cmds/x86'),f'-DQ9E_TOOL_NAME="{name}"'])
 build('porttest',[ROOT/'cmds/esp32/entry.S',ROOT/'cmds/x86/q9rt_x86.c',HERE/'tests/porttest.c'],extra=['-I'+str(ROOT/'cmds/x86')])
 
 build('runtimecheck',[ROOT/'cmds/esp32/tools_entry.S',ROOT/'cmds/x86/q9rt_x86.c',TOOLS/'ports/esp32/start.c',TOOLS/'ports/esp32/runtime.c',TOOLS/'ports/esp32/arithmetic.c',TOOLS/'ports/common/tests/runtime_check.c'],data=256,stack=8192,extra=['-D__Q9_XTENSA__','-ffixed-a12','-I'+str(TOOLS/'ports/esp32/include'),'-I'+str(TOOLS/'ports/arm64/include'),'-I'+str(ROOT/'kernel/kernel_arm64'),'-I'+str(ROOT/'cmds/x86'),'-DQ9E_TOOL_NAME="runtimecheck"'])

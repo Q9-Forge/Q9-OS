@@ -68,10 +68,10 @@ with tempfile.TemporaryDirectory(prefix='q9-disk-commands-') as temp:
         command('mfree', b'Current total free RAM:')
         command('procs', b'sysgo')
         command('version', b'Q9 ARM64 0.2')
-        command('ident -q /dd/q9boot', b' . q9sh')
+        command('ident -q /dd/q9boot', b' . sysgo')
         command('echo disk commands work', b'disk commands work\r\n')
         tools=Path(os.environ.get('Q9_TOOLS_ROOT',root.parents[2]/'Q9-Tools'))
-        manifest=json.loads((tools/'ports/arm64/commands.json').read_text())
+        manifest=json.loads((tools/'ports/common/commands.json').read_text())
         for name in manifest:
             if name=='iso2kr': command('/dd/CMDS/iso2kr --help',b'Usage:')
             else:

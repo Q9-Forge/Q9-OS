@@ -75,9 +75,7 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
         if (q9_readln(Q9_PATH_STDIN, buf, sizeof(buf) - 1U) < 0)
             return 0;
 
-        pid = q9_fork("login", "", 1U, 3U);
-        if (pid == -(int32_t)Q9_ERR_MNF && q9_load("login", Q9_EXEC | Q9_READ) == 0)
-            pid = q9_fork("login", "", 1U, 3U);
+        pid = q9_fork_load("login", "", 1U, 3U);
         if (pid < 0) {
             q9_puts(Q9_PATH_STDERR, "tsmon: cannot start login (error ");
             q9_putu32(Q9_PATH_STDERR, (uint32_t)(-pid));

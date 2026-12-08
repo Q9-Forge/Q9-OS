@@ -19,12 +19,12 @@ with serial.Serial(os.environ['Q9E_PORT'],115200,timeout=.2) as uart:
  def reset():
   uart.dtr=False;uart.rts=True;time.sleep(.15);uart.reset_input_buffer();uart.rts=False
   return prompt()
- boot=reset();assert '18 module(s)' in boot and 'kernel call0 entry/return passed' in boot
+ boot=reset();assert '15 module(s)' in boot and 'kernel call0 entry/return passed' in boot
  assert 'Q9Boot' in prompt('dir /dd')
  before=prompt('mdir -u');assert '\nident\r' not in before
  assert 'Good CRC' in prompt('ident /dd/CMDS/ident')
  assert '\nident\r' not in prompt('mdir -u')
- assert prompt('ident /dd/Q9Boot').count('Good CRC')==18
+ assert prompt('ident /dd/Q9Boot').count('Good CRC')==15
  prompt('copy -v /dd/CMDS/echo /dd/movecheck')
  assert 'MOVED_HARDWARE_OK' in prompt('/dd/movecheck MOVED_HARDWARE_OK')
  prompt('echo HARDWARE_PERSISTENCE_OK >/dd/bootcheck')

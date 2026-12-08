@@ -1,5 +1,5 @@
 """Boot the Q9 kernel, then exercise real command modules through q9sh/UART0."""
-import os,re,socket,subprocess,tempfile,time
+import json,os,re,socket,subprocess,tempfile,time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
       if not chunk:raise RuntimeError('UART closed')
       result.extend(chunk);log.extend(chunk)
      text=result.decode(errors='replace');print(text)
-     assert 'PANIC' not in text and 'fault' not in text,text
+     assert 'PANIC' not in text and not re.search(r'\bfault\b',text,re.IGNORECASE),text
      if success and command != 'porttest': assert 'ended with status' not in text,text
      return text
     boot=prompt();assert "system module 'ioman' started" in boot
@@ -71,11 +71,11 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
     assert 'Good CRC' in prompt('ident /dd/CMDS/echo')
     for i in range(5):assert f'\nREUSE_{i}\n' in prompt(f'echo REUSE_{i}').replace('\r','')
     boot_ident=prompt('ident /dd/Q9Boot')
-    assert boot_ident.count('Good CRC')==18 and boot_ident.count('Good parity')==18,boot_ident
-    for name in ['kernel','platform','init','ioman','rbf','q9sh','tsmon']:
+    assert boot_ident.count('Good CRC')==15 and boot_ident.count('Good parity')==15,boot_ident
+    for name in ['kernel','platform','init','ioman','rbf','sysgo']:
      assert 'Header for:      '+name in boot_ident
     assert 'Q9_STARTUP_OK' in boot
-    assert '18 module(s) in directory' in boot
+    assert '15 module(s) in directory' in boot
     assert 'runtimecheck' not in boot
     assert 'ESP32_DISK_OK' in prompt('/dd/CMDS/echo ESP32_DISK_OK')
     assert 'CMDS' in prompt('dir /dd')
@@ -94,6 +94,18 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
     assert '\nRAM_BANKS_OK\n' in porttest and '\nPREEMPT_WAIT_OK\n' in porttest
     assert '\nDIRECTORY_ORDER_OK\n' in porttest
     assert '\nACCOUNTING_SERVICES_OK\n' in porttest
+    manifest=Path(os.environ.get('Q9_TOOLS_ROOT',ROOT.parents[2]/'Q9-Tools'))/'ports/common/commands.json'
+    for name in json.loads(manifest.read_text()):
+     usage=prompt('/dd/CMDS/'+name+(' --help' if name=='iso2kr' else ' -?'))
+     assert 'Usage:' in usage or 'Syntax:' in usage,(name,usage)
+    assert '/dd' in prompt('pwd')
+    prompt('chd /dd/testdir')
+    assert '/dd/testdir' in prompt('pwd')
+    prompt('chd /dd')
+    prompt('echo RENAMED_OK >/dd/rename-old')
+    prompt('rename /dd/rename-old rename-new')
+    assert 'RENAMED_OK' in prompt('list /dd/rename-new')
+    prompt('del /dd/rename-new')
     before=prompt('mfree')
     for i in range(5):
      assert '\nAGAIN\n' in prompt('echo AGAIN | echo -z').replace('\r','')

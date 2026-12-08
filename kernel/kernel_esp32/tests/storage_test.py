@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory(prefix='q9-storage-') as folder:
  original=image.read_bytes()
  guest=Guest(image,folder)
  try:
-  boot=guest.read();assert '18 module(s)' in boot and 'runtimecheck' not in boot
+  boot=guest.read();assert '15 module(s)' in boot and 'runtimecheck' not in boot
   before=guest.command('mdir -u');assert '\nident\r' not in before
   assert 'Q9Boot' in guest.command('dir /dd')
   assert 'Good CRC' in guest.command('ident /dd/CMDS/ident')
@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory(prefix='q9-storage-') as folder:
   assert 'Q9_STARTUP_OK' in guest.read()
   assert 'MOVED_AFTER_RESET' in guest.command('/dd/moved-echo MOVED_AFTER_RESET')
   boot_ident=guest.command('ident /dd/Q9Boot')
-  assert boot_ident.count('Good CRC')==18 and boot_ident.count('Good parity')==18
+  assert boot_ident.count('Good CRC')==15 and boot_ident.count('Good parity')==15
   assert 'PERSIST_AFTER_RESET' in guest.command('list /dd/persistent')
   for name in ['one','two','three']:assert 'Good CRC' in guest.command('ident /dd/'+name)
   assert 'RUNTIME_OK' in guest.command('runtimecheck')

@@ -42,7 +42,7 @@ screen /dev/cu.BOARD 115200
 ```
 
 Validated on an ESP32-D0WDQ6 revision 1 with 4 MiB flash: the separate platform
-module, all 18 Q9Boot module CRCs, relocatable commands copied to another file,
+module, all 15 Q9Boot module CRCs, relocatable commands copied to another file,
 more than 32 KiB of writes surviving a hardware reset, runtime, memory and
 process tests. QEMU additionally covers malformed relocation tables and
 rejection of missing/corrupt Q9Boot or platform modules. `porttest` checks that a
@@ -50,13 +50,19 @@ CPU-bound child can be preempted, killed, and reaped, plus child exit status.
 
 ## Command sources
 
-`echo`, `mdir`, `mfree`, `procs`, `date`, `tmode`, `dir`, `list`, `copy`, `del`,
-`makdir`, `ident`, and `sleep` are built from `Q9-Tools/SYSTEM/<name>/<name>.c`.
-The build does not use their smaller `cmds/x86` implementations. `sysgo`,
-`q9sh`, `login`, and `tsmon` remain the existing Q9-OS session programs.
+The 39 entries in `Q9-Tools/ports/common/commands.json` are built from the
+canonical Q9-Tools sources and installed in `/DD/CMDS`. x86 and ARM64 use the
+same manifest. `sysgo` is the only program in Q9Boot; `q9sh`, `login`, and
+`tsmon` also reside on disk and load on demand. Session programs release their
+load reference after forking the child.
+
+This is the currently buildable native set, not the entire Q9-Tools repository.
+`ports/common/unported.json` records remaining command dependencies. Networking,
+media hardware and debugger services are not supplied by this packaging change;
+`debug` builds but cannot debug ESP32 or x86 processes without those services.
 
 `Q9-Tools/ports/esp32` adapts the shared freestanding runtime to Q9's
-parameter-block calls. ARM64 and ESP32 include the same portable implementation
+parameter-block calls. ARM64, x86 and ESP32 include the same portable implementation
 from `Q9-Tools/ports/common` for formatting, strings, stdio, allocation, calendar
 conversion and argv parsing; only service entry and state storage are port-specific.
 Each process has private runtime state held through
@@ -76,9 +82,9 @@ subdirectories cannot truncate the module listing. Editions 1 and 2 are unchange
 
 ## RAM accounting
 
-The current image manages about 301 KiB of byte-accessible internal RAM. With
-sysgo, q9sh, the mounted RAM overlay, and mfree running, the QEMU test reports
-about 181 KiB free. `mfree -e` shows the total and remaining free segments; its
+The current image manages about 305 KiB of byte-accessible internal RAM. With
+sysgo, q9sh, the mounted flash filesystem, and mfree running, the QEMU test reports
+about 165 KiB free. `mfree -e` shows the total and remaining free segments; its
 own allocations are included in the measurement.
 
 The allocator covers these ranges (end addresses are exclusive):
@@ -139,13 +145,13 @@ power-failure transaction journal.
 The root contains `Q9Boot`, `CMDS` and `SYS`. The ROM-loaded bootstrap locates
 `Q9Boot` through the RBF root directory, validates the kernel CRC and enters the
 kernel entry recorded in its module header. The kernel copies its IRAM code from
-the bootfile before enabling its vectors. All 18 bootstrap modules come from that
+the bootfile before enabling its vectors. All 15 bootstrap modules come from that
 file; utilities in `/dd/CMDS` are absent from the initial module scan and load on
 demand through Q$Load. The loader passes the common versioned RAM block list;
 the kernel no longer supplies a board RAM map.
 
 Q9Boot is a contiguous module stream at flash 0x20000: the kernel followed
-immediately by platform, configuration and session modules. Boot modules are
+immediately by platform, configuration and device modules, ending with `sysgo`. Boot modules are
 linked consecutively; there are no 64 KiB gaps. `ident /dd/Q9Boot` walks every
 module normally. Q9Boot itself remains linked to this flash address; movable
 command loading does not make the bootfile relocatable.

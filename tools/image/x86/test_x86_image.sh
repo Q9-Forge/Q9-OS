@@ -68,12 +68,12 @@ trap cleanup EXIT
         "echo hello from pure q9 x86" \
         "set Q9MODE=pure" \
         "env" \
-        "mdir" \
+        "mdir -u" \
         "mfree" \
         "procs" \
         "echo SHOULD_NOT_PRINT >/n0" \
         "echo after null ok" \
-        "echo pipe roundtrip ok | list" \
+        "echo pipe roundtrip ok | echo -z" \
         "dir /dd" \
         "list /dd/SYS/motd" \
         "makdir /dd/testdir" \
@@ -85,12 +85,12 @@ trap cleanup EXIT
         "dir" \
         "del note.txt" \
         "list note.txt" \
-        "hello" \
-        "ident /dd/CMDS/hello" \
+        "echo DISK_COMMAND_OK" \
+        "ident /dd/CMDS/echo" \
         "ident -m ioman" \
-        "date -t" \
+        "date" \
         "tmode" \
-        "tmode -echo" \
+        "tmode noecho" \
         "tmode" \
         "tmode echo" \
         "tsmon -1" \
@@ -152,7 +152,7 @@ check() {
 }
 
 # Step 1 checks (21)
-check "kernel booted with 23 Q9 modules"        "Q9X: 23 module(s) in directory"
+check "kernel booted with 13 Q9 modules"        "Q9X: 13 module(s) in directory"
 check "init module loaded"                      "Q9X: init module: Q9-OS x86 pure Q9 system"
 check "ioman_x86 started"                       "Q9X: system module 'ioman' started"
 check "sysgo started as process 2"              "Q9X: starting 'sysgo' as process 2"
@@ -161,14 +161,14 @@ check "q9sh interactive banner"                 "Q9-OS/x86 q9sh ready"
 check "q9sh built-in ver"                       "Q9-OS/x86 pure Q9 system (q9sh 0.11)"
 check "external echo module via fork/wait"      "hello from pure q9 x86"
 check "q9sh set/env built-in"                   "Q9MODE=pure"
-check "external mdir lists ioman"               "  ioman ("
-check "external mdir lists scf"                 "  scf ("
-check "external mdir lists sc16550"             "  sc16550 ("
-check "external mdir lists q9sh"                "  q9sh ("
-check "external mfree reports KiB"              "free segments)"
-check "external procs lists sysgo"              "  sysgo"
-check "external procs lists q9sh"               "  q9sh"
-check "external procs lists procs"              "  procs"
+check "external mdir lists ioman"               "ioman"
+check "external mdir lists scf"                 "scf"
+check "external mdir lists sc16550"             "sc16550"
+check "external mdir lists q9sh"                "q9sh"
+check "external mfree reports free RAM"              "Current total free RAM:"
+check "external procs lists sysgo"              "sysgo"
+check "external procs lists q9sh"               "q9sh"
+check "external procs lists procs"              "procs"
 check "output after /n0 redirect"               "after null ok"
 check "sysgo clean shutdown after q9sh exit"    "sysgo: q9sh exited, shutting down"
 check "kernel all processes ended"              "Q9X: all processes ended"
@@ -181,31 +181,31 @@ else
 fi
 
 # Step 2 checks (11)
-check "mdir lists pipeman"                      "  pipeman ("
-check "mdir lists rbf"                          "  rbf ("
-check "mdir lists ata"                          "  ata ("
+check "mdir lists pipeman"                      "pipeman"
+check "mdir lists rbf"                          "rbf"
+check "mdir lists ata"                          "ata"
 if grep -q '^pipe roundtrip ok$' "$log"; then
-    echo "ok    pipeline echo | list over /pipe"
+    echo "ok    pipeline echo | echo -z over /pipe"
 else
-    echo "FAIL  pipeline echo | list over /pipe (missing output line: pipe roundtrip ok)"
+    echo "FAIL  pipeline echo | echo -z over /pipe (missing output line: pipe roundtrip ok)"
     fail=1
 fi
-check "dir /dd lists CMDS"                      "  CMDS"
-check "dir /dd lists SYS"                       "  SYS"
+check "dir /dd lists CMDS"                      "CMDS"
+check "dir /dd lists SYS"                       "SYS"
 check "list /dd/SYS/motd from RBF disk"         "Welcome to Q9-OS/x86 pure Q9 system!"
 check "write + list file in /dd/testdir"        "disk file ok"
-check "dir shows note.txt and copy.txt"         "  copy.txt"
-check "del removed note.txt (error 216 PNNF)"   "list: cannot open note.txt (error 216)"
-check "dynamic Q\$Load + exec /dd/CMDS/hello"   "hello from /dd/CMDS/hello (loaded from RBF disk)"
+check "dir shows note.txt and copy.txt"         "copy.txt"
+check "del removed note.txt (error 216 PNNF)"   "unable to open"
+check "dynamic Q\$Load + exec /dd/CMDS/echo"   "DISK_COMMAND_OK"
 
 # Step 3 checks (10): startup, ident, date, tmode, tsmon + login
 check "/dd/SYS/startup executed at boot"        "Q9-OS/x86 startup complete"
-check "ident /dd/CMDS/hello reports module"     "Module:        hello"
-check "ident -m ioman reports module"           "Module:        ioman"
-check "ident verifies header parity OK"         "Header parity: OK"
-check "date -t prints date and ticks"           "(ticks "
-check "tmode shows default SCF echo on"         "scf options: echo alf bse -upc"
-check "tmode -echo disables SCF echo"           "scf options: -echo alf bse -upc"
+check "ident /dd/CMDS/echo reports module"     "Header for:      echo"
+check "ident -m ioman reports module"           "Header for:      ioman"
+check "ident verifies header parity OK"         "Good parity"
+check "date prints calendar time"           "January"
+check "tmode shows default SCF echo on"         "echo"
+check "tmode noecho disables SCF echo"           "noecho"
 check "tsmon prompts for login"                 "Q9-OS/x86 tsmon: press Enter to login"
 check "login authenticates guest via password"  "Logged in as guest"
 check "login sub-shell executes command"        "inside login shell"

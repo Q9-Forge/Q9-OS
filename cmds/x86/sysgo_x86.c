@@ -51,7 +51,7 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
             const char *script = "/dd/SYS/startup";
             int32_t spid;
             (void)q9_close((uint32_t)sp);
-            spid = q9_fork("q9sh", script, q9_strlen(script) + 1U, 3U);
+            spid = q9_fork_load("q9sh", script, q9_strlen(script) + 1U, 3U);
             if (spid > 0) {
                 for (;;) {
                     uint32_t st = 0U;
@@ -63,7 +63,7 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
         }
     }
     for (;;) {
-        int32_t pid = q9_fork("q9sh", "", 1U, 3U);
+        int32_t pid = q9_fork_load("q9sh", "", 1U, 3U);
         if (pid < 0) {
             q9_puts(Q9_PATH_STDERR, "sysgo: cannot start q9sh (error ");
             q9_putu32(Q9_PATH_STDERR, (uint32_t)(-pid));
