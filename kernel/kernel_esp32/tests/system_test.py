@@ -31,16 +31,18 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
     boot=prompt();assert "system module 'ioman' started" in boot
     assert '\nESP32_OK\n' in prompt('echo ESP32_OK').replace('\r','')
     assert 'kernel call0 entry/return passed' in boot
+    assert 'platform module bound' in boot
     assert 'RUNTIME_OK 4294967298 7' in prompt('runtimecheck')
     prompt('del /dd/runtime-check')
     prompt('porttest dirs')
     prompt('copy -?')
     crowded=prompt('mdir -u')
-    assert 'porttest' in crowded and 'runtimecheck' in crowded
-    assert 'Good CRC' in prompt('ident -m runtimecheck')
+    assert '\nmdir\r' in crowded
+    assert 'porttest' not in crowded and 'runtimecheck' not in crowded
+    assert 'Good CRC' in prompt('ident -m ident')
     prompt('porttest clean')
     directory=prompt('mdir -u').replace('\r','')
-    assert '\nkernel\ninit\nterm\nioman\nscf\n' in directory
+    assert '\nkernel\nplatform\ninit\nterm\nioman\nscf\n' in directory
     extended=prompt('mdir -e')
     rows=[line for line in extended.splitlines() if re.match(r'^[0-9a-f]+ ',line)]
     assert rows and rows[0].startswith('3f410000 ') and rows[0].endswith('kernel')
@@ -64,12 +66,16 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
      assert 'options unchanged (error 000:225)' in rejected, rejected
      assert prompt('tmode')==settings
 
-    resident=prompt('ident -m echo')
+    resident=prompt('ident -m ident')
     assert 'Good CRC' in resident and 'Xtensa obj' in resident
     assert 'Good CRC' in prompt('ident /dd/CMDS/echo')
     for i in range(5):assert f'\nREUSE_{i}\n' in prompt(f'echo REUSE_{i}').replace('\r','')
+    boot_ident=prompt('ident /dd/Q9Boot')
+    assert boot_ident.count('Good CRC')==18 and boot_ident.count('Good parity')==18,boot_ident
+    for name in ['kernel','platform','init','ioman','rbf','q9sh','tsmon']:
+     assert 'Header for:      '+name in boot_ident
     assert 'Q9_STARTUP_OK' in boot
-    assert '17 module(s) in directory' in boot
+    assert '18 module(s) in directory' in boot
     assert 'runtimecheck' not in boot
     assert 'ESP32_DISK_OK' in prompt('/dd/CMDS/echo ESP32_DISK_OK')
     assert 'CMDS' in prompt('dir /dd')

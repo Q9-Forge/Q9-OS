@@ -5,6 +5,7 @@
 #include "q9x86_arena.h"
 #include "q9x86_errno.h"
 #include "q9x86_string.h"
+#include "../kernel_common/boot_arena.h"
 
 #define CPACR_FPEN_NO_TRAP (UINT64_C(3) << 20)
 static const struct q9a_boot_environment *environment;
@@ -115,10 +116,10 @@ void q9a_main(const struct q9a_boot_info *boot_info, const struct q9a_boot_envir
            (start<env->loader_end && end>env->loader_start) ||
            (start<env->module_start+env->module_size && end>env->module_start) ||
            (start<kernel_end && end>kernel_start) ||
-           (env->stream_size && start<env->stream_start+env->stream_size && end>env->stream_start) ||
-           Q9X_ArenaAddRegion(&arena,(void *)(uintptr_t)start,end-start)!=Q9_ERR_OK) goto fail;
+           (env->stream_size && start<env->stream_start+env->stream_size && end>env->stream_start)) goto fail;
         previous=end;
     }
+    if(q9_boot_arena_import(&arena,&env->memory,4096)!=Q9_ERR_OK) goto fail;
     size_t total=arena.free_size;
     if (Q9X_ArenaAlloc(&arena, &a, &first) != Q9_ERR_OK || a != 16) goto fail;
     if (Q9X_ArenaAlloc(&arena, &b, &second) != Q9_ERR_OK || b != 4112) goto fail;

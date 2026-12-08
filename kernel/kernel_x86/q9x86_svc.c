@@ -1627,6 +1627,10 @@ static int module_owns(uint32_t addr, uint32_t size, int write)
             (!write || e->info.type == Q9X_MT_DATA))
             return 1;
     }
+#ifdef Q9_ARCH_XTENSA
+    extern int Q9E_NativeReadable(uint32_t,uint32_t);
+    if(!write && Q9E_NativeReadable(addr,size))return 1;
+#endif
     return 0;
 }
 

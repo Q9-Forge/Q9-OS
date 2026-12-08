@@ -56,7 +56,7 @@ q9e_enter:
     j 3b
 4:  movi a2,0x51394231
     movi a3,0x3ffdc000
-    movi a0,Q9X_KernelMain
+    movi a0,Q9E_BootKernel
     callx0 a0
 5:  j 5b
 

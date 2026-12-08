@@ -245,21 +245,9 @@ uint32_t Q9X_LoadModuleFile(const char *path, uint16_t mode,
     }
 
 #ifdef Q9_ARCH_XTENSA
-    /* Native Xtensa files have fixed mapped execution addresses. Verify the
-     * entire file against its flash extent before registering that extent;
-     * never execute a RAM copy containing absolute flash references. */
     if ((Q9X_PbGet16(memory, Q9X_MH_TYLAN) & 255U) == 1U) {
-        uint32_t mapped = Q9X_PbGet32(memory, 0x48U);
-        if (mapped < 0x3f630000U || mapped >= 0x3f730000U ||
-            (mapped & 0xffffU) || size > 65536U ||
-            Q9X_PbGet32(memory, Q9X_MH_SIZE) != size ||
-            memcmp(memory, (const void *)(uintptr_t)mapped, size) != 0) {
-            (void)Q9X_ArenaFree(&Q9X_g.arena, memory, granted);
-            return Q9_ERR_BMID;
-        }
-        (void)enter_modules((uint8_t *)(uintptr_t)mapped, size, first);
-        (void)Q9X_ArenaFree(&Q9X_g.arena, memory, granted);
-        return *first ? Q9X_ModDirLinkEntry(&Q9X_g.moddir, *first) : Q9_ERR_BMID;
+        extern uint32_t Q9E_LoadNative(uint8_t *,uint32_t,size_t,Q9X_ModDirEntry **);
+        return Q9E_LoadNative(memory,size,granted,first);
     }
 #endif
     if (enter_modules((uint8_t *)memory, size, first) == 0U) {
@@ -394,6 +382,10 @@ static uint32_t svc_datmod(uint8_t *block, void *context)
 //-------------------------------------------------------------------------------------------------
 static void release_group(uint8_t *group, uint32_t size)
 {
+#ifdef Q9_ARCH_XTENSA
+    extern void Q9E_ReleaseNative(uint8_t *);
+    Q9E_ReleaseNative(group);
+#endif
     (void)Q9X_ArenaFree(&Q9X_g.arena, group, size);
 }
 

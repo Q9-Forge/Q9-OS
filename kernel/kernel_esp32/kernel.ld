@@ -2,7 +2,6 @@ ENTRY(_start)
 SECTIONS {
  .iram 0x40080000 : { *(.iram.boot) *boot.o(.literal* .text*) }
  .kernel_iram 0x40084000 : {
-   *flash_rom.o(.literal* .text*) *flash_bridge.o(.literal*)
    *entry.o(.literal*) *(.iram.vectors .iram.context)
    . = ALIGN(16);
  }
@@ -39,6 +38,3 @@ PROVIDE(Cache_Read_Disable_rom = 0x40009ab8);
 PROVIDE(Cache_Read_Enable_rom = 0x40009a84);
 PROVIDE(Cache_Flush_rom = 0x40009a14);
 PROVIDE(cache_flash_mmu_set_rom = 0x400095e0);
-
-PROVIDE(esp_rom_spiflash_erase_sector = 0x40062ccc);
-PROVIDE(esp_rom_spiflash_write = 0x40062d50);

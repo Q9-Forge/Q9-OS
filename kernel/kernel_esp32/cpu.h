@@ -9,8 +9,9 @@ static inline void Q9X_IrqRestore(uint32_t flags)
 { if (flags & Q9X_EFLAGS_IF) { uint32_t ps=0; __asm__ volatile("wsr %0, ps; rsync" :: "a"(ps) : "memory"); } }
 static inline void Q9X_IrqDisable(void)
 { (void)Q9X_IrqSave(); }
+void Q9E_PlatformIdle(void);
 static inline void Q9X_IrqWait(void)
-{ __asm__ volatile("waiti 0" ::: "memory"); }
+{ Q9E_PlatformIdle(); }
 static inline void Q9X_CpuWaitLocked(void)
 { Q9X_IrqWait(); Q9X_IrqDisable(); }
 static inline void Q9X_CpuReschedule(void)
@@ -20,6 +21,7 @@ static inline uint32_t Q9E_CodeAddress(uint32_t address)
 void Q9E_TrapInit(void);
 void Q9E_FilterServices(void);
 uint32_t Q9E_BindKernel(void);
+uint32_t Q9E_BindPlatform(void);
 void Q9X_Out8(uint16_t port,uint8_t value);
 uint8_t Q9X_In8(uint16_t port);
 #endif

@@ -289,7 +289,7 @@ int32_t q9_setstat(uint32_t path, uint16_t code, const void *param)
     return err != 0U ? -(int32_t)err : 0;
 }
 
-int32_t q9_load(const char *name, uint32_t mode)
+int32_t q9_load_module(const char *name, uint32_t mode, const void **head)
 {
     uint8_t b[Q9X_PB_MAXSIZE];
     uint32_t err;
@@ -298,8 +298,12 @@ int32_t q9_load(const char *name, uint32_t mode)
     put32(b, Q9X_LOAD_NAME, (uint32_t)(uintptr_t)name);
     put32(b, Q9X_LOAD_MODE, mode);
     err = q9rt_syscall(b);
+    if (!err && head) *head = (const void *)(uintptr_t)get32(b, Q9X_LOAD_HEAD);
     return err != 0U ? -(int32_t)err : 0;
 }
+
+int32_t q9_load(const char *name, uint32_t mode)
+{ return q9_load_module(name, mode, 0); }
 
 int32_t q9_link(const char *name, uint16_t tylan, const void **head)
 {

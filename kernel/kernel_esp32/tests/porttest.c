@@ -6,7 +6,7 @@ static int check_directory(void)
 {
     uint32_t nodes[48], b[10], bytes=sizeof(nodes);
     if(q9_gmoddr(nodes,&bytes)<0 || !bytes ||
-       !q9_streq((const char *)(uintptr_t)nodes[0],"copy"))return 4;
+       !q9_streq((const char *)(uintptr_t)nodes[0],"dd"))return 4;
     memset(b,0,sizeof(b));b[0]=Q9_SVC_GMODDR|0x20000U;b[2]=40;
     b[3]=(uintptr_t)nodes;b[4]=sizeof(nodes);
     if(q9rt_syscall(b) || !b[4] ||
@@ -65,9 +65,9 @@ static int check_accounting(uint32_t pid)
 }
 static int directories(int remove)
 {
-    const char *names[]={"audit1","audit2","audit3","audit4"};
-    for(unsigned i=0;i<4;i++) {
-        uint32_t b[10]={(remove?Q9_SVC_DELMDIR:Q9_SVC_MKMDIR)|0x10000U,0,40,(uintptr_t)names[i],0x777};
+    for(unsigned i=0;i<20;i++) {
+        char name[]={'a','u','d','i','t',(char)('0'+i/10),(char)('0'+i%10),0};
+        uint32_t b[10]={(remove?Q9_SVC_DELMDIR:Q9_SVC_MKMDIR)|0x10000U,0,40,(uintptr_t)name,0x777};
         if(q9rt_syscall(b))return 7;
     }
     return 0;

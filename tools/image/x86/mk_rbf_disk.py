@@ -148,11 +148,7 @@ class RbfImage:
         nsecs = (len(content) + SEC_SIZE - 1) // SEC_SIZE
         if nsecs > 0:
             if data_lsn is None:
-                first_lsn = self._alloc_sector()
-                for i in range(1, nsecs):
-                    nxt = self._alloc_sector()
-                    if nxt != first_lsn + i:
-                        raise RuntimeError("expected contiguous allocation")
+                sectors = [self._alloc_sector() for _ in range(nsecs)]
             else:
                 first_lsn = data_lsn
                 if first_lsn < 0 or first_lsn + nsecs > self.sectors:
@@ -162,13 +158,24 @@ class RbfImage:
                         raise RuntimeError("fixed file extent overlaps allocated data")
                 for lsn in range(first_lsn, first_lsn + nsecs):
                     self._mark_used(lsn)
-            for i in range(nsecs):
+                sectors = list(range(first_lsn, first_lsn + nsecs))
+            segments = []
+            for lsn in sectors:
+                if segments and lsn == segments[-1][0] + segments[-1][1] and segments[-1][1] < 65535:
+                    segments[-1][1] += 1
+                else:
+                    segments.append([lsn, 1])
+            if len(segments) > (SEC_SIZE - FD_SEG_OFF) // 5:
+                raise RuntimeError("file segment table full")
+            for i, lsn in enumerate(sectors):
                 chunk = bytearray(SEC_SIZE)
                 part = content[i * SEC_SIZE : (i + 1) * SEC_SIZE]
                 chunk[: len(part)] = part
-                self._write_sec(first_lsn + i, chunk)
-            fd[FD_SEG_OFF : FD_SEG_OFF + 3] = first_lsn.to_bytes(3, "big")
-            struct.pack_into(">H", fd, FD_SEG_OFF + 3, nsecs)
+                self._write_sec(lsn, chunk)
+            for i, (first, count) in enumerate(segments):
+                at = FD_SEG_OFF + i * 5
+                fd[at:at+3] = first.to_bytes(3, "big")
+                struct.pack_into(">H", fd, at+3, count)
         self._write_sec(fd_lsn, fd)
         self._add_dir_entry(parent_fd, name, fd_lsn)
         return fd_lsn

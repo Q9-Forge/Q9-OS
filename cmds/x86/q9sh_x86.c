@@ -176,11 +176,15 @@ static int32_t fork_with_load(const char *cmd, const char *args)
     int32_t pid = q9_fork(cmd, args, plen + 1U, 3U);
 
     if (pid == -(int32_t)Q9_ERR_MNF) {
-        if (q9_load(cmd, Q9_EXEC | Q9_READ) == 0) {
+        const void *loaded = 0;
+        int32_t error = q9_load_module(cmd, Q9_EXEC | Q9_READ, &loaded);
+        if (error) return error;
+        {
             const char *name = cmd;
             for (const char *p = cmd; *p; ++p)
                 if (*p == '/') name = p + 1;
             pid = q9_fork(name, args, plen + 1U, 3U);
+            (void)q9_unlink(loaded);
         }
     }
     return pid;

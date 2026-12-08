@@ -23,8 +23,7 @@ for p in sorted(mods.glob('*.bin')):
  offset=int(p.stem.split('-')[0],16)+0x10000
  if offset>=0x230000:continue
  relative=offset-0x20000
- if relative<len(boot):raise ValueError('overlapping boot modules')
- boot.extend(b'\0'*(relative-len(boot)))
+ if relative!=len(boot):raise ValueError('boot modules must be contiguous')
  boot.extend(p.read_bytes())
 (OUT/'Q9Boot').write_bytes(boot)
 # Use the repository's RBF image builder and preserve a volume above the 64-KiB ROM-loader reservation.
@@ -41,7 +40,7 @@ for p in sorted(mods.glob('*.bin')):
  name=p.stem.split('-',1)[1]
  offset=int(p.stem.split('-')[0],16)+0x10000
  if offset >= 0x230000:
-  disk.add_file(commands,name,p.read_bytes(),att=0x2d,data_lsn=(offset-0x10000)//512)
+  disk.add_file(commands,name,p.read_bytes(),att=0x2d)
 flash[0x10000:0x400000]=disk.img
 (OUT/'disk.img').write_bytes(disk.img)
 (OUT/'q9esp32-flash.bin').write_bytes(flash)

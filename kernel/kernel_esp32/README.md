@@ -41,10 +41,11 @@ kernel/kernel_esp32/build/venv/bin/python -m esptool --chip esp32 --port /dev/cu
 screen /dev/cu.BOARD 115200
 ```
 
-Validated on an ESP32-D0WDQ6 revision 1 with 4 MiB flash: Q9Boot startup,
-on-demand commands, more than 32 KiB of writes surviving a hardware reset,
-module CRCs, runtime, memory and process tests. QEMU also covers cold restarts
-and rejection of missing or corrupt Q9Boot. `porttest` checks that a
+Validated on an ESP32-D0WDQ6 revision 1 with 4 MiB flash: the separate platform
+module, all 18 Q9Boot module CRCs, relocatable commands copied to another file,
+more than 32 KiB of writes surviving a hardware reset, runtime, memory and
+process tests. QEMU additionally covers malformed relocation tables and
+rejection of missing/corrupt Q9Boot or platform modules. `porttest` checks that a
 CPU-bound child can be preempted, killed, and reaped, plus child exit status.
 
 ## Command sources
@@ -109,10 +110,24 @@ ABI uses call0, 16-byte stack alignment, and a 128-byte saved context. The
 existing Q9 parameter blocks and service dispatcher are retained. Eight process
 slots, 32 module slots, and smaller per-process resource tables fit internal RAM.
 
-Native commands execute directly from aligned RBF file extents, with separate
-instruction and data aliases. They are loaded into the module directory on demand. Their header records the required mapped address. Moving a
-native module into RAM is rejected: arbitrary relocatable executable loading is
-not implemented. Module sync 0x5854 is an experimental target identifier.
+Native command files are ordinary RBF files, including fragmented files. Q$Load
+validates the sealed QXR1 image and its explicit relocation table, copies text to
+instruction RAM and constants to data RAM, then applies absolute-pointer fixups.
+PC-relative instructions stay within the relocated text. The original sealed
+module remains available to `ident`. The shell releases its load link after
+forking, and the last unlink returns the module, constants and instruction RAM.
+Commands can be copied, deleted and reinstalled without relinking for a disk
+address. Concurrent processes share a loaded command. Instruction RAM is finite;
+loading fails cleanly if no sufficiently large block remains.
+
+`driver/system/esp32/platform.c` builds the boot-resident system module
+`platform`. It owns UART output, timer control, idle/halt and physical flash
+writes, including the windowed ROM bridge. The loader requires its presence and
+valid CRC; the kernel validates its ABI and callbacks and pins it in the module
+directory. Its private state is allocated using the size in its module header.
+`kernel/kernel_esp32/platform.c` binds this interface; `cpu.c` retains Xtensa
+exception dispatch and native calls. CPU vectors and context switching remain
+part of the kernel.
 
 `/term` is UART0, `/n0` is the null device, `/pipe` uses Q9's pipe manager, and
 `/dd` uses Q9's RBF manager over a persistent 3.9375 MiB flash volume.
@@ -124,15 +139,22 @@ power-failure transaction journal.
 The root contains `Q9Boot`, `CMDS` and `SYS`. The ROM-loaded bootstrap locates
 `Q9Boot` through the RBF root directory, validates the kernel CRC and enters the
 kernel entry recorded in its module header. The kernel copies its IRAM code from
-the bootfile before enabling its vectors. All 17 bootstrap modules come from that
+the bootfile before enabling its vectors. All 18 bootstrap modules come from that
 file; utilities in `/dd/CMDS` are absent from the initial module scan and load on
 demand through Q$Load. The loader passes the common versioned RAM block list;
 the kernel no longer supplies a board RAM map.
 
-This native profile requires Q9Boot to be contiguous at flash 0x20000 and command
-extents at their linked addresses. Moved/incompatible native modules are rejected;
-arbitrary relocation is not implemented. `pack.py` allocates those extents in the
-RBF bitmap, so normal data files cannot reuse them.
+Q9Boot is a contiguous module stream at flash 0x20000: the kernel followed
+immediately by platform, configuration and session modules. Boot modules are
+linked consecutively; there are no 64 KiB gaps. `ident /dd/Q9Boot` walks every
+module normally. Q9Boot itself remains linked to this flash address; movable
+command loading does not make the bootfile relocatable.
+
+The loader also reports the instruction-only RAM after the kernel vectors.
+The kernel's instruction allocator consumes that bank separately from byte RAM;
+`mfree` reports the byte-addressable arena. The platform's ROM flash routines
+reuse 0x40080000–0x40084000 after the ROM loader has handed off. Neither that
+region nor the kernel vectors enter either free arena.
 
 The port runs trusted integer code without hardware user/kernel isolation.
 FPU context, SMP, Wi-Fi, Bluetooth, PSRAM, and CPU-specific debugger/thread/trap
@@ -141,7 +163,7 @@ services are not implemented. Unsupported service slots are disabled in
 not yet implemented. `tmode` rejects unsupported page/delete-echo settings
 instead of reporting success without changing behavior. Flash layout: ROM loader
 at 0x1000 (reserved through 0x10000), RBF volume at 0x10000, Q9Boot extent
-at 0x20000 and command extents from 0x240000. Kernel headers map at 0x3f410000.
+at 0x20000; command files use ordinary RBF allocation. Kernel headers map at 0x3f410000.
 
 Regression coverage includes a boot-time kernel call0 argument/return test,
 process allocation accounting, disabled Q$Strap, crowded module directories,
@@ -150,8 +172,27 @@ input and truncating write opens). `runtimecheck` uses the shared test source
 `Q9-Tools/ports/common/tests/runtime_check.c`.
 
 `tests/storage_test.py` verifies bootfile lookup/CRC rejection, demand loading,
-more than 32 KiB of writes, cold restart, and unchanged boot/command extents.
+more than 32 KiB of writes, cold restart, unchanged Q9Boot, execution after
+copy/delete/reinstall, malformed relocation rejection without leaks, and missing
+or corrupt platform rejection.
 
 For the hardware storage regression, close Serial and run
 `Q9E_PORT=/dev/cu.usbserial-0001 python3 kernel/kernel_esp32/tests/hardware_storage_test.py`
 with pyserial installed. It resets the board and creates/removes named test files.
+
+## Native command image
+
+QXR1 uses the existing 88-byte Xtensa module header. Fields at 0x48, 0x4c and
+0x50 contain the little-endian marker 0x31525851, text byte count and relocation
+table offset. Text and constants are word-aligned; the table follows constants.
+It contains a 32-bit count and sorted `(location, target)` word pairs. Location
+is a byte offset in text/constant storage. Target bit 31 selects instruction
+RAM; the remaining bits are relative to the selected text or constant base.
+The normal padded CRC trailer follows the table. The packer extracts explicit
+ELF relocations and rejects unsupported types rather than guessing pointers.
+
+The shared RAM importer lives in `kernel/kernel_common/boot_arena.h`. Its host
+regression exercises fragmented banks, instruction-only/reclaimable exclusions,
+reserved gaps, malformed maps, allocation exhaustion and complete recovery at
+16-byte and 4096-byte alignment. Run it with the x86 host test suite; x86,
+ARM64 and ESP32 use this importer. The 68k path is unchanged.

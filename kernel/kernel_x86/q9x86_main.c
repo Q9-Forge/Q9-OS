@@ -354,6 +354,8 @@ void Q9X_KernelMain(uint32_t signature, uint32_t info_address)
     if (init_processes() != Q9_ERR_OK)
         Q9X_Panic("cannot allocate the process table", 0);
 #ifdef Q9_ARCH_XTENSA
+    if (Q9E_BindPlatform() != Q9_ERR_OK)
+        Q9X_Panic("platform module missing or invalid", 0);
     if (Q9E_BindKernel() != Q9_ERR_OK)
         Q9X_Panic("kernel module missing or invalid", 0);
 #endif

@@ -1,6 +1,6 @@
 """Explicit hardware test: reset board, write test files, reset and verify.
 Close the terminal and set Q9E_PORT to the board's serial port before running.
-Requires pyserial. Does not flash firmware. Uses bootcheck/persist1..3/runtime-check.
+Requires pyserial. Does not flash firmware. Uses bootcheck/persist1..3/runtime-check/movecheck.
 """
 import os
 import serial,time
@@ -19,11 +19,14 @@ with serial.Serial(os.environ['Q9E_PORT'],115200,timeout=.2) as uart:
  def reset():
   uart.dtr=False;uart.rts=True;time.sleep(.15);uart.reset_input_buffer();uart.rts=False
   return prompt()
- boot=reset();assert '17 module(s)' in boot and 'kernel call0 entry/return passed' in boot
+ boot=reset();assert '18 module(s)' in boot and 'kernel call0 entry/return passed' in boot
  assert 'Q9Boot' in prompt('dir /dd')
  before=prompt('mdir -u');assert '\nident\r' not in before
  assert 'Good CRC' in prompt('ident /dd/CMDS/ident')
- assert '\nident\r' in prompt('mdir -u')
+ assert '\nident\r' not in prompt('mdir -u')
+ assert prompt('ident /dd/Q9Boot').count('Good CRC')==18
+ prompt('copy -v /dd/CMDS/echo /dd/movecheck')
+ assert 'MOVED_HARDWARE_OK' in prompt('/dd/movecheck MOVED_HARDWARE_OK')
  prompt('echo HARDWARE_PERSISTENCE_OK >/dd/bootcheck')
  for name in ['persist1','persist2','persist3']:prompt('copy -v /dd/CMDS/ident /dd/'+name)
  assert 'RUNTIME_OK 4294967298 7' in prompt('runtimecheck')
@@ -34,6 +37,8 @@ with serial.Serial(os.environ['Q9E_PORT'],115200,timeout=.2) as uart:
   assert 'Good CRC' in prompt('ident /dd/'+name)
   prompt('del /dd/'+name)
  prompt('del /dd/runtime-check')
+ assert 'MOVED_AFTER_RESET' in prompt('/dd/movecheck MOVED_AFTER_RESET')
+ prompt('del /dd/movecheck')
  prompt('del /dd/bootcheck')
  prompt('dir /dd/CMDS');prompt('mfree -e')
  print('PASS physical ESP32: Q9Boot, demand loading, >32KB writes, reset persistence, runtime and processes')

@@ -1,7 +1,7 @@
 /* Windowed ABI is confined to the ROM loader boundary. The Q9 kernel and all
  * modules are call0. ROM vectors remain active until the final handoff. */
 #include <stdint.h>
-#include "q9x86_boot.h"
+#include "platform.h"
 #define REG(a) (*(volatile uint32_t *)(a))
 extern void Cache_Read_Disable_rom(unsigned),Cache_Read_Enable_rom(unsigned),Cache_Flush_rom(unsigned);
 extern int cache_flash_mmu_set_rom(unsigned,unsigned,unsigned,unsigned,unsigned,unsigned);
@@ -20,6 +20,15 @@ static const uint8_t *sector(uint32_t lba)
 { if(lba>=8064)failed();return (const uint8_t *)(0x3f400000U+lba*512); }
 static uint32_t le32(const volatile uint8_t *p)
 { return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
+static int crc_valid(const uint8_t *module,uint32_t size)
+{
+    uint32_t crc=0xffffff;
+    for(uint32_t i=0;i<size-3;i++) {
+        crc^=(uint32_t)module[i]<<16;
+        for(unsigned j=0;j<8;j++)crc=((crc<<1)^((crc&0x800000)?0x800063:0))&0xffffff;
+    }
+    return ((~crc)&0xffffff)==be(module+size-3,3);
+}
 static uint32_t q9e_prepare(void)
 {
     const uint8_t *id=sector(0);
@@ -48,23 +57,37 @@ static uint32_t q9e_prepare(void)
        count>sectors-first || be(fd+24,2))failed();
     const uint8_t *kernel=sector(first);
     if(kernel[0]!=0x54 || kernel[1]!=0x58)failed();
-    struct q9x_boot_handoff *h=(void *)0x3ffdc000U;
+    struct q9e_boot_handoff *handoff=(void *)0x3ffdc000U;
+    struct q9x_boot_handoff *h=&handoff->common;
+    handoff->platform=0;
     q9_boot_memory_init(&h->memory);
     uint32_t kernel_size=le32(kernel+4),entry=le32(kernel+36),data_size=le32(kernel+44);
     if(kernel_size<96 || kernel_size>size || entry<96 || entry>=kernel_size ||
        data_size>0x2c000 || (data_size&15) || le32(kernel+72)!=(uintptr_t)kernel)failed();
-    uint32_t crc=0xffffff;
-    for(uint32_t i=0;i<kernel_size-3;i++) {
-        crc^=(uint32_t)kernel[i]<<16;
-        for(unsigned j=0;j<8;j++)crc=((crc<<1)^((crc&0x800000)?0x800063:0))&0xffffff;
+    if(!crc_valid(kernel,kernel_size))failed();
+    for(uint32_t offset=kernel_size;offset<size;) {
+        const uint8_t *module=kernel+offset;
+        if(size-offset<96 || module[0]!=0x54 || module[1]!=0x58)failed();
+        uint32_t length=le32(module+4),name=le32(module+12);
+        if(length<96 || length>size-offset || name<88 || name>=length-3)failed();
+        if(length-name>=12 && module[name]=='p' && module[name+1]=='l' &&
+           module[name+2]=='a' && module[name+3]=='t' && module[name+4]=='f' &&
+           module[name+5]=='o' && module[name+6]=='r' && module[name+7]=='m' && !module[name+8]) {
+            if(handoff->platform || !crc_valid(module,length))failed();
+            handoff->platform=(uintptr_t)module;
+        }
+        offset+=length;
     }
-    if(((~crc)&0xffffff)!=be(kernel+kernel_size-3,3))failed();
+    if(!handoff->platform)failed();
     uint32_t heap_start=0x3ffb0000U+data_size;
     q9_boot_memory_add(&h->memory,0,0x3ffae6e0U,0,0x1920,Q9_BOOT_RAM_BYTE,0);
     q9_boot_memory_add(&h->memory,0,heap_start,0,0x3ffdc000U-heap_start,Q9_BOOT_RAM_BYTE,0);
     q9_boot_memory_add(&h->memory,0,0x3ffe0440U,0,0x3ae0,Q9_BOOT_RAM_BYTE,0);
     q9_boot_memory_add(&h->memory,0,0x3ffe4350U,0,0x1bcb0,Q9_BOOT_RAM_BYTE,0);
-    if(!q9_boot_memory_valid(&h->memory,0,0x40000000U,16))failed();
+    uint32_t iram_end=le32(kernel+64);
+    if(iram_end<0x40084000U || iram_end>=0x400a0000U || (iram_end&15))failed();
+    q9_boot_memory_add(&h->memory,0,iram_end,0,0x400a0000U-iram_end,Q9_BOOT_RAM_EXEC,0);
+    if(!q9_boot_memory_valid(&h->memory,0,0x400a0000U,16))failed();
     h->range_count=1;h->ranges[0].base=(uintptr_t)kernel;h->ranges[0].size=size;
     return (uintptr_t)kernel+0xcd0000U+entry;
 }

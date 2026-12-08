@@ -1,5 +1,6 @@
 """Build native Q9 resident modules from repository C sources, not substitutes."""
-import os,subprocess
+import os,subprocess,struct
+from relocations import relocation_table
 from seal import seal_crc
 from pathlib import Path
 from build import ROOT,HERE,OUT,CC,FLAGS,run
@@ -13,11 +14,14 @@ for old in MODS.glob("*.bin"):
 PREFIX=CC.removesuffix('gcc')
 K=ROOT/'kernel/kernel_x86'
 run([os.environ.get('HOSTCC','cc'),'-std=c11','-DQ9X_HOSTED','-DQ9X_MODULE_SYNC=0x5854','-I'+str(K),K/'q9x86_modfix.c',K/'q9x86_module.c','-o',OUT/'modfix'])
-index=4
+symbols=subprocess.check_output([PREFIX+'nm',OUT/'kernel.elf'],text=True)
+kernel_size=int(next(line.split()[0] for line in symbols.splitlines() if line.endswith(' __kernel_flash_size')),16)
+next_offset=0x10000+kernel_size
+disk_commands=False
 
-def build(name,sources,kind=1,data=256,stack=4096,extra=(),config=False):
- global index
- offset=index*0x10000;index+=1;base=0x400d0000+offset;dbase=0x3f400000+offset
+def build(name,sources,kind=1,data=256,stack=4096,extra=(),config=False,platform=False):
+ global next_offset
+ offset=next_offset;base=0x400d0000+offset;dbase=0x3f400000+offset
  work=OUT/name;work.mkdir(exist_ok=True)
  flags=FLAGS+['-fno-jump-tables',*extra]
  canonical='-D__Q9_XTENSA__' in extra
@@ -41,34 +45,60 @@ mod_start:
  for num,src in enumerate(sources):
   obj=work/f'{num}.o'
   source_flags=flags.copy()
+  if platform and Path(src).name=='flash_rom.c':
+   source_flags=[f for f in source_flags if f!='-mabi=call0']+['-mabi=windowed']
   if canonical and Path(src).name=='q9rt_x86.c':
    source_flags += ['-Dq9_gblkmp=q9_native_gblkmp','-Dmemcpy=q9_low_memcpy','-Dmemset=q9_low_memset']
   run([CC,*source_flags,'-c',src,'-o',obj]);objects.append(obj)
  script=work/'module.ld'
+ iram=''
+ if platform:
+  iram=f""" .platform_iram 0x40080000 : AT(SIZEOF(.text)+SIZEOF(.rodata)) {{
+    *2.o(.literal* .text*) *3.o(.literal* .iram.context) . = ALIGN(4);
+  }}
+  __platform_iram_start = ADDR(.platform_iram);
+  __platform_iram_end = ADDR(.platform_iram)+SIZEOF(.platform_iram);
+  __platform_iram_load = {dbase:#x}+SIZEOF(.text)+SIZEOF(.rodata);
+  ASSERT(__platform_iram_end<=0x40084000,"platform IRAM overlaps kernel vectors")
+"""
  script.write_text(f'''ENTRY(mod_entry)
 SECTIONS {{
+ {iram}
  .text {base:#x} : AT(0) {{ KEEP(*(.head)) *(.literal* .text*) . = ALIGN(4); }}
  .rodata ({dbase:#x} + SIZEOF(.text)) : AT(SIZEOF(.text)) {{ *(.rodata*) . = ALIGN(4); }}
  .forbidden (NOLOAD) : {{ *(.data* .bss* .sdata* .sbss* COMMON) }}
  ASSERT(SIZEOF(.forbidden)==0,"modules must use their per-instance state")
- ASSERT(SIZEOF(.text)+SIZEOF(.rodata)<65536,"module exceeds resident slot")
+ ASSERT(SIZEOF(.text)+SIZEOF(.rodata)<65536,"module exceeds 64 KiB text/constant profile")
  __entry_offset = mod_entry - {base:#x};
  /DISCARD/ : {{ *(.eh_frame .comment .note.*) }}
  .xtensa.info 0 : {{ *(.xtensa.info) }}
  .xt.prop 0 : {{ *(.xt.prop*) }}
  .xt.lit 0 : {{ *(.xt.lit*) }}
 }}
+PROVIDE(Cache_Read_Disable_rom = 0x40009ab8);
+PROVIDE(Cache_Read_Enable_rom = 0x40009a84);
+PROVIDE(Cache_Flush_rom = 0x40009a14);
+PROVIDE(esp_rom_spiflash_erase_sector = 0x40062ccc);
+PROVIDE(esp_rom_spiflash_write = 0x40062d50);
 ''')
  elf=work/(name+'.elf')
- run([CC,'-mabi=call0','-nostdlib','-Wl,--gc-sections','-T',script,*objects,'-o',elf])
+ run([CC,'-mabi=call0','-nostdlib','-Wl,--gc-sections,--emit-relocs','-T',script,*objects,'-o',elf])
  image=MODS/f'{offset:06x}-{name}.bin'
- run([PREFIX+'objcopy','-O','binary','--only-section=.text','--only-section=.rodata',elf,image])
+ run([PREFIX+'objcopy','-O','binary','--only-section=.text','--only-section=.rodata',*(['--only-section=.platform_iram'] if platform else []),elf,image])
  # Reserve a padded CRC trailer before fixing size and header parity.
- image.write_bytes(image.read_bytes()+b'\0'*4)
+ content=bytearray(image.read_bytes())
+ if disk_commands:
+  text_size,table_offset,fixes=relocation_table(elf)
+  if table_offset!=len(content):raise ValueError('unexpected native image layout')
+  struct.pack_into('<III',content,0x48,0x31525851,text_size,table_offset) # QXR1
+  content.extend(struct.pack('<I',len(fixes)//8)+fixes)
+ image.write_bytes(content+b'\0'*4)
  run([OUT/'modfix',image])
  seal_crc(image)
+ next_offset += 0x10000 if disk_commands else image.stat().st_size
 
 cfg=['-I'+str(K/'tests/modules')]
+build('platform',[ROOT/'driver/system/esp32/platform.c',ROOT/'driver/system/esp32/flash_rom.c',ROOT/'driver/system/esp32/flash_bridge.S'],kind=12,data=4128,platform=True)
 build('init',[ROOT/'tools/image/x86/init.S'],config=True,extra=cfg+['-DQ9_INIT_CPU=0x5854','-DQ9_INIT_PROCS=8','-DQ9_INIT_NAME="Q9-OS ESP32"','-DQ9_INIT_REV="Q9-OS/Xtensa"'])
 build('term',[ROOT/'tools/image/x86/desc_term.S'],config=True,extra=cfg+['-DQ9_TERM_PORT=0x3ff40000','-DQ9_TERM_DRIVER="scesp32"'])
 build('ioman',[ROOT/'ioman/ioman_esp32/entry.S',ROOT/'ioman/ioman_esp32/calls.c',*[ROOT/'ioman/ioman_x86'/f'{n}.c' for n in ['q9ioman_x86','q9ioman_x86_dev','q9ioman_x86_alias']]],kind=12,data=1024,extra=['-I'+str(ROOT/'ioman/ioman_x86')])
@@ -84,8 +114,9 @@ build('ramflash',[ROOT/'driver/rbf/ramflash_esp32/ramflash.c'],kind=14,data=32)
 # Q9-OS supplies boot/session programs; user utilities come from Q9-Tools.
 for name,data,stack in [('sysgo',256,8192),('q9sh',4096,8192),('login',256,8192),('tsmon',256,8192)]:
  build(name,[ROOT/'cmds/esp32/entry.S',ROOT/'cmds/x86/q9rt_x86.c',ROOT/f'cmds/x86/{name}_x86.c'],data=data,stack=stack,extra=['-I'+str(ROOT/'cmds/x86'),'-DQ9_PLATFORM_NAME="ESP32"','-DQ9_SYSTEM_BANNER="Q9-OS/ESP32 system starting..."'])
-# Disk commands execute directly from aligned RBF extents.
-index=0x23
+# Command link addresses are ELF origins only; QXR1 carries their relocations.
+next_offset=0x230000
+disk_commands=True
 for name in ['echo','mdir','mfree','procs','date','tmode','dir','list','copy','del','makdir','ident','sleep']:
  build(name,[ROOT/'cmds/esp32/tools_entry.S',ROOT/'cmds/x86/q9rt_x86.c',TOOLS/'ports/esp32/start.c',TOOLS/'ports/esp32/runtime.c',TOOLS/'ports/esp32/arithmetic.c',TOOLS/f'SYSTEM/{name}/{name}.c'],data=18700 if name=='dir' else 256,stack=8192,extra=['-D__Q9_XTENSA__','-ffixed-a12','-I'+str(TOOLS/'ports/esp32/include'),'-I'+str(TOOLS/'ports/arm64/include'),'-I'+str(ROOT/'kernel/kernel_arm64'),'-I'+str(ROOT/'cmds/x86'),f'-DQ9E_TOOL_NAME="{name}"'])
 build('porttest',[ROOT/'cmds/esp32/entry.S',ROOT/'cmds/x86/q9rt_x86.c',HERE/'tests/porttest.c'],extra=['-I'+str(ROOT/'cmds/x86')])

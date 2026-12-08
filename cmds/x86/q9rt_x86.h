@@ -86,6 +86,7 @@ int32_t q9_delete(const char *name, uint16_t mode);
 int32_t q9_getstat(uint32_t path, uint16_t code, void *param);
 int32_t q9_setstat(uint32_t path, uint16_t code, const void *param);
 int32_t q9_load(const char *name, uint32_t mode);
+int32_t q9_load_module(const char *name, uint32_t mode, const void **head);
 int32_t q9_link(const char *name, uint16_t tylan, const void **head);
 int32_t q9_unlink(const void *head);
 int32_t q9_time(uint32_t *seconds, uint32_t *ticks);
