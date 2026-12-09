@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
-// File:         q9scf_x86.c
+// File:         q9scf.c
 //
-// Description:  x86 Sequential Character File Manager (module "scf"): handles Attach, Detach,
+// Description:  shared Sequential Character File Manager (module "scf"): handles Attach, Detach,
 //               Open, Create, Close, Dup, Read, ReadLn (with echo, backspace editing and CR/LF
 //               normalization), Write, WritLn (with auto-LF), GetStat and SetStat. Built as
 //               position-independent code without global variables.
@@ -17,7 +17,7 @@
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image                                    | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9scf_x86.h"
+#include "q9scf.h"
 #include "q9endian.h"
 #include "q9iosvc_x86.h"
 #include "q9k_svcnum.h"

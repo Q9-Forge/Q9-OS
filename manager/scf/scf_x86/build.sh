@@ -22,6 +22,7 @@ set -e
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 kernel=$repo/kernel/kernel_x86
+common=$repo/manager/scf/scf_common
 OUT=${OUT:-$here/build}
 [ -d /opt/homebrew/bin ] && PATH="/opt/homebrew/bin:$PATH"
 [ -d /opt/homebrew/opt/llvm/bin ] && PATH="$PATH:/opt/homebrew/opt/llvm/bin"
@@ -39,13 +40,13 @@ mkdir -p "$OUT"
 target="--target=i386-unknown-none-elf -march=i386"
 cflags="$target -std=c11 -O2 -ffreestanding -fpie -fvisibility=hidden -fno-jump-tables \
 -fno-stack-protector -fno-asynchronous-unwind-tables -fno-strict-aliasing -mgeneral-regs-only \
--Wall -Wextra -Werror -I$here -I$repo/include -I$kernel -I$kernel/../kernel_common"
+-Wall -Wextra -Werror -I$here -I$common -I$repo/include -I$kernel -I$kernel/../kernel_common"
 
-"$cc" $target -I"$here" -I"$repo/include" -c "$here/q9scf_x86_entry.S" -o "$OUT/entry.o"
-"$cc" $cflags -c "$here/q9scf_x86.c" -o "$OUT/q9scf_x86.o"
+"$cc" $target -I"$here" -I"$common" -I"$repo/include" -c "$here/q9scf_x86_entry.S" -o "$OUT/entry.o"
+"$cc" $cflags -c "$common/q9scf.c" -o "$OUT/q9scf.o"
 
 "$LD" -m elf_i386 -static -T "$here/q9scf_x86.ld" --emit-relocs \
-    -o "$OUT/scf.elf" "$OUT/entry.o" "$OUT/q9scf_x86.o"
+    -o "$OUT/scf.elf" "$OUT/entry.o" "$OUT/q9scf.o"
 if llvm-readelf -r "$OUT/scf.elf" | grep -E "R_386_(32|RELATIVE|GLOB_DAT|JUMP_SLOT|GOT32|GOT32X) " ; then
     echo "q9scf_x86: absolute relocations or GOT entries found" >&2
     exit 1
