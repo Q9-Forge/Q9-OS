@@ -8,7 +8,8 @@ Builds and boots a 100% Q9-native 32-bit x86 system image (Multiboot Q9Boot load
 |---|---|---|
 | `kernel` | `kernel/kernel_x86/kernel.mod`, packaged first in `q9bundle` | File-backed image validated and loaded by Q9Boot; BSS is reserved separately and zeroed at entry |
 | `platform` | `kernel/kernel_x86/platform.S` | x86 PIC/PIT platform operations, loaded and bound as a Q9 system module |
-| `q9boot.elf` | `kernel/kernel_x86/q9boot/` | Multiboot bootstrap; validates the bundle, prepares free RAM ranges, copies the kernel module to 1 MiB, and enters it |
+| `/dd/SYS/q9boot.elf` | `kernel/kernel_x86/q9boot/`, stored in `disk.img` | Multiboot bootstrap; validates the bundle, prepares free RAM ranges, copies the kernel module to 1 MiB, and enters it |
+| `/dd/SYS/q9bundle` | `kernel.mod` + the 14 boot modules, stored in `disk.img` | Kernel module and startup module stream passed to Q9Boot |
 | `q9kernel.elf` | `kernel/kernel_x86/` (`release`) | Linked kernel image used to produce the flat `kernel` Q9 module |
 | `init` | `tools/image/x86/init.S` | System configuration (`ioman`, `/term`, `/dd`, `sysgo`) |
 | `ioman` | `ioman/ioman_common/` + `ioman/ioman_x86/` | Shared I/O manager core with x86 entry code |
@@ -19,7 +20,7 @@ Builds and boots a 100% Q9-native 32-bit x86 system image (Multiboot Q9Boot load
 | `sysgo`, `login`, `tsmon`, `q9sh` | `cmds/common/` + x86 entry code in `cmds/x86/` + `cmds/q9sh/q9sh.c` | Shared startup/session programs and interactive shell |
 | `echo`, `mdir`, `mfree`, `procs` | `Q9-Tools/SYSTEM/` | Core system utilities, linked with the shared Q9 runtime |
 | `dir`, `list`, `copy`, `del`, `makdir` | `Q9-Tools/SYSTEM/` | RBF file & directory utilities, linked with the shared Q9 runtime |
-| `disk.img` (`/dd/CMDS/`, `/dd/SYS/`) | `tools/image/x86/mk_rbf_disk.py` | 2 MiB Q9 RBF IDE disk image (`hello`, `ident`, `date`, `tmode`, `login`, `tsmon`, `startup`, `password`, `motd`) |
+| `disk.img` (`/dd/CMDS/`, `/dd/SYS/`) | `tools/image/x86/mk_rbf_disk.py` | 2 MiB Q9 RBF IDE disk image; `/dd/SYS/q9boot.elf` and `/dd/SYS/q9bundle` are stored with startup files |
 
 All x86 modules are compiled with `clang --target=i386-unknown-none-elf -fpie -fvisibility=hidden -fno-jump-tables` and verified to contain **zero absolute relocations and zero GOT entries**.
 

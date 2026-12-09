@@ -34,6 +34,9 @@ rm -rf "$work"
 mkdir -p "$work"
 
 Q9X_VARIANT=release Q9X_SYSGO_PARAMS=once sh "$here/mk_x86_image.sh" "$work"
+mkdir -p "$work/from-rbf"
+python3 "$here/extract_rbf_file.py" "$work/disk.img" /dd/SYS/q9boot.elf "$work/from-rbf/q9boot.elf"
+python3 "$here/extract_rbf_file.py" "$work/disk.img" /dd/SYS/q9bundle "$work/from-rbf/q9bundle"
 
 mkfifo "$work/com1.in" "$work/com1.out"
 : > "$work/serial.log"
@@ -41,7 +44,7 @@ cat "$work/com1.out" > "$work/serial.log" &
 reader_pid=$!
 
 qemu-system-i386 -machine pc -cpu qemu32 -m 64 \
-    -kernel "$work/q9boot.elf" -initrd "$work/q9bundle" \
+    -kernel "$work/from-rbf/q9boot.elf" -initrd "$work/from-rbf/q9bundle" \
     -drive "file=$work/disk.img,format=raw,if=ide,index=0,snapshot=on" \
     -display none -serial "pipe:$work/com1" -no-reboot &
 qemu_pid=$!

@@ -141,7 +141,8 @@ from pathlib import Path
 repo, out = map(Path, sys.argv[1:])
 tools = Path(os.environ.get('Q9_TOOLS_ROOT', repo.parent / 'Q9-Tools'))
 names = ['q9sh', 'login', 'tsmon', *json.loads((tools / 'ports/common/commands.json').read_text())]
-args = [sys.executable, str(repo / 'tools/image/x86/mk_rbf_disk.py'), '-o', str(out / 'disk.img')]
+args = [sys.executable, str(repo / 'tools/image/x86/mk_rbf_disk.py'), '-o', str(out / 'disk.img'),
+        '--q9boot', str(out / 'q9boot.elf'), '--q9bundle', str(out / 'q9bundle')]
 for name in names:
     args += ['--cmd', str(out / 'cmds' / name) + ':' + name]
 subprocess.run(args, check=True)
