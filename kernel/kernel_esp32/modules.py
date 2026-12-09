@@ -107,8 +107,8 @@ build('term',[ROOT/'tools/image/x86/desc_term.S'],config=True,extra=cfg+['-DQ9_T
 build('nuldrv',[ROOT/'driver/scf/null/null_esp32/entry.c',ROOT/'driver/scf/null/null_x86/q9null_x86.c'],kind=14,data=32)
 build('null',[ROOT/'tools/image/x86/desc_n0.S'],config=True,extra=cfg)
 build('rbf',[ROOT/'manager/rbf/rbf_esp32/entry.c',ROOT/'manager/rbf/rbf_x86/q9rbf_x86.c'],kind=13,data=128,extra=['-I'+str(ROOT/'manager/rbf/rbf_x86')])
-build('ramflash',[ROOT/'driver/rbf/ramflash_esp32/ramflash.c'],kind=14,data=32)
-build('dd',[ROOT/'tools/image/x86/desc_dd.S'],config=True,extra=cfg+['-DQ9_DD_PORT=0x3f400000','-DQ9_DD_DRIVER="ramflash"'])
+build('rbesp32',[ROOT/'driver/rbf/ramflash_esp32/ramflash.c'],kind=14,data=32)
+build('dd',[ROOT/'tools/image/x86/desc_dd.S'],config=True,extra=cfg+['-DQ9_DD_PORT=0x3f400000','-DQ9_DD_DRIVER="rbesp32"'])
 build('pipeman',[ROOT/'manager/pipe/pipe_esp32/entry.c',ROOT/'manager/pipe/pipe_x86/q9pipe_x86.c'],kind=13,data=256,extra=['-I'+str(ROOT/'manager/pipe/pipe_x86')])
 build('pipe',[ROOT/'tools/image/x86/desc_pipe.S'],config=True,extra=cfg)
 # Only sysgo resides in Q9Boot; the shell and session programs load from disk.
