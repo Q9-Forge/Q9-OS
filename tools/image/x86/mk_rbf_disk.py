@@ -191,8 +191,7 @@ def main() -> int:
     ap.add_argument("--sectors", type=int, default=4096, help="Total 512-byte sectors (default 4096 = 2 MiB)")
     ap.add_argument("--volume", default="Q9X86", help="Volume name")
     ap.add_argument("--cmd", action="append", default=[], help="Add module file into /dd/CMDS (host_path[:dest_name])")
-    ap.add_argument("--q9boot", help="Store Q9Boot ELF as /dd/SYS/q9boot.elf")
-    ap.add_argument("--q9bundle", help="Store the kernel and boot modules as /dd/SYS/q9bundle")
+    ap.add_argument("--q9boot", help="Store the kernel-first module stream as /dd/q9boot")
     args = ap.parse_args()
 
     rbf = RbfImage(args.sectors, args.volume)
@@ -215,11 +214,9 @@ def main() -> int:
         b"root,,0.0,128,/dd/CMDS,/dd,q9sh\r"
         b"guest,q9,0.10,128,/dd/CMDS,/dd,q9sh\r",
     )
-    for host_path, disk_name in ((args.q9boot, "q9boot.elf"),
-                                 (args.q9bundle, "q9bundle")):
-        if host_path:
-            with open(host_path, "rb") as f:
-                rbf.add_file(sys_fd, disk_name, f.read())
+    if args.q9boot:
+        with open(args.q9boot, "rb") as f:
+            rbf.add_file(rbf.root_fd, "q9boot", f.read())
 
     for spec in args.cmd:
         if ":" in spec:

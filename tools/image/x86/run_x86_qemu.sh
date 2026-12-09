@@ -2,7 +2,7 @@
 #--------------------------------------------------------------------------------------------------
 # File:         run_x86_qemu.sh
 #
-# Description:  Boots Q9Boot and its module bundle extracted from the RBF image in qemu-system-i386.
+# Description:  Boots Q9Boot and its module stream extracted from the RBF image in qemu-system-i386.
 #               Without Q9X_INPUT it attaches COM1 interactively to the current
 #               terminal (exit QEMU with Ctrl-A X). With Q9X_INPUT it drives COM1 via named pipes
 #               with a hard timeout.
@@ -32,8 +32,7 @@ if [ ! -f "$imgdir/disk.img" ]; then
 fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/q9x86-run.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-python3 "$here/extract_rbf_file.py" "$imgdir/disk.img" /dd/SYS/q9boot.elf "$work/q9boot.elf"
-python3 "$here/extract_rbf_file.py" "$imgdir/disk.img" /dd/SYS/q9bundle "$work/q9bundle"
+python3 "$here/extract_rbf_file.py" "$imgdir/disk.img" /dd/q9boot "$work/q9boot"
 
 disk_opt=""
 if [ -f "$imgdir/disk.img" ]; then
@@ -43,7 +42,7 @@ fi
 if [ -z "${Q9X_INPUT:-}" ]; then
     # shellcheck disable=SC2086
     qemu-system-i386 -machine pc -cpu qemu32 -m "${Q9X_QEMU_MEM:-64}" \
-        -kernel "$work/q9boot.elf" -initrd "$work/q9bundle" \
+        -kernel "$imgdir/q9boot.elf" -initrd "$work/q9boot" \
         $disk_opt -nographic -no-reboot
     exit $?
 fi
@@ -54,7 +53,7 @@ reader_pid=$!
 
 # shellcheck disable=SC2086
 qemu-system-i386 -machine pc -cpu qemu32 -m "${Q9X_QEMU_MEM:-64}" \
-    -kernel "$work/q9boot.elf" -initrd "$work/q9bundle" \
+    -kernel "$imgdir/q9boot.elf" -initrd "$work/q9boot" \
     $disk_opt -display none -serial "pipe:$work/com1" -no-reboot &
 qemu_pid=$!
 

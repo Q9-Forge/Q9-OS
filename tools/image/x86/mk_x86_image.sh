@@ -2,7 +2,7 @@
 #--------------------------------------------------------------------------------------------------
 # File:         mk_x86_image.sh
 #
-# Description:  Builds a pure Q9 x86 bootable image (Q9Boot + kernel/module bundle + disk.img +
+# Description:  Builds a pure Q9 x86 image (Q9Boot module stream + Multiboot loader + disk.img +
 #               bootfile.manifest) exclusively from Q9-OS components (zero third-party/reference
 #               binaries): kernel and platform system modules, init, term, null, pipe, dd,
 #               ioman_x86, scf_x86, sc16550_x86, null_x86, pipe_x86, rbf_x86, rbata, sysgo, q9sh,
@@ -122,7 +122,7 @@ append_mod "$outdir/cfg/null"          "tools/image/x86/desc_n0.S"
 append_mod "$outdir/cfg/pipe"        "tools/image/x86/desc_pipe.S"
 append_mod "$outdir/cfg/dd"          "tools/image/x86/desc_dd.S"
 append_mod "$outdir/cmds/sysgo"      "cmds/common/sysgo.c"
-cat "$outdir/kernel/kernel.mod" "$bootfile" > "$outdir/q9bundle"
+cat "$outdir/kernel/kernel.mod" "$bootfile" > "$outdir/q9boot"
 kernel_ram_size=$(cat "$outdir/kernel/kernel.ramsize")
 "$cc" --target=i386-unknown-none-elf -march=i386 -std=c11 -O2 -ffreestanding \
     -fno-builtin -fno-pic -fno-stack-protector -fno-asynchronous-unwind-tables \
@@ -142,7 +142,7 @@ repo, out = map(Path, sys.argv[1:])
 tools = Path(os.environ.get('Q9_TOOLS_ROOT', repo.parent / 'Q9-Tools'))
 names = ['q9sh', 'login', 'tsmon', *json.loads((tools / 'ports/common/commands.json').read_text())]
 args = [sys.executable, str(repo / 'tools/image/x86/mk_rbf_disk.py'), '-o', str(out / 'disk.img'),
-        '--q9boot', str(out / 'q9boot.elf'), '--q9bundle', str(out / 'q9bundle')]
+        '--q9boot', str(out / 'q9boot')]
 for name in names:
     args += ['--cmd', str(out / 'cmds' / name) + ':' + name]
 subprocess.run(args, check=True)
@@ -152,6 +152,6 @@ echo "Built pure Q9 x86 image:"
 echo "  kernel:   $outdir/q9kernel.elf ($variant)"
 echo "  bootfile: $bootfile ($(wc -c < "$bootfile" | tr -d ' ') bytes, 14 Q9 modules)"
 echo "  q9boot:   $outdir/q9boot.elf (Multiboot bootstrap loader)"
-echo "  bundle:   $outdir/q9bundle (kernel module + boot modules)"
+echo "  Q9Boot:   $outdir/q9boot (kernel module + boot modules)"
 echo "  disk:     $outdir/disk.img ($(wc -c < "$outdir/disk.img" | tr -d ' ') bytes, RBF)"
 echo "  manifest: $manifest"
