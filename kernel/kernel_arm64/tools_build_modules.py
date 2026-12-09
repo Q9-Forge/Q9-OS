@@ -50,7 +50,7 @@ if not objcopy or not readelf:
 subprocess.run([cc, *flags, '-c', str(here/'programs/start.S'), '-o', str(folder/'start.o')], check=True)
 subprocess.run([cc, *flags, '-c', str(here/'programs/system_start.S'), '-o', str(folder/'system_start.o')], check=True)
 runtime_obj = folder/'tools_runtime.o'
-port_flags = ['-D__Q9_ARM64__=1', '-I'+str(port/'include'), '-I'+str(here)]
+port_flags = ['-D__Q9_ARM64__=1', '-I'+str(port/'include'), '-I'+str(tools_root/'ports/common/include'), '-I'+str(here)]
 subprocess.run([cc, *flags, *port_flags, '-c', str(port/'runtime.c'), '-o', str(runtime_obj)], check=True)
 for name, command in programs:
     if not re.fullmatch('[a-z][a-z0-9]*', name): raise SystemExit('module names must be lowercase')
