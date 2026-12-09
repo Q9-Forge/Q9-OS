@@ -18,6 +18,7 @@
 
 #include "q9k_initmod.h"
 #include "q9errno.h"
+#include "q9endian.h"
 
 #include <stddef.h>
 
@@ -46,28 +47,6 @@
 #define IC_MAXSIGS   0x58U      /* u16 maximum pending signals */
 #define IC_PREIO     0x5AU      /* u32 offset of the pre-I/O module list */
 #define IC_SIZE      0x62U      /* bytes of the record that are decoded */
-
-//-------------------------------------------------------------------------------------------------
-// Function:     get16
-// Description:  Read an unaligned little-endian 16-bit value.
-// Parameter:    const uint8_t *p                 process
-// Return:       uint16_t                         value
-//-------------------------------------------------------------------------------------------------
-static uint16_t get16(const uint8_t *p)
-{
-    return (uint16_t)(p[0] | ((uint16_t)p[1] << 8));
-}
-
-//-------------------------------------------------------------------------------------------------
-// Function:     get32
-// Description:  Read an unaligned little-endian 32-bit value.
-// Parameter:    const uint8_t *p                 process
-// Return:       uint32_t                         value
-//-------------------------------------------------------------------------------------------------
-static uint32_t get32(const uint8_t *p)
-{
-    return (uint32_t)get16(p) | ((uint32_t)get16(p + 2) << 16);
-}
 
 //-------------------------------------------------------------------------------------------------
 // Function:     get_string
@@ -121,30 +100,30 @@ uint32_t Q9X_InitParse(const uint8_t *module, const Q9X_ModuleInfo *info,
         return Q9_ERR_BMID;
     record = module + info->exec_offset;
 
-    if (!get_string(module, size, get32(record + IC_INSTALL), &config->install_name) ||
-        !get_string(module, size, get32(record + IC_REVISION), &config->revision) ||
-        !get_string(module, size, get32(record + IC_SYSGO), &config->sysgo) ||
-        !get_string(module, size, get32(record + IC_SPARAM), &config->sysgo_params) ||
-        !get_string(module, size, get32(record + IC_SYSDRIVE), &config->system_device) ||
-        !get_string(module, size, get32(record + IC_CONSOLE), &config->console) ||
-        !get_string(module, size, get32(record + IC_EXTENS), &config->extensions) ||
-        !get_string(module, size, get32(record + IC_TICKER), &config->ticker) ||
-        !get_string(module, size, get32(record + IC_RTCLOCK), &config->rtclock) ||
-        !get_string(module, size, get32(record + IC_IOMAN), &config->ioman) ||
-        !get_string(module, size, get32(record + IC_PREIO), &config->preio))
+    if (!get_string(module, size, q9_getle32(record + IC_INSTALL, 0U), &config->install_name) ||
+        !get_string(module, size, q9_getle32(record + IC_REVISION, 0U), &config->revision) ||
+        !get_string(module, size, q9_getle32(record + IC_SYSGO, 0U), &config->sysgo) ||
+        !get_string(module, size, q9_getle32(record + IC_SPARAM, 0U), &config->sysgo_params) ||
+        !get_string(module, size, q9_getle32(record + IC_SYSDRIVE, 0U), &config->system_device) ||
+        !get_string(module, size, q9_getle32(record + IC_CONSOLE, 0U), &config->console) ||
+        !get_string(module, size, q9_getle32(record + IC_EXTENS, 0U), &config->extensions) ||
+        !get_string(module, size, q9_getle32(record + IC_TICKER, 0U), &config->ticker) ||
+        !get_string(module, size, q9_getle32(record + IC_RTCLOCK, 0U), &config->rtclock) ||
+        !get_string(module, size, q9_getle32(record + IC_IOMAN, 0U), &config->ioman) ||
+        !get_string(module, size, q9_getle32(record + IC_PREIO, 0U), &config->preio))
         return Q9_ERR_BMID;
 
-    config->procs = get16(record + IC_PROCS);
-    config->paths = get16(record + IC_PATHS);
-    config->events = get16(record + IC_EVENTS);
-    config->ticks_per_second = get16(record + IC_TICKSEC);
-    config->slice = get16(record + IC_SLICE);
-    config->system_priority = get16(record + IC_SYSPRI);
-    config->min_priority = get16(record + IC_MINPTY);
-    config->max_age = get16(record + IC_MAXAGE);
-    config->services = get16(record + IC_DSPTBL);
-    config->cpu_flags = get16(record + IC_CPUCOMPAT);
+    config->procs = q9_getle16(record + IC_PROCS, 0U);
+    config->paths = q9_getle16(record + IC_PATHS, 0U);
+    config->events = q9_getle16(record + IC_EVENTS, 0U);
+    config->ticks_per_second = q9_getle16(record + IC_TICKSEC, 0U);
+    config->slice = q9_getle16(record + IC_SLICE, 0U);
+    config->system_priority = q9_getle16(record + IC_SYSPRI, 0U);
+    config->min_priority = q9_getle16(record + IC_MINPTY, 0U);
+    config->max_age = q9_getle16(record + IC_MAXAGE, 0U);
+    config->services = q9_getle16(record + IC_DSPTBL, 0U);
+    config->cpu_flags = q9_getle16(record + IC_CPUCOMPAT, 0U);
     config->compat = record[IC_COMPAT];
-    config->max_signals = get16(record + IC_MAXSIGS);
+    config->max_signals = q9_getle16(record + IC_MAXSIGS, 0U);
     return Q9_ERR_OK;
 }
