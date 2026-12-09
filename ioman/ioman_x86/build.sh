@@ -34,7 +34,7 @@ mkdir -p "$OUT"
 target="--target=i386-unknown-none-elf -march=i386"
 cflags="$target -std=c11 -O2 -ffreestanding -fpie -fvisibility=hidden -fno-jump-tables \
 -fno-stack-protector -fno-asynchronous-unwind-tables -fno-strict-aliasing -mgeneral-regs-only \
--Wall -Wextra -Werror -I$here -I$repo/include -I$kernel"
+-Wall -Wextra -Werror -I$here -I$repo/include -I$kernel -I$kernel/port"
 
 objs=""
 "$CC" $target -I"$here" -I"$repo/include" -c "$here/q9ioman_x86_entry.S" -o "$OUT/entry.o"

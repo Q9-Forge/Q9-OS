@@ -18,6 +18,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9scf_x86.h"
+#include "q9endian.h"
 #include "q9iosvc_x86.h"
 #include "q9x86_svcnum.h"
 
@@ -51,24 +52,6 @@
 //               uint32_t off                     byte offset
 // Return:       uint16_t / uint32_t / void
 //-------------------------------------------------------------------------------------------------
-static uint16_t get16(const uint8_t *p, uint32_t off)
-{
-    return (uint16_t)(p[off] | ((uint16_t)p[off + 1U] << 8));
-}
-
-static uint32_t get32(const uint8_t *p, uint32_t off)
-{
-    return (uint32_t)get16(p, off) | ((uint32_t)get16(p, off + 2U) << 16);
-}
-
-static void put32(uint8_t *p, uint32_t off, uint32_t v)
-{
-    p[off + 0U] = (uint8_t)(v & 0xFFU);
-    p[off + 1U] = (uint8_t)((v >> 8) & 0xFFU);
-    p[off + 2U] = (uint8_t)((v >> 16) & 0xFFU);
-    p[off + 3U] = (uint8_t)((v >> 24) & 0xFFU);
-}
-
 //-------------------------------------------------------------------------------------------------
 // Function:     sleep_tick
 // Description:  Yield the CPU for one clock tick via Q$Sleep while waiting for serial input.
@@ -85,10 +68,10 @@ static uint32_t sleep_tick(void)
     b[Q9_PB_CODE] = (uint8_t)(Q9_SVC_SLEEP & 0xFFU);
     b[Q9_PB_CODE + 1U] = (uint8_t)((Q9_SVC_SLEEP >> 8) & 0xFFU);
     b[Q9_PB_EDITION] = 1U;
-    put32(b, Q9_PB_PARAM_SIZE, Q9X_PB_MAXSIZE);
-    put32(b, Q9X_SLEEP_TICKS, 1U);
+    q9_putle32(b, Q9_PB_PARAM_SIZE, Q9X_PB_MAXSIZE);
+    q9_putle32(b, Q9X_SLEEP_TICKS, 1U);
     (void)q9scfx_kcall(b);
-    return get32(b, Q9X_SLEEP_SIGNAL);
+    return q9_getle32(b, Q9X_SLEEP_SIGNAL);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -207,8 +190,8 @@ static uint32_t scf_read(uint8_t *block, Q9SCFX_PathDesc *pd)
 {
     Q9_DevList *dev = pd->com.dev;
     Q9_ScfDrvDispatch *drv = drv_dispatch(dev);
-    uint8_t *buf = (uint8_t *)(uintptr_t)get32(block, Q9_IO_READ_BUFFER);
-    uint32_t want = get32(block, Q9_IO_READ_COUNT);
+    uint8_t *buf = (uint8_t *)(uintptr_t)q9_getle32(block, Q9_IO_READ_BUFFER);
+    uint32_t want = q9_getle32(block, Q9_IO_READ_COUNT);
     uint32_t got = 0U;
 
     if ((pd->com.mode & MODE_READ) == 0U)
@@ -218,7 +201,7 @@ static uint32_t scf_read(uint8_t *block, Q9SCFX_PathDesc *pd)
     while (got < want) {
         int32_t c = drv->read_byte((void *)(uintptr_t)dev->drv_globals, dev);
         if (c == Q9_SCFDRV_EOF) {
-            put32(block, Q9_IO_READ_COUNT, got);
+            q9_putle32(block, Q9_IO_READ_COUNT, got);
             return got == 0U ? ERR_EOF : ERR_OK;
         }
         if (c == Q9_SCFDRV_AGAIN) {
@@ -229,7 +212,7 @@ static uint32_t scf_read(uint8_t *block, Q9SCFX_PathDesc *pd)
         }
         buf[got++] = (uint8_t)c;
     }
-    put32(block, Q9_IO_READ_COUNT, got);
+    q9_putle32(block, Q9_IO_READ_COUNT, got);
     return ERR_OK;
 }
 
@@ -245,8 +228,8 @@ static uint32_t scf_readln(uint8_t *block, Q9SCFX_PathDesc *pd)
 {
     Q9_DevList *dev = pd->com.dev;
     Q9_ScfDrvDispatch *drv = drv_dispatch(dev);
-    uint8_t *buf = (uint8_t *)(uintptr_t)get32(block, Q9_IO_READLN_BUFFER);
-    uint32_t want = get32(block, Q9_IO_READLN_COUNT);
+    uint8_t *buf = (uint8_t *)(uintptr_t)q9_getle32(block, Q9_IO_READLN_BUFFER);
+    uint32_t want = q9_getle32(block, Q9_IO_READLN_COUNT);
     uint32_t got = 0U;
 
     if ((pd->com.mode & MODE_READ) == 0U)
@@ -254,7 +237,7 @@ static uint32_t scf_readln(uint8_t *block, Q9SCFX_PathDesc *pd)
     if (drv == 0 || drv->read_byte == 0)
         return ERR_UNKSVC;
     if (want == 0U) {
-        put32(block, Q9_IO_READLN_COUNT, 0U);
+        q9_putle32(block, Q9_IO_READLN_COUNT, 0U);
         return ERR_OK;
     }
 
@@ -263,7 +246,7 @@ static uint32_t scf_readln(uint8_t *block, Q9SCFX_PathDesc *pd)
         uint8_t ch;
 
         if (c == Q9_SCFDRV_EOF) {
-            put32(block, Q9_IO_READLN_COUNT, got);
+            q9_putle32(block, Q9_IO_READLN_COUNT, got);
             return got == 0U ? ERR_EOF : ERR_OK;
         }
         if (c == Q9_SCFDRV_AGAIN) {
@@ -286,7 +269,7 @@ static uint32_t scf_readln(uint8_t *block, Q9SCFX_PathDesc *pd)
 
         // EOF on empty line (Ctrl-D).
         if (pd->opt_eof != 0U && ch == pd->opt_eof && got == 0U) {
-            put32(block, Q9_IO_READLN_COUNT, 0U);
+            q9_putle32(block, Q9_IO_READLN_COUNT, 0U);
             return ERR_EOF;
         }
 
@@ -322,7 +305,7 @@ static uint32_t scf_readln(uint8_t *block, Q9SCFX_PathDesc *pd)
         if (pd->opt_echo && drv->write_byte != 0)
             (void)write_cooked(drv, dev, pd, ch);
         if (ch == pd->opt_eor || got >= want) {
-            put32(block, Q9_IO_READLN_COUNT, got);
+            q9_putle32(block, Q9_IO_READLN_COUNT, got);
             return ERR_OK;
         }
     }
@@ -340,8 +323,8 @@ static uint32_t scf_write(uint8_t *block, Q9SCFX_PathDesc *pd, int line_mode)
 {
     Q9_DevList *dev = pd->com.dev;
     Q9_ScfDrvDispatch *drv = drv_dispatch(dev);
-    const uint8_t *buf = (const uint8_t *)(uintptr_t)get32(block, Q9_IO_WRITE_BUFFER);
-    uint32_t want = get32(block, Q9_IO_WRITE_COUNT);
+    const uint8_t *buf = (const uint8_t *)(uintptr_t)q9_getle32(block, Q9_IO_WRITE_BUFFER);
+    uint32_t want = q9_getle32(block, Q9_IO_WRITE_COUNT);
     uint32_t sent = 0U;
 
     if ((pd->com.mode & MODE_WRITE) == 0U)
@@ -357,14 +340,14 @@ static uint32_t scf_write(uint8_t *block, Q9SCFX_PathDesc *pd, int line_mode)
         else
             err = drv->write_byte((void *)(uintptr_t)dev->drv_globals, dev, ch);
         if (err != ERR_OK) {
-            put32(block, Q9_IO_WRITE_COUNT, sent);
+            q9_putle32(block, Q9_IO_WRITE_COUNT, sent);
             return err;
         }
         ++sent;
         if (line_mode && ch == pd->opt_eor)
             break;
     }
-    put32(block, Q9_IO_WRITE_COUNT, sent);
+    q9_putle32(block, Q9_IO_WRITE_COUNT, sent);
     return ERR_OK;
 }
 
@@ -377,8 +360,8 @@ static uint32_t scf_write(uint8_t *block, Q9SCFX_PathDesc *pd, int line_mode)
 //-------------------------------------------------------------------------------------------------
 static uint32_t scf_getstat(uint8_t *block, Q9SCFX_PathDesc *pd)
 {
-    uint16_t code = get16(block, Q9_IO_GETSTAT_CODE);
-    uint8_t *param = (uint8_t *)(uintptr_t)get32(block, Q9_IO_GETSTAT_PARAM);
+    uint16_t code = q9_getle16(block, Q9_IO_GETSTAT_CODE);
+    uint8_t *param = (uint8_t *)(uintptr_t)q9_getle32(block, Q9_IO_GETSTAT_PARAM);
     Q9_DevList *dev = pd->com.dev;
     Q9_ScfDrvDispatch *drv = drv_dispatch(dev);
     uint32_t i;
@@ -405,7 +388,7 @@ static uint32_t scf_getstat(uint8_t *block, Q9SCFX_PathDesc *pd)
         if (n <= 0)
             return ERR_NOTRDY;
         if (param != 0)
-            put32(param, 0U, (uint32_t)n);
+            q9_putle32(param, 0U, (uint32_t)n);
         return ERR_OK;
     }
     if (code == SS_EOF) {
@@ -435,8 +418,8 @@ static uint32_t scf_getstat(uint8_t *block, Q9SCFX_PathDesc *pd)
 //-------------------------------------------------------------------------------------------------
 static uint32_t scf_setstat(uint8_t *block, Q9SCFX_PathDesc *pd)
 {
-    uint16_t code = get16(block, Q9_IO_SETSTAT_CODE);
-    const uint8_t *param = (const uint8_t *)(uintptr_t)get32(block, Q9_IO_SETSTAT_PARAM);
+    uint16_t code = q9_getle16(block, Q9_IO_SETSTAT_CODE);
+    const uint8_t *param = (const uint8_t *)(uintptr_t)q9_getle32(block, Q9_IO_SETSTAT_PARAM);
 
     if (code == SS_OPT) {
         if (param == 0)

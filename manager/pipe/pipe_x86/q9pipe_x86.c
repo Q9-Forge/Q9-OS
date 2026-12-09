@@ -18,6 +18,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9pipe_x86.h"
+#include "q9endian.h"
 #include "q9iosvc_x86.h"
 #include "q9x86_svcnum.h"
 
@@ -39,30 +40,6 @@
 
 #pragma GCC visibility push(hidden)
 
-static uint16_t get16(const uint8_t *p, uint32_t off)
-{
-    return (uint16_t)(p[off] | ((uint16_t)p[off + 1U] << 8));
-}
-
-static uint32_t get32(const uint8_t *p, uint32_t off)
-{
-    return (uint32_t)get16(p, off) | ((uint32_t)get16(p, off + 2U) << 16);
-}
-
-static void put16(uint8_t *p, uint32_t off, uint16_t v)
-{
-    p[off + 0U] = (uint8_t)(v & 0xFFU);
-    p[off + 1U] = (uint8_t)((v >> 8) & 0xFFU);
-}
-
-static void put32(uint8_t *p, uint32_t off, uint32_t v)
-{
-    p[off + 0U] = (uint8_t)(v & 0xFFU);
-    p[off + 1U] = (uint8_t)((v >> 8) & 0xFFU);
-    p[off + 2U] = (uint8_t)((v >> 16) & 0xFFU);
-    p[off + 3U] = (uint8_t)((v >> 24) & 0xFFU);
-}
-
 static void zero_mem(void *dst, uint32_t n)
 {
     uint8_t *p = (uint8_t *)dst;
@@ -77,13 +54,13 @@ static void *kalloc(uint32_t size)
     uint8_t b[Q9X_PB_MAXSIZE];
 
     zero_mem(b, sizeof(b));
-    put16(b, Q9_PB_CODE, Q9_SVC_SRQMEM);
-    put16(b, Q9_PB_EDITION, 1U);
-    put32(b, Q9_PB_PARAM_SIZE, Q9X_PB_MAXSIZE);
-    put32(b, Q9X_MEM_SIZE, size);
+    q9_putle16(b, Q9_PB_CODE, Q9_SVC_SRQMEM);
+    q9_putle16(b, Q9_PB_EDITION, 1U);
+    q9_putle32(b, Q9_PB_PARAM_SIZE, Q9X_PB_MAXSIZE);
+    q9_putle32(b, Q9X_MEM_SIZE, size);
     if (q9pipex_kcall(b) != ERR_OK)
         return 0;
-    return (void *)(uintptr_t)get32(b, Q9X_MEM_PTR);
+    return (void *)(uintptr_t)q9_getle32(b, Q9X_MEM_PTR);
 }
 
 static void kfree(void *ptr, uint32_t size)
@@ -93,11 +70,11 @@ static void kfree(void *ptr, uint32_t size)
     if (ptr == 0 || size == 0U)
         return;
     zero_mem(b, sizeof(b));
-    put16(b, Q9_PB_CODE, Q9_SVC_SRTMEM);
-    put16(b, Q9_PB_EDITION, 1U);
-    put32(b, Q9_PB_PARAM_SIZE, Q9X_PB_MAXSIZE);
-    put32(b, Q9X_MEM_PTR, (uint32_t)(uintptr_t)ptr);
-    put32(b, Q9X_MEM_SIZE, size);
+    q9_putle16(b, Q9_PB_CODE, Q9_SVC_SRTMEM);
+    q9_putle16(b, Q9_PB_EDITION, 1U);
+    q9_putle32(b, Q9_PB_PARAM_SIZE, Q9X_PB_MAXSIZE);
+    q9_putle32(b, Q9X_MEM_PTR, (uint32_t)(uintptr_t)ptr);
+    q9_putle32(b, Q9X_MEM_SIZE, size);
     (void)q9pipex_kcall(b);
 }
 
@@ -106,10 +83,10 @@ static void sleep_tick(void)
     uint8_t b[Q9X_PB_MAXSIZE];
 
     zero_mem(b, sizeof(b));
-    put16(b, Q9_PB_CODE, Q9_SVC_SLEEP);
-    put16(b, Q9_PB_EDITION, 1U);
-    put32(b, Q9_PB_PARAM_SIZE, Q9X_PB_MAXSIZE);
-    put32(b, Q9X_SLEEP_TICKS, 1U);
+    q9_putle16(b, Q9_PB_CODE, Q9_SVC_SLEEP);
+    q9_putle16(b, Q9_PB_EDITION, 1U);
+    q9_putle32(b, Q9_PB_PARAM_SIZE, Q9X_PB_MAXSIZE);
+    q9_putle32(b, Q9X_SLEEP_TICKS, 1U);
     (void)q9pipex_kcall(b);
 }
 
@@ -234,8 +211,8 @@ static uint32_t pipe_close(Q9PIPEX_State *st, Q9PIPEX_PathDesc *pd)
 static uint32_t pipe_read(uint8_t *block, Q9PIPEX_PathDesc *pd, int line_mode)
 {
     Q9PIPEX_Chan *ch = pd->chan;
-    uint8_t *buf = (uint8_t *)(uintptr_t)get32(block, Q9_IO_READ_BUFFER);
-    uint32_t want = get32(block, Q9_IO_READ_COUNT);
+    uint8_t *buf = (uint8_t *)(uintptr_t)q9_getle32(block, Q9_IO_READ_BUFFER);
+    uint32_t want = q9_getle32(block, Q9_IO_READ_COUNT);
     uint32_t got = 0U;
 
     if ((pd->com.mode & MODE_READ) == 0U)
@@ -249,7 +226,7 @@ static uint32_t pipe_read(uint8_t *block, Q9PIPEX_PathDesc *pd, int line_mode)
                 break;
             // Named pipe EOF when all writers closed; anonymous pipe EOF when only 1 user left.
             if (ch->named ? (ch->writers == 0U) : (pd->com.open_count <= 1U)) {
-                put32(block, Q9_IO_READ_COUNT, 0U);
+                q9_putle32(block, Q9_IO_READ_COUNT, 0U);
                 return ERR_EOF;
             }
             sleep_tick();
@@ -264,15 +241,15 @@ static uint32_t pipe_read(uint8_t *block, Q9PIPEX_PathDesc *pd, int line_mode)
                 break;
         }
     }
-    put32(block, Q9_IO_READ_COUNT, got);
+    q9_putle32(block, Q9_IO_READ_COUNT, got);
     return ERR_OK;
 }
 
 static uint32_t pipe_write(uint8_t *block, Q9PIPEX_PathDesc *pd, int line_mode)
 {
     Q9PIPEX_Chan *ch = pd->chan;
-    const uint8_t *buf = (const uint8_t *)(uintptr_t)get32(block, Q9_IO_WRITE_BUFFER);
-    uint32_t want = get32(block, Q9_IO_WRITE_COUNT);
+    const uint8_t *buf = (const uint8_t *)(uintptr_t)q9_getle32(block, Q9_IO_WRITE_BUFFER);
+    uint32_t want = q9_getle32(block, Q9_IO_WRITE_COUNT);
     uint32_t sent = 0U;
 
     if ((pd->com.mode & MODE_WRITE) == 0U)
@@ -284,7 +261,7 @@ static uint32_t pipe_write(uint8_t *block, Q9PIPEX_PathDesc *pd, int line_mode)
         uint8_t b = buf[sent];
         while (ch->count >= Q9PIPEX_BUF_SIZE) {
             if (ch->named && ch->readers == 0U) {
-                put32(block, Q9_IO_WRITE_COUNT, sent);
+                q9_putle32(block, Q9_IO_WRITE_COUNT, sent);
                 return ERR_EOF;
             }
             sleep_tick();
@@ -296,14 +273,14 @@ static uint32_t pipe_write(uint8_t *block, Q9PIPEX_PathDesc *pd, int line_mode)
         if (line_mode && (b == '\r' || b == '\n'))
             break;
     }
-    put32(block, Q9_IO_WRITE_COUNT, sent);
+    q9_putle32(block, Q9_IO_WRITE_COUNT, sent);
     return ERR_OK;
 }
 
 static uint32_t pipe_getstat(uint8_t *block, Q9PIPEX_PathDesc *pd)
 {
-    uint16_t code = get16(block, Q9_IO_GETSTAT_CODE);
-    uint8_t *param = (uint8_t *)(uintptr_t)get32(block, Q9_IO_GETSTAT_PARAM);
+    uint16_t code = q9_getle16(block, Q9_IO_GETSTAT_CODE);
+    uint8_t *param = (uint8_t *)(uintptr_t)q9_getle32(block, Q9_IO_GETSTAT_PARAM);
     Q9PIPEX_Chan *ch = pd->chan;
     uint32_t i;
 
@@ -318,7 +295,7 @@ static uint32_t pipe_getstat(uint8_t *block, Q9PIPEX_PathDesc *pd)
         if (ch == 0 || ch->count == 0U)
             return ERR_NOTRDY;
         if (param != 0)
-            put32(param, 0U, ch->count);
+            q9_putle32(param, 0U, ch->count);
         return ERR_OK;
     }
     if (code == SS_EOF) {

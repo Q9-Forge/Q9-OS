@@ -21,6 +21,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9rbf_x86.h"
+#include "q9endian.h"
 #include "q9iosvc_x86.h"
 #include "q9x86_svcnum.h"
 
@@ -50,24 +51,6 @@
 #define SS_RENAME       0x5139U /* two 64-byte leaf names */
 
 #pragma GCC visibility push(hidden)
-
-static uint16_t le16(const uint8_t *p, uint32_t off)
-{
-    return (uint16_t)(p[off] | ((uint16_t)p[off + 1U] << 8));
-}
-
-static uint32_t le32(const uint8_t *p, uint32_t off)
-{
-    return (uint32_t)le16(p, off) | ((uint32_t)le16(p, off + 2U) << 16);
-}
-
-static void put_le32(uint8_t *p, uint32_t off, uint32_t v)
-{
-    p[off + 0U] = (uint8_t)(v & 0xFFU);
-    p[off + 1U] = (uint8_t)((v >> 8) & 0xFFU);
-    p[off + 2U] = (uint8_t)((v >> 16) & 0xFFU);
-    p[off + 3U] = (uint8_t)((v >> 24) & 0xFFU);
-}
 
 static uint16_t be16(const uint8_t *p, uint32_t off)
 {
@@ -651,8 +634,8 @@ static uint32_t rbf_delete(Q9RBFX_PathDesc *pd)
 
 static uint32_t rbf_read(uint8_t *block, Q9RBFX_PathDesc *pd, int line_mode)
 {
-    uint8_t *buf = (uint8_t *)(uintptr_t)le32(block, Q9_IO_READ_BUFFER);
-    uint32_t want = le32(block, Q9_IO_READ_COUNT);
+    uint8_t *buf = (uint8_t *)(uintptr_t)q9_getle32(block, Q9_IO_READ_BUFFER);
+    uint32_t want = q9_getle32(block, Q9_IO_READ_COUNT);
     uint8_t fd[Q9RBF_SEC_SIZE];
     uint8_t sec[Q9RBF_SEC_SIZE];
     uint32_t got = 0U;
@@ -662,7 +645,7 @@ static uint32_t rbf_read(uint8_t *block, Q9RBFX_PathDesc *pd, int line_mode)
     if ((pd->com.mode & (MODE_READ | MODE_EXEC)) == 0U)
         return ERR_BMODE;
     if (pd->file_pos >= pd->file_size) {
-        put_le32(block, Q9_IO_READ_COUNT, 0U);
+        q9_putle32(block, Q9_IO_READ_COUNT, 0U);
         return ERR_EOF;
     }
     err = sec_read(pd->com.dev, pd->fd_lsn, fd);
@@ -691,14 +674,14 @@ static uint32_t rbf_read(uint8_t *block, Q9RBFX_PathDesc *pd, int line_mode)
         if (line_mode && (ch == '\r' || ch == '\n'))
             break;
     }
-    put_le32(block, Q9_IO_READ_COUNT, got);
+    q9_putle32(block, Q9_IO_READ_COUNT, got);
     return (got == 0U && want > 0U) ? ERR_EOF : ERR_OK;
 }
 
 static uint32_t rbf_write(uint8_t *block, Q9RBFX_PathDesc *pd, int line_mode)
 {
-    const uint8_t *buf = (const uint8_t *)(uintptr_t)le32(block, Q9_IO_WRITE_BUFFER);
-    uint32_t want = le32(block, Q9_IO_WRITE_COUNT);
+    const uint8_t *buf = (const uint8_t *)(uintptr_t)q9_getle32(block, Q9_IO_WRITE_BUFFER);
+    uint32_t want = q9_getle32(block, Q9_IO_WRITE_COUNT);
     uint8_t fd[Q9RBF_SEC_SIZE];
     uint8_t sec[Q9RBF_SEC_SIZE];
     uint32_t sent = 0U;
@@ -720,7 +703,7 @@ static uint32_t rbf_write(uint8_t *block, Q9RBFX_PathDesc *pd, int line_mode)
         while (fd_map_sector(fd, lsec, &plsn) != ERR_OK) {
             err = fd_append_sector(pd->com.dev, pd->dd_tot, pd->dd_map, pd->fd_lsn, fd, &plsn);
             if (err != ERR_OK) {
-                put_le32(block, Q9_IO_WRITE_COUNT, sent);
+                q9_putle32(block, Q9_IO_WRITE_COUNT, sent);
                 return err;
             }
         }
@@ -747,20 +730,20 @@ static uint32_t rbf_write(uint8_t *block, Q9RBFX_PathDesc *pd, int line_mode)
 
     put_be32(fd, 0x09U, pd->file_size);
     err = sec_write(pd->com.dev, pd->fd_lsn, fd);
-    put_le32(block, Q9_IO_WRITE_COUNT, sent);
+    q9_putle32(block, Q9_IO_WRITE_COUNT, sent);
     return err;
 }
 
 static uint32_t rbf_seek(uint8_t *block, Q9RBFX_PathDesc *pd)
 {
-    pd->file_pos = le32(block, Q9_IO_SEEK_OFFSET);
+    pd->file_pos = q9_getle32(block, Q9_IO_SEEK_OFFSET);
     return ERR_OK;
 }
 
 static uint32_t rbf_getstat(uint8_t *block, Q9RBFX_PathDesc *pd)
 {
-    uint16_t code = le16(block, Q9_IO_GETSTAT_CODE);
-    uint8_t *param = (uint8_t *)(uintptr_t)le32(block, Q9_IO_GETSTAT_PARAM);
+    uint16_t code = q9_getle16(block, Q9_IO_GETSTAT_CODE);
+    uint8_t *param = (uint8_t *)(uintptr_t)q9_getle32(block, Q9_IO_GETSTAT_PARAM);
     uint32_t i;
 
     if (code == SS_OPT) {
@@ -774,7 +757,7 @@ static uint32_t rbf_getstat(uint8_t *block, Q9RBFX_PathDesc *pd)
         uint8_t fd[Q9RBF_SEC_SIZE];
         uint32_t lsn, err;
         if (param == 0) return ERR_PARAM;
-        lsn = code == SS_FD ? pd->fd_lsn : le32(param, 0U);
+        lsn = code == SS_FD ? pd->fd_lsn : q9_getle32(param, 0U);
         if (lsn == 0U || lsn >= pd->dd_tot) return ERR_PARAM;
         err = sec_read(pd->com.dev, lsn, fd);
         if (err != ERR_OK) return err;
@@ -784,13 +767,13 @@ static uint32_t rbf_getstat(uint8_t *block, Q9RBFX_PathDesc *pd)
     if (code == SS_SIZE) {
         if (param == 0)
             return ERR_PARAM;
-        put_le32(param, 0U, pd->file_size);
+        q9_putle32(param, 0U, pd->file_size);
         return ERR_OK;
     }
     if (code == SS_POS) {
         if (param == 0)
             return ERR_PARAM;
-        put_le32(param, 0U, pd->file_pos);
+        q9_putle32(param, 0U, pd->file_pos);
         return ERR_OK;
     }
     if (code == SS_EOF)
@@ -810,8 +793,8 @@ static uint32_t rbf_getstat(uint8_t *block, Q9RBFX_PathDesc *pd)
 
 static uint32_t rbf_setstat(uint8_t *block, Q9RBFX_PathDesc *pd)
 {
-    uint16_t code = le16(block, Q9_IO_SETSTAT_CODE);
-    const uint8_t *param = (const uint8_t *)(uintptr_t)le32(block, Q9_IO_SETSTAT_PARAM);
+    uint16_t code = q9_getle16(block, Q9_IO_SETSTAT_CODE);
+    const uint8_t *param = (const uint8_t *)(uintptr_t)q9_getle32(block, Q9_IO_SETSTAT_PARAM);
 
     if (code == SS_RENAME) {
         uint32_t lengths[2], which, i, child, sector, offset, other, error;
@@ -843,7 +826,7 @@ static uint32_t rbf_setstat(uint8_t *block, Q9RBFX_PathDesc *pd)
         uint32_t err;
         if (param == 0 || pd->is_dir)
             return ERR_PARAM;
-        new_sz = le32(param, 0U);
+        new_sz = q9_getle32(param, 0U);
         err = sec_read(pd->com.dev, pd->fd_lsn, fd);
         if (err != ERR_OK)
             return err;

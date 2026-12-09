@@ -35,6 +35,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman_x86.h"
+#include "q9endian.h"
 #include "q9iosvc_x86.h"
 #include "q9x86_cpu.h"
 #include "q9x86_osglob.h"
@@ -130,31 +131,6 @@ uint32_t q9iox_strlen(const char *s)
 //               uint32_t v / uint16_t v          value (put)
 // Return:       uint32_t / uint16_t              value (get)
 //-------------------------------------------------------------------------------------------------
-static uint32_t get32(const uint8_t *b, uint32_t off)
-{
-    return (uint32_t)b[off] | ((uint32_t)b[off + 1U] << 8) | ((uint32_t)b[off + 2U] << 16) |
-           ((uint32_t)b[off + 3U] << 24);
-}
-
-static void put32(uint8_t *b, uint32_t off, uint32_t v)
-{
-    b[off] = (uint8_t)v;
-    b[off + 1U] = (uint8_t)(v >> 8);
-    b[off + 2U] = (uint8_t)(v >> 16);
-    b[off + 3U] = (uint8_t)(v >> 24);
-}
-
-static uint16_t get16(const uint8_t *b, uint32_t off)
-{
-    return (uint16_t)(b[off] | (b[off + 1U] << 8));
-}
-
-static void put16(uint8_t *b, uint32_t off, uint16_t v)
-{
-    b[off] = (uint8_t)v;
-    b[off + 1U] = (uint8_t)(v >> 8);
-}
-
 // ---- kernel services ----------------------------------------------------------------------------
 
 //-------------------------------------------------------------------------------------------------
@@ -167,9 +143,9 @@ static void put16(uint8_t *b, uint32_t off, uint16_t v)
 static void kblock(uint8_t *b, uint16_t code)
 {
     memset(b, 0, Q9X_PB_MAXSIZE);
-    put16(b, Q9X_PB_CODE, code);
-    put16(b, Q9X_PB_EDITION, Q9X_SVC_EDITION);
-    put32(b, Q9X_PB_PARAMSIZE, Q9X_PB_MAXSIZE);
+    q9_putle16(b, Q9X_PB_CODE, code);
+    q9_putle16(b, Q9X_PB_EDITION, Q9X_SVC_EDITION);
+    q9_putle32(b, Q9X_PB_PARAMSIZE, Q9X_PB_MAXSIZE);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -184,11 +160,11 @@ static void *alloc_rounded(uint32_t *size)
     void *p;
 
     kblock(b, Q9_SVC_SRQMEM);
-    put32(b, Q9X_MEM_SIZE, *size);
+    q9_putle32(b, Q9X_MEM_SIZE, *size);
     if (q9iox_kcall(b) != ERR_OK)
         return 0;
-    p = (void *)(uintptr_t)get32(b, Q9X_MEM_PTR);
-    *size = get32(b, Q9X_MEM_SIZE);
+    p = (void *)(uintptr_t)q9_getle32(b, Q9X_MEM_PTR);
+    *size = q9_getle32(b, Q9X_MEM_SIZE);
     memset(p, 0, *size);
     return p;
 }
@@ -218,8 +194,8 @@ void q9iox_free(void *memory, uint32_t size)
     if (memory == 0)
         return;
     kblock(b, Q9_SVC_SRTMEM);
-    put32(b, Q9X_MEM_PTR, (uint32_t)(uintptr_t)memory);
-    put32(b, Q9X_MEM_SIZE, size);
+    q9_putle32(b, Q9X_MEM_PTR, (uint32_t)(uintptr_t)memory);
+    q9_putle32(b, Q9X_MEM_SIZE, size);
     (void)q9iox_kcall(b);
 }
 
@@ -235,11 +211,11 @@ Q9_ModuleHeader *q9iox_link(const char *name, uint16_t type_lang)
     uint8_t b[Q9X_PB_MAXSIZE];
 
     kblock(b, Q9_SVC_LINK);
-    put32(b, Q9X_LINK_NAME, (uint32_t)(uintptr_t)name);
-    put16(b, Q9X_LINK_TYLAN, type_lang);
+    q9_putle32(b, Q9X_LINK_NAME, (uint32_t)(uintptr_t)name);
+    q9_putle16(b, Q9X_LINK_TYLAN, type_lang);
     if (q9iox_kcall(b) != ERR_OK)
         return 0;
-    return (Q9_ModuleHeader *)(uintptr_t)get32(b, Q9X_LINK_HEAD);
+    return (Q9_ModuleHeader *)(uintptr_t)q9_getle32(b, Q9X_LINK_HEAD);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -255,7 +231,7 @@ void q9iox_unlink(Q9_ModuleHeader *module)
     if (module == 0)
         return;
     kblock(b, Q9_SVC_UNLINK);
-    put32(b, Q9X_UNLINK_HEAD, (uint32_t)(uintptr_t)module);
+    q9_putle32(b, Q9X_UNLINK_HEAD, (uint32_t)(uintptr_t)module);
     (void)q9iox_kcall(b);
 }
 
@@ -272,7 +248,7 @@ Q9_Lock *q9iox_crlk(void)
     kblock(b, Q9_SVC_CRLK);
     if (q9iox_kcall(b) != ERR_OK)
         return 0;
-    return (Q9_Lock *)(uintptr_t)get32(b, Q9X_LK_ID);
+    return (Q9_Lock *)(uintptr_t)q9_getle32(b, Q9X_LK_ID);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -286,7 +262,7 @@ void q9iox_dellk(Q9_Lock *lock)
     uint8_t b[Q9X_PB_MAXSIZE];
 
     kblock(b, Q9_SVC_DELLK);
-    put32(b, Q9X_LK_ID, (uint32_t)(uintptr_t)lock);
+    q9_putle32(b, Q9X_LK_ID, (uint32_t)(uintptr_t)lock);
     (void)q9iox_kcall(b);
 }
 
@@ -306,11 +282,11 @@ static void fill_records(uint8_t *records, const uint16_t *codes, uint32_t n)
     for (i = 0U; i < n; ++i) {
         uint8_t *r = records + i * Q9IOX_SVC_RECORD;
 
-        put16(r, Q9X_SVCREC_CODE, codes[i]);
-        put32(r, Q9X_SVCREC_ROUTINE, (uint32_t)(uintptr_t)&q9iox_service_entry);
-        put32(r, Q9X_SVCREC_RESERVED, 0U);
-        put16(r, Q9X_SVCREC_EMIN, Q9IOX_EDITION_MIN);
-        put16(r, Q9X_SVCREC_EMAX,
+        q9_putle16(r, Q9X_SVCREC_CODE, codes[i]);
+        q9_putle32(r, Q9X_SVCREC_ROUTINE, (uint32_t)(uintptr_t)&q9iox_service_entry);
+        q9_putle32(r, Q9X_SVCREC_RESERVED, 0U);
+        q9_putle16(r, Q9X_SVCREC_EMIN, Q9IOX_EDITION_MIN);
+        q9_putle16(r, Q9X_SVCREC_EMAX,
               codes[i] == Q9_IO_DUP ? Q9_IO_DUP_EDITION_DUP2 : Q9IOX_EDITION_MIN);
     }
 }
@@ -329,10 +305,10 @@ static uint32_t register_services(Q9IOX_State *st, uint8_t *records, uint32_t n,
     uint8_t b[Q9X_PB_MAXSIZE];
 
     kblock(b, Q9_SVC_SSVC);
-    put32(b, Q9X_SSVC_COUNT, n);
-    put16(b, Q9X_SSVC_FLAGS, flags);
-    put32(b, Q9X_SSVC_TABLE, (uint32_t)(uintptr_t)records);
-    put32(b, Q9X_SSVC_DATA, (uint32_t)(uintptr_t)st);
+    q9_putle32(b, Q9X_SSVC_COUNT, n);
+    q9_putle16(b, Q9X_SSVC_FLAGS, flags);
+    q9_putle32(b, Q9X_SSVC_TABLE, (uint32_t)(uintptr_t)records);
+    q9_putle32(b, Q9X_SSVC_DATA, (uint32_t)(uintptr_t)st);
     return q9iox_kcall(b);
 }
 
@@ -348,8 +324,8 @@ uint32_t q9iox_initdata(Q9_ModuleHeader *module, void *data)
     uint8_t b[Q9X_PB_MAXSIZE];
 
     kblock(b, Q9_SVC_INITDATA);
-    put32(b, Q9X_INITDATA_HEAD, (uint32_t)(uintptr_t)module);
-    put32(b, Q9X_INITDATA_DATA, (uint32_t)(uintptr_t)data);
+    q9_putle32(b, Q9X_INITDATA_HEAD, (uint32_t)(uintptr_t)module);
+    q9_putle32(b, Q9X_INITDATA_DATA, (uint32_t)(uintptr_t)data);
     return q9iox_kcall(b);
 }
 
@@ -365,7 +341,7 @@ static uint32_t lock_acquire(Q9_Lock *lock)
     uint8_t b[Q9X_PB_MAXSIZE];
 
     kblock(b, Q9_SVC_ACQLK);
-    put32(b, Q9X_LK_ID, (uint32_t)(uintptr_t)lock);
+    q9_putle32(b, Q9X_LK_ID, (uint32_t)(uintptr_t)lock);
     return q9iox_kcall(b);
 }
 
@@ -380,7 +356,7 @@ static void lock_release(Q9_Lock *lock)
     uint8_t b[Q9X_PB_MAXSIZE];
 
     kblock(b, Q9_SVC_RELLK);
-    put32(b, Q9X_LK_ID, (uint32_t)(uintptr_t)lock);
+    q9_putle32(b, Q9X_LK_ID, (uint32_t)(uintptr_t)lock);
     (void)q9iox_kcall(b);
 }
 
@@ -399,10 +375,10 @@ static uint32_t check_memory(uint8_t *proc, uint32_t addr, uint32_t size, uint16
 
     _Static_assert(Q9X_CHKMEM_BLOCK <= Q9X_PB_MAXSIZE, "Q$ChkMem block fits");
     kblock(b, Q9_SVC_CHKMEM);
-    put32(b, Q9X_CHKMEM_SIZE, size);
-    put16(b, Q9X_CHKMEM_MODE, mode);
-    put32(b, Q9X_CHKMEM_ADDR, addr);
-    put32(b, Q9X_CHKMEM_PROC, (uint32_t)(uintptr_t)proc);
+    q9_putle32(b, Q9X_CHKMEM_SIZE, size);
+    q9_putle16(b, Q9X_CHKMEM_MODE, mode);
+    q9_putle32(b, Q9X_CHKMEM_ADDR, addr);
+    q9_putle32(b, Q9X_CHKMEM_PROC, (uint32_t)(uintptr_t)proc);
     return q9iox_kcall(b);
 }
 
@@ -417,10 +393,10 @@ static uint8_t *find_process(uint32_t id)
     uint8_t b[Q9X_PB_MAXSIZE];
 
     kblock(b, Q9_SVC_FINDPD);
-    put32(b, Q9X_FINDPD_ID, id);
+    q9_putle32(b, Q9X_FINDPD_ID, id);
     if (q9iox_kcall(b) != ERR_OK)
         return 0;
-    return (uint8_t *)(uintptr_t)get32(b, Q9X_FINDPD_DESC);
+    return (uint8_t *)(uintptr_t)q9_getle32(b, Q9X_FINDPD_DESC);
 }
 
 // ---- I/O process descriptors ------------------------------------------------------------------
@@ -437,7 +413,7 @@ static Q9_IoProc **iop_slot(uint8_t *proc)
 
     if (proc == 0)
         return 0;
-    data = (uint8_t *)(uintptr_t)get32(proc, OD_DATA);
+    data = (uint8_t *)(uintptr_t)q9_getle32(proc, OD_DATA);
     if (data == 0)
         return 0;
     return (Q9_IoProc **)(void *)(data + PDA_IO);
@@ -463,7 +439,7 @@ static Q9_IoProc *iop_get(uint8_t *proc)
     if (iop == 0)
         return 0;
     iop->sync = Q9_IOPROC_SYNC;
-    iop->id = get32(proc, OD_ID);
+    iop->id = q9_getle32(proc, OD_ID);
     *slot = iop;
     return iop;
 }
@@ -697,7 +673,7 @@ static uint32_t open_named(Q9IOX_State *st, uint8_t *proc, const char *name, uin
         dev_name = q9iox_desc_name(dir->dev);
         dev_len = q9iox_strlen(dev_name);
     }
-    error = q9iox_attach(st, dev_name, dev_len, mode, get32(proc, OD_ID), &dev);
+    error = q9iox_attach(st, dev_name, dev_len, mode, q9_getle32(proc, OD_ID), &dev);
     if (error != ERR_OK)
         return error;
 
@@ -718,7 +694,7 @@ static uint32_t open_named(Q9IOX_State *st, uint8_t *proc, const char *name, uin
     pd->id = sys;
     pd->dev = dev;
     pd->dir_path = dir;
-    pd->owner.value = get32(proc, OD_ID) != 0U ? iop->owner.value : 0U;
+    pd->owner.value = q9_getle32(proc, OD_ID) != 0U ? iop->owner.value : 0U;
     pd->mode = mode;
     pd->open_count = 1U;
     pd->type = dev->type;
@@ -730,7 +706,7 @@ static uint32_t open_named(Q9IOX_State *st, uint8_t *proc, const char *name, uin
     st->paths[sys] = pd;
 
     // File managers walk the paths of the device (dev->paths), so the new path is locked as well.
-    error = path_call(pd, get32(proc, OD_ID), sys_caller, index, block);
+    error = path_call(pd, q9_getle32(proc, OD_ID), sys_caller, index, block);
     if (error != ERR_OK) {
         path_release(st, pd);
         return error;
@@ -788,17 +764,17 @@ static uint32_t svc_open(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int cre
         if (local >= local_count(iop))
             return ERR_PTHFUL;
     }
-    error = open_pd(st, proc, (const char *)(uintptr_t)get32(block, Q9_IO_OPEN_NAME),
-                    get16(block, Q9_IO_OPEN_MODE), create ? Q9_FM_CREATE : Q9_FM_OPEN, block,
+    error = open_pd(st, proc, (const char *)(uintptr_t)q9_getle32(block, Q9_IO_OPEN_NAME),
+                    q9_getle16(block, Q9_IO_OPEN_MODE), create ? Q9_FM_CREATE : Q9_FM_OPEN, block,
                     sys, &pd);
     if (error != ERR_OK)
         return error;
     if (sys) {
-        put32(block, Q9_IO_OPEN_PATH, pd->id);
+        q9_putle32(block, Q9_IO_OPEN_PATH, pd->id);
         return ERR_OK;
     }
     *local_slot(iop, local) = pd->id;
-    put32(block, Q9_IO_OPEN_PATH, local);
+    q9_putle32(block, Q9_IO_OPEN_PATH, local);
     return ERR_OK;
 }
 
@@ -819,8 +795,8 @@ static uint32_t svc_name(Q9IOX_State *st, uint8_t *block, uint8_t *proc, uint32_
     Q9_PathCom *pd;
     uint32_t error;
 
-    error = open_pd(st, proc, (const char *)(uintptr_t)get32(block, Q9_IO_MAKDIR_NAME),
-                    get16(block, Q9_IO_MAKDIR_MODE), index, block, sys, &pd);
+    error = open_pd(st, proc, (const char *)(uintptr_t)q9_getle32(block, Q9_IO_MAKDIR_NAME),
+                    q9_getle16(block, Q9_IO_MAKDIR_MODE), index, block, sys, &pd);
     if (error == ERR_OK)
         path_release(st, pd);
     return error;
@@ -873,10 +849,10 @@ static uint32_t close_image(Q9IOX_State *st, Q9_PathCom *pd, uint32_t me, int sy
 static void close_block(uint8_t *block, uint32_t path)
 {
     memset(block, 0, Q9_IO_CLOSE_SIZE);
-    put16(block, Q9_PB_CODE, Q9_IO_CLOSE);
-    put16(block, Q9_PB_EDITION, Q9X_SVC_EDITION);
-    put32(block, Q9_PB_PARAM_SIZE, Q9_IO_CLOSE_SIZE);
-    put32(block, Q9_IO_CLOSE_PATH, path);
+    q9_putle16(block, Q9_PB_CODE, Q9_IO_CLOSE);
+    q9_putle16(block, Q9_PB_EDITION, Q9X_SVC_EDITION);
+    q9_putle32(block, Q9_PB_PARAM_SIZE, Q9_IO_CLOSE_SIZE);
+    q9_putle32(block, Q9_IO_CLOSE_PATH, path);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -897,10 +873,10 @@ static uint32_t dup_image(Q9_PathCom *pd, uint32_t me, int sys)
     uint32_t error;
 
     memset(block, 0, sizeof(block));
-    put16(block, Q9_PB_CODE, Q9_IO_DUP);
-    put16(block, Q9_PB_EDITION, Q9X_SVC_EDITION);
-    put32(block, Q9_PB_PARAM_SIZE, Q9_IO_DUP_SIZE);
-    put32(block, Q9_IO_DUP_PATH, pd->id);
+    q9_putle16(block, Q9_PB_CODE, Q9_IO_DUP);
+    q9_putle16(block, Q9_PB_EDITION, Q9X_SVC_EDITION);
+    q9_putle32(block, Q9_PB_PARAM_SIZE, Q9_IO_DUP_SIZE);
+    q9_putle32(block, Q9_IO_DUP_PATH, pd->id);
     ++pd->open_count;
     error = path_call(pd, me, sys, Q9_FM_DUP, block);
     if (error == ERR_UNKSVC)
@@ -944,13 +920,13 @@ static void system_close(Q9IOX_State *st, uint32_t sys, uint32_t me, int sys_cal
 static uint32_t svc_chgdir(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int sys)
 {
     Q9_IoProc *iop = iop_get(proc);
-    uint16_t mode = get16(block, Q9_IO_CHGDIR_MODE);
+    uint16_t mode = q9_getle16(block, Q9_IO_CHGDIR_MODE);
     Q9_PathCom *pd;
     uint32_t error, old;
 
     if (iop == 0)
         return ERR_MEMFUL;
-    error = open_pd(st, proc, (const char *)(uintptr_t)get32(block, Q9_IO_CHGDIR_NAME), mode,
+    error = open_pd(st, proc, (const char *)(uintptr_t)q9_getle32(block, Q9_IO_CHGDIR_NAME), mode,
                     Q9_FM_CHGDIR, block, sys, &pd);
     if (error != ERR_OK)
         return error;
@@ -961,7 +937,7 @@ static uint32_t svc_chgdir(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int s
         old = iop->data_dir;
         iop->data_dir = pd->id;
     }
-    system_close(st, old, get32(proc, OD_ID), sys);
+    system_close(st, old, q9_getle32(proc, OD_ID), sys);
     return ERR_OK;
 }
 
@@ -976,7 +952,7 @@ static uint32_t svc_chgdir(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int s
 //-------------------------------------------------------------------------------------------------
 static uint32_t svc_attach(Q9IOX_State *st, uint8_t *block, uint8_t *proc)
 {
-    const char *name = (const char *)(uintptr_t)get32(block, Q9_IO_ATTACH_NAME);
+    const char *name = (const char *)(uintptr_t)q9_getle32(block, Q9_IO_ATTACH_NAME);
     char *resolved;
     Q9_DevList *dev;
     uint32_t len, error;
@@ -991,12 +967,12 @@ static uint32_t svc_attach(Q9IOX_State *st, uint8_t *block, uint8_t *proc)
     if (name[0] == Q9_PATH_DELIM)
         ++name;
     len = name_length(name);
-    error = q9iox_attach(st, name, len, get16(block, Q9_IO_ATTACH_MODE), get32(proc, OD_ID),
+    error = q9iox_attach(st, name, len, q9_getle16(block, Q9_IO_ATTACH_MODE), q9_getle32(proc, OD_ID),
                          &dev);
     if (resolved != 0)
         q9iox_free(resolved, q9iox_strlen(resolved) + 1U);
     if (error == ERR_OK)
-        put32(block, Q9_IO_ATTACH_DEV, (uint32_t)(uintptr_t)dev);
+        q9_putle32(block, Q9_IO_ATTACH_DEV, (uint32_t)(uintptr_t)dev);
     return error;
 }
 
@@ -1009,7 +985,7 @@ static uint32_t svc_attach(Q9IOX_State *st, uint8_t *block, uint8_t *proc)
 //-------------------------------------------------------------------------------------------------
 static uint32_t svc_detach(Q9IOX_State *st, uint8_t *block)
 {
-    Q9_DevList *want = (Q9_DevList *)(uintptr_t)get32(block, Q9_IO_DETACH_DEV);
+    Q9_DevList *want = (Q9_DevList *)(uintptr_t)q9_getle32(block, Q9_IO_DETACH_DEV);
     Q9_DevList *d;
 
     for (d = st->devices; d != 0 && d != want; d = d->next)
@@ -1057,19 +1033,19 @@ static uint32_t close_path(Q9IOX_State *st, Q9_IoProc *iop, uint32_t local, uint
 //-------------------------------------------------------------------------------------------------
 static uint32_t svc_close(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int sys)
 {
-    uint32_t number = get32(block, Q9_IO_CLOSE_PATH);
+    uint32_t number = q9_getle32(block, Q9_IO_CLOSE_PATH);
     Q9_IoProc *iop;
     Q9_PathCom *pd;
 
     if (sys) {
         if ((pd = path_of(st, proc, number, 1)) == 0)
             return ERR_BPNUM;
-        return close_image(st, pd, get32(proc, OD_ID), 1, block);
+        return close_image(st, pd, q9_getle32(proc, OD_ID), 1, block);
     }
     iop = iop_get(proc);
     if (iop == 0)
         return ERR_BPNUM;
-    return close_path(st, iop, number, get32(proc, OD_ID), 0, block);
+    return close_path(st, iop, number, q9_getle32(proc, OD_ID), 0, block);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1088,12 +1064,12 @@ static uint32_t check_buffers(uint8_t *block, uint8_t *proc, uint32_t index)
     switch (index) {
     case Q9_FM_READ:
     case Q9_FM_READLN:
-        return check_memory(proc, get32(block, Q9_IO_READ_BUFFER),
-                            get32(block, Q9_IO_READ_COUNT), CHK_UPDATE);
+        return check_memory(proc, q9_getle32(block, Q9_IO_READ_BUFFER),
+                            q9_getle32(block, Q9_IO_READ_COUNT), CHK_UPDATE);
     case Q9_FM_WRITE:
     case Q9_FM_WRITLN:
-        return check_memory(proc, get32(block, Q9_IO_WRITE_BUFFER),
-                            get32(block, Q9_IO_WRITE_COUNT), CHK_READ);
+        return check_memory(proc, q9_getle32(block, Q9_IO_WRITE_BUFFER),
+                            q9_getle32(block, Q9_IO_WRITE_COUNT), CHK_READ);
     default:
         return ERR_OK;
     }
@@ -1114,14 +1090,14 @@ static uint32_t check_buffers(uint8_t *block, uint8_t *proc, uint32_t index)
 static uint32_t svc_path_op(Q9IOX_State *st, uint8_t *block, uint8_t *proc, uint32_t index,
                             int sys)
 {
-    Q9_PathCom *pd = path_of(st, proc, get32(block, Q9_IO_READ_PATH), sys);
+    Q9_PathCom *pd = path_of(st, proc, q9_getle32(block, Q9_IO_READ_PATH), sys);
     uint32_t error;
 
     if (pd == 0)
         return ERR_BPNUM;
     if (!sys && (error = check_buffers(block, proc, index)) != ERR_OK)
         return error;
-    return path_call(pd, get32(proc, OD_ID), sys, index, block);
+    return path_call(pd, q9_getle32(proc, OD_ID), sys, index, block);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1138,7 +1114,7 @@ static uint32_t svc_path_op(Q9IOX_State *st, uint8_t *block, uint8_t *proc, uint
 static uint32_t svc_dup(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int sys)
 {
     Q9_IoProc *iop = iop_get(proc);
-    Q9_PathCom *pd = path_of(st, proc, get32(block, Q9_IO_DUP_PATH), sys);
+    Q9_PathCom *pd = path_of(st, proc, q9_getle32(block, Q9_IO_DUP_PATH), sys);
     uint32_t local;
 
     if (iop == 0)
@@ -1146,14 +1122,14 @@ static uint32_t svc_dup(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int sys)
     if (pd == 0)
         return ERR_BPNUM;
     if (sys) {
-        uint32_t error = dup_image(pd, get32(proc, OD_ID), 1);
+        uint32_t error = dup_image(pd, q9_getle32(proc, OD_ID), 1);
 
         if (error == ERR_OK)
-            put32(block, Q9_IO_DUP_NEW_PATH, pd->id);
+            q9_putle32(block, Q9_IO_DUP_NEW_PATH, pd->id);
         return error;
     }
-    if (get16(block, Q9_PB_EDITION) >= Q9_IO_DUP_EDITION_DUP2) {
-        local = get32(block, Q9_IO_DUP_DUP2_PATH);
+    if (q9_getle16(block, Q9_PB_EDITION) >= Q9_IO_DUP_EDITION_DUP2) {
+        local = q9_getle32(block, Q9_IO_DUP_DUP2_PATH);
         if (local_slot(iop, local) == 0)
             return ERR_BPNUM;
         if (*local_slot(iop, local) == pd->id)
@@ -1162,7 +1138,7 @@ static uint32_t svc_dup(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int sys)
             uint8_t cb[Q9_IO_CLOSE_SIZE];
 
             close_block(cb, local);
-            (void)close_path(st, iop, local, get32(proc, OD_ID), 0, cb);
+            (void)close_path(st, iop, local, q9_getle32(proc, OD_ID), 0, cb);
         }
     } else {
         local = free_local(iop);
@@ -1170,13 +1146,13 @@ static uint32_t svc_dup(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int sys)
             return ERR_PTHFUL;
     }
     {
-        uint32_t error = dup_image(pd, get32(proc, OD_ID), 0);
+        uint32_t error = dup_image(pd, q9_getle32(proc, OD_ID), 0);
 
         if (error != ERR_OK)
             return error;
     }
     *local_slot(iop, local) = pd->id;
-    put32(block, Q9_IO_DUP_NEW_PATH, local);
+    q9_putle32(block, Q9_IO_DUP_NEW_PATH, local);
     return ERR_OK;
 }
 
@@ -1196,16 +1172,16 @@ static uint32_t svc_dup(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int sys)
 //-------------------------------------------------------------------------------------------------
 static uint32_t getstat(Q9_PathCom *pd, uint8_t *block, uint8_t *proc, int sys)
 {
-    uint8_t *param = (uint8_t *)(uintptr_t)get32(block, Q9_IO_GETSTAT_PARAM);
-    uint16_t code = get16(block, Q9_IO_GETSTAT_CODE);
+    uint8_t *param = (uint8_t *)(uintptr_t)q9_getle32(block, Q9_IO_GETSTAT_PARAM);
+    uint16_t code = q9_getle16(block, Q9_IO_GETSTAT_CODE);
 
     if (pd == 0)
         return ERR_BPNUM;
     if (code == Q9_SS_DEVTYPE) {
         if (param == 0)
             return ERR_PARAM;
-        put16(param, SS_DEVTYPE_TYPE, pd->type);
-        put16(param, SS_DEVTYPE_CLASS, pd->dev_class);
+        q9_putle16(param, SS_DEVTYPE_TYPE, pd->type);
+        q9_putle16(param, SS_DEVTYPE_CLASS, pd->dev_class);
         return ERR_OK;
     }
     if (code == Q9_SS_DEVNAME) {
@@ -1213,14 +1189,14 @@ static uint32_t getstat(Q9_PathCom *pd, uint8_t *block, uint8_t *proc, int sys)
         uint32_t len = q9iox_strlen(name);
         uint32_t buffer, error;
 
-        if (param == 0 || (buffer = get32(param, 0U)) == 0U)
+        if (param == 0 || (buffer = q9_getle32(param, 0U)) == 0U)
             return ERR_PARAM;
         if (!sys && (error = check_memory(proc, buffer, len, CHK_UPDATE)) != ERR_OK)
             return error;
         memcpy((void *)(uintptr_t)buffer, name, len + 1U);
         return ERR_OK;
     }
-    return path_call(pd, get32(proc, OD_ID), sys, Q9_FM_GETSTAT, block);
+    return path_call(pd, q9_getle32(proc, OD_ID), sys, Q9_FM_GETSTAT, block);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1232,8 +1208,8 @@ static uint32_t getstat(Q9_PathCom *pd, uint8_t *block, uint8_t *proc, int sys)
 //-------------------------------------------------------------------------------------------------
 static uint32_t svc_tranpn(Q9IOX_State *st, uint8_t *block)
 {
-    uint8_t *p = find_process(get32(block, Q9_IO_TRANPN_PROC));
-    uint32_t local = get32(block, Q9_IO_TRANPN_USER_PATH);
+    uint8_t *p = find_process(q9_getle32(block, Q9_IO_TRANPN_PROC));
+    uint32_t local = q9_getle32(block, Q9_IO_TRANPN_USER_PATH);
     Q9_IoProc *iop;
     Q9_PathId *slot;
 
@@ -1243,7 +1219,7 @@ static uint32_t svc_tranpn(Q9IOX_State *st, uint8_t *block)
     slot = iop != 0 ? local_slot(iop, local) : 0;
     if (slot == 0 || *slot == 0U || *slot >= Q9IOX_MAX_PATHS || st->paths[*slot] == 0)
         return ERR_BPNUM;
-    put32(block, Q9_IO_TRANPN_SYS_PATH, *slot);
+    q9_putle32(block, Q9_IO_TRANPN_SYS_PATH, *slot);
     return ERR_OK;
 }
 
@@ -1258,9 +1234,9 @@ static uint32_t svc_tranpn(Q9IOX_State *st, uint8_t *block)
 //-------------------------------------------------------------------------------------------------
 static uint32_t svc_cioproc(uint8_t *block, uint8_t *proc)
 {
-    uint8_t *p = find_process(get32(block, Q9_IO_CIOPROC_PROC));
-    uint32_t buffer = get32(block, Q9_IO_CIOPROC_BUFFER);
-    uint32_t count = get32(block, Q9_IO_CIOPROC_COUNT);
+    uint8_t *p = find_process(q9_getle32(block, Q9_IO_CIOPROC_PROC));
+    uint32_t buffer = q9_getle32(block, Q9_IO_CIOPROC_BUFFER);
+    uint32_t count = q9_getle32(block, Q9_IO_CIOPROC_COUNT);
     Q9_IoProc *iop;
     uint32_t error;
 
@@ -1290,7 +1266,7 @@ static uint32_t svc_cioproc(uint8_t *block, uint8_t *proc)
 //-------------------------------------------------------------------------------------------------
 static uint32_t svc_iodel(Q9IOX_State *st, uint8_t *block)
 {
-    Q9_ModuleHeader *m = (Q9_ModuleHeader *)(uintptr_t)get32(block, Q9_IO_IODEL_MODULE);
+    Q9_ModuleHeader *m = (Q9_ModuleHeader *)(uintptr_t)q9_getle32(block, Q9_IO_IODEL_MODULE);
     Q9_DevList *d;
 
     for (d = st->devices; d != 0; d = d->next) {
@@ -1312,8 +1288,8 @@ static uint32_t svc_iodel(Q9IOX_State *st, uint8_t *block)
 //-------------------------------------------------------------------------------------------------
 static uint32_t svc_rdalst(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int sys)
 {
-    uint32_t buffer = get32(block, Q9_IO_RDALST_BUFFER);
-    uint32_t count = get32(block, Q9_IO_RDALST_COUNT);
+    uint32_t buffer = q9_getle32(block, Q9_IO_RDALST_BUFFER);
+    uint32_t count = q9_getle32(block, Q9_IO_RDALST_COUNT);
     uint32_t error;
 
     if (buffer == 0U)
@@ -1321,7 +1297,7 @@ static uint32_t svc_rdalst(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int s
     if (!sys && (error = check_memory(proc, buffer, count, CHK_UPDATE)) != ERR_OK)
         return error;
     q9iox_alias_read(st, (uint8_t *)(uintptr_t)buffer, &count);
-    put32(block, Q9_IO_RDALST_COUNT, count);
+    q9_putle32(block, Q9_IO_RDALST_COUNT, count);
     return ERR_OK;
 }
 
@@ -1337,18 +1313,18 @@ static uint32_t svc_rdalst(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int s
 //-------------------------------------------------------------------------------------------------
 static uint32_t svc_config(uint8_t *block, uint8_t *proc)
 {
-    const uint8_t *param = (const uint8_t *)(uintptr_t)get32(block, Q9_IO_CONFIG_PARAM);
+    const uint8_t *param = (const uint8_t *)(uintptr_t)q9_getle32(block, Q9_IO_CONFIG_PARAM);
     Q9_IoProc *iop = iop_get(proc);
     Q9_PathId *table;
     uint32_t wanted, size;
 
-    if (get32(block, Q9_IO_CONFIG_CODE) != IC_PATHSZ)
+    if (q9_getle32(block, Q9_IO_CONFIG_CODE) != IC_PATHSZ)
         return ERR_UNKSVC;
     if (iop == 0)
         return ERR_MEMFUL;
     if (param == 0)
         return ERR_PARAM;
-    wanted = get32(param, 0U);
+    wanted = q9_getle32(param, 0U);
     if (iop->ext_path_table != 0 && wanted <= iop->ext_paths)
         return wanted < iop->ext_paths ? ERR_PARAM : ERR_OK;
     if (wanted == 0U)
@@ -1380,10 +1356,10 @@ static uint32_t svc_config(uint8_t *block, uint8_t *proc)
 //-------------------------------------------------------------------------------------------------
 static uint32_t svc_iofork(Q9IOX_State *st, uint8_t *block, uint8_t *proc)
 {
-    uint8_t *child = find_process(get32(block, Q9_IO_IOFORK_CHILD));
-    uint8_t *parent = find_process(get32(block, Q9_IO_IOFORK_PARENT));
-    uint32_t count = get32(block, Q9_IO_IOFORK_PATHS);
-    uint32_t me = get32(proc, OD_ID);
+    uint8_t *child = find_process(q9_getle32(block, Q9_IO_IOFORK_CHILD));
+    uint8_t *parent = find_process(q9_getle32(block, Q9_IO_IOFORK_PARENT));
+    uint32_t count = q9_getle32(block, Q9_IO_IOFORK_PATHS);
+    uint32_t me = q9_getle32(proc, OD_ID);
     Q9_IoProc *iop, *piop;
     uint32_t i;
 
@@ -1428,13 +1404,13 @@ static uint32_t svc_iofork(Q9IOX_State *st, uint8_t *block, uint8_t *proc)
 //-------------------------------------------------------------------------------------------------
 static uint32_t svc_ioexit(Q9IOX_State *st, uint8_t *block, uint8_t *proc)
 {
-    uint32_t id = get32(block, Q9_IO_IOEXIT_PROC);
+    uint32_t id = q9_getle32(block, Q9_IO_IOEXIT_PROC);
     Q9_IoProc **slot = iop_slot(find_process(id));
-    uint32_t me = get32(proc, OD_ID);
+    uint32_t me = q9_getle32(proc, OD_ID);
     uint8_t cb[Q9_IO_CLOSE_SIZE];
     uint32_t i;
 
-    if ((get32(block, Q9_IO_IOEXIT_PATHS) & Q9_IOEXIT_KEEP_PATHS) != 0U)
+    if ((q9_getle32(block, Q9_IO_IOEXIT_PATHS) & Q9_IOEXIT_KEEP_PATHS) != 0U)
         return ERR_OK;
     for (i = 1U; i < Q9IOX_MAX_PATHS; ++i) {
         if (id != 0U && st->paths[i] != 0 && st->paths[i]->lock.owner == id)
@@ -1470,7 +1446,7 @@ uint32_t q9iox_service(Q9IOX_State *st, uint8_t *block, uint8_t *proc, void *fra
 {
     int sys = from_system(frame);
 
-    switch (get16(block, Q9_PB_CODE)) {
+    switch (q9_getle16(block, Q9_PB_CODE)) {
     case Q9_IO_OPEN:
         return svc_open(st, block, proc, 0, sys);
     case Q9_IO_CREATE:
@@ -1490,11 +1466,11 @@ uint32_t q9iox_service(Q9IOX_State *st, uint8_t *block, uint8_t *proc, void *fra
     case Q9_IO_DUP:
         return svc_dup(st, block, proc, sys);
     case Q9_IO_GETSTAT:
-        return getstat(path_of(st, proc, get32(block, Q9_IO_GETSTAT_PATH), sys), block, proc,
+        return getstat(path_of(st, proc, q9_getle32(block, Q9_IO_GETSTAT_PATH), sys), block, proc,
                        sys);
     case Q9_IO_SGETSTAT:
         // a system path number, also from user state
-        return getstat(path_of(st, proc, get32(block, Q9_IO_GETSTAT_PATH), 1), block, proc,
+        return getstat(path_of(st, proc, q9_getle32(block, Q9_IO_GETSTAT_PATH), 1), block, proc,
                        sys);
     case Q9_IO_TRANPN:
         return svc_tranpn(st, block);
@@ -1503,8 +1479,8 @@ uint32_t q9iox_service(Q9IOX_State *st, uint8_t *block, uint8_t *proc, void *fra
     case Q9_IO_IODEL:
         return svc_iodel(st, block);
     case Q9_IO_ALIAS:
-        return q9iox_alias_define(st, (const char *)(uintptr_t)get32(block, Q9_IO_ALIAS_ALIAS_NAME),
-                                  (const char *)(uintptr_t)get32(block, Q9_IO_ALIAS_REAL_NAME));
+        return q9iox_alias_define(st, (const char *)(uintptr_t)q9_getle32(block, Q9_IO_ALIAS_ALIAS_NAME),
+                                  (const char *)(uintptr_t)q9_getle32(block, Q9_IO_ALIAS_REAL_NAME));
     case Q9_IO_RDALST:
         return svc_rdalst(st, block, proc, sys);
     case Q9_IO_CONFIG:
@@ -1526,23 +1502,23 @@ uint32_t q9iox_service(Q9IOX_State *st, uint8_t *block, uint8_t *proc, void *fra
     case Q9_IO_IOEXIT:
         return svc_ioexit(st, block, proc);
     case Q9_IO_GIOPROC: {
-        uint32_t id = get32(block, Q9_IO_GIOPROC_PROC);
+        uint32_t id = q9_getle32(block, Q9_IO_GIOPROC_PROC);
         uint8_t *p = id == 0U ? proc : find_process(id);   // 0 = the caller
         Q9_IoProc **slot = iop_slot(p);
         if (slot == 0 || *slot == 0)
             return ERR_BPNUM;
-        put32(block, Q9_IO_GIOPROC_IOP, (uint32_t)(uintptr_t)*slot);
+        q9_putle32(block, Q9_IO_GIOPROC_IOP, (uint32_t)(uintptr_t)*slot);
         return ERR_OK;
     }
     case Q9_IO_GETDL:
         // the device list: first entry, the others through Q9_DevList.next
-        put32(block, Q9_IO_GETDL_DEV, (uint32_t)(uintptr_t)st->devices);
+        q9_putle32(block, Q9_IO_GETDL_DEV, (uint32_t)(uintptr_t)st->devices);
         return ERR_OK;
     case Q9_IO_GETPD: {
-        uint32_t sys = get32(block, Q9_IO_GETPD_PATH);
+        uint32_t sys = q9_getle32(block, Q9_IO_GETPD_PATH);
         if (sys == 0U || sys >= Q9IOX_MAX_PATHS || st->paths[sys] == 0)
             return ERR_BPNUM;
-        put32(block, Q9_IO_GETPD_PD, (uint32_t)(uintptr_t)st->paths[sys]);
+        q9_putle32(block, Q9_IO_GETPD_PD, (uint32_t)(uintptr_t)st->paths[sys]);
         return ERR_OK;
     }
     default:
@@ -1560,7 +1536,7 @@ uint32_t q9iox_service(Q9IOX_State *st, uint8_t *block, uint8_t *proc, void *fra
 static const char *init_string(const uint8_t *init, uint32_t field)
 {
     const uint8_t *record = init + ((const Q9_ModuleHeader *)(const void *)init)->exec;
-    uint32_t offset = get32(record, field);
+    uint32_t offset = q9_getle32(record, field);
 
     if (offset == 0U || init[offset] == '\0')
         return 0;
@@ -1580,8 +1556,8 @@ static const char *init_string(const uint8_t *init, uint32_t field)
 //-------------------------------------------------------------------------------------------------
 static void startup_paths(Q9IOX_State *st, uint8_t *globals)
 {
-    const uint8_t *init = (const uint8_t *)(uintptr_t)get32(globals, Q9X_OG_INIT_MODULE);
-    uint8_t *proc = (uint8_t *)(uintptr_t)get32(globals, Q9X_OG_CUR_PROC);
+    const uint8_t *init = (const uint8_t *)(uintptr_t)q9_getle32(globals, Q9X_OG_INIT_MODULE);
+    uint8_t *proc = (uint8_t *)(uintptr_t)q9_getle32(globals, Q9X_OG_CUR_PROC);
     uint8_t block[Q9X_PB_MAXSIZE];
     Q9_IoProc *iop;
     Q9_PathCom *pd;
@@ -1593,15 +1569,15 @@ static void startup_paths(Q9IOX_State *st, uint8_t *globals)
     name = init_string(init, IC_CONSOLE);
     if (name != 0) {
         memset(block, 0, sizeof(block));
-        put16(block, Q9_PB_CODE, Q9_IO_OPEN);
-        put16(block, Q9_PB_EDITION, Q9X_SVC_EDITION);
-        put32(block, Q9_PB_PARAM_SIZE, Q9_IO_OPEN_SIZE);
-        put32(block, Q9_IO_OPEN_NAME, (uint32_t)(uintptr_t)name);
-        put16(block, Q9_IO_OPEN_MODE, MODE_UPDATE);
+        q9_putle16(block, Q9_PB_CODE, Q9_IO_OPEN);
+        q9_putle16(block, Q9_PB_EDITION, Q9X_SVC_EDITION);
+        q9_putle32(block, Q9_PB_PARAM_SIZE, Q9_IO_OPEN_SIZE);
+        q9_putle32(block, Q9_IO_OPEN_NAME, (uint32_t)(uintptr_t)name);
+        q9_putle16(block, Q9_IO_OPEN_MODE, MODE_UPDATE);
         if (open_pd(st, proc, name, MODE_UPDATE, Q9_FM_OPEN, block, 1, &pd) == ERR_OK) {
             iop->paths[0] = pd->id;
             for (i = 1U; i < STD_PATHS; ++i) {
-                if (dup_image(pd, get32(proc, OD_ID), 1) == ERR_OK)
+                if (dup_image(pd, q9_getle32(proc, OD_ID), 1) == ERR_OK)
                     iop->paths[i] = pd->id;
             }
         }
@@ -1612,11 +1588,11 @@ static void startup_paths(Q9IOX_State *st, uint8_t *globals)
 
         for (i = 0U; i < 2U; ++i) {
             memset(block, 0, sizeof(block));
-            put16(block, Q9_PB_CODE, Q9_IO_CHGDIR);
-            put16(block, Q9_PB_EDITION, Q9X_SVC_EDITION);
-            put32(block, Q9_PB_PARAM_SIZE, Q9_IO_CHGDIR_SIZE);
-            put32(block, Q9_IO_CHGDIR_NAME, (uint32_t)(uintptr_t)name);
-            put16(block, Q9_IO_CHGDIR_MODE, modes[i]);
+            q9_putle16(block, Q9_PB_CODE, Q9_IO_CHGDIR);
+            q9_putle16(block, Q9_PB_EDITION, Q9X_SVC_EDITION);
+            q9_putle32(block, Q9_PB_PARAM_SIZE, Q9_IO_CHGDIR_SIZE);
+            q9_putle32(block, Q9_IO_CHGDIR_NAME, (uint32_t)(uintptr_t)name);
+            q9_putle16(block, Q9_IO_CHGDIR_MODE, modes[i]);
             (void)svc_chgdir(st, block, proc, 1);
         }
     }
