@@ -25,7 +25,7 @@
 
 #ifndef __ASSEMBLER__
 #include <stdint.h>
-#include "q9scfdrv_x86.h"
+#include "q9scfdrv.h"
 
 #pragma GCC visibility push(hidden)
 

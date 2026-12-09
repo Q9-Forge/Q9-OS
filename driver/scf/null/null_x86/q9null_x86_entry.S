@@ -84,8 +84,8 @@ mod_entry:
 
     .balign 4
 fn_offsets:
-    .long q9nullx_init  - mod_start
-    .long q9nullx_term  - mod_start
-    .long q9nullx_read  - mod_start
-    .long q9nullx_write - mod_start
-    .long q9nullx_ready - mod_start
+    .long q9null_init  - mod_start
+    .long q9null_term  - mod_start
+    .long q9null_read  - mod_start
+    .long q9null_write - mod_start
+    .long q9null_ready - mod_start

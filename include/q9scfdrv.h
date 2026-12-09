@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
-// File:         q9scfdrv_x86.h
+// File:         q9scfdrv.h
 //
-// Description:  Interface between the Q9 x86 SCF file manager and Q9 x86 character device drivers.
+// Description:  Interface between the Q9 32-bit SCF file manager and character device drivers.
 //               When a driver is first attached, SCF calls the driver's module entry (exec) with
 //               EBX = drv_globals; the driver fills this dispatch table at the start of its
 //               static storage (drv_static, share = 0) with position-independent runtime entry
@@ -16,11 +16,11 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
-// 26-12-07| 0.10| Initial version for pure Q9 x86 SCF driver stack                         | gud
+// 26-12-07| 0.10| Initial version for Q9 32-bit SCF driver stack                         | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
-#ifndef Q9SCFDRV_X86_H
-#define Q9SCFDRV_X86_H
+#ifndef Q9SCFDRV_H
+#define Q9SCFDRV_H
 
 #include <stdint.h>
 #include "q9io_x86.h"

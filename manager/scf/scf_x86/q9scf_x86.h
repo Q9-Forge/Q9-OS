@@ -27,7 +27,7 @@
 #include <stdint.h>
 #include "q9io_x86.h"
 #include "q9fman_x86.h"
-#include "q9scfdrv_x86.h"
+#include "q9scfdrv.h"
 
 #pragma GCC visibility push(hidden)
 
