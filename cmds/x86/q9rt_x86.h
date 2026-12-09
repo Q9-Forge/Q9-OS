@@ -80,8 +80,10 @@ int32_t q9_makdir(const char *name, uint16_t mode, uint32_t perm);
 int32_t q9_delete(const char *name, uint16_t mode);
 int32_t q9_getstat(uint32_t path, uint16_t code, void *param);
 int32_t q9_setstat(uint32_t path, uint16_t code, const void *param);
-int32_t q9_getopt(uint32_t path, char *buf);
-int32_t q9_setopt(uint32_t path, char *buf);
+static inline int32_t q9_getopt(uint32_t path, char *buf)
+{ return q9_getstat(path, 0U, buf); }
+static inline int32_t q9_setopt(uint32_t path, char *buf)
+{ return q9_setstat(path, 0U, buf); }
 int32_t q9_fork_load(const char *name, const char *args, uint32_t length, uint16_t paths);
 int32_t q9_load(const char *name, uint32_t mode);
 int32_t q9_load_module(const char *name, uint32_t mode, const void **head);
