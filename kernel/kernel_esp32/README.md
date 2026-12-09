@@ -110,7 +110,7 @@ used RAM. Unavailable age, preemption and byte counters display `-`.
 
 ## Current architecture and limits
 
-The shared sources retain their historical `q9x86_` filenames. The ESP32 build
+The shared sources retain their historical `q9k_` filenames. The ESP32 build
 compiles the same `kernel_common` C files as x86 and selects its CPU adapter and
 128-byte saved-frame layout through the include path. Xtensa instructions, flash
 relocation and interrupt entry stay in `kernel_esp32`. The native ABI uses call0

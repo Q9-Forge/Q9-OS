@@ -10,8 +10,8 @@ source.write_text(r'''
 #include <stdlib.h>
 #include <string.h>
 #include "process.h"
-#include "q9x86_arena.h"
-#include "q9x86_errno.h"
+#include "q9k_arena.h"
+#include "q9k_errno.h"
 struct module_state { uint16_t explicit_links; uint8_t debit,pinned; };
 static Q9X_ModDirEntry bootstrap[64],*modules=bootstrap;
 static struct module_state bootstrap_state[64],*module_state=bootstrap_state;
@@ -59,6 +59,6 @@ int main(void) {
 ''')
 subprocess.run([os.environ.get('Q9A_HOST_CC','cc'),'-std=c11','-Wall','-Wextra','-Werror',
  '-fsanitize=address,undefined','-g','-I'+str(root),'-I'+str(root.parent/'kernel_common'),str(source),
- str(root.parent/'kernel_common/q9x86_arena.c'),'-o',str(out/'check')],check=True)
+ str(root.parent/'kernel_common/q9k_arena.c'),'-o',str(out/'check')],check=True)
 subprocess.run([str(out/'check')],check=True)
 print('PASS module relocation, primary pointers, sticky/explicit_links/pinned state, fixed mode and OOM rollback; ASan/UBSan')

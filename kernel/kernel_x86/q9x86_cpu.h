@@ -13,7 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
-// 26-11-25| 0.11| Register frame offsets by name (q9x86_frame.h)                           | cla
+// 26-11-25| 0.11| Register frame offsets by name (q9k_frame.h)                           | cla
 // 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
@@ -22,7 +22,7 @@
 
 #include <stdint.h>
 
-#include "../kernel_common/q9x86_port_api.h"
+#include "../kernel_common/q9k_port_api.h"
 
 /* ---- inline CPU primitives ---------------------------------------------- */
 

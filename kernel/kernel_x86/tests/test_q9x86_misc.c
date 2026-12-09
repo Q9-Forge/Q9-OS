@@ -1,8 +1,8 @@
 //-------------------------------------------------------------------------------------------------
 // File:         test_q9x86_misc.c
 //
-// Description:  Host tests for the formatter (q9x86_fmt.c) and the system call dispatcher
-//               (q9x86_syscall.c).
+// Description:  Host tests for the formatter (q9k_fmt.c) and the system call dispatcher
+//               (q9k_syscall.c).
 // Owner:        cla / afoe
 // Version:      0.10
 //

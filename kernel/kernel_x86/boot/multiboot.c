@@ -1,5 +1,5 @@
 //-------------------------------------------------------------------------------------------------
-// File:         q9x86_bootinfo.c
+// File:         q9k_bootinfo.c
 //
 // Description:  Multiboot 1 information parser: feeds usable RAM above the kernel image into the
 //               arena and records the boot module ranges for the module scan.

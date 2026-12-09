@@ -1,2 +1,2 @@
 /* Compatibility include; the shared declaration lives in kernel_common. */
-#include "../kernel_common/q9x86_module.h"
+#include "../kernel_common/q9k_module.h"

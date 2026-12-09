@@ -3,7 +3,7 @@
 #ifndef Q9E_PLATFORM_H
 #define Q9E_PLATFORM_H
 #include <stdint.h>
-#include "../kernel_common/q9x86_boot.h"
+#include "../kernel_common/q9k_boot.h"
 #define Q9E_PLATFORM_ABI 1U
 struct q9e_platform_ops {
     uint32_t abi,size;

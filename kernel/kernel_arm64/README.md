@@ -150,7 +150,7 @@ See Q9-Tools `SYSTEM/debug/README.md` for the full command list and limitations.
 
 `build/modules/init.mod` is a non-executable system configuration module.
 Its `m_exec` locates the portable OS-9 `init_data` table. The kernel reuses the
-portable reader in `kernel_common/q9x86_initmod.c` and validates supported values.
+portable reader in `kernel_common/q9k_initmod.c` and validates supported values.
 It permanently links init, initializes I/O and starts the configured program.
 
 Edit `init/default.json`, or set `Q9A_INIT_CONFIG` to another JSON file. Missing

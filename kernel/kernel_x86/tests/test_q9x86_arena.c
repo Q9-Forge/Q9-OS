@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
-// File:         test_q9x86_arena.c
+// File:         test_q9k_arena.c
 //
-// Description:  Host tests for the system memory arena (q9x86_arena.c).
+// Description:  Host tests for the system memory arena (q9k_arena.c).
 // Owner:        cla / afoe
 // Version:      0.10
 //
@@ -22,7 +22,7 @@
 
 //-------------------------------------------------------------------------------------------------
 // Function:     main
-// Description:  Host test of q9x86_arena.c.
+// Description:  Host test of q9k_arena.c.
 // Parameter:    void                             no parameter
 // Return:       int                              0 when all checks passed
 //-------------------------------------------------------------------------------------------------

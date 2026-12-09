@@ -13,7 +13,7 @@ for old in MODS.glob("*.bin"):
  old.unlink()
 PREFIX=CC.removesuffix('gcc')
 K=ROOT/'kernel/kernel_x86'
-run([os.environ.get('HOSTCC','cc'),'-std=c11','-DQ9X_HOSTED','-DQ9X_MODULE_SYNC=0x5854','-I'+str(K),'-I'+str(ROOT/'kernel/kernel_common'),K/'q9x86_modfix.c',ROOT/'kernel/kernel_common/q9x86_module.c','-o',OUT/'modfix'])
+run([os.environ.get('HOSTCC','cc'),'-std=c11','-DQ9X_HOSTED','-DQ9X_MODULE_SYNC=0x5854','-I'+str(K),'-I'+str(ROOT/'kernel/kernel_common'),K/'q9x86_modfix.c',ROOT/'kernel/kernel_common/q9k_module.c','-o',OUT/'modfix'])
 symbols=subprocess.check_output([PREFIX+'nm',OUT/'kernel.elf'],text=True)
 kernel_size=int(next(line.split()[0] for line in symbols.splitlines() if line.endswith(' __kernel_flash_size')),16)
 next_offset=0x10000+kernel_size

@@ -101,7 +101,7 @@ static void gdt_set(int index, uint32_t base, uint32_t limit,
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9X_GdtInit
 // Description:  Build the GDT (TSS, system and user code/data at the selector values of
-//               q9x86_sel.h), load it and load the task register.
+//               q9k_sel.h), load it and load the task register.
 // Parameter:    void                             no parameter
 // Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------

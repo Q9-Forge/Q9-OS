@@ -1,8 +1,8 @@
 /* Q9 ARM64 init_data profile; ARM reference layout differences are documented. */
 #ifndef Q9A_INIT_H
 #define Q9A_INIT_H
-#include "q9x86_initmod.h"
-#include "q9x86_errno.h"
+#include "q9k_initmod.h"
+#include "q9k_errno.h"
 #define Q9A_INIT_RECORD_SIZE 0x76U
 static inline uint16_t q9a_init16(const uint8_t *p)
 { return (uint16_t)(p[0] | (uint16_t)p[1] << 8); }

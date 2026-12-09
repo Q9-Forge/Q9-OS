@@ -19,11 +19,11 @@ and `include/q9fman_x86.h`.
 
 | Item | Definition | Status |
 |---|---|---|
-| Module | system module (type `Q9_MT_SYSTEM`, attribute `Q9_MA_SUPER`), name from the init module (field at `0x30`) | fixed (`q9x86_initmod.c`, `q9x86_main.c`) |
+| Module | system module (type `Q9_MT_SYSTEM`, attribute `Q9_MA_SUPER`), name from the init module (field at `0x30`) | fixed (`q9k_initmod.c`, `q9k_main.c`) |
 | Call | the kernel starts the IOMan like every system module: EAX = system globals, EBX = static storage (also on the stack); result in EAX, 0 = started | fixed (`Q9X_NativeModuleEntry`) |
-| Time | after `preio` and the extension modules, before the first process | fixed (`q9x86_main.c`) |
+| Time | after `preio` and the extension modules, before the first process | fixed (`q9k_main.c`) |
 | Start paths | When it starts, the IOMan opens the console of the init module (field `+0x20`) for the system process as its paths 0, 1 and 2 (one path, three images) and makes the system device (field `+0x1C`) its data and execution directory; the first process inherits both through `Q$IOFork`. A device that is missing is left out | fixed (trace of the existing IOMan at its start; `pd` and `pd -x` show `/hc1` afterwards) |
-| Path table | number of entries from the init module (u16 at `0x3E`) | fixed (`q9x86_initmod.c`) |
+| Path table | number of entries from the init module (u16 at `0x3E`) | fixed (`q9k_initmod.c`) |
 
 ## 2. I/O services
 
@@ -44,7 +44,7 @@ and `include/q9fman_x86.h`.
 
 | Item | Definition | Status |
 |---|---|---|
-| `Q$Iofork` (132) | the kernel calls it in system state for every new process: parent ID (+12), child ID (+16), number of paths to inherit (+20) | fixed (`q9x86_task.c`, `Q9X_IOFORK_*`) |
+| `Q$Iofork` (132) | the kernel calls it in system state for every new process: parent ID (+12), child ID (+16), number of paths to inherit (+20) | fixed (`q9k_task.c`, `Q9X_IOFORK_*`) |
 | `Q$Ioexit` (133) | at process end: process ID (+12), first path to close (+16); bit 31 = keep the paths (`Q$Chain`) | fixed (`Q9X_IOEXIT_*`, `Q9_IOEXIT_KEEP_PATHS`) |
 | I/O data of the process | pointer to the `Q9_IoProc` in the process data record at `+0x24`; it belongs to the IOMan | fixed (`Q9X_PDA_IO`) |
 | Who sets the pointer? | the IOMan in `Q$Iofork` (it creates the `Q9_IoProc`), released in `Q$Ioexit`; the kernel never writes the field | fixed (observed: `Q$GIOProc` returns the pointer found in the process data record at `+0x24`; kernel code does not touch `Q9X_PDA_IO`) |

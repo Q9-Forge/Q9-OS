@@ -13,7 +13,7 @@ def run(args): subprocess.run(list(map(str,args)),check=True)
 def compile(source,name):
  out=OUT/(name+'.o');run([CC,*FLAGS,'-c',source,'-o',out]);return out
 if __name__=='__main__':
- objects=[compile(ROOT/'kernel/kernel_common'/('q9x86_'+name+'.c'),'q9x86_'+name) for name in KERNEL]
+ objects=[compile(ROOT/'kernel/kernel_common'/('q9k_'+name+'.c'),'q9k_'+name) for name in KERNEL]
  objects += [compile(HERE/'native_load.c','native_load'),compile(HERE/'platform.c','platform'),compile(HERE/'cpu.c','cpu'),compile(HERE/'flash.c','flash'),compile(HERE/'selftest.c','selftest'),compile(HERE/'kernel_header.S','kernel_header'),compile(HERE/'entry.S','entry')]
  run([CC,*[f for f in FLAGS if f!='-mabi=call0'],'-mabi=windowed','-c',HERE/'boot.c','-o',OUT/'boot.o'])
  objects.append(OUT/'boot.o')

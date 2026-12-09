@@ -2,11 +2,11 @@
 #include <stdarg.h>
 #include "platform.h"
 #include "q9x86_port.h"
-#include "q9x86_console.h"
-#include "q9x86_fmt.h"
-#include "q9x86_sysglob.h"
-#include "q9x86_errno.h"
-#include "q9x86_string.h"
+#include "q9k_console.h"
+#include "q9k_fmt.h"
+#include "q9k_sysglob.h"
+#include "q9k_errno.h"
+#include "q9k_string.h"
 static struct q9e_platform_ops ops;
 static const uint8_t *platform_module;
 static Q9X_ModuleInfo platform_info;

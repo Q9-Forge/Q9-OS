@@ -20,7 +20,7 @@ Grafikoberfläche.
 | Module | Header-Prüfung (Sync, Parität, CRC), Relokation, Moduldirectory mit Unterverzeichnissen |
 | Prozesse | Prozesstabelle aus dem Init-Modul, Scheduler mit Altern, Mindestpriorität, Zeitscheiben, Threads |
 | Zustände | Module mit Supervisor-Attribut laufen in Ring 0, alle anderen in Ring 3 mit eigenem Kernel-Stack (16 KiB) |
-| Dienste | alle Dienste der Q9-Diensttabelle (75 im Benutzerzustand) außer 82, 91, 92; siehe `q9x86_svcnum.h` |
+| Dienste | alle Dienste der Q9-Diensttabelle (75 im Benutzerzustand) außer 82, 91, 92; siehe `q9k_svcnum.h` |
 | Debugger | `Q$Dfork`, `Q$Dforkm`, `Q$Dexec`, `Q$Dexit`, `Q$Dattach` mit Einzelschritt und Haltepunkten |
 | Fehler | Ausnahmen gehen an die Routinen des Prozesses (`Q$Strap`) oder beenden ihn; ein Fehler im Kern führt zur Panic mit Registerabbild |
 
@@ -41,17 +41,17 @@ Q9-Systems:
 
 Die x86-Portquellen und Tests liegen in diesem Ordner. Der gemeinsame 32-Bit-C-Kern liegt in `../kernel_common/`.
 
-- **Gemeinsamer 32-Bit-Kernel:** `kernel_common/q9x86_*` enthält Kaltstart,
+- **Gemeinsamer 32-Bit-Kernel:** `kernel_common/q9k_*` enthält Kaltstart,
   Loader-Übergabe, Prozess- und Task-Lebenszyklus, Trap- und Servicedispatch,
   Debugger, Modullader und Kernelmanager für x86 und ESP32. Beide Builds
   kompilieren dieselben Quelldateien; x86-Weiterleitungen bleiben für ältere
   lokale Pfade erhalten.
 - **x86-spezifisch:** `q9x86_entry.S` (Boot), `q9x86_isr.S` (Interrupt-Stubs),
-  `port/q9x86_port_frame.h` (Registerabbild), `q9x86_gdt`, `q9x86_trap_init`
+  `port/q9x86_port_frame.h` (Registerabbild), `q9x86_gdt`, `q9k_trap_init`
   (IDT), `q9x86_irq` (PIC/PIT), `boot/multiboot.c`, `q9x86_console` und
   `q9x86_native.S` (Q9-Aufrufe in der Registerkonvention der Systemmodule).
-- **Kerndienste:** Die gemeinsamen Implementierungen umfassen `q9x86_svc`,
-  `q9x86_task`, Events, Semaphoren, Sperren, Alarme, Auskunftsdienste,
+- **Kerndienste:** Die gemeinsamen Implementierungen umfassen `q9k_svc`,
+  `q9k_task`, Events, Semaphoren, Sperren, Alarme, Auskunftsdienste,
   Moduldirectory, Dateilader, Debugger, Systemmodulstart und Kaltstart.
 - **Testmodule:** `tests/modules/*.S`, handgeschriebene positionsunabhängige
   Module; `q9x86_modfix` trägt Größe und Header-Parität ein.
@@ -149,7 +149,7 @@ Dateimanager, sowie die Dienstprogramme zum Anhalten von Prozessen
   (`0x1B60` Byte, Dienst-Einsprung bei `+0xA8C`).
 - **Registerabbild:** `0x40` Byte (Segmentregister, `EDI`…`EAX` mit `CR0`
   an der Stelle von `ESP`, Vektor, `EIP`, `CS`, Flags, `ESP`, `SS`);
-  Offsets in `q9x86_frame.h`.
+  Offsets in `q9k_frame.h`.
 - **Init-Modul:** Systemmodul `init`, sein Ausführungsoffset zeigt auf den
   Konfigurationssatz (Prozesszahl, Event-Tabelle, Takt, Zeitscheibe,
   Prioritäten, Mindestpriorität, Max-Alter, Signal-Warteschlange,
@@ -159,7 +159,7 @@ Dateimanager, sowie die Dienstprogramme zum Anhalten von Prozessen
   `EBX` = Datenbereich. Bei jedem Fork ruft der Kern `Q$Iofork`, bei jedem
   Ende `Q$Ioexit` des I/O-Managers.
 - **Prozesse im Q9-Layout:** Jeder Prozess hat einen Deskriptor und einen
-  Prozessdatensatz (`q9x86_osproc.h`); Systemmodule sehen nur diese, über
+  Prozessdatensatz (`q9k_osproc.h`); Systemmodule sehen nur diese, über
   die Prozesstabelle (Globals `+0x7C`), den aktuellen Prozess (`+0x80`),
   `Q$Findpd` und als Argument ihrer Dienstroutinen.
 - **Warten und Wecken:** Das Wecksignal und `Q$Aproc` holen einen Prozess
@@ -219,7 +219,7 @@ Die Stellen im Code sind mit `[PROVISIONAL]` markiert.
 - **Ausnahmen im Systemzustand:** Der Ausnahme-Einsprung eines Moduls
   (`Q$Strap` für Aufrufer im Systemzustand) wird nicht bedient.
 - **Teilweise gefüllt:** Systemglobals und Deskriptor enthalten nur die
-  Felder aus `q9x86_osglob.h` und `q9x86_osproc.h`; das Feld für den
+  Felder aus `q9k_osglob.h` und `q9k_osproc.h`; das Feld für den
   statischen Speicher der Prozessdaten dient Trap-Handlern ohne eigenen
   Speicher als Basis.
 - **Einzelheiten:** `Q$Cmpnam` meldet bei Platzhaltern als Differenz nur

@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
-// File:         test_q9x86_moddir.c
+// File:         test_q9k_moddir.c
 //
-// Description:  Host tests for the module directory (q9x86_moddir.c).
+// Description:  Host tests for the module directory (q9k_moddir.c).
 // Owner:        cla / afoe
 // Version:      0.10
 //
@@ -113,7 +113,7 @@ static void record_release(uint8_t *group, uint32_t size)
 
 //-------------------------------------------------------------------------------------------------
 // Function:     main
-// Description:  Host test of q9x86_moddir.c.
+// Description:  Host test of q9k_moddir.c.
 // Parameter:    void                             no parameter
 // Return:       int                              0 when all checks passed
 //-------------------------------------------------------------------------------------------------

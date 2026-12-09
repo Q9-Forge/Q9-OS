@@ -51,7 +51,7 @@ void q9boot_main(const void *tree) {
             ('overlapping-memory',f'env.memory[0].start={hex(base+0x200000)};',False)]:
             source.write_text(original.replace('MALFORMED',malformed))
             objects=[]
-            for src in [here/'boot/entry.S',source,here.parent/'kernel_common/q9x86_string.c']:
+            for src in [here/'boot/entry.S',source,here.parent/'kernel_common/q9k_string.c']:
                 obj=out/(src.stem+'.o');objects.append(str(obj))
                 subprocess.run([cc,*flags,'-c',str(src),'-o',str(obj)],check=True)
             script=out/'boot.ld'

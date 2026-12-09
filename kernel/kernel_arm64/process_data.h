@@ -3,7 +3,7 @@
 #define Q9A_PROCESS_DATA_H
 #include <stdint.h>
 #include <stddef.h>
-#include "q9x86_module.h"
+#include "q9k_module.h"
 #include "module_bytes.h"
 
 /* Largest static data area of a module: 16 MiB (subject to available loader-supplied RAM). */

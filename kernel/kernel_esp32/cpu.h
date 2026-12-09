@@ -4,8 +4,8 @@
 #ifndef Q9_ESP32_CPU_H
 #define Q9_ESP32_CPU_H
 #include <stddef.h>
-#include "../kernel_common/q9x86_port_api.h"
-#include "../kernel_common/q9x86_moddir.h"
+#include "../kernel_common/q9k_port_api.h"
+#include "../kernel_common/q9k_moddir.h"
 static inline uint32_t Q9X_IrqSave(void)
 { uint32_t ps; __asm__ volatile("rsil %0, 15" : "=a"(ps) :: "memory"); return (ps & 15) ? 0 : Q9X_EFLAGS_IF; }
 static inline void Q9X_IrqRestore(uint32_t flags)

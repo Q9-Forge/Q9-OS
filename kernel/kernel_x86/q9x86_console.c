@@ -108,7 +108,7 @@ void Q9X_ConsoleWrite(const char *text, uint32_t length)
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9X_KPrintf
-// Description:  Formatted kernel message (format subset of q9x86_fmt.h). Interrupts are held off
+// Description:  Formatted kernel message (format subset of q9k_fmt.h). Interrupts are held off
 //               so that one message is never interleaved with another.
 // Parameter:    const char *format               format string ... - arguments
 // Return:       void                             Nothing.

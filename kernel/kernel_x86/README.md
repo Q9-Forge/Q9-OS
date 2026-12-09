@@ -20,7 +20,7 @@ interface.
 | Modules | header check (sync, parity, CRC), relocation, module directory with subdirectories |
 | Processes | process table from the init module, scheduler with aging, minimum priority, time slices, threads |
 | States | modules with the supervisor attribute run in ring 0, all others in ring 3 with their own kernel stack (16 KiB) |
-| Services | all services of the Q9 service table (75 in user state) except 82, 91, 92; see `q9x86_svcnum.h` |
+| Services | all services of the Q9 service table (75 in user state) except 82, 91, 92; see `q9k_svcnum.h` |
 | Debugger | `Q$Dfork`, `Q$Dforkm`, `Q$Dexec`, `Q$Dexit`, `Q$Dattach` with single step and breakpoints |
 | Faults | exceptions go to the routines of the process (`Q$Strap`) or end it; a fault in the kernel leads to a panic with a register dump |
 
@@ -40,16 +40,16 @@ existing programs run. The names are those of the Q9-System:
 
 The x86 port sources and tests are in this directory. The shared 32-bit C core is in `../kernel_common/`.
 
-- **Shared 32-bit kernel:** `kernel_common/q9x86_*` owns coldstart, boot handoff,
+- **Shared 32-bit kernel:** `kernel_common/q9k_*` owns coldstart, boot handoff,
   process/task lifecycle, traps and services, debugger, module loading, and the
   kernel managers used by x86 and ESP32. Both build scripts compile these exact
   source files; x86 forwarding files remain for older local paths.
 - **x86 specific:** `q9x86_entry.S` (boot), `q9x86_isr.S` (interrupt stubs),
   `port/q9x86_port_frame.h` (saved-register layout), `q9x86_gdt`,
-  `q9x86_trap_init` (IDT), `q9x86_irq` (PIC/PIT), `boot/multiboot.c`,
+  `q9k_trap_init` (IDT), `q9x86_irq` (PIC/PIT), `boot/multiboot.c`,
   `q9x86_console` and `q9x86_native.S` (Q9 module register calls).
-- **Kernel services:** the shared implementations include `q9x86_svc` (services),
-  `q9x86_task` (processes, switching, signals, waiting), events, semaphores,
+- **Kernel services:** the shared implementations include `q9k_svc` (services),
+  `q9k_task` (processes, switching, signals, waiting), events, semaphores,
   locks, alarms, information services, module directory, file loading, debugger,
   system-module startup and coldstart.
 - **Test modules:** `tests/modules/*.S`, hand-written position-independent
@@ -148,7 +148,7 @@ the system debugger (`Q$Sysdbg`).
   entry at `+0xA8C`).
 - **Register frame:** `0x40` bytes (segment registers, `EDI`…`EAX` with
   `CR0` in the place of `ESP`, vector, `EIP`, `CS`, flags, `ESP`, `SS`);
-  offsets in `q9x86_frame.h`.
+  offsets in `q9k_frame.h`.
 - **Init module:** system module `init`; its execution offset points to
   the configuration record (number of processes, event table, clock, time
   slice, priorities, minimum priority, maximum age, signal queue, start
@@ -158,7 +158,7 @@ the system debugger (`Q$Sysdbg`).
   = data area. At every fork the kernel calls `Q$Iofork`, at every end
   `Q$Ioexit` of the I/O manager.
 - **Processes in the Q9 layout:** every process has a descriptor and a
-  process data record (`q9x86_osproc.h`); system modules see only these,
+  process data record (`q9k_osproc.h`); system modules see only these,
   through the process table (globals `+0x7C`), the current process
   (`+0x80`), `Q$Findpd` and as argument of their service routines.
 - **Waiting and waking:** the wake signal and `Q$Aproc` take a process out
@@ -214,7 +214,7 @@ The places in the code are marked with `[PROVISIONAL]`.
 - **Exceptions in system state:** the exception entry of a module
   (`Q$Strap` for system-state callers) is not served.
 - **Partly filled:** system globals and descriptor hold only the fields of
-  `q9x86_osglob.h` and `q9x86_osproc.h`; the static storage field of the
+  `q9k_osglob.h` and `q9k_osproc.h`; the static storage field of the
   process data is used as base for trap handlers without memory of their
   own.
 - **Details:** `Q$Cmpnam` reports only 1 as difference with wildcards;

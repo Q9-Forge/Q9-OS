@@ -2,9 +2,9 @@
 #include <stdint.h>
 #include "boot_info.h"
 #include "boot_modules.h"
-#include "q9x86_arena.h"
-#include "q9x86_errno.h"
-#include "q9x86_string.h"
+#include "q9k_arena.h"
+#include "q9k_errno.h"
+#include "q9k_string.h"
 #include "../kernel_common/boot_arena.h"
 
 #define CPACR_FPEN_NO_TRAP (UINT64_C(3) << 20)

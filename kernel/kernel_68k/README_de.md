@@ -83,14 +83,14 @@ die byteweise gleich sind, bis auf gleich lange Textänderungen (englische Meldu
 
 | 68k-Teil | Aufgabe | x86-Gegenstück |
 |---|---|---|
-| `arena` | Systemspeicher, Freiliste | `q9x86_arena` |
-| `sysmem`, `mem` | `Q$SRqMem`/`Q$SRtMem`, Prozessspeicher | `q9x86_arena`, `q9x86_svc` |
-| `alarm` | Alarme | `q9x86_alarm` |
-| `event` | Ereignisse | `q9x86_event` |
-| `sema` | Semaphore | `q9x86_sema` |
-| `sched`, `procsleep` | Warteschlangen, Schlafen, Wecken | `q9x86_sched` |
-| `moddir`, `modsearch` | Modulverzeichnis, Suche | `q9x86_moddir`, `q9x86_mdnode` |
+| `arena` | Systemspeicher, Freiliste | `q9k_arena` |
+| `sysmem`, `mem` | `Q$SRqMem`/`Q$SRtMem`, Prozessspeicher | `q9k_arena`, `q9k_svc` |
+| `alarm` | Alarme | `q9k_alarm` |
+| `event` | Ereignisse | `q9k_event` |
+| `sema` | Semaphore | `q9k_sema` |
+| `sched`, `procsleep` | Warteschlangen, Schlafen, Wecken | `q9k_sched` |
+| `moddir`, `modsearch` | Modulverzeichnis, Suche | `q9k_moddir`, `q9k_mdnode` |
 | `modcheck` | Modulkopf und CRC | `q9x86_modcheck` |
-| `initext` | Init-Modul, Erweiterungsmodule | `q9x86_initmod` |
-| `procapi`, `procend`, `nproc`, `chain` | Fork, Exit, Wait, Chain | `q9x86_proc`, `q9x86_task`, `q9x86_load` |
-| `debug`, `trace`, `ringbuf` | Diagnoseausgabe | `q9x86_debug`, `q9x86_fmt` |
+| `initext` | Init-Modul, Erweiterungsmodule | `q9k_initmod` |
+| `procapi`, `procend`, `nproc`, `chain` | Fork, Exit, Wait, Chain | `q9k_proc`, `q9k_task`, `q9k_load` |
+| `debug`, `trace`, `ringbuf` | Diagnoseausgabe | `q9k_debug`, `q9k_fmt` |

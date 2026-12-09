@@ -1,8 +1,8 @@
 //-------------------------------------------------------------------------------------------------
-// File:         test_q9x86_sched.c
+// File:         test_q9k_sched.c
 //
-// Description:  Host tests for the process table and the scheduler queues (q9x86_proc.c,
-//               q9x86_sched.c).
+// Description:  Host tests for the process table and the scheduler queues (q9k_proc.c,
+//               q9k_sched.c).
 // Owner:        cla / afoe
 // Version:      0.10
 //
@@ -38,7 +38,7 @@ static Q9X_Process *make_process(Q9X_ProcTable *table, uint16_t priority)
 
 //-------------------------------------------------------------------------------------------------
 // Function:     main
-// Description:  Host test of q9x86_sched.c.
+// Description:  Host test of q9k_sched.c.
 // Parameter:    void                             no parameter
 // Return:       int                              0 when all checks passed
 //-------------------------------------------------------------------------------------------------

@@ -72,10 +72,10 @@ cflags="$target -std=c11 -O2 -g -ffreestanding -fno-builtin -fno-pic \
 -Wall -Wextra -Werror -I$srcdir/port -I$srcdir -I$srcdir/../kernel_common $defs"
 asflags="$target -I$srcdir"
 
-common_c_sources="q9x86_bootinfo q9x86_main q9x86_fmt q9x86_string q9x86_trap
-q9x86_arena q9x86_module q9x86_moddir q9x86_proc q9x86_sched q9x86_syscall
-q9x86_svc q9x86_task q9x86_initmod q9x86_sysmod q9x86_irqtab q9x86_event
-q9x86_lock q9x86_info q9x86_mdnode q9x86_load q9x86_alarm q9x86_sema q9x86_debug"
+common_c_sources="q9k_bootinfo q9k_main q9k_fmt q9k_string q9k_trap
+q9k_arena q9k_module q9k_moddir q9k_proc q9k_sched q9k_syscall
+q9k_svc q9k_task q9k_initmod q9k_sysmod q9k_irqtab q9k_event
+q9k_lock q9k_info q9k_mdnode q9k_load q9k_alarm q9k_sema q9k_debug"
 port_c_sources="q9x86_console q9x86_gdt q9x86_trap_init q9x86_irq
 boot/multiboot q9x86_selftest"
 s_sources="q9x86_entry q9x86_isr q9x86_native"
@@ -108,7 +108,7 @@ done
 
 # ---- test modules and boot file ----------------------------------------------
 "$hostcc" -std=c11 -Wall -Wextra -Werror -DQ9X_HOSTED -I"$srcdir" \
-    -I"$srcdir/../kernel_common" q9x86_modfix.c ../kernel_common/q9x86_module.c \
+    -I"$srcdir/../kernel_common" q9x86_modfix.c ../kernel_common/q9k_module.c \
     -o "$outdir/q9x86_modfix"
 : > "$outdir/bootfile"
 for name in $modules; do

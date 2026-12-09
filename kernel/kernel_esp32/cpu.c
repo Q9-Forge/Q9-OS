@@ -1,11 +1,11 @@
 /* ESP32 hardware implementations for the existing Q9 kernel interfaces. */
 #include "q9x86_port.h"
-#include "q9x86_console.h"
-#include "q9x86_fmt.h"
-#include "q9x86_sysglob.h"
-#include "q9x86_errno.h"
-#include "q9x86_task.h"
-#include "q9x86_osproc.h"
+#include "q9k_console.h"
+#include "q9k_fmt.h"
+#include "q9k_sysglob.h"
+#include "q9k_errno.h"
+#include "q9k_task.h"
+#include "q9k_osproc.h"
 uint32_t q9e_mode, q9e_kernel_stack;
 void Q9X_GdtInit(void) {}
 void Q9X_GdtSetSysGlobals(uint32_t address)

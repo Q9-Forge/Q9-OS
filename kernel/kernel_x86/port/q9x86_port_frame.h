@@ -2,7 +2,7 @@
 #ifndef Q9X86_PORT_FRAME_H
 #define Q9X86_PORT_FRAME_H
 #include <stdint.h>
-#include "../kernel_common/q9x86_frame.h"
+#include "../kernel_common/q9k_frame.h"
 
 typedef struct Q9X_TrapFrame {
     uint16_t ds, es, fs, gs;

@@ -1,8 +1,8 @@
 /* Relocatable Xtensa commands. Keep the sealed module for inspection, copy
  * text to instruction RAM and constants to byte-addressable data RAM. */
-#include "q9x86_sysglob.h"
-#include "q9x86_errno.h"
-#include "q9x86_string.h"
+#include "q9k_sysglob.h"
+#include "q9k_errno.h"
+#include "q9k_string.h"
 #include "../kernel_common/boot_arena.h"
 #include "../kernel_common/crc24.h"
 #define QXR1 0x31525851U
