@@ -13,7 +13,8 @@ interface.
 
 | Area | Status |
 |---|---|
-| Boot | Multiboot 1 entry (`qemu -kernel`), flat GDT with TSS, IDT with 256 vectors |
+| Boot | Multiboot 1 entry (`qemu -kernel`), embedded and linked `kernel` system module, flat GDT with TSS, IDT with 256 vectors |
+| Platform | Required `platform` system module supplies 8259 PIC and 8254 PIT operations |
 | Interrupts | 8259 PIC on `0x40`–`0x4F`, 8254 PIT as clock, routine lists for `Q$Irq` |
 | Console | COM1 in the kernel; keyboard/VGA too with system modules |
 | Memory | arena with 16-byte granularity, free list sorted by address |
@@ -44,9 +45,9 @@ The x86 port sources and tests are in this directory. The shared 32-bit C core i
   process/task lifecycle, traps and services, debugger, module loading, and the
   kernel managers used by x86 and ESP32. Both build scripts compile these exact
   source files; the x86 build compiles the shared files directly.
-- **x86 specific:** `q9x86_entry.S` (boot), `q9x86_isr.S` (interrupt stubs),
+- **x86 specific:** `q9x86_entry.S` (boot and embedded kernel-module header), `platform.S` (PIC/PIT platform module), `q9x86_isr.S` (interrupt stubs),
   `port/q9_port_frame.h` (saved-register layout), `q9x86_gdt`,
-  `q9k_trap_init` (IDT), `q9x86_irq` (PIC/PIT), `boot/multiboot.c`,
+  `q9x86_trap_init` (IDT), `q9x86_platform` (module binding), `boot/multiboot.c`,
   `q9x86_console` and `q9x86_native.S` (Q9 module register calls).
 - **Kernel services:** the shared implementations include `q9k_svc` (services),
   `q9k_task` (processes, switching, signals, waiting), events, semaphores,
@@ -223,7 +224,7 @@ The places in the code are marked with `[PROVISIONAL]`.
   `Q$Allprc`; `Q$Nproc` puts a caller that still runs back into the active
   queue; at most 32 module directories, whose permissions are not checked
   when searching.
-- **Kernel as ELF image**, not yet a Q9 module with its own boot loader.
+- **Boot path:** QEMU/Multiboot still loads `q9kernel.elf`; the running kernel image also has a valid, linked Q9 `kernel` system-module entry. A separate x86 Q9Boot loader is not implemented yet.
 
 ## Next steps
 

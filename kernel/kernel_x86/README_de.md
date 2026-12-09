@@ -13,7 +13,8 @@ Grafikoberfläche.
 
 | Bereich | Status |
 |---|---|
-| Boot | Multiboot-1-Einstieg (`qemu -kernel`), flache GDT mit TSS, IDT mit 256 Vektoren |
+| Boot | Multiboot-1-Einstieg (`qemu -kernel`), eingebettetes und verlinktes `kernel`-Systemmodul, flache GDT mit TSS, IDT mit 256 Vektoren |
+| Plattform | Erforderliches `platform`-Systemmodul stellt 8259-PIC- und 8254-PIT-Funktionen bereit |
 | Interrupts | 8259-PIC auf `0x40`–`0x4F`, 8254-PIT als Takt, Routinenlisten für `Q$Irq` |
 | Konsole | COM1 im Kern; mit Systemmodulen auch Tastatur/VGA |
 | Speicher | Arena mit 16-Byte-Raster, adresssortierte Freiliste |
@@ -44,9 +45,9 @@ Die x86-Portquellen und Tests liegen in diesem Ordner. Der gemeinsame 32-Bit-C-K
 - **Gemeinsamer 32-Bit-Kernel:** `kernel_common/q9k_*` enthält Kaltstart,
   Loader-Übergabe, Prozess- und Task-Lebenszyklus, Trap- und Servicedispatch,
   Debugger, Modullader und Kernelmanager für x86 und ESP32. Beide Builds kompilieren direkt dieselben gemeinsamen Quelldateien.
-- **x86-spezifisch:** `q9x86_entry.S` (Boot), `q9x86_isr.S` (Interrupt-Stubs),
-  `port/q9_port_frame.h` (Registerabbild), `q9x86_gdt`, `q9k_trap_init`
-  (IDT), `q9x86_irq` (PIC/PIT), `boot/multiboot.c`, `q9x86_console` und
+- **x86-spezifisch:** `q9x86_entry.S` (Boot und Kernel-Modulkopf), `platform.S` (PIC/PIT-Plattformmodul), `q9x86_isr.S` (Interrupt-Stubs),
+  `port/q9_port_frame.h` (Registerabbild), `q9x86_gdt`, `q9x86_trap_init`
+  (IDT), `q9x86_platform` (Modulbindung), `boot/multiboot.c`, `q9x86_console` und
   `q9x86_native.S` (Q9-Aufrufe in der Registerkonvention der Systemmodule).
 - **Kerndienste:** Die gemeinsamen Implementierungen umfassen `q9k_svc`,
   `q9k_task`, Events, Semaphoren, Sperren, Alarme, Auskunftsdienste,
@@ -226,7 +227,7 @@ Die Stellen im Code sind mit `[PROVISIONAL]` markiert.
   `Q$Allprc` an; `Q$Nproc` stellt einen noch laufenden Aufrufer zurück in
   die aktive Warteschlange; höchstens 32 Moduldirectories,
   deren Rechte beim Suchen nicht geprüft werden.
-- **Kernel als ELF-Image**, noch kein Q9-Modul mit eigener Boot-Vorkette.
+- **Bootpfad:** Multiboot lädt weiterhin `q9kernel.elf`; das laufende Kernelabbild enthält zusätzlich ein gültiges, verlinktes Q9-`kernel`-Systemmodul. Ein eigener x86-Q9Bootloader fehlt noch.
 
 ## Nächste Schritte
 

@@ -332,7 +332,6 @@ void Q9X_KernelMain(uint32_t signature, uint32_t info_address)
     Q9X_PlatformBanner();
     Q9X_GdtInit();
     Q9X_TrapInit();
-    Q9X_PicInit();
 
     /* Step 2: memory, modules, configuration, process table. */
     Q9X_ArenaInit(&Q9X_g.arena);
@@ -340,11 +339,12 @@ void Q9X_KernelMain(uint32_t signature, uint32_t info_address)
         Q9X_Panic("no usable boot information / memory", 0);
     if (init_os_globals() != Q9_ERR_OK || scan_modules() != Q9_ERR_OK)
         Q9X_Panic("cannot allocate globals or module directory", 0);
+    if (Q9X_PlatformBindModules() != Q9_ERR_OK)
+        Q9X_Panic("required platform module missing or invalid", 0);
+    Q9X_PicInit();
     load_configuration();
     if (init_processes() != Q9_ERR_OK)
         Q9X_Panic("cannot allocate the process table", 0);
-    if (Q9X_PlatformBindModules() != Q9_ERR_OK)
-        Q9X_Panic("required platform or kernel module missing or invalid", 0);
     Q9X_g.id = Q9X_SYSGLOB_ID;
 #if !Q9X_CFG_QUIET_BOOT
     Q9X_KPrintf("Q9X: memory: %u KiB RAM, %u KiB free in arena\n",

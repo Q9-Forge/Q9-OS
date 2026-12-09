@@ -3,7 +3,7 @@
 # File:         test_x86_image.sh
 #
 # Description:  Automated QEMU smoke test for the pure Q9 x86 image (steps 1 + 2 + 3): builds the
-#               release kernel, 23 bootfile Q9 modules and RBF IDE disk.img (with /dd/CMDS/{hello,
+#               release kernel, 14 bootfile Q9 modules and RBF IDE disk.img (with /dd/CMDS/{hello,
 #               ident,date,tmode,login,tsmon} and /dd/SYS/{motd,startup,password}), boots in
 #               qemu-system-i386, drives q9sh over COM1 and verifies startup script execution,
 #               console, fork/wait, /null, /pipe pipelines, /dd RBF ops, dynamic Q$Load, ident,
@@ -152,7 +152,7 @@ check() {
 }
 
 # Step 1 checks (21)
-check "kernel booted with 13 Q9 modules"        "Q9X: 13 module(s) in directory"
+check "kernel and platform modules booted with 15 Q9 modules" "Q9X: 15 module(s) in directory"
 check "init module loaded"                      "Q9X: init module: Q9-OS x86 pure Q9 system"
 check "ioman_x86 started"                       "Q9X: system module 'ioman' started"
 check "sysgo started as process 2"              "Q9X: starting 'sysgo' as process 2"
@@ -183,7 +183,7 @@ fi
 # Step 2 checks (11)
 check "mdir lists pipeman"                      "pipeman"
 check "mdir lists rbf"                          "rbf"
-check "mdir lists ata"                          "ata"
+check "mdir lists rbata"                        "rbata"
 if grep -q '^pipe roundtrip ok$' "$log"; then
     echo "ok    pipeline echo | echo -z over /pipe"
 else

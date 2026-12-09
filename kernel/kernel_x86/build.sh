@@ -43,6 +43,7 @@ variant=${Q9X_VARIANT:-test}
 
 # Homebrew tools (ld.lld, qemu) are not in PATH of non-login shells.
 [ -d /opt/homebrew/bin ] && PATH="/opt/homebrew/bin:$PATH"
+[ -d /opt/homebrew/opt/llvm/bin ] && PATH="$PATH:/opt/homebrew/opt/llvm/bin"
 # A developer PATH may contain a target-only Clang (e.g. mc6809).
 # Prefer the selected Xcode toolchain on macOS; Q9X_CC remains explicit.
 if [ -n "${Q9X_CC:-}" ]; then
@@ -76,7 +77,7 @@ common_c_sources="q9k_bootinfo q9k_main q9k_fmt q9k_string q9k_trap
 q9k_arena q9k_module q9k_moddir q9k_proc q9k_sched q9k_syscall
 q9k_svc q9k_task q9k_initmod q9k_sysmod q9k_irqtab q9k_event
 q9k_lock q9k_info q9k_mdnode q9k_load q9k_alarm q9k_sema q9k_debug"
-port_c_sources="q9x86_console q9x86_gdt q9x86_trap_init q9x86_irq
+port_c_sources="q9x86_console q9x86_gdt q9x86_trap_init q9x86_platform
 boot/multiboot q9x86_selftest"
 s_sources="q9x86_entry q9x86_isr q9x86_native"
 modules="init q9sysmod sysgo q9child q9crash q9priv q9super q9nopre q9sig q9lock
@@ -105,6 +106,7 @@ done
 # shellcheck disable=SC2086
 "$ld" -m elf_i386 -T q9x86_kernel.ld --build-id=none -z max-page-size=0x1000 \
     -o "$outdir/q9kernel.elf" $objects
+python3 "$srcdir/q9x86_kernelmodfix.py" "$outdir/q9kernel.elf"
 
 # ---- test modules and boot file ----------------------------------------------
 "$hostcc" -std=c11 -Wall -Wextra -Werror -DQ9X_HOSTED -I"$srcdir" \

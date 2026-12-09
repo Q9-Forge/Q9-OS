@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
 // File:         q9ata_x86.c
 //
-// Description:  x86 IDE/ATA PIO LBA28 block driver (module "ata"): reads and writes 512-byte
+// Description:  x86 IDE/ATA PIO LBA28 block driver (module "rbata"): reads and writes 512-byte
 //               sectors on primary/secondary IDE ports (default 0x1F0, master/slave).
 //               Position-independent code without global variables.
 // Owner:        gud / afoe

@@ -29,6 +29,30 @@
     .long MB_FLAGS
     .long -(MB_HEADER_SIG + MB_FLAGS)
 
+/* The Multiboot image also carries a Q9 system-module header for its kernel
+ * image. Multiboot needs its header at byte zero; this header follows it and
+ * describes the live kernel image through __kernel_end. */
+    .section .q9kernel_module, "a"
+    .balign 2
+    .globl Q9X_KernelModule
+Q9X_KernelModule:
+    .short 0x4AFC
+    .short 0x0002
+    .long __kernel_file_end - Q9X_KernelModule
+    .long 0
+    .long Q9X_KernelModuleName - Q9X_KernelModule
+    .short 0x0555
+    .short 0x0C01
+    .short 0xA000
+    .short 1
+    .long 0, 0, 0
+    .long Q9X_KernelMain - Q9X_KernelModule
+    .long 0, 0, 0, 0, 0, 0, 0
+    .zero 18
+    .short 0                         /* patched after link with module parity */
+Q9X_KernelModuleName:
+    .asciz "kernel"
+
 /* ---- Boot stack; later the stack of the system (idle) process ----------- */
     .section .bss
     .balign 16

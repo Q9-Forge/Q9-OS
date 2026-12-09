@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
 // File:         q9ata_x86_entry.S
 //
-// Description:  Assembler part of the x86 IDE/ATA PIO block driver (module "ata"): Q9 module
+// Description:  Assembler part of the x86 IDE/ATA PIO block driver (module "rbata"): Q9 module
 //               header and position-independent initialization of Q9_RbfDrvDispatch.
 // Owner:        gud / afoe
 // Version:      0.10
@@ -45,7 +45,7 @@ mod_start:
     .long 0, 0                          /* 0x4E spare */
     .word 0                             /* 0x56 parity (set by q9x86_modfix) */
 mod_name:
-    .asciz "ata"
+    .asciz "rbata"
     .balign 4
 
 mod_entry:

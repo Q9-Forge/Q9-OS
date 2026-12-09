@@ -1,20 +1,25 @@
 /* Shared 32-bit Q9 CPU-visible ABI used by the x86 and Xtensa kernels. */
 #ifndef Q9X86_PORT_API_H
 #define Q9X86_PORT_API_H
-#include <stdint.h>
-#include "q9k_sel.h"
-#include "q9k_frame.h"
-
 
 /* Interrupt vector layout. */
+#ifdef __ASSEMBLER__
+#define Q9X_VEC_IRQ_BASE  0x40  /* IRQ0..15 -> vectors 0x40..0x4F, as on
+                                   Q9/x86 (drivers use these numbers) */
+#else
 #define Q9X_VEC_IRQ_BASE  0x40U /* IRQ0..15 -> vectors 0x40..0x4F, as on
                                    Q9/x86 (drivers use these numbers) */
+#endif
 #define Q9X_VEC_IRQ_COUNT 16U
 
 #define Q9X_EFLAGS_IF     0x00000200U   /* interrupt enable flag */
 #define Q9X_EFLAGS_ID     0x00200000U   /* CPUID available flag */
 #define Q9X_EFLAGS_BASE   0x00000002U   /* always-one bit */
 
+#ifndef __ASSEMBLER__
+#include <stdint.h>
+#include "q9k_sel.h"
+#include "q9k_frame.h"
 #include "q9_port_frame.h"
 
 /* CR0 value recorded in the frame of a new process (PE | ET | NE). */
@@ -35,7 +40,7 @@ Q9X_TrapHandler Q9X_TrapGetHandler(uint8_t vector);
 Q9X_TrapFrame *Q9X_IsrDispatch(Q9X_TrapFrame *frame);
 void Q9X_Panic(const char *message, const Q9X_TrapFrame *frame);
 
-/* Operations implemented by each 32-bit port adapter. */
+/* Operations provided by each 32-bit port. */
 void Q9X_GdtInit(void);
 void Q9X_TssSetKernelStack(uint32_t esp0);
 void Q9X_PicInit(void);
@@ -56,4 +61,5 @@ void Q9X_SysCallEntry(void);
 void Q9X_HookNop(void);
 void Q9X_HookUnknown(void);
 void Q9X_TaskExitStub(void);
+#endif
 #endif

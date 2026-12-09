@@ -2,7 +2,7 @@
 // File:         q9rbfdrv.h
 //
 // Description:  Interface between the Q9 32-bit RBF file manager and block device drivers
-//               (e.g. ata). When a block driver is first attached, RBF calls the driver's module
+//               (e.g. rbata). When a block driver is first attached, RBF calls the driver's module
 //               entry (exec) with EBX = drv_globals; the driver fills this dispatch table at
 //               offset 0 of drv_static with position-independent runtime function pointers.
 // Owner:        gud / afoe

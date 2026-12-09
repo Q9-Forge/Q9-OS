@@ -26,6 +26,7 @@ SECTIONS
     /* The Multiboot header must come first (within the first 8 KiB). */
     .text : {
         KEEP(*(.multiboot))
+        KEEP(*(.q9kernel_module))
         *(.text .text.*)
     }
 
@@ -36,6 +37,7 @@ SECTIONS
     .data : ALIGN(16) {
         *(.data .data.*)
     }
+    __kernel_file_end = .;
 
     /* Zeroed by _start; also holds the boot stack. */
     .bss : ALIGN(16) {
