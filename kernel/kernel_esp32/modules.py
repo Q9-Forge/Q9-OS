@@ -120,7 +120,7 @@ next_offset=0x230000
 disk_commands=True
 for name,data in [('q9sh',8192),('login',256),('tsmon',256)]:
  if name=='q9sh':
-  sources=[ROOT/'cmds/esp32/entry.S',SYSCALL,ROOT/'cmds/common/q9rt.c',ROOT/'cmds/lib/q9param.c',ROOT/'cmds/q9sh/q9sh.c']
+  sources=[ROOT/'cmds/esp32/entry.S',SYSCALL,ROOT/'cmds/common/q9rt.c',ROOT/'cmds/lib/q9param.c',TOOLS/'ports/esp32/arithmetic.c',ROOT/'cmds/q9sh/q9sh.c']
   extra=session_flags+['-DQ9SH_Q9_RUNTIME','-DQ9SH_NO_NATIVE_MAIN','-DQ9SH_PLATFORM_NAME=\"ESP32\"']
  else:
   sources=[ROOT/'cmds/esp32/entry.S',SYSCALL,ROOT/'cmds/common/q9rt.c',ROOT/f'cmds/common/{name}.c']
