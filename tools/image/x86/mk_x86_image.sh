@@ -55,6 +55,11 @@ Q9X_VARIANT="$variant" Q9X_BOOTLOADER=1 sh "$kernel/build.sh" "$outdir/kernel" >
     || { tail -20 "$outdir/kernel.log"; exit 1; }
 cp "$outdir/kernel/q9kernel.elf" "$outdir/q9kernel.elf"
 modfix="$outdir/kernel/q9x86_modfix"
+# The output directory is reused between builds.  Refresh each sub-build's cached
+# helper so every module receives the current CRC-24 trailer, not a stale parity-only one.
+for module_dir in ioman scf sc16550 nuldrv pipe rbf rbata cmds; do
+    cp "$modfix" "$outdir/$module_dir/q9x86_modfix"
+done
 
 echo "=== [2/8] ioman_x86 ==="
 CC="$cc" LD="$ld" OUT="$outdir/ioman" sh "$repo/ioman/ioman_x86/build.sh"
