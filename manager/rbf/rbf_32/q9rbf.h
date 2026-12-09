@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
-// File:         q9rbf_x86.h
+// File:         q9rbf.h
 //
-// Description:  x86 Random Block File Manager (module "rbf"): static storage layout, path
+// Description:  shared Random Block File Manager (module "rbf"): static storage layout, path
 //               descriptor extension, standard Q9 RBF on-disk constants and internal
 //               declarations. Position-independent code without global variables.
 // Owner:        gud / afoe
@@ -16,8 +16,8 @@
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image (step 2)                           | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
-#ifndef Q9RBF_X86_H
-#define Q9RBF_X86_H
+#ifndef Q9RBF_H
+#define Q9RBF_H
 
 #define Q9RBFX_STATE_SIZE   128U        // fm_static size (Q9_FmDispatch + reserved)
 #define Q9RBFX_PD_SIZE      192U        // path descriptor size (>= sizeof(Q9RBFX_PathDesc))
@@ -34,7 +34,7 @@
 #include <stdint.h>
 #include "q9io_x86.h"
 #include "q9fman_x86.h"
-#include "q9rbfdrv_x86.h"
+#include "q9rbfdrv.h"
 
 #pragma GCC visibility push(hidden)
 

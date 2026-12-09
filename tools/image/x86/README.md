@@ -10,8 +10,8 @@ Builds and boots a 100% Q9-native 32-bit x86 system image (Multiboot kernel + bo
 | `init` | `tools/image/x86/init.S` | System configuration (`ioman`, `/term`, `/dd`, `sysgo`) |
 | `ioman` | `ioman/ioman_common/` + `ioman/ioman_x86/` | Shared I/O manager core with x86 entry code |
 | `scf`, `sc16550`, `null` | `manager/scf/scf_common/` + `manager/scf/scf_x86/`, `driver/scf/` | SCF file manager + COM1 16550 UART + null driver |
-| `pipeman` | `manager/pipe/pipe_x86/` | Pipe file manager (`/pipe` anonymous & named FIFOs) |
-| `rbf`, `ata` | `manager/rbf/rbf_x86/`, `driver/rbf/ata_x86/` | RBF file manager + IDE/ATA PIO LBA28 block driver |
+| `pipeman` | `manager/pipe/pipe_32/` + `manager/pipe/pipe_x86/` | Pipe file manager (`/pipe` anonymous & named FIFOs) |
+| `rbf`, `ata` | `manager/rbf/rbf_32/` + `manager/rbf/rbf_x86/`, `driver/rbf/` | RBF file manager + IDE/ATA PIO LBA28 block driver |
 | `term`, `null`, `pipe`, `dd` | `tools/image/x86/desc_*.S` | Device descriptors (`/term`, `/null`, `/pipe`, `/dd`) |
 | `sysgo`, `q9sh` | `cmds/x86/` runtime + shared `cmds/q9sh/q9sh.c` | First user process + interactive Q9 shell (pipes, `chd`, `Q$Load`) |
 | `echo`, `mdir`, `mfree`, `procs` | `cmds/x86/` | Core system utilities |

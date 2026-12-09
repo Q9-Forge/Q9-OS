@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
-// File:         q9rbfdrv_x86.h
+// File:         q9rbfdrv.h
 //
-// Description:  Interface between the Q9 x86 RBF file manager and Q9 x86 block device drivers
+// Description:  Interface between the Q9 32-bit RBF file manager and block device drivers
 //               (e.g. ata). When a block driver is first attached, RBF calls the driver's module
 //               entry (exec) with EBX = drv_globals; the driver fills this dispatch table at
 //               offset 0 of drv_static with position-independent runtime function pointers.
@@ -14,11 +14,11 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
-// 26-12-07| 0.10| Initial version for pure Q9 x86 image (step 2)                           | gud
+// 26-12-07| 0.10| Initial version for Q9 32-bit block driver stack (step 2)                           | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
-#ifndef Q9RBFDRV_X86_H
-#define Q9RBFDRV_X86_H
+#ifndef Q9RBFDRV_H
+#define Q9RBFDRV_H
 
 #include <stdint.h>
 #include "q9io_x86.h"

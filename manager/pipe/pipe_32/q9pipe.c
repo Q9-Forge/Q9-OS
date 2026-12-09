@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
-// File:         q9pipe_x86.c
+// File:         q9pipe.c
 //
-// Description:  x86 Pipe File Manager (module "pipeman"): implements anonymous (/pipe) and named
+// Description:  32-bit Q9 Pipe File Manager (module "pipeman"): implements anonymous (/pipe) and named
 //               (/pipe/<name>) in-memory FIFO pipes with blocking Read/ReadLn/Write/WritLn,
 //               writer-close EOF detection, SS_Ready/SS_EOF/SS_Opt/SS_DevNm GetStat, and clean
 //               channel reclamation on final Close. Position-independent code without globals.
@@ -17,7 +17,7 @@
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image (step 2)                           | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9pipe_x86.h"
+#include "q9pipe.h"
 #include "q9endian.h"
 #include "q9iosvc_x86.h"
 #include "q9k_svcnum.h"

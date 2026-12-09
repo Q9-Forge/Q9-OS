@@ -1,4 +1,4 @@
-#include "q9pipe_x86.h"
+#include "q9pipe.h"
 #include "module_calls.h"
 uint32_t q9pipex_kcall(void *block) { return q9e_kcall(block); }
 #define ENTRY(n) static uint32_t entry_##n(Q9PIPEX_State *s,uint8_t *b,void *a) { return q9pipex_dispatch(s,n,b,a); }

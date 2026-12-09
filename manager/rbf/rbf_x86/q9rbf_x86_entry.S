@@ -16,7 +16,7 @@
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image (step 2)                           | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9rbf_x86.h"
+#include "q9rbf.h"
 
 #define MOD_TYPE     0x0D           /* file manager (Q9_MT_FILEMAN) */
 #define MOD_LANG     0x01           /* machine code */

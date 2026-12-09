@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
-// File:         q9pipe_x86.h
+// File:         q9pipe.h
 //
-// Description:  x86 Pipe File Manager (module "pipeman"): static storage layout with named and
+// Description:  32-bit Q9 Pipe File Manager (module "pipeman"): static storage layout with named and
 //               anonymous in-memory ring-buffer channels, path descriptor extension and internal
 //               declarations. Position-independent code without global variables.
 // Owner:        gud / afoe
@@ -16,8 +16,8 @@
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image (step 2)                           | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
-#ifndef Q9PIPE_X86_H
-#define Q9PIPE_X86_H
+#ifndef Q9PIPE_H
+#define Q9PIPE_H
 
 #define Q9PIPEX_MAX_CHANS   8U          // simultaneous pipe channels
 #define Q9PIPEX_NAME_MAX    32U         // max channel name length

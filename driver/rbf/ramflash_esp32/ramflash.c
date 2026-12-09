@@ -1,5 +1,5 @@
 /* Persistent RBF volume at flash 0x10000, mapped at 0x3f400000. */
-#include "q9rbfdrv_x86.h"
+#include "q9rbfdrv.h"
 #include "module_calls.h"
 #define SECTORS 8064u
 #define BASE 0x3f400000u
