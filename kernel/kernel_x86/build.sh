@@ -40,6 +40,7 @@ set -eu
 srcdir=$(cd "$(dirname "$0")" && pwd)
 outdir=${1:-"$srcdir/build"}
 variant=${Q9X_VARIANT:-test}
+q9boot_only=${Q9X_BOOTLOADER:-0}
 
 # Homebrew tools (ld.lld, qemu) are not in PATH of non-login shells.
 [ -d /opt/homebrew/bin ] && PATH="/opt/homebrew/bin:$PATH"
@@ -72,13 +73,22 @@ cflags="$target -std=c11 -O2 -g -ffreestanding -fno-builtin -fno-pic \
 -fno-stack-protector -fno-asynchronous-unwind-tables -mgeneral-regs-only \
 -Wall -Wextra -Werror -I$srcdir/port -I$srcdir -I$srcdir/../kernel_common -I$srcdir/../../include $defs"
 asflags="$target -I$srcdir -I$srcdir/../kernel_common"
+if [ "$q9boot_only" = 1 ]; then
+    asflags="$asflags -DQ9X_Q9BOOT_ONLY"
+    kernel_entry="-e Q9X_Q9BootEntry"
+else
+    kernel_entry=""
+fi
 
 common_c_sources="q9k_bootinfo q9k_main q9k_fmt q9k_string q9k_trap
 q9k_arena q9k_module q9k_moddir q9k_proc q9k_sched q9k_syscall
 q9k_svc q9k_task q9k_initmod q9k_sysmod q9k_irqtab q9k_event
 q9k_lock q9k_info q9k_mdnode q9k_load q9k_alarm q9k_sema q9k_debug"
 port_c_sources="q9x86_console q9x86_gdt q9x86_trap_init q9x86_platform
-boot/multiboot q9x86_selftest"
+q9x86_selftest"
+if [ "$q9boot_only" != 1 ]; then
+    port_c_sources="$port_c_sources boot/multiboot"
+fi
 s_sources="q9x86_entry q9x86_isr q9x86_native"
 modules="init q9sysmod sysgo q9child q9crash q9priv q9super q9nopre q9sig q9lock
 q9klock q9ilock q9event q9io q9iot q9iod q9iol q9iosv q9iothr q9ioal q9iocf q9iogs q9iopp q9iodl q9iomp q9sub q9chain q9trap q9thread q9dbgt"
@@ -104,9 +114,10 @@ for name in $port_c_sources; do
     objects="$objects $outdir/obj/$name.o"
 done
 # shellcheck disable=SC2086
-"$ld" -m elf_i386 -T q9x86_kernel.ld --build-id=none -z max-page-size=0x1000 \
+"$ld" -m elf_i386 -T q9x86_kernel.ld $kernel_entry --build-id=none -z max-page-size=0x1000 \
     -o "$outdir/q9kernel.elf" $objects
-python3 "$srcdir/q9x86_kernelmodfix.py" "$outdir/q9kernel.elf"
+python3 "$srcdir/q9x86_kernelmodfix.py" "$outdir/q9kernel.elf" \
+    "$outdir/kernel.mod" "$outdir/kernel.ramsize"
 
 # ---- test modules and boot file ----------------------------------------------
 "$hostcc" -std=c11 -Wall -Wextra -Werror -DQ9X_HOSTED -I"$srcdir" \

@@ -46,7 +46,7 @@ Q9X_KernelModule:
     .short 0xA000
     .short 1
     .long 0, 0, 0
-    .long Q9X_KernelMain - Q9X_KernelModule
+    .long Q9X_Q9BootEntry - Q9X_KernelModule
     .long 0, 0, 0, 0, 0, 0, 0
     .zero 18
     .short 0                         /* patched after link with module parity */
@@ -73,6 +73,7 @@ Q9X_BootStackTop:
 //               EBX                              address of the Multiboot information structure
 // Return:       Never.
 //-------------------------------------------------------------------------------------------------
+#ifndef Q9X_Q9BOOT_ONLY
     .globl _start
 _start:
     cli
@@ -103,6 +104,29 @@ halt:                                   /* Q9X_KernelMain never returns */
     cli
     hlt
     jmp halt
+#endif
+
+/* Native Q9Boot module entry. The loader has copied this module to its linked
+ * address and passes the validated boot handoff as the sole argument. */
+    .globl Q9X_Q9BootEntry
+Q9X_Q9BootEntry:
+    cli
+    cld
+    movl 4(%esp), %edx
+    movl $__bss_start, %edi
+    movl $__bss_end, %ecx
+    subl %edi, %ecx
+    xorl %eax, %eax
+    rep stosb
+    movl $Q9X_BootStackTop, %esp
+    xorl %ebp, %ebp
+    pushl %edx
+    pushl $0x51394231
+    call Q9X_KernelMain
+q9boot_halt:
+    cli
+    hlt
+    jmp q9boot_halt
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9X_GdtLoad

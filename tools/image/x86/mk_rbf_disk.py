@@ -201,7 +201,7 @@ def main() -> int:
     rbf.add_file(
         sys_fd,
         "startup",
-        b"# Q9-OS/x86 startup procedure\r"
+        b"* Q9-OS/x86 startup procedure\r"
         b"list /dd/SYS/motd\r"
         b"date\r"
         b"echo Q9-OS/x86 startup complete\r",

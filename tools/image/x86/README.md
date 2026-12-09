@@ -1,14 +1,15 @@
 # Pure Q9 x86 Image (`tools/image/x86/`)
 
-Builds and boots a 100% Q9-native 32-bit x86 system image (Multiboot kernel + Q9 module directory + bootfile + RBF IDE disk image) in `qemu-system-i386` with **zero third-party or reference binaries**.
+Builds and boots a 100% Q9-native 32-bit x86 system image (Multiboot Q9Boot loader + validated Q9 kernel/module bundle + RBF IDE disk image) in `qemu-system-i386` with **zero third-party or reference binaries**.
 
-## Components (14 bootfile Q9 modules, including `platform`, plus the `kernel` module in `q9kernel.elf` and RBF `disk.img`)
+## Components (Q9Boot loads the `kernel` module and 14 boot modules from `q9bundle`, plus the RBF `disk.img`)
 
 | Component | Source | Role |
 |---|---|---|
-| `kernel` | Q9 module header embedded in `kernel/kernel_x86/q9kernel.elf` | Live Q9 system module for the x86 kernel image |
+| `kernel` | `kernel/kernel_x86/kernel.mod`, packaged first in `q9bundle` | File-backed image validated and loaded by Q9Boot; BSS is reserved separately and zeroed at entry |
 | `platform` | `kernel/kernel_x86/platform.S` | x86 PIC/PIT platform operations, loaded and bound as a Q9 system module |
-| `q9kernel.elf` | `kernel/kernel_x86/` (`release`) | Multiboot x86 kernel image; its embedded `kernel` module is scanned and linked at boot |
+| `q9boot.elf` | `kernel/kernel_x86/q9boot/` | Multiboot bootstrap; validates the bundle, prepares free RAM ranges, copies the kernel module to 1 MiB, and enters it |
+| `q9kernel.elf` | `kernel/kernel_x86/` (`release`) | Linked kernel image used to produce the flat `kernel` Q9 module |
 | `init` | `tools/image/x86/init.S` | System configuration (`ioman`, `/term`, `/dd`, `sysgo`) |
 | `ioman` | `ioman/ioman_common/` + `ioman/ioman_x86/` | Shared I/O manager core with x86 entry code |
 | `scf`, `sc16550`, `null` | `manager/scf/scf_common/` + `manager/scf/scf_x86/`, `driver/scf/` | SCF file manager + COM1 16550 UART + null driver |
@@ -25,7 +26,7 @@ All x86 modules are compiled with `clang --target=i386-unknown-none-elf -fpie -f
 ## Usage
 
 ```sh
-# Build image (q9kernel.elf, bootfile, disk.img, bootfile.manifest)
+# Build image (q9boot.elf, q9bundle, bootfile, disk.img, bootfile.manifest)
 sh tools/image/x86/mk_x86_image.sh /tmp/q9x86-image
 
 # Boot interactively in QEMU with IDE RBF disk (exit QEMU with Ctrl-A X)

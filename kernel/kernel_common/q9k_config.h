@@ -31,7 +31,7 @@
 #define Q9X_CFG_MIN_STACK    2048U     /* smallest process stack in bytes */
 #define Q9X_CFG_PRIORITY     128U      /* default process priority */
 #define Q9X_CFG_STARTUP      "sysgo"   /* first process module */
-#define Q9X_CFG_BOOT_RANGES  8U        /* max. boot module ranges */
+#define Q9X_CFG_BOOT_RANGES  64U       /* maximum boot module ranges */
 #ifndef Q9X_CFG_VALIDATE_NATIVE_ADDRESS
 #define Q9X_CFG_VALIDATE_NATIVE_ADDRESS 0U
 #endif

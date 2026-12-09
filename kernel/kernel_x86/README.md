@@ -13,7 +13,7 @@ interface.
 
 | Area | Status |
 |---|---|
-| Boot | Multiboot 1 entry (`qemu -kernel`), embedded and linked `kernel` system module, flat GDT with TSS, IDT with 256 vectors |
+| Boot | Q9Boot Multiboot 1 stage loads the validated `kernel` module and module bundle; flat GDT with TSS, IDT with 256 vectors |
 | Platform | Required `platform` system module supplies 8259 PIC and 8254 PIT operations |
 | Interrupts | 8259 PIC on `0x40`–`0x4F`, 8254 PIT as clock, routine lists for `Q$Irq` |
 | Console | COM1 in the kernel; keyboard/VGA too with system modules |
@@ -224,12 +224,12 @@ The places in the code are marked with `[PROVISIONAL]`.
   `Q$Allprc`; `Q$Nproc` puts a caller that still runs back into the active
   queue; at most 32 module directories, whose permissions are not checked
   when searching.
-- **Boot path:** QEMU/Multiboot still loads `q9kernel.elf`; the running kernel image also has a valid, linked Q9 `kernel` system-module entry. A separate x86 Q9Boot loader is not implemented yet.
+- **Boot path:** the production x86 image starts with `q9boot.elf`. Q9Boot validates the `kernel` Q9 module and remaining boot modules, provides the usable RAM map, loads the file-backed kernel module at its fixed address, reserves the full kernel span including BSS, then transfers control to the entry that clears BSS. The in-kernel `build.sh` QEMU self-test keeps its direct Multiboot entry for kernel testing.
 
 ## Next steps
 
 1. Move common code with the 68k kernel to `kernel/kernel_common`.
 2. Try threads and the debugger interface with real users.
 3. Paging and memory protection.
-4. Boot from disk: kernel as Q9 module with its own boot loader.
+4. Boot Q9Boot and the module bundle directly from an x86 disk image.
 5. Enable interrupts during services, alarms in the system process.

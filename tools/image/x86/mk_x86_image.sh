@@ -2,7 +2,7 @@
 #--------------------------------------------------------------------------------------------------
 # File:         mk_x86_image.sh
 #
-# Description:  Builds a pure Q9 x86 bootable image (q9kernel.elf + bootfile + disk.img +
+# Description:  Builds a pure Q9 x86 bootable image (Q9Boot + kernel/module bundle + disk.img +
 #               bootfile.manifest) exclusively from Q9-OS components (zero third-party/reference
 #               binaries): kernel and platform system modules, init, term, null, pipe, dd,
 #               ioman_x86, scf_x86, sc16550_x86, null_x86, pipe_x86, rbf_x86, rbata, sysgo, q9sh,
@@ -51,7 +51,7 @@ mkdir -p "$outdir/kernel" "$outdir/ioman" "$outdir/scf" "$outdir/sc16550" \
     "$outdir/nuldrv" "$outdir/pipe" "$outdir/rbf" "$outdir/rbata" "$outdir/cmds" "$outdir/cfg"
 
 echo "=== [1/8] kernel_x86 ($variant) ==="
-Q9X_VARIANT="$variant" sh "$kernel/build.sh" "$outdir/kernel" > "$outdir/kernel.log" 2>&1 \
+Q9X_VARIANT="$variant" Q9X_BOOTLOADER=1 sh "$kernel/build.sh" "$outdir/kernel" > "$outdir/kernel.log" 2>&1 \
     || { tail -20 "$outdir/kernel.log"; exit 1; }
 cp "$outdir/kernel/q9kernel.elf" "$outdir/q9kernel.elf"
 modfix="$outdir/kernel/q9x86_modfix"
@@ -122,6 +122,18 @@ append_mod "$outdir/cfg/null"          "tools/image/x86/desc_n0.S"
 append_mod "$outdir/cfg/pipe"        "tools/image/x86/desc_pipe.S"
 append_mod "$outdir/cfg/dd"          "tools/image/x86/desc_dd.S"
 append_mod "$outdir/cmds/sysgo"      "cmds/common/sysgo.c"
+cat "$outdir/kernel/kernel.mod" "$bootfile" > "$outdir/q9bundle"
+kernel_ram_size=$(cat "$outdir/kernel/kernel.ramsize")
+"$cc" --target=i386-unknown-none-elf -march=i386 -std=c11 -O2 -ffreestanding \
+    -fno-builtin -fno-pic -fno-stack-protector -fno-asynchronous-unwind-tables \
+    -Wall -Wextra -Werror -DQ9X_KERNEL_RAM_SIZE="$kernel_ram_size" \
+    -I"$repo/kernel/kernel_common" -I"$repo/include" \
+    -c "$kernel/q9boot/loader.c" -o "$outdir/q9boot-loader.o"
+"$cc" --target=i386-unknown-none-elf -march=i386 -c "$kernel/q9boot/entry.S" \
+    -o "$outdir/q9boot-entry.o"
+"$ld" -m elf_i386 -T "$kernel/q9boot/link.ld" --build-id=none \
+    -z max-page-size=0x1000 -o "$outdir/q9boot.elf" \
+    "$outdir/q9boot-entry.o" "$outdir/q9boot-loader.o"
 echo "=== [8/8] RBF IDE disk image (disk.img with /dd/CMDS + /dd/SYS) ==="
 python3 - "$repo" "$outdir" <<'PYTHON'
 import json, os, subprocess, sys
@@ -138,5 +150,7 @@ PYTHON
 echo "Built pure Q9 x86 image:"
 echo "  kernel:   $outdir/q9kernel.elf ($variant)"
 echo "  bootfile: $bootfile ($(wc -c < "$bootfile" | tr -d ' ') bytes, 14 Q9 modules)"
+echo "  q9boot:   $outdir/q9boot.elf (Multiboot bootstrap loader)"
+echo "  bundle:   $outdir/q9bundle (kernel module + boot modules)"
 echo "  disk:     $outdir/disk.img ($(wc -c < "$outdir/disk.img" | tr -d ' ') bytes, RBF)"
 echo "  manifest: $manifest"

@@ -2,7 +2,7 @@
 #--------------------------------------------------------------------------------------------------
 # File:         run_x86_qemu.sh
 #
-# Description:  Boots a built pure Q9 x86 image (q9kernel.elf + bootfile + optional disk.img) in
+# Description:  Boots a built pure Q9 x86 image (Q9Boot + Q9 module bundle + optional disk.img) in
 #               qemu-system-i386. Without Q9X_INPUT it attaches COM1 interactively to the current
 #               terminal (exit QEMU with Ctrl-A X). With Q9X_INPUT it drives COM1 via named pipes
 #               with a hard timeout.
@@ -26,7 +26,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 imgdir=${1:-"$here/build"}
 [ -d /opt/homebrew/bin ] && PATH="/opt/homebrew/bin:$PATH"
 
-if [ ! -f "$imgdir/q9kernel.elf" ] || [ ! -f "$imgdir/bootfile" ]; then
+if [ ! -f "$imgdir/q9boot.elf" ] || [ ! -f "$imgdir/q9bundle" ]; then
     echo "Image missing in $imgdir; building first..." >&2
     sh "$here/mk_x86_image.sh" "$imgdir"
 fi
@@ -39,7 +39,7 @@ fi
 if [ -z "${Q9X_INPUT:-}" ]; then
     # shellcheck disable=SC2086
     exec qemu-system-i386 -machine pc -cpu qemu32 -m "${Q9X_QEMU_MEM:-64}" \
-        -kernel "$imgdir/q9kernel.elf" -initrd "$imgdir/bootfile" \
+        -kernel "$imgdir/q9boot.elf" -initrd "$imgdir/q9bundle" \
         $disk_opt -nographic -no-reboot
 fi
 
@@ -51,7 +51,7 @@ reader_pid=$!
 
 # shellcheck disable=SC2086
 qemu-system-i386 -machine pc -cpu qemu32 -m "${Q9X_QEMU_MEM:-64}" \
-    -kernel "$imgdir/q9kernel.elf" -initrd "$imgdir/bootfile" \
+    -kernel "$imgdir/q9boot.elf" -initrd "$imgdir/q9bundle" \
     $disk_opt -display none -serial "pipe:$work/com1" -no-reboot &
 qemu_pid=$!
 

@@ -41,7 +41,7 @@ cat "$work/com1.out" > "$work/serial.log" &
 reader_pid=$!
 
 qemu-system-i386 -machine pc -cpu qemu32 -m 64 \
-    -kernel "$work/q9kernel.elf" -initrd "$work/bootfile" \
+    -kernel "$work/q9boot.elf" -initrd "$work/q9bundle" \
     -drive "file=$work/disk.img,format=raw,if=ide,index=0,snapshot=on" \
     -display none -serial "pipe:$work/com1" -no-reboot &
 qemu_pid=$!

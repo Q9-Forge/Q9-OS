@@ -1,14 +1,15 @@
 # Reines Q9-x86-Image (`tools/image/x86/`)
 
-Baut und bootet ein zu 100 % aus eigenen Q9-Komponenten bestehendes 32-Bit-x86-System-Image (Multiboot-Kernel + Q9-Moduldirectory + Bootfile + RBF-IDE-Disk-Image) in `qemu-system-i386` — **ohne Fremd- oder Referenz-Binaries**.
+Baut und bootet ein zu 100 % aus eigenen Q9-Komponenten bestehendes 32-Bit-x86-System-Image (Multiboot-Q9Boot-Lader + geprüftes Q9-Kernel-/Modul-Bundle + RBF-IDE-Disk-Image) in `qemu-system-i386` — **ohne Fremd- oder Referenz-Binaries**.
 
-## Bestandteile (14 Q9-Module im Bootfile plus `kernel`-Modul in `q9kernel.elf` und RBF `disk.img`)
+## Bestandteile (Q9Boot lädt das `kernel`-Modul und 14 weitere Module aus `q9bundle`, plus RBF `disk.img`)
 
 | Komponente | Quelle | Rolle |
 |---|---|---|
-| `kernel` | Q9-Modulkopf in `kernel/kernel_x86/q9kernel.elf` | Laufendes Q9-Systemmodul für das x86-Kernelabbild |
+| `kernel` | `kernel/kernel_x86/kernel.mod`, zuerst in `q9bundle` | Dateiabbild wird geprüft und geladen; BSS wird separat reserviert und beim Einstieg gelöscht |
 | `platform` | `kernel/kernel_x86/platform.S` | x86-PIC/PIT-Plattformfunktionen als Q9-Systemmodul |
-| `q9kernel.elf` | `kernel/kernel_x86/` (`release`) | Multiboot-Kernelabbild; das eingebettete `kernel`-Modul wird beim Start gesucht und verlinkt |
+| `q9boot.elf` | `kernel/kernel_x86/q9boot/` | Multiboot-Lader; prüft Bundle und RAM-Karte, lädt das Kernel-Modul bei 1 MiB und übergibt die Steuerung |
+| `q9kernel.elf` | `kernel/kernel_x86/` (`release`) | Link-Abbild zur Erzeugung des flachen Q9-`kernel`-Moduls |
 | `init` | `tools/image/x86/init.S` | Systemkonfiguration (`ioman`, `/term`, `/dd`, `sysgo`) |
 | `ioman` | `ioman/ioman_common/` + `ioman/ioman_x86/` | Gemeinsamer IOMan-Kern mit x86-Einstiegscode |
 | `scf`, `sc16550`, `null` | `manager/scf/scf_common/` + `manager/scf/scf_x86/`, `driver/scf/` | SCF-Dateimanager + COM1-16550-UART + Null-Treiber |
@@ -25,7 +26,7 @@ Alle x86-Module werden mit `clang --target=i386-unknown-none-elf -fpie -fvisibil
 ## Verwendung
 
 ```sh
-# Image bauen (q9kernel.elf, bootfile, disk.img, bootfile.manifest)
+# Image bauen (q9boot.elf, q9bundle, bootfile, disk.img, bootfile.manifest)
 sh tools/image/x86/mk_x86_image.sh /tmp/q9x86-image
 
 # Interaktiv in QEMU mit IDE-RBF-Disk booten (QEMU mit Strg-A X beenden)
