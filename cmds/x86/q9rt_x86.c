@@ -24,16 +24,6 @@
 
 #pragma GCC visibility push(hidden)
 
-static uint16_t get16(const uint8_t *p, uint32_t off)
-{
-    return (uint16_t)(p[off] | ((uint16_t)p[off + 1U] << 8));
-}
-
-static uint32_t get32(const uint8_t *p, uint32_t off)
-{
-    return (uint32_t)get16(p, off) | ((uint32_t)get16(p, off + 2U) << 16);
-}
-
 static void put16(uint8_t *p, uint32_t off, uint16_t v)
 {
     p[off + 0U] = (uint8_t)(v & 0xFFU);
@@ -125,7 +115,7 @@ int32_t q9_open(const char *name, uint16_t mode)
     put32(b, Q9_IO_OPEN_NAME, (uint32_t)(uintptr_t)name);
     put16(b, Q9_IO_OPEN_MODE, mode);
     err = q9rt_syscall(b);
-    return err != 0U ? -(int32_t)err : (int32_t)get32(b, Q9_IO_OPEN_PATH);
+    return err != 0U ? -(int32_t)err : (int32_t)q9_getle32(b, Q9_IO_OPEN_PATH);
 }
 
 int32_t q9_create(const char *name, uint16_t mode, uint32_t perm)
@@ -138,7 +128,7 @@ int32_t q9_create(const char *name, uint16_t mode, uint32_t perm)
     put16(b, Q9_IO_CREATE_MODE, mode);
     put32(b, Q9_IO_CREATE_PERM, perm);
     err = q9rt_syscall(b);
-    return err != 0U ? -(int32_t)err : (int32_t)get32(b, Q9_IO_CREATE_PATH);
+    return err != 0U ? -(int32_t)err : (int32_t)q9_getle32(b, Q9_IO_CREATE_PATH);
 }
 
 int32_t q9_close(uint32_t path)
@@ -160,7 +150,7 @@ int32_t q9_dup(uint32_t path)
     pb_init(b, sizeof(b), Q9_IO_DUP, 1U, Q9_IO_DUP_SIZE);
     put32(b, Q9_IO_DUP_PATH, path);
     err = q9rt_syscall(b);
-    return err != 0U ? -(int32_t)err : (int32_t)get32(b, Q9_IO_DUP_NEW_PATH);
+    return err != 0U ? -(int32_t)err : (int32_t)q9_getle32(b, Q9_IO_DUP_NEW_PATH);
 }
 
 int32_t q9_read(uint32_t path, void *buf, uint32_t count)
@@ -173,7 +163,7 @@ int32_t q9_read(uint32_t path, void *buf, uint32_t count)
     put32(b, Q9_IO_READ_BUFFER, (uint32_t)(uintptr_t)buf);
     put32(b, Q9_IO_READ_COUNT, count);
     err = q9rt_syscall(b);
-    return err != 0U ? -(int32_t)err : (int32_t)get32(b, Q9_IO_READ_COUNT);
+    return err != 0U ? -(int32_t)err : (int32_t)q9_getle32(b, Q9_IO_READ_COUNT);
 }
 
 int32_t q9_readln(uint32_t path, void *buf, uint32_t count)
@@ -186,7 +176,7 @@ int32_t q9_readln(uint32_t path, void *buf, uint32_t count)
     put32(b, Q9_IO_READLN_BUFFER, (uint32_t)(uintptr_t)buf);
     put32(b, Q9_IO_READLN_COUNT, count);
     err = q9rt_syscall(b);
-    return err != 0U ? -(int32_t)err : (int32_t)get32(b, Q9_IO_READLN_COUNT);
+    return err != 0U ? -(int32_t)err : (int32_t)q9_getle32(b, Q9_IO_READLN_COUNT);
 }
 
 int32_t q9_write(uint32_t path, const void *buf, uint32_t count)
@@ -199,7 +189,7 @@ int32_t q9_write(uint32_t path, const void *buf, uint32_t count)
     put32(b, Q9_IO_WRITE_BUFFER, (uint32_t)(uintptr_t)buf);
     put32(b, Q9_IO_WRITE_COUNT, count);
     err = q9rt_syscall(b);
-    return err != 0U ? -(int32_t)err : (int32_t)get32(b, Q9_IO_WRITE_COUNT);
+    return err != 0U ? -(int32_t)err : (int32_t)q9_getle32(b, Q9_IO_WRITE_COUNT);
 }
 
 int32_t q9_writln(uint32_t path, const void *buf, uint32_t count)
@@ -212,7 +202,7 @@ int32_t q9_writln(uint32_t path, const void *buf, uint32_t count)
     put32(b, Q9_IO_WRITLN_BUFFER, (uint32_t)(uintptr_t)buf);
     put32(b, Q9_IO_WRITLN_COUNT, count);
     err = q9rt_syscall(b);
-    return err != 0U ? -(int32_t)err : (int32_t)get32(b, Q9_IO_WRITLN_COUNT);
+    return err != 0U ? -(int32_t)err : (int32_t)q9_getle32(b, Q9_IO_WRITLN_COUNT);
 }
 
 int32_t q9_seek(uint32_t path, uint32_t pos)
@@ -299,7 +289,7 @@ int32_t q9_load_module(const char *name, uint32_t mode, const void **head)
     put32(b, Q9X_LOAD_NAME, (uint32_t)(uintptr_t)name);
     put32(b, Q9X_LOAD_MODE, mode);
     err = q9rt_syscall(b);
-    if (!err && head) *head = (const void *)(uintptr_t)get32(b, Q9X_LOAD_HEAD);
+    if (!err && head) *head = (const void *)(uintptr_t)q9_getle32(b, Q9X_LOAD_HEAD);
     return err != 0U ? -(int32_t)err : 0;
 }
 
@@ -311,7 +301,7 @@ int32_t q9_fork_load(const char *name, const char *args, uint32_t length, uint16
         const void *head = 0;
         int32_t error = q9_load_module(name, Q9_EXEC | Q9_READ, &head);
         if (error) return error;
-        const char *leaf = (const char *)head + get32(head, Q9X_MH_NAME);
+        const char *leaf = (const char *)head + q9_getle32(head, Q9X_MH_NAME);
         pid = q9_fork(leaf, args, length, paths);
         (void)q9_unlink(head);
     }
@@ -330,7 +320,7 @@ int32_t q9_link(const char *name, uint16_t tylan, const void **head)
     if (err != 0U)
         return -(int32_t)err;
     if (head != 0)
-        *head = (const void *)(uintptr_t)get32(b, Q9X_LINK_HEAD);
+        *head = (const void *)(uintptr_t)q9_getle32(b, Q9X_LINK_HEAD);
     return 0;
 }
 
@@ -355,9 +345,9 @@ int32_t q9_time(uint32_t *seconds, uint32_t *ticks)
     if (err != 0U)
         return -(int32_t)err;
     if (seconds != 0)
-        *seconds = get32(b, Q9X_TIME_SECONDS);
+        *seconds = q9_getle32(b, Q9X_TIME_SECONDS);
     if (ticks != 0)
-        *ticks = get32(b, Q9X_TIME_TICKS);
+        *ticks = q9_getle32(b, Q9X_TIME_TICKS);
     return 0;
 }
 
@@ -385,7 +375,7 @@ int32_t q9_crc(const void *start, uint32_t count, uint32_t *accum)
     if (err != 0U)
         return -(int32_t)err;
     if (accum != 0)
-        *accum = get32(b, Q9X_CRC_ACCUM);
+        *accum = q9_getle32(b, Q9X_CRC_ACCUM);
     return 0;
 }
 
@@ -404,7 +394,7 @@ int32_t q9_fork(const char *name, const char *params, uint32_t parsize, uint16_t
     put16(b, Q9X_FORK_TYLAN, 0U);
     put16(b, Q9X_FORK_ORPHAN, 0U);
     err = q9rt_syscall(b);
-    return err != 0U ? -(int32_t)err : (int32_t)get32(b, Q9X_FORK_PROCID);
+    return err != 0U ? -(int32_t)err : (int32_t)q9_getle32(b, Q9X_FORK_PROCID);
 }
 
 int32_t q9_wait(uint32_t *status)
@@ -417,8 +407,8 @@ int32_t q9_wait(uint32_t *status)
     if (err != 0U)
         return -(int32_t)err;
     if (status != 0)
-        *status = get32(b, Q9X_WAIT_STATUS);
-    return (int32_t)get32(b, Q9X_WAIT_CHILD);
+        *status = q9_getle32(b, Q9X_WAIT_STATUS);
+    return (int32_t)q9_getle32(b, Q9X_WAIT_CHILD);
 }
 
 int32_t q9_sleep(uint32_t ticks)
@@ -454,9 +444,9 @@ int32_t q9_id(uint32_t *pid, uint16_t *prio)
     if (err != 0U)
         return -(int32_t)err;
     if (pid != 0)
-        *pid = get32(b, Q9X_ID_PROCID);
+        *pid = q9_getle32(b, Q9X_ID_PROCID);
     if (prio != 0)
-        *prio = get16(b, Q9X_ID_PRIORITY);
+        *prio = q9_getle16(b, Q9X_ID_PRIORITY);
     return 0;
 }
 
@@ -481,10 +471,10 @@ int32_t q9_gblkmp(Q9X_MemInfo *info)
     if (err != 0U)
         return -(int32_t)err;
     if (info != 0) {
-        info->granule = get32(b, Q9X_GBLKMP_MIN);
-        info->free_segs = get32(b, Q9X_GBLKMP_SEGS);
-        info->total_bytes = get32(b, Q9X_GBLKMP_TOTAL);
-        info->free_bytes = get32(b, Q9X_GBLKMP_FREE);
+        info->granule = q9_getle32(b, Q9X_GBLKMP_MIN);
+        info->free_segs = q9_getle32(b, Q9X_GBLKMP_SEGS);
+        info->total_bytes = q9_getle32(b, Q9X_GBLKMP_TOTAL);
+        info->free_bytes = q9_getle32(b, Q9X_GBLKMP_FREE);
     }
     return 0;
 }
@@ -499,7 +489,7 @@ int32_t q9_gmoddr(void *buf, uint32_t *count)
     put32(b, Q9X_GMODDR_COUNT, count != 0 ? *count : 0U);
     err = q9rt_syscall(b);
     if (count != 0)
-        *count = get32(b, Q9X_GMODDR_COUNT);
+        *count = q9_getle32(b, Q9X_GMODDR_COUNT);
     return err != 0U ? -(int32_t)err : 0;
 }
 
@@ -513,7 +503,7 @@ int32_t q9_gprdbt(void *buf, uint32_t *count)
     put32(b, Q9X_GPRDBT_COUNT, count != 0 ? *count : 0U);
     err = q9rt_syscall(b);
     if (count != 0)
-        *count = get32(b, Q9X_GPRDBT_COUNT);
+        *count = q9_getle32(b, Q9X_GPRDBT_COUNT);
     return err != 0U ? -(int32_t)err : 0;
 }
 
@@ -529,7 +519,7 @@ int32_t q9_gprdsc(uint32_t pid, uint32_t type, void *buf, uint32_t *count)
     put32(b, Q9X_GPRDSC_TYPE, type);
     err = q9rt_syscall(b);
     if (count != 0)
-        *count = get32(b, Q9X_GPRDSC_COUNT);
+        *count = q9_getle32(b, Q9X_GPRDSC_COUNT);
     return err != 0U ? -(int32_t)err : 0;
 }
 

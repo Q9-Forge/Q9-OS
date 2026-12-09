@@ -23,16 +23,6 @@
 
 #pragma GCC visibility push(hidden)
 
-static uint16_t get16(const uint8_t *p, uint32_t off)
-{
-    return (uint16_t)(p[off] | ((uint16_t)p[off + 1U] << 8));
-}
-
-static uint32_t get32(const uint8_t *p, uint32_t off)
-{
-    return (uint32_t)get16(p, off) | ((uint32_t)get16(p, off + 2U) << 16);
-}
-
 int32_t q9_main(void *state, const Q9X_ForkParam *fp)
 {
     uint8_t *buf = (uint8_t *)state;
@@ -53,10 +43,10 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
     q9_putln(Q9_PATH_STDOUT, "Module directory:");
     for (i = 0U; i + Q9X_MD_NODE_SIZE <= count; i += Q9X_MD_NODE_SIZE) {
         const uint8_t *node = buf + i;
-        uint32_t status = get32(node, Q9X_MD_STATUS);
-        const char *name = (const char *)(uintptr_t)get32(node, Q9X_MD_NAME);
-        uint32_t size = get32(node, Q9X_MD_SIZE);
-        uint16_t links = get16(node, Q9X_MD_LINKS);
+        uint32_t status = q9_getle32(node, Q9X_MD_STATUS);
+        const char *name = (const char *)(uintptr_t)q9_getle32(node, Q9X_MD_NAME);
+        uint32_t size = q9_getle32(node, Q9X_MD_SIZE);
+        uint16_t links = q9_getle16(node, Q9X_MD_LINKS);
 
         if ((status & Q9X_MDS_DIRECTORY) != 0U || name == 0)
             continue;

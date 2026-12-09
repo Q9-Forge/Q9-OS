@@ -31,16 +31,6 @@ static int is_space(char c)
     return c == ' ' || c == '\t' || c == '\r' || c == '\n';
 }
 
-static uint16_t le16(const uint8_t *p, uint32_t off)
-{
-    return (uint16_t)(p[off] | ((uint16_t)p[off + 1U] << 8));
-}
-
-static uint32_t le32(const uint8_t *p, uint32_t off)
-{
-    return (uint32_t)le16(p, off) | ((uint32_t)le16(p, off + 2U) << 16);
-}
-
 static int inspect_module(const uint8_t *mod, uint32_t avail)
 {
     uint16_t sync;
@@ -59,20 +49,20 @@ static int inspect_module(const uint8_t *mod, uint32_t avail)
         q9_putln(Q9_PATH_STDERR, "ident: image smaller than Q9 module header");
         return 1;
     }
-    sync = le16(mod, 0x00U);
+    sync = q9_getle16(mod, 0x00U);
     if (sync != Q9_MOD_SYNC) {
         q9_putln(Q9_PATH_STDERR, "ident: bad sync word (not a Q9 module)");
         return 1;
     }
-    size = le32(mod, 0x04U);
-    name_off = le32(mod, 0x0CU);
-    tylan = le16(mod, 0x12U);
-    attrev = le16(mod, 0x14U);
-    edit = le16(mod, 0x16U);
-    parity_word = le16(mod, 0x56U);
+    size = q9_getle32(mod, 0x04U);
+    name_off = q9_getle32(mod, 0x0CU);
+    tylan = q9_getle16(mod, 0x12U);
+    attrev = q9_getle16(mod, 0x14U);
+    edit = q9_getle16(mod, 0x16U);
+    parity_word = q9_getle16(mod, 0x56U);
 
     for (i = 0U; i < MOD_HDR_SIZE; i += 2U)
-        x ^= le16(mod, i);
+        x ^= q9_getle16(mod, i);
 
     if (name_off >= MOD_HDR_SIZE && name_off < avail)
         mname = (const char *)(mod + name_off);
@@ -156,7 +146,7 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
             q9_putln(Q9_PATH_STDERR, target);
             return 1;
         }
-        res = inspect_module((const uint8_t *)head, le32((const uint8_t *)head, 0x04U));
+        res = inspect_module((const uint8_t *)head, q9_getle32((const uint8_t *)head, 0x04U));
         (void)q9_unlink(head);
         return res;
     }

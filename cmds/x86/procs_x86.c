@@ -31,16 +31,6 @@ typedef struct {
 
 #pragma GCC visibility push(hidden)
 
-static uint16_t get16(const uint8_t *p, uint32_t off)
-{
-    return (uint16_t)(p[off] | ((uint16_t)p[off + 1U] << 8));
-}
-
-static uint32_t get32(const uint8_t *p, uint32_t off)
-{
-    return (uint32_t)get16(p, off) | ((uint32_t)get16(p, off + 2U) << 16);
-}
-
 int32_t q9_main(void *state, const Q9X_ForkParam *fp)
 {
     ProcsState *st = (ProcsState *)state;
@@ -74,14 +64,14 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
             continue;
         if (q9_gprdsc(pid, 1U, st->desc, &dlen) < 0)
             continue;
-        parent = get32(st->desc, Q9X_OD_PARENT);
-        prio = get16(st->desc, Q9X_OD_PRIORITY);
-        qch = (uint8_t)(get32(st->desc, Q9X_OD_QUEUE) & 0xFFU);
+        parent = q9_getle32(st->desc, Q9X_OD_PARENT);
+        prio = q9_getle16(st->desc, Q9X_OD_PRIORITY);
+        qch = (uint8_t)(q9_getle32(st->desc, Q9X_OD_QUEUE) & 0xFFU);
         if (qch < 32U || qch > 126U)
             qch = (uint8_t)'-';
         if (q9_gprdsc(pid, 2U, st->pdata, &plen) == 0 && plen >= 16U) {
             const Q9_ModuleHeader *mh =
-                (const Q9_ModuleHeader *)(uintptr_t)get32(st->pdata, Q9X_PDA_MODULE);
+                (const Q9_ModuleHeader *)(uintptr_t)q9_getle32(st->pdata, Q9X_PDA_MODULE);
             if (mh != 0 && mh->sync == Q9_MOD_SYNC)
                 mname = (const char *)mh + mh->name;
         }

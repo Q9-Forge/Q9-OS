@@ -88,6 +88,10 @@ int32_t q9_fork_load(const char *name, const char *args, uint32_t length, uint16
 int32_t q9_load_module(const char *name, uint32_t mode, const void **head);
 static inline int32_t q9_load(const char *name, uint32_t mode)
 { return q9_load_module(name, mode, 0); }
+static inline uint16_t q9_getle16(const uint8_t *p, uint32_t off)
+{ return (uint16_t)(p[off] | ((uint16_t)p[off + 1U] << 8)); }
+static inline uint32_t q9_getle32(const uint8_t *p, uint32_t off)
+{ return (uint32_t)q9_getle16(p, off) | ((uint32_t)q9_getle16(p, off + 2U) << 16); }
 int32_t q9_link(const char *name, uint16_t tylan, const void **head);
 int32_t q9_unlink(const void *head);
 int32_t q9_time(uint32_t *seconds, uint32_t *ticks);
