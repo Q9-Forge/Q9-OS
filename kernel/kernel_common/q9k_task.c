@@ -177,6 +177,7 @@ static uint32_t os_view_create(Q9X_Process *p)
     Q9X_PbPut32(p->os_desc, Q9X_OD_START,
                 Q9X_g.os_globals != NULL
                     ? Q9X_PbGet32(Q9X_g.os_globals, Q9X_OG_SECONDS) : 0U);
+    Q9X_PbPut32(p->os_desc, Q9X_OD_START_TICKS, Q9X_g.sched.ticks);
     Q9X_PbPut32(p->os_data, Q9X_PDA_MAIN_ID, p->id);
     Q9X_PbPut32(p->os_data, Q9X_PDA_USER, 0U);      /* superuser */
     /* Current and alternate module directory: those of the parent (the
@@ -1900,6 +1901,7 @@ uint32_t Q9X_TaskThreadCreate(uint8_t *block, uint32_t edition)
     Q9X_PbPut32(thread->os_desc, Q9X_OD_DATA, (uint32_t)main->os_data);
     Q9X_PbPut32(thread->os_desc, Q9X_OD_START,
                 Q9X_PbGet32(Q9X_g.os_globals, Q9X_OG_SECONDS));
+    Q9X_PbPut32(thread->os_desc, Q9X_OD_START_TICKS, Q9X_g.sched.ticks);
     Q9X_MdNodeUseDir((uint8_t *)Q9X_PbGet32(main->os_data, Q9X_PDA_EXEC_DIR), 1);
     Q9X_MdNodeUseDir((uint8_t *)Q9X_PbGet32(main->os_data, Q9X_PDA_DATA_DIR), 1);
     proc_table_set(thread->id, thread->os_desc);

@@ -35,6 +35,7 @@
 #define Q9X_OD_START         0x003CU    /* u32 system time (s) at creation */
 #define Q9X_OD_USER_TICKS    0x0040U    /* u32 ticks spent in user state */
 #define Q9X_OD_SYSTEM_TICKS  0x0044U    /* u32 ticks spent in system state */
+#define Q9X_OD_START_TICKS   0x0048U    /* u32 monotonic uptime ticks at creation */
 #define Q9X_OD_QUEUE_NEXT    0x004CU    /* u32 next process in a wait queue
                                            (semaphores) */
 #define Q9X_OD_QUEUE_PREV    0x0050U    /* u32 previous process there */
