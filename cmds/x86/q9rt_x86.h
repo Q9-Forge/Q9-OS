@@ -85,8 +85,9 @@ static inline int32_t q9_getopt(uint32_t path, char *buf)
 static inline int32_t q9_setopt(uint32_t path, char *buf)
 { return q9_setstat(path, 0U, buf); }
 int32_t q9_fork_load(const char *name, const char *args, uint32_t length, uint16_t paths);
-int32_t q9_load(const char *name, uint32_t mode);
 int32_t q9_load_module(const char *name, uint32_t mode, const void **head);
+static inline int32_t q9_load(const char *name, uint32_t mode)
+{ return q9_load_module(name, mode, 0); }
 int32_t q9_link(const char *name, uint16_t tylan, const void **head);
 int32_t q9_unlink(const void *head);
 int32_t q9_time(uint32_t *seconds, uint32_t *ticks);

@@ -303,9 +303,6 @@ int32_t q9_load_module(const char *name, uint32_t mode, const void **head)
     return err != 0U ? -(int32_t)err : 0;
 }
 
-int32_t q9_load(const char *name, uint32_t mode)
-{ return q9_load_module(name, mode, 0); }
-
 /* Fork a resident module or load it from disk, retaining only the child's link. */
 int32_t q9_fork_load(const char *name, const char *args, uint32_t length, uint16_t paths)
 {
