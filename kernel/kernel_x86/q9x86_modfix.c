@@ -21,6 +21,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+static uint32_t crc24_update(const uint8_t *data, size_t size, uint32_t crc)
+{
+    size_t i;
+    for (i = 0; i < size; ++i) {
+        unsigned int bit;
+        crc ^= (uint32_t)data[i] << 16;
+        for (bit = 0; bit < 8; ++bit)
+            crc = ((crc << 1) ^ ((crc & 0x00800000U) ? 0x00800063U : 0U)) & 0x00FFFFFFU;
+    }
+    return crc;
+}
+
 //-------------------------------------------------------------------------------------------------
 // Function:     main
 // Description:  Usage: q9x86_modfix <module-file>
@@ -36,6 +48,7 @@ int main(int argc, char **argv)
     uint16_t parity = 0;
     long size;
     long i;
+    uint32_t crc;
     FILE *file;
 
     if (argc != 2) {
@@ -58,6 +71,19 @@ int main(int argc, char **argv)
     }
     fclose(file);
 
+    /* Modules end with a zero byte followed by the complemented CRC-24. */
+    {
+        uint8_t *expanded = (uint8_t *)realloc(image, (size_t)size + 4U);
+        if (expanded == NULL) {
+            fprintf(stderr, "%s: allocation error\n", argv[1]);
+            free(image);
+            return 1;
+        }
+        image = expanded;
+    }
+    image[size] = 0;
+    size += 4;
+
     /* Patch header field size, then the parity word: complement of the XOR of the
      * other header words (XOR of all 44 words = $FFFF). */
     image[Q9X_MH_SIZE] = (uint8_t)size;
@@ -72,9 +98,16 @@ int main(int argc, char **argv)
     image[Q9X_MH_PARITY] = (uint8_t)parity;
     image[Q9X_MH_PARITY + 1U] = (uint8_t)(parity >> 8);
 
+    crc = crc24_update(image, (size_t)size - 4U, 0x00FFFFFFU);
+    crc = crc24_update(image + size - 4U, 1U, crc) ^ 0x00FFFFFFU;
+    image[size - 3] = (uint8_t)(crc >> 16);
+    image[size - 2] = (uint8_t)(crc >> 8);
+    image[size - 1] = (uint8_t)crc;
+
     if (Q9X_ValidateModule(image, (uint32_t)size, &info) != Q9X_MODULE_OK ||
         Q9X_ModuleName(image, (uint32_t)size, name, sizeof(name))
-            != Q9X_MODULE_OK) {
+            != Q9X_MODULE_OK ||
+        crc24_update(image, (size_t)size, 0x00FFFFFFU) != 0x00800FE3U) {
         fprintf(stderr, "%s: not a valid module after fix-up\n", argv[1]);
         return 1;
     }

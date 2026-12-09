@@ -13,6 +13,32 @@ def symbols(elf):
             if len(row.split()) == 3 and row.split()[0].isalnum()}
 
 
+def crc24(data):
+    crc = 0xFFFFFF
+    for value in data:
+        crc ^= value << 16
+        for _ in range(8):
+            crc = ((crc << 1) ^ (0x800063 if crc & 0x800000 else 0)) & 0xFFFFFF
+    return crc
+
+
+def load_span(image, segments, start, size):
+    result = bytearray(size)
+    end = start + size
+    for offset, address, file_size in segments:
+        lo, hi = max(start, address), min(end, address + file_size)
+        if lo < hi:
+            result[lo-start:hi-start] = image[offset+lo-address:offset+hi-address]
+    return result
+
+
+def file_offset_for(segments, address, size):
+    for offset, base, file_size in segments:
+        if base <= address and address + size <= base + file_size:
+            return offset + address - base
+    raise SystemExit("kernel module trailer is not in a loadable ELF segment")
+
+
 def main(path, flat_path=None, memory_path=None):
     elf = Path(path)
     image = bytearray(elf.read_bytes())
@@ -28,16 +54,14 @@ def main(path, flat_path=None, memory_path=None):
     if size < 0x58 + 7:
         raise SystemExit("embedded kernel module is too small")
 
-    file_offset = None
+    segments = []
     for index in range(phnum):
         offset = phoff + index * phentsize
         p_type, p_offset, p_vaddr, _, p_filesz, _, _, _ = struct.unpack_from(
             "<IIIIIIII", image, offset)
-        if p_type == 1 and p_vaddr <= start and start + 0x58 <= p_vaddr + p_filesz:
-            file_offset = p_offset + start - p_vaddr
-            break
-    if file_offset is None:
-        raise SystemExit("kernel module header is not in a loadable ELF segment")
+        if p_type == 1:
+            segments.append((p_offset, p_vaddr, p_filesz))
+    file_offset = file_offset_for(segments, start, 0x58)
 
     header = bytearray(image[file_offset:file_offset + 0x58])
     struct.pack_into("<I", header, 4, size)
@@ -60,29 +84,19 @@ def main(path, flat_path=None, memory_path=None):
     if xor != 0xFFFF:
         raise SystemExit("embedded kernel module parity failed")
     image[file_offset:file_offset + 0x58] = header
+    module = load_span(image, segments, start, size)
+    if module[-4] != 0:
+        raise SystemExit("kernel module CRC trailer must start with zero")
+    crc = crc24(module[:-4] + b"\x00") ^ 0xFFFFFF
+    module[-3:] = bytes((crc >> 16, (crc >> 8) & 0xFF, crc & 0xFF))
+    if crc24(module) != 0x800FE3:
+        raise SystemExit("kernel module CRC failed validation")
+    crc_offset = file_offset_for(segments, end - 4, 4)
+    image[crc_offset:crc_offset + 4] = module[-4:]
     elf.write_bytes(image)
     if flat_path:
-        flat_size = size
-        flat = bytearray(flat_size)
-        for index in range(phnum):
-            offset = phoff + index * phentsize
-            p_type, p_offset, p_vaddr, _, p_filesz, _, _, _ = struct.unpack_from(
-                "<IIIIIIII", image, offset)
-            if p_type != 1 or p_filesz == 0:
-                continue
-            lo, hi = max(start, p_vaddr), min(memory_end, p_vaddr + p_filesz)
-            if lo < hi:
-                flat[lo-start:hi-start] = image[p_offset+lo-p_vaddr:p_offset+hi-p_vaddr]
-        h = bytearray(flat[:0x58])
-        struct.pack_into("<I", h, 4, flat_size)
-        struct.pack_into("<H", h, 0x56, 0)
-        parity = 0
-        for (word,) in struct.iter_unpack("<H", h):
-            parity ^= word
-        struct.pack_into("<H", h, 0x56, parity ^ 0xFFFF)
-        flat[:0x58] = h
-        Path(flat_path).write_bytes(flat)
-        print(f"wrote standalone kernel module ({flat_size} bytes)")
+        Path(flat_path).write_bytes(module)
+        print(f"wrote standalone kernel module ({size} bytes)")
     if memory_path:
         Path(memory_path).write_text(f"{memory_end - start}\n")
     print(f"sealed kernel module header ({size} bytes)")

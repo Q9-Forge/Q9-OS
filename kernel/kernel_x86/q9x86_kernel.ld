@@ -37,6 +37,12 @@ SECTIONS
     .data : ALIGN(16) {
         *(.data .data.*)
     }
+    /* The Q9 module trailer is a reserved zero byte and a CRC-24. Q9Boot and
+     * ident expect this standard trailer before the kernel's out-of-module BSS. */
+    .q9crc : ALIGN(1) {
+        __kernel_crc = .;
+        LONG(0)
+    }
     __kernel_file_end = .;
 
     /* Zeroed by _start; also holds the boot stack. */

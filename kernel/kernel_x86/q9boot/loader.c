@@ -16,14 +16,20 @@ typedef struct __attribute__((packed)) { uint32_t size; uint64_t base,length; ui
 static struct q9x_boot_handoff handoff;
 static void bytes_copy(uint8_t *d,const uint8_t*s,uint32_t n){while(n--)*d++=*s++;}
 static uint32_t string_size(const char *s){uint32_t n=0;if(!s)return 0;do{++n;}while(*s++);return n;}
+static uint32_t crc24_update(const uint8_t *p,uint32_t n,uint32_t crc)
+{uint32_t i;for(i=0;i<n;i++){unsigned int bit;crc^=(uint32_t)p[i]<<16;for(bit=0;bit<8;bit++)crc=((crc<<1)^((crc&0x800000U)?0x800063U:0U))&0xffffffU;}return crc;}
 static uint32_t seal_check(const uint8_t *p,uint32_t remain,uint32_t *size,uint32_t *entry){
  uint32_t n,i,name;uint16_t x=0;if(remain<0x58||p[0]!=0xfc||p[1]!=0x4a)return 0;
  n=(uint32_t)p[4]|((uint32_t)p[5]<<8)|((uint32_t)p[6]<<16)|((uint32_t)p[7]<<24);
- if(n<0x58||n>remain)return 0;for(i=0;i<0x58;i+=2)x^=(uint16_t)p[i]|((uint16_t)p[i+1]<<8);if(x!=0xffff)return 0;
+ if(n<0x5c||n>remain)return 0;for(i=0;i<0x58;i+=2)x^=(uint16_t)p[i]|((uint16_t)p[i+1]<<8);if(x!=0xffff)return 0;
  name=(uint32_t)p[0x0c]|((uint32_t)p[0x0d]<<8)|((uint32_t)p[0x0e]<<16)|((uint32_t)p[0x0f]<<24);
  if(name<0x58||name>=n)return 0;for(i=name;i<n&&p[i];++i){}if(i==n)return 0;
  *entry=(uint32_t)p[0x24]|((uint32_t)p[0x25]<<8)|((uint32_t)p[0x26]<<16)|((uint32_t)p[0x27]<<24);
- if((*entry&&(*entry<0x58||*entry>=n))||(!p[0x12]&&!p[0x13]))return 0;*size=n;return 1;
+ if((*entry&&(*entry<0x58||*entry>=n))||(!p[0x12]&&!p[0x13])||
+    p[n-4]!=0||crc24_update(p,n,0xffffffU)!=0x800fe3U)
+  return 0;
+ *size=n;
+ return 1;
 }
 static int add_ram(uint32_t a,uint32_t b){a=(a+15)&~15U;b&=~15U;return b<=a||q9_boot_memory_add(&handoff.memory,0,a,0,b-a,Q9_BOOT_RAM_BYTE,0);}
 void q9boot_main(uint32_t sig,uint32_t addr){
