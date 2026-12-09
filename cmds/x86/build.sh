@@ -60,9 +60,22 @@ build_prog() {
         -DQ9X_MOD_DATA="$data_sz" \
         -DQ9X_MOD_STACK="$stack_sz" \
         -c "$here/q9rt_x86_entry.S" -o "$OUT/${name}_entry.o"
-    "$cc" $cflags -c "$here/$src" -o "$OUT/${name}.o"
-    "$LD" -m elf_i386 -static -T "$here/q9prog_x86.ld" --emit-relocs \
-        -o "$OUT/${name}.elf" "$OUT/${name}_entry.o" "$OUT/q9rt_x86.o" "$OUT/${name}.o"
+    if [ "$name" = q9sh ]; then
+        "$cc" $cflags -DQ9SH_X86_RUNTIME -DQ9SH_NO_NATIVE_MAIN \
+            -DQ9SH_PLATFORM_NAME=\"x86\" -c "$repo/cmds/q9sh/q9sh.c" -o "$OUT/q9sh.o"
+        "$cc" $cflags -c "$here/q9sh_adapter.c" -o "$OUT/q9sh_adapter.o"
+        "$cc" $cflags -c "$repo/cmds/lib/q9param.c" -o "$OUT/q9param.o"
+    else
+        "$cc" $cflags -c "$here/$src" -o "$OUT/${name}.o"
+    fi
+    if [ "$name" = q9sh ]; then
+        "$LD" -m elf_i386 -static -T "$here/q9prog_x86.ld" --emit-relocs \
+            -o "$OUT/${name}.elf" "$OUT/${name}_entry.o" "$OUT/q9rt_x86.o" \
+            "$OUT/${name}.o" "$OUT/q9sh_adapter.o" "$OUT/q9param.o"
+    else
+        "$LD" -m elf_i386 -static -T "$here/q9prog_x86.ld" --emit-relocs \
+            -o "$OUT/${name}.elf" "$OUT/${name}_entry.o" "$OUT/q9rt_x86.o" "$OUT/${name}.o"
+    fi
     if llvm-readelf -r "$OUT/${name}.elf" | grep -E "R_386_(32|RELATIVE|GLOB_DAT|JUMP_SLOT|GOT32|GOT32X) " ; then
         echo "cmds/x86/$name: absolute relocations or GOT entries found" >&2
         exit 1
@@ -72,7 +85,7 @@ build_prog() {
 }
 
 build_prog sysgo  sysgo_x86.c  256  8192
-build_prog q9sh   q9sh_x86.c   4096 8192
+build_prog q9sh   shared       8192 8192
 build_prog login  login_x86.c  256  4096
 build_prog tsmon  tsmon_x86.c  256  4096
 

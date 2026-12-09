@@ -69,7 +69,7 @@ esac
 target="--target=i386-unknown-none-elf -march=i386"
 cflags="$target -std=c11 -O2 -g -ffreestanding -fno-builtin -fno-pic \
 -fno-stack-protector -fno-asynchronous-unwind-tables -mgeneral-regs-only \
--Wall -Wextra -Werror -I$srcdir/port -I$srcdir -I$srcdir/../kernel_common $defs"
+-Wall -Wextra -Werror -I$srcdir/port -I$srcdir -I$srcdir/../kernel_common -I$srcdir/../../include $defs"
 asflags="$target -I$srcdir"
 
 common_c_sources="q9k_bootinfo q9k_main q9k_fmt q9k_string q9k_trap

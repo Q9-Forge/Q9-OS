@@ -21,7 +21,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9k_lock.h"
-#include "q9k_errno.h"
+#include "q9errno.h"
 #include "q9x86_port.h"
 #include "q9k_osproc.h"
 #include "q9k_svcnum.h"

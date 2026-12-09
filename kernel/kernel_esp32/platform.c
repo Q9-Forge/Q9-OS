@@ -5,7 +5,7 @@
 #include "q9k_console.h"
 #include "q9k_fmt.h"
 #include "q9k_sysglob.h"
-#include "q9k_errno.h"
+#include "q9errno.h"
 #include "q9k_string.h"
 static struct q9e_platform_ops ops;
 static const uint8_t *platform_module;

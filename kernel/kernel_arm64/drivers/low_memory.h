@@ -2,7 +2,7 @@
 #ifndef Q9A_LOW_MEMORY_H
 #define Q9A_LOW_MEMORY_H
 #include "q9k_arena.h"
-#include "q9k_errno.h"
+#include "q9errno.h"
 static inline uint32_t q9a_allocate_below(Q9X_Arena *arena,size_t *size,void **block,uintptr_t limit)
 {
     if(!arena || !size || !block || !*size || *size>SIZE_MAX-15) return Q9_ERR_PARAM;

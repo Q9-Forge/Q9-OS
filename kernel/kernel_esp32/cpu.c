@@ -3,7 +3,7 @@
 #include "q9k_console.h"
 #include "q9k_fmt.h"
 #include "q9k_sysglob.h"
-#include "q9k_errno.h"
+#include "q9errno.h"
 #include "q9k_task.h"
 #include "q9k_osproc.h"
 uint32_t q9e_mode, q9e_kernel_stack;

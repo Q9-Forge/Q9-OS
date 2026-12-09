@@ -5,7 +5,7 @@
 #include "../kernel_common/boot_memory.h"
 #include "cpu.h"
 #include "../kernel_common/q9k_console.h"
-#include "../kernel_common/q9k_errno.h"
+#include "q9errno.h"
 #include "../kernel_common/boot_memory.h"
 static inline void Q9X_PlatformBanner(void)
 { Q9X_KPrintf("\nQ9-OS/ESP32\n"); }

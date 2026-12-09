@@ -24,7 +24,7 @@ testdir=$(cd "$(dirname "$0")" && pwd)
 srcdir=$(cd "$testdir/.." && pwd)
 outdir=${1:-"$srcdir/build/host"}
 cc=${CC:-cc}
-cflags="-std=c11 -Wall -Wextra -Werror -pedantic -DQ9X_HOSTED -I$srcdir/port -I$srcdir -I$srcdir/../kernel_common"
+cflags="-std=c11 -Wall -Wextra -Werror -pedantic -DQ9X_HOSTED -I$srcdir/port -I$srcdir -I$srcdir/../kernel_common -I$srcdir/../../include"
 
 mkdir -p "$outdir"
 

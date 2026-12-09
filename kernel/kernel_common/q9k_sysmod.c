@@ -17,7 +17,7 @@
 
 #include "q9k_console.h"
 #include "q9x86_port.h"
-#include "q9k_errno.h"
+#include "q9errno.h"
 #include "q9k_sysglob.h"
 
 #define NAME_MAX_LENGTH  32U    /* longest module name in a list */

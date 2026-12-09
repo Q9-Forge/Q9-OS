@@ -290,6 +290,12 @@ int32_t q9_setstat(uint32_t path, uint16_t code, const void *param)
     return err != 0U ? -(int32_t)err : 0;
 }
 
+int32_t q9_getopt(uint32_t path, char *buf)
+{ return q9_getstat(path, 0U, buf); }
+
+int32_t q9_setopt(uint32_t path, char *buf)
+{ return q9_setstat(path, 0U, buf); }
+
 int32_t q9_load_module(const char *name, uint32_t mode, const void **head)
 {
     uint8_t b[Q9X_PB_MAXSIZE];

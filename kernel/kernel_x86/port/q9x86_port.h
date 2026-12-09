@@ -4,7 +4,7 @@
 #include "q9x86_cpu.h"
 #include "q9x86_console.h"
 #include "q9x86_config.h"
-#include "q9x86_errno.h"
+#include "q9errno.h"
 #include "../kernel_common/boot_memory.h"
 static inline uint32_t Q9X_PortMemoryInit(const struct q9_boot_memory *memory)
 { (void)memory; return Q9_ERR_OK; }

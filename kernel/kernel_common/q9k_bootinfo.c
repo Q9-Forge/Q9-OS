@@ -2,7 +2,7 @@
 #include "q9k_boot.h"
 #include "q9x86_port.h"
 #include "q9k_sysglob.h"
-#include "q9k_errno.h"
+#include "q9errno.h"
 #include "../kernel_common/boot_arena.h"
 uint32_t Q9X_BootInfoInit(uint32_t signature,uint32_t address)
 {

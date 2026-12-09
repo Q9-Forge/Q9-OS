@@ -13,7 +13,7 @@ Baut und bootet ein zu 100 % aus eigenen Q9-Komponenten bestehendes 32-Bit-x86-S
 | `pipeman` | `manager/pipe/pipe_x86/` | Pipe-Dateimanager (`/pipe` anonyme & benannte FIFOs) |
 | `rbf`, `ata` | `manager/rbf/rbf_x86/`, `driver/rbf/ata_x86/` | RBF-Dateimanager + IDE/ATA-PIO-LBA28-Blocktreiber |
 | `term`, `null`, `pipe`, `dd` | `tools/image/x86/desc_*.S` | Gerätedeskriptoren (`/term`, `/null`, `/pipe`, `/dd`) |
-| `sysgo`, `q9sh` | `cmds/x86/` | Erster Prozess + interaktive Q9-Shell (Pipes, `chd`, `Q$Load`) |
+| `sysgo`, `q9sh` | `cmds/x86/`-Laufzeit + gemeinsame `cmds/q9sh/q9sh.c` | Erster Prozess + interaktive Q9-Shell (Pipes, `chd`, `Q$Load`) |
 | `echo`, `mdir`, `mfree`, `procs` | `cmds/x86/` | Systemkommandos |
 | `dir`, `list`, `copy`, `del`, `makdir` | `cmds/x86/` | RBF-Datei- und Verzeichniskommandos |
 | `disk.img` (`/dd/CMDS/`, `/dd/SYS/`) | `tools/image/x86/mk_rbf_disk.py` | 2-MiB-Q9-RBF-IDE-Disk-Image (`hello`, `ident`, `date`, `tmode`, `login`, `tsmon`, `startup`, `password`, `motd`) |

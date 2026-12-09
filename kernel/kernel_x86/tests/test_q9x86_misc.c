@@ -17,7 +17,7 @@
 
 #include "q9x86_fmt.h"
 #include "q9x86_syscall.h"
-#include "q9x86_errno.h"
+#include "q9errno.h"
 
 #include <assert.h>
 #include <string.h>

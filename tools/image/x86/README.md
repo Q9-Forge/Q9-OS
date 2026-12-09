@@ -13,7 +13,7 @@ Builds and boots a 100% Q9-native 32-bit x86 system image (Multiboot kernel + bo
 | `pipeman` | `manager/pipe/pipe_x86/` | Pipe file manager (`/pipe` anonymous & named FIFOs) |
 | `rbf`, `ata` | `manager/rbf/rbf_x86/`, `driver/rbf/ata_x86/` | RBF file manager + IDE/ATA PIO LBA28 block driver |
 | `term`, `null`, `pipe`, `dd` | `tools/image/x86/desc_*.S` | Device descriptors (`/term`, `/null`, `/pipe`, `/dd`) |
-| `sysgo`, `q9sh` | `cmds/x86/` | First user process + interactive Q9 shell (pipes, `chd`, `Q$Load`) |
+| `sysgo`, `q9sh` | `cmds/x86/` runtime + shared `cmds/q9sh/q9sh.c` | First user process + interactive Q9 shell (pipes, `chd`, `Q$Load`) |
 | `echo`, `mdir`, `mfree`, `procs` | `cmds/x86/` | Core system utilities |
 | `dir`, `list`, `copy`, `del`, `makdir` | `cmds/x86/` | RBF file & directory utilities |
 | `disk.img` (`/dd/CMDS/`, `/dd/SYS/`) | `tools/image/x86/mk_rbf_disk.py` | 2 MiB Q9 RBF IDE disk image (`hello`, `ident`, `date`, `tmode`, `login`, `tsmon`, `startup`, `password`, `motd`) |

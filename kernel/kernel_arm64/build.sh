@@ -62,7 +62,7 @@ for source in "$here/main.c" "$here/runtime.c" "$here/context.S" "$here/entry.S"
     name=$(basename "$source"); name=${name%.*}
     "$cc" --target=aarch64-none-elf -mcpu=cortex-a72 -std=c11 -O2 -g \
         -ffreestanding -fno-builtin -fno-stack-protector -fpie -fvisibility=hidden -fno-jump-tables \
-        $kernel_defs -DQ9X_MODULE_SYNC=0xFF79U -mgeneral-regs-only -mstrict-align -Wall -Wextra -Werror -I"$common" \
+        $kernel_defs -DQ9X_MODULE_SYNC=0xFF79U -mgeneral-regs-only -mstrict-align -Wall -Wextra -Werror -I"$common" -I"$here/../../include" \
         -c "$source" -o "$out/$name.o"
 done
 # Paths are passed as distinct arguments, including workspaces with spaces.

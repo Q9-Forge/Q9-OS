@@ -117,8 +117,14 @@ build('sysgo',[ROOT/'cmds/esp32/entry.S',ROOT/'cmds/x86/q9rt_x86.c',ROOT/'cmds/x
 # Command link addresses are ELF origins only; QXR1 carries their relocations.
 next_offset=0x230000
 disk_commands=True
-for name,data in [('q9sh',4096),('login',256),('tsmon',256)]:
- build(name,[ROOT/'cmds/esp32/entry.S',ROOT/'cmds/x86/q9rt_x86.c',ROOT/f'cmds/x86/{name}_x86.c'],data=data,stack=8192,extra=session_flags)
+for name,data in [('q9sh',8192),('login',256),('tsmon',256)]:
+ if name=='q9sh':
+  sources=[ROOT/'cmds/esp32/entry.S',ROOT/'cmds/x86/q9rt_x86.c',ROOT/'cmds/lib/q9param.c',ROOT/'cmds/x86/q9sh_adapter.c',ROOT/'cmds/q9sh/q9sh.c']
+  extra=session_flags+['-DQ9SH_X86_RUNTIME','-DQ9SH_NO_NATIVE_MAIN','-DQ9SH_PLATFORM_NAME=\"ESP32\"']
+ else:
+  sources=[ROOT/'cmds/esp32/entry.S',ROOT/'cmds/x86/q9rt_x86.c',ROOT/f'cmds/x86/{name}_x86.c']
+  extra=session_flags
+ build(name,sources,data=data,stack=8192,extra=extra)
 tool_manifest=json.loads((TOOLS/'ports/common/commands.json').read_text())
 for name,item in tool_manifest.items():
  build(name,[ROOT/'cmds/esp32/tools_entry.S',ROOT/'cmds/x86/q9rt_x86.c',TOOLS/'ports/esp32/start.c',TOOLS/'ports/esp32/runtime.c',TOOLS/'ports/esp32/arithmetic.c',TOOLS/item['source']],data=18700 if name=='dir' else 4096 if name=='debug' else 512,stack=8192 if name in ('echo','mdir','mfree','procs','date','tmode','dir','list','copy','del','makdir','ident','sleep') else min(item.get('stack',16384),16384),extra=['-D__Q9_XTENSA__','-ffixed-a12','-I'+str(TOOLS/'ports/esp32/include'),'-I'+str(TOOLS/'ports/arm64/include'),'-I'+str(ROOT/'kernel/kernel_arm64'),'-I'+str(ROOT/'cmds/x86'),f'-DQ9E_TOOL_NAME="{name}"'])

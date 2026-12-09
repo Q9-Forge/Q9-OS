@@ -11,7 +11,7 @@ source.write_text(r'''
 #include <stdlib.h>
 #include <string.h>
 #include "q9k_arena.h"
-#include "q9k_errno.h"
+#include "q9errno.h"
 static Q9X_Arena state,*arena=&state;
 static unsigned int calls;
 static uint32_t module_alloc(size_t *size,void **data) { calls++;return Q9X_ArenaAlloc(arena,size,data); }
@@ -46,5 +46,5 @@ int main(void) {
 }
 ''')
 subprocess.run([os.environ.get('Q9A_HOST_CC','cc'),'-std=c11','-Wall','-Wextra','-Werror','-fsanitize=address,undefined','-g',
- '-I'+str(root),'-I'+str(root.parent/'kernel_common'),str(source),str(root.parent/'kernel_common/q9k_arena.c'),'-o',str(out/'check')],check=True)
+ '-I'+str(root),'-I'+str(root.parent/'kernel_common'),'-I'+str(root.parent.parent/'include'),str(source),str(root.parent/'kernel_common/q9k_arena.c'),'-o',str(out/'check')],check=True)
 subprocess.run([str(out/'check')],check=True)

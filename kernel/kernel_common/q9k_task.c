@@ -24,7 +24,7 @@
 #include "q9k_alarm.h"
 #include "q9k_console.h"
 #include "q9k_debug.h"
-#include "q9k_errno.h"
+#include "q9errno.h"
 #include "q9k_event.h"
 #include "q9k_lock.h"
 #include "q9k_mdnode.h"

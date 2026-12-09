@@ -20,7 +20,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9k_sema.h"
-#include "q9k_errno.h"
+#include "q9errno.h"
 #include "q9k_osproc.h"
 #include "q9k_svcnum.h"
 #include "q9k_sysglob.h"

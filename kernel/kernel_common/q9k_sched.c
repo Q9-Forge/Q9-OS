@@ -17,7 +17,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9k_proc.h"
-#include "q9k_errno.h"
+#include "q9errno.h"
 
 /* Interrupt nesting of a process inside a service (system state). */
 #define IN_SERVICE_DEPTH 1U

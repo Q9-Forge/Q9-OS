@@ -19,7 +19,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9k_syscall.h"
-#include "q9k_errno.h"
+#include "q9errno.h"
 
 #include <stddef.h>
 

@@ -3,7 +3,7 @@
 #include "boot_info.h"
 #include "boot_modules.h"
 #include "q9k_arena.h"
-#include "q9k_errno.h"
+#include "q9errno.h"
 #include "q9k_string.h"
 #include "../kernel_common/boot_arena.h"
 

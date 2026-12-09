@@ -20,7 +20,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9k_event.h"
-#include "q9k_errno.h"
+#include "q9errno.h"
 #include "q9x86_port.h"
 #include "q9k_osproc.h"
 #include "q9k_string.h"

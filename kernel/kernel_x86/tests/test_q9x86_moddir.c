@@ -15,7 +15,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_moddir.h"
-#include "q9x86_errno.h"
+#include "q9errno.h"
 
 #include <assert.h>
 #include <string.h>

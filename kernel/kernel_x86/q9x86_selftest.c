@@ -17,7 +17,7 @@
 
 #include "q9x86_console.h"
 #include "q9x86_cpu.h"
-#include "q9x86_errno.h"
+#include "q9errno.h"
 #include "q9x86_sysglob.h"
 #include "q9x86_task.h"
 

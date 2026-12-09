@@ -22,7 +22,7 @@
 
 #include "q9k_info.h"
 #include "q9k_config.h"
-#include "q9k_errno.h"
+#include "q9errno.h"
 #include "crc24.h"
 #include "q9k_moddir.h"
 #include "q9k_module.h"

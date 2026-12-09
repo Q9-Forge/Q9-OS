@@ -21,7 +21,7 @@
 
 #include "q9k_mdnode.h"
 #include "q9k_config.h"
-#include "q9k_errno.h"
+#include "q9errno.h"
 #include "q9k_moddir.h"
 #include "q9k_osproc.h"
 #include "q9k_string.h"

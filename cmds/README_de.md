@@ -7,7 +7,7 @@ Programme der Startkette und des Systems, gebaut nur mit der QCC-Kette und der Q
 | Programm | Quelle | Aufgabe |
 |---|---|---|
 | `sysgo` | `sysgo/sysgo.c` | erster Benutzerprozess: führt `SYS/startup` aus (bash oder q9sh nach dem ersten Zeichen), dann die Konsolen-Shell, die bei Ende neu startet |
-| `q9sh` | `q9sh/q9sh.c` | Shell für Prozedurdateien: Umleitungen, Pipes, Umgebung, Optionen, eingebaute Befehle |
+| `q9sh` | `q9sh/q9sh.c` | gemeinsame Shell für Prozedurdateien: Umleitungen, Pipes, Umgebung, Optionen, eingebaute Befehle |
 | `tsmon` | `tsmon/tsmon.c` | wartet an einem Terminal auf Return und startet `login` |
 | `login` | `login/login.c` | prüft Name und Passwort gegen `SYS/password`, setzt Benutzer, Priorität und Verzeichnisse, startet die Shell des Kontos |
 | `su` | `login/login.c` (`Q9_SU`) | startet eine Shell als anderer Benutzer |

@@ -7,7 +7,7 @@ Programs of the start chain and the system, built with the QCC chain and the Q9 
 | Program | Source | Task |
 |---|---|---|
 | `sysgo` | `sysgo/sysgo.c` | first user process: runs `SYS/startup` (bash or q9sh by its first character), then the console shell, restarted when it ends |
-| `q9sh` | `q9sh/q9sh.c` | shell for procedure files: redirection, pipes, environment, options, built-in commands |
+| `q9sh` | `q9sh/q9sh.c` | shared shell for procedure files: redirection, pipes, environment, options, built-in commands |
 | `tsmon` | `tsmon/tsmon.c` | waits on a terminal for a carriage return and starts `login` |
 | `login` | `login/login.c` | checks name and password against `SYS/password`, sets user, priority and directories, starts the account shell |
 | `su` | `login/login.c` (`Q9_SU`) | starts a shell as another user |

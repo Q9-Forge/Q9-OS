@@ -4,7 +4,7 @@
 #define Q9_BOOT_ARENA_H
 #include "boot_memory.h"
 #include "q9k_arena.h"
-#include "q9k_errno.h"
+#include "q9errno.h"
 Q9_BOOT_FN uint32_t q9_boot_arena_import_caps(Q9X_Arena *arena,
     const struct q9_boot_memory *memory, unsigned long alignment, unsigned long capability)
 {

@@ -26,7 +26,7 @@
 
 #include "q9k_debug.h"
 #include "q9k_console.h"
-#include "q9k_errno.h"
+#include "q9errno.h"
 #include "q9k_module.h"
 #include "q9k_moddir.h"
 #include "q9k_osproc.h"

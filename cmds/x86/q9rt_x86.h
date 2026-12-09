@@ -24,6 +24,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "q9errno.h"
 
 #define Q9_READ         1U
 #define Q9_WRITE        2U
@@ -34,13 +35,6 @@
 #define Q9_PATH_STDIN   0U
 #define Q9_PATH_STDOUT  1U
 #define Q9_PATH_STDERR  2U
-
-#define Q9_ERR_OK       0U
-#define Q9_ERR_EOF      0xD3U
-#define Q9_ERR_PNNF     0xD8U
-#define Q9_ERR_CEF      0xDAU
-#define Q9_ERR_MNF      0xDDU
-#define Q9_ERR_NEMOD    0xEAU
 
 #pragma GCC visibility push(hidden)
 
@@ -86,6 +80,8 @@ int32_t q9_makdir(const char *name, uint16_t mode, uint32_t perm);
 int32_t q9_delete(const char *name, uint16_t mode);
 int32_t q9_getstat(uint32_t path, uint16_t code, void *param);
 int32_t q9_setstat(uint32_t path, uint16_t code, const void *param);
+int32_t q9_getopt(uint32_t path, char *buf);
+int32_t q9_setopt(uint32_t path, char *buf);
 int32_t q9_fork_load(const char *name, const char *args, uint32_t length, uint16_t paths);
 int32_t q9_load(const char *name, uint32_t mode);
 int32_t q9_load_module(const char *name, uint32_t mode, const void **head);

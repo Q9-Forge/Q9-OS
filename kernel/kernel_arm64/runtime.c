@@ -14,7 +14,7 @@
 #include "drivers/profile.h"
 #include "q9k_arena.h"
 #include "q9k_moddir.h"
-#include "q9k_errno.h"
+#include "q9errno.h"
 #include "q9k_string.h"
 
 #include "process.h"
