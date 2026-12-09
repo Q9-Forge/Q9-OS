@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
-// File:         sysgo_x86.c
+// File:         sysgo.c
 //
-// Description:  First user-state process (module "sysgo") for the pure Q9 x86 image: announces
+// Description:  First user-state process (module "sysgo"): announces
 //               system startup on the inherited console paths (0, 1, 2) and forks "q9sh". If
 //               invoked with parameter "once" (used by automated QEMU smoke tests), sysgo exits
 //               cleanly after q9sh ends; otherwise it restarts q9sh in a loop.

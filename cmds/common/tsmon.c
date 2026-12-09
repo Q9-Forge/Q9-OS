@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
-// File:         tsmon_x86.c
+// File:         tsmon.c
 //
-// Description:  Standalone Q9/x86 "tsmon" (terminal monitor): waits for a wakeup line on the
+// Description:  Standalone Q9 "tsmon" (terminal monitor): waits for a wakeup line on the
 //               configured terminal (default current stdin/stdout, or device argument such as
 //               /term) and forks "login". Supports "-1" for a single login session.
 // Owner:        gud / afoe
@@ -17,6 +17,10 @@
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9rt.h"
+
+#ifndef Q9_PLATFORM_NAME
+#define Q9_PLATFORM_NAME "Q9"
+#endif
 
 #pragma GCC visibility push(hidden)
 
@@ -71,7 +75,7 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
 
     for (;;) {
         int32_t pid;
-        q9_putln(Q9_PATH_STDOUT, "Q9-OS/x86 tsmon: press Enter to login");
+        q9_putln(Q9_PATH_STDOUT, "Q9-OS/" Q9_PLATFORM_NAME " tsmon: press Enter to login");
         if (q9_readln(Q9_PATH_STDIN, buf, sizeof(buf) - 1U) < 0)
             return 0;
 

@@ -42,7 +42,7 @@ mkdir -p "$OUT"
 target="--target=i386-unknown-none-elf -march=i386"
 cflags="$target -std=c11 -O2 -ffreestanding -fpie -fvisibility=hidden -fno-jump-tables \
 -fno-stack-protector -fno-asynchronous-unwind-tables -fno-strict-aliasing -mgeneral-regs-only \
--Wall -Wextra -Werror -I$here -I$common -I$repo/include -I$kernel -I$kernel/../kernel_common"
+-Wall -Wextra -Werror -DQ9_PLATFORM_NAME=\"x86\" -I$here -I$common -I$repo/include -I$kernel -I$kernel/../kernel_common"
 
 if [ ! -x "$OUT/q9x86_modfix" ]; then
     "$HOSTCC" -std=c11 -DQ9X_HOSTED -I"$kernel" -I"$kernel/../kernel_common" "$kernel/q9x86_modfix.c" "$kernel/../kernel_common/q9k_module.c" \
@@ -62,9 +62,8 @@ build_prog() {
         -DQ9X_MOD_STACK="$stack_sz" \
         -c "$here/q9rt_x86_entry.S" -o "$OUT/${name}_entry.o"
     if [ "$name" = q9sh ]; then
-        "$cc" $cflags -DQ9SH_X86_RUNTIME -DQ9SH_NO_NATIVE_MAIN \
+        "$cc" $cflags -DQ9SH_Q9_RUNTIME -DQ9SH_NO_NATIVE_MAIN \
             -DQ9SH_PLATFORM_NAME=\"x86\" -c "$repo/cmds/q9sh/q9sh.c" -o "$OUT/q9sh.o"
-        "$cc" $cflags -c "$here/q9sh_adapter.c" -o "$OUT/q9sh_adapter.o"
         "$cc" $cflags -c "$repo/cmds/lib/q9param.c" -o "$OUT/q9param.o"
     else
         "$cc" $cflags -c "$here/$src" -o "$OUT/${name}.o"
@@ -72,7 +71,7 @@ build_prog() {
     if [ "$name" = q9sh ]; then
         "$LD" -m elf_i386 -static -T "$here/q9prog_x86.ld" --emit-relocs \
             -o "$OUT/${name}.elf" "$OUT/${name}_entry.o" "$OUT/q9rt.o" \
-            "$OUT/${name}.o" "$OUT/q9sh_adapter.o" "$OUT/q9param.o"
+            "$OUT/${name}.o" "$OUT/q9param.o"
     else
         "$LD" -m elf_i386 -static -T "$here/q9prog_x86.ld" --emit-relocs \
             -o "$OUT/${name}.elf" "$OUT/${name}_entry.o" "$OUT/q9rt.o" "$OUT/${name}.o"
@@ -85,9 +84,9 @@ build_prog() {
     "$OUT/q9x86_modfix" "$OUT/$name"
 }
 
-build_prog sysgo  sysgo_x86.c  256  8192
+build_prog sysgo  ../common/sysgo.c  256  8192
 build_prog q9sh   shared       8192 8192
-build_prog login  login_x86.c  256  4096
-build_prog tsmon  tsmon_x86.c  256  4096
+build_prog login  ../common/login.c  256  4096
+build_prog tsmon  ../common/tsmon.c  256  4096
 
 CC="$cc" LD="$LD" python3 "$here/build_tools.py" "$OUT"

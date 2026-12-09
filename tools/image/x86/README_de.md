@@ -13,7 +13,7 @@ Baut und bootet ein zu 100 % aus eigenen Q9-Komponenten bestehendes 32-Bit-x86-S
 | `pipeman` | `manager/pipe/pipe_32/` + `manager/pipe/pipe_x86/` | Pipe-Dateimanager (`/pipe` anonyme & benannte FIFOs) |
 | `rbf`, `ata` | `manager/rbf/rbf_32/` + `manager/rbf/rbf_x86/`, `driver/rbf/` | RBF-Dateimanager + IDE/ATA-PIO-LBA28-Blocktreiber |
 | `term`, `null`, `pipe`, `dd` | `tools/image/x86/desc_*.S` | Gerätedeskriptoren (`/term`, `/null`, `/pipe`, `/dd`) |
-| `sysgo`, `q9sh` | `cmds/common/q9rt.c` + x86-Einstieg in `cmds/x86/` + gemeinsame `cmds/q9sh/q9sh.c` | Erster Prozess + interaktive Q9-Shell (Pipes, `chd`, `Q$Load`) |
+| `sysgo`, `login`, `tsmon`, `q9sh` | `cmds/common/` + x86-Einstieg in `cmds/x86/` + `cmds/q9sh/q9sh.c` | Gemeinsame Start-/Sitzungsprogramme und interaktive Shell |
 | `echo`, `mdir`, `mfree`, `procs` | `Q9-Tools/SYSTEM/` | Systemkommandos mit gemeinsamer Q9-Laufzeit |
 | `dir`, `list`, `copy`, `del`, `makdir` | `Q9-Tools/SYSTEM/` | RBF-Datei- und Verzeichniskommandos mit gemeinsamer Q9-Laufzeit |
 | `disk.img` (`/dd/CMDS/`, `/dd/SYS/`) | `tools/image/x86/mk_rbf_disk.py` | 2-MiB-Q9-RBF-IDE-Disk-Image (`hello`, `ident`, `date`, `tmode`, `login`, `tsmon`, `startup`, `password`, `motd`) |

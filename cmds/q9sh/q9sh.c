@@ -43,10 +43,13 @@
 //     and startup.
 //   - No wildcards and no variable substitution.
 
+#ifdef Q9SH_Q9_RUNTIME
+#include "../common/q9rt.h"
+extern long q9_mkparam(char *buf, long size, char *prog, char *args, char **env, long envc);
+typedef uint32_t q9sh_status_t;
+#else
 #include "../lib/q9os.h"
-#ifdef Q9SH_X86_RUNTIME
-long q9sh_platform_load(char *name, long mode);
-long q9sh_platform_fork(char *mod, char *args, char *par, long par_size, char **env, long env_count);
+typedef long q9sh_status_t;
 #endif
 
 #define LINE_MAX        256         // longest command line
@@ -599,21 +602,24 @@ static char *redir_word(char *w, long *mask, char *how)
 //-------------------------------------------------------------------------------------------------
 static long fork_it(Q9SH_State *st, char *mod, char *args)
 {
-#ifndef Q9SH_X86_RUNTIME
     long n;
-#endif
     long i;
 
     for (i = 0; i < st->nenv; i = i + 1) {
         st->envp[i] = st->env[i];
     }
-#ifdef Q9SH_X86_RUNTIME
-    return q9sh_platform_fork(mod, args, st->par, PAR_MAX, st->envp, st->nenv);
+#ifdef Q9SH_Q9_RUNTIME
+    if (q9_strieq(mod, "q9sh")) {
+        n = q9_mkparam(st->par, PAR_MAX, mod, args, st->envp, st->nenv);
+        if (n < 0)
+            return -(long)Q9_ERR_BNAM;
+        return q9_fork(mod, st->par, (uint32_t)n, FORK_PATHS);
+    }
+    return q9_fork(mod, args, q9_strlen(args) + 1U, FORK_PATHS);
 #else
     n = q9_mkparam(st->par, PAR_MAX, mod, args, st->envp, st->nenv);
-    if (n < 0) {
+    if (n < 0)
         return -(long)Q9_ERR_BNAM;
-    }
     return q9_fork(mod, st->par, n, FORK_PATHS);
 #endif
 }
@@ -670,8 +676,12 @@ static long try_load(char *file, long mode, long *proc)
     long p;
 
     *proc = -1;
-#ifdef Q9SH_X86_RUNTIME
-    mod = q9sh_platform_load(file, mode);
+#ifdef Q9SH_Q9_RUNTIME
+    {
+        const void *head = 0;
+        int32_t err = q9_load_module(file, (uint32_t)mode, &head);
+        mod = err < 0 ? err : (long)(uintptr_t)head;
+    }
 #else
     mod = q9_load(file, mode);
 #endif
@@ -732,7 +742,11 @@ static long start(Q9SH_State *st, char *name, char *args)
     if (mod >= 0) {
         d = base_name(name);
         pid = fork_it(st, d, args);
+#ifdef Q9SH_Q9_RUNTIME
+        q9_unlink((const void *)(uintptr_t)mod);
+#else
         q9_unlink(mod);
+#endif
         return pid;
     }
     // procedure file: found as a file that is no module, or in the data directory
@@ -757,7 +771,7 @@ static long start(Q9SH_State *st, char *name, char *args)
 static void wait_for(Q9SH_State *st, long pid)
 {
     long got;
-    long child_status;
+    q9sh_status_t child_status;
 
     for (;;) {
         child_status = 0;
@@ -859,6 +873,7 @@ static int builtin(Q9SH_State *st, char *name, char *args)
 {
     long e;
     long i;
+    q9sh_status_t wait_status = 0;
     char *v;
 
     st->status = 0;
@@ -936,9 +951,9 @@ static int builtin(Q9SH_State *st, char *name, char *args)
             st->quit = 0;
         }
     } else if (same(name, "w")) {
-        e = q9_wait(&i);
+        e = q9_wait(&wait_status);
     } else if (same(name, "wait")) {
-        while (q9_wait(&i) > 0) {
+        while (q9_wait(&wait_status) > 0) {
             // all children
         }
     } else if (same(name, "kill")) {
@@ -1266,7 +1281,7 @@ int q9sh_run(void *state, int argc, char **argv, char **inherited, long inherite
     st->abort = 1;
     st->quit = 0;
     st->status = 0;
-#ifdef Q9SH_X86_RUNTIME
+#ifdef Q9SH_Q9_RUNTIME
     copy(st->prompt, "q9$ ", PROMPT_MAX);
 #else
     copy(st->prompt, "$ ", PROMPT_MAX);
@@ -1302,7 +1317,7 @@ int q9sh_run(void *state, int argc, char **argv, char **inherited, long inherite
         run_line(st, st->line);
         return (int)st->status;
     }
-#ifdef Q9SH_X86_RUNTIME
+#ifdef Q9SH_Q9_RUNTIME
     if (st->tty) {
         put(PATH_STDOUT, "Q9-OS/");
 #ifdef Q9SH_PLATFORM_NAME
@@ -1317,6 +1332,75 @@ int q9sh_run(void *state, int argc, char **argv, char **inherited, long inherite
     run_input(st, PATH_STDIN);
     return (int)((st->quit != 0) ? st->status : 0);
 }
+
+#ifdef Q9SH_Q9_RUNTIME
+#define Q9SH_ARG_MAX 32U
+#define Q9SH_ENV_MAX 24U
+#define Q9SH_ENV_LEN 96U
+#define Q9SH_MARK 0xFCU
+static uint32_t q9sh_read_be32(const uint8_t *p)
+{
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+           ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+int32_t q9_main(void *state, const Q9X_ForkParam *fp)
+{
+    char argbuf[LINE_MAX];
+    char envbuf[Q9SH_ENV_MAX][Q9SH_ENV_LEN];
+    char *argv[Q9SH_ARG_MAX];
+    char *envp[Q9SH_ENV_MAX];
+    const uint8_t *params = fp ? (const uint8_t *)fp->params : 0;
+    uint32_t size = fp ? fp->param_size : 0U;
+    uint32_t arglen = 0U, marker = size, envstart, i, argc = 1U, envc = 0U;
+    argv[0] = (char *)"q9sh";
+    for (i = 0U; i < size; ++i) {
+        if (params[i] == Q9SH_MARK && i + 6U <= size && params[i + 1U] == 0U &&
+            q9sh_read_be32(params + i + 2U) == i + 6U &&
+            q9sh_read_be32(params + i + 2U) < size) {
+            marker = i;
+            break;
+        }
+    }
+    while (arglen < size && params[arglen] != 0U && params[arglen] != '\r')
+        ++arglen;
+    if (marker != size) {
+        envstart = arglen;
+        if (envstart < size && params[envstart] == 0U) ++envstart;
+        if (envstart < size && params[envstart] == '\r') ++envstart;
+        while (envstart < marker && params[envstart] == 0U) ++envstart;
+        i = envstart;
+        while (i < marker && envc < Q9SH_ENV_MAX) {
+            uint32_t start, n;
+            while (i < marker && (params[i] == ' ' || params[i] == 0U || params[i] == '\r')) ++i;
+            if (i >= marker) break;
+            start = i;
+            while (i < marker && params[i] != ' ' && params[i] != 0U && params[i] != '\r') ++i;
+            n = i - start;
+            if (n > 0U && n < Q9SH_ENV_LEN) {
+                uint32_t j;
+                for (j = 0U; j < n; ++j) envbuf[envc][j] = (char)params[start + j];
+                envbuf[envc][n] = '\0';
+                envp[envc] = envbuf[envc];
+                ++envc;
+            }
+        }
+    }
+    if (arglen >= LINE_MAX) arglen = LINE_MAX - 1U;
+    for (i = 0U; i < arglen; ++i) argbuf[i] = (char)params[i];
+    argbuf[arglen] = '\0';
+    i = 0U;
+    while (i < arglen && argc < Q9SH_ARG_MAX) {
+        uint32_t start;
+        while (i < arglen && (argbuf[i] == ' ' || argbuf[i] == '\t')) ++i;
+        if (i >= arglen) break;
+        start = i;
+        while (i < arglen && argbuf[i] != ' ' && argbuf[i] != '\t') ++i;
+        if (i < arglen) argbuf[i++] = '\0';
+        argv[argc++] = &argbuf[start];
+    }
+    return q9sh_run(state, (int)argc, argv, envp, (long)envc);
+}
+#endif
 
 #ifndef Q9SH_NO_NATIVE_MAIN
 int main(int argc, char **argv)

@@ -118,7 +118,7 @@ append_mod "$outdir/cfg/term"        "tools/image/x86/desc_term.S"
 append_mod "$outdir/cfg/null"          "tools/image/x86/desc_n0.S"
 append_mod "$outdir/cfg/pipe"        "tools/image/x86/desc_pipe.S"
 append_mod "$outdir/cfg/dd"          "tools/image/x86/desc_dd.S"
-append_mod "$outdir/cmds/sysgo"      "cmds/x86/sysgo_x86.c"
+append_mod "$outdir/cmds/sysgo"      "cmds/common/sysgo.c"
 echo "=== [8/8] RBF IDE disk image (disk.img with /dd/CMDS + /dd/SYS) ==="
 python3 - "$repo" "$outdir" <<'PYTHON'
 import json, os, subprocess, sys

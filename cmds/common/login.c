@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
-// File:         login_x86.c
+// File:         login.c
 //
-// Description:  Standalone Q9/x86 "login" command: prompts for user name and optional password,
+// Description:  Standalone Q9 "login" command: prompts for user name and optional password,
 //               validates against /dd/SYS/password (format: user,pass,grp.usr,prio,xdir,ddir,sh),
 //               sets user ID via Q$SUser, sets directories and forks the user's shell.
 // Owner:        gud / afoe

@@ -114,16 +114,16 @@ build('pipeman',[ROOT/'manager/pipe/pipe_esp32/entry.c',ROOT/'manager/pipe/pipe_
 build('pipe',[ROOT/'tools/image/x86/desc_pipe.S'],config=True,extra=cfg)
 # Only sysgo resides in Q9Boot; the shell and session programs load from disk.
 session_flags=['-I'+str(ROOT/'cmds/x86'),'-I'+str(ROOT/'cmds/common'),'-DQ9_PLATFORM_NAME="ESP32"','-DQ9_SYSTEM_BANNER=""']
-build('sysgo',[ROOT/'cmds/esp32/entry.S',SYSCALL,ROOT/'cmds/common/q9rt.c',ROOT/'cmds/x86/sysgo_x86.c'],data=256,stack=8192,extra=session_flags)
+build('sysgo',[ROOT/'cmds/esp32/entry.S',SYSCALL,ROOT/'cmds/common/q9rt.c',ROOT/'cmds/common/sysgo.c'],data=256,stack=8192,extra=session_flags)
 # Command link addresses are ELF origins only; QXR1 carries their relocations.
 next_offset=0x230000
 disk_commands=True
 for name,data in [('q9sh',8192),('login',256),('tsmon',256)]:
  if name=='q9sh':
-  sources=[ROOT/'cmds/esp32/entry.S',SYSCALL,ROOT/'cmds/common/q9rt.c',ROOT/'cmds/lib/q9param.c',ROOT/'cmds/x86/q9sh_adapter.c',ROOT/'cmds/q9sh/q9sh.c']
-  extra=session_flags+['-DQ9SH_X86_RUNTIME','-DQ9SH_NO_NATIVE_MAIN','-DQ9SH_PLATFORM_NAME=\"ESP32\"']
+  sources=[ROOT/'cmds/esp32/entry.S',SYSCALL,ROOT/'cmds/common/q9rt.c',ROOT/'cmds/lib/q9param.c',ROOT/'cmds/q9sh/q9sh.c']
+  extra=session_flags+['-DQ9SH_Q9_RUNTIME','-DQ9SH_NO_NATIVE_MAIN','-DQ9SH_PLATFORM_NAME=\"ESP32\"']
  else:
-  sources=[ROOT/'cmds/esp32/entry.S',SYSCALL,ROOT/'cmds/common/q9rt.c',ROOT/f'cmds/x86/{name}_x86.c']
+  sources=[ROOT/'cmds/esp32/entry.S',SYSCALL,ROOT/'cmds/common/q9rt.c',ROOT/f'cmds/common/{name}.c']
   extra=session_flags
  build(name,sources,data=data,stack=8192,extra=extra)
 tool_manifest=json.loads((TOOLS/'ports/common/commands.json').read_text())
