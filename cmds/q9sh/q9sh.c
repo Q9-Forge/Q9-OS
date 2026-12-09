@@ -198,6 +198,28 @@ static void put_num(long path, long v)
 }
 
 //-------------------------------------------------------------------------------------------------
+// Function:     put_error
+// Description:  Writes a Q9 error as decimal group:number, each at least three digits.
+// Parameter:    long path                        output path
+//               long error                       packed group:number error value
+// Return:       -
+//-------------------------------------------------------------------------------------------------
+static void put_error(long path, long error)
+{
+    unsigned long code = (unsigned long)error;
+    unsigned long group = (code >> 16) & 0xFFFFUL;
+    unsigned long number = code & 0xFFFFUL;
+
+    if (group < 100UL) put(path, "0");
+    if (group < 10UL) put(path, "0");
+    put_num(path, (long)group);
+    put(path, ":");
+    if (number < 100UL) put(path, "0");
+    if (number < 10UL) put(path, "0");
+    put_num(path, (long)number);
+}
+
+//-------------------------------------------------------------------------------------------------
 // Function:     put_cr
 // Description:  Ends a line on a path (CR; the terminal file manager adds the line feed).
 // Parameter:    long path                        path number
@@ -213,7 +235,7 @@ static void put_cr(long path)
 
 //-------------------------------------------------------------------------------------------------
 // Function:     complain
-// Description:  Prints "q9sh: <what> <name> - error <n>" on the error path.
+// Description:  Prints "q9sh: <what> <name> - error ggg:nnn" on the error path.
 // Parameter:    char *what                       action
 //               char *name                       object of the action
 //               long err                         error number
@@ -226,7 +248,7 @@ static void complain(char *what, char *name, long err)
     put(PATH_STDERR, " ");
     put(PATH_STDERR, name);
     put(PATH_STDERR, " - error ");
-    put_num(PATH_STDERR, err);
+    put_error(PATH_STDERR, err);
     put_cr(PATH_STDERR);
 }
 
