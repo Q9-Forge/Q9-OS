@@ -41,10 +41,10 @@ mkdir -p "$OUT"
 target="--target=i386-unknown-none-elf -march=i386"
 cflags="$target -std=c11 -O2 -ffreestanding -fpie -fvisibility=hidden -fno-jump-tables \
 -fno-stack-protector -fno-asynchronous-unwind-tables -fno-strict-aliasing -mgeneral-regs-only \
--Wall -Wextra -Werror -I$here -I$repo/include -I$kernel"
+-Wall -Wextra -Werror -I$here -I$repo/include -I$kernel -I$kernel/../kernel_common"
 
 if [ ! -x "$OUT/q9x86_modfix" ]; then
-    "$HOSTCC" -std=c11 -DQ9X_HOSTED -I"$kernel" "$kernel/q9x86_modfix.c" "$kernel/q9x86_module.c" \
+    "$HOSTCC" -std=c11 -DQ9X_HOSTED -I"$kernel" -I"$kernel/../kernel_common" "$kernel/q9x86_modfix.c" "$kernel/../kernel_common/q9k_module.c" \
         -o "$OUT/q9x86_modfix"
 fi
 
@@ -55,7 +55,7 @@ build_prog() {
     src=$2
     data_sz=$3
     stack_sz=$4
-    "$cc" $target -I"$kernel" \
+    "$cc" $target -I"$kernel" -I"$kernel/../kernel_common" \
         -DQ9X_MOD_NAME="\"$name\"" \
         -DQ9X_MOD_DATA="$data_sz" \
         -DQ9X_MOD_STACK="$stack_sz" \

@@ -70,7 +70,7 @@ target="--target=i386-unknown-none-elf -march=i386"
 cflags="$target -std=c11 -O2 -g -ffreestanding -fno-builtin -fno-pic \
 -fno-stack-protector -fno-asynchronous-unwind-tables -mgeneral-regs-only \
 -Wall -Wextra -Werror -I$srcdir/port -I$srcdir -I$srcdir/../kernel_common -I$srcdir/../../include $defs"
-asflags="$target -I$srcdir"
+asflags="$target -I$srcdir -I$srcdir/../kernel_common"
 
 common_c_sources="q9k_bootinfo q9k_main q9k_fmt q9k_string q9k_trap
 q9k_arena q9k_module q9k_moddir q9k_proc q9k_sched q9k_syscall

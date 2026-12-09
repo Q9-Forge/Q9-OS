@@ -21,7 +21,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9k_load.h"
-#include "q9x86_port.h"
+#include "q9_port.h"
 #include "q9k_console.h"
 #include "q9errno.h"
 #include "q9k_osproc.h"

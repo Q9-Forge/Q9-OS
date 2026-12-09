@@ -1,8 +1,8 @@
 /* x86 saved-register layout used by interrupt stubs and common services. */
-#ifndef Q9X86_PORT_FRAME_H
-#define Q9X86_PORT_FRAME_H
+#ifndef Q9_PORT_FRAME_H
+#define Q9_PORT_FRAME_H
 #include <stdint.h>
-#include "../kernel_common/q9k_frame.h"
+#include "q9k_frame.h"
 
 typedef struct Q9X_TrapFrame {
     uint16_t ds, es, fs, gs;

@@ -16,7 +16,7 @@
 // 26-11-25| 0.11| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9x86_sel.h"
+#include "q9k_sel.h"
 
 #define MB_HEADER_SIG   0x1BADB002          /* Multiboot 1 header signature */
 #define MB_FLAGS   0x00000003          /* page-align modules, memory info */

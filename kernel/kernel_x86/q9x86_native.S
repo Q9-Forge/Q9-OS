@@ -18,7 +18,7 @@
 // 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9x86_frame.h"
+#include "q9k_frame.h"
 
 #define ERR_UNKSVC 0xD0              /* Q9_ERR_UNKSVC (the C header uses U suffixes) */
 

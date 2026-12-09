@@ -38,8 +38,8 @@
 #include "q9endian.h"
 #include "q9iosvc_x86.h"
 #include "q9x86_cpu.h"
-#include "q9x86_osglob.h"
-#include "q9x86_svcnum.h"
+#include "q9k_osglob.h"
+#include "q9k_svcnum.h"
 
 #define ERR_OK      0U
 #define ERR_PTHFUL  0xC8U       // path table full

@@ -15,7 +15,7 @@
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9x86_module.h"
+#include "q9k_module.h"
 
 #include <stdio.h>
 #include <stdlib.h>

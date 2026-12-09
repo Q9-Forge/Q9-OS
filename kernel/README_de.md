@@ -20,4 +20,4 @@ Kernel des Q9-Systems für mehrere CPUs, mit möglichst viel gemeinsamem C-Code.
   `Q$Name` / `QErr$Name` im Text, `Q9_SVC_…`, `Q9_IO_…`, `Q9_ERR_…` im Code; die Nummern legt
   die Q9-Schnittstelle fest, damit bestehende Programme laufen.
 - Gemeinsame Abläufe kommen nach `kernel_common/`; CPU-Mechanismen und Registerabbilder bleiben
-  in den Port-Adaptern. x86 und ESP32 wählen `q9x86_port.h` explizit über ihre Include-Pfade aus.
+  in den Port-Adaptern. x86 und ESP32 wählen `q9_port.h` explizit über ihre Include-Pfade aus.

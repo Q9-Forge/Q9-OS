@@ -16,7 +16,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9rt_x86.h"
-#include "q9x86_mdnode.h"
+#include "q9k_mdnode.h"
 
 #define MAX_NODES       64U
 #define BUF_BYTES       (MAX_NODES * Q9X_MD_NODE_SIZE)

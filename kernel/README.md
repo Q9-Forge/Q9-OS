@@ -20,5 +20,5 @@ Kernel of the Q9-System for several CPUs, with as much shared C code as possible
   `QErr$Name` in text, `Q9_SVC_…`, `Q9_IO_…`, `Q9_ERR_…` in code; the numbers are fixed by the
   Q9 interface so that existing programs run.
 - Shared behavior goes to `kernel_common/`; CPU mechanisms and frame layouts stay in port adapters.
-  The x86 and ESP32 builds select `q9x86_port.h` explicitly. What moves to `kernel_common/` follows the open decisions in
+  The x86 and ESP32 builds select `q9_port.h` explicitly. What moves to `kernel_common/` follows the open decisions in
   [`docs/kernel_architecture.md`](docs/kernel_architecture.md), section 21.

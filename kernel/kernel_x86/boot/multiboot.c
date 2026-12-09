@@ -16,8 +16,9 @@
 // 26-11-25| 0.11| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "../q9x86_boot.h"
-#include "../q9x86_string.h"
+#include "q9k_boot.h"
+struct q9x_boot_handoff *Q9X_LoaderPrepare(uint32_t signature, uint32_t info_address);
+#include "q9k_string.h"
 static struct q9x_boot_handoff handoff;
 static int invalid;
 

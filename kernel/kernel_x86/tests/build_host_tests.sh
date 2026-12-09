@@ -43,7 +43,7 @@ run_test test_q9x86_module tests/test_q9x86_module.c ../kernel_common/q9k_module
 run_test test_q9x86_arena  tests/test_q9x86_arena.c ../kernel_common/q9k_arena.c
 run_test test_q9x86_moddir tests/test_q9x86_moddir.c ../kernel_common/q9k_moddir.c ../kernel_common/q9k_module.c
 run_test test_q9x86_sched  tests/test_q9x86_sched.c ../kernel_common/q9k_sched.c ../kernel_common/q9k_proc.c
-run_test test_q9x86_misc   tests/test_q9x86_misc.c ../kernel_common/q9k_fmt.c q9x86_syscall.c
+run_test test_q9x86_misc   tests/test_q9x86_misc.c ../kernel_common/q9k_fmt.c ../kernel_common/q9k_syscall.c
 run_test test_q9x86_initmod tests/test_q9x86_initmod.c ../kernel_common/q9k_initmod.c ../kernel_common/q9k_module.c
 run_test test_boot_memory ../kernel_common/tests/boot_memory_test.c
 run_test test_boot_arena ../kernel_common/tests/boot_arena_test.c ../kernel_common/q9k_arena.c

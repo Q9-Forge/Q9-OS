@@ -18,7 +18,7 @@
 #ifndef Q9X86_ALARM_H
 #define Q9X86_ALARM_H
 
-#include "q9x86_port.h"
+#include "q9_port.h"
 
 /* Install Q$Alarm in both dispatch tables. */
 void Q9X_AlarmInstall(void);

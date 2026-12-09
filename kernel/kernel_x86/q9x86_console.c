@@ -16,9 +16,9 @@
 // 26-11-25| 0.11| Named constants for GDT, PIC, PIT and UART values                        | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9x86_console.h"
+#include "q9k_console.h"
 #include "q9x86_cpu.h"
-#include "q9x86_fmt.h"
+#include "q9k_fmt.h"
 
 #define COM1            0x3F8U
 #define UART_DATA       (COM1 + 0U)     /* data / divisor low (DLAB) */

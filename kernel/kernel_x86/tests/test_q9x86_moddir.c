@@ -14,7 +14,7 @@
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9x86_moddir.h"
+#include "q9k_moddir.h"
 #include "q9errno.h"
 
 #include <assert.h>

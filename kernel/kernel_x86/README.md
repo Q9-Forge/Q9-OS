@@ -43,9 +43,9 @@ The x86 port sources and tests are in this directory. The shared 32-bit C core i
 - **Shared 32-bit kernel:** `kernel_common/q9k_*` owns coldstart, boot handoff,
   process/task lifecycle, traps and services, debugger, module loading, and the
   kernel managers used by x86 and ESP32. Both build scripts compile these exact
-  source files; x86 forwarding files remain for older local paths.
+  source files; the x86 build compiles the shared files directly.
 - **x86 specific:** `q9x86_entry.S` (boot), `q9x86_isr.S` (interrupt stubs),
-  `port/q9x86_port_frame.h` (saved-register layout), `q9x86_gdt`,
+  `port/q9_port_frame.h` (saved-register layout), `q9x86_gdt`,
   `q9k_trap_init` (IDT), `q9x86_irq` (PIC/PIT), `boot/multiboot.c`,
   `q9x86_console` and `q9x86_native.S` (Q9 module register calls).
 - **Kernel services:** the shared implementations include `q9k_svc` (services),

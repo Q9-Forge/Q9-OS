@@ -15,7 +15,7 @@
 #define Q9X_EFLAGS_ID     0x00200000U   /* CPUID available flag */
 #define Q9X_EFLAGS_BASE   0x00000002U   /* always-one bit */
 
-#include "q9x86_port_frame.h"
+#include "q9_port_frame.h"
 
 /* CR0 value recorded in the frame of a new process (PE | ET | NE). */
 #define Q9X_CR0_INITIAL   0x00000031U

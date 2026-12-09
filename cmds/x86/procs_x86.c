@@ -16,7 +16,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9rt_x86.h"
-#include "q9x86_osproc.h"
+#include "q9k_osproc.h"
 #include "q9module_x86.h"
 
 #define PROCS_TBL_BYTES  512U

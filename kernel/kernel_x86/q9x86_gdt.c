@@ -17,7 +17,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_cpu.h"
-#include "q9x86_string.h"
+#include "q9k_string.h"
 
 /* The kernel uses entries 0..7. The rest stays empty for system-state
  * modules that enter their own descriptors (the video BIOS trap

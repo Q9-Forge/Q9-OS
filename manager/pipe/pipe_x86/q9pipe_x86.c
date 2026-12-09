@@ -20,7 +20,7 @@
 #include "q9pipe_x86.h"
 #include "q9endian.h"
 #include "q9iosvc_x86.h"
-#include "q9x86_svcnum.h"
+#include "q9k_svcnum.h"
 
 #define ERR_OK          0U
 #define ERR_BMODE       0xCBU

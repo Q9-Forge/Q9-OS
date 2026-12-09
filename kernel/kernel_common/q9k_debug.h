@@ -20,7 +20,7 @@
 #define Q9X86_DEBUG_H
 
 #include <stdint.h>
-#include "q9x86_port.h"
+#include "q9_port.h"
 #include "q9k_moddir.h"
 #include "q9k_proc.h"
 

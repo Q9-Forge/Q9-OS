@@ -43,11 +43,9 @@ Die x86-Portquellen und Tests liegen in diesem Ordner. Der gemeinsame 32-Bit-C-K
 
 - **Gemeinsamer 32-Bit-Kernel:** `kernel_common/q9k_*` enthält Kaltstart,
   Loader-Übergabe, Prozess- und Task-Lebenszyklus, Trap- und Servicedispatch,
-  Debugger, Modullader und Kernelmanager für x86 und ESP32. Beide Builds
-  kompilieren dieselben Quelldateien; x86-Weiterleitungen bleiben für ältere
-  lokale Pfade erhalten.
+  Debugger, Modullader und Kernelmanager für x86 und ESP32. Beide Builds kompilieren direkt dieselben gemeinsamen Quelldateien.
 - **x86-spezifisch:** `q9x86_entry.S` (Boot), `q9x86_isr.S` (Interrupt-Stubs),
-  `port/q9x86_port_frame.h` (Registerabbild), `q9x86_gdt`, `q9k_trap_init`
+  `port/q9_port_frame.h` (Registerabbild), `q9x86_gdt`, `q9k_trap_init`
   (IDT), `q9x86_irq` (PIC/PIT), `boot/multiboot.c`, `q9x86_console` und
   `q9x86_native.S` (Q9-Aufrufe in der Registerkonvention der Systemmodule).
 - **Kerndienste:** Die gemeinsamen Implementierungen umfassen `q9k_svc`,

@@ -19,8 +19,8 @@
 
 #include "q9rt_x86.h"
 #include "q9iosvc_x86.h"
-#include "q9x86_svcnum.h"
-#include "q9x86_module.h"
+#include "q9k_svcnum.h"
+#include "q9k_module.h"
 
 #pragma GCC visibility push(hidden)
 

@@ -22,7 +22,7 @@
 
 #include "q9k_lock.h"
 #include "q9errno.h"
-#include "q9x86_port.h"
+#include "q9_port.h"
 #include "q9k_osproc.h"
 #include "q9k_svcnum.h"
 #include "q9k_sysglob.h"

@@ -10,7 +10,7 @@ independent implementation.
 | loader RAM handoff, CRC-24 update, error/configuration records, Q9 process/global layouts, arena, module validation/directory, strings, init reader | x86, ARM64, ESP32 |
 | formatter, 32-bit coldstart, process table/scheduler/task lifecycle, trap dispatch, debugger services, module loading, service dispatch, system-module startup, IRQ lists, events, locks, semaphores, alarms, information services and module-directory nodes | x86, ESP32 |
 
-The common 32-bit sources include `q9x86_port.h`, selected from the target include path.
+The common 32-bit sources include `q9_port.h`, selected from the target include path.
 The shared trap-frame and port API live in `q9k_port_api.h`; x86 instructions and
 register operations remain in the x86 adapter. The `q9k_` prefix identifies shared Q9 kernel code; these modules contain no x86 instructions. ARM64 keeps its own process and scheduler model for its native
 64-bit ABI. Aligning that model with the shared implementation remains work.

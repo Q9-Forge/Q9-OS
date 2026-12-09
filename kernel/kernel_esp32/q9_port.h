@@ -1,12 +1,11 @@
 /* Xtensa implementation of the shared 32-bit CPU interface. */
-#ifndef Q9X86_PORT_H
-#define Q9X86_PORT_H
-#include "../kernel_common/q9k_port_api.h"
-#include "../kernel_common/boot_memory.h"
+#ifndef Q9_PORT_H
+#define Q9_PORT_H
+#include "q9k_port_api.h"
+#include "boot_memory.h"
 #include "cpu.h"
-#include "../kernel_common/q9k_console.h"
+#include "q9k_console.h"
 #include "q9errno.h"
-#include "../kernel_common/boot_memory.h"
 static inline void Q9X_PlatformBanner(void)
 { Q9X_KPrintf("\nQ9-OS/ESP32\n"); }
 static inline uint32_t Q9X_PlatformBindModules(void)

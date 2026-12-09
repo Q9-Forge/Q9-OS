@@ -21,7 +21,7 @@
 
 #include <stdint.h>
 
-#include "q9x86_port.h"
+#include "q9_port.h"
 
 /* Results of Q9X_IrqPoll. */
 #define Q9X_IRQ_NONE      0     /* no routine installed for the vector */

@@ -18,7 +18,7 @@
 #ifndef Q9X86_TASK_H
 #define Q9X86_TASK_H
 
-#include "q9x86_port.h"
+#include "q9_port.h"
 #include "q9k_moddir.h"
 #include "q9k_proc.h"
 

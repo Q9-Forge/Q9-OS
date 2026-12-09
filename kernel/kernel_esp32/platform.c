@@ -1,7 +1,7 @@
 /* Bind the boot-resident platform module; no board register accesses here. */
 #include <stdarg.h>
 #include "platform.h"
-#include "q9x86_port.h"
+#include "q9_port.h"
 #include "q9k_console.h"
 #include "q9k_fmt.h"
 #include "q9k_sysglob.h"

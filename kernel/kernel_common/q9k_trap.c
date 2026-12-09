@@ -17,7 +17,7 @@
 // 26-11-27| 0.11| Depth 1 inside a service entered through the globals is system state  | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9x86_port.h"
+#include "q9_port.h"
 #include "q9k_console.h"
 #include "q9k_irqtab.h"
 #include "q9k_sysglob.h"

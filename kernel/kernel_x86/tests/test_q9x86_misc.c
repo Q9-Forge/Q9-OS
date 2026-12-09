@@ -15,8 +15,8 @@
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9x86_fmt.h"
-#include "q9x86_syscall.h"
+#include "q9k_fmt.h"
+#include "q9k_syscall.h"
 #include "q9errno.h"
 
 #include <assert.h>
