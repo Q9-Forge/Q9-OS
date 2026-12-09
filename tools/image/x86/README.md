@@ -13,9 +13,9 @@ Builds and boots a 100% Q9-native 32-bit x86 system image (Multiboot kernel + bo
 | `pipeman` | `manager/pipe/pipe_32/` + `manager/pipe/pipe_x86/` | Pipe file manager (`/pipe` anonymous & named FIFOs) |
 | `rbf`, `ata` | `manager/rbf/rbf_32/` + `manager/rbf/rbf_x86/`, `driver/rbf/` | RBF file manager + IDE/ATA PIO LBA28 block driver |
 | `term`, `null`, `pipe`, `dd` | `tools/image/x86/desc_*.S` | Device descriptors (`/term`, `/null`, `/pipe`, `/dd`) |
-| `sysgo`, `q9sh` | `cmds/x86/` runtime + shared `cmds/q9sh/q9sh.c` | First user process + interactive Q9 shell (pipes, `chd`, `Q$Load`) |
-| `echo`, `mdir`, `mfree`, `procs` | `cmds/x86/` | Core system utilities |
-| `dir`, `list`, `copy`, `del`, `makdir` | `cmds/x86/` | RBF file & directory utilities |
+| `sysgo`, `q9sh` | `cmds/common/q9rt.c` + x86 entry code in `cmds/x86/` + shared `cmds/q9sh/q9sh.c` | First user process + interactive Q9 shell (pipes, `chd`, `Q$Load`) |
+| `echo`, `mdir`, `mfree`, `procs` | `Q9-Tools/SYSTEM/` | Core system utilities, linked with the shared Q9 runtime |
+| `dir`, `list`, `copy`, `del`, `makdir` | `Q9-Tools/SYSTEM/` | RBF file & directory utilities, linked with the shared Q9 runtime |
 | `disk.img` (`/dd/CMDS/`, `/dd/SYS/`) | `tools/image/x86/mk_rbf_disk.py` | 2 MiB Q9 RBF IDE disk image (`hello`, `ident`, `date`, `tmode`, `login`, `tsmon`, `startup`, `password`, `motd`) |
 
 All x86 modules are compiled with `clang --target=i386-unknown-none-elf -fpie -fvisibility=hidden -fno-jump-tables` and verified to contain **zero absolute relocations and zero GOT entries**.

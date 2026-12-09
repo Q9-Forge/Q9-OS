@@ -48,7 +48,7 @@ mod_start:
   source_flags=flags.copy()
   if platform and Path(src).name=='flash_rom.c':
    source_flags=[f for f in source_flags if f!='-mabi=call0']+['-mabi=windowed']
-  if canonical and Path(src).name=='q9rt_x86.c':
+  if canonical and Path(src).name=='q9rt.c':
    source_flags += ['-Dq9_gblkmp=q9_native_gblkmp','-Dmemcpy=q9_low_memcpy','-Dmemset=q9_low_memset']
   run([CC,*source_flags,'-c',src,'-o',obj]);objects.append(obj)
  script=work/'module.ld'
@@ -113,22 +113,22 @@ build('dd',[ROOT/'tools/image/x86/desc_dd.S'],config=True,extra=cfg+['-DQ9_DD_PO
 build('pipeman',[ROOT/'manager/pipe/pipe_esp32/entry.c',ROOT/'manager/pipe/pipe_32/q9pipe.c'],kind=13,data=256,extra=['-I'+str(ROOT/'manager/pipe/pipe_32')])
 build('pipe',[ROOT/'tools/image/x86/desc_pipe.S'],config=True,extra=cfg)
 # Only sysgo resides in Q9Boot; the shell and session programs load from disk.
-session_flags=['-I'+str(ROOT/'cmds/x86'),'-DQ9_PLATFORM_NAME="ESP32"','-DQ9_SYSTEM_BANNER=""']
-build('sysgo',[ROOT/'cmds/esp32/entry.S',SYSCALL,ROOT/'cmds/x86/q9rt_x86.c',ROOT/'cmds/x86/sysgo_x86.c'],data=256,stack=8192,extra=session_flags)
+session_flags=['-I'+str(ROOT/'cmds/x86'),'-I'+str(ROOT/'cmds/common'),'-DQ9_PLATFORM_NAME="ESP32"','-DQ9_SYSTEM_BANNER=""']
+build('sysgo',[ROOT/'cmds/esp32/entry.S',SYSCALL,ROOT/'cmds/common/q9rt.c',ROOT/'cmds/x86/sysgo_x86.c'],data=256,stack=8192,extra=session_flags)
 # Command link addresses are ELF origins only; QXR1 carries their relocations.
 next_offset=0x230000
 disk_commands=True
 for name,data in [('q9sh',8192),('login',256),('tsmon',256)]:
  if name=='q9sh':
-  sources=[ROOT/'cmds/esp32/entry.S',SYSCALL,ROOT/'cmds/x86/q9rt_x86.c',ROOT/'cmds/lib/q9param.c',ROOT/'cmds/x86/q9sh_adapter.c',ROOT/'cmds/q9sh/q9sh.c']
+  sources=[ROOT/'cmds/esp32/entry.S',SYSCALL,ROOT/'cmds/common/q9rt.c',ROOT/'cmds/lib/q9param.c',ROOT/'cmds/x86/q9sh_adapter.c',ROOT/'cmds/q9sh/q9sh.c']
   extra=session_flags+['-DQ9SH_X86_RUNTIME','-DQ9SH_NO_NATIVE_MAIN','-DQ9SH_PLATFORM_NAME=\"ESP32\"']
  else:
-  sources=[ROOT/'cmds/esp32/entry.S',SYSCALL,ROOT/'cmds/x86/q9rt_x86.c',ROOT/f'cmds/x86/{name}_x86.c']
+  sources=[ROOT/'cmds/esp32/entry.S',SYSCALL,ROOT/'cmds/common/q9rt.c',ROOT/f'cmds/x86/{name}_x86.c']
   extra=session_flags
  build(name,sources,data=data,stack=8192,extra=extra)
 tool_manifest=json.loads((TOOLS/'ports/common/commands.json').read_text())
 for name,item in tool_manifest.items():
- build(name,[ROOT/'cmds/esp32/tools_entry.S',SYSCALL,ROOT/'cmds/x86/q9rt_x86.c',TOOLS/'ports/esp32/start.c',TOOLS/'ports/esp32/runtime.c',TOOLS/'ports/esp32/arithmetic.c',TOOLS/item['source']],data=18700 if name=='dir' else 4096 if name=='debug' else 512,stack=8192 if name in ('echo','mdir','mfree','procs','date','tmode','dir','list','copy','del','makdir','ident','sleep') else min(item.get('stack',16384),16384),extra=['-D__Q9_XTENSA__','-ffixed-a12','-I'+str(TOOLS/'ports/esp32/include'),'-I'+str(TOOLS/'ports/arm64/include'),'-I'+str(ROOT/'kernel/kernel_arm64'),'-I'+str(ROOT/'cmds/x86'),f'-DQ9E_TOOL_NAME="{name}"'])
-build('porttest',[ROOT/'cmds/esp32/entry.S',SYSCALL,ROOT/'cmds/x86/q9rt_x86.c',HERE/'tests/porttest.c'],extra=['-I'+str(ROOT/'cmds/x86')])
+ build(name,[ROOT/'cmds/esp32/tools_entry.S',SYSCALL,ROOT/'cmds/common/q9rt.c',TOOLS/'ports/esp32/start.c',TOOLS/'ports/esp32/runtime.c',TOOLS/'ports/esp32/arithmetic.c',TOOLS/item['source']],data=18700 if name=='dir' else 4096 if name=='debug' else 512,stack=8192 if name in ('echo','mdir','mfree','procs','date','tmode','dir','list','copy','del','makdir','ident','sleep') else min(item.get('stack',16384),16384),extra=['-D__Q9_XTENSA__','-ffixed-a12','-I'+str(TOOLS/'ports/esp32/include'),'-I'+str(TOOLS/'ports/arm64/include'),'-I'+str(ROOT/'kernel/kernel_arm64'),'-I'+str(ROOT/'cmds/x86'),'-I'+str(ROOT/'cmds/common'),f'-DQ9E_TOOL_NAME="{name}"'])
+build('porttest',[ROOT/'cmds/esp32/entry.S',SYSCALL,ROOT/'cmds/common/q9rt.c',HERE/'tests/porttest.c'],extra=['-I'+str(ROOT/'cmds/x86'),'-I'+str(ROOT/'cmds/common')])
 
-build('runtimecheck',[ROOT/'cmds/esp32/tools_entry.S',SYSCALL,ROOT/'cmds/x86/q9rt_x86.c',TOOLS/'ports/esp32/start.c',TOOLS/'ports/esp32/runtime.c',TOOLS/'ports/esp32/arithmetic.c',TOOLS/'ports/common/tests/runtime_check.c'],data=256,stack=8192,extra=['-D__Q9_XTENSA__','-ffixed-a12','-I'+str(TOOLS/'ports/esp32/include'),'-I'+str(TOOLS/'ports/arm64/include'),'-I'+str(ROOT/'kernel/kernel_arm64'),'-I'+str(ROOT/'cmds/x86'),'-DQ9E_TOOL_NAME="runtimecheck"'])
+build('runtimecheck',[ROOT/'cmds/esp32/tools_entry.S',SYSCALL,ROOT/'cmds/common/q9rt.c',TOOLS/'ports/esp32/start.c',TOOLS/'ports/esp32/runtime.c',TOOLS/'ports/esp32/arithmetic.c',TOOLS/'ports/common/tests/runtime_check.c'],data=256,stack=8192,extra=['-D__Q9_XTENSA__','-ffixed-a12','-I'+str(TOOLS/'ports/esp32/include'),'-I'+str(TOOLS/'ports/arm64/include'),'-I'+str(ROOT/'kernel/kernel_arm64'),'-I'+str(ROOT/'cmds/x86'),'-I'+str(ROOT/'cmds/common'),'-DQ9E_TOOL_NAME="runtimecheck"'])

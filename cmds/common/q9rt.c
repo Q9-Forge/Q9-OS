@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
-// File:         q9rt_x86.c
+// File:         q9rt.c
 //
-// Description:  Position-independent user-state runtime for pure Q9 x86 programs: Q9/x86 I/O and
+// Description:  Position-independent user-state runtime for Q9 32-bit user programs: Q9 I/O and
 //               kernel system call wrappers plus freestanding string and formatting helpers.
 // Owner:        gud / afoe
 // Version:      0.12
@@ -17,7 +17,7 @@
 // 26-12-07| 0.12| Add getstat/setstat, link/unlink, time, suser, crc, hex helpers (step 3) | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9rt_x86.h"
+#include "q9rt.h"
 #include "q9iosvc_x86.h"
 #include "q9k_svcnum.h"
 #include "q9k_module.h"

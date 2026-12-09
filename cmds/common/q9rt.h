@@ -1,10 +1,10 @@
 //-------------------------------------------------------------------------------------------------
-// File:         q9rt_x86.h
+// File:         q9rt.h
 //
-// Description:  Position-independent user-state runtime for pure Q9 x86 programs: fork parameter
-//               record layout, Q9/x86 system call wrappers and small freestanding string/number
+// Description:  Position-independent user-state runtime for Q9 32-bit user programs: fork parameter
+//               record layout, Q9 system call wrappers and small freestanding string/number
 //               helpers. No global variables; per-process mutable state lives in the static data
-//               area passed in EBX at process entry.
+//               area passed by the port entry trampoline at process entry.
 // Owner:        gud / afoe
 // Version:      0.12
 //
@@ -19,8 +19,8 @@
 // 26-12-07| 0.12| Add getstat/setstat, link/unlink, time, suser, crc, hex helpers (step 3) | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
-#ifndef Q9RT_X86_H
-#define Q9RT_X86_H
+#ifndef Q9RT_H
+#define Q9RT_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -39,7 +39,7 @@
 
 #pragma GCC visibility push(hidden)
 
-// Fork parameter record placed at the top of the process memory block (EAX at entry).
+// Shared Q9 fork-parameter record placed at the top of the process memory block.
 typedef struct {
     uint32_t proc_id;                   // 0x00 process ID
     uint32_t owner;                     // 0x04 group.user
@@ -60,13 +60,13 @@ typedef struct {
     uint32_t free_bytes;
 } Q9X_MemInfo;
 
-// Low-level syscall entry (q9rt_x86_entry.S).
+// Low-level syscall entry (port syscall entry).
 uint32_t q9rt_syscall(void *block);
 
-// Entry point implemented by each x86 user program.
+// Entry point implemented by each Q9 user program.
 int32_t q9_main(void *state, const Q9X_ForkParam *fp);
 
-// ---- Q9/x86 I/O and kernel service wrappers ----
+// ---- Q9 32-bit I/O and kernel service wrappers ----
 int32_t q9_open(const char *name, uint16_t mode);
 int32_t q9_create(const char *name, uint16_t mode, uint32_t perm);
 int32_t q9_close(uint32_t path);

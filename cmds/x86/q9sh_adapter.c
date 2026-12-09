@@ -1,5 +1,5 @@
 // Q9SH adapter for the x86/Xtensa user runtime. Shell parsing and execution live in cmds/q9sh/q9sh.c.
-#include "q9rt_x86.h"
+#include "q9rt.h"
 
 #define Q9SH_ARG_MAX  32U
 #define Q9SH_ENV_MAX  24U

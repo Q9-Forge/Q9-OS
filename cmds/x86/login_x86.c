@@ -16,7 +16,7 @@
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image (step 3)                           | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9rt_x86.h"
+#include "q9rt.h"
 
 #define SS_OPT          0x00U
 #define OPT_LEN         32U

@@ -24,6 +24,7 @@ set -e
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 kernel=$repo/kernel/kernel_x86
+common=$repo/cmds/common
 OUT=${OUT:-$here/build}
 [ -d /opt/homebrew/bin ] && PATH="/opt/homebrew/bin:$PATH"
 [ -d /opt/homebrew/opt/llvm/bin ] && PATH="$PATH:/opt/homebrew/opt/llvm/bin"
@@ -41,14 +42,14 @@ mkdir -p "$OUT"
 target="--target=i386-unknown-none-elf -march=i386"
 cflags="$target -std=c11 -O2 -ffreestanding -fpie -fvisibility=hidden -fno-jump-tables \
 -fno-stack-protector -fno-asynchronous-unwind-tables -fno-strict-aliasing -mgeneral-regs-only \
--Wall -Wextra -Werror -I$here -I$repo/include -I$kernel -I$kernel/../kernel_common"
+-Wall -Wextra -Werror -I$here -I$common -I$repo/include -I$kernel -I$kernel/../kernel_common"
 
 if [ ! -x "$OUT/q9x86_modfix" ]; then
     "$HOSTCC" -std=c11 -DQ9X_HOSTED -I"$kernel" -I"$kernel/../kernel_common" "$kernel/q9x86_modfix.c" "$kernel/../kernel_common/q9k_module.c" \
         -o "$OUT/q9x86_modfix"
 fi
 
-"$cc" $cflags -c "$here/q9rt_x86.c" -o "$OUT/q9rt_x86.o"
+"$cc" $cflags -c "$common/q9rt.c" -o "$OUT/q9rt.o"
 
 build_prog() {
     name=$1
@@ -70,11 +71,11 @@ build_prog() {
     fi
     if [ "$name" = q9sh ]; then
         "$LD" -m elf_i386 -static -T "$here/q9prog_x86.ld" --emit-relocs \
-            -o "$OUT/${name}.elf" "$OUT/${name}_entry.o" "$OUT/q9rt_x86.o" \
+            -o "$OUT/${name}.elf" "$OUT/${name}_entry.o" "$OUT/q9rt.o" \
             "$OUT/${name}.o" "$OUT/q9sh_adapter.o" "$OUT/q9param.o"
     else
         "$LD" -m elf_i386 -static -T "$here/q9prog_x86.ld" --emit-relocs \
-            -o "$OUT/${name}.elf" "$OUT/${name}_entry.o" "$OUT/q9rt_x86.o" "$OUT/${name}.o"
+            -o "$OUT/${name}.elf" "$OUT/${name}_entry.o" "$OUT/q9rt.o" "$OUT/${name}.o"
     fi
     if llvm-readelf -r "$OUT/${name}.elf" | grep -E "R_386_(32|RELATIVE|GLOB_DAT|JUMP_SLOT|GOT32|GOT32X) " ; then
         echo "cmds/x86/$name: absolute relocations or GOT entries found" >&2

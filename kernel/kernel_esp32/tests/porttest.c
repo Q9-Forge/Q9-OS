@@ -1,5 +1,5 @@
 /* Exercise timer preemption through the existing Q9 process services. */
-#include "q9rt_x86.h"
+#include "q9rt.h"
 #include "q9k_svcnum.h"
 
 /* Q9 exception callbacks enter with a1 pointing at a four-word record:

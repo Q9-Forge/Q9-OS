@@ -19,7 +19,7 @@
 // 26-12-07| 0.12| Execute /dd/SYS/startup via q9sh before interactive shell (step 3)       | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9rt_x86.h"
+#include "q9rt.h"
 
 #ifndef Q9_SYSTEM_BANNER
 #define Q9_SYSTEM_BANNER ""
