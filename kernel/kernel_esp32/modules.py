@@ -101,7 +101,7 @@ PROVIDE(esp_rom_spiflash_write = 0x40062d50);
 cfg=['-I'+str(K/'tests/modules')]
 build('platform',[ROOT/'driver/system/esp32/platform.c',ROOT/'driver/system/esp32/flash_rom.c',ROOT/'driver/system/esp32/flash_bridge.S'],kind=12,data=4128,platform=True)
 build('init',[ROOT/'tools/image/x86/init.S'],config=True,extra=cfg+['-DQ9_INIT_CPU=0x5854','-DQ9_INIT_PROCS=8','-DQ9_INIT_NAME="Q9-OS ESP32"','-DQ9_INIT_REV="Q9-OS/Xtensa"'])
-build('ioman',[ROOT/'ioman/ioman_esp32/entry.S',ROOT/'ioman/ioman_esp32/calls.c',*[ROOT/'ioman/ioman_x86'/f'{n}.c' for n in ['q9ioman_x86','q9ioman_x86_dev','q9ioman_x86_alias']]],kind=12,data=1024,extra=['-I'+str(ROOT/'ioman/ioman_x86')])
+build('ioman',[ROOT/'ioman/ioman_esp32/entry.S',ROOT/'ioman/ioman_esp32/calls.c',*[ROOT/'ioman/ioman_common'/f'{n}.c' for n in ['q9ioman','q9ioman_dev','q9ioman_alias']]],kind=12,data=1024,extra=['-I'+str(ROOT/'ioman/ioman_common')])
 build('scf',[ROOT/'manager/scf/scf_esp32/entry.c',ROOT/'manager/scf/scf_x86/q9scf_x86.c'],kind=13,data=128,extra=['-I'+str(ROOT/'manager/scf/scf_x86')])
 build('scesp32',[ROOT/'driver/scf/scesp32/scesp32.c'],kind=14,data=32)
 build('term',[ROOT/'tools/image/x86/desc_term.S'],config=True,extra=cfg+['-DQ9_TERM_PORT=0x3ff40000','-DQ9_TERM_DRIVER="scesp32"'])

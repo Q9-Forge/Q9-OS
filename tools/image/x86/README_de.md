@@ -8,7 +8,7 @@ Baut und bootet ein zu 100 % aus eigenen Q9-Komponenten bestehendes 32-Bit-x86-S
 |---|---|---|
 | `q9kernel.elf` | `kernel/kernel_x86/` (`release`) | Multiboot-x86-Q9-Kernel |
 | `init` | `tools/image/x86/init.S` | Systemkonfiguration (`ioman`, `/term`, `/dd`, `sysgo`) |
-| `ioman` | `ioman/ioman_x86/` | Q9-x86-I/O-Manager |
+| `ioman` | `ioman/ioman_common/` + `ioman/ioman_x86/` | Gemeinsamer IOMan-Kern mit x86-Einstiegscode |
 | `scf`, `sc16550`, `null` | `manager/scf/scf_x86/`, `driver/scf/` | SCF-Dateimanager + COM1-16550-UART + Null-Treiber |
 | `pipeman` | `manager/pipe/pipe_x86/` | Pipe-Dateimanager (`/pipe` anonyme & benannte FIFOs) |
 | `rbf`, `ata` | `manager/rbf/rbf_x86/`, `driver/rbf/ata_x86/` | RBF-Dateimanager + IDE/ATA-PIO-LBA28-Blocktreiber |

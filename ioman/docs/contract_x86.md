@@ -1,7 +1,7 @@
 # Contract kernel ↔ I/O manager ↔ file managers (x86) – draft
 
 This document defines how the x86 kernel, the I/O manager (IOMan) and the
-file managers work together. It is the basis for `ioman/ioman_x86/`.
+file managers work together. It is implemented in `ioman/ioman_common/`, with x86 entry code in `ioman/ioman_x86/`.
 **Status: draft for joint review.**
 
 German version: [contract_x86_de.md](contract_x86_de.md)

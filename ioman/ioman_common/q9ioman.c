@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
-// File:         q9ioman_x86.c
+// File:         q9ioman.c
 //
-// Description:  x86 I/O manager: start, service dispatch, paths (open, close, data transfer and
+// Description:  shared I/O manager: start, service dispatch, paths (open, close, data transfer and
 //               status through the file manager), I/O process descriptors (Q$IOFork, Q$IOExit,
 //               Q$GIOProc) and the kernel services it uses. Path numbers: a caller in user state
 //               sees local numbers 0..31 of its I/O process descriptor, which map to system path
@@ -34,10 +34,10 @@
 // 26-11-26| 0.24| Dup entry of the file manager for every further image (pipeman)          | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9ioman_x86.h"
+#include "q9ioman.h"
 #include "q9endian.h"
 #include "q9iosvc_x86.h"
-#include "q9x86_cpu.h"
+#include "q9_port_frame.h"
 #include "q9k_osglob.h"
 #include "q9k_svcnum.h"
 
@@ -67,7 +67,7 @@
 #define MODE_UPDATE 3U          // access mode: read and write
 #define STD_PATHS   3U          // standard paths of the first process (input, output, error)
 #define MAX_EXT_PATHS 0xFFFFU   // entries of an extended path table (u16 Q9_IoProc.ext_paths)
-#define CS_RPL_MASK 3U          // privilege level of a code selector (0 = system state)
+#define Q9_FRAME_PRIVILEGE_MASK 3U          // privilege level of a code selector (0 = system state)
 #define CHK_READ    1U          // Q$ChkMem mode: the range is read (data to write out)
 #define CHK_UPDATE  3U          // Q$ChkMem mode: the range is read and written (data read in)
 
@@ -457,7 +457,7 @@ static Q9_IoProc *iop_get(uint8_t *proc)
 //-------------------------------------------------------------------------------------------------
 static int from_system(const void *frame)
 {
-    return frame == 0 || (((const Q9X_TrapFrame *)frame)->cs & CS_RPL_MASK) == 0U;
+    return frame == 0 || (((const Q9X_TrapFrame *)frame)->cs & Q9_FRAME_PRIVILEGE_MASK) == 0U;
 }
 
 //-------------------------------------------------------------------------------------------------

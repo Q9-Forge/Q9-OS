@@ -2,7 +2,7 @@
 
 Dieses Dokument legt fest, wie der x86-Kernel, der I/O-Manager (IOMan) und
 die Dateimanager zusammenarbeiten. Es ist die Grundlage für
-`ioman/ioman_x86/`. **Stand: Entwurf zur gemeinsamen Durchsicht.**
+`ioman/ioman_common/` mit x86-Einstieg in `ioman/ioman_x86/`. **Stand: Entwurf zur gemeinsamen Durchsicht.**
 
 English version: [contract_x86.md](contract_x86.md)
 

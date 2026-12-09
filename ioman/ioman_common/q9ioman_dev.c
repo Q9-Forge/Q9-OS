@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
-// File:         q9ioman_x86_dev.c
+// File:         q9ioman_dev.c
 //
-// Description:  Devices of the x86 I/O manager: bind a device (link descriptor, file manager and
+// Description:  Device binding and file manager calls shared by the I/O manager ports: bind a device (link descriptor, file manager and
 //               driver), set up its device table entry with the static storage of file manager,
 //               driver and logical unit, attach it through the file manager and detach it again;
 //               calls into the file manager entries.
@@ -25,7 +25,7 @@
 //         |     | logical unit storage shared by devices with the same unit as well       |
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9ioman_x86.h"
+#include "q9ioman.h"
 #include "q9iosvc_x86.h"
 #include "q9k_svcnum.h"
 

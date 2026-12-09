@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
-// File:         q9ioman_x86.h
+// File:         q9ioman.h
 //
-// Description:  x86 I/O manager: state in the static storage of the module, constants shared with
+// Description:  shared I/O manager: state in the static storage of the module, constants shared with
 //               the assembler entry, and the functions of the C part. The module is built with
 //               clang as position-independent code without global variables; all mutable state
 //               lives in Q9IOX_State, which the assembler entries pass in as a pointer.
@@ -23,8 +23,8 @@
 // 26-11-26| 0.16| 52 service records (Q$Config)                                            | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
-#ifndef Q9IOMAN_X86_H
-#define Q9IOMAN_X86_H
+#ifndef Q9IOMAN_H
+#define Q9IOMAN_H
 
 #define Q9IOX_STATE_SIZE    1024    // static storage of the module (header field data)
 #define Q9IOX_MAX_PATHS     64      // system paths; number 0 is not used
@@ -52,7 +52,7 @@ typedef struct {
     uint8_t records[Q9IOX_MAX_SERVICES * Q9IOX_SVC_RECORD];   // service records
 } Q9IOX_State;
 
-// ---- assembler part (q9ioman_x86_entry.S) ----
+// ---- assembler part (port entry code) ----
 void q9iox_service_entry(void);             // entry of every I/O service (address only)
 uint32_t q9iox_kcall(void *block);          // kernel service from system state
 uint32_t q9iox_fmcall(void *entry, void *globals, void *block, void *arg);  // file manager entry
@@ -61,19 +61,19 @@ uint32_t q9iox_fmcall(void *entry, void *globals, void *block, void *arg);  // f
 uint32_t q9iox_init(Q9IOX_State *st, uint8_t *globals);
 uint32_t q9iox_service(Q9IOX_State *st, uint8_t *block, uint8_t *proc, void *frame);
 
-// kernel services (q9ioman_x86.c)
+// kernel services (q9ioman.c)
 void *q9iox_alloc(uint32_t size);
 void q9iox_free(void *memory, uint32_t size);
 Q9_ModuleHeader *q9iox_link(const char *name, uint16_t type_lang);
 void q9iox_unlink(Q9_ModuleHeader *module);
 uint32_t q9iox_initdata(Q9_ModuleHeader *module, void *data);
 
-// alias list (q9ioman_x86_alias.c)
+// alias list (q9ioman_alias.c)
 uint32_t q9iox_alias_define(Q9IOX_State *st, const char *alias, const char *real);
 void q9iox_alias_read(Q9IOX_State *st, uint8_t *buffer, uint32_t *count);
 uint32_t q9iox_alias_resolve(Q9IOX_State *st, const char *name, char **resolved);
 
-// devices (q9ioman_x86_dev.c)
+// devices (q9ioman_dev.c)
 uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t mode,
                       uint32_t me, Q9_DevList **dev);
 uint32_t q9iox_detach(Q9IOX_State *st, Q9_DevList *dev);
@@ -84,7 +84,7 @@ uint32_t q9iox_initcall(void *entry, void *globals);
 Q9_Lock *q9iox_crlk(void);
 void q9iox_dellk(Q9_Lock *lock);
 
-// small helpers (q9ioman_x86.c); the compiler may also call memset and memcpy
+// small helpers (q9ioman.c); the compiler may also call memset and memcpy
 void *memset(void *d, int c, size_t n);
 void *memcpy(void *d, const void *s, size_t n);
 uint32_t q9iox_strlen(const char *s);

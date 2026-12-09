@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
-// File:         q9ioman_x86_alias.c
+// File:         q9ioman_alias.c
 //
-// Description:  x86 I/O manager: the alias list (Q$Alias, Q$RdAlst) and the resolution of aliases
+// Description:  shared I/O manager: the alias list (Q$Alias, Q$RdAlst) and the resolution of aliases
 //               in path names. The list is system-wide and lives in system memory; an alias
 //               stands for the first element of an absolute path name ("/xx/file" with "/xx" for
 //               "/t1" becomes "/t1/file"). Behavior as observed with the existing I/O manager
@@ -20,7 +20,7 @@
 // 26-11-26| 0.10| Initial version                                                          | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9ioman_x86.h"
+#include "q9ioman.h"
 
 #define ERR_OK      0U
 #define ERR_MEMFUL  0xCFU       // no memory

@@ -18,7 +18,7 @@
 // 26-11-26| 0.11| Initialization call of a file manager (exec)                             | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9ioman_x86.h"
+#include "q9ioman.h"
 
 #define OG_SYSCALL   0xA8C          /* service entry for system state in the system globals */
 #define MOD_TYPE     0x0C           /* system module */
