@@ -22,7 +22,7 @@
 #include "q9rt_x86.h"
 
 #ifndef Q9_SYSTEM_BANNER
-#define Q9_SYSTEM_BANNER "Q9-OS/x86 pure Q9 system starting..."
+#define Q9_SYSTEM_BANNER ""
 #endif
 
 #define RETRY_TICKS     50U
@@ -40,7 +40,8 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
             run_once = 1;
     }
 
-    q9_putln(Q9_PATH_STDOUT, Q9_SYSTEM_BANNER);
+    if (Q9_SYSTEM_BANNER[0] != '\0')
+        q9_putln(Q9_PATH_STDOUT, Q9_SYSTEM_BANNER);
     (void)q9_chgdir("/dd", (uint16_t)(Q9_DIR | Q9_UPDATE));
     (void)q9_chgdir("/dd/CMDS", (uint16_t)(Q9_DIR | Q9_EXEC));
 

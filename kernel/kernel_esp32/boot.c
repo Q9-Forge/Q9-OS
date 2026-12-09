@@ -2,6 +2,7 @@
  * modules are call0. ROM vectors remain active until the final handoff. */
 #include <stdint.h>
 #include "platform.h"
+#include "../kernel_common/crc24.h"
 #define REG(a) (*(volatile uint32_t *)(a))
 extern void Cache_Read_Disable_rom(unsigned),Cache_Read_Enable_rom(unsigned),Cache_Flush_rom(unsigned);
 extern int cache_flash_mmu_set_rom(unsigned,unsigned,unsigned,unsigned,unsigned,unsigned);
@@ -22,12 +23,8 @@ static uint32_t le32(const volatile uint8_t *p)
 { return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
 static int crc_valid(const uint8_t *module,uint32_t size)
 {
-    uint32_t crc=0xffffff;
-    for(uint32_t i=0;i<size-3;i++) {
-        crc^=(uint32_t)module[i]<<16;
-        for(unsigned j=0;j<8;j++)crc=((crc<<1)^((crc&0x800000)?0x800063:0))&0xffffff;
-    }
-    return ((~crc)&0xffffff)==be(module+size-3,3);
+    uint32_t crc=q9_crc24_update(module,size-3,Q9_CRC24_START);
+    return ((~crc)&Q9_CRC24_MASK)==be(module+size-3,3);
 }
 static uint32_t q9e_prepare(void)
 {

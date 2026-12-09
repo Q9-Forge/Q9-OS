@@ -110,11 +110,13 @@ used RAM. Unavailable age, preemption and byte counters display `-`.
 
 ## Current architecture and limits
 
-The shared sources retain their existing `x86` filenames. Conditional CPU
-boundaries select Xtensa code; existing x86 defaults are preserved. The native
-ABI uses call0, 16-byte stack alignment, and a 128-byte saved context. The
-existing Q9 parameter blocks and service dispatcher are retained. Eight process
-slots, 32 module slots, and smaller per-process resource tables fit internal RAM.
+The shared sources retain their historical `q9x86_` filenames. The ESP32 build
+compiles the same `kernel_common` C files as x86 and selects its CPU adapter and
+128-byte saved-frame layout through the include path. Xtensa instructions, flash
+relocation and interrupt entry stay in `kernel_esp32`. The native ABI uses call0
+and 16-byte stack alignment. The existing Q9 parameter blocks and service
+dispatcher are retained. Eight process slots, 32 module slots, and smaller
+per-process resource tables fit internal RAM.
 
 Native command files are ordinary RBF files, including fragmented files. Q$Load
 validates the sealed QXR1 image and its explicit relocation table, copies text to
@@ -135,7 +137,7 @@ directory. Its private state is allocated using the size in its module header.
 exception dispatch and native calls. CPU vectors and context switching remain
 part of the kernel.
 
-`/term` is UART0, `/n0` is the null device, `/pipe` uses Q9's pipe manager, and
+`/term` is UART0, `/null` is the null device, `/pipe` uses Q9's pipe manager, and
 `/dd` uses Q9's RBF manager over a persistent 3.9375 MiB flash volume.
 The kernel writes complete 4 KiB erase blocks from a RAM buffer, preserving
 adjacent sectors, flushing caches and verifying the result. Writes are synchronous;
@@ -163,16 +165,19 @@ reuse 0x40080000–0x40084000 after the ROM loader has handed off. Neither that
 region nor the kernel vectors enter either free arena.
 
 The port runs trusted integer code without hardware user/kernel isolation.
-FPU context, SMP, Wi-Fi, Bluetooth, PSRAM, and CPU-specific debugger/thread/trap
-services are not implemented. Unsupported service slots are disabled in
-`Q9E_FilterServices`, including Q$Strap: Xtensa user exception callbacks are
-not yet implemented. `tmode` rejects unsupported page/delete-echo settings
+FPU context, SMP, Wi-Fi, Bluetooth, PSRAM, and CPU-specific debugger/thread
+services are not implemented. `Q$Strap` supports user callbacks for mapped
+Xtensa faults. The callback receives the Q9 vector in `a2` and a four-word
+resume record on `a1` (saved EPC, raw EXCCAUSE, saved `a1`, saved `a2`). It
+resumes by updating the saved EPC, restoring saved `a1` and `a2`, and jumping
+to the saved EPC. Other unsupported service slots are disabled in
+`Q9E_FilterServices`. `tmode` rejects unsupported page/delete-echo settings
 instead of reporting success without changing behavior. Flash layout: ROM loader
 at 0x1000 (reserved through 0x10000), RBF volume at 0x10000, Q9Boot extent
 at 0x20000; command files use ordinary RBF allocation. Kernel headers map at 0x3f410000.
 
 Regression coverage includes a boot-time kernel call0 argument/return test,
-process allocation accounting, disabled Q$Strap, crowded module directories,
+process allocation accounting, Q$Strap fault/resume, crowded module directories,
 unsupported tmode options, and `runtimecheck` (64-bit varargs, allocation, CRLF
 input and truncating write opens). `runtimecheck` uses the shared test source
 `Q9-Tools/ports/common/tests/runtime_check.c`.

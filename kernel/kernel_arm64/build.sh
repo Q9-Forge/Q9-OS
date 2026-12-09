@@ -14,7 +14,7 @@ else
     cc=clang
 fi
 ld=${Q9A_LD:-ld.lld}
-common="$here/../kernel_x86"
+common="$here/../kernel_common"
 case "${Q9A_VARIANT:-console}" in
     console) defs= ;;
     test) defs=-DQ9A_TEST ;;

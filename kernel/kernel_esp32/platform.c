@@ -1,7 +1,7 @@
 /* Bind the boot-resident platform module; no board register accesses here. */
 #include <stdarg.h>
 #include "platform.h"
-#include "q9x86_cpu.h"
+#include "q9x86_port.h"
 #include "q9x86_console.h"
 #include "q9x86_fmt.h"
 #include "q9x86_sysglob.h"
@@ -48,7 +48,6 @@ uint32_t Q9E_BindPlatform(void)
     error=Q9X_ArenaAlloc(&Q9X_g.arena,&size,&ops.context);
     if(error)return error;
     memset(ops.context,0,size);
-    Q9X_KPrintf("Q9 ESP32: platform module bound\n");
     return 0;
 }
 static void put(void *unused,char c)

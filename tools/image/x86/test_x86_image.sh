@@ -6,7 +6,7 @@
 #               release kernel, 23 bootfile Q9 modules and RBF IDE disk.img (with /dd/CMDS/{hello,
 #               ident,date,tmode,login,tsmon} and /dd/SYS/{motd,startup,password}), boots in
 #               qemu-system-i386, drives q9sh over COM1 and verifies startup script execution,
-#               console, fork/wait, /n0, /pipe pipelines, /dd RBF ops, dynamic Q$Load, ident,
+#               console, fork/wait, /null, /pipe pipelines, /dd RBF ops, dynamic Q$Load, ident,
 #               date, tmode, tsmon + login and clean shutdown with a strict timeout.
 # Owner:        gud / afoe
 # Version:      0.12
@@ -71,7 +71,7 @@ trap cleanup EXIT
         "mdir -u" \
         "mfree" \
         "procs" \
-        "echo SHOULD_NOT_PRINT >/n0" \
+        "echo SHOULD_NOT_PRINT >/null" \
         "echo after null ok" \
         "echo pipe roundtrip ok | echo -z" \
         "dir /dd" \
@@ -169,15 +169,15 @@ check "external mfree reports free RAM"              "Current total free RAM:"
 check "external procs lists sysgo"              "sysgo"
 check "external procs lists q9sh"               "q9sh"
 check "external procs lists procs"              "procs"
-check "output after /n0 redirect"               "after null ok"
+check "output after /null redirect"               "after null ok"
 check "sysgo clean shutdown after q9sh exit"    "sysgo: q9sh exited, shutting down"
 check "kernel all processes ended"              "Q9X: all processes ended"
 
 if grep -q '^SHOULD_NOT_PRINT$' "$log"; then
-    echo "FAIL  /n0 redirection leaked output to stdout"
+    echo "FAIL  /null redirection leaked output to stdout"
     fail=1
 else
-    echo "ok    /n0 redirection discarded stdout cleanly"
+    echo "ok    /null redirection discarded stdout cleanly"
 fi
 
 # Step 2 checks (11)

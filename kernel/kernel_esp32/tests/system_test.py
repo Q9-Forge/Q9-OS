@@ -28,10 +28,9 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
      assert 'PANIC' not in text and not re.search(r'\bfault\b',text,re.IGNORECASE),text
      if success and command != 'porttest': assert 'ended with status' not in text,text
      return text
-    boot=prompt();assert "system module 'ioman' started" in boot
+    boot=prompt();assert 'Q9-OS/ESP32' in boot
     assert '\nESP32_OK\n' in prompt('echo ESP32_OK').replace('\r','')
-    assert 'kernel call0 entry/return passed' in boot
-    assert 'platform module bound' in boot
+    assert 'Q9X:' not in boot and 'platform module bound' not in boot
     assert 'RUNTIME_OK 4294967298 7' in prompt('runtimecheck')
     prompt('del /dd/runtime-check')
     prompt('porttest dirs')
@@ -42,7 +41,7 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
     assert 'Good CRC' in prompt('ident -m ident')
     prompt('porttest clean')
     directory=prompt('mdir -u').replace('\r','')
-    assert '\nkernel\nplatform\ninit\nterm\nioman\nscf\n' in directory
+    assert '\nkernel\nplatform\ninit\nioman\nscf\nscesp32\n' in directory
     extended=prompt('mdir -e')
     rows=[line for line in extended.splitlines() if re.match(r'^[0-9a-f]+ ',line)]
     assert rows and rows[0].startswith('3f410000 ') and rows[0].endswith('kernel')
@@ -74,10 +73,10 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
     assert boot_ident.count('Good CRC')==15 and boot_ident.count('Good parity')==15,boot_ident
     for name in ['kernel','platform','init','ioman','rbf','sysgo']:
      assert 'Header for:      '+name in boot_ident
-    assert 'Q9_STARTUP_OK' in boot
-    assert '15 module(s) in directory' in boot
+    assert 'Q9_STARTUP_OK' not in boot
+    assert 'module(s) in directory' not in boot
     assert 'runtimecheck' not in boot
-    assert 'ESP32_DISK_OK' in prompt('/dd/CMDS/echo ESP32_DISK_OK')
+    assert '\nESP32_DISK_OK\n' in prompt('echo ESP32_DISK_OK').replace('\r','')
     assert 'CMDS' in prompt('dir /dd')
     prompt('echo FILE_OK >/dd/probe')
     assert '\nFILE_OK\n' in prompt('list /dd/probe').replace('\r','')
@@ -94,9 +93,13 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
     assert '\nRAM_BANKS_OK\n' in porttest and '\nPREEMPT_WAIT_OK\n' in porttest
     assert '\nDIRECTORY_ORDER_OK\n' in porttest
     assert '\nACCOUNTING_SERVICES_OK\n' in porttest
+    assert '\nSTRAP_RESUME_OK\n' in porttest
     manifest=Path(os.environ.get('Q9_TOOLS_ROOT',ROOT.parents[2]/'Q9-Tools'))/'ports/common/commands.json'
     for name in json.loads(manifest.read_text()):
-     usage=prompt('/dd/CMDS/'+name+(' --help' if name=='iso2kr' else ' -?'))
+     if name=='help':
+      assert 'Good CRC' in prompt('ident /dd/CMDS/help')
+      continue
+     usage=prompt(name+(' --help' if name=='iso2kr' else ' -?'))
      assert 'Usage:' in usage or 'Syntax:' in usage,(name,usage)
     assert '/dd' in prompt('pwd')
     prompt('chd /dd/testdir')

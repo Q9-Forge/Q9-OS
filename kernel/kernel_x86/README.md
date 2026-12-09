@@ -38,24 +38,20 @@ existing programs run. The names are those of the Q9-System:
 
 ## Layout
 
-The kernel sources are in this directory, the tests in `tests/`.
+The x86 port sources and tests are in this directory. The shared 32-bit C core is in `../kernel_common/`.
 
-- **Portable, tested on the host:** `q9x86_module` (module check and
-  relocation), `q9x86_arena` (memory), `q9x86_moddir` (module directory),
-  `q9x86_proc` (process table), `q9x86_sched` (scheduler),
-  `q9x86_syscall` (dispatcher), `q9x86_initmod` (init module), `q9x86_fmt`.
-- **x86 specific:** `q9x86_entry.S` (boot), `q9x86_isr.S` (interrupt
-  stubs), `q9x86_frame.h` (register frame offsets for assembler),
-  `q9x86_gdt`, `q9x86_trap` (IDT, dispatcher), `q9x86_irq` (PIC/PIT),
-  `q9x86_irqtab` (`Q$Irq`), `q9x86_native.S` (calls in the register
-  convention of system modules).
-- **Kernel services:** `q9x86_svc` (services), `q9x86_task` (processes,
-  switching, signals, waiting), `q9x86_event` (events), `q9x86_sema`
-  (semaphores), `q9x86_lock` (kernel locks), `q9x86_alarm` (alarms),
-  `q9x86_info` (information services), `q9x86_mdnode` (module directory in
-  the Q9 layout), `q9x86_load` (modules from files), `q9x86_debug`
-  (debugger interface), `q9x86_sysmod` (start of the system modules),
-  `q9x86_main` (cold start), `q9x86_selftest`.
+- **Shared 32-bit kernel:** `kernel_common/q9x86_*` owns coldstart, boot handoff,
+  process/task lifecycle, traps and services, debugger, module loading, and the
+  kernel managers used by x86 and ESP32. Both build scripts compile these exact
+  source files; x86 forwarding files remain for older local paths.
+- **x86 specific:** `q9x86_entry.S` (boot), `q9x86_isr.S` (interrupt stubs),
+  `port/q9x86_port_frame.h` (saved-register layout), `q9x86_gdt`,
+  `q9x86_trap_init` (IDT), `q9x86_irq` (PIC/PIT), `boot/multiboot.c`,
+  `q9x86_console` and `q9x86_native.S` (Q9 module register calls).
+- **Kernel services:** the shared implementations include `q9x86_svc` (services),
+  `q9x86_task` (processes, switching, signals, waiting), events, semaphores,
+  locks, alarms, information services, module directory, file loading, debugger,
+  system-module startup and coldstart.
 - **Test modules:** `tests/modules/*.S`, hand-written position-independent
   modules; `q9x86_modfix` fills in size and header parity.
 - **Host tool:** `q9x86_modcheck <module file>...` checks header and

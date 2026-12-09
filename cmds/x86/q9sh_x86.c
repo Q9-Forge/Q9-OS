@@ -48,6 +48,14 @@ typedef struct {
 
 #pragma GCC visibility push(hidden)
 
+static void put_error_code(uint32_t path, uint32_t error)
+{
+    q9_puts(path, "000:");
+    if (error < 100U) q9_puts(path, "0");
+    if (error < 10U) q9_puts(path, "0");
+    q9_putu32(path, error);
+}
+
 static int is_space(char c)
 {
     return c == ' ' || c == '\t' || c == '\r' || c == '\n';
@@ -285,7 +293,7 @@ static void run_pipeline(Q9SH_State *st, const char *left, const char *right)
     p_wr = q9_open(pname, Q9_WRITE);
     if (p_wr < 0) {
         q9_puts(Q9_PATH_STDERR, "q9sh: cannot open pipe (error ");
-        q9_putu32(Q9_PATH_STDERR, (uint32_t)(-p_wr));
+        put_error_code(Q9_PATH_STDERR, (uint32_t)(-p_wr));
         q9_putln(Q9_PATH_STDERR, ")");
         return;
     }
@@ -293,7 +301,7 @@ static void run_pipeline(Q9SH_State *st, const char *left, const char *right)
     if (p_rd < 0) {
         (void)q9_close((uint32_t)p_wr);
         q9_puts(Q9_PATH_STDERR, "q9sh: cannot open pipe read end (error ");
-        q9_putu32(Q9_PATH_STDERR, (uint32_t)(-p_rd));
+        put_error_code(Q9_PATH_STDERR, (uint32_t)(-p_rd));
         q9_putln(Q9_PATH_STDERR, ")");
         return;
     }
@@ -337,7 +345,7 @@ static void run_command(Q9SH_State *st, int bg)
             q9_puts(Q9_PATH_STDERR, "q9sh: cannot open ");
             q9_puts(Q9_PATH_STDERR, st->redir_in);
             q9_puts(Q9_PATH_STDERR, " (error ");
-            q9_putu32(Q9_PATH_STDERR, (uint32_t)(-saved_in));
+            put_error_code(Q9_PATH_STDERR, (uint32_t)(-saved_in));
             q9_putln(Q9_PATH_STDERR, ")");
             return;
         }
@@ -349,7 +357,7 @@ static void run_command(Q9SH_State *st, int bg)
             q9_puts(Q9_PATH_STDERR, "q9sh: cannot open ");
             q9_puts(Q9_PATH_STDERR, st->redir_out);
             q9_puts(Q9_PATH_STDERR, " (error ");
-            q9_putu32(Q9_PATH_STDERR, (uint32_t)(-saved_out));
+            put_error_code(Q9_PATH_STDERR, (uint32_t)(-saved_out));
             q9_putln(Q9_PATH_STDERR, ")");
             return;
         }
@@ -381,7 +389,7 @@ static void run_command(Q9SH_State *st, int bg)
             if (rc < 0) {
                 q9_puts(Q9_PATH_STDERR, st->cmd);
                 q9_puts(Q9_PATH_STDERR, ": error ");
-                q9_putu32(Q9_PATH_STDERR, (uint32_t)(-rc));
+                put_error_code(Q9_PATH_STDERR, (uint32_t)(-rc));
                 q9_putln(Q9_PATH_STDERR, "");
                 st->last_status = (uint32_t)(-rc);
             }
@@ -413,7 +421,7 @@ static void run_command(Q9SH_State *st, int bg)
             int32_t rc = q9_send(pid, 2U);
             if (rc < 0) {
                 q9_puts(Q9_PATH_STDERR, "kill: error ");
-                q9_putu32(Q9_PATH_STDERR, (uint32_t)(-rc));
+                put_error_code(Q9_PATH_STDERR, (uint32_t)(-rc));
                 q9_putln(Q9_PATH_STDERR, "");
             }
         }
@@ -423,7 +431,7 @@ static void run_command(Q9SH_State *st, int bg)
             q9_puts(Q9_PATH_STDERR, "q9sh: ");
             q9_puts(Q9_PATH_STDERR, st->cmd);
             q9_puts(Q9_PATH_STDERR, ": error ");
-            q9_putu32(Q9_PATH_STDERR, (uint32_t)(-pid));
+            put_error_code(Q9_PATH_STDERR, (uint32_t)(-pid));
             q9_putln(Q9_PATH_STDERR, "");
             st->last_status = (uint32_t)(-pid);
         } else if (bg) {
@@ -499,7 +507,7 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
             q9_puts(Q9_PATH_STDERR, "q9sh: cannot open ");
             q9_puts(Q9_PATH_STDERR, script);
             q9_puts(Q9_PATH_STDERR, " (error ");
-            q9_putu32(Q9_PATH_STDERR, (uint32_t)(-p));
+            put_error_code(Q9_PATH_STDERR, (uint32_t)(-p));
             q9_putln(Q9_PATH_STDERR, ")");
             return 1;
         }
@@ -507,8 +515,6 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
         interactive = 0;
     }
 
-    if (interactive)
-        q9_putln(Q9_PATH_STDOUT, "Q9-OS/" Q9_PLATFORM_NAME " q9sh ready (type 'help' or 'exit')");
     while (!st->quit) {
         int32_t n;
 

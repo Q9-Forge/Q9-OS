@@ -1,8 +1,8 @@
 //-------------------------------------------------------------------------------------------------
 // File:         desc_n0.S
 //
-// Description:  Pure Q9 x86 device descriptor module "n0": null device bound to file manager
-//               "scf" and driver "null".
+// Description:  Pure Q9 x86 device descriptor module "null": null device bound to file manager
+//               "scf" and driver "nuldrv".
 // Owner:        gud / afoe
 // Version:      0.10
 //
@@ -34,10 +34,10 @@ mod_entry:
     .short 0                             /* 0x16 reserved */
 
 mod_name:
-    .asciz "n0"
+    .asciz "null"
 str_fm:
     .asciz "scf"
 str_drv:
-    .asciz "null"
+    .asciz "nuldrv"
 
 mod_end:

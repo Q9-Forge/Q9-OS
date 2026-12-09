@@ -39,24 +39,20 @@ Q9-Systems:
 
 ## Aufbau
 
-Die Kernelquellen liegen direkt in diesem Ordner, die Tests in `tests/`.
+Die x86-Portquellen und Tests liegen in diesem Ordner. Der gemeinsame 32-Bit-C-Kern liegt in `../kernel_common/`.
 
-- **Portabel, auf dem Host getestet:** `q9x86_module` (Modulprüfung und
-  Relokation), `q9x86_arena` (Speicher), `q9x86_moddir` (Moduldirectory),
-  `q9x86_proc` (Prozesstabelle), `q9x86_sched` (Scheduler),
-  `q9x86_syscall` (Verteiler), `q9x86_initmod` (Init-Modul), `q9x86_fmt`.
-- **x86-spezifisch:** `q9x86_entry.S` (Boot), `q9x86_isr.S`
-  (Interrupt-Stubs), `q9x86_frame.h` (Offsets des Registerabbilds für Assembler),
-  `q9x86_gdt`, `q9x86_trap` (IDT, Verteiler),
-  `q9x86_irq` (PIC/PIT), `q9x86_irqtab` (`Q$Irq`), `q9x86_native.S`
-  (Aufrufe in der Registerkonvention der Systemmodule).
-- **Kerndienste:** `q9x86_svc` (Dienste), `q9x86_task` (Prozesse, Wechsel,
-  Signale, Warten), `q9x86_event` (Events), `q9x86_sema` (Semaphoren),
-  `q9x86_lock` (Kern-Sperren), `q9x86_alarm` (Alarme), `q9x86_info`
-  (Auskunftsdienste), `q9x86_mdnode` (Moduldirectory im Q9-Layout),
-  `q9x86_load` (Module aus Dateien), `q9x86_debug` (Debugger-Schnittstelle),
-  `q9x86_sysmod` (Start der Systemmodule), `q9x86_main` (Kaltstart),
-  `q9x86_selftest`.
+- **Gemeinsamer 32-Bit-Kernel:** `kernel_common/q9x86_*` enthält Kaltstart,
+  Loader-Übergabe, Prozess- und Task-Lebenszyklus, Trap- und Servicedispatch,
+  Debugger, Modullader und Kernelmanager für x86 und ESP32. Beide Builds
+  kompilieren dieselben Quelldateien; x86-Weiterleitungen bleiben für ältere
+  lokale Pfade erhalten.
+- **x86-spezifisch:** `q9x86_entry.S` (Boot), `q9x86_isr.S` (Interrupt-Stubs),
+  `port/q9x86_port_frame.h` (Registerabbild), `q9x86_gdt`, `q9x86_trap_init`
+  (IDT), `q9x86_irq` (PIC/PIT), `boot/multiboot.c`, `q9x86_console` und
+  `q9x86_native.S` (Q9-Aufrufe in der Registerkonvention der Systemmodule).
+- **Kerndienste:** Die gemeinsamen Implementierungen umfassen `q9x86_svc`,
+  `q9x86_task`, Events, Semaphoren, Sperren, Alarme, Auskunftsdienste,
+  Moduldirectory, Dateilader, Debugger, Systemmodulstart und Kaltstart.
 - **Testmodule:** `tests/modules/*.S`, handgeschriebene positionsunabhängige
   Module; `q9x86_modfix` trägt Größe und Header-Parität ein.
 - **Host-Werkzeug:** `q9x86_modcheck <Moduldatei>...` prüft Header und

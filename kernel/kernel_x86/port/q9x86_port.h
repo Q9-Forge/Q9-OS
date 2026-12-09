@@ -1,0 +1,16 @@
+/* x86 implementation of the shared 32-bit CPU interface. */
+#ifndef Q9X86_PORT_H
+#define Q9X86_PORT_H
+#include "q9x86_cpu.h"
+#include "q9x86_console.h"
+#include "q9x86_config.h"
+#include "q9x86_errno.h"
+#include "../kernel_common/boot_memory.h"
+static inline uint32_t Q9X_PortMemoryInit(const struct q9_boot_memory *memory)
+{ (void)memory; return Q9_ERR_OK; }
+static inline void Q9X_PlatformBanner(void)
+{ Q9X_KPrintf("\nQ9-OS x86 kernel %s (edition %u)\n",
+              Q9X_KERNEL_VERSION, Q9X_KERNEL_EDITION); }
+static inline uint32_t Q9X_PlatformBindModules(void)
+{ return Q9_ERR_OK; }
+#endif

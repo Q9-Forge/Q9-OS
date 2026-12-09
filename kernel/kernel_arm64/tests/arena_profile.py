@@ -7,7 +7,7 @@ Instrumentation lives only in a generated host copy of the allocator.
 from pathlib import Path
 import os,subprocess
 root=Path(__file__).resolve().parents[1]
-shared=root.parent/'kernel_x86'
+shared=root.parent/'kernel_common'
 out=root/'build/arena-profile';out.mkdir(parents=True,exist_ok=True)
 source=(shared/'q9x86_arena.c').read_text()
 allocation='        if (current->size >= need) {'

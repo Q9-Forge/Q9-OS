@@ -12,7 +12,7 @@ Builds and boots a 100% Q9-native 32-bit x86 system image (Multiboot kernel + bo
 | `scf`, `sc16550`, `null` | `manager/scf/scf_x86/`, `driver/scf/` | SCF file manager + COM1 16550 UART + null driver |
 | `pipeman` | `manager/pipe/pipe_x86/` | Pipe file manager (`/pipe` anonymous & named FIFOs) |
 | `rbf`, `ata` | `manager/rbf/rbf_x86/`, `driver/rbf/ata_x86/` | RBF file manager + IDE/ATA PIO LBA28 block driver |
-| `term`, `n0`, `pipe`, `dd` | `tools/image/x86/desc_*.S` | Device descriptors (`/term`, `/n0`, `/pipe`, `/dd`) |
+| `term`, `null`, `pipe`, `dd` | `tools/image/x86/desc_*.S` | Device descriptors (`/term`, `/null`, `/pipe`, `/dd`) |
 | `sysgo`, `q9sh` | `cmds/x86/` | First user process + interactive Q9 shell (pipes, `chd`, `Q$Load`) |
 | `echo`, `mdir`, `mfree`, `procs` | `cmds/x86/` | Core system utilities |
 | `dir`, `list`, `copy`, `del`, `makdir` | `cmds/x86/` | RBF file & directory utilities |

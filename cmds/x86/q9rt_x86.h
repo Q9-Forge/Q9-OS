@@ -40,6 +40,7 @@
 #define Q9_ERR_PNNF     0xD8U
 #define Q9_ERR_CEF      0xDAU
 #define Q9_ERR_MNF      0xDDU
+#define Q9_ERR_NEMOD    0xEAU
 
 #pragma GCC visibility push(hidden)
 

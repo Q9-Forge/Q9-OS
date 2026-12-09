@@ -1,7 +1,7 @@
 /* System-only 512-byte RBF writes, confined to the /dd flash partition. */
 #include "q9x86_sysglob.h"
 #include "q9x86_errno.h"
-#include "q9x86_cpu.h"
+#include "q9x86_port.h"
 #include "q9x86_osproc.h"
 extern uint32_t Q9E_PlatformWrite(uint32_t,const uint8_t *);
 static uint32_t write_sector(uint8_t *block,void *context)

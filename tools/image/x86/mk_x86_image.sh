@@ -47,7 +47,7 @@ fi
 ld=${Q9X_LD:-ld.lld}
 
 mkdir -p "$outdir/kernel" "$outdir/ioman" "$outdir/scf" "$outdir/sc16550" \
-    "$outdir/null" "$outdir/pipe" "$outdir/rbf" "$outdir/ata" "$outdir/cmds" "$outdir/cfg"
+    "$outdir/nuldrv" "$outdir/pipe" "$outdir/rbf" "$outdir/ata" "$outdir/cmds" "$outdir/cfg"
 
 echo "=== [1/8] kernel_x86 ($variant) ==="
 Q9X_VARIANT="$variant" sh "$kernel/build.sh" "$outdir/kernel" > "$outdir/kernel.log" 2>&1 \
@@ -61,7 +61,7 @@ CC="$cc" LD="$ld" OUT="$outdir/ioman" sh "$repo/ioman/ioman_x86/build.sh"
 echo "=== [3/8] scf_x86 + sc16550_x86 + null_x86 ==="
 CC="$cc" LD="$ld" OUT="$outdir/scf" sh "$repo/manager/scf/scf_x86/build.sh"
 CC="$cc" LD="$ld" OUT="$outdir/sc16550" sh "$repo/driver/scf/sc16550_x86/build.sh"
-CC="$cc" LD="$ld" OUT="$outdir/null" sh "$repo/driver/scf/null/null_x86/build.sh"
+CC="$cc" LD="$ld" OUT="$outdir/nuldrv" sh "$repo/driver/scf/null/null_x86/build.sh"
 
 echo "=== [4/8] pipe_x86 ==="
 CC="$cc" LD="$ld" OUT="$outdir/pipe" sh "$repo/manager/pipe/pipe_x86/build.sh"
@@ -89,7 +89,7 @@ build_asm_mod() {
 
 build_asm_mod init "$here/init.S" "-DQ9X_SYSGO_PARAMS=\"$sysgo_params\""
 build_asm_mod term "$here/desc_term.S"
-build_asm_mod n0   "$here/desc_n0.S"
+build_asm_mod null "$here/desc_n0.S"
 build_asm_mod pipe "$here/desc_pipe.S"
 build_asm_mod dd   "$here/desc_dd.S"
 
@@ -110,12 +110,12 @@ append_mod "$outdir/cfg/init"        "tools/image/x86/init.S"
 append_mod "$outdir/ioman/ioman"     "ioman/ioman_x86"
 append_mod "$outdir/scf/scf"         "manager/scf/scf_x86"
 append_mod "$outdir/sc16550/sc16550" "driver/scf/sc16550_x86"
-append_mod "$outdir/null/null"       "driver/scf/null/null_x86"
+append_mod "$outdir/nuldrv/nuldrv"       "driver/scf/null/null_x86"
 append_mod "$outdir/pipe/pipeman"    "manager/pipe/pipe_x86"
 append_mod "$outdir/rbf/rbf"         "manager/rbf/rbf_x86"
 append_mod "$outdir/ata/ata"         "driver/rbf/ata_x86"
 append_mod "$outdir/cfg/term"        "tools/image/x86/desc_term.S"
-append_mod "$outdir/cfg/n0"          "tools/image/x86/desc_n0.S"
+append_mod "$outdir/cfg/null"          "tools/image/x86/desc_n0.S"
 append_mod "$outdir/cfg/pipe"        "tools/image/x86/desc_pipe.S"
 append_mod "$outdir/cfg/dd"          "tools/image/x86/desc_dd.S"
 append_mod "$outdir/cmds/sysgo"      "cmds/x86/sysgo_x86.c"

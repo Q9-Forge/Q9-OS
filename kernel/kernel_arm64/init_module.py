@@ -1,4 +1,4 @@
-"""Q9 packed init_data profile, shared layout with q9x86_initmod.c."""
+"""Q9 packed init_data profile, shared layout with kernel_common's init reader."""
 import struct
 from module_format import seal, MODULE_SYNC, FORMAT_REVISION
 

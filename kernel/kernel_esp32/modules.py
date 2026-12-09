@@ -13,7 +13,7 @@ for old in MODS.glob("*.bin"):
  old.unlink()
 PREFIX=CC.removesuffix('gcc')
 K=ROOT/'kernel/kernel_x86'
-run([os.environ.get('HOSTCC','cc'),'-std=c11','-DQ9X_HOSTED','-DQ9X_MODULE_SYNC=0x5854','-I'+str(K),K/'q9x86_modfix.c',K/'q9x86_module.c','-o',OUT/'modfix'])
+run([os.environ.get('HOSTCC','cc'),'-std=c11','-DQ9X_HOSTED','-DQ9X_MODULE_SYNC=0x5854','-I'+str(K),'-I'+str(ROOT/'kernel/kernel_common'),K/'q9x86_modfix.c',ROOT/'kernel/kernel_common/q9x86_module.c','-o',OUT/'modfix'])
 symbols=subprocess.check_output([PREFIX+'nm',OUT/'kernel.elf'],text=True)
 kernel_size=int(next(line.split()[0] for line in symbols.splitlines() if line.endswith(' __kernel_flash_size')),16)
 next_offset=0x10000+kernel_size
@@ -100,19 +100,19 @@ PROVIDE(esp_rom_spiflash_write = 0x40062d50);
 cfg=['-I'+str(K/'tests/modules')]
 build('platform',[ROOT/'driver/system/esp32/platform.c',ROOT/'driver/system/esp32/flash_rom.c',ROOT/'driver/system/esp32/flash_bridge.S'],kind=12,data=4128,platform=True)
 build('init',[ROOT/'tools/image/x86/init.S'],config=True,extra=cfg+['-DQ9_INIT_CPU=0x5854','-DQ9_INIT_PROCS=8','-DQ9_INIT_NAME="Q9-OS ESP32"','-DQ9_INIT_REV="Q9-OS/Xtensa"'])
-build('term',[ROOT/'tools/image/x86/desc_term.S'],config=True,extra=cfg+['-DQ9_TERM_PORT=0x3ff40000','-DQ9_TERM_DRIVER="scesp32"'])
 build('ioman',[ROOT/'ioman/ioman_esp32/entry.S',ROOT/'ioman/ioman_esp32/calls.c',*[ROOT/'ioman/ioman_x86'/f'{n}.c' for n in ['q9ioman_x86','q9ioman_x86_dev','q9ioman_x86_alias']]],kind=12,data=1024,extra=['-I'+str(ROOT/'ioman/ioman_x86')])
 build('scf',[ROOT/'manager/scf/scf_esp32/entry.c',ROOT/'manager/scf/scf_x86/q9scf_x86.c'],kind=13,data=128,extra=['-I'+str(ROOT/'manager/scf/scf_x86')])
 build('scesp32',[ROOT/'driver/scf/scesp32/scesp32.c'],kind=14,data=32)
-build('n0',[ROOT/'tools/image/x86/desc_n0.S'],config=True,extra=cfg)
-build('null',[ROOT/'driver/scf/null/null_esp32/entry.c',ROOT/'driver/scf/null/null_x86/q9null_x86.c'],kind=14,data=32)
-build('pipe',[ROOT/'tools/image/x86/desc_pipe.S'],config=True,extra=cfg)
-build('pipeman',[ROOT/'manager/pipe/pipe_esp32/entry.c',ROOT/'manager/pipe/pipe_x86/q9pipe_x86.c'],kind=13,data=256,extra=['-I'+str(ROOT/'manager/pipe/pipe_x86')])
-build('dd',[ROOT/'tools/image/x86/desc_dd.S'],config=True,extra=cfg+['-DQ9_DD_PORT=0x3f400000','-DQ9_DD_DRIVER="ramflash"'])
+build('term',[ROOT/'tools/image/x86/desc_term.S'],config=True,extra=cfg+['-DQ9_TERM_PORT=0x3ff40000','-DQ9_TERM_DRIVER="scesp32"'])
+build('nuldrv',[ROOT/'driver/scf/null/null_esp32/entry.c',ROOT/'driver/scf/null/null_x86/q9null_x86.c'],kind=14,data=32)
+build('null',[ROOT/'tools/image/x86/desc_n0.S'],config=True,extra=cfg)
 build('rbf',[ROOT/'manager/rbf/rbf_esp32/entry.c',ROOT/'manager/rbf/rbf_x86/q9rbf_x86.c'],kind=13,data=128,extra=['-I'+str(ROOT/'manager/rbf/rbf_x86')])
 build('ramflash',[ROOT/'driver/rbf/ramflash_esp32/ramflash.c'],kind=14,data=32)
+build('dd',[ROOT/'tools/image/x86/desc_dd.S'],config=True,extra=cfg+['-DQ9_DD_PORT=0x3f400000','-DQ9_DD_DRIVER="ramflash"'])
+build('pipeman',[ROOT/'manager/pipe/pipe_esp32/entry.c',ROOT/'manager/pipe/pipe_x86/q9pipe_x86.c'],kind=13,data=256,extra=['-I'+str(ROOT/'manager/pipe/pipe_x86')])
+build('pipe',[ROOT/'tools/image/x86/desc_pipe.S'],config=True,extra=cfg)
 # Only sysgo resides in Q9Boot; the shell and session programs load from disk.
-session_flags=['-I'+str(ROOT/'cmds/x86'),'-DQ9_PLATFORM_NAME="ESP32"','-DQ9_SYSTEM_BANNER="Q9-OS/ESP32 system starting..."']
+session_flags=['-I'+str(ROOT/'cmds/x86'),'-DQ9_PLATFORM_NAME="ESP32"','-DQ9_SYSTEM_BANNER=""']
 build('sysgo',[ROOT/'cmds/esp32/entry.S',ROOT/'cmds/x86/q9rt_x86.c',ROOT/'cmds/x86/sysgo_x86.c'],data=256,stack=8192,extra=session_flags)
 # Command link addresses are ELF origins only; QXR1 carries their relocations.
 next_offset=0x230000

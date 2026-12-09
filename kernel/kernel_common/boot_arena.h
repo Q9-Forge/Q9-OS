@@ -3,8 +3,8 @@
 #ifndef Q9_BOOT_ARENA_H
 #define Q9_BOOT_ARENA_H
 #include "boot_memory.h"
-#include "../kernel_x86/q9x86_arena.h"
-#include "../kernel_x86/q9x86_errno.h"
+#include "q9x86_arena.h"
+#include "q9x86_errno.h"
 Q9_BOOT_FN uint32_t q9_boot_arena_import_caps(Q9X_Arena *arena,
     const struct q9_boot_memory *memory, unsigned long alignment, unsigned long capability)
 {
