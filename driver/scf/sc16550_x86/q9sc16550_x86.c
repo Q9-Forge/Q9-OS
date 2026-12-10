@@ -19,7 +19,7 @@
 
 #include "q9sc16550_x86.h"
 #include "q9iosvc_x86.h"
-#include "q9x86_svcnum.h"
+#include "q9k_svcnum.h"
 
 #define UART_DATA       0U              // RBR / THR / DLL
 #define UART_IER        1U              // interrupt enable / DLM

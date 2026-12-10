@@ -1,5 +1,5 @@
 //-------------------------------------------------------------------------------------------------
-// File:         q9x86_bootinfo.c
+// File:         q9k_bootinfo.c
 //
 // Description:  Multiboot 1 information parser: feeds usable RAM above the kernel image into the
 //               arena and records the boot module ranges for the module scan.
@@ -16,8 +16,9 @@
 // 26-11-25| 0.11| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "../q9x86_boot.h"
-#include "../q9x86_string.h"
+#include "q9k_boot.h"
+struct q9x_boot_handoff *Q9X_LoaderPrepare(uint32_t signature, uint32_t info_address);
+#include "q9k_string.h"
 static struct q9x_boot_handoff handoff;
 static int invalid;
 
@@ -58,7 +59,8 @@ typedef struct __attribute__((packed)) {
     uint32_t type;
 } MbMmapEntry;
 
-extern uint8_t __kernel_end[];
+extern uint8_t __kernel_file_end[], __kernel_end[];
+extern uint8_t Q9X_KernelModule[];
 
 //-------------------------------------------------------------------------------------------------
 // Function:     reserve
@@ -112,6 +114,15 @@ struct q9x_boot_handoff *Q9X_LoaderPrepare(uint32_t signature, uint32_t info_add
 
     q9_boot_memory_init(&handoff.memory);
     handoff.range_count=0;invalid=0;
+    /* The Multiboot-loaded kernel image is also a native Q9 system module.
+     * Its header starts after the Multiboot header at the same loaded address. */
+    if ((uint32_t)__kernel_file_end <= (uint32_t)Q9X_KernelModule ||
+        handoff.range_count >= Q9X_LOADER_RANGES)
+        return 0;
+    handoff.ranges[handoff.range_count].base = (uint32_t)Q9X_KernelModule;
+    handoff.ranges[handoff.range_count].size = (uint32_t)__kernel_file_end -
+                                               (uint32_t)Q9X_KernelModule;
+    ++handoff.range_count;
     /* Step 1: find the end of everything the loader put into RAM. */
     reserve(&reserved_top, info_address, sizeof(*info));
     if ((info->flags & MB_INFO_CMDLINE) != 0U)
@@ -122,7 +133,7 @@ struct q9x_boot_handoff *Q9X_LoaderPrepare(uint32_t signature, uint32_t info_add
     if ((info->flags & MB_INFO_MODS) != 0U) {
         const MbModule *module = (const MbModule *)info->mods_addr;
 
-        if(info->mods_count>Q9X_LOADER_RANGES || info->mods_addr>UINT32_MAX-info->mods_count*sizeof(*module))return 0;
+        if(info->mods_count>=Q9X_LOADER_RANGES || info->mods_addr>UINT32_MAX-info->mods_count*sizeof(*module))return 0;
         reserve(&reserved_top, info->mods_addr,
                 info->mods_count * (uint32_t)sizeof(*module));
         for (i = 0U; i < info->mods_count; ++i) {

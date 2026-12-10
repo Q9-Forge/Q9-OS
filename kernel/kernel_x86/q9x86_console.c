@@ -16,9 +16,9 @@
 // 26-11-25| 0.11| Named constants for GDT, PIC, PIT and UART values                        | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9x86_console.h"
+#include "q9k_console.h"
 #include "q9x86_cpu.h"
-#include "q9x86_fmt.h"
+#include "q9k_fmt.h"
 
 #define COM1            0x3F8U
 #define UART_DATA       (COM1 + 0U)     /* data / divisor low (DLAB) */
@@ -108,7 +108,7 @@ void Q9X_ConsoleWrite(const char *text, uint32_t length)
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9X_KPrintf
-// Description:  Formatted kernel message (format subset of q9x86_fmt.h). Interrupts are held off
+// Description:  Formatted kernel message (format subset of q9k_fmt.h). Interrupts are held off
 //               so that one message is never interleaved with another.
 // Parameter:    const char *format               format string ... - arguments
 // Return:       void                             Nothing.

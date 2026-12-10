@@ -34,8 +34,10 @@ disk=rbf.RbfImage(8064,'Q9ESP32')
 disk.add_file(disk.root_fd,'Q9Boot',boot,att=0x2d,data_lsn=128)
 commands=disk.mkdir(disk.root_fd,'CMDS')
 system=disk.mkdir(disk.root_fd,'SYS')
-disk.add_file(system,'motd',b'Q9-OS on ESP32. /dd is persistent flash storage.\r')
-disk.add_file(system,'startup',b'list /dd/SYS/motd\recho Q9_STARTUP_OK\r')
+disk.add_file(system,'motd',b'Q9-OS on ESP32. /dd is persistent flash storage.\r\n')
+# Keep the message available for an explicit `list /dd/SYS/motd`, but keep
+# the normal boot path quiet so the kernel sign-on is the only banner.
+disk.add_file(system,'startup',b'')
 for p in sorted(mods.glob('*.bin')):
  name=p.stem.split('-',1)[1]
  offset=int(p.stem.split('-')[0],16)+0x10000

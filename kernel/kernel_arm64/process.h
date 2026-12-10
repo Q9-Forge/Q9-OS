@@ -3,7 +3,7 @@
 #define Q9A_PROCESS_H
 #include "abi.h"
 #include "io.h"
-#include "q9x86_moddir.h"
+#include "q9k_moddir.h"
 /* General registers, then the FP/SIMD state of EL0: fpcr, fpsr and q0-q31 (two 64-bit halves
    each). context.S saves and restores all of it on every exception (FRAME_* offsets there). */
 struct frame { uint64_t x[31], sp, pc, pstate; uint64_t fpcr, fpsr; uint64_t q[64]; };

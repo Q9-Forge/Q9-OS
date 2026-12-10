@@ -36,7 +36,7 @@ int main(int argc,char **argv) {
     return 0;
 }
 ''')
-subprocess.run([cc,'-std=c11','-Wall','-Wextra','-Werror','-DQ9X_MODULE_SYNC=0xFF79U','-I'+str(root),'-I'+str(root.parent/'kernel_x86'),str(source),str(root.parent/'kernel_x86/q9x86_module.c'),'-o',str(out/'check')],check=True)
+subprocess.run([cc,'-std=c11','-Wall','-Wextra','-Werror','-DQ9X_MODULE_SYNC=0xFF79U','-I'+str(root),'-I'+str(root.parent/'kernel_common'),str(source),str(root.parent/'kernel_common/q9k_module.c'),'-o',str(out/'check')],check=True)
 m=bytearray(192)
 struct.pack_into('<HHI',m,0,0xff79,2,len(m));struct.pack_into('<I',m,12,96)
 struct.pack_into('<HHHH',m,16,0x555,0x101,0x8000,1);struct.pack_into('<I',m,0x24,88)

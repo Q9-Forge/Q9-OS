@@ -14,11 +14,11 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
-// 26-11-25| 0.11| Register frame offsets by name (q9x86_frame.h)                           | cla
+// 26-11-25| 0.11| Register frame offsets by name (q9k_frame.h)                           | cla
 // 26-11-25| 0.12| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9x86_frame.h"
+#include "q9k_frame.h"
 
 #define ERR_UNKSVC 0xD0              /* Q9_ERR_UNKSVC (the C header uses U suffixes) */
 

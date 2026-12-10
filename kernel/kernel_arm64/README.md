@@ -102,7 +102,7 @@ pwd -x
 Commands include `version`, `mfree` (`mem`), `mdir`, `dir`, `makdir`, `del`, `deldir`, `dump`,
 `ident`, `tmode`, `procs`, `uptime`, `date`, `echo`, `sleep`, `reboot`, and `halt`.
 `probe`, `fault`, and `spin` provide architecture diagnostics.
-The shell implements `help`, `chd`, `chx`, `wait`, `kill`, and `exit`.
+The shared `cmds/q9sh` shell implements `help`, `chd`, `chx`, `wait`, `kill`, and `exit`.
 Background jobs use `&`; completed children are reaped automatically and the
 last 32 statuses remain available through `wait`. Foreground commands wait
 for their exact child. Surviving children of an exiting process become parentless
@@ -113,8 +113,8 @@ and handles editing and echo. Background completion uses F_WAITID signals.
 
 Backspace/Delete edit the input line, Ctrl-C cancels it, and Ctrl-D exits at
 an empty prompt. Ctrl-A followed by X exits QEMU. The command limit is 127
-characters. Pipes, command lists, environment expansion and shell scripts are
-not implemented in this bootstrap shell.
+characters. Pipes, command lists, environment expansion and shell scripts use
+the same implementation as the other ports.
 
 Redirection uses OS-9 syntax:
 
@@ -150,7 +150,7 @@ See Q9-Tools `SYSTEM/debug/README.md` for the full command list and limitations.
 
 `build/modules/init.mod` is a non-executable system configuration module.
 Its `m_exec` locates the portable OS-9 `init_data` table. The kernel reuses the
-portable reader in `kernel_x86/q9x86_initmod.c` and validates supported values.
+portable reader in `kernel_common/q9k_initmod.c` and validates supported values.
 It permanently links init, initializes I/O and starts the configured program.
 
 Edit `init/default.json`, or set `Q9A_INIT_CONFIG` to another JSON file. Missing
@@ -250,8 +250,8 @@ General mounting remains future work. Signal intercept nesting is bounded to fou
 as AArch64 programs. Native initialized pointer relocations are supported; GOT and unsupported
 instruction/relocation forms are rejected.
 
-The kernel reuses portable allocator, module validation, directory, string and
-init-reader code currently located in `kernel_x86`. Device descriptors select
+The kernel reuses the portable allocator, module validation, directory, string
+and init-reader code in `kernel_common`. Device descriptors select
 separate IOMan, file-manager and driver modules; mutable state is kernel-owned.
 The initial standard paths are opened using the configured console descriptor.
 The `dd` descriptor lazily attaches RFM and DWIO on first use.

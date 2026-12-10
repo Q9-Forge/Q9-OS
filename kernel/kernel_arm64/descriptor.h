@@ -102,7 +102,7 @@ static inline int q9a_remote_descriptor_parse(const struct q9a_module_view *v, s
     if (q9a_read16(c+8) || q9a_read16(c+10)!=40 || q9a_read16(c+12)!=0x8000 ||
         (!q9a_read16(c+14) || q9a_read16(c+14)>3) || q9a_read16(c+24)!=2 || q9a_read16(c+26) || q9a_read32(c+28) ||
         q9a_read32(c+32) || q9a_read32(c+36) || q9a_read32(c+40)!=2 || q9a_read32(c+44)!=72 ||
-        q9a_read32(c+52) || q9a_read32(c+56)) return 0;
+        q9a_read32(c+52)) return 0;
     uint32_t start=v->entry+72;
     if (!q9a_desc_name(d->manager,m,q9a_read32(c+16),start,v->name) ||
         !q9a_desc_name(d->driver,m,q9a_read32(c+20),start,v->name)) return 0;
@@ -117,7 +117,8 @@ static inline int q9a_remote_descriptor_parse(const struct q9a_module_view *v, s
     }
     if (i<2 || i==sizeof(d->root)-1) return 0;
     d->device.port=(uint64_t)q9a_read32(c) | (uint64_t)q9a_read32(c+4)<<32;
-    d->device.mode=q9a_read16(c+14); d->device.irq=d->device.baud=d->device.clock=0;
+    d->device.mode=q9a_read16(c+14); d->device.irq=d->device.baud=0;
+    d->device.clock=q9a_read32(c+56);
     d->device.timeout_ms=q9a_read32(c+60); d->device.slots=q9a_read32(c+64); d->device.stride=q9a_read32(c+68);
     return d->device.timeout_ms && d->device.timeout_ms<=5000 && d->device.slots && d->device.slots<=32 && d->device.stride;
 }

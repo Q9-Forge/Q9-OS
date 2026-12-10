@@ -16,7 +16,7 @@
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image (step 2)                           | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9pipe_x86.h"
+#include "q9pipe.h"
 
 #define OG_SYSCALL   0xA8C          /* service entry for system state in the system globals */
 #define MOD_TYPE     0x0D           /* file manager (Q9_MT_FILEMAN) */

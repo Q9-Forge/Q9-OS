@@ -51,7 +51,7 @@ def expect(process, marker, timeout=15):
 def command(process, text):
     process.stdin.write(text.encode() + b'\r')
     process.stdin.flush()
-    result=expect(process, b'q9> ')
+    result=expect(process, b'q9$ ')
     if os.environ.get('Q9A_TEST_TRACE')=='1': print(text,repr(result),flush=True)
     return result
 
@@ -109,7 +109,7 @@ with tempfile.TemporaryDirectory(prefix='q9-dhf-') as temporary, ExitStack() as 
     time.sleep(.1)
     process = boot(build / 'q9boot.elf', share, drivewire=dw_port)
     try:
-        expect(process, b'q9> ')
+        expect(process, b'q9$ ')
         assert b'Q9 ARM64' in command(process, 'version')
         assert b'hello.txt' in command(process, 'dir /dd')
         assert b'drivewire.txt' in command(process,'dir /h0')
@@ -141,7 +141,7 @@ with tempfile.TemporaryDirectory(prefix='q9-dhf-') as temporary, ExitStack() as 
         expect(process, b'Delete, List, or Quit')
         process.stdin.write(b'd\r')
         process.stdin.flush()
-        assert b'Removed directory' in expect(process, b'q9> ')
+        assert b'Removed directory' in expect(process, b'q9$ ')
         assert not (share / 'demo').exists()
         command(process, 'del /dd/test.txt')
         assert not (share / 'test.txt').exists()
@@ -163,7 +163,7 @@ with tempfile.TemporaryDirectory(prefix='q9-dhf-') as temporary, ExitStack() as 
 
     process = boot(build / 'q9boot.elf', share, readonly=True)
     try:
-        expect(process, b'q9> ')
+        expect(process, b'q9$ ')
         assert b'hello.txt' in command(process, 'dir /dd')
         output = command(process, 'echo forbidden > /dd/blocked.txt')
         assert not (share / 'blocked.txt').exists(), output

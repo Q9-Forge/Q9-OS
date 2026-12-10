@@ -60,8 +60,8 @@ with tempfile.TemporaryDirectory(prefix='q9-debug-test-') as tmp:
             echoed=text.encode()+b'\r\n';expect(echoed,start)
             begin=log.index(echoed,start)+len(echoed);expect(prompt,begin)
             return bytes(log[begin:log.index(prompt,begin)])
-        expect(b'q9> ')
-        guard=command('debugguard',b'q9> ');assert b'debug guard PASS' in guard,guard
+        expect(b'q9$ ')
+        guard=command('debugguard',b'q9$ ');assert b'debug guard PASS' in guard,guard
         launch=command('debug debugloop')
         assert b'Entry PC=' in launch,launch
         entry=int(re.search(rb'Entry PC=\$([0-9A-F]+)',launch)[1],16)
@@ -90,7 +90,7 @@ with tempfile.TemporaryDirectory(prefix='q9-debug-test-') as tmp:
         again=command('g');assert b'Breakpoint PC=' in again,again
         assert b'0000000000000001' in command('r x9')
         command('c')
-        finished=command('g',b'q9> ');assert b'Target exited status 42' in finished,finished
+        finished=command('g',b'q9$ ');assert b'Target exited status 42' in finished,finished
         # No breakpoint opcode or register edit may alter the shared module file.
         assert (share/'DD/CMDS/debugloop').read_bytes()==(out/'modules/debugloop.mod').read_bytes()
         sleep_rows=subprocess.check_output(['llvm-nm','-n',str(out/'modules/debugsleep.elf')],text=True).splitlines()
@@ -103,7 +103,7 @@ with tempfile.TemporaryDirectory(prefix='q9-debug-test-') as tmp:
         assert int(re.search(rb'\$([0-9A-F]+)',command('r pc'))[1],16)==svc+4
         assert b'0000000000000011' in command('r x9')
         command('t');assert b'0000000000000055' in command('r x9')
-        command('c');assert b'exited status 7' in command('g',b'q9> ')
+        command('c');assert b'exited status 7' in command('g',b'q9$ ')
         fp_rows=subprocess.check_output(['llvm-nm','-n',str(out/'modules/debugfp.elf')],text=True).splitlines()
         fp_symbols={r.split()[2]:int(r.split()[0],16) for r in fp_rows if len(r.split())==3}
         fp_launch=command('debug debugfp')
@@ -111,16 +111,16 @@ with tempfile.TemporaryDirectory(prefix='q9-debug-test-') as tmp:
         fp_stop=fp_entry-0x58+fp_symbols['q9_debug_fp_stop']
         command(f'b ${fp_stop:x}');assert b'Breakpoint' in command('g')
         assert b'Step' in command('t')
-        command('c');assert b'exited status 7' in command('g',b'q9> ')
+        command('c');assert b'exited status 7' in command('g',b'q9$ ')
         launch=command('debug fault');assert b'Entry PC=' in launch
         fault=command('g');assert b'Fault PC=' in fault and b'ESR=' in fault,fault
-        assert b'Target terminated' in command('q',b'q9> ')
+        assert b'Target terminated' in command('q',b'q9$ ')
         # A long-running program can be paused and resumed without text patching.
         command('debug spin')
         running=command('g');assert b'Running' in running,running
         assert b'Paused PC=' in command('p')
         assert b'x0 ' in command('r')
-        command('q',b'q9> ')
+        command('q',b'q9$ ')
         qemu.stdin.write(b'halt\r');qemu.stdin.flush();assert qemu.wait(timeout=5)==0
         print('Debugger launch, registers, bounded memory/edit, hardware breakpoints, SIMD literal/private loads and state across stepping/SVC, continue, faults, pause and exit passed.')
     finally:

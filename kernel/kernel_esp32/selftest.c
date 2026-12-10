@@ -1,8 +1,7 @@
 /* Exercise kernel call0 entry/return before starting the system programs. */
-#include "q9x86_cpu.h"
-#include "q9x86_task.h"
-#include "q9x86_console.h"
-#include "q9x86_sysglob.h"
+#include "q9_port.h"
+#include "q9k_task.h"
+#include "q9k_sysglob.h"
 static volatile uint32_t received;
 static uint32_t kernel_task(void *argument)
 {
@@ -18,6 +17,5 @@ int Q9X_SelfTest(void)
     Q9X_IrqDisable();
     Q9X_TaskReap();
     if(received!=0x51390042U || Q9X_g.arena.free_size!=before)return 1;
-    Q9X_KPrintf("Q9 ESP32: kernel call0 entry/return passed\n");
     return 0;
 }

@@ -191,6 +191,7 @@ def main() -> int:
     ap.add_argument("--sectors", type=int, default=4096, help="Total 512-byte sectors (default 4096 = 2 MiB)")
     ap.add_argument("--volume", default="Q9X86", help="Volume name")
     ap.add_argument("--cmd", action="append", default=[], help="Add module file into /dd/CMDS (host_path[:dest_name])")
+    ap.add_argument("--q9boot", help="Store the kernel-first module stream as /dd/q9boot")
     args = ap.parse_args()
 
     rbf = RbfImage(args.sectors, args.volume)
@@ -201,7 +202,7 @@ def main() -> int:
     rbf.add_file(
         sys_fd,
         "startup",
-        b"# Q9-OS/x86 startup procedure\r"
+        b"* Q9-OS/x86 startup procedure\r"
         b"list /dd/SYS/motd\r"
         b"date\r"
         b"echo Q9-OS/x86 startup complete\r",
@@ -213,6 +214,9 @@ def main() -> int:
         b"root,,0.0,128,/dd/CMDS,/dd,q9sh\r"
         b"guest,q9,0.10,128,/dd/CMDS,/dd,q9sh\r",
     )
+    if args.q9boot:
+        with open(args.q9boot, "rb") as f:
+            rbf.add_file(rbf.root_fd, "q9boot", f.read())
 
     for spec in args.cmd:
         if ":" in spec:

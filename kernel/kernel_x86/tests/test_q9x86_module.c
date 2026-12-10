@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
-// File:         test_q9x86_module.c
+// File:         test_q9k_module.c
 //
-// Description:  Host regression tests for the Q9/x86 module loader primitives (q9x86_module.c).
+// Description:  Host regression tests for the Q9/x86 module loader primitives (q9k_module.c).
 // Owner:        cla / afoe
 // Version:      0.10
 //
@@ -14,7 +14,7 @@
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9x86_module.h"
+#include "q9k_module.h"
 
 #include <assert.h>
 #include <string.h>
@@ -88,7 +88,7 @@ static void make_module(uint8_t *module)
 
 //-------------------------------------------------------------------------------------------------
 // Function:     main
-// Description:  Host test of q9x86_module.c.
+// Description:  Host test of q9k_module.c.
 // Parameter:    void                             no parameter
 // Return:       int                              0 when all checks passed
 //-------------------------------------------------------------------------------------------------

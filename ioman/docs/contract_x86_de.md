@@ -2,7 +2,7 @@
 
 Dieses Dokument legt fest, wie der x86-Kernel, der I/O-Manager (IOMan) und
 die Dateimanager zusammenarbeiten. Es ist die Grundlage für
-`ioman/ioman_x86/`. **Stand: Entwurf zur gemeinsamen Durchsicht.**
+`ioman/ioman_common/` mit x86-Einstieg in `ioman/ioman_x86/`. **Stand: Entwurf zur gemeinsamen Durchsicht.**
 
 English version: [contract_x86.md](contract_x86.md)
 
@@ -19,11 +19,11 @@ Die Datenstrukturen stehen in `include/q9io_x86.h`,
 
 | Punkt | Festlegung | Status |
 |---|---|---|
-| Modul | Systemmodul (Typ `Q9_MT_SYSTEM`, Attribut `Q9_MA_SUPER`), Name aus dem Init-Modul (Feld bei `0x30`) | fest (`q9x86_initmod.c`, `q9x86_main.c`) |
+| Modul | Systemmodul (Typ `Q9_MT_SYSTEM`, Attribut `Q9_MA_SUPER`), Name aus dem Init-Modul (Feld bei `0x30`) | fest (`q9k_initmod.c`, `q9k_main.c`) |
 | Aufruf | Der Kernel startet den IOMan wie jedes Systemmodul: EAX = Systemglobale, EBX = statischer Speicher (auch auf dem Stapel); Rückgabe in EAX, 0 = gestartet | fest (`Q9X_NativeModuleEntry`) |
-| Zeitpunkt | nach `preio` und den Erweiterungsmodulen, vor dem ersten Prozess | fest (`q9x86_main.c`) |
+| Zeitpunkt | nach `preio` und den Erweiterungsmodulen, vor dem ersten Prozess | fest (`q9k_main.c`) |
 | Startpfade | Beim Start öffnet der IOMan für den Systemprozess die Konsole des Init-Moduls (Feld `+0x20`) als Pfade 0, 1 und 2 (ein Pfad, drei Abbilder) und macht das Systemgerät (Feld `+0x1C`) zu seinem Daten- und Ausführungsverzeichnis; der erste Prozess erbt beides über `Q$IOFork`. Fehlt ein Gerät, bleibt es weg | fest (Trace des vorhandenen IOMan beim Start; `pd` und `pd -x` zeigen danach `/hc1`) |
-| Pfadtabelle | Zahl der Einträge aus dem Init-Modul (u16 bei `0x3E`) | fest (`q9x86_initmod.c`) |
+| Pfadtabelle | Zahl der Einträge aus dem Init-Modul (u16 bei `0x3E`) | fest (`q9k_initmod.c`) |
 
 ## 2. I/O-Dienste
 
@@ -44,7 +44,7 @@ Die Datenstrukturen stehen in `include/q9io_x86.h`,
 
 | Punkt | Festlegung | Status |
 |---|---|---|
-| `Q$Iofork` (132) | Der Kernel ruft ihn bei jeder Prozessanlage im Systemzustand: Eltern-ID (+12), Kind-ID (+16), Zahl der zu erbenden Pfade (+20) | fest (`q9x86_task.c`, `Q9X_IOFORK_*`) |
+| `Q$Iofork` (132) | Der Kernel ruft ihn bei jeder Prozessanlage im Systemzustand: Eltern-ID (+12), Kind-ID (+16), Zahl der zu erbenden Pfade (+20) | fest (`q9k_task.c`, `Q9X_IOFORK_*`) |
 | `Q$Ioexit` (133) | beim Prozessende: Prozess-ID (+12), erster zu schließender Pfad (+16); Bit 31 = Pfade behalten (`Q$Chain`) | fest (`Q9X_IOEXIT_*`, `Q9_IOEXIT_KEEP_PATHS`) |
 | I/O-Daten des Prozesses | Zeiger auf den `Q9_IoProc` im Prozessdatensatz bei `+0x24`; er gehört dem IOMan | fest (`Q9X_PDA_IO`) |
 | Wer setzt den Zeiger? | der IOMan in `Q$Iofork` (er legt den `Q9_IoProc` an), Freigabe in `Q$Ioexit`; der Kernel schreibt das Feld nie | fest (beobachtet: `Q$GIOProc` liefert denselben Zeiger, der im Prozessdatensatz bei `+0x24` steht; Kernel-Code liest/schreibt `Q9X_PDA_IO` nicht) |

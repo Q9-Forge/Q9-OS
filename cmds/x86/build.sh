@@ -24,6 +24,7 @@ set -e
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 kernel=$repo/kernel/kernel_x86
+common=$repo/cmds/common
 OUT=${OUT:-$here/build}
 [ -d /opt/homebrew/bin ] && PATH="/opt/homebrew/bin:$PATH"
 [ -d /opt/homebrew/opt/llvm/bin ] && PATH="$PATH:/opt/homebrew/opt/llvm/bin"
@@ -41,28 +42,40 @@ mkdir -p "$OUT"
 target="--target=i386-unknown-none-elf -march=i386"
 cflags="$target -std=c11 -O2 -ffreestanding -fpie -fvisibility=hidden -fno-jump-tables \
 -fno-stack-protector -fno-asynchronous-unwind-tables -fno-strict-aliasing -mgeneral-regs-only \
--Wall -Wextra -Werror -I$here -I$repo/include -I$kernel"
+-Wall -Wextra -Werror -DQ9_PLATFORM_NAME=\"x86\" -I$here -I$common -I$repo/include -I$kernel -I$kernel/../kernel_common"
 
 if [ ! -x "$OUT/q9x86_modfix" ]; then
-    "$HOSTCC" -std=c11 -DQ9X_HOSTED -I"$kernel" "$kernel/q9x86_modfix.c" "$kernel/q9x86_module.c" \
+    "$HOSTCC" -std=c11 -DQ9X_HOSTED -I"$kernel" -I"$kernel/../kernel_common" "$kernel/q9x86_modfix.c" "$kernel/../kernel_common/q9k_module.c" \
         -o "$OUT/q9x86_modfix"
 fi
 
-"$cc" $cflags -c "$here/q9rt_x86.c" -o "$OUT/q9rt_x86.o"
+"$cc" $cflags -c "$common/q9rt.c" -o "$OUT/q9rt.o"
 
 build_prog() {
     name=$1
     src=$2
     data_sz=$3
     stack_sz=$4
-    "$cc" $target -I"$kernel" \
+    "$cc" $target -I"$kernel" -I"$kernel/../kernel_common" \
         -DQ9X_MOD_NAME="\"$name\"" \
         -DQ9X_MOD_DATA="$data_sz" \
         -DQ9X_MOD_STACK="$stack_sz" \
         -c "$here/q9rt_x86_entry.S" -o "$OUT/${name}_entry.o"
-    "$cc" $cflags -c "$here/$src" -o "$OUT/${name}.o"
-    "$LD" -m elf_i386 -static -T "$here/q9prog_x86.ld" --emit-relocs \
-        -o "$OUT/${name}.elf" "$OUT/${name}_entry.o" "$OUT/q9rt_x86.o" "$OUT/${name}.o"
+    if [ "$name" = q9sh ]; then
+        "$cc" $cflags -DQ9SH_Q9_RUNTIME -DQ9SH_NO_NATIVE_MAIN \
+            -DQ9SH_PLATFORM_NAME=\"x86\" -c "$repo/cmds/q9sh/q9sh.c" -o "$OUT/q9sh.o"
+        "$cc" $cflags -c "$repo/cmds/lib/q9param.c" -o "$OUT/q9param.o"
+    else
+        "$cc" $cflags -c "$here/$src" -o "$OUT/${name}.o"
+    fi
+    if [ "$name" = q9sh ]; then
+        "$LD" -m elf_i386 -static -T "$here/q9prog_x86.ld" --emit-relocs \
+            -o "$OUT/${name}.elf" "$OUT/${name}_entry.o" "$OUT/q9rt.o" \
+            "$OUT/${name}.o" "$OUT/q9param.o"
+    else
+        "$LD" -m elf_i386 -static -T "$here/q9prog_x86.ld" --emit-relocs \
+            -o "$OUT/${name}.elf" "$OUT/${name}_entry.o" "$OUT/q9rt.o" "$OUT/${name}.o"
+    fi
     if llvm-readelf -r "$OUT/${name}.elf" | grep -E "R_386_(32|RELATIVE|GLOB_DAT|JUMP_SLOT|GOT32|GOT32X) " ; then
         echo "cmds/x86/$name: absolute relocations or GOT entries found" >&2
         exit 1
@@ -71,9 +84,9 @@ build_prog() {
     "$OUT/q9x86_modfix" "$OUT/$name"
 }
 
-build_prog sysgo  sysgo_x86.c  256  8192
-build_prog q9sh   q9sh_x86.c   4096 8192
-build_prog login  login_x86.c  256  4096
-build_prog tsmon  tsmon_x86.c  256  4096
+build_prog sysgo  ../common/sysgo.c  256  8192
+build_prog q9sh   shared       8192 8192
+build_prog login  ../common/login.c  256  4096
+build_prog tsmon  ../common/tsmon.c  256  4096
 
 CC="$cc" LD="$LD" python3 "$here/build_tools.py" "$OUT"

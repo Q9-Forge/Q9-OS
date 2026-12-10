@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
 // File:         q9null_x86_entry.S
 //
-// Description:  Assembler part of the x86 null SCF driver (module "null"): Q9 module header and
+// Description:  Assembler part of the x86 null SCF driver (module "nuldrv"): Q9 module header and
 //               position-independent initialization of Q9_ScfDrvDispatch.
 // Owner:        gud / afoe
 // Version:      0.10
@@ -45,7 +45,7 @@ mod_start:
     .long 0, 0                          /* 0x4E spare */
     .word 0                             /* 0x56 parity (set by q9x86_modfix) */
 mod_name:
-    .asciz "null"
+    .asciz "nuldrv"
     .balign 4
 
 //-------------------------------------------------------------------------------------------------
@@ -84,8 +84,8 @@ mod_entry:
 
     .balign 4
 fn_offsets:
-    .long q9nullx_init  - mod_start
-    .long q9nullx_term  - mod_start
-    .long q9nullx_read  - mod_start
-    .long q9nullx_write - mod_start
-    .long q9nullx_ready - mod_start
+    .long q9null_init  - mod_start
+    .long q9null_term  - mod_start
+    .long q9null_read  - mod_start
+    .long q9null_write - mod_start
+    .long q9null_ready - mod_start

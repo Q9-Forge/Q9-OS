@@ -20,7 +20,7 @@
 //   cmd [args]            run a program or a procedure file
 //   a ; b                 run one after the other
 //   a &                   run in the background, print "+pid"
-//   a ! b ! c             pipe the output of each into the next
+//   a ! b ! c or a | b    pipe the output of each into the next
 //   <f >f >-f >+f         stdin; stdout create / overwrite / append
 //   >>f >>-f >>+f         stderr (same modifiers)
 //   >>>f <>f <>>>f        stdout+stderr; stdin+stdout; all three
@@ -43,7 +43,14 @@
 //     and startup.
 //   - No wildcards and no variable substitution.
 
+#ifdef Q9SH_Q9_RUNTIME
+#include "../common/q9rt.h"
+extern long q9_mkparam(char *buf, long size, char *prog, char *args, char **env, long envc);
+typedef uint32_t q9sh_status_t;
+#else
 #include "../lib/q9os.h"
+typedef long q9sh_status_t;
+#endif
 
 #define LINE_MAX        256         // longest command line
 #define MAX_STAGES      8           // commands in one pipeline
@@ -58,10 +65,6 @@
 #define STD_PATHS       3           // standard paths stdin, stdout, stderr
 #define FORK_PATHS      3           // paths passed on to a child
 #define NAME_SCAN_MAX   64          // longest program name in the argument block
-
-#define Q9_ERR_MEMFUL   207         // no memory
-#define Q9_ERR_CEF      218         // file exists already
-#define Q9_ERR_BNAM     235         // bad name (argument block too long)
 
 #define PATH_STDIN      0
 #define PATH_STDOUT     1
@@ -78,18 +81,20 @@
 #define CHAR_CR         13          // line end
 #define CHAR_QUOTE      39          // single quote
 
-static char g_line[LINE_MAX];
-static char g_env[MAX_ENV][ENV_LEN];    // "NAME=value"
-static char *g_envp[MAX_ENV];
-static long g_nenv;
-static char g_par[PAR_MAX];             // argument block for children
-static char g_prompt[PROMPT_MAX];
-static char g_pname[LINE_MAX];          // path name buffer
-static int g_echo;                      // -t
-static int g_abort;                     // -x
-static int g_tty;                       // input is a terminal
-static int g_quit;                      // leave the input loop
-static long g_status;                   // status of the last command
+typedef struct {
+    char line[LINE_MAX];
+    char env[MAX_ENV][ENV_LEN];          // "NAME=value"
+    char *envp[MAX_ENV];
+    long nenv;
+    char par[PAR_MAX];                   // argument block for children
+    char prompt[PROMPT_MAX];
+    char pname[LINE_MAX];                // path name buffer
+    int echo;                            // -t
+    int abort;                           // -x
+    int tty;                             // input is a terminal
+    int quit;                            // leave the input loop
+    long status;                         // status of the last command
+} Q9SH_State;
 
 //-------------------------------------------------------------------------------------------------
 // Function:     len
@@ -193,6 +198,28 @@ static void put_num(long path, long v)
 }
 
 //-------------------------------------------------------------------------------------------------
+// Function:     put_error
+// Description:  Writes a Q9 error as decimal group:number, each at least three digits.
+// Parameter:    long path                        output path
+//               long error                       packed group:number error value
+// Return:       -
+//-------------------------------------------------------------------------------------------------
+static void put_error(long path, long error)
+{
+    unsigned long code = (unsigned long)error;
+    unsigned long group = (code >> 16) & 0xFFFFUL;
+    unsigned long number = code & 0xFFFFUL;
+
+    if (group < 100UL) put(path, "0");
+    if (group < 10UL) put(path, "0");
+    put_num(path, (long)group);
+    put(path, ":");
+    if (number < 100UL) put(path, "0");
+    if (number < 10UL) put(path, "0");
+    put_num(path, (long)number);
+}
+
+//-------------------------------------------------------------------------------------------------
 // Function:     put_cr
 // Description:  Ends a line on a path (CR; the terminal file manager adds the line feed).
 // Parameter:    long path                        path number
@@ -208,7 +235,7 @@ static void put_cr(long path)
 
 //-------------------------------------------------------------------------------------------------
 // Function:     complain
-// Description:  Prints "q9sh: <what> <name> - error <n>" on the error path.
+// Description:  Prints "q9sh: <what> <name> - error ggg:nnn" on the error path.
 // Parameter:    char *what                       action
 //               char *name                       object of the action
 //               long err                         error number
@@ -221,7 +248,7 @@ static void complain(char *what, char *name, long err)
     put(PATH_STDERR, " ");
     put(PATH_STDERR, name);
     put(PATH_STDERR, " - error ");
-    put_num(PATH_STDERR, err);
+    put_error(PATH_STDERR, err);
     put_cr(PATH_STDERR);
 }
 
@@ -289,19 +316,19 @@ static char *word(char *p)
 // Function:     env_find
 // Description:  Looks up a variable.
 // Parameter:    char *name                       variable name
-// Return:       long                             index in g_env, or -1
+// Return:       long                             index in st->env, or -1
 //-------------------------------------------------------------------------------------------------
-static long env_find(char *name)
+static long env_find(Q9SH_State *st, char *name)
 {
     long i;
     long k;
 
-    for (i = 0; i < g_nenv; i = i + 1) {
+    for (i = 0; i < st->nenv; i = i + 1) {
         k = 0;
-        while (name[k] != 0 && g_env[i][k] == name[k]) {
+        while (name[k] != 0 && st->env[i][k] == name[k]) {
             k = k + 1;
         }
-        if (name[k] == 0 && g_env[i][k] == '=') {
+        if (name[k] == 0 && st->env[i][k] == '=') {
             return i;
         }
     }
@@ -314,15 +341,15 @@ static long env_find(char *name)
 // Parameter:    char *name                       variable name
 // Return:       char *                           value, or 0 if not set
 //-------------------------------------------------------------------------------------------------
-static char *env_get(char *name)
+static char *env_get(Q9SH_State *st, char *name)
 {
     long i;
 
-    i = env_find(name);
+    i = env_find(st, name);
     if (i < 0) {
         return 0;
     }
-    return g_env[i] + len(name) + 1;
+    return st->env[i] + len(name) + 1;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -331,17 +358,17 @@ static char *env_get(char *name)
 // Parameter:    char *name                       variable name
 // Return:       -
 //-------------------------------------------------------------------------------------------------
-static void env_unset(char *name)
+static void env_unset(Q9SH_State *st, char *name)
 {
     long i;
 
-    i = env_find(name);
+    i = env_find(st, name);
     if (i < 0) {
         return;
     }
-    g_nenv = g_nenv - 1;
-    while (i < g_nenv) {
-        copy(g_env[i], g_env[i + 1], ENV_LEN);
+    st->nenv = st->nenv - 1;
+    while (i < st->nenv) {
+        copy(st->env[i], st->env[i + 1], ENV_LEN);
         i = i + 1;
     }
 }
@@ -353,22 +380,22 @@ static void env_unset(char *name)
 //               char *val                        value
 // Return:       -
 //-------------------------------------------------------------------------------------------------
-static void env_set(char *name, char *val)
+static void env_set(Q9SH_State *st, char *name, char *val)
 {
     long i;
     long n;
 
-    env_unset(name);
-    if (g_nenv == MAX_ENV || len(name) + len(val) + 2 > ENV_LEN) {
+    env_unset(st, name);
+    if (st->nenv == MAX_ENV || len(name) + len(val) + 2 > ENV_LEN) {
         complain("can't setenv", name, 0);
         return;
     }
-    i = g_nenv;
-    copy(g_env[i], name, ENV_LEN);
-    n = len(g_env[i]);
-    g_env[i][n] = '=';
-    copy(g_env[i] + n + 1, val, ENV_LEN - n - 1);
-    g_nenv = g_nenv + 1;
+    i = st->nenv;
+    copy(st->env[i], name, ENV_LEN);
+    n = len(st->env[i]);
+    st->env[i][n] = '=';
+    copy(st->env[i] + n + 1, val, ENV_LEN - n - 1);
+    st->nenv = st->nenv + 1;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -378,14 +405,14 @@ static void env_set(char *name, char *val)
 //               long n                           its length
 // Return:       -
 //-------------------------------------------------------------------------------------------------
-static void env_add(char *s, long n)
+static void env_add(Q9SH_State *st, char *s, long n)
 {
-    if (g_nenv == MAX_ENV || n >= ENV_LEN || n == 0) {
+    if (st->nenv == MAX_ENV || n >= ENV_LEN || n == 0) {
         return;
     }
-    copy(g_env[g_nenv], s, n + 1);
-    g_env[g_nenv][n] = 0;
-    g_nenv = g_nenv + 1;
+    copy(st->env[st->nenv], s, n + 1);
+    st->env[st->nenv][n] = 0;
+    st->nenv = st->nenv + 1;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -399,7 +426,7 @@ static void env_add(char *s, long n)
 //                                                the parameter area
 // Return:       -
 //-------------------------------------------------------------------------------------------------
-static void env_inherit(char *name)
+static void env_inherit(Q9SH_State *st, char *name)
 {
     unsigned char *p;
     unsigned char *s;
@@ -457,7 +484,7 @@ static void env_inherit(char *name)
             while (e < t && *e != ' ' && *e != 0) {
                 e = e + 1;
             }
-            env_add((char *)s, (long)(e - s));
+            env_add(st, (char *)s, (long)(e - s));
             s = (*e == ' ') ? e + 1 : e;
         }
         return;
@@ -477,7 +504,7 @@ static void env_inherit(char *name)
 //               char how                         0 create, '-' overwrite, '+' append
 // Return:       long                             path number or -(error number)
 //-------------------------------------------------------------------------------------------------
-static long open_target(char *name, int in, int out, char how)
+static long open_target(Q9SH_State *st, char *name, int in, int out, char how)
 {
     long p;
 
@@ -492,17 +519,17 @@ static long open_target(char *name, int in, int out, char how)
         if (p >= 0) {
             // A seek past the end extends a disk file, so read up to the end instead (fine for
             // terminal devices too: they end at once or are not opened for update).
-            while (q9_read(p, g_pname, LINE_MAX) > 0) {
+            while (q9_read(p, st->pname, LINE_MAX) > 0) {
                 // skip the contents
             }
             return p;
         }
-        if (p != -Q9_ERR_PNNF) {
+        if (p != -(long)Q9_ERR_PNNF) {
             return p;
         }
     } else if (how == '-') {
         p = q9_create(name, Q9_WRITE, FILE_ATTR);
-        if (p != -Q9_ERR_CEF) {
+        if (p != -(long)Q9_ERR_CEF) {
             return p;
         }
         q9_delete(name, Q9_WRITE);
@@ -595,19 +622,28 @@ static char *redir_word(char *w, long *mask, char *how)
 //               char *args                       arguments
 // Return:       long                             process ID, or -(error number)
 //-------------------------------------------------------------------------------------------------
-static long fork_it(char *mod, char *args)
+static long fork_it(Q9SH_State *st, char *mod, char *args)
 {
     long n;
     long i;
 
-    for (i = 0; i < g_nenv; i = i + 1) {
-        g_envp[i] = g_env[i];
+    for (i = 0; i < st->nenv; i = i + 1) {
+        st->envp[i] = st->env[i];
     }
-    n = q9_mkparam(g_par, PAR_MAX, mod, args, g_envp, g_nenv);
-    if (n < 0) {
-        return -Q9_ERR_BNAM;
+#ifdef Q9SH_Q9_RUNTIME
+    if (q9_strieq(mod, "q9sh")) {
+        n = q9_mkparam(st->par, PAR_MAX, mod, args, st->envp, st->nenv);
+        if (n < 0)
+            return -(long)Q9_ERR_BNAM;
+        return q9_fork(mod, st->par, (uint32_t)n, FORK_PATHS);
     }
-    return q9_fork(mod, g_par, n, FORK_PATHS);
+    return q9_fork(mod, args, q9_strlen(args) + 1U, FORK_PATHS);
+#else
+    n = q9_mkparam(st->par, PAR_MAX, mod, args, st->envp, st->nenv);
+    if (n < 0)
+        return -(long)Q9_ERR_BNAM;
+    return q9_fork(mod, st->par, n, FORK_PATHS);
+#endif
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -636,14 +672,14 @@ static char *base_name(char *s)
 // Parameter:    long path                        the open file (closed here)
 // Return:       long                             process ID, or -(error number)
 //-------------------------------------------------------------------------------------------------
-static long run_proc(long path)
+static long run_proc(Q9SH_State *st, long path)
 {
     long saved;
     long pid;
 
     take_path(PATH_STDIN, path, &saved);
     q9_close(path);
-    pid = fork_it("q9sh", "");
+    pid = fork_it(st, "q9sh", "");
     restore(PATH_STDIN, saved);
     return pid;
 }
@@ -662,8 +698,16 @@ static long try_load(char *file, long mode, long *proc)
     long p;
 
     *proc = -1;
+#ifdef Q9SH_Q9_RUNTIME
+    {
+        const void *head = 0;
+        int32_t err = q9_load_module(file, (uint32_t)mode, &head);
+        mod = err < 0 ? err : (long)(uintptr_t)head;
+    }
+#else
     mod = q9_load(file, mode);
-    if (mod >= 0 || mod == -Q9_ERR_PNNF) {
+#endif
+    if (mod >= 0 || mod == -(long)Q9_ERR_PNNF) {
         return mod;
     }
     p = q9_open(file, mode | Q9_READ);
@@ -681,7 +725,7 @@ static long try_load(char *file, long mode, long *proc)
 //               char *args                       arguments
 // Return:       long                             process ID, or -(error number)
 //-------------------------------------------------------------------------------------------------
-static long start(char *name, char *args)
+static long start(Q9SH_State *st, char *name, char *args)
 {
     long pid;
     long mod;
@@ -693,34 +737,38 @@ static long start(char *name, char *args)
 
     // Q$Fork itself loads from the execution directory: a missing file gives QErr$PNNF, a file
     // that is no module another error
-    pid = fork_it(base_name(name), args);
-    if (pid >= 0 || pid == -Q9_ERR_MEMFUL) {
+    pid = fork_it(st, base_name(name), args);
+    if (pid >= 0 || pid == -(long)Q9_ERR_MEMFUL) {
         return pid;
     }
     // execution directory (or the path as given)
     mod = try_load(name, (*name == '/') ? Q9_READ : Q9_EXEC, &proc);
     err = mod;
     // PATH
-    path = env_get("PATH");
-    while (mod == -Q9_ERR_PNNF && proc < 0 && path != 0 && *path != 0 &&
+    path = env_get(st, "PATH");
+    while (mod == -(long)Q9_ERR_PNNF && proc < 0 && path != 0 && *path != 0 &&
            *name != '/') {
         n = 0;
         while (*path != 0 && *path != ':' && n < LINE_MAX - 2) {
-            g_pname[n] = *path;
+            st->pname[n] = *path;
             n = n + 1;
             path = path + 1;
         }
         if (*path == ':') {
             path = path + 1;
         }
-        g_pname[n] = '/';
-        copy(g_pname + n + 1, name, LINE_MAX - n - 1);
-        mod = try_load(g_pname, Q9_READ, &proc);
+        st->pname[n] = '/';
+        copy(st->pname + n + 1, name, LINE_MAX - n - 1);
+        mod = try_load(st->pname, Q9_READ, &proc);
     }
     if (mod >= 0) {
         d = base_name(name);
-        pid = fork_it(d, args);
+        pid = fork_it(st, d, args);
+#ifdef Q9SH_Q9_RUNTIME
+        q9_unlink((const void *)(uintptr_t)mod);
+#else
         q9_unlink(mod);
+#endif
         return pid;
     }
     // procedure file: found as a file that is no module, or in the data directory
@@ -728,33 +776,33 @@ static long start(char *name, char *args)
         proc = q9_open(name, Q9_READ);
     }
     if (proc >= 0) {
-        return run_proc(proc);
+        return run_proc(st, proc);
     }
-    if (err == -Q9_ERR_PNNF && pid != -Q9_ERR_MNF && pid != -Q9_ERR_PNNF) {
+    if (err == -(long)Q9_ERR_PNNF && pid != -(long)Q9_ERR_MNF && pid != -(long)Q9_ERR_PNNF) {
         return pid;
     }
-    return (err == -Q9_ERR_PNNF) ? mod : err;
+    return (err == -(long)Q9_ERR_PNNF) ? mod : err;
 }
 
 //-------------------------------------------------------------------------------------------------
 // Function:     wait_for
-// Description:  Waits until a given child has ended and keeps its status in g_status.
+// Description:  Waits until a given child has ended and keeps its status in st->status.
 // Parameter:    long pid                         process ID of the child
 // Return:       -
 //-------------------------------------------------------------------------------------------------
-static void wait_for(long pid)
+static void wait_for(Q9SH_State *st, long pid)
 {
     long got;
-    long st;
+    q9sh_status_t child_status;
 
     for (;;) {
-        st = 0;
-        got = q9_wait(&st);
+        child_status = 0;
+        got = q9_wait(&child_status);
         if (got < 0) {
             return;
         }
         if (got == pid) {
-            g_status = st & 0xffff;
+            st->status = child_status & 0xffff;
             return;
         }
     }
@@ -770,7 +818,7 @@ static void wait_for(long pid)
 // Parameter:    char *p                          option words (modified)
 // Return:       -
 //-------------------------------------------------------------------------------------------------
-static void set_opts(char *p)
+static void set_opts(Q9SH_State *st, char *p)
 {
     char *w;
     int no;
@@ -791,12 +839,12 @@ static void set_opts(char *p)
             w = w + 1;
         }
         if (*w == 't') {
-            g_echo = !no;
+            st->echo = !no;
         } else if (*w == 'x') {
-            g_abort = !no;
+            st->abort = !no;
         } else if (*w == 'p') {
             if (no != 0) {
-                g_prompt[0] = 0;
+                st->prompt[0] = 0;
             } else if (w[1] == '=') {
                 w = w + 2;
                 if (*w == '"') {
@@ -805,9 +853,9 @@ static void set_opts(char *p)
                         w[len(w) - 1] = 0;
                     }
                 }
-                copy(g_prompt, w, PROMPT_MAX);
+                copy(st->prompt, w, PROMPT_MAX);
             } else {
-                copy(g_prompt, "$ ", PROMPT_MAX);
+                copy(st->prompt, "$ ", PROMPT_MAX);
             }
         }
         // e, l, v: accepted without effect
@@ -834,7 +882,7 @@ static void echo_out(char *s)
     put_cr(PATH_STDOUT);
 }
 
-static void run_input(long path);
+static void run_input(Q9SH_State *st, long path);
 
 //-------------------------------------------------------------------------------------------------
 // Function:     builtin
@@ -843,29 +891,30 @@ static void run_input(long path);
 //               char *args                       arguments (modified)
 // Return:       int                              1 if name was a built-in, else 0
 //-------------------------------------------------------------------------------------------------
-static int builtin(char *name, char *args)
+static int builtin(Q9SH_State *st, char *name, char *args)
 {
     long e;
     long i;
+    q9sh_status_t wait_status = 0;
     char *v;
 
-    g_status = 0;
+    st->status = 0;
     if (same(name, "chd") || same(name, "cd")) {
         if (*args == 0) {
-            v = env_get("HOME");
+            v = env_get(st, "HOME");
             args = (v != 0) ? v : "/dd";
         }
         e = q9_chgdir(args, Q9_UPDATE);
         if (e < 0) {
             complain("can't chd to", args, -e);
-            g_status = -e;
+            st->status = -e;
         }
     } else if (same(name, "chx")) {
         if (*args != 0) {
             e = q9_chgdir(args, Q9_EXEC);
             if (e < 0) {
                 complain("can't chx to", args, -e);
-                g_status = -e;
+                st->status = -e;
             }
         }
     } else if (same(name, "exit") || same(name, "logout")) {
@@ -874,35 +923,59 @@ static int builtin(char *name, char *args)
         echo_out(args);
     } else if (same(name, "setenv")) {
         v = word(args);
-        env_set(args, skip(v));
+        env_set(st, args, skip(v));
     } else if (same(name, "unsetenv")) {
         word(args);
-        env_unset(args);
-    } else if (same(name, "printenv")) {
-        for (i = 0; i < g_nenv; i = i + 1) {
-            put(PATH_STDOUT, g_env[i]);
+        env_unset(st, args);
+    } else if (same(name, "printenv") || same(name, "env")) {
+        for (i = 0; i < st->nenv; i = i + 1) {
+            put(PATH_STDOUT, st->env[i]);
             put_cr(PATH_STDOUT);
         }
+    } else if (same(name, "unset")) {
+        word(args);
+        env_unset(st, args);
     } else if (same(name, "set")) {
-        set_opts(args);
+        char *eq;
+        if (*args == 0) {
+            for (i = 0; i < st->nenv; i = i + 1) {
+                put(PATH_STDOUT, st->env[i]);
+                put_cr(PATH_STDOUT);
+            }
+        } else {
+            eq = args;
+            while (*eq != 0 && *eq != '=') eq = eq + 1;
+            if (*eq == '=') {
+                *eq = 0;
+                env_set(st, args, eq + 1);
+            } else {
+                set_opts(st, args);
+            }
+        }
+    } else if (same(name, "help")) {
+        put(PATH_STDOUT, "Q9 shell: help ver chd chx set unset env wait kill exit");
+        put_cr(PATH_STDOUT);
+    } else if (same(name, "ver")) {
+        put(PATH_STDOUT, "Q9-OS q9sh (shared shell)");
+        put_cr(PATH_STDOUT);
     } else if (*name == '-') {
-        set_opts(name);
-        set_opts(args);
+        set_opts(st, name);
+        set_opts(st, args);
     } else if (same(name, "profile")) {
         word(args);
         e = q9_open(args, Q9_READ);
         if (e < 0) {
             complain("can't open", args, -e);
-            g_status = -e;
+            st->status = -e;
         } else {
-            run_input(e);
+            run_input(st, e);
             q9_close(e);
-            g_quit = 0;
+            st->quit = 0;
         }
     } else if (same(name, "w")) {
-        e = q9_wait(&i);
+        e = q9_wait(&wait_status);
     } else if (same(name, "wait")) {
-        while (q9_wait(&i) > 0) {
+        while (q9_wait(&wait_status) > 0) {
             // all children
         }
     } else if (same(name, "kill")) {
@@ -915,7 +988,7 @@ static int builtin(char *name, char *args)
         e = q9_send(e, 0);
         if (e < 0) {
             complain("can't kill", args, -e);
-            g_status = -e;
+            st->status = -e;
         }
     } else {
         return 0;
@@ -936,7 +1009,7 @@ static int builtin(char *name, char *args)
 //               long out                         pipe path for stdout, or -1
 // Return:       long                             process ID, 0 for a built-in, or -(error)
 //-------------------------------------------------------------------------------------------------
-static long stage(char *text, long in, long out)
+static long stage(Q9SH_State *st, char *text, long in, long out)
 {
     char *p;
     char *name;
@@ -1014,7 +1087,7 @@ static long stage(char *text, long in, long out)
     }
     e = 0;
     for (k = 0; k < nred && e == 0; k = k + 1) {
-        f = open_target(rname[k], (int)(rmask[k] & REDIR_IN), (int)(rmask[k] & REDIR_OUTERR),
+        f = open_target(st, rname[k], (int)(rmask[k] & REDIR_IN), (int)(rmask[k] & REDIR_OUTERR),
                         rhow[k]);
         if (f < 0) {
             e = -f;
@@ -1030,10 +1103,10 @@ static long stage(char *text, long in, long out)
     }
     if (e != 0) {
         pid = -e;
-    } else if (builtin(name, args) != 0) {
+    } else if (builtin(st, name, args) != 0) {
         pid = 0;
     } else {
-        pid = start(name, args);
+        pid = start(st, name, args);
     }
     for (i = PATH_STDERR; i >= 0; i = i - 1) {
         restore(i, saved[i]);
@@ -1044,13 +1117,13 @@ static long stage(char *text, long in, long out)
         complain("can't execute", name, -pid);
     }
     if (pid < 0) {
-        g_status = -pid;
+        st->status = -pid;
     }
     if (ex != 0) {
         if (pid > 0) {
-            wait_for(pid);
+            wait_for(st, pid);
         }
-        q9_exit(g_status);
+        q9_exit(st->status);
     }
     return pid;
 }
@@ -1062,7 +1135,7 @@ static long stage(char *text, long in, long out)
 //               int background                   1: do not wait, print "+pid"
 // Return:       -
 //-------------------------------------------------------------------------------------------------
-static void pipeline(char *text, int background)
+static void pipeline(Q9SH_State *st, char *text, int background)
 {
     char *part[MAX_STAGES];
     long pids[MAX_STAGES];
@@ -1084,7 +1157,7 @@ static void pipeline(char *text, int background)
             }
         } else if (*p == '"' || *p == CHAR_QUOTE) {
             q = *p;
-        } else if (*p == '!' && n < MAX_STAGES) {
+        } else if ((*p == '!' || *p == '|') && n < MAX_STAGES) {
             *p = 0;
             part[n] = p + 1;
             n = n + 1;
@@ -1097,11 +1170,11 @@ static void pipeline(char *text, int background)
             pp = q9_open("/pipe", Q9_UPDATE);
             if (pp < 0) {
                 complain("can't open", "/pipe", -pp);
-                g_status = -pp;
+                st->status = -pp;
                 break;
             }
         }
-        pids[i] = stage(part[i], in, pp);
+        pids[i] = stage(st, part[i], in, pp);
         if (in >= 0) {
             q9_close(in);
         }
@@ -1118,12 +1191,12 @@ static void pipeline(char *text, int background)
                 put_num(PATH_STDERR, pids[i]);
                 put_cr(PATH_STDERR);
             } else {
-                wait_for(pids[i]);
+                wait_for(st, pids[i]);
             }
         }
     }
     if (background != 0) {
-        g_status = 0;
+        st->status = 0;
     }
 }
 
@@ -1133,7 +1206,7 @@ static void pipeline(char *text, int background)
 // Parameter:    char *line                       command line (modified)
 // Return:       -
 //-------------------------------------------------------------------------------------------------
-static void run_line(char *line)
+static void run_line(Q9SH_State *st, char *line)
 {
     char *p;
     char *start_of;
@@ -1156,8 +1229,8 @@ static void run_line(char *line)
             q = c;
         } else if (c == ';' || c == '&' || c == 0) {
             *p = 0;
-            pipeline(start_of, (c == '&') ? 1 : 0);
-            if (c == 0 || g_quit != 0) {
+            pipeline(st, start_of, (c == '&') ? 1 : 0);
+            if (c == 0 || st->quit != 0) {
                 return;
             }
             start_of = p + 1;
@@ -1173,15 +1246,15 @@ static void run_line(char *line)
 // Parameter:    long path                        input path
 // Return:       -
 //-------------------------------------------------------------------------------------------------
-static void run_input(long path)
+static void run_input(Q9SH_State *st, long path)
 {
     char line[LINE_MAX];
     long n;
     long i;
 
     for (;;) {
-        if (g_tty != 0 && path == PATH_STDIN && g_prompt[0] != 0) {
-            put(PATH_STDOUT, g_prompt);
+        if (st->tty != 0 && path == PATH_STDIN && st->prompt[0] != 0) {
+            put(PATH_STDOUT, st->prompt);
         }
         n = q9_readln(path, line, LINE_MAX - 1);
         if (n <= 0) {
@@ -1193,16 +1266,16 @@ static void run_input(long path)
             }
         }
         line[i] = CHAR_CR;
-        if (g_echo != 0 && i > 0) {
+        if (st->echo != 0 && i > 0) {
             q9_writln(PATH_STDERR, line, i + 1);
         }
         line[i] = 0;
-        g_status = 0;
-        run_line(line);
-        if (g_status != 0 && g_abort != 0 && (g_tty == 0 || path != PATH_STDIN)) {
-            g_quit = 1;
+        st->status = 0;
+        run_line(st, line);
+        if (st->status != 0 && st->abort != 0 && (st->tty == 0 || path != PATH_STDIN)) {
+            st->quit = 1;
         }
-        if (g_quit != 0) {
+        if (st->quit != 0) {
             break;
         }
     }
@@ -1216,43 +1289,157 @@ static void run_input(long path)
 //               char **argv                      arguments
 // Return:       int                              status of the last command
 //-------------------------------------------------------------------------------------------------
-int main(int argc, char **argv)
+int q9sh_run(void *state, int argc, char **argv, char **inherited, long inherited_count)
 {
+    Q9SH_State *st = (Q9SH_State *)state;
+    char *bytes = (char *)st;
     char opt[OPT_BUF];
     long i;
     long n;
 
-    g_nenv = 0;
-    g_echo = 0;
-    g_abort = 1;
-    g_quit = 0;
-    g_status = 0;
-    copy(g_prompt, "$ ", PROMPT_MAX);
-    if (argc > 0) {
-        env_inherit(argv[0]);
+    for (i = 0; i < (long)sizeof(*st); i = i + 1) bytes[i] = 0;
+    st->nenv = 0;
+    st->echo = 0;
+    st->abort = 1;
+    st->quit = 0;
+    st->status = 0;
+#ifdef Q9SH_Q9_RUNTIME
+    copy(st->prompt, "q9$ ", PROMPT_MAX);
+#else
+    copy(st->prompt, "$ ", PROMPT_MAX);
+#endif
+    if (inherited != 0) {
+        for (i = 0; i < inherited_count && i < MAX_ENV; i = i + 1) {
+            env_add(st, inherited[i], len(inherited[i]));
+        }
+    } else if (argc > 0) {
+        env_inherit(st, argv[0]);
     }
-    g_tty = (q9_getopt(PATH_STDIN, opt) == 0 && opt[0] == 0) ? 1 : 0;
+    if (env_find(st, "SHELL") < 0) env_set(st, "SHELL", "q9sh");
+    if (env_find(st, "TERM") < 0) env_set(st, "TERM", "/term");
+    st->tty = (q9_getopt(PATH_STDIN, opt) == 0 && opt[0] == 0) ? 1 : 0;
 
     // parameters: options, then a command line to run
     i = 1;
     while (i < argc && argv[i][0] == '-') {
-        set_opts(argv[i]);
+        set_opts(st, argv[i]);
         i = i + 1;
     }
     if (i < argc) {
         n = 0;
         while (i < argc) {
             if (n > 0 && n < LINE_MAX - 1) {
-                g_line[n] = ' ';
+                st->line[n] = ' ';
                 n = n + 1;
             }
-            copy(g_line + n, argv[i], LINE_MAX - n);
-            n = len(g_line);
+            copy(st->line + n, argv[i], LINE_MAX - n);
+            n = len(st->line);
             i = i + 1;
         }
-        run_line(g_line);
-        return (int)g_status;
+        run_line(st, st->line);
+        return (int)st->status;
     }
-    run_input(PATH_STDIN);
-    return (int)((g_quit != 0) ? g_status : 0);
+#ifdef Q9SH_Q9_RUNTIME
+    if (st->tty) {
+        put(PATH_STDOUT, "Q9-OS/");
+#ifdef Q9SH_PLATFORM_NAME
+        put(PATH_STDOUT, Q9SH_PLATFORM_NAME);
+#else
+        put(PATH_STDOUT, "x86");
+#endif
+        put(PATH_STDOUT, " q9sh ready");
+        put_cr(PATH_STDOUT);
+    }
+#endif
+    run_input(st, PATH_STDIN);
+    return (int)((st->quit != 0) ? st->status : 0);
 }
+
+#ifdef Q9SH_Q9_RUNTIME
+#define Q9SH_ARG_MAX 32U
+#define Q9SH_ENV_MAX 24U
+#define Q9SH_ENV_LEN 96U
+#define Q9SH_MARK 0xFCU
+static uint32_t q9sh_read_be32(const uint8_t *p)
+{
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+           ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+static int32_t q9sh_start(void *state, const uint8_t *params, uint32_t size)
+{
+    char argbuf[LINE_MAX];
+    char envbuf[Q9SH_ENV_MAX][Q9SH_ENV_LEN];
+    char *argv[Q9SH_ARG_MAX];
+    char *envp[Q9SH_ENV_MAX];
+    uint32_t arglen = 0U, marker = size, envstart, i, argc = 1U, envc = 0U;
+    argv[0] = (char *)"q9sh";
+    for (i = 0U; i < size; ++i) {
+        if (params[i] == Q9SH_MARK && i + 6U <= size && params[i + 1U] == 0U &&
+            q9sh_read_be32(params + i + 2U) == i + 6U &&
+            q9sh_read_be32(params + i + 2U) < size) {
+            marker = i;
+            break;
+        }
+    }
+    while (arglen < size && params[arglen] != 0U && params[arglen] != '\r')
+        ++arglen;
+    if (marker != size) {
+        envstart = arglen;
+        if (envstart < size && params[envstart] == 0U) ++envstart;
+        if (envstart < size && params[envstart] == '\r') ++envstart;
+        while (envstart < marker && params[envstart] == 0U) ++envstart;
+        i = envstart;
+        while (i < marker && envc < Q9SH_ENV_MAX) {
+            uint32_t start, n;
+            while (i < marker && (params[i] == ' ' || params[i] == 0U || params[i] == '\r')) ++i;
+            if (i >= marker) break;
+            start = i;
+            while (i < marker && params[i] != ' ' && params[i] != 0U && params[i] != '\r') ++i;
+            n = i - start;
+            if (n > 0U && n < Q9SH_ENV_LEN) {
+                uint32_t j;
+                for (j = 0U; j < n; ++j) envbuf[envc][j] = (char)params[start + j];
+                envbuf[envc][n] = '\0';
+                envp[envc] = envbuf[envc];
+                ++envc;
+            }
+        }
+    }
+    if (arglen >= LINE_MAX) arglen = LINE_MAX - 1U;
+    for (i = 0U; i < arglen; ++i) argbuf[i] = (char)params[i];
+    argbuf[arglen] = '\0';
+    i = 0U;
+    while (i < arglen && argc < Q9SH_ARG_MAX) {
+        uint32_t start;
+        while (i < arglen && (argbuf[i] == ' ' || argbuf[i] == '\t')) ++i;
+        if (i >= arglen) break;
+        start = i;
+        while (i < arglen && argbuf[i] != ' ' && argbuf[i] != '\t') ++i;
+        if (i < arglen) argbuf[i++] = '\0';
+        argv[argc++] = &argbuf[start];
+    }
+    return q9sh_run(state, (int)argc, argv, envp, (long)envc);
+}
+
+int32_t q9_main(void *state, const Q9X_ForkParam *fp)
+{
+    return q9sh_start(state, fp ? (const uint8_t *)fp->params : 0,
+                      fp ? fp->param_size : 0U);
+}
+
+/* Native 64-bit ports pass a pointer-width process record, so expose the
+   shared parameter parser without pretending it has the 32-bit layout. */
+int32_t q9sh_native(const char *params, uint32_t size)
+{
+    static Q9SH_State state;
+    return q9sh_start(&state, (const uint8_t *)params, size);
+}
+#endif
+
+#ifndef Q9SH_NO_NATIVE_MAIN
+int main(int argc, char **argv)
+{
+    static Q9SH_State state;
+    return q9sh_run(&state, argc, argv, 0, 0);
+}
+#endif

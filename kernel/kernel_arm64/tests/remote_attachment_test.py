@@ -48,9 +48,9 @@ for name,module in fixtures.items():
     def command(text):
         start=len(log);process.stdin.write(text.encode()+b'\r');process.stdin.flush()
         expect(text.encode()+b'\r\n',start);p=log.index(text.encode()+b'\r\n',start)+len(text)+2
-        expect(b'q9> ',p);return bytes(log[p:log.index(b'q9> ',p)])
+        expect(b'q9$ ',p);return bytes(log[p:log.index(b'q9$ ',p)])
     try:
-        expect(b'q9> ')
+        expect(b'q9$ ')
         # Retry once: failed attachment must not leave a registered half-device.
         for _ in range(2):assert b'unable to open' in command('dump /dd/empty')
         report=command('mdir -e')

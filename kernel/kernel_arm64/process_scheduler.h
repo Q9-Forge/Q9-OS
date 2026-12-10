@@ -78,7 +78,7 @@ struct frame *q9a_interrupt(struct frame *frame)
     }
     if(timer) ticker.arm(tick_deadline); /* remove the level before EOI */
     ticker.complete(token);
-    if ((frame->pstate & 15) != 0) return frame; /* resume interrupted EL1 idle */
+    if (!q9k64_user_mode(frame->pstate)) return frame; /* resume kernel idle/context */
     current->user_cycles += entered_at - resumed_at;
     update_waiters();
     if (elapsed < current->slice_remaining && may_run(current) && !higher_priority_ready(current)) {

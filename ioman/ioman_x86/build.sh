@@ -23,6 +23,7 @@ set -e
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 kernel=$repo/kernel/kernel_x86
+common=$repo/ioman/ioman_common
 OUT=${OUT:-$here/build}
 [ -d /opt/homebrew/bin ] && PATH="/opt/homebrew/bin:$PATH"
 [ -d /opt/homebrew/opt/llvm/bin ] && PATH="$PATH:/opt/homebrew/opt/llvm/bin"
@@ -34,13 +35,13 @@ mkdir -p "$OUT"
 target="--target=i386-unknown-none-elf -march=i386"
 cflags="$target -std=c11 -O2 -ffreestanding -fpie -fvisibility=hidden -fno-jump-tables \
 -fno-stack-protector -fno-asynchronous-unwind-tables -fno-strict-aliasing -mgeneral-regs-only \
--Wall -Wextra -Werror -I$here -I$repo/include -I$kernel"
+-Wall -Wextra -Werror -I$here -I$common -I$repo/include -I$kernel -I$kernel/../kernel_common -I$kernel/port"
 
 objs=""
-"$CC" $target -I"$here" -I"$repo/include" -c "$here/q9ioman_x86_entry.S" -o "$OUT/entry.o"
+"$CC" $target -I"$here" -I"$common" -I"$repo/include" -c "$here/q9ioman_x86_entry.S" -o "$OUT/entry.o"
 objs="$OUT/entry.o"
-for f in q9ioman_x86 q9ioman_x86_dev q9ioman_x86_alias; do
-    "$CC" $cflags -c "$here/$f.c" -o "$OUT/$f.o"
+for f in q9ioman q9ioman_dev q9ioman_alias; do
+    "$CC" $cflags -c "$common/$f.c" -o "$OUT/$f.o"
     objs="$objs $OUT/$f.o"
 done
 
@@ -54,7 +55,7 @@ llvm-objcopy -O binary --only-section=.text "$OUT/ioman.elf" "$OUT/ioman"
 
 # Host tool from the kernel that sets size and parity and checks the module.
 if [ ! -x "$OUT/q9x86_modfix" ]; then
-    "$HOSTCC" -std=c11 -DQ9X_HOSTED -I"$kernel" "$kernel/q9x86_modfix.c" "$kernel/q9x86_module.c" \
+    "$HOSTCC" -std=c11 -DQ9X_HOSTED -I"$kernel" -I"$kernel/../kernel_common" "$kernel/q9x86_modfix.c" "$kernel/../kernel_common/q9k_module.c" \
         -o "$OUT/q9x86_modfix"
 fi
 "$OUT/q9x86_modfix" "$OUT/ioman"

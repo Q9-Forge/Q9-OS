@@ -16,7 +16,7 @@
 // 26-11-25| 0.11| Comments: error names instead of numbers, named offsets, wording         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9x86_sel.h"
+#include "q9k_sel.h"
 
 #define MB_HEADER_SIG   0x1BADB002          /* Multiboot 1 header signature */
 #define MB_FLAGS   0x00000003          /* page-align modules, memory info */
@@ -28,6 +28,30 @@
     .long MB_HEADER_SIG
     .long MB_FLAGS
     .long -(MB_HEADER_SIG + MB_FLAGS)
+
+/* The Multiboot image also carries a Q9 system-module header for its kernel
+ * image. Multiboot needs its header at byte zero; this header follows it and
+ * describes the live kernel image through __kernel_end. */
+    .section .q9kernel_module, "a"
+    .balign 2
+    .globl Q9X_KernelModule
+Q9X_KernelModule:
+    .short 0x4AFC
+    .short 0x0002
+    .long __kernel_file_end - Q9X_KernelModule
+    .long 0
+    .long Q9X_KernelModuleName - Q9X_KernelModule
+    .short 0x0555
+    .short 0x0C01
+    .short 0xA000
+    .short 1
+    .long 0, 0, 0
+    .long Q9X_Q9BootEntry - Q9X_KernelModule
+    .long 0, 0, 0, 0, 0, 0, 0
+    .zero 18
+    .short 0                         /* patched after link with module parity */
+Q9X_KernelModuleName:
+    .asciz "kernel"
 
 /* ---- Boot stack; later the stack of the system (idle) process ----------- */
     .section .bss
@@ -49,6 +73,7 @@ Q9X_BootStackTop:
 //               EBX                              address of the Multiboot information structure
 // Return:       Never.
 //-------------------------------------------------------------------------------------------------
+#ifndef Q9X_Q9BOOT_ONLY
     .globl _start
 _start:
     cli
@@ -79,6 +104,29 @@ halt:                                   /* Q9X_KernelMain never returns */
     cli
     hlt
     jmp halt
+#endif
+
+/* Native Q9Boot module entry. The loader has copied this module to its linked
+ * address and passes the validated boot handoff as the sole argument. */
+    .globl Q9X_Q9BootEntry
+Q9X_Q9BootEntry:
+    cli
+    cld
+    movl 4(%esp), %edx
+    movl $__bss_start, %edi
+    movl $__bss_end, %ecx
+    subl %edi, %ecx
+    xorl %eax, %eax
+    rep stosb
+    movl $Q9X_BootStackTop, %esp
+    xorl %ebp, %ebp
+    pushl %edx
+    pushl $0x51394231
+    call Q9X_KernelMain
+q9boot_halt:
+    cli
+    hlt
+    jmp q9boot_halt
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9X_GdtLoad

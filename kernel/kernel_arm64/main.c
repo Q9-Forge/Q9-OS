@@ -2,12 +2,12 @@
 #include <stdint.h>
 #include "boot_info.h"
 #include "boot_modules.h"
-#include "q9x86_arena.h"
-#include "q9x86_errno.h"
-#include "q9x86_string.h"
+#include "q9k_arena.h"
+#include "q9errno.h"
+#include "q9k_string.h"
+#include "../kernel_common/q9k64_arch.h"
 #include "../kernel_common/boot_arena.h"
 
-#define CPACR_FPEN_NO_TRAP (UINT64_C(3) << 20)
 static const struct q9a_boot_environment *environment;
 static struct q9a_platform_ops platform_ops;
 const struct q9a_boot_environment *q9a_environment(void) { return environment; }
@@ -73,6 +73,10 @@ static const struct q9a_boot_info *prepare_boot(const struct q9a_boot_info *inpu
 }
 void q9a_main(const struct q9a_boot_info *boot_info, const struct q9a_boot_environment *env)
 {
+    if (boot_info && env && env->loader_start < env->loader_end &&
+        (uintptr_t)boot_info >= env->loader_start &&
+        (uintptr_t)boot_info <= env->loader_end - sizeof(*boot_info))
+        early_console=boot_info->early_put;
     if(!env || env->magic!=Q9A_BOOT_ENV_MAGIC || env->abi!=Q9A_BOOT_ENV_ABI ||
        env->size!=sizeof(*env) || !q9_boot_memory_valid(&env->memory,UINT32_MAX,UINT32_MAX,4096) || !q9a_memory_count(env) || q9a_memory_count(env)>Q9A_BOOT_MEMORY_RANGES ||
        env->loader_start>=env->loader_end || env->loader_end-env->loader_start<sizeof(*boot_info) ||
@@ -99,13 +103,8 @@ void q9a_main(const struct q9a_boot_info *boot_info, const struct q9a_boot_envir
     static Q9X_Arena arena;
     void *first = 0, *second = 0;
     size_t a = 1, b = 4097;
-    uint64_t level, start, now, frequency, cpacr;
-    __asm__ volatile("mrs %0, CurrentEL" : "=r"(level));
-    if (level != 4 || sizeof(void *) != 8) goto fail;
-    /* Let EL0 programs use FP/SIMD (double, float); context.S keeps that state per process. */
-    __asm__ volatile("mrs %0, cpacr_el1" : "=r"(cpacr));
-    cpacr |= CPACR_FPEN_NO_TRAP;
-    __asm__ volatile("msr cpacr_el1, %0; isb" : : "r"(cpacr) : "memory");
+    uint64_t start, now, frequency;
+    if (sizeof(void *) != 8 || !q9k64_cpu_initialize()) goto fail;
     Q9X_ArenaInit(&arena);
     uint64_t previous=0;
     for(uint64_t i=0;i<q9a_memory_count(env);i++) {
@@ -130,10 +129,10 @@ void q9a_main(const struct q9a_boot_info *boot_info, const struct q9a_boot_envir
     if (Q9X_ArenaFree(&arena, first, a) != Q9_ERR_OK) goto fail;
     if (Q9X_ArenaFree(&arena, second, b) != Q9_ERR_OK) goto fail;
     if (arena.free_size != total) goto fail;
-    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(frequency));
-    __asm__ volatile("mrs %0, cntpct_el0" : "=r"(start));
+    frequency=q9k64_counter_frequency(env->firmware_context);
+    start=q9k64_counter();
     if (frequency == 0) goto fail;
-    do { __asm__ volatile("mrs %0, cntpct_el0" : "=r"(now)); } while (now == start);
+    do { now=q9k64_counter(); } while (now == start);
 #ifdef Q9A_TEST
     q9a_puts("Q9 ARM64: BOOTSTRAP PASS\r\n");
     finish(0);
@@ -145,6 +144,6 @@ fail:
 #ifdef Q9A_TEST
     finish(1);
 #else
-    for (;;) __asm__ volatile("wfe");
+    q9k64_halt();
 #endif
 }

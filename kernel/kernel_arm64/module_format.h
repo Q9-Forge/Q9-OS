@@ -4,24 +4,23 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "module_bytes.h"
+#include "../kernel_common/crc24.h"
 #define Q9A_MODULE_HEADER 88U
 #define Q9A_MODULE_REVISION 2U
 #define Q9A_CRC_RESIDUE 0x800fe3U
-static inline uint32_t q9a_crc24(const uint8_t *data, size_t size)
-{
-    uint32_t crc = 0xffffffU;
-    while (size--) {
-        crc ^= (uint32_t)*data++ << 16;
-        for (unsigned int bit = 0; bit < 8; bit++)
-            crc = ((crc << 1) ^ ((crc & 0x800000U) ? 0x800063U : 0)) & 0xffffffU;
-    }
-    return crc;
-}
+#ifndef Q9A_MODULE_SYNC
+#ifdef Q9X_MODULE_SYNC
+#define Q9A_MODULE_SYNC Q9X_MODULE_SYNC
+#else
+#define Q9A_MODULE_SYNC 0xff79U
+#endif
+#endif
 static inline int q9a_module_integrity(const uint8_t *m, size_t size)
 {
     if (size < Q9A_MODULE_HEADER + 4 || size % 4 ||
-        m[0] != 0x79 || m[1] != 0xff || m[2] != Q9A_MODULE_REVISION || m[3] ||
-        m[size - 4] || q9a_crc24(m, size) != Q9A_CRC_RESIDUE) return 0;
+        m[0] != (Q9A_MODULE_SYNC & 0xffU) || m[1] != (Q9A_MODULE_SYNC >> 8) ||
+        m[2] != Q9A_MODULE_REVISION || m[3] ||
+        m[size - 4] || q9_crc24_update(m, size, Q9_CRC24_START) != Q9A_CRC_RESIDUE) return 0;
     uint32_t declared = q9a_read32(m+4);
     uint32_t name = q9a_read32(m+12);
     if (declared != size || name < Q9A_MODULE_HEADER || name >= size - 4) return 0;

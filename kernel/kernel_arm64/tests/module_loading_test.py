@@ -138,8 +138,8 @@ with tempfile.TemporaryDirectory() as tmp:
             start = len(log); qemu.stdin.write(text.encode()+b'\r'); qemu.stdin.flush()
             expect(text.encode()+b'\r\n', start)
             pos = log.index(text.encode()+b'\r\n',start)+len(text)+2
-            expect(b'q9> ',pos)
-            return bytes(log[pos:log.index(b'q9> ',pos)])
+            expect(b'q9$ ',pos)
+            return bytes(log[pos:log.index(b'q9$ ',pos)])
         def confirm(text, answers):
             start=len(log); qemu.stdin.write(text.encode()+b'\r'); qemu.stdin.flush()
             echoed=text.encode()+b'\r\n'; expect(echoed,start)
@@ -149,13 +149,13 @@ with tempfile.TemporaryDirectory() as tmp:
                 expect(prompt,cursor)
                 cursor=log.index(prompt,cursor)+len(prompt)
                 qemu.stdin.write(answer.encode()+b'\r');qemu.stdin.flush()
-            expect(b'q9> ',cursor)
-            return bytes(log[begin:log.index(b'q9> ',cursor)])
+            expect(b'q9$ ',cursor)
+            return bytes(log[begin:log.index(b'q9$ ',cursor)])
         def module_links():
             report=command('mdir -e')
             rows=[line.split() for line in report.splitlines()]
             return {row[-1]:int(row[-2]) for row in rows if len(row)==9 and re.fullmatch(rb'[0-9a-f]{16}',row[0])}
-        expect(b'q9> ')
+        expect(b'q9$ ')
         assert command('pwd -x')==b'/dd/CMDS\r\n'
         if os.environ.get('Q9A_MODULE_FIXED')=='1':
             assert b'Error #000:206' in command('load growth-a')

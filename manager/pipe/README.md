@@ -16,7 +16,9 @@ German version: [README_de.md](README_de.md)
 
 | File | Content |
 |---|---|
-| `pipe_68k/q9pipe.c` | the file manager in C |
+| `pipe_32/q9pipe.c` | shared 32-bit file manager for x86 and ESP32 |
+| `pipe_x86/`, `pipe_esp32/` | port-specific module entries and kernel calls |
+| `pipe_68k/q9pipe.c` | the 68k file manager in C |
 | `pipe_68k/q9pipe_68k_entry.a` | module header, entry table, kernel adapters |
 | `build.sh` | build with the QCC chain (module `build/pipeman`, owner 0.0) |
 | `tests/run_pipe_test.sh` | emulator test: boot with this `pipeman`, login, pipelines |

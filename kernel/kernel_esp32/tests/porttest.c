@@ -1,6 +1,35 @@
 /* Exercise timer preemption through the existing Q9 process services. */
-#include "q9rt_x86.h"
-#include "q9x86_svcnum.h"
+#include "q9rt.h"
+#include "q9k_svcnum.h"
+
+/* Q9 exception callbacks enter with a1 pointing at a four-word record:
+ * old EPC, Xtensa EXCCAUSE, old a1, old a2. Resume manually, as an x86
+ * callback edits its saved return address and restores its old stack. */
+extern void strap_resume(void);
+__asm__(".text\n"
+        ".balign 4\n"
+        ".global strap_resume\n"
+        "strap_resume:\n"
+        "l32i a0, a1, 4\n"
+        "addi a0, a0, 2\n"       /* skip the 16-bit `ill.n` */
+        "s32i a0, a1, 4\n"
+        "l32i a3, a1, 12\n"
+        "l32i a2, a1, 16\n"
+        "mov a1, a3\n"
+        "jx a0\n");
+
+static int check_strap(void)
+{
+    uint32_t table[4]={6,(uintptr_t)strap_resume,0xffffffffU,0};
+    uint32_t block[10]={Q9_SVC_STRAP|0x10000U,0,20,0,(uintptr_t)table};
+    if(q9rt_syscall(block))return 6;
+    __asm__ volatile("ill.n" ::: "memory");
+    block[3]=0;
+    table[1]=0;
+    if(q9rt_syscall(block))return 6;
+    q9_putln(Q9_PATH_STDOUT,"STRAP_RESUME_OK");
+    return 0;
+}
 /* Touch allocated bytes, then re-read after all writes to detect aliases. */
 static int check_directory(void)
 {
@@ -58,8 +87,7 @@ static int check_accounting(uint32_t pid)
     if(q9rt_syscall(release) || after-before!=size)return 5;
     count=sizeof(desc);
     if(q9_gprdsc(pid,1,desc,&count)<0 || desc[0xc0/4]!=before)return 5;
-    uint32_t strap[10]={Q9_SVC_STRAP|0x10000U,0,40};
-    if(q9rt_syscall(strap)!=208)return 6;
+    if(check_strap())return 6;
     q9_putln(Q9_PATH_STDOUT,"ACCOUNTING_SERVICES_OK");
     return 0;
 }

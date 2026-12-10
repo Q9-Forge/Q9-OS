@@ -33,9 +33,12 @@ static int prepare_program(struct process *p, Q9X_ModDirEntry *module, const voi
         .mem_size=(uint32_t)(p->stack_size+p->data_allocation_size),.params=(uintptr_t)args,
         .mem_end=top,.mod_head=(uintptr_t)p->image};
     p->frame.sp = (uintptr_t)args;
-    p->frame.pstate = 0x340;
+    p->frame.pstate = q9k64_initial_user_status();
     p->frame.x[0] = (uintptr_t)startup_info;
-    p->frame.x[28]=(uintptr_t)p->data;
+    p->frame.x[28]=(uintptr_t)p->data+module->info.data_bias;
+#if defined(Q9A_RISCV64)
+    p->frame.x[9]=(uintptr_t)p->data+q9a_read32(module->module+0x48);
+#endif
     return 0;
 }
 

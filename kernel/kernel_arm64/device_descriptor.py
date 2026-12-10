@@ -5,7 +5,7 @@ import re
 import struct
 from module_format import MODULE_SYNC, FORMAT_REVISION, seal
 
-def build_block_descriptor(config):
+def build_block_descriptor(config, module_sync=MODULE_SYNC):
     if set(config)!={'name','manager','driver','partition','mode'}: raise ValueError('invalid block descriptor keys')
     for key in ('name','manager','driver'):
         if not isinstance(config[key],str) or not re.fullmatch('[a-z][a-z0-9]{0,30}',config[key]): raise ValueError('invalid '+key)
@@ -17,7 +17,7 @@ def build_block_descriptor(config):
     name=len(image);image+=config['name'].encode()+b'\0'
     struct.pack_into('<QHHHHIIHH',image,entry,0,0,40,1,config['mode'],manager,driver,3,0)
     struct.pack_into('<8I',image,entry+40,3,72,config['partition'],0,0,0,0,0)
-    struct.pack_into('<HHI',image,0,MODULE_SYNC,FORMAT_REVISION,0)
+    struct.pack_into('<HHI',image,0,module_sync,FORMAT_REVISION,0)
     struct.pack_into('<I',image,12,name)
     struct.pack_into('<HHHH',image,16,0x111,0xf01,0x8000,1)
     struct.pack_into('<I',image,36,entry)
@@ -25,7 +25,7 @@ def build_block_descriptor(config):
     return seal(image)
 
 
-def build_descriptor(config):
+def build_descriptor(config, module_sync=MODULE_SYNC):
     keys = {'name', 'manager', 'driver', 'port', 'irq', 'mode', 'baud', 'clock', 'path_options'}
     if set(config) - {'logical_unit_options','bindings'} != keys: raise ValueError('invalid descriptor keys')
     for field in ('name', 'manager', 'driver'):
@@ -93,7 +93,7 @@ def build_descriptor(config):
     name_offset = len(image); image += config['name'].encode()+b'\0'
     struct.pack_into('<QHHHHIIHH', image, entry, config['port'], 0, 832, 0, config['mode'], manager_offset, driver_offset, 1, 0)
     struct.pack_into('<8I', image, entry+40, 1, 72, path_offset, unit_offset, config['irq'], config['baud'], config['clock'], binding_offset)
-    struct.pack_into('<HHI', image, 0, MODULE_SYNC, FORMAT_REVISION, 0)
+    struct.pack_into('<HHI', image, 0, module_sync, FORMAT_REVISION, 0)
     struct.pack_into('<I', image, 12, name_offset)
     struct.pack_into('<HHHH', image, 16, 0x111, 0x0f01, 0x8000, 1)
     struct.pack_into('<I', image, 36, entry)
@@ -101,22 +101,24 @@ def build_descriptor(config):
     return seal(image)
 
 
-def build_remote_descriptor(config):
+def build_remote_descriptor(config, module_sync=MODULE_SYNC):
     keys = {'name','manager','driver','root','port','slots','stride','timeout_ms','mode'}
-    if set(config) != keys: raise ValueError('invalid remote descriptor keys')
+    if set(config) not in (keys, keys | {'clock'}): raise ValueError('invalid remote descriptor keys')
     for field in ('name','manager','driver'):
         if not isinstance(config[field],str) or not re.fullmatch('[a-z][a-z0-9]{0,30}',config[field]): raise ValueError('invalid '+field)
     if not isinstance(config['root'],str) or not re.fullmatch('/[A-Za-z][A-Za-z0-9]{0,30}',config['root']): raise ValueError('invalid host device root')
     for field, maximum in [('port',2**64-1),('slots',32),('stride',4096),('timeout_ms',5000),('mode',3)]:
         if type(config[field]) is not int or not 0 < config[field] <= maximum: raise ValueError('invalid '+field)
+    clock = config.get('clock',0)
+    if type(clock) is not int or not 0 <= clock <= 2**32-1: raise ValueError('invalid clock')
     entry=88; image=bytearray(entry+72)
     manager=len(image);image+=config['manager'].encode()+b'\0'
     driver=len(image);image+=config['driver'].encode()+b'\0'
     root=len(image);image+=config['root'].encode()+b'\0'
     name=len(image);image+=config['name'].encode()+b'\0'
     struct.pack_into('<QHHHHIIHH',image,entry,config['port'],0,40,0x8000,config['mode'],manager,driver,2,0)
-    struct.pack_into('<8I',image,entry+40,2,72,root,0,0,config['timeout_ms'],config['slots'],config['stride'])
-    struct.pack_into('<HHI',image,0,MODULE_SYNC,FORMAT_REVISION,0)
+    struct.pack_into('<8I',image,entry+40,2,72,root,0,clock,config['timeout_ms'],config['slots'],config['stride'])
+    struct.pack_into('<HHI',image,0,module_sync,FORMAT_REVISION,0)
     struct.pack_into('<I',image,12,name)
     struct.pack_into('<HHHH',image,16,0x111,0x0f01,0x8000,1)
     struct.pack_into('<I',image,36,entry)

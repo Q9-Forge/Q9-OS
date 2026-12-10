@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
-// File:         test_q9x86_initmod.c
+// File:         test_q9k_initmod.c
 //
-// Description:  Host tests for the init module reader (q9x86_initmod.c).
+// Description:  Host tests for the init module reader (q9k_initmod.c).
 // Owner:        cla / afoe
 // Version:      0.10
 //
@@ -14,8 +14,8 @@
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9x86_initmod.h"
-#include "q9x86_errno.h"
+#include "q9k_initmod.h"
+#include "q9errno.h"
 
 #include <assert.h>
 #include <string.h>
@@ -108,7 +108,7 @@ static void make_init(uint8_t *module)
 
 //-------------------------------------------------------------------------------------------------
 // Function:     main
-// Description:  Host test of q9x86_initmod.c.
+// Description:  Host test of q9k_initmod.c.
 // Parameter:    void                             no parameter
 // Return:       int                              0 when all checks passed
 //-------------------------------------------------------------------------------------------------

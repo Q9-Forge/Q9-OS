@@ -37,7 +37,7 @@ if subprocess.check_output(['git','-C',str(tiny),'rev-parse','HEAD'],text=True).
 native=here/'pi400/native'
 usb=repo/'driver/usb'
 video=repo/'driver/video/pi400'
-common=repo/'kernel/kernel_x86/q9x86_string.c'
+common=repo/'kernel/kernel_common/q9k_string.c'
 # TinyUSB's OSAL queue copies events through intptr_t aliases; its upstream
 # build requires -fno-strict-aliasing. Omitting it corrupts event handling at O2.
 flags=['--target=aarch64-none-elf','-mcpu=cortex-a72','-std=c11','-O2','-g','-ffreestanding','-fno-builtin','-fno-strict-aliasing',

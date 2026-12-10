@@ -15,11 +15,11 @@
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9x86_console.h"
+#include "q9k_console.h"
 #include "q9x86_cpu.h"
-#include "q9x86_errno.h"
-#include "q9x86_sysglob.h"
-#include "q9x86_task.h"
+#include "q9errno.h"
+#include "q9k_sysglob.h"
+#include "q9k_task.h"
 
 #ifdef Q9X_SELFTEST
 

@@ -2,7 +2,7 @@
 #--------------------------------------------------------------------------------------------------
 # File:         build.sh
 #
-# Description:  Builds the x86 null SCF driver module build/null with clang as position-independent
+# Description:  Builds the x86 null SCF driver module build/nuldrv with clang as position-independent
 #               code, checks that no absolute relocations or GOT entries are present, and finishes
 #               the module header with q9x86_modfix.
 # Owner:        gud / afoe
@@ -35,23 +35,24 @@ HOSTCC=${HOSTCC:-cc}
 mkdir -p "$OUT"
 
 target="--target=i386-unknown-none-elf -march=i386"
+common=$repo/driver/scf/null/null_common
 cflags="$target -std=c11 -O2 -ffreestanding -fpie -fvisibility=hidden -fno-jump-tables \
 -fno-stack-protector -fno-asynchronous-unwind-tables -fno-strict-aliasing -mgeneral-regs-only \
--Wall -Wextra -Werror -I$here -I$repo/include -I$kernel"
+-Wall -Wextra -Werror -I$here -I$common -I$repo/include -I$kernel"
 
 "$cc" $target -c "$here/q9null_x86_entry.S" -o "$OUT/entry.o"
-"$cc" $cflags -c "$here/q9null_x86.c" -o "$OUT/q9null_x86.o"
+"$cc" $cflags -c "$common/q9null.c" -o "$OUT/q9null.o"
 
 "$LD" -m elf_i386 -static -T "$here/q9null_x86.ld" --emit-relocs \
-    -o "$OUT/null.elf" "$OUT/entry.o" "$OUT/q9null_x86.o"
-if llvm-readelf -r "$OUT/null.elf" | grep -E "R_386_(32|RELATIVE|GLOB_DAT|JUMP_SLOT|GOT32|GOT32X) " ; then
+    -o "$OUT/nuldrv.elf" "$OUT/entry.o" "$OUT/q9null.o"
+if llvm-readelf -r "$OUT/nuldrv.elf" | grep -E "R_386_(32|RELATIVE|GLOB_DAT|JUMP_SLOT|GOT32|GOT32X) " ; then
     echo "q9null_x86: absolute relocations or GOT entries found" >&2
     exit 1
 fi
-llvm-objcopy -O binary --only-section=.text "$OUT/null.elf" "$OUT/null"
+llvm-objcopy -O binary --only-section=.text "$OUT/nuldrv.elf" "$OUT/nuldrv"
 
 if [ ! -x "$OUT/q9x86_modfix" ]; then
-    "$HOSTCC" -std=c11 -DQ9X_HOSTED -I"$kernel" "$kernel/q9x86_modfix.c" "$kernel/q9x86_module.c" \
+    "$HOSTCC" -std=c11 -DQ9X_HOSTED -I"$kernel" -I"$kernel/../kernel_common" "$kernel/q9x86_modfix.c" "$kernel/../kernel_common/q9k_module.c" \
         -o "$OUT/q9x86_modfix"
 fi
-"$OUT/q9x86_modfix" "$OUT/null"
+"$OUT/q9x86_modfix" "$OUT/nuldrv"

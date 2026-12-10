@@ -21,17 +21,14 @@
 #ifndef Q9OS_H
 #define Q9OS_H
 
+#include "../../include/q9errno.h"
+
 // Access modes
 #define Q9_READ         1           // read
 #define Q9_WRITE        2           // write
 #define Q9_UPDATE       3           // read and write
 #define Q9_EXEC         4           // execution directory
 #define Q9_DIR          0x80        // directory
-
-// Q9 error numbers
-#define Q9_ERR_MNF      221         // module not found
-#define Q9_ERR_PNNF     216         // path name not found
-#define Q9_ERR_EOF      211         // end of file
 
 
 long q9_open(char *name, long mode);

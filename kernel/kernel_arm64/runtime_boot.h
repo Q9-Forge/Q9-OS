@@ -21,11 +21,20 @@ void q9a_start_runtime(Q9X_Arena *memory, uint64_t started, uint64_t frequency,
     Q9X_ModDirInit(&directory, modules, INITIAL_MODULE_SLOTS);
     Q9X_ModDirEntry *kernel;
     uint32_t kernel_size = q9a_read32(q9a_kernel_module + 4);
-    if (kernel_size < 88 ||
-        !q9a_module_integrity(q9a_kernel_module, kernel_size) ||
-        Q9X_ModDirInsert(&directory, q9a_kernel_module, kernel_size, &kernel) != Q9_ERR_OK ||
-        kernel->info.type != Q9X_MT_SYSTEM ||
-        Q9X_ModDirLinkEntry(&directory, kernel) != Q9_ERR_OK) q9a_kernel_fault();
+    if (kernel_size < 88 || !q9a_module_integrity(q9a_kernel_module, kernel_size)) {
+        q9a_puts("Q9 kernel: invalid kernel module image\r\n"); q9a_kernel_fault();
+    }
+    uint32_t insert_error=Q9X_ModDirInsert(&directory, q9a_kernel_module, kernel_size, &kernel);
+    if (insert_error != Q9_ERR_OK) {
+        q9a_puts("Q9 kernel: cannot register kernel module (");
+        q9a_early_putchar("0123456789ABCDEF"[(insert_error>>4)&15]);
+        q9a_early_putchar("0123456789ABCDEF"[insert_error&15]);
+        q9a_puts(")\r\n"); q9a_kernel_fault();
+    }
+    if (kernel->info.type != Q9X_MT_SYSTEM ||
+        Q9X_ModDirLinkEntry(&directory, kernel) != Q9_ERR_OK) {
+        q9a_puts("Q9 kernel: invalid kernel module type or link\r\n"); q9a_kernel_fault();
+    }
     const struct q9a_boot_environment *env=q9a_environment();
     if (!inside((uintptr_t)boot_info, sizeof(*boot_info), env->loader_start, env->module_start+env->module_size-env->loader_start) ||
         boot_info->magic != Q9A_BOOT_MAGIC || boot_info->count > (env->module_start+env->module_size-env->loader_start)/sizeof(*boot_info->modules) ||
@@ -51,7 +60,9 @@ void q9a_start_runtime(Q9X_Arena *memory, uint64_t started, uint64_t frequency,
             (info.type != Q9X_MT_PROGRAM && ((!q9a_driver_profile(m,&info) && info.data_size) || info.stack_size ||
                 (info.type != Q9X_MT_DESCRIPTOR && !(info.attributes & Q9X_MA_SUPSTAT)))) ||
             Q9X_ModDirInsert(&directory, m, (uint32_t)size, 0) != Q9_ERR_OK) {
-            q9a_puts("Q9 ARM64: invalid boot module\r\n"); q9a_kernel_fault();
+            q9a_puts("Q9 "); q9a_puts(Q9A_RUNTIME_ARCH); q9a_puts(": invalid boot module ");
+            q9a_early_putchar((char)('0'+(i%10)));
+            q9a_puts("\r\n"); q9a_kernel_fault();
         }
     }
     Q9X_ModDirEntry *platform_module;
@@ -67,8 +78,7 @@ void q9a_start_runtime(Q9X_Arena *memory, uint64_t started, uint64_t frequency,
        !ticker_function((uintptr_t)ops.power,platform_module) ||
        (ops.firmware_call && !ticker_function((uintptr_t)ops.firmware_call,platform_module))) q9a_kernel_fault();
     q9a_platform_set(&ops);
-    uintptr_t vectors = (uintptr_t)q9a_vectors;
-    __asm__ volatile("msr vbar_el1, %0; isb" : : "r"(vectors) : "memory");
+    q9k64_set_exception_vector((uintptr_t)q9a_vectors);
     read_init();
     start_ioman();
     struct q9a_fork_request initial={.param_size=(uint32_t)strlen(startup[1]),.path_count=3};

@@ -78,9 +78,9 @@ with tempfile.TemporaryDirectory() as tmp:
             if echo:
                 expect(text.encode()+b'\r\n', start)
                 pos=log.index(text.encode()+b'\r\n',start)+len(text)+2
-            expect(b'q9> ',pos)
-            return bytes(log[pos:log.index(b'q9> ',pos)])
-        expect(b'q9> ')
+            expect(b'q9$ ',pos)
+            return bytes(log[pos:log.index(b'q9$ ',pos)])
+        expect(b'q9$ ')
         start = len(log); qemu.stdin.write(b'scfcheck\r'); qemu.stdin.flush()
         expect(b'scfcheck ready\r\n', start)
         # Let SCF block with a partial line, then resume with editing input.
@@ -88,7 +88,7 @@ with tempfile.TemporaryDirectory() as tmp:
         time.sleep(.05)
         qemu.stdin.write(b'\x08cd\r'); qemu.stdin.flush()
         expect(b'SCF readln/writeln and mode checks passed\r\n', start)
-        expect(b'q9> ', start)
+        expect(b'q9$ ', start)
         assert b'SCF line\r\n' in log[start:] and b'ignored' not in log[start:]
         assert b'SCF options: independent opens, inherited refs, dup, bounds and atomic rejection passed' in command('optcheck')
         initial = command('tmode')
@@ -104,7 +104,7 @@ with tempfile.TemporaryDirectory() as tmp:
         start = len(log); qemu.stdin.write(b'optcheck line\r'); qemu.stdin.flush()
         expect(b'options line ready\r\n',start)
         qemu.stdin.write(b'Mixed\r'); qemu.stdin.flush()
-        expect(b'cooked noecho/upc passed\r\n',start); expect(b'q9> ',start)
+        expect(b'cooked noecho/upc passed\r\n',start); expect(b'q9$ ',start)
         assert b'Mixed' not in log[start:]
         assert command('tmode noupc echo', echo=False) == b''
         assert b'noupc bsb bsl echo lf' in command('tmode')

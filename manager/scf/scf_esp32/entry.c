@@ -1,4 +1,4 @@
-#include "q9scf_x86.h"
+#include "q9scf.h"
 #include "module_calls.h"
 uint32_t q9scfx_kcall(void *block) { return q9e_kcall(block); }
 uint32_t q9scfx_drv_initcall(void *entry,void *globals)

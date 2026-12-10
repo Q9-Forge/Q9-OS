@@ -16,7 +16,7 @@ German version: [README_de.md](README_de.md)
   - `kernel_arm64/` — ARM64 development port for QEMU virt: EL0 shell, modules and preemptive processes
   - `kernel_x86/` — kernel for 32-bit x86
   - `kernel_68k/` — kernel for 68k (to follow)
-  - `kernel_common/` — CPU-independent part shared by all kernels (to follow)
+  - `kernel_common/` — portable kernel implementations shared by x86, ARM64 and ESP32
 - `ioman/` — I/O manager (module `ioman`), prototype
   - `ioman_common/` — CPU-independent part (empty for now)
   - `ioman_68k/` — 68k part
@@ -25,6 +25,7 @@ German version: [README_de.md](README_de.md)
 - `include/` — shared interface definitions (`q9io_x86.h`: I/O interface)
 - `tools/` — helper programs (`mkdesc.py`: device descriptors)
 - `cmds/` — user-state programs: sysgo, q9sh, tsmon, login, su, tmode, xmode, mkdatmod
+- `docs/networking/` — proposed TCP/IP service architecture
 
 CPU-independent code goes to `kernel_common/`, `ioman_common/` and so on;
 CPU-specific code, in C or assembler, stays in the CPU directories

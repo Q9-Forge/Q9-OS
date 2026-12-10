@@ -2,7 +2,7 @@
 // File:         desc_dd.S
 //
 // Description:  Pure Q9 x86 device descriptor module "dd": primary IDE/ATA PIO disk (0x1F0,
-//               drive 0) bound to file manager "rbf" and driver "ata".
+//               drive 0) bound to file manager "rbf" and driver "rbata".
 // Owner:        gud / afoe
 // Version:      0.10
 //
@@ -19,7 +19,7 @@
 #include "modmac.inc"
 #ifndef Q9_DD_PORT
 #define Q9_DD_PORT 0x1f0
-#define Q9_DD_DRIVER "ata"
+#define Q9_DD_DRIVER "rbata"
 #endif
 
     /* Type 0x0F (Q9_MT_DEVDESC), language 0, attributes 0x80. */

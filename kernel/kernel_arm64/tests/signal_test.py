@@ -41,12 +41,12 @@ def send(command):
 
 
 try:
-    expect(b'q9> ')
+    expect(b'q9$ ')
     start = send(b'probe scheduler\r')
-    expect(b'q9> ',start)
+    expect(b'q9$ ',start)
     assert b'scheduler services PASS\r\n' in log[start:],bytes(log[start:])
     start = send(b'probe signals\r')
-    expect(b'q9> ', start)
+    expect(b'q9$ ', start)
     output = bytes(log[start:])
     assert b'signal and wait PASS\r\n' in output, output
     assert b'Exit status' not in output, output
@@ -56,7 +56,7 @@ try:
     expect(b'ab', start)
     expect(b'signal read canceled; enter fresh line\r\n', start)
     send(b'fresh\r')
-    expect(b'q9> ', log.index(b'signal read canceled;', start))
+    expect(b'q9$ ', log.index(b'signal read canceled;', start))
     assert b'signal console PASS\r\n' in log[start:], bytes(log[start:])
     start = send(b'probe memory-console\r')
     expect(b'heap console ready\r\n', start)
@@ -64,7 +64,7 @@ try:
     expect(b'ab',start)
     expect(b'heap read canceled; enter fresh line\r\n',start)
     send(b'fresh\r')
-    expect(b'q9> ',log.index(b'heap read canceled;',start))
+    expect(b'q9$ ',log.index(b'heap read canceled;',start))
     assert b'heap console PASS\r\n' in log[start:],bytes(log[start:])
     start = send(b'halt\r')
     expect(b'Shutting down.', start)

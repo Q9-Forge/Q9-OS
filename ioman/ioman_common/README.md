@@ -1,6 +1,3 @@
-# ioman_common
+# Shared I/O manager
 
-Gemeinsamer, CPU-unabhängiger Teil des Q9-I/O-Managers. Noch leer: Was
-hierher kommt, wird Stück für Stück entschieden, wenn der 68k- und der
-x86-IOMan nebeneinander liegen. Bis dahin liegt der ganze IOMan in
-`ioman_68k/`.
+The C implementation in this directory is compiled into both the x86 and ESP32 I/O manager modules. Port-specific module entries and kernel-call glue live under `ioman_x86/` and `ioman_esp32/`. Caller privilege is read from the shared logical frame interface in `q9_port_frame.h`; ESP32 supplies the same Q9 privilege fields in its saved-frame representation.

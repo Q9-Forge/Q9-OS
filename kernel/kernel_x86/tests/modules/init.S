@@ -24,7 +24,7 @@
 
 //-------------------------------------------------------------------------------------------------
 // Function:     mod_entry
-// Description:  Configuration record (packed; see q9x86_initmod.c for the fields).
+// Description:  Configuration record (packed; see q9k_initmod.c for the fields).
 // Parameter:    void                             no parameter
 // Return:       not code: the configuration record
 //-------------------------------------------------------------------------------------------------

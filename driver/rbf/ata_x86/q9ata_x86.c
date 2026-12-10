@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
 // File:         q9ata_x86.c
 //
-// Description:  x86 IDE/ATA PIO LBA28 block driver (module "ata"): reads and writes 512-byte
+// Description:  x86 IDE/ATA PIO LBA28 block driver (module "rbata"): reads and writes 512-byte
 //               sectors on primary/secondary IDE ports (default 0x1F0, master/slave).
 //               Position-independent code without global variables.
 // Owner:        gud / afoe
@@ -16,7 +16,7 @@
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image (step 2)                           | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "q9rbfdrv_x86.h"
+#include "q9rbfdrv.h"
 
 #define ATA_REG_DATA        0U
 #define ATA_REG_ERROR       1U

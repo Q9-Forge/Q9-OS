@@ -27,8 +27,8 @@ they do not become 64-bit host pointers when the processor is AArch64.
 | 0x38 | 4 | m_idref | Offset to code/data pointer lists (programs) |
 | 0x3c | 4 | m_init | Zero |
 | 0x40 | 4 | m_term | Zero |
-| 0x44 | 4 | m_dbias | Zero |
-| 0x48 | 4 | m_cbias | Zero |
+| 0x44 | 4 | m_dbias | Private-data base bias; zero for ARM64 system modules |
+| 0x48 | 4 | m_cbias | Second RV64 private-data base bias; zero otherwise |
 | 0x4c | 2 | m_ident | Zero |
 | 0x4e | 8 | m_spare | Zero |
 | 0x56 | 2 | m_parity | Complemented XOR of preceding header words |
@@ -90,6 +90,11 @@ The module SHA-256 is
 `3b71bb051a9b9bb1458e76faa0af63d6e5b7f82dec5ec3a14736736a534d0e6a`.
 No vendor binary is included in the source tree or boot image.
 The old 0xa641 revision and payload-only CRC32 format are rejected.
+
+Q9 RV64 uses its own sync **0x5652** (bytes `52 56`, “RV”), with the same
+revision-2 common-header layout, parity, and CRC. This lets `ident` and the
+kernel distinguish RV64 modules from ARM modules without changing ARM64's
+verified container marker.
 
 This is container-format work. The init payload, supervisor ticker interface,
 private process images and system-call ABI remain Q9-specific. ARM32 machine

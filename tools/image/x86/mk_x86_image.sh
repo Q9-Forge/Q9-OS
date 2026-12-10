@@ -2,10 +2,11 @@
 #--------------------------------------------------------------------------------------------------
 # File:         mk_x86_image.sh
 #
-# Description:  Builds a pure Q9 x86 bootable image (q9kernel.elf + bootfile + disk.img +
+# Description:  Builds a pure Q9 x86 image (Q9Boot module stream + Multiboot loader + disk.img +
 #               bootfile.manifest) exclusively from Q9-OS components (zero third-party/reference
-#               binaries): kernel_x86 (release), init, term, n0, pipe, dd, ioman_x86, scf_x86,
-#               sc16550_x86, null_x86, pipe_x86, rbf_x86, ata_x86, sysgo, q9sh, echo, mdir,
+#               binaries): kernel and platform system modules, init, term, null, pipe, dd,
+#               ioman_x86, scf_x86, sc16550_x86, null_x86, pipe_x86, rbf_x86, rbata, sysgo, q9sh,
+#               echo, mdir,
 #               mfree, procs, dir, list, copy, del, makdir, and disk-resident /dd/CMDS/hello.
 # Owner:        gud / afoe
 # Version:      0.12
@@ -47,13 +48,18 @@ fi
 ld=${Q9X_LD:-ld.lld}
 
 mkdir -p "$outdir/kernel" "$outdir/ioman" "$outdir/scf" "$outdir/sc16550" \
-    "$outdir/null" "$outdir/pipe" "$outdir/rbf" "$outdir/ata" "$outdir/cmds" "$outdir/cfg"
+    "$outdir/nuldrv" "$outdir/pipe" "$outdir/rbf" "$outdir/rbata" "$outdir/cmds" "$outdir/cfg"
 
 echo "=== [1/8] kernel_x86 ($variant) ==="
-Q9X_VARIANT="$variant" sh "$kernel/build.sh" "$outdir/kernel" > "$outdir/kernel.log" 2>&1 \
+Q9X_VARIANT="$variant" Q9X_BOOTLOADER=1 sh "$kernel/build.sh" "$outdir/kernel" > "$outdir/kernel.log" 2>&1 \
     || { tail -20 "$outdir/kernel.log"; exit 1; }
 cp "$outdir/kernel/q9kernel.elf" "$outdir/q9kernel.elf"
 modfix="$outdir/kernel/q9x86_modfix"
+# The output directory is reused between builds.  Refresh each sub-build's cached
+# helper so every module receives the current CRC-24 trailer, not a stale parity-only one.
+for module_dir in ioman scf sc16550 nuldrv pipe rbf rbata cmds; do
+    cp "$modfix" "$outdir/$module_dir/q9x86_modfix"
+done
 
 echo "=== [2/8] ioman_x86 ==="
 CC="$cc" LD="$ld" OUT="$outdir/ioman" sh "$repo/ioman/ioman_x86/build.sh"
@@ -61,14 +67,14 @@ CC="$cc" LD="$ld" OUT="$outdir/ioman" sh "$repo/ioman/ioman_x86/build.sh"
 echo "=== [3/8] scf_x86 + sc16550_x86 + null_x86 ==="
 CC="$cc" LD="$ld" OUT="$outdir/scf" sh "$repo/manager/scf/scf_x86/build.sh"
 CC="$cc" LD="$ld" OUT="$outdir/sc16550" sh "$repo/driver/scf/sc16550_x86/build.sh"
-CC="$cc" LD="$ld" OUT="$outdir/null" sh "$repo/driver/scf/null/null_x86/build.sh"
+CC="$cc" LD="$ld" OUT="$outdir/nuldrv" sh "$repo/driver/scf/null/null_x86/build.sh"
 
 echo "=== [4/8] pipe_x86 ==="
 CC="$cc" LD="$ld" OUT="$outdir/pipe" sh "$repo/manager/pipe/pipe_x86/build.sh"
 
 echo "=== [5/8] rbf_x86 + ata_x86 ==="
 CC="$cc" LD="$ld" OUT="$outdir/rbf" sh "$repo/manager/rbf/rbf_x86/build.sh"
-CC="$cc" LD="$ld" OUT="$outdir/ata" sh "$repo/driver/rbf/ata_x86/build.sh"
+CC="$cc" LD="$ld" OUT="$outdir/rbata" sh "$repo/driver/rbf/ata_x86/build.sh"
 
 echo "=== [6/8] session programs + canonical Q9-Tools ==="
 CC="$cc" LD="$ld" OUT="$outdir/cmds" sh "$repo/cmds/x86/build.sh"
@@ -88,8 +94,9 @@ build_asm_mod() {
 }
 
 build_asm_mod init "$here/init.S" "-DQ9X_SYSGO_PARAMS=\"$sysgo_params\""
+build_asm_mod platform "$kernel/platform.S"
 build_asm_mod term "$here/desc_term.S"
-build_asm_mod n0   "$here/desc_n0.S"
+build_asm_mod null "$here/desc_n0.S"
 build_asm_mod pipe "$here/desc_pipe.S"
 build_asm_mod dd   "$here/desc_dd.S"
 
@@ -106,19 +113,32 @@ append_mod() {
     printf '%-14s %7s  %s\n' "$(basename "$file")" "$sz" "$src" >> "$manifest"
 }
 
+append_mod "$outdir/cfg/platform"    "kernel/kernel_x86/platform.S"
 append_mod "$outdir/cfg/init"        "tools/image/x86/init.S"
 append_mod "$outdir/ioman/ioman"     "ioman/ioman_x86"
 append_mod "$outdir/scf/scf"         "manager/scf/scf_x86"
 append_mod "$outdir/sc16550/sc16550" "driver/scf/sc16550_x86"
-append_mod "$outdir/null/null"       "driver/scf/null/null_x86"
+append_mod "$outdir/nuldrv/nuldrv"       "driver/scf/null/null_x86"
 append_mod "$outdir/pipe/pipeman"    "manager/pipe/pipe_x86"
 append_mod "$outdir/rbf/rbf"         "manager/rbf/rbf_x86"
-append_mod "$outdir/ata/ata"         "driver/rbf/ata_x86"
+append_mod "$outdir/rbata/rbata"     "driver/rbf/ata_x86"
 append_mod "$outdir/cfg/term"        "tools/image/x86/desc_term.S"
-append_mod "$outdir/cfg/n0"          "tools/image/x86/desc_n0.S"
+append_mod "$outdir/cfg/null"          "tools/image/x86/desc_n0.S"
 append_mod "$outdir/cfg/pipe"        "tools/image/x86/desc_pipe.S"
 append_mod "$outdir/cfg/dd"          "tools/image/x86/desc_dd.S"
-append_mod "$outdir/cmds/sysgo"      "cmds/x86/sysgo_x86.c"
+append_mod "$outdir/cmds/sysgo"      "cmds/common/sysgo.c"
+cat "$outdir/kernel/kernel.mod" "$bootfile" > "$outdir/q9boot"
+kernel_ram_size=$(cat "$outdir/kernel/kernel.ramsize")
+"$cc" --target=i386-unknown-none-elf -march=i386 -std=c11 -O2 -ffreestanding \
+    -fno-builtin -fno-pic -fno-stack-protector -fno-asynchronous-unwind-tables \
+    -Wall -Wextra -Werror -DQ9X_KERNEL_RAM_SIZE="$kernel_ram_size" \
+    -I"$repo/kernel/kernel_common" -I"$repo/include" \
+    -c "$kernel/q9boot/loader.c" -o "$outdir/q9boot-loader.o"
+"$cc" --target=i386-unknown-none-elf -march=i386 -c "$kernel/q9boot/entry.S" \
+    -o "$outdir/q9boot-entry.o"
+"$ld" -m elf_i386 -T "$kernel/q9boot/link.ld" --build-id=none \
+    -z max-page-size=0x1000 -o "$outdir/q9boot.elf" \
+    "$outdir/q9boot-entry.o" "$outdir/q9boot-loader.o"
 echo "=== [8/8] RBF IDE disk image (disk.img with /dd/CMDS + /dd/SYS) ==="
 python3 - "$repo" "$outdir" <<'PYTHON'
 import json, os, subprocess, sys
@@ -126,7 +146,8 @@ from pathlib import Path
 repo, out = map(Path, sys.argv[1:])
 tools = Path(os.environ.get('Q9_TOOLS_ROOT', repo.parent / 'Q9-Tools'))
 names = ['q9sh', 'login', 'tsmon', *json.loads((tools / 'ports/common/commands.json').read_text())]
-args = [sys.executable, str(repo / 'tools/image/x86/mk_rbf_disk.py'), '-o', str(out / 'disk.img')]
+args = [sys.executable, str(repo / 'tools/image/x86/mk_rbf_disk.py'), '-o', str(out / 'disk.img'),
+        '--q9boot', str(out / 'q9boot')]
 for name in names:
     args += ['--cmd', str(out / 'cmds' / name) + ':' + name]
 subprocess.run(args, check=True)
@@ -134,6 +155,8 @@ PYTHON
 
 echo "Built pure Q9 x86 image:"
 echo "  kernel:   $outdir/q9kernel.elf ($variant)"
-echo "  bootfile: $bootfile ($(wc -c < "$bootfile" | tr -d ' ') bytes, 13 Q9 modules)"
+echo "  bootfile: $bootfile ($(wc -c < "$bootfile" | tr -d ' ') bytes, 14 Q9 modules)"
+echo "  q9boot:   $outdir/q9boot.elf (Multiboot bootstrap loader)"
+echo "  Q9Boot:   $outdir/q9boot (kernel module + boot modules)"
 echo "  disk:     $outdir/disk.img ($(wc -c < "$outdir/disk.img" | tr -d ' ') bytes, RBF)"
 echo "  manifest: $manifest"

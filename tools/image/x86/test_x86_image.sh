@@ -3,10 +3,10 @@
 # File:         test_x86_image.sh
 #
 # Description:  Automated QEMU smoke test for the pure Q9 x86 image (steps 1 + 2 + 3): builds the
-#               release kernel, 23 bootfile Q9 modules and RBF IDE disk.img (with /dd/CMDS/{hello,
+#               release kernel, 14 bootfile Q9 modules and RBF IDE disk.img (with /dd/CMDS/{hello,
 #               ident,date,tmode,login,tsmon} and /dd/SYS/{motd,startup,password}), boots in
 #               qemu-system-i386, drives q9sh over COM1 and verifies startup script execution,
-#               console, fork/wait, /n0, /pipe pipelines, /dd RBF ops, dynamic Q$Load, ident,
+#               console, fork/wait, /null, /pipe pipelines, /dd RBF ops, dynamic Q$Load, ident,
 #               date, tmode, tsmon + login and clean shutdown with a strict timeout.
 # Owner:        gud / afoe
 # Version:      0.12
@@ -34,6 +34,8 @@ rm -rf "$work"
 mkdir -p "$work"
 
 Q9X_VARIANT=release Q9X_SYSGO_PARAMS=once sh "$here/mk_x86_image.sh" "$work"
+mkdir -p "$work/from-rbf"
+python3 "$here/extract_rbf_file.py" "$work/disk.img" /dd/q9boot "$work/from-rbf/q9boot"
 
 mkfifo "$work/com1.in" "$work/com1.out"
 : > "$work/serial.log"
@@ -41,7 +43,7 @@ cat "$work/com1.out" > "$work/serial.log" &
 reader_pid=$!
 
 qemu-system-i386 -machine pc -cpu qemu32 -m 64 \
-    -kernel "$work/q9kernel.elf" -initrd "$work/bootfile" \
+    -kernel "$work/q9boot.elf" -initrd "$work/from-rbf/q9boot" \
     -drive "file=$work/disk.img,format=raw,if=ide,index=0,snapshot=on" \
     -display none -serial "pipe:$work/com1" -no-reboot &
 qemu_pid=$!
@@ -71,7 +73,7 @@ trap cleanup EXIT
         "mdir -u" \
         "mfree" \
         "procs" \
-        "echo SHOULD_NOT_PRINT >/n0" \
+        "echo SHOULD_NOT_PRINT >/null" \
         "echo after null ok" \
         "echo pipe roundtrip ok | echo -z" \
         "dir /dd" \
@@ -152,7 +154,7 @@ check() {
 }
 
 # Step 1 checks (21)
-check "kernel booted with 13 Q9 modules"        "Q9X: 13 module(s) in directory"
+check "kernel and platform modules booted with 15 Q9 modules" "Q9X: 15 module(s) in directory"
 check "init module loaded"                      "Q9X: init module: Q9-OS x86 pure Q9 system"
 check "ioman_x86 started"                       "Q9X: system module 'ioman' started"
 check "sysgo started as process 2"              "Q9X: starting 'sysgo' as process 2"
@@ -169,21 +171,21 @@ check "external mfree reports free RAM"              "Current total free RAM:"
 check "external procs lists sysgo"              "sysgo"
 check "external procs lists q9sh"               "q9sh"
 check "external procs lists procs"              "procs"
-check "output after /n0 redirect"               "after null ok"
+check "output after /null redirect"               "after null ok"
 check "sysgo clean shutdown after q9sh exit"    "sysgo: q9sh exited, shutting down"
 check "kernel all processes ended"              "Q9X: all processes ended"
 
 if grep -q '^SHOULD_NOT_PRINT$' "$log"; then
-    echo "FAIL  /n0 redirection leaked output to stdout"
+    echo "FAIL  /null redirection leaked output to stdout"
     fail=1
 else
-    echo "ok    /n0 redirection discarded stdout cleanly"
+    echo "ok    /null redirection discarded stdout cleanly"
 fi
 
 # Step 2 checks (11)
 check "mdir lists pipeman"                      "pipeman"
 check "mdir lists rbf"                          "rbf"
-check "mdir lists ata"                          "ata"
+check "mdir lists rbata"                        "rbata"
 if grep -q '^pipe roundtrip ok$' "$log"; then
     echo "ok    pipeline echo | echo -z over /pipe"
 else

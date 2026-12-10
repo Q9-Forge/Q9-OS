@@ -43,15 +43,15 @@ cflags="$target -std=c11 -O2 -ffreestanding -fpie -fvisibility=hidden -fno-jump-
 "$cc" $cflags -c "$here/q9ata_x86.c" -o "$OUT/q9ata_x86.o"
 
 "$LD" -m elf_i386 -static -T "$here/q9ata_x86.ld" --emit-relocs \
-    -o "$OUT/ata.elf" "$OUT/entry.o" "$OUT/q9ata_x86.o"
-if llvm-readelf -r "$OUT/ata.elf" | grep -E "R_386_(32|RELATIVE|GLOB_DAT|JUMP_SLOT|GOT32|GOT32X) " ; then
+    -o "$OUT/rbata.elf" "$OUT/entry.o" "$OUT/q9ata_x86.o"
+if llvm-readelf -r "$OUT/rbata.elf" | grep -E "R_386_(32|RELATIVE|GLOB_DAT|JUMP_SLOT|GOT32|GOT32X) " ; then
     echo "q9ata_x86: absolute relocations or GOT entries found" >&2
     exit 1
 fi
-llvm-objcopy -O binary --only-section=.text "$OUT/ata.elf" "$OUT/ata"
+llvm-objcopy -O binary --only-section=.text "$OUT/rbata.elf" "$OUT/rbata"
 
 if [ ! -x "$OUT/q9x86_modfix" ]; then
-    "$HOSTCC" -std=c11 -DQ9X_HOSTED -I"$kernel" "$kernel/q9x86_modfix.c" "$kernel/q9x86_module.c" \
+    "$HOSTCC" -std=c11 -DQ9X_HOSTED -I"$kernel" -I"$kernel/../kernel_common" "$kernel/q9x86_modfix.c" "$kernel/../kernel_common/q9k_module.c" \
         -o "$OUT/q9x86_modfix"
 fi
-"$OUT/q9x86_modfix" "$OUT/ata"
+"$OUT/q9x86_modfix" "$OUT/rbata"

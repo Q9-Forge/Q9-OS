@@ -1,9 +1,9 @@
 /* Size candidate storage without trusting or validating the file's headers. */
 #ifndef Q9A_MODULE_CANDIDATES_H
 #define Q9A_MODULE_CANDIDATES_H
-#include "q9x86_module.h"
+#include "q9k_module.h"
 #include "module_bytes.h"
-#include "q9x86_moddir.h"
+#include "q9k_moddir.h"
 struct module_candidate { uint32_t source,destination;Q9X_ModuleInfo info;Q9X_ModDirEntry *entry; };
 static uint32_t module_candidate_count(const uint8_t *file,uint32_t size)
 {

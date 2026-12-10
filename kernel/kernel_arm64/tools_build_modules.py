@@ -50,7 +50,7 @@ if not objcopy or not readelf:
 subprocess.run([cc, *flags, '-c', str(here/'programs/start.S'), '-o', str(folder/'start.o')], check=True)
 subprocess.run([cc, *flags, '-c', str(here/'programs/system_start.S'), '-o', str(folder/'system_start.o')], check=True)
 runtime_obj = folder/'tools_runtime.o'
-port_flags = ['-D__Q9_ARM64__=1', '-I'+str(port/'include'), '-I'+str(here)]
+port_flags = ['-D__Q9_ARM64__=1', '-I'+str(port/'include'), '-I'+str(tools_root/'ports/common/include'), '-I'+str(here)]
 subprocess.run([cc, *flags, *port_flags, '-c', str(port/'runtime.c'), '-o', str(runtime_obj)], check=True)
 for name, command in programs:
     if not re.fullmatch('[a-z][a-z0-9]*', name): raise SystemExit('module names must be lowercase')
@@ -66,7 +66,8 @@ for name, command in programs:
     if name == 'rfm': source = here.parents[1]/'fileman/rfm/rfm.c'
     if name == 'dhfmgr': source = here.parents[1]/'fileman/dhf/dhfmgr.c'
     if name == 'dhfdrv': source = here.parents[1]/'driver/remote/dhf/dhfdrv.c'
-    if name == 'sysgo': source = here/'programs/sysgo.c'
+    if name == 'sysgo': source = here.parents[1]/'cmds/common/sysgo.c'
+    if name == 'q9sh': source = here.parents[1]/'cmds/q9sh/q9sh.c'
     if name == 'optcheck': source = here/'tests/modules/optcheck.c'
     if name == 'scfcheck': source = here/'tests/modules/scfcheck.c'
     if name == 'usbinstall': source = here/'programs/usbinstall.c'
@@ -76,6 +77,10 @@ for name, command in programs:
     if name in ('debugloop','debugguard','debugsleep','debugfp'): source = here/'tests/modules'/(name+'.c')
     if name == 'spin': source = here/'tests/modules/spin.S'
     extra = port_flags if name in canonical else ['-I'+str(here)] if name in ('pipeman', 'platform', 'tkvirt', 'tkbcm', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','dhfmgr','dhfdrv', 'ioman', 'dwio') else []
+    if name == 'q9sh':
+        extra = ['-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/lib'), '-DQ9SH_Q9_RUNTIME', '-DQ9SH_NO_NATIVE_MAIN', '-DQ9SH_PLATFORM_NAME="ARM64"']
+    if name == 'sysgo':
+        extra = ['-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/common'), '-DQ9_SYSTEM_BANNER="Q9 Operating System\\r\\nARM64"']
     subprocess.run([cc, *[f for f in flags if name!='debugfp' or f!='-mgeneral-regs-only'], *extra, *(['-Wno-deprecated-non-prototype'] if name=='iso2kr' else []), '-DQ9A_COMMAND='+str(command), '-c', str(source), '-o', str(obj)], check=True)
     system_entry = folder/'system_start.o'
     if name in ('pipeman', 'platform', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','dhfmgr','dhfdrv', 'ioman', 'dwio'):
@@ -95,6 +100,25 @@ for name, command in programs:
         startup = folder/(name+'_crt.o')
         subprocess.run([cc, *flags, *port_flags, '-DQ9A_TOOL_NAME="'+name+'"', '-c', str(port/'start.c'), '-o', str(startup)], check=True)
         linked += [startup, runtime_obj]
+    if name == 'q9sh':
+        native = folder/'q9sh_entry.o'
+        runtime = folder/'q9rt_native.o'
+        params = folder/'q9param.o'
+        subprocess.run([cc, *flags, '-I'+str(here), '-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/lib'), '-c',
+                        str(here/'programs/q9sh_entry.c'), '-o', str(native)], check=True)
+        subprocess.run([cc, *flags, '-I'+str(here), '-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/common'), '-c',
+                        str(here/'programs/q9rt_native.c'), '-o', str(runtime)], check=True)
+        subprocess.run([cc, *flags, '-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/lib'), '-c',
+                        str(here.parents[1]/'cmds/lib/q9param.c'), '-o', str(params)], check=True)
+        linked += [native, runtime, params]
+    if name == 'sysgo':
+        entry = folder/'sysgo_entry.o'
+        runtime = folder/'q9rt_native.o'
+        subprocess.run([cc, *flags, '-I'+str(here), '-I'+str(here.parents[1]/'include'), '-c',
+                        str(here/'programs/sysgo_entry.c'), '-o', str(entry)], check=True)
+        subprocess.run([cc, *flags, '-I'+str(here), '-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/common'), '-c',
+                        str(here/'programs/q9rt_native.c'), '-o', str(runtime)], check=True)
+        linked += [entry, runtime]
     name_asm = folder/(name+'_name.S')
     name_obj = folder/(name+'_name.o')
     name_asm.write_text('.section .rodata.module_name, "a"\n.global q9a_module_name\nq9a_module_name:\n.asciz "'+name+'"\n')
@@ -185,14 +209,15 @@ programs.append(('init', -2))
 core_order = (['platform', 'tkbcm', 'init', 'ioman', 'fatfm', 'sdpi', remote_config['name'],
                'scf', 'vidpi', 'usbhost', 'usbdev', 'maintpi', 'scpicns', descriptor['name'], 'pipeman',pipe_config['name'], 'sysgo', 'q9sh']
               if pi400 else ['platform', 'tkvirt', 'init', 'ioman', 'scf', 'scpl011', descriptor['name'],
-                             'rfm', 'dwio', remote_config['name'], *extra_names, 'rtvirt', 'pipeman',pipe_config['name']])
+                             'rfm', 'dwio', remote_config['name'], *extra_names, 'rtvirt', 'pipeman',pipe_config['name'], 'sysgo'])
 by_name = dict(programs)
 programs = [(name, by_name[name]) for name in core_order] + [item for item in programs if item[0] not in core_order]
 built_names={name for name, _ in programs}
 resident_profile=os.environ.get('Q9A_RESIDENT_COMMANDS','core')
 if resident_profile not in ('core','all'): raise SystemExit('Q9A_RESIDENT_COMMANDS must be core or all')
+resident_shell=os.environ.get('Q9A_RESIDENT_SHELL')=='1'
 programs=[item for item in programs if (not pi400 or item[0] not in ('rfm','dwio','rtvirt')) and item not in disk_programs and
-          (resident_profile=='all' or item[0] not in disk_commands)]
+          (resident_profile=='all' or item[0] not in disk_commands or (resident_shell and item[0]=='q9sh'))]
 stage(out, disk_commands)
 (out/'rootfs/arm64-tools.json').write_text(json.dumps({
     'installed':{name:tool_manifest[name]['source'] for name in tool_manifest},
