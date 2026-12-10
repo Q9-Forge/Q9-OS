@@ -32,7 +32,7 @@ static inline int q9a_init_parse(const uint8_t *m, const Q9X_ModuleInfo *info, Q
     if (Q9X_InitParse(m,info,config)!=Q9_ERR_OK) return 0;
     return config->sysgo[0] && config->system_device[0]=='/' && config->console[0]=='/' &&
         config->ticker[0] && config->ioman[0] && !config->extensions[0] && !config->preio[0] &&
-        config->procs>=1 && config->procs<=65535 && config->paths>=3 && config->paths<=64 &&
+        config->procs>=1 && config->paths>=3 && config->paths<=64 &&
         !config->events && config->ticks_per_second==100 && config->slice>=1 && config->slice<=100 &&
         config->services==256 &&
         !config->cpu_flags && config->max_signals>=2 && config->max_signals<=32 && !(config->compat&~13U);

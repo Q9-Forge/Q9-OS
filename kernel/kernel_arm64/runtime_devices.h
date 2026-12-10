@@ -9,7 +9,7 @@ static Q9X_ModDirEntry *require_io_module(const char *name, unsigned int type)
 {
     Q9X_ModDirEntry *m;
     if (Q9X_ModDirFind(&directory, name, (uint16_t)type, &m) != Q9_ERR_OK || !m->info.exec_offset) {
-        q9a_puts("Q9 ARM64: required I/O module missing: "); q9a_puts(name); q9a_puts("\r\n"); q9a_kernel_fault();
+        q9a_puts("Q9 "); q9a_puts(Q9A_RUNTIME_ARCH); q9a_puts(": required I/O module missing: "); q9a_puts(name); q9a_puts("\r\n"); q9a_kernel_fault();
     }
     publish_code((uint8_t *)(uintptr_t)m->module, m->info.size);
     if (Q9X_ModDirLinkEntry(&directory, m) != Q9_ERR_OK) q9a_kernel_fault();
@@ -20,7 +20,7 @@ static int link_io_module(void *context, const char *name, unsigned int type, st
     (void)context;
     Q9X_ModDirEntry *m;
     if (Q9X_ModDirFind(&directory, name, (uint16_t)type, &m) != Q9_ERR_OK) {
-        q9a_puts("Q9 ARM64: required I/O module missing: "); q9a_puts(name); q9a_puts("\r\n"); return -221;
+        q9a_puts("Q9 "); q9a_puts(Q9A_RUNTIME_ARCH); q9a_puts(": required I/O module missing: "); q9a_puts(name); q9a_puts("\r\n"); return -221;
     }
     if (type != Q9X_MT_DESCRIPTOR) publish_code((uint8_t *)(uintptr_t)m->module, m->info.size);
     if (Q9X_ModDirLinkEntry(&directory, m) != Q9_ERR_OK) return -221;

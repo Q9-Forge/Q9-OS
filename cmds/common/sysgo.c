@@ -29,21 +29,14 @@
 
 #pragma GCC visibility push(hidden)
 
-int32_t q9_main(void *state, const Q9X_ForkParam *fp)
+static int32_t sysgo_run(int run_once)
 {
-    int run_once = 0;
-
-    (void)state;
-    if (fp != 0 && fp->params != 0 && fp->param_size >= 4U) {
-        if (fp->params[0] == 'o' && fp->params[1] == 'n' &&
-            fp->params[2] == 'c' && fp->params[3] == 'e')
-            run_once = 1;
-    }
-
     if (Q9_SYSTEM_BANNER[0] != '\0')
         q9_putln(Q9_PATH_STDOUT, Q9_SYSTEM_BANNER);
-    (void)q9_chgdir("/dd", (uint16_t)(Q9_DIR | Q9_UPDATE));
-    (void)q9_chgdir("/dd/CMDS", (uint16_t)(Q9_DIR | Q9_EXEC));
+    /* I$ChgDir selects data or execution context from the access mode. The
+       directory attribute belongs to I$Open, not this service. */
+    (void)q9_chgdir("/dd", Q9_UPDATE);
+    (void)q9_chgdir("/dd/CMDS", Q9_EXEC);
 
     // Run /dd/SYS/startup through q9sh if present on the system disk.
     {
@@ -86,6 +79,22 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
         }
         (void)q9_sleep(RETRY_TICKS);
     }
+}
+
+int32_t q9_main(void *state, const Q9X_ForkParam *fp)
+{
+    int run_once = fp != 0 && fp->params != 0 && fp->param_size >= 4U &&
+                   fp->params[0] == 'o' && fp->params[1] == 'n' &&
+                   fp->params[2] == 'c' && fp->params[3] == 'e';
+    (void)state;
+    return sysgo_run(run_once);
+}
+
+int32_t q9sysgo_native(const char *params, uint32_t size)
+{
+    int run_once = params != 0 && size >= 4U && params[0] == 'o' &&
+                   params[1] == 'n' && params[2] == 'c' && params[3] == 'e';
+    return sysgo_run(run_once);
 }
 
 #pragma GCC visibility pop

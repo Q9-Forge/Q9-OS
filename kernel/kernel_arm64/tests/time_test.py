@@ -36,10 +36,10 @@ for variant,rtc,compat,probe in [('normal','rtvirt',8,'time'),('manual','rtvirt'
     def command(text):
         start=len(log);p.stdin.write(text.encode()+b'\r');p.stdin.flush()
         echo=text.encode()+b'\r\n';expect(echo,start)
-        begin=log.index(echo,start)+len(echo);expect(b'q9> ',begin)
-        return bytes(log[begin:log.index(b'q9> ',begin)])
+        begin=log.index(echo,start)+len(echo);expect(b'q9$ ',begin)
+        return bytes(log[begin:log.index(b'q9$ ',begin)])
     try:
-        expect(b'q9> ')
+        expect(b'q9$ ')
         if variant=='normal':
             value=command('date').decode().strip()
             parsed=datetime.strptime(value,'%B %d, %Y %H:%M:%S').replace(tzinfo=timezone.utc)

@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Seal the fixed-address RV64 kernel ELF as a Q9 system module."""
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+
+here = Path(__file__).resolve().parent
+repo = here.parents[1]
+sys.path.insert(0, str(repo / "kernel/kernel_arm64"))
+from module_format import FORMAT_REVISION, MODULE_SYNC, seal
+
+out = Path(sys.argv[1]).resolve()
+elf = out / "kernel.elf"
+objcopy = shutil.which("riscv64-unknown-elf-objcopy")
+nm = shutil.which("riscv64-unknown-elf-nm")
+if not objcopy or not nm:
+    raise SystemExit("RV64 kernel packaging needs riscv64-unknown-elf-objcopy and nm")
+rows = subprocess.check_output([nm, "-n", str(elf)], text=True).splitlines()
+symbols = {row.split()[2]: int(row.split()[0], 16)
+           for row in rows if len(row.split()) == 3}
+base = symbols["q9a_kernel_module"]
+if base != 0x80300000 or symbols["q9a_kernel_entry"] != base + 0x800:
+    raise SystemExit("RV64 kernel base or module entry moved")
+module_path = out / "kernel.mod"
+subprocess.run([objcopy, "-O", "binary", str(elf), str(module_path)], check=True)
+image = bytearray(module_path.read_bytes())
+if len(image) != symbols["__bss_start"] - base or len(image) < 0x800:
+    raise SystemExit("RV64 kernel file/BSS boundary mismatch")
+image[:0x58] = bytes(0x58)
+struct.pack_into("<HHI", image, 0, MODULE_SYNC, FORMAT_REVISION, len(image))
+struct.pack_into("<I", image, 0x0c, symbols["q9a_kernel_name"] - base)
+struct.pack_into("<HHHH", image, 0x10, 0x555, 0x0c01, 0xa000, 1)
+struct.pack_into("<I", image, 0x24, symbols["q9a_kernel_entry"] - base)
+struct.pack_into("<I", image, 0x2c, symbols["__bss_end"] - symbols["__bss_start"])
+struct.pack_into("<I", image, 0x30, symbols["__stack_top"] - symbols["__data_end"])
+image = seal(image)
+module_path.write_bytes(image)
+print(f"Packaged RV64 kernel.mod: {len(image)} bytes")

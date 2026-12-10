@@ -102,7 +102,7 @@ pwd -x
 Commands include `version`, `mfree` (`mem`), `mdir`, `dir`, `makdir`, `del`, `deldir`, `dump`,
 `ident`, `tmode`, `procs`, `uptime`, `date`, `echo`, `sleep`, `reboot`, and `halt`.
 `probe`, `fault`, and `spin` provide architecture diagnostics.
-The shell implements `help`, `chd`, `chx`, `wait`, `kill`, and `exit`.
+The shared `cmds/q9sh` shell implements `help`, `chd`, `chx`, `wait`, `kill`, and `exit`.
 Background jobs use `&`; completed children are reaped automatically and the
 last 32 statuses remain available through `wait`. Foreground commands wait
 for their exact child. Surviving children of an exiting process become parentless
@@ -113,8 +113,8 @@ and handles editing and echo. Background completion uses F_WAITID signals.
 
 Backspace/Delete edit the input line, Ctrl-C cancels it, and Ctrl-D exits at
 an empty prompt. Ctrl-A followed by X exits QEMU. The command limit is 127
-characters. Pipes, command lists, environment expansion and shell scripts are
-not implemented in this bootstrap shell.
+characters. Pipes, command lists, environment expansion and shell scripts use
+the same implementation as the other ports.
 
 Redirection uses OS-9 syntax:
 

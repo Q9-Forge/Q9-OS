@@ -70,7 +70,7 @@ def run(timeout):
     start=len(log);p.stdin.write(text.encode()+b'\r');p.stdin.flush()
     echo=text.encode()+b'\r\n';expect(echo,start);begin=log.index(echo,start)+len(echo)
     if marker:expect(marker,begin)
-    expect(b'q9> ',log.index(marker,begin)+len(marker) if marker else begin)
+    expect(b'q9$ ',log.index(marker,begin)+len(marker) if marker else begin)
     return bytes(log[begin:])
    def launch(name):
     result=command(name+' &',b']\r\n');return int(re.search(rb'\[(\d+)\]',result)[1])
@@ -78,7 +78,7 @@ def run(timeout):
     report=command('procs -bx',b'Preemptions')
     found=re.search(rb'Id '+str(pid).encode()+rb' User ticks (\d+) System ticks (\d+) Preemptions (\d+)',report)
     assert found,report;return tuple(map(int,found.groups()))
-   expect(b'q9> ');command('dump -c /dd/empty')
+   expect(b'q9$ ');command('dump -c /dd/empty')
    gate.pause();begin=len(log);a=launch('rfmcheck async-a');assert gate.held.wait(1)
    spinner=launch('spin');before=stats(spinner)
    start=time.monotonic();assert b'console responsive\r\n' in command('echo console responsive',b'console responsive\r\n')

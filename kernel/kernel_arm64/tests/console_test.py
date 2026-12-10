@@ -53,10 +53,10 @@ def command(text, reply):
         echoed = plain + b'\r\n'
         expect(echoed, start)
         reply_start = log.index(echoed, start) + len(echoed)
-    if reply == b'\r\nq9> ': reply = b'q9> '
+    if reply == b'\r\nq9$ ': reply = b'q9$ '
     expect(reply, reply_start)
     position = log.index(reply, reply_start)
-    expect(b'q9> ', position if b'q9> ' in reply else position + len(reply))
+    expect(b'q9$ ', position if b'q9$ ' in reply else position + len(reply))
     return bytes(log[start:])
 
 
@@ -136,7 +136,7 @@ def assert_free(expected):
 
 
 try:
-    expect(b'q9> ')
+    expect(b'q9$ ')
     assert b'Q9 boot:' not in log and b'Q9 ARM64:' not in log
     command(b'help\r', b'shell: command & | wait | kill pid | exit')
     command(b'version\r\n', b'Q9 ARM64 0.2')
@@ -205,7 +205,7 @@ try:
     assert b'$555 -----e-r-e-r-e-r' in program_ident
     quick = command(b'ident -mq init ident\r', b' . ident')
     assert b' . init' in quick and b'Header for:' not in quick
-    silent = command(b'ident -ms init\r', b'q9> ')
+    silent = command(b'ident -ms init\r', b'q9$ ')
     assert b'Header for:' not in silent and b'Good CRC' not in silent and b'Exit status' not in silent
     hexadecimal = command(b'ident -mh init\r', b'Header for:      init')
     assert b'#' not in hexadecimal
@@ -260,7 +260,7 @@ try:
     command(b'uptime\r', b' seconds\r\n')
     command(b'versiox\x7fn\r', b'Q9 ARM64 0.2')
     command(b'versiox\x08n\r', b'Q9 ARM64 0.2')
-    command(b'bad\x03', b'^C\r\nq9> ')
+    command(b'bad\x03', b'^C\r\nq9$ ')
     command(b'nosuch\r', b'Cannot fork command:')
     command(b'x' * 200 + b'\r', b'Command too long')
     # Exercise more forks than process slots; every foreground child must be reaped.
@@ -272,7 +272,7 @@ try:
     launched = command(b'sleep 1 &\r', b']\r\n')
     automatic = int(re.search(rb'\[(\d+)\]', launched)[1])
     expect(f'[{automatic}] Done (status 0)'.encode(), start)
-    expect(b'q9> ', log.index(f'[{automatic}] Done (status 0)'.encode(), start))
+    expect(b'q9$ ', log.index(f'[{automatic}] Done (status 0)'.encode(), start))
     listing = command(b'procs\r', b'Module & I/O')
     assert all(p['name'] != b'sleep' for p in regular_processes(listing).values())
     assert_free(initial_free)
@@ -285,18 +285,18 @@ try:
     process.stdin.write(b'echo kept'); process.stdin.flush()
     expect(b'echo kept', start)
     expect(f'[{editing}] Done (status 0)'.encode(), start)
-    expect(b'q9> echo kept', log.index(f'[{editing}] Done (status 0)'.encode(), start))
+    expect(b'q9$ echo kept', log.index(f'[{editing}] Done (status 0)'.encode(), start))
     finish = len(log)
     process.stdin.write(b' text\r'); process.stdin.flush()
     expect(b'\r\nkept text\r\n', finish)
-    expect(b'q9> ', log.index(b'\r\nkept text\r\n', finish))
+    expect(b'q9$ ', log.index(b'\r\nkept text\r\n', finish))
     command(b'wait\r', f'Process {editing} exited status 0'.encode())
     # Completion during a foreground wait must not satisfy that child's wait.
     start = len(log)
     launched = command(b'sleep 10 &\r', b']\r\n')
     background_pid = int(re.search(rb'\[(\d+)\]', launched)[1])
     before = time.monotonic()
-    command(b'sleep -s 1\r', b'\r\nq9> ')
+    command(b'sleep -s 1\r', b'\r\nq9$ ')
     assert time.monotonic() - before >= 0.5
     expect(f'[{background_pid}] Done (status 0)'.encode(), start)
     command(b'wait\r', f'Process {background_pid} exited status 0'.encode())
@@ -307,7 +307,7 @@ try:
         launched = command(b'sleep 1 &\r', b']\r\n')
         child_pid = int(re.search(rb'\[(\d+)\]', launched)[1]); finished.append(child_pid)
         marker = f'[{child_pid}] Done (status 0)'.encode()
-        expect(marker, start); expect(b'q9> ', log.index(marker, start))
+        expect(marker, start); expect(b'q9$ ', log.index(marker, start))
     listing = command(b'procs\r', b'Module & I/O')
     assert len(set(finished)) == 1  # collected descriptors/PIDs are reused
     assert all(p['name'] != b'sleep' for p in regular_processes(listing).values())
@@ -321,14 +321,14 @@ try:
     linked = command(b'mdir -e\r', b'Module name')
     assert module_rows(linked)[b'sleep'][7] == b'1'
     command(b'kill 999999\r', b'Cannot signal process.')
-    command(f'kill {pid}\r'.encode(), b'\r\nq9> ')
+    command(f'kill {pid}\r'.encode(), b'\r\nq9$ ')
     command(b'wait\r', f'Process {pid} exited status 4'.encode())
     command(b'wait\r', b'No children.')
     child = command(b'sleep 0 &\r', b']\r\n')
     asleep = int(re.search(rb'\[(\d+)\]', child)[1])
     listing = command(b'procs\r', b'Module & I/O')
     assert regular_processes(listing)[asleep]['state'] == b's'
-    command(f'kill {asleep}\r'.encode(), b'\r\nq9> ')
+    command(f'kill {asleep}\r'.encode(), b'\r\nq9$ ')
     command(b'wait\r', f'Process {asleep} exited status 4'.encode())
     child = command(b'sleep -s 1 &\r', b']\r\n')
     pid = int(re.search(rb'\[(\d+)\]', child)[1])
@@ -353,7 +353,7 @@ try:
     command(b'echo responsive\r', b'responsive\r\n')
     assert time.monotonic() - before < 1.0
     before = time.monotonic()
-    command(b'sleep -s 1\r', b'\r\nq9> ')
+    command(b'sleep -s 1\r', b'\r\nq9$ ')
     assert 0.5 < time.monotonic() - before < 2.5
     second = process_details(command(b'procs -bx\r', b'Preemptions'))
     for pid in spinners:
@@ -363,7 +363,7 @@ try:
         assert second[pid]['preemptions'] > first[pid]['preemptions']
         assert second[pid]['ticks'] > first[pid]['ticks']
         assert second[pid]['calls'] == second[pid]['io'] == 0
-        command(f'kill {pid}\r'.encode(), b'\r\nq9> ')
+        command(f'kill {pid}\r'.encode(), b'\r\nq9$ ')
         command(b'wait\r', f'Process {pid} exited status 4'.encode())
     assert_free(initial_free)
     # Both kernel and IOMan PID tables must grow beyond the old 16-slot limit.
@@ -377,7 +377,7 @@ try:
         assert len(set(pids))==20 and max(pids)>16
         command(b'version\r',b'Q9')
         for pid in pids:
-            command(f'kill {pid}\r'.encode(),b'\r\nq9> ')
+            command(f'kill {pid}\r'.encode(),b'\r\nq9$ ')
             command(b'wait\r',f'Process {pid} exited status 4'.encode())
         free=sum(size for _,size in memory_map(command(b'mfree -e\r',b'Free memory map:')))
         if steady_free is None:

@@ -16,9 +16,15 @@
 #include "q9k_moddir.h"
 #include "q9errno.h"
 #include "q9k_string.h"
+#include "../kernel_common/q9k64_arch.h"
 
 #include "process.h"
 #include "debug_abi.h"
+#if defined(Q9A_RISCV64)
+#define Q9A_RUNTIME_ARCH "RV64"
+#else
+#define Q9A_RUNTIME_ARCH "ARM64"
+#endif
 static void debug_stop(struct process *,unsigned,uint64_t);
 extern void q9a_puts(const char *);
 extern void q9a_early_putchar(unsigned char);
@@ -58,20 +64,12 @@ void q9a_kernel_fault(void) __attribute__((noreturn));
 
 static uint64_t counter(void)
 {
-    uint64_t value;
-    __asm__ volatile("mrs %0, cntpct_el0" : "=r"(value));
-    return value;
+    return q9k64_counter();
 }
 
 static void publish_code(uint8_t *image, size_t size)
 {
-    uint64_t ctr;
-    __asm__ volatile("mrs %0, ctr_el0" : "=r"(ctr));
-    size_t line = (size_t)4 << ((ctr >> 16) & 15);
-    uintptr_t start = (uintptr_t)image & ~(uintptr_t)(line - 1);
-    for (uintptr_t p = start; p < (uintptr_t)image + size; p += line)
-        __asm__ volatile("dc cvau, %0" : : "r"(p) : "memory");
-    __asm__ volatile("dsb ish; ic iallu; dsb ish; isb" : : : "memory");
+    q9k64_publish_code(image,size);
 }
 
 static uint64_t ticks(void)
@@ -156,19 +154,17 @@ static int64_t io_service(const struct q9a_io_request *request)
 
 void q9a_kernel_fault(void)
 {
-    uint64_t syndrome, address, pc;
-    __asm__ volatile("mrs %0, esr_el1" : "=r"(syndrome));
-    __asm__ volatile("mrs %0, far_el1" : "=r"(address));
-    __asm__ volatile("mrs %0, elr_el1" : "=r"(pc));
-    q9a_puts("Q9 ARM64: kernel exception ESR/FAR/PC ");
-    uint64_t values[3] = {syndrome, address, pc};
+    struct q9k64_fault_state fault;
+    q9k64_fault_read(&fault);
+    q9a_puts("Q9 "); q9a_puts(Q9A_RUNTIME_ARCH); q9a_puts(": kernel exception ESR/FAR/PC ");
+    uint64_t values[3] = {fault.cause, fault.address, fault.pc};
     for (unsigned int i = 0; i < 3; i++) {
         char text[18];
         for (unsigned int j = 0; j < 16; j++) text[j] = "0123456789abcdef"[(values[i] >> (60 - j * 4)) & 15];
         text[16] = ' '; text[17] = 0; q9a_puts(text);
     }
     q9a_puts("\r\n");
-    for (;;) __asm__ volatile("wfe");
+    q9k64_halt();
 }
 
 #include "syscall_dispatch.h"

@@ -50,14 +50,14 @@ with tempfile.TemporaryDirectory(prefix='q9-pipes-') as temp:
         process.stdin.write(text.encode() + b'\r'); process.stdin.flush()
         expect(text.encode() + b'\r\n', start)
         begin = log.index(text.encode() + b'\r\n', start) + len(text) + 2
-        expect(b'q9> ',begin)
-        reply=bytes(log[begin:log.index(b'q9> ',begin)])
+        expect(b'q9$ ',begin)
+        reply=bytes(log[begin:log.index(b'q9$ ',begin)])
         if marker is not None: assert marker in reply,(text,reply)
         if status: assert f'Exit status {status}'.encode() in reply,(text,reply)
         else: assert b'Exit status' not in reply,(text,reply)
         return reply
     try:
-        expect(b'q9> ')
+        expect(b'q9$ ')
         boot_names=json.loads((out/'bootmodules.json').read_text())
         assert 'pipeman' in boot_names and 'pipe' in boot_names
         import shutil

@@ -27,8 +27,8 @@ they do not become 64-bit host pointers when the processor is AArch64.
 | 0x38 | 4 | m_idref | Offset to code/data pointer lists (programs) |
 | 0x3c | 4 | m_init | Zero |
 | 0x40 | 4 | m_term | Zero |
-| 0x44 | 4 | m_dbias | Zero |
-| 0x48 | 4 | m_cbias | Zero |
+| 0x44 | 4 | m_dbias | Private-data base bias; zero for ARM64 system modules |
+| 0x48 | 4 | m_cbias | Second RV64 private-data base bias; zero otherwise |
 | 0x4c | 2 | m_ident | Zero |
 | 0x4e | 8 | m_spare | Zero |
 | 0x56 | 2 | m_parity | Complemented XOR of preceding header words |

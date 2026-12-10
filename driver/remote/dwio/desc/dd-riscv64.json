@@ -1,0 +1,12 @@
+{
+  "name": "dd",
+  "manager": "rfm",
+  "driver": "dwio",
+  "root": "/DD",
+  "port": 268439552,
+  "clock": 10000000,
+  "slots": 8,
+  "stride": 4096,
+  "timeout_ms": 500,
+  "mode": 3
+}

@@ -1,0 +1,54 @@
+/* AArch64 implementation of the shared 64-bit kernel CPU boundary. */
+#include "../kernel_common/q9k64_arch.h"
+
+int q9k64_cpu_initialize(void)
+{
+    uint64_t level, cpacr;
+    __asm__ volatile("mrs %0, CurrentEL" : "=r"(level));
+    if (level != 4) return 0;
+    /* Context switches preserve user FP/SIMD state in context.S. */
+    __asm__ volatile("mrs %0, cpacr_el1" : "=r"(cpacr));
+    cpacr |= UINT64_C(3) << 20;
+    __asm__ volatile("msr cpacr_el1, %0; isb" : : "r"(cpacr) : "memory");
+    return 1;
+}
+
+int q9k64_user_mode(uint64_t status) { return (status & 15U) == 0; }
+int q9k64_is_syscall(uint64_t cause) { return (cause >> 26) == 0x15; }
+uint32_t q9k64_fault_code(uint64_t cause) { return (uint32_t)(cause >> 26); }
+uint64_t q9k64_initial_user_status(void) { return UINT64_C(0x340); }
+
+uint64_t q9k64_counter(void)
+{ uint64_t value; __asm__ volatile("mrs %0, cntpct_el0" : "=r"(value)); return value; }
+
+uint64_t q9k64_counter_frequency(const void *firmware_tree)
+{
+    (void)firmware_tree;
+    uint64_t value;
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(value));
+    return value;
+}
+
+void q9k64_publish_code(const void *address, size_t size)
+{
+    uint64_t ctr;
+    __asm__ volatile("mrs %0, ctr_el0" : "=r"(ctr));
+    size_t line = (size_t)4 << ((ctr >> 16) & 15);
+    uintptr_t start = (uintptr_t)address & ~(uintptr_t)(line - 1);
+    for (uintptr_t p = start; p < (uintptr_t)address + size; p += line)
+        __asm__ volatile("dc cvau, %0" : : "r"(p) : "memory");
+    __asm__ volatile("dsb ish; ic iallu; dsb ish; isb" : : : "memory");
+}
+
+void q9k64_set_exception_vector(uintptr_t address)
+{ __asm__ volatile("msr vbar_el1, %0; isb" : : "r"(address) : "memory"); }
+
+void q9k64_fault_read(struct q9k64_fault_state *state)
+{
+    __asm__ volatile("mrs %0, esr_el1" : "=r"(state->cause));
+    __asm__ volatile("mrs %0, far_el1" : "=r"(state->address));
+    __asm__ volatile("mrs %0, elr_el1" : "=r"(state->pc));
+}
+
+void q9k64_idle(void) { __asm__ volatile("wfe"); }
+void q9k64_halt(void) { for (;;) __asm__ volatile("wfe"); }

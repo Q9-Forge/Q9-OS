@@ -118,10 +118,10 @@ def free_bytes(image, root, size):
                                 '-device', f'q9-dhf,root={escaped},readonly=on'],
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     try:
-        expect(process, b'q9> ')
+        expect(process, b'q9$ ')
         process.stdin.write(b'mfree\r')
         process.stdin.flush()
-        output = expect(process, b'q9> ').decode(errors='replace')
+        output = expect(process, b'q9$ ').decode(errors='replace')
     finally:
         process.kill()
         process.wait()

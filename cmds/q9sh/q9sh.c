@@ -1365,14 +1365,12 @@ static uint32_t q9sh_read_be32(const uint8_t *p)
     return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
            ((uint32_t)p[2] << 8) | (uint32_t)p[3];
 }
-int32_t q9_main(void *state, const Q9X_ForkParam *fp)
+static int32_t q9sh_start(void *state, const uint8_t *params, uint32_t size)
 {
     char argbuf[LINE_MAX];
     char envbuf[Q9SH_ENV_MAX][Q9SH_ENV_LEN];
     char *argv[Q9SH_ARG_MAX];
     char *envp[Q9SH_ENV_MAX];
-    const uint8_t *params = fp ? (const uint8_t *)fp->params : 0;
-    uint32_t size = fp ? fp->param_size : 0U;
     uint32_t arglen = 0U, marker = size, envstart, i, argc = 1U, envc = 0U;
     argv[0] = (char *)"q9sh";
     for (i = 0U; i < size; ++i) {
@@ -1421,6 +1419,20 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
         argv[argc++] = &argbuf[start];
     }
     return q9sh_run(state, (int)argc, argv, envp, (long)envc);
+}
+
+int32_t q9_main(void *state, const Q9X_ForkParam *fp)
+{
+    return q9sh_start(state, fp ? (const uint8_t *)fp->params : 0,
+                      fp ? fp->param_size : 0U);
+}
+
+/* Native 64-bit ports pass a pointer-width process record, so expose the
+   shared parameter parser without pretending it has the 32-bit layout. */
+int32_t q9sh_native(const char *params, uint32_t size)
+{
+    static Q9SH_State state;
+    return q9sh_start(&state, (const uint8_t *)params, size);
 }
 #endif
 

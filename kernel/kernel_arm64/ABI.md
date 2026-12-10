@@ -552,7 +552,10 @@ zero/zero. Entries identify aligned 8-byte words in initialized private data.
 Code-pointer values receive the shared module base; data-pointer values receive
 the private data base. Each list must be sorted/unique, and no word may occur
 in both lists. Targets, ranges, terminators and destination capacity are checked
-before any initialization writes. Nonzero data/code biases are unsupported.
+before any initialization writes. The process data register points at
+`data + m_dbias`; idata/idref pointer fixups still use the allocation base. RV64
+uses `m_cbias` as a second reserved-register data base when references need two
+immediate windows. Code bias remains unsupported.
 
 Initialized scalar data, null pointers, BSS, code/function pointers and pointers
 to private data (including interior pointers and one-past targets) are supported.

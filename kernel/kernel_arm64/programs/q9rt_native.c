@@ -1,0 +1,99 @@
+/* Native Q9A bindings for the shared cmds/common user runtime. */
+#include "abi.h"
+#include "user.h"
+#include "../scf_options.h"
+#include "../../../cmds/common/q9rt.h"
+
+int32_t q9_open(const char *name, uint16_t mode)
+{ return (int32_t)call(Q9A_I_OPEN,(uintptr_t)name,mode).value; }
+int32_t q9_create(const char *name, uint16_t mode, uint32_t perm)
+{ return (int32_t)call4(Q9A_I_CREATE,(uintptr_t)name,mode,perm,0).value; }
+int32_t q9_close(uint32_t path)
+{ return (int32_t)call(Q9A_I_CLOSE,path,0).value; }
+int32_t q9_dup(uint32_t path)
+{ return (int32_t)call(Q9A_I_DUP,path,0).value; }
+int32_t q9_read(uint32_t path, void *buffer, uint32_t count)
+{ return (int32_t)call3(Q9A_I_READ,path,(uintptr_t)buffer,count).value; }
+int32_t q9_readln(uint32_t path, void *buffer, uint32_t count)
+{ return (int32_t)call3(Q9A_I_READLN,path,(uintptr_t)buffer,count).value; }
+int32_t q9_write(uint32_t path, const void *buffer, uint32_t count)
+{ return (int32_t)call3(Q9A_I_WRITE,path,(uintptr_t)buffer,count).value; }
+int32_t q9_writln(uint32_t path, const void *buffer, uint32_t count)
+{ return (int32_t)call3(Q9A_I_WRITLN,path,(uintptr_t)buffer,count).value; }
+int32_t q9_seek(uint32_t path, uint32_t position)
+{ return (int32_t)call(Q9A_I_SEEK,path,position).value; }
+int32_t q9_chgdir(const char *name, uint16_t mode)
+{ return (int32_t)call(Q9A_I_CHDIR,(uintptr_t)name,mode).value; }
+int32_t q9_delete(const char *name, uint16_t mode)
+{ return (int32_t)call(Q9A_I_DELETE,(uintptr_t)name,mode).value; }
+int32_t q9_makdir(const char *name, uint16_t mode, uint32_t perm)
+{ return (int32_t)call4(Q9A_I_MAKDIR,(uintptr_t)name,mode,perm,0).value; }
+int32_t q9_getopt(uint32_t path, char *buffer)
+{
+    struct q9a_scf_path_options options;
+    struct result result=call4(Q9A_I_GETSTT,path,Q9A_SS_PATHOPT,
+                               (uintptr_t)&options,sizeof(options));
+    buffer[0]=0;
+    return (int32_t)result.value;
+}
+int32_t q9_fork(const char *name, const char *params, uint32_t size, uint16_t paths)
+{
+    struct q9a_fork_request request={.mod_name=(uintptr_t)name,.params=(uintptr_t)params,
+        .param_size=size,.path_count=paths};
+    return (int32_t)call(Q9A_FORK,(uintptr_t)&request,0).value;
+}
+int32_t q9_load_module(const char *name, uint32_t mode, const void **head)
+{
+    struct result result=call(Q9A_LOAD,(uintptr_t)name,mode);
+    if (result.value<0) return (int32_t)result.value;
+    if (head) *head=(const void *)(uintptr_t)result.value;
+    return 0;
+}
+int32_t q9_unlink(const void *head)
+{ return (int32_t)call(Q9A_UNLINK,(uintptr_t)head,0).value; }
+int32_t q9_fork_load(const char *name, const char *args, uint32_t length, uint16_t paths)
+{
+    int32_t pid=q9_fork(name,args,length,paths);
+    if (pid == -(int32_t)Q9_ERR_MNF) {
+        const void *head=0;
+        int32_t error=q9_load_module(name,Q9_EXEC|Q9_READ,&head);
+        if (error) return error;
+        pid=q9_fork(name,args,length,paths);
+        (void)q9_unlink(head);
+    }
+    return pid;
+}
+int32_t q9_wait(uint32_t *status)
+{
+    struct result result=call(Q9A_WAIT,0,0);
+    if (status) *status=(uint32_t)result.extra;
+    return (int32_t)result.value;
+}
+int32_t q9_sleep(uint32_t ticks)
+{ return (int32_t)call(Q9A_SLEEP,ticks,0).value; }
+int32_t q9_send(uint32_t pid, uint32_t signal)
+{ return (int32_t)call(Q9A_SEND,pid,signal?signal:Q9A_S_KILL).value; }
+void q9_exit(uint32_t status)
+{ (void)call(Q9A_EXIT,status,0); __builtin_unreachable(); }
+uint32_t q9_strlen(const char *text)
+{ uint32_t length=0; while (text[length]) ++length; return length; }
+int q9_strieq(const char *left, const char *right)
+{
+    while (*left && *right) {
+        unsigned char a=(unsigned char)*left++, b=(unsigned char)*right++;
+        if (a>='A' && a<='Z') a=(unsigned char)(a+('a'-'A'));
+        if (b>='A' && b<='Z') b=(unsigned char)(b+('a'-'A'));
+        if (a!=b) return 0;
+    }
+    return *left==*right;
+}
+void q9_puts(uint32_t path, const char *text)
+{ (void)q9_write(path,text,q9_strlen(text)); }
+void q9_putln(uint32_t path, const char *text)
+{ static const char newline[]="\r\n"; q9_puts(path,text); (void)q9_write(path,newline,2); }
+void q9_putu32(uint32_t path, uint32_t value)
+{
+    char digits[10]; unsigned int n=0;
+    do { digits[n++]=(char)('0'+value%10U); value/=10U; } while (value);
+    while (n) (void)q9_write(path,&digits[--n],1);
+}

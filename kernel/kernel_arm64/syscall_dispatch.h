@@ -6,7 +6,7 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
     current->user_cycles += entered_at - resumed_at;
     int retry=current->io_pending==2;
     if(retry) { current->last_service=frame->x[8];current->service_token=current->io_request.token;current->io_pending=0; }
-    if ((syndrome >> 26) == 0x15 && !retry) {
+    if (q9k64_is_syscall(syndrome) && !retry) {
         current->calls++;current->service_token=current->calls; current->last_service = frame->x[8];
         if (frame->x[8] == Q9A_READ || frame->x[8] == Q9A_WRITE || (frame->x[8] >= Q9A_I_DUP && frame->x[8] <= Q9A_I_CLOSE)) current->io_calls++;
     }
@@ -17,8 +17,8 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
     uint64_t operation = f->x[8], a = f->x[0], b = f->x[1];
     int reschedule = operation == Q9A_YIELD;
     f->x[0] = (uint64_t)-1;
-    if ((syndrome >> 26) != 0x15 && current->debugger) {
-        unsigned ec=(unsigned)(syndrome>>26);
+    if (!q9k64_is_syscall(syndrome) && current->debugger) {
+        unsigned ec=q9k64_fault_code(syndrome);
         current->frame=original;
         if(ec==0x32 && current->debug_continue) {
             current->debug_continue=current->debug_skip=current->debug_step=current->debug_syscall=0;
@@ -28,9 +28,12 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         debug_stop(current,ec==0x30 || ec==0x3c?Q9DBG_BREAKPOINT:ec==0x32?Q9DBG_STEPPED:Q9DBG_FAULT,syndrome);
         return schedule();
     }
-    if ((syndrome >> 26) != 0x15) {
-        q9a_puts("Q9 ARM64: process fault; child terminated\r\n");
-        end_process(current, 128 + (uint32_t)(syndrome >> 26));
+    if (!q9k64_is_syscall(syndrome)) {
+        q9a_puts("Q9 "); q9a_puts(Q9A_RUNTIME_ARCH); q9a_puts(": process fault at ");
+        static const char digits[]="0123456789ABCDEF";
+        for (int shift=60;shift>=0;shift-=4) q9a_early_putchar(digits[(f->pc>>(unsigned)shift)&15]);
+        q9a_puts("\r\n");
+        end_process(current, 128 + q9k64_fault_code(syndrome));
         return schedule();
     }
     switch (operation) {

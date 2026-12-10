@@ -33,13 +33,13 @@ def command(text,marker):
     echo=text.encode()+b'\r\n';expect(echo,start)
     begin=log.index(echo,start)+len(echo)
     if marker:expect(marker,begin)
-    expect(b'q9> ',begin)
-    output=bytes(log[begin:log.index(b'q9> ',begin)])
+    expect(b'q9$ ',begin)
+    output=bytes(log[begin:log.index(b'q9$ ',begin)])
     assert b'Exit status' not in output,output
     print('PASS '+text,flush=True)
     return output
 try:
-    expect(b'q9> ')
+    expect(b'q9$ ')
     assert b'Q9 on Linux/kvm;' in log and b'Q9 Operating System' in log,bytes(log)
     print('PASS Q9/KVM boot',flush=True)
     command('version',b'Q9 ARM64 0.2')
