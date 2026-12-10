@@ -10,6 +10,8 @@ German version: [README_de.md](README_de.md)
 | `rbf/` | `qata` – ATA/CompactFlash |
 | `scf/` | `sc68681` (68681 DUART, console), `null` (pipes, /nil) |
 
+USB host, class-driver, and Q9 I/O hierarchy design: [usb/README.md](usb/README.md).
+
 ## Adding a driver
 
 1. Create `driver/<file manager>/<driver>/` with the sources and a
