@@ -11,6 +11,10 @@ trap, context, timer, and command startup code where instruction/register
 conventions differ. Shared validation, allocator, module directory, string,
 and init parsing implementations are in `../kernel_common`.
 
+RV64 modules use sync word `0x5652` (bytes `52 56`) so `ident` reports them as
+RISC-V instead of grouping them with ARM's `0xFF79` modules. The revision-2
+header layout and integrity checks remain shared.
+
 The QEMU console driver is a native Q9 C character driver at
 `../../driver/scf/sc16550/sc16550.c`. It implements the same character-driver
 interface as `scpl011`, but accesses the QEMU 16550's MMIO registers directly

@@ -91,6 +91,11 @@ The module SHA-256 is
 No vendor binary is included in the source tree or boot image.
 The old 0xa641 revision and payload-only CRC32 format are rejected.
 
+Q9 RV64 uses its own sync **0x5652** (bytes `52 56`, “RV”), with the same
+revision-2 common-header layout, parity, and CRC. This lets `ident` and the
+kernel distinguish RV64 modules from ARM modules without changing ARM64's
+verified container marker.
+
 This is container-format work. The init payload, supervisor ticker interface,
 private process images and system-call ABI remain Q9-specific. ARM32 machine
 code cannot execute as AArch64, and a genuine Microware ARM module is not

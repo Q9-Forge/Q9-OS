@@ -11,7 +11,7 @@ here = Path(__file__).resolve().parent
 repo = here.parents[1]
 out = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(repo / "kernel/kernel_arm64"))
-from module_format import FORMAT_REVISION, MODULE_SYNC, seal
+from module_format import FORMAT_REVISION, RISCV_MODULE_SYNC, seal
 from device_descriptor import build_descriptor, build_remote_descriptor
 from init_module import build_init
 from shared_program import build_program
@@ -25,7 +25,7 @@ flags = ["-march=rv64ima_zicsr_zifencei", "-mabi=lp64", "-mcmodel=medany",
          "-msmall-data-limit=0", "-ffixed-gp",
          "-fno-stack-protector", "-fno-pic", "-fno-pie", "-fvisibility=hidden",
          "-fno-jump-tables", "-Wall", "-Wextra", "-Werror",
-         "-Wno-misleading-indentation", "-DQ9X_MODULE_SYNC=0xFF79U",
+         "-Wno-misleading-indentation", f"-DQ9X_MODULE_SYNC={RISCV_MODULE_SYNC:#x}U",
          "-I"+str(repo/"include"), "-I"+str(repo/"kernel/kernel_common"),
          "-I"+str(repo/"kernel/kernel_arm64")]
 program_flags = [*flags, "-fpie", "-ffixed-s11", "-DQ9A_RISCV64"]
@@ -77,7 +77,7 @@ for name, language, kind, entry, sources, _ in groups:
     if symbols["__bss_end"] != symbols["__bss_start"]:
         raise SystemExit(f"{name}: Q9 system/driver module cannot have private BSS")
     image = bytearray(0x58) + payload
-    struct.pack_into("<HHI", image, 0, MODULE_SYNC, FORMAT_REVISION, len(image))
+    struct.pack_into("<HHI", image, 0, RISCV_MODULE_SYNC, FORMAT_REVISION, len(image))
     struct.pack_into("<I", image, 0x0c, symbols["q9a_module_name"])
     struct.pack_into("<HHHH", image, 0x10, 0x555, type_code[kind], 0xa000, 1)
     struct.pack_into("<I", image, 0x24, 0x58)
@@ -85,12 +85,12 @@ for name, language, kind, entry, sources, _ in groups:
     print(f"Built {name}.mod: {len(image)} bytes")
 
 descriptor = json.loads((repo/"driver/scf/sc16550/desc/term.json").read_text())
-(modules/"term.mod").write_bytes(build_descriptor(descriptor))
+(modules/"term.mod").write_bytes(build_descriptor(descriptor, RISCV_MODULE_SYNC))
 print(f"Built term.mod")
 
 remote_config_path = Path(os.environ.get("Q9R_DD_CONFIG", repo/"driver/remote/dwio/desc/dd-riscv64.json"))
 remote_config = json.loads(remote_config_path.read_text())
-(modules/(remote_config["name"]+".mod")).write_bytes(build_remote_descriptor(remote_config))
+(modules/(remote_config["name"]+".mod")).write_bytes(build_remote_descriptor(remote_config, RISCV_MODULE_SYNC))
 print(f"Built {remote_config['name']}.mod remote-storage descriptor")
 
 init = {
@@ -100,7 +100,7 @@ init = {
     "min_priority": 0, "max_age": 0, "compat": 4,
     "ticker": "tkvirt", "rtc": "rtvirt", "ioman": "ioman"
 }
-(modules/"init.mod").write_bytes(build_init(init))
+(modules/"init.mod").write_bytes(build_init(init, module_sync=RISCV_MODULE_SYNC))
 print("Built init.mod")
 
 def build_program_module(name, source):
@@ -118,7 +118,7 @@ def build_program_module(name, source):
     elf = folder/(name+".elf")
     subprocess.run([ld, "-m", "elf64lriscv", "-static", "--no-relax", "--emit-relocs",
                     "-T", str(here/"program.ld"), "-o", str(elf), *objects], check=True)
-    module = build_program(elf.read_bytes(), name)
+    module = build_program(elf.read_bytes(), name, module_sync=RISCV_MODULE_SYNC)
     (modules/(name+".mod")).write_bytes(module)
     print(f"Built {name}.mod: {len(module)} bytes")
 
@@ -147,7 +147,7 @@ def build_native_shared_program(name, source, entry_source, banner=None, defines
     elf=folder/(name+".elf")
     subprocess.run([ld,"-m","elf64lriscv","-static","--no-relax","--emit-relocs",
                     "-T",str(here/"program.ld"),"-o",str(elf),*objects],check=True)
-    module=build_program(elf.read_bytes(),name)
+    module=build_program(elf.read_bytes(),name,module_sync=RISCV_MODULE_SYNC)
     (modules/(name+".mod")).write_bytes(module)
     print(f"Built {name}.mod (shared command): {len(module)} bytes")
 
@@ -180,7 +180,7 @@ def build_shared_shell():
     elf=folder/"q9sh.elf"
     subprocess.run([ld,"-m","elf64lriscv","-static","--no-relax","--emit-relocs",
                     "-T",str(here/"program.ld"),"-o",str(elf),*objects],check=True)
-    module=build_program(elf.read_bytes(),name)
+    module=build_program(elf.read_bytes(),name,module_sync=RISCV_MODULE_SYNC)
     (modules/(name+".mod")).write_bytes(module)
     print(f"Built q9sh.mod (shared shell): {len(module)} bytes")
 
@@ -203,8 +203,10 @@ for name, metadata in tool_manifest.items():
     folder.mkdir(parents=True,exist_ok=True)
     objects=[]
     source=tools_root/metadata["source"]
+    command_defines=["-D__Q9_ARM64__=1"]
+    if name=="ident": command_defines.append("-DQ9_IDENT_RISCV64=1")
     sources=[("start.o",here/"program_start.S",[]),
-             ("command.o",source,["-D__Q9_ARM64__=1"]),
+             ("command.o",source,command_defines),
              ("entry.o",tool_start_source,["-D__Q9_ARM64__=1",'-DQ9A_TOOL_NAME="'+name+'"']),
              ("runtime.o",tool_runtime_source,["-D__Q9_ARM64__=1"])]
     for obj_name,src,defines in sources:
@@ -221,7 +223,8 @@ for name, metadata in tool_manifest.items():
     elf=folder/(name+".elf")
     subprocess.run([ld,"-m","elf64lriscv","-static","--no-relax","--emit-relocs",
                     "-T",str(here/"program.ld"),"-o",str(elf),*objects],check=True)
-    module=build_program(elf.read_bytes(),name,stack_size=metadata.get("stack",16384))
+    module=build_program(elf.read_bytes(),name,stack_size=metadata.get("stack",16384),
+                         module_sync=RISCV_MODULE_SYNC)
     (modules/(name+".mod")).write_bytes(module)
     tool_names.append(name)
     print(f"Built {name}.mod Q9-Tools command: {len(module)} bytes")

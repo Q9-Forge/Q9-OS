@@ -19,7 +19,7 @@ NUMERIC_FIELDS = {'processes':0x3c,'paths':0x3e,'events':0x40,'tick_rate':0x42,
     'time_slice':0x44,'system_priority':0x46,'min_priority':0x48,'max_age':0x4a,
     'services':0x4c,'cpu_flags':0x4e,'max_signals':0x58}
 
-def build_init(config, record_offset=88):
+def build_init(config, record_offset=88, module_sync=MODULE_SYNC):
     if not isinstance(config, dict) or set(config) - set(DEFAULTS):
         raise ValueError('unknown init fields')
     config = {**DEFAULTS, **config}
@@ -55,7 +55,7 @@ def build_init(config, record_offset=88):
             image += value.encode('ascii')+b'\0'
     name_offset=len(image);image+=b'init\0'
     image+=bytes((-(len(image)+4))%16+4)
-    struct.pack_into('<HHI',image,0,MODULE_SYNC,FORMAT_REVISION,len(image))
+    struct.pack_into('<HHI',image,0,module_sync,FORMAT_REVISION,len(image))
     struct.pack_into('<I',image,12,name_offset)
     struct.pack_into('<HHHH',image,16,0x111,0x0c01,0xa000,1)
     struct.pack_into('<I',image,0x24,record_offset)

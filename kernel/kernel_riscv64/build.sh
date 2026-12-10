@@ -15,7 +15,8 @@ memory_include="$here/../kernel_arm64/pi400/native"
 # Compile the existing 64-bit Q9 execution runtime against its CPU boundary.
 # The separate kernel image/link layout is assembled with the Q9Boot stream
 # integration; keeping these as objects makes ABI/compiler issues fail here.
-kernel_flags="$flags -DQ9A_RISCV64 -DQ9X_MODULE_SYNC=0xFF79U -fpie -fvisibility=hidden -fno-jump-tables -ffixed-s11 -I$here/../kernel_common -I$here/../kernel_arm64 -I$here/../../include"
+module_sync=$(PYTHONPATH="$here/../kernel_arm64" python3 -c 'from module_format import RISCV_MODULE_SYNC; print(hex(RISCV_MODULE_SYNC))')
+kernel_flags="$flags -DQ9A_RISCV64 -DQ9X_MODULE_SYNC=${module_sync}U -fpie -fvisibility=hidden -fno-jump-tables -ffixed-s11 -I$here/../kernel_common -I$here/../kernel_arm64 -I$here/../../include"
 for name in main runtime; do
     "$cc" $kernel_flags -c "$here/../kernel_arm64/$name.c" -o "$out/kernel-$name.o"
 done

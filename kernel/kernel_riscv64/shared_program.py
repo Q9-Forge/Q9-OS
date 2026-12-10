@@ -85,7 +85,7 @@ def reference_list(offsets):
     return out + bytes(4)
 
 
-def build_program(raw, module_name, stack_size=32768, data_bias=None):
+def build_program(raw, module_name, stack_size=32768, data_bias=None, module_sync=MODULE_SYNC):
     elf = ELF(raw)
     image_section = elf.by_name[".image"]
     data_section = elf.by_name.get(".data")
@@ -226,7 +226,7 @@ def build_program(raw, module_name, stack_size=32768, data_bias=None):
     name_offset = name_symbol[4]
     if not image_start <= name_offset < image_start+len(image):
         raise ValueError("module name is outside immutable image")
-    struct.pack_into("<HHI", module, 0, MODULE_SYNC, FORMAT_REVISION, len(module))
+    struct.pack_into("<HHI", module, 0, module_sync, FORMAT_REVISION, len(module))
     struct.pack_into("<I", module, 0x0c, name_offset)
     struct.pack_into("<HHHH", module, 0x10, 0x555, 0x0101, 0x8000, 1)
     struct.pack_into("<I", module, 0x24, 0x58)
