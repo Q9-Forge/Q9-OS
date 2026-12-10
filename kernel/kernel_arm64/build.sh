@@ -5,7 +5,7 @@ here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 out=${1:-"$here/build"}
 mkdir -p "$out"
 out=$(CDPATH= cd -- "$out" && pwd)
-PATH="/opt/homebrew/bin:$PATH"
+PATH="/opt/homebrew/opt/llvm/bin:/usr/local/opt/llvm/bin:/opt/homebrew/bin:$PATH"
 if [ -n "${Q9A_CC:-}" ]; then
     cc=$Q9A_CC
 elif [ "$(uname -s)" = Darwin ]; then
