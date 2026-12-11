@@ -86,14 +86,14 @@ PROVIDE(esp_rom_spiflash_write = 0x40062d50);
  run([CC,'-mabi=call0','-nostdlib','-Wl,--gc-sections,--emit-relocs','-T',script,*objects,'-o',elf])
  image=MODS/f'{offset:06x}-{name}.bin'
  run([PREFIX+'objcopy','-O','binary','--only-section=.text','--only-section=.rodata',*(['--only-section=.platform_iram'] if platform else []),elf,image])
- # Reserve a padded CRC trailer before fixing size and header parity.
+ # q9x86_modfix appends the CRC trailer and fixes size and header parity.
  content=bytearray(image.read_bytes())
  if disk_commands:
   text_size,table_offset,fixes=relocation_table(elf)
   if table_offset!=len(content):raise ValueError('unexpected native image layout')
   struct.pack_into('<III',content,0x48,0x31525851,text_size,table_offset) # QXR1
   content.extend(struct.pack('<I',len(fixes)//8)+fixes)
- image.write_bytes(content+b'\0'*4)
+ image.write_bytes(content)
  run([OUT/'modfix',image])
  seal_crc(image)
  next_offset += 0x10000 if disk_commands else image.stat().st_size

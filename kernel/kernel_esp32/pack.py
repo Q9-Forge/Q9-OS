@@ -10,7 +10,7 @@ run(sys.executable,'-m','esptool','--chip','esp32','elf2image','--flash_mode','d
 run(prefix+'objcopy','-O','binary','--only-section=.text','--only-section=.rodata','--only-section=.data',OUT/'kernel.elf',OUT/'kernel.bin')
 kernel=OUT/'kernel.bin'
 run(prefix+'objcopy','-O','binary','--only-section=.kernel_iram',OUT/'kernel.elf',OUT/'kernel-iram.bin')
-kernel.write_bytes(kernel.read_bytes()+(OUT/'kernel-iram.bin').read_bytes()+b'\0'*4)
+kernel.write_bytes(kernel.read_bytes()+(OUT/'kernel-iram.bin').read_bytes())
 run(OUT/'modfix',kernel)
 seal_crc(kernel)
 flash=bytearray(b'\xff'*(4*1024*1024))
