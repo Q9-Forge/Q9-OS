@@ -14,4 +14,7 @@ static inline void Q9X_PlatformBanner(void)
               Q9X_KERNEL_VERSION, Q9X_KERNEL_EDITION); }
 static inline uint32_t Q9X_PlatformBindModules(void)
 { return Q9X86_PlatformBindModules(); }
+/* After init_processes: nothing to bind; the kernel module is linked in BindModules. */
+static inline uint32_t Q9X_PlatformBindSystem(void)
+{ return Q9_ERR_OK; }
 #endif

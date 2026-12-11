@@ -2,6 +2,9 @@
 import json,os,re,socket,subprocess,tempfile,time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
+# q9sh has a built-in echo without options that ends lines with CR only; the checks of options,
+# stdin, file contents and module reuse name the Q9-Tools command (CR LF) explicitly.
+ECHO='/dd/CMDS/echo'
 with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
  path=temp+'/uart';log=bytearray()
  with (ROOT/'build/qemu.log').open('wb') as output:
@@ -47,16 +50,17 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
     assert rows and rows[0].startswith('3f410000 ') and rows[0].endswith('kernel')
     assert all(len(line.split()[0])==8 for line in rows), rows
     memory=prompt('mfree -e')
+    # The shared q9sh (since 2026-12-09) takes about 8 KB more than the former ESP32 shell.
     assert float(re.search(r'Total RAM at startup:\s+([0-9.]+) KB',memory)[1]) > 300
-    assert float(re.search(r'Current total free RAM:\s+([0-9.]+) KB',memory)[1]) > 160
+    assert float(re.search(r'Current total free RAM:\s+([0-9.]+) KB',memory)[1]) > 150
     processes=prompt('procs')
     assert 'kernel' in processes and 'procs' in processes
     accounting=prompt('procs -bx')
     assert 'Preemptions -' in accounting
     kernel=prompt('ident -m kernel')
     assert 'Good CRC' in kernel and 'Good parity' in kernel and 'Xtensa obj' in kernel
-    assert '\nalpha beta\ngamma\n' in prompt('echo -n "alpha beta" gamma').replace('\r','')
-    assert '-z=<file>' in prompt('echo -?')
+    assert '\nalpha beta\ngamma\n' in prompt(ECHO+' -n "alpha beta" gamma').replace('\r','')
+    assert '-z=<file>' in prompt(ECHO+' -?')
     prompt('date');prompt('sleep 2');prompt('tmode')
     prompt('tmode noecho');prompt('tmode echo')
     settings=prompt('tmode')
@@ -68,7 +72,7 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
     resident=prompt('ident -m ident')
     assert 'Good CRC' in resident and 'Xtensa obj' in resident
     assert 'Good CRC' in prompt('ident /dd/CMDS/echo')
-    for i in range(5):assert f'\nREUSE_{i}\n' in prompt(f'echo REUSE_{i}').replace('\r','')
+    for i in range(5):assert f'\nREUSE_{i}\n' in prompt(f'{ECHO} REUSE_{i}').replace('\r','')
     boot_ident=prompt('ident /dd/Q9Boot')
     assert boot_ident.count('Good CRC')==15 and boot_ident.count('Good parity')==15,boot_ident
     for name in ['kernel','platform','init','ioman','rbf','sysgo']:
@@ -78,17 +82,17 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
     assert 'runtimecheck' not in boot
     assert '\nESP32_DISK_OK\n' in prompt('echo ESP32_DISK_OK').replace('\r','')
     assert 'CMDS' in prompt('dir /dd')
-    prompt('echo FILE_OK >/dd/probe')
+    prompt(ECHO+' FILE_OK >/dd/probe')
     assert '\nFILE_OK\n' in prompt('list /dd/probe').replace('\r','')
     prompt('copy -v /dd/probe /dd/copied')
     assert '\nFILE_OK\n' in prompt('list /dd/copied').replace('\r','')
-    assert '\nFILE_OK\n' in prompt('echo -z=/dd/probe').replace('\r','')
+    assert '\nFILE_OK\n' in prompt(ECHO+' -z=/dd/probe').replace('\r','')
     assert 'probe' in prompt('dir -e /dd')
     prompt('del /dd/probe')
     prompt('del /dd/copied')
     prompt('makdir /dd/testdir')
     assert 'testdir' in prompt('dir /dd')
-    assert '\nPIPE_OK\n' in prompt('echo PIPE_OK | echo -z').replace('\r','')
+    assert '\nPIPE_OK\n' in prompt('echo PIPE_OK | '+ECHO+' -z').replace('\r','')
     porttest=prompt('porttest').replace('\r','')
     assert '\nRAM_BANKS_OK\n' in porttest and '\nPREEMPT_WAIT_OK\n' in porttest
     assert '\nDIRECTORY_ORDER_OK\n' in porttest
@@ -99,21 +103,21 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
      if name=='help':
       assert 'Good CRC' in prompt('ident /dd/CMDS/help')
       continue
-     usage=prompt(name+(' --help' if name=='iso2kr' else ' -?'))
+     usage=prompt('/dd/CMDS/'+name+(' --help' if name=='iso2kr' else ' -?'))
      assert 'Usage:' in usage or 'Syntax:' in usage,(name,usage)
     assert '/dd' in prompt('pwd')
     prompt('chd /dd/testdir')
     assert '/dd/testdir' in prompt('pwd')
     prompt('chd /dd')
-    prompt('echo RENAMED_OK >/dd/rename-old')
+    prompt(ECHO+' RENAMED_OK >/dd/rename-old')
     prompt('rename /dd/rename-old rename-new')
     assert 'RENAMED_OK' in prompt('list /dd/rename-new')
     prompt('del /dd/rename-new')
     before=prompt('mfree')
     for i in range(5):
-     assert '\nAGAIN\n' in prompt('echo AGAIN | echo -z').replace('\r','')
+     assert '\nAGAIN\n' in prompt('echo AGAIN | '+ECHO+' -z').replace('\r','')
     assert prompt('mfree')==before, 'process or pipe memory leaked'
-    assert 'built-ins' in prompt('help')
+    assert 'help ver chd chx' in prompt('help')   # built-in list of the shared q9sh
     print('PASS: Q9 boot, commands, RBF writes, pipes, timer preemption, kill/wait and exit status')
   finally:
    process.terminate()

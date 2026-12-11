@@ -8,9 +8,10 @@
 #include "q9errno.h"
 static inline void Q9X_PlatformBanner(void)
 { Q9X_KPrintf("\nQ9-OS/ESP32\n"); }
+/* Before Q9X_PicInit: the platform module supplies the hardware operations. */
 static inline uint32_t Q9X_PlatformBindModules(void)
-{
-    uint32_t error=Q9E_BindPlatform();
-    return error==Q9_ERR_OK ? Q9E_BindKernel() : error;
-}
+{ return Q9E_BindPlatform(); }
+/* After init_processes: the kernel module becomes the module of the system process. */
+static inline uint32_t Q9X_PlatformBindSystem(void)
+{ return Q9E_BindKernel(); }
 #endif

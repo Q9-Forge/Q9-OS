@@ -25,7 +25,6 @@ for name,item in manifest.items():
  import re
  if re.search(r'R_386_(32|RELATIVE|GLOB_DAT|JUMP_SLOT|GOT32|GOT32X)\s',relocs):raise SystemExit(name+': unsupported absolute/GOT relocation')
  run(['llvm-objcopy','-O','binary','--only-section=.text',elf,out/name])
- (out/name).write_bytes((out/name).read_bytes()+b'\0'*4)
  run([out/'q9x86_modfix',out/name])
  sys.path.insert(0,str(root/'kernel/kernel_esp32'))
  from seal import seal_crc
