@@ -618,6 +618,13 @@ keeps memory discovery, firmware mailbox access, reboot/update policy and small
 driver-instance adapters. Hardware code resides in separately sealed `.mod`
 files and appears in the module directory.
 
+The shared USB code of `usbhost` is tested without the Pi:
+
+```sh
+python3 kernel/kernel_arm64/tests/usb_host_test.py   # bus, HID keyboard, console binding, xHCI failure paths (ASan/UBSan)
+python3 kernel/kernel_arm64/tests/usb_xhci_test.py   # against QEMU's emulated xHCI, direct and behind a USB2 hub
+```
+
 `drivers/native.h` defines the versioned EL1 driver ABI. Each hardware driver has
 immutable shared code and private, page-aligned data initialized from validated
 OS-9 idata/idref tables. The entry gate in `drivers/entry.S` installs the instance
