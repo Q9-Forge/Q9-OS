@@ -5,7 +5,7 @@
 //               module configuration, system tables, first process and the idle loop of the system
 //               process.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,8 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Comments: error names instead of numbers, named offsets, wording         | cla
+// 26-12-11| 0.12| Bind the system process to its module after the process table exists     | cla
+//         |     | (Q9X_PlatformBindSystem); ESP32 stopped in Q9E_BindKernel since 59af929  |
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9k_alarm.h"
@@ -345,6 +347,10 @@ void Q9X_KernelMain(uint32_t signature, uint32_t info_address)
     load_configuration();
     if (init_processes() != Q9_ERR_OK)
         Q9X_Panic("cannot allocate the process table", 0);
+    /* The hardware operations are bound before Q9X_PicInit; what belongs to the system process
+     * can only be bound once init_processes has created it. */
+    if (Q9X_PlatformBindSystem() != Q9_ERR_OK)
+        Q9X_Panic("kernel module missing or invalid", 0);
     Q9X_g.id = Q9X_SYSGLOB_ID;
 #if !Q9X_CFG_QUIET_BOOT
     Q9X_KPrintf("Q9X: memory: %u KiB RAM, %u KiB free in arena\n",
