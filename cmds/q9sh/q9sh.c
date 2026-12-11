@@ -5,7 +5,7 @@
 //               redirection, pipes, background jobs, command lists, environment variables and
 //               procedure files.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-12-11| 0.11| q9sh_native only for 64-bit ports: no static state on x86 and ESP32      | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Syntax (one line):
@@ -1428,12 +1429,16 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
 }
 
 /* Native 64-bit ports pass a pointer-width process record, so expose the
-   shared parameter parser without pretending it has the 32-bit layout. */
+   shared parameter parser without pretending it has the 32-bit layout. Only
+   there: its static state would put mutable data into the module, which the
+   32-bit program format (x86, ESP32) does not allow. */
+#if UINTPTR_MAX > 0xFFFFFFFFu
 int32_t q9sh_native(const char *params, uint32_t size)
 {
     static Q9SH_State state;
     return q9sh_start(&state, (const uint8_t *)params, size);
 }
+#endif
 #endif
 
 #ifndef Q9SH_NO_NATIVE_MAIN

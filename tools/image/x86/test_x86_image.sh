@@ -9,7 +9,7 @@
 #               console, fork/wait, /null, /pipe pipelines, /dd RBF ops, dynamic Q$Load, ident,
 #               date, tmode, tsmon + login and clean shutdown with a strict timeout.
 # Owner:        gud / afoe
-# Version:      0.12
+# Version:      0.13
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -20,6 +20,9 @@
 # 26-12-07| 0.10| Initial version for pure Q9 x86 image                                    | gud
 # 26-12-07| 0.11| Add /pipe, /dd RBF+ATA, file commands, and Q$Load checks (step 2)        | gud
 # 26-12-07| 0.12| Add startup, ident, date, tmode, tsmon/login checks (step 3)             | gud
+# 26-12-11| 0.13| Expectations after the shared kernel, sysgo and q9sh (Q9-OS #86): kernel | cla
+#         |     | banner instead of the module count, no sysgo banner, shared q9sh "ver",  |
+#         |     | pipe test uses /dd/CMDS/echo -z, the shell's built-in echo has no -z     |
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh tools/image/x86/test_x86_image.sh [work-directory]
@@ -75,7 +78,7 @@ trap cleanup EXIT
         "procs" \
         "echo SHOULD_NOT_PRINT >/null" \
         "echo after null ok" \
-        "echo pipe roundtrip ok | echo -z" \
+        "echo pipe roundtrip ok | /dd/CMDS/echo -z" \
         "dir /dd" \
         "list /dd/SYS/motd" \
         "makdir /dd/testdir" \
@@ -154,13 +157,12 @@ check() {
 }
 
 # Step 1 checks (21)
-check "kernel and platform modules booted with 15 Q9 modules" "Q9X: 15 module(s) in directory"
+check "kernel banner"                           "Q9-OS x86 kernel"
 check "init module loaded"                      "Q9X: init module: Q9-OS x86 pure Q9 system"
 check "ioman_x86 started"                       "Q9X: system module 'ioman' started"
 check "sysgo started as process 2"              "Q9X: starting 'sysgo' as process 2"
-check "sysgo console output via /term"          "Q9-OS/x86 pure Q9 system starting..."
 check "q9sh interactive banner"                 "Q9-OS/x86 q9sh ready"
-check "q9sh built-in ver"                       "Q9-OS/x86 pure Q9 system (q9sh 0.11)"
+check "q9sh built-in ver"                       "Q9-OS q9sh (shared shell)"
 check "external echo module via fork/wait"      "hello from pure q9 x86"
 check "q9sh set/env built-in"                   "Q9MODE=pure"
 check "external mdir lists ioman"               "ioman"
@@ -187,9 +189,9 @@ check "mdir lists pipeman"                      "pipeman"
 check "mdir lists rbf"                          "rbf"
 check "mdir lists rbata"                        "rbata"
 if grep -q '^pipe roundtrip ok$' "$log"; then
-    echo "ok    pipeline echo | echo -z over /pipe"
+    echo "ok    pipeline echo | /dd/CMDS/echo -z over /pipe"
 else
-    echo "FAIL  pipeline echo | echo -z over /pipe (missing output line: pipe roundtrip ok)"
+    echo "FAIL  pipeline echo | /dd/CMDS/echo -z over /pipe (missing output line: pipe roundtrip ok)"
     fail=1
 fi
 check "dir /dd lists CMDS"                      "CMDS"
