@@ -12,7 +12,9 @@ files (data inside the file descriptor, `FD_SMALLFILE`) and move into data block
 they grow; a new directory gets `..` and `.` and raises the link count of its parent.
 Deleting a directory requires it to be empty; a file with further hard links only
 loses its entry. New files get group and owner of the creating process, the permissions
-0x777 and the current time (`Q$Time`, seconds since 1970) in all time stamps. Writes,
+0x777 and the current time (`Q$Time`, seconds since 1970) in all time stamps; on volumes
+whose `rid_flags` lacks `RID_FLAG_EPOCH` (OS-9000 V1) the stamps count from 1980, as the
+original does (`disk_format` 2). Q9-Tools `dir` shows them as from 1970. Writes,
 SS_Size and changes of a directory set `fd_mtime` and `fd_utime` (at most one extra
 descriptor write per second); `fd_atime` is not updated on reads, which would cost a
 write per read. The 68k manager is unchanged. OS-9000 directory reads expose native 64-byte
@@ -23,7 +25,9 @@ ESP32 rbf module brings its own call0 `__bswapsi2` (`rbf_esp32/bswap.c`).
 From the repository root, run `manager/rbf/tests/run_format_tests.sh`. Set
 `RBF_TOOL` to the host `rbf` tool if Q9-Tools is not a sibling checkout.
 The script creates disposable images and tests both format decoders and the
-32-bit manager using a file-backed fake block driver.
+32-bit manager using a file-backed fake block driver. When the `rbf` tool has the
+`check` command (Q9-Tools branch `feature/rbf-check`), the image written by the manager
+must also pass `rbf check`; the QEMU write test does the same.
 
 For a populated OS-9000 volume and a Q9 x86 boot pair (built with
 `Q9X_SYSGO_PARAMS=once`), run:

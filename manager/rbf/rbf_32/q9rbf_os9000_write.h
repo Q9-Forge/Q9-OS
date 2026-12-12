@@ -370,15 +370,22 @@ static uint32_t os9k_dir_insert(Q9RBFX_PathDesc *pd, uint32_t parent,
 #define OS9K_FD_MTIME       32U         /* u32 fd_mtime: last modification */
 #define OS9K_FD_UTIME       36U         /* u32 fd_utime: last change of data or descriptor */
 
-/* Current system time in seconds since 1970 (Q$Time), 0 when the kernel cannot tell. */
-static uint32_t os9k_now(void)
+#define OS9K_EPOCH_1980     315532800U  /* seconds from 1970-01-01 to 1980-01-01 */
+
+/* Current system time (Q$Time, seconds since 1970) in the epoch of the volume (rid_flags: 1970,
+ * or 1980 on OS-9000 V1 volumes); 0 when the kernel cannot tell. */
+static uint32_t os9k_now(const Q9RBFX_PathDesc *pd)
 {
+    uint32_t now;
     uint8_t b[Q9X_PB_MAXSIZE];
     zero_mem(b, sizeof(b));
     q9_putle16(b, Q9_PB_CODE, Q9_SVC_TIME);
     q9_putle16(b, Q9_PB_EDITION, 1U);
     q9_putle32(b, Q9_PB_PARAM_SIZE, Q9X_PB_MAXSIZE);
-    return q9rbfx_kcall(b) == ERR_OK ? q9_getle32(b, Q9X_TIME_SECONDS) : 0U;
+    if (q9rbfx_kcall(b) != ERR_OK) return 0U;
+    now = q9_getle32(b, Q9X_TIME_SECONDS);
+    if (pd->disk_format != 2U) return now;
+    return now > OS9K_EPOCH_1980 ? now - OS9K_EPOCH_1980 : 0U;
 }
 
 /* Set fd_mtime and fd_utime of a file or directory after a change. The descriptor is written
@@ -387,7 +394,7 @@ static uint32_t os9k_now(void)
 static uint32_t os9k_touch(Q9RBFX_PathDesc *pd, uint32_t fd_lsn)
 {
     uint8_t fd[Q9RBF_SEC_SIZE];
-    uint32_t now = os9k_now(), err;
+    uint32_t now = os9k_now(pd), err;
     if (!now) return ERR_OK;
     err = sec_read(pd->com.dev, fd_lsn, fd);
     if (err != ERR_OK) return err;
@@ -450,7 +457,7 @@ static uint32_t os9k_new_fd(Q9RBFX_PathDesc *pd, int is_dir, uint32_t parent, ui
     q9_putle16(fd, OS9K_FD_GROUP, pd->com.owner.gu.group);
     q9_putle16(fd, OS9K_FD_OWNER, pd->com.owner.gu.user);
     {
-        uint32_t now = os9k_now();
+        uint32_t now = os9k_now(pd);
         q9_putle32(fd, OS9K_FD_CTIME, now);
         q9_putle32(fd, OS9K_FD_ATIME, now);
         q9_putle32(fd, OS9K_FD_MTIME, now);

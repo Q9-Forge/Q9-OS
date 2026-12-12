@@ -273,6 +273,22 @@ int main(int argc, char **argv)
         pd.com.name = (uint8_t *)"/dd/stamped";
         assert(rbf_delete(&pd) == ERR_OK);
         assert(sec_read(&dev, pd.dd_dir, fd) == ERR_OK && q9_getle32(fd, OS9K_FD_MTIME) == t0 + 300U);
+        test_now = t0;                                  /* OS-9000 V1 volume: epoch 1980 */
+        {
+            uint8_t ident[512];
+            assert(sec_read(&dev, 0U, ident) == ERR_OK);
+            q9_putle16(ident, Q9RBF_RID_FLAGS, 0U);
+            assert(sec_write(&dev, 0U, ident) == ERR_OK);
+            make(&pd, "/dd/epoch80", 0, ERR_OK);
+            assert(pd.disk_format == 2U);
+            assert(sec_read(&dev, pd.fd_lsn, fd) == ERR_OK);
+            assert(q9_getle32(fd, OS9K_FD_CTIME) == t0 - OS9K_EPOCH_1980);
+            assert(rbf_delete(&pd) == ERR_OK);
+            q9_putle16(ident, Q9RBF_RID_FLAGS, Q9RBF_RID_EPOCH70);
+            assert(sec_write(&dev, 0U, ident) == ERR_OK);
+            assert(read_vol_info(&dev, &pd.dd_tot, &pd.dd_map, &pd.dd_dir, &pd.disk_format) == ERR_OK);
+            assert(pd.disk_format == 1U);
+        }
         test_now = 0U;                                  /* no clock: stamps stay 0, no error */
         make(&pd, "/dd/unstamped", 0, ERR_OK);
         assert(sec_read(&dev, pd.fd_lsn, fd) == ERR_OK && q9_getle32(fd, OS9K_FD_CTIME) == 0U);

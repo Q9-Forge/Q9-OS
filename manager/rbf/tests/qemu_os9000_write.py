@@ -98,4 +98,9 @@ with tempfile.TemporaryDirectory() as tmp:
             raise SystemExit(f'FAIL: time stamps of /dd/neu/big {ctime} {atime} {mtime} {utime}')
     if (out / 'neu' / 'tmp').exists():
         raise SystemExit('FAIL: /dd/neu/tmp was not deleted')
+if subprocess.run([tool, 'check', '-?'], capture_output=True).returncode == 0:
+    check = subprocess.run([tool, 'check', image], capture_output=True, text=True)
+    print(check.stdout.strip())
+    if check.returncode:
+        raise SystemExit('FAIL: rbf check reports an inconsistent volume')
 print('OS-9000 QEMU write test: OK')

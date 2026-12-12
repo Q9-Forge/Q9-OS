@@ -28,6 +28,12 @@ python3 -c 'import pathlib,sys; pathlib.Path(sys.argv[1]).write_bytes(bytes(rang
     "$here/manager_fs_test.c" "$here/../common/rbf_format.c" -o "$tmp/fs-test"
 "$tool" create "$tmp/fs.img" --size 8M --format os9000-x86 --tree "$tmp/tree"
 "$tmp/fs-test" "$tmp/fs.img"
+# allocation bitmap against the blocks the tree uses (rbf check, Q9-Tools after PR #38)
+if "$tool" check -? >/dev/null 2>&1; then
+    "$tool" check "$tmp/fs.img"
+else
+    echo "rbf check: skipped, $tool has no check command"
+fi
 # the independent host reader must see what the manager wrote
 "$tool" extract "$tmp/fs.img" "$tmp/fs-out"
 python3 - "$tmp/fs-out" <<'PY'

@@ -130,6 +130,9 @@ static uint32_t sec_write(Q9_DevList *dev, uint32_t lba, const uint8_t *buf)
     return d->write_sec((void *)(uintptr_t)dev->drv_globals, dev, lba, buf);
 }
 
+#define Q9RBF_RID_FLAGS     24U     // u16 rid_flags of the OS-9000 identification block
+#define Q9RBF_RID_EPOCH70   1U      // RID_FLAG_EPOCH: time stamps count from 1970, else 1980
+
 static uint32_t read_vol_info(Q9_DevList *dev, uint32_t *dd_tot, uint32_t *dd_map,
                               uint32_t *dd_dir, uint8_t *disk_format)
 {
@@ -147,7 +150,7 @@ static uint32_t read_vol_info(Q9_DevList *dev, uint32_t *dd_tot, uint32_t *dd_ma
         *dd_tot = volume.blocks;
         *dd_dir = volume.root_fd;
         *dd_map = volume.bitmap_fd;
-        *disk_format = 1U;
+        *disk_format = (q9_getle16(sec, Q9RBF_RID_FLAGS) & Q9RBF_RID_EPOCH70) ? 1U : 2U;
         return ERR_OK;
     }
     *dd_tot = be24(sec, 0x00U);
