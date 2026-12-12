@@ -101,10 +101,10 @@ static void check_frame(uint32_t color)
         }
     }
 }
+static uint32_t incremental[768][1032];
 /* Compare the incremental result to a full composition of the same stack. */
 static void check_focus(unsigned id, unsigned expected_raster)
 {
-    static uint32_t incremental[768][1032];
     struct rect old = windows[focus].box, next = windows[id].box;
     /* Budget at most both perimeters, two cursors and the covered portion. */
     unsigned budget = 2 * (old.w + old.h + next.w + next.h) - 8 + 2;
@@ -193,6 +193,47 @@ static void pointer_overlap_test(void)
     assert(!memcmp(pixels, saved, sizeof saved));
     puts("PASS 96 overlapping moves with clipping, inversion, resizing and exact restore");
 }
+static void resize_test(void)
+{
+    struct window *w = &windows[1];
+    unsigned x = w->box.x, y = w->box.y;
+    SEND(1, "\033\053\314\002\206\000\010\000\001\000\002\252\377");
+    SEND(1, "\014Hello\r\nWorld");
+    move_mouse((int)((x+15)*cw) - (int)mouse.x, (int)((y+7)*ch) - (int)mouse.y, 0);
+    assert(mouse.window == 2 && overlay.width == 8);
+    move_mouse(0, 0, 1);
+    assert(drag == 1 && resizing);
+    windows[3].protect = 1;
+    move_mouse(8, 0, 1);
+    assert(w->box.w == 16);
+    windows[3].protect = 0;
+    move_mouse(-8, 0, 1);
+    move_mouse(-120, -112, 1);
+    assert(w->box.w == 4 && w->box.h == 3 && w->row == 0 && w->col < 2);
+    assert(owners[y+7][x+15] != 1);
+    move_mouse(120, 112, 1);
+    assert(w->box.w == 16 && w->box.h == 8);
+    assert(w->text[0][0].glyph == 'H' && w->text[1][4].glyph == 'd');
+    move_mouse(0, 0, 0);
+    assert(drag == WM_COUNT);
+    graphics_mode(1, 1);
+    surfaces[1].back[0] = 3;
+    dirty_all(&surfaces[1]);
+    present(1);
+    move_mouse(0, 0, 1);
+    move_mouse(16, -16, 1);
+    assert(w->box.w == 18 && w->box.h == 7 && surfaces[1].front[0] == 3);
+    assert(w->box.x == x && w->box.y == y && owners[y+6][x+17] == 1);
+    memcpy(incremental, pixels, sizeof pixels);
+    redraw();
+    assert(!memcmp(incremental, pixels, sizeof pixels));
+    move_mouse(0, 0, 0);
+    move_mouse(-16, 0, 0);
+    assert(overlay.width == 4 && w->box.w == 18);
+    graphics_mode(1, 0);
+    SEND(1, "\033\052\314\002");
+    puts("PASS corner resize, minimum size, cursor selection, preserved text and graphics");
+}
 static void pointer_test(void)
 {
     SEND(0, "\033\160\000");
@@ -200,6 +241,7 @@ static void pointer_test(void)
     assert(lookup(0xcc01) && !font_view(0xcc01).bytes);
     move_mouse(7, 8, 0);
     assert(mouse.connected && mouse.window == 4 && overlay.width == 4);
+    assert(!resize_corner(3, cols-1, rows-1));
     unsigned initial = mouse.x;
     timed_move(16, 0, 0, 100);
     assert(mouse.x == initial + 16 && drawn_x == initial);
@@ -235,6 +277,7 @@ static void pointer_test(void)
     assert(windows[1].box.x == 62 && windows[1].box.y == 25);
     move_mouse(0, 0, 0);
     assert(drag == WM_COUNT);
+    resize_test();
     SEND(1, "\033\160\005");
     assert(overlay.width && mouse.window == 2);
     for (unsigned i=0; i<6; ++i) move_mouse(-127,-127,0);

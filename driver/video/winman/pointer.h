@@ -1,7 +1,7 @@
 /* Pointer policy lives here. Only the display backend touches scanout. */
 static struct q9a_mouse_state mouse;
 static unsigned pointer_cols, pointer_rows, cw, ch, drawn_version, drawn_x, drawn_y;
-static unsigned drag = WM_COUNT, grab_x;
+static unsigned drag = WM_COUNT, grab_x, resizing;
 
 /* Interpolate only the visible sprite. Input coordinates, button edges and
  * hit testing use the latest report, without fractional motion or filtering.
@@ -56,21 +56,39 @@ static int pointer_grid(void)
     drag = WM_COUNT;
     return 1;
 }
+static int resize_corner(unsigned id, unsigned x, unsigned y)
+{
+    if (layout != CUSTOM || id >= WM_COUNT || windows[id].depth)
+        return 0;
+    struct rect b = windows[id].box;
+    return x + 1 == b.x + b.w && y + 1 == b.y + b.h;
+}
 static void sync_pointer(void)
 {
     struct buffer *b = 0;
+    unsigned x = visible_x, y = visible_y;
     if (mouse.connected && pointer_grid()) {
+        x = visible_x;
+        y = visible_y;
         unsigned id = target_at_pointer();
         mouse.window = id < WM_COUNT ? id + 1 : 0;
         id = owners[visible_y / ch][visible_x / cw];
         b = lookup(id < WM_COUNT ? windows[id].pointer : 0xcc01);
         if (b && b->format != 0x86)
             b = 0;
+        if (b && (drag < WM_COUNT ? resizing : resize_corner(id, x / cw, y / ch))) {
+            struct buffer *cursor = lookup(0xcc02);
+            if (cursor && cursor->format == 0x86) {
+                b = cursor;
+                x = x > b->width/2 ? x - b->width/2 : 0;
+                y = y > b->height/2 ? y - b->height/2 : 0;
+            }
+        }
     }
     unsigned version = b ? b->version : 0;
-    if (drawn_version == version && (!version || (drawn_x == visible_x && drawn_y == visible_y)))
+    if (drawn_version == version && (!version || (drawn_x == x && drawn_y == y)))
         return;
-    struct wm_pointer p = {visible_x, visible_y, b ? b->width : 0, b ? b->height : 0,
+    struct wm_pointer p = {x, y, b ? b->width : 0, b ? b->height : 0,
                            b ? pool + b->offset : 0};
     if (!q9a_driver_call(&devices.output, Q9D_POINTER, (uintptr_t)&p, sizeof p)) {
         drawn_x = p.x;
@@ -78,20 +96,42 @@ static void sync_pointer(void)
         drawn_version = version;
     }
 }
-static void drag_title(unsigned x, unsigned y)
+static void drag_window(unsigned x, unsigned y)
 {
-    struct rect *box = &windows[drag].box, old = *box;
-    box->x = clamp_position((int)x - (int)grab_x, cols - box->w);
-    box->y = clamp_position(y, rows - box->h);
-    if (intersects_protected(drag, *box))
-        *box = old;
-    if (box->x == old.x && box->y == old.y)
+    struct window *w = &windows[drag];
+    struct rect old = w->box, next = old;
+    if (resizing) {
+        /* Leave explicit working areas and saved overlays intact. */
+        if (w->depth)
+            return;
+        unsigned min_w = w->area.x + w->area.w + 2;
+        unsigned min_h = w->area.y + w->area.h + 2;
+        if (min_w < 4) min_w = 4;
+        if (min_h < 3) min_h = 3;
+        next.w = x + 1 < old.x + min_w ? min_w : x + 1 - old.x;
+        next.h = y + 1 < old.y + min_h ? min_h : y + 1 - old.y;
+    } else {
+        next.x = clamp_position((int)x - (int)grab_x, cols - old.w);
+        next.y = clamp_position(y, rows - old.h);
+    }
+    if ((next.x == old.x && next.y == old.y && next.w == old.w && next.h == old.h) ||
+        intersects_protected(drag, next))
         return;
+    w->box = next;
+    if (resizing) {
+        /* Clip the view without scrolling the backing text on each motion. */
+        if (w->col >= width(w)) w->col = width(w) - 1;
+        if (w->row >= height(w)) w->row = height(w) - 1;
+    }
     for (unsigned r = 0; r < rows; r++)
-        if (r - old.y < old.h || r - box->y < box->h)
+        if (r - old.y < old.h || r - next.y < next.h)
             map_row(owners[r], r);
-    damage(old.x, old.y, old.w, old.h);
-    damage(box->x, box->y, box->w, box->h);
+    if (resizing)
+        damage(old.x, old.y, old.w > next.w ? old.w : next.w, old.h > next.h ? old.h : next.h);
+    else {
+        damage(old.x, old.y, old.w, old.h);
+        damage(next.x, next.y, next.w, next.h);
+    }
 }
 static void poll_mouse(uint64_t now)
 {
@@ -133,13 +173,14 @@ static void poll_mouse(uint64_t now)
             unsigned id = target_at_pointer();
             if (id < WM_COUNT) {
                 select_window(id);
-                if (layout == CUSTOM && windows[id].box.y == y) {
+                resizing = resize_corner(id, x, y);
+                if (layout == CUSTOM && (resizing || windows[id].box.y == y)) {
                     drag = id;
                     grab_x = x - windows[id].box.x;
                 }
             }
         } else if (drag < WM_COUNT)
-            drag_title(x, y);
+            drag_window(x, y);
     }
     sync_pointer();
 }

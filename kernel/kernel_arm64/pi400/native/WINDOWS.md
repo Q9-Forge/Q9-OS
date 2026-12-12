@@ -254,13 +254,22 @@ both its current entry and the pending replacement.
 
 Plug in a USB HID boot mouse. The pointer appears when the mouse is
 detected. Left-click to focus the top visible pane under the pointer.
-In custom layouts such as `wstack`, drag a pane by its top border.
+In `wstack` or the Alt-S cascade, drag the top border to move a window.
+Hover over the bottom-right corner until the diagonal arrow appears.
+Hold the left button and drag to resize in character steps. The top-left
+corner stays put. Graphics scale live. Text outside the visible area is
+clipped and becomes visible again when the window grows. The text cursor
+stays within the visible area. The minimum outer size is 4×3 cells, or
+larger if needed to fit a defined working area. Close nested overlays
+before resizing. A resize cannot enter a protected window.
 Fixed layouts retain their geometry. Run `window mouse` on a window or
 `window /w1 mouse` from serial to read grid-relative pixel coordinates,
 button bits (left 1, right 2, middle 4), cumulative wheel motion and the
 window containing the hotspot. Three-byte boot reports have no wheel.
 
-Startup loads the shared arrow at CC 01. Each window initially refers
+Startup loads the shared arrow at CC 01 and the resize cursor at CC 02.
+WINMAN centers the CC 02 image on the corner and uses the selected cursor
+if the resize buffer is unavailable. A hidden cursor stays hidden. Each window initially refers
 to that key. GCSet changes the selection for one window. Group zero hides
 the pointer over that window. A missing or non-cursor key leaves the
 selection unchanged. For example, try these commands from serial.

@@ -287,13 +287,15 @@ if pi400:
     cursors = system_dir/'CURSORS'
     cursors.mkdir(exist_ok=True)
     # Q9 two-bit cursor stream. No GCSet in the file.
-    arrow = (here.parents[1]/'driver/video/winman/cursors/arrow.txt').read_text().splitlines()
-    if len(arrow) > 24 or any(len(row)>16 for row in arrow):
-        raise SystemExit('invalid cursor dimensions')
-    pixels = ''.join(row.ljust(16,'.') for row in arrow).ljust(16*24,'.')
-    image = bytes(sum('.#o+'.index(pixels[i+j]) << (2*j) for j in range(4))
-                  for i in range(0,len(pixels),4))
-    (cursors/'arrow.cur').write_bytes(struct.pack('>5B3H',27,0x2b,0xcc,1,0x86,16,24,len(image))+image)
+    for name, slot, height in [('arrow', 1, 24), ('resize', 2, 16)]:
+        art = (here.parents[1]/'driver/video/winman/cursors'/f'{name}.txt').read_text().splitlines()
+        if len(art) > height or any(len(row)>16 for row in art):
+            raise SystemExit('invalid cursor dimensions')
+        pixels = ''.join(row.ljust(16,'.') for row in art).ljust(16*height,'.')
+        image = bytes(sum('.#o+'.index(pixels[i+j]) << (2*j) for j in range(4))
+                      for i in range(0,len(pixels),4))
+        header = struct.pack('>5B3H',27,0x2b,0xcc,slot,0x86,16,height,len(image))
+        (cursors/f'{name}.cur').write_bytes(header+image)
     fonts = system_dir/'FONTS'
     fonts.mkdir(exist_ok=True)
     for font in font_files:
