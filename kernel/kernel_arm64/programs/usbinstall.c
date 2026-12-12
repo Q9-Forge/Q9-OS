@@ -78,7 +78,8 @@ static int install_file(const char *header)
         copy(parent,"/dd/CMDS");copy(name,target+5);
     } else if(len>9 && target[0]=='G' && target[1]=='A' && target[2]=='M' &&
               target[3]=='E' && target[4]=='S' && target[5]=='/' &&
-              equal(target+len-3,".z3") && component(target+6,len-9)) {
+              ((equal(target+len-3,".z3") && component(target+6,len-9)) ||
+               (len>10 && equal(target+len-4,".agi") && component(target+6,len-10)))) {
         copy(parent,"/dd/GAMES");copy(name,target+6);
     } else if(equal(target,"SYS/startup")) {
         copy(parent,"/dd/SYS");copy(name,"startup");

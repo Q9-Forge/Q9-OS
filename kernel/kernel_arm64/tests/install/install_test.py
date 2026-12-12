@@ -71,6 +71,8 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
     bad_names = {'bad-name':'CMDS/../bad', 'bad-subdir':'GAMES/sub/file.z3',
                  'bad-type':'GAMES/test.cmd', 'bad-path':'GAMES/../test.z3',
                  'bad-empty':'GAMES/.z3', 'bad-long':'GAMES/'+'a'*25+'.z3'}
+    bad_names.update({'agi-empty':'GAMES/.agi','agi-path':'GAMES/../bad.agi',
+                      'agi-long':'GAMES/'+'a'*25+'.agi'})
     for mode in ('normal','games','unchanged','same-size-changed','boot-handoff','crc-error','disk-error','commit-error','truncated',*bad_names):
         disk.write_bytes(seed())
         p=subprocess.Popen([str(exe),str(disk),mode],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
@@ -84,7 +86,8 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
                     assert messages.index(f'Uploading {name}: 100%')<messages.index(f'Installed {name}')
             elif mode=='games':
                 items=[('GAMES/raakatu.z3',b'\x03'+bytes(22527)),('GAMES/beacon.z3',b'\x03'+bytes(2559))]
-                assert install(link,items+items,progress=lambda s:None)==2
+                items.append(('GAMES/bayou.agi',b'Q9AGI'+bytes(4096)))
+                assert install(link,items+items,progress=lambda s:None)==3
             elif mode=='unchanged':
                 messages=[]
                 assert install(link,[('q9boot',old)],package(bytes.fromhex('df4f03d5')+bytes(60)),progress=messages.append)==0

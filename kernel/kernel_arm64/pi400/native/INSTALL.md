@@ -47,13 +47,11 @@ access video, keyboard, USB registers or filesystem internals. Its private
 control characters; transfers acknowledge each 120-byte block. Ctrl-C cancels a
 stalled receiver. The sender selects Q9's verified VID/PID, as the RAM updater does.
 
-Files are limited to 1 MiB. Targets are q9boot, q9pi400.img, `SYS/startup`,
-a simple command name under CMDS, or `GAMES/<name>.z3` for game packages.
-The receiver creates `/dd/GAMES` as needed. A story name has 1–24 ASCII
-letters, digits, underscores or hyphens followed by the literal `.z3`.
-Nested paths are rejected. The OS update does not include game data.
-Older protocol 4 receivers need the new `usbinstall` command before they
-can accept story files.
+Files are limited to 1 MiB. Targets include q9boot, q9pi400.img, `SYS/startup`,
+a simple command name under CMDS, `GAMES/<name>.z3` and `GAMES/<name>.agi`.
+The receiver creates GAMES as needed. Game names allow 1–24 ASCII letters,
+digits, underscores or hyphens. Nested paths are rejected. The OS update
+does not include game data. Update older receivers before installing games.
 
 Rename is a Q9 status extension, SS_RENAME (0x5139), on an open
 directory: two fixed 64-byte leaf names. fatfm rejects directories as sources,
