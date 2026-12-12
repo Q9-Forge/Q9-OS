@@ -95,10 +95,22 @@ build_asm_mod() {
 
 build_asm_mod init "$here/init.S" "-DQ9X_SYSGO_PARAMS=\"$sysgo_params\""
 build_asm_mod platform "$kernel/platform.S"
-build_asm_mod term "$here/desc_term.S"
+if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
+    build_asm_mod term "$here/desc_term.S" '-DQ9_TERM_PORT=0xb8000 -DQ9_TERM_DRIVER="scpc"'
+    build_asm_mod t0 "$here/desc_term.S" '-DQ9_TERM_NAME="t0"'
+    CC="$cc" LD="$ld" sh "$repo/driver/scf/pc_x86/build.sh" "$outdir/scpc" "$modfix"
+else
+    build_asm_mod term "$here/desc_term.S"
+fi
 build_asm_mod null "$here/desc_n0.S"
 build_asm_mod pipe "$here/desc_pipe.S"
-build_asm_mod dd   "$here/desc_dd.S"
+if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
+    # The BIOS loader places /dd between its own image and the boot stream.
+    build_asm_mod dd "$here/desc_dd.S" '-DQ9_DD_PORT=0 -DQ9_DD_DRIVER="rbram"'
+    build_asm_mod rbram "$repo/driver/rbf/ram_x86/rbram.S" "-DRAM_BASE=0x210000 -DRAM_SECTORS=4096"
+else
+    build_asm_mod dd "$here/desc_dd.S"
+fi
 
 bootfile="$outdir/bootfile"
 manifest="$outdir/bootfile.manifest"
@@ -121,7 +133,13 @@ append_mod "$outdir/sc16550/sc16550" "driver/scf/sc16550_x86"
 append_mod "$outdir/nuldrv/nuldrv"       "driver/scf/null/null_x86"
 append_mod "$outdir/pipe/pipeman"    "manager/pipe/pipe_x86"
 append_mod "$outdir/rbf/rbf"         "manager/rbf/rbf_x86"
-append_mod "$outdir/rbata/rbata"     "driver/rbf/ata_x86"
+if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
+    append_mod "$outdir/scpc/scpc" "driver/scf/pc_x86"
+    append_mod "$outdir/cfg/t0" "tools/image/x86/desc_term.S"
+    append_mod "$outdir/cfg/rbram" "driver/rbf/ram_x86"
+else
+    append_mod "$outdir/rbata/rbata" "driver/rbf/ata_x86"
+fi
 append_mod "$outdir/cfg/term"        "tools/image/x86/desc_term.S"
 append_mod "$outdir/cfg/null"          "tools/image/x86/desc_n0.S"
 append_mod "$outdir/cfg/pipe"        "tools/image/x86/desc_pipe.S"
@@ -148,6 +166,8 @@ tools = Path(os.environ.get('Q9_TOOLS_ROOT', repo.parent / 'Q9-Tools'))
 names = ['q9sh', 'login', 'tsmon', *json.loads((tools / 'ports/common/commands.json').read_text())]
 args = [sys.executable, str(repo / 'tools/image/x86/mk_rbf_disk.py'), '-o', str(out / 'disk.img'),
         '--q9boot', str(out / 'q9boot')]
+if os.getenv('Q9X_USB_BOOT') == '1':
+    args += ['--serial-shell']
 for name in names:
     args += ['--cmd', str(out / 'cmds' / name) + ':' + name]
 subprocess.run(args, check=True)
@@ -155,8 +175,12 @@ PYTHON
 
 echo "Built pure Q9 x86 image:"
 echo "  kernel:   $outdir/q9kernel.elf ($variant)"
-echo "  bootfile: $bootfile ($(wc -c < "$bootfile" | tr -d ' ') bytes, 14 Q9 modules)"
+echo "  bootfile: $bootfile ($(wc -c < "$bootfile" | tr -d ' ') bytes, $(wc -l < "$manifest" | tr -d ' ') Q9 modules)"
 echo "  q9boot:   $outdir/q9boot.elf (Multiboot bootstrap loader)"
 echo "  Q9Boot:   $outdir/q9boot (kernel module + boot modules)"
 echo "  disk:     $outdir/disk.img ($(wc -c < "$outdir/disk.img" | tr -d ' ') bytes, RBF)"
 echo "  manifest: $manifest"
+
+if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
+    Q9X_CC="$cc" Q9X_LD="$ld" python3 "$here/pack_usb.py" "$outdir"
+fi

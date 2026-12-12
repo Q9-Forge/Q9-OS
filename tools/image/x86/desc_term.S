@@ -17,6 +17,9 @@
 
 #include "q9x86_svcnum.h"
 #include "modmac.inc"
+#ifndef Q9_TERM_NAME
+#define Q9_TERM_NAME "term"
+#endif
 #ifndef Q9_TERM_PORT
 #define Q9_TERM_PORT 0x3F8
 #define Q9_TERM_DRIVER "sc16550"
@@ -38,7 +41,7 @@ mod_entry:
     .short 0                             /* 0x16 reserved */
 
 mod_name:
-    .asciz "term"
+    .asciz Q9_TERM_NAME
 str_fm:
     .asciz "scf"
 str_drv:

@@ -191,6 +191,7 @@ def main() -> int:
     ap.add_argument("--sectors", type=int, default=4096, help="Total 512-byte sectors (default 4096 = 2 MiB)")
     ap.add_argument("--volume", default="Q9X86", help="Volume name")
     ap.add_argument("--cmd", action="append", default=[], help="Add module file into /dd/CMDS (host_path[:dest_name])")
+    ap.add_argument("--serial-shell", action="store_true", help="Start a second shell on /t0")
     ap.add_argument("--q9boot", help="Store the kernel-first module stream as /dd/q9boot")
     args = ap.parse_args()
 
@@ -198,14 +199,18 @@ def main() -> int:
     cmds_fd = rbf.mkdir(rbf.root_fd, "CMDS")
     sys_fd = rbf.mkdir(rbf.root_fd, "SYS")
 
-    rbf.add_file(sys_fd, "motd", b"Welcome to Q9-OS/x86 pure Q9 system!\r")
+    motd = b"Welcome to Q9-OS/x86 pure Q9 system!\r"
+    if args.serial_shell:
+        motd += b"USB boot   /term VGA   /t0 COM1 115200   /dd RAM disk\r"
+    rbf.add_file(sys_fd, "motd", motd)
     rbf.add_file(
         sys_fd,
         "startup",
         b"* Q9-OS/x86 startup procedure\r"
         b"list /dd/SYS/motd\r"
         b"date\r"
-        b"echo Q9-OS/x86 startup complete\r",
+        b"echo Q9-OS/x86 startup complete\r"
+        + (b"q9sh <>>>/t0 &\r" if args.serial_shell else b""),
     )
     rbf.add_file(
         sys_fd,

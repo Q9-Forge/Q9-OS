@@ -36,3 +36,71 @@ sh tools/image/x86/run_x86_qemu.sh /tmp/q9x86-image
 # Run automated QEMU smoke test (42 checks, with timeout)
 sh tools/image/x86/test_x86_image.sh
 ```
+
+## Legacy BIOS USB boot with a RAM disk
+
+From the Q9-OS root, build the image and boot it twice in QEMU.
+
+```sh
+out=tools/image/x86/build/optiplex
+Q9X_USB_BOOT=1 sh tools/image/x86/mk_x86_image.sh "$out"
+python3 tools/image/x86/test_usb.py "$out/q9-usb.img"
+```
+
+The 8 MiB raw image goes on a dedicated USB stick as a whole-disk image.
+Writing it replaces the target partition table. On the OptiPlex 9010,
+choose the legacy USB storage entry from the F12 boot menu. This image
+requires a BIOS with extended disk reads, E820 and block move support.
+The local /term shell uses VGA mode 3 (80x25) and the scpc driver.
+Use a PS/2 keyboard or enable firmware legacy USB keyboard support.
+The driver expects translated set-1 scan codes and a US layout.
+The startup script runs a second shell on /t0 (COM1 at 115200 8N1,
+flow control disabled). The kernel boot diagnostics remain on COM1.
+
+The BIOS loads the 16 KiB bootstrap and reads the rest from the same drive.
+The bootstrap places Q9Boot at 2 MiB, the 2 MiB RBF disk at 0x210000 and
+the module stream at 0x410000. The Multiboot handoff describes one usable
+range starting at 1 MiB, capped at 128 MiB. Q9Boot reserves memory through
+the end of the stream. The RAM disk driver exposes the intervening disk
+as /dd. Files created or changed during a session disappear on reboot.
+The USB bootfile omits the ATA driver. No SATA mode changes are needed.
+
+The smoke test attaches only a read-only USB disk to SeaBIOS and checks
+startup, local keyboard editing, scrolling, the serial shell, module
+listing, free memory and RBF writes with
+64 MiB and 4 GiB of installed RAM.
+
+### Updating the USB stick over COM1
+
+Flash an installer-capable image once. For subsequent builds, leave the
+stick in the PC. Close other serial clients and start this command on the
+host before rebooting into the legacy USB entry.
+
+```sh
+out=tools/image/x86/build/optiplex
+Q9X_USB_BOOT=1 sh tools/image/x86/mk_x86_image.sh "$out"
+python3 tools/image/x86/serial_install.py --port /dev/cu.usbserial-12 "$out/q9-usb.img"
+```
+
+Select the port connected to COM1. The BIOS stage checks for a host for
+about two seconds. With no response, normal Q9 startup continues. The
+host waits for the installer banner before transmitting anything. It
+reports completion after the new serial shell starts. Use a trusted
+physical serial connection. CRC32 detects corruption but does not
+authenticate a sender. The serial installer replaces the loader payload,
+RAM disk template and kernel/module stream. Bootstrap or protocol changes
+require a new physical flash. Save any runtime files you need before reboot.
+
+Two boot banks occupy fixed areas of the 8 MiB image. Their two-sector
+manifests start at LBA 32 and 40. Data starts at LBA 64 and 8192.
+The bootloader bounds each bank to 240 blocks of 16 KiB, verifies the
+newest valid bank, and falls back to the other if necessary. A serial
+update reuses matching blocks from either bank, requests missing blocks,
+reads back each write and commits the inactive manifest last. Only the
+BIOS boot device is used. To roll back, send a previous compatible build.
+
+Run the transfer tests against a disposable copy in QEMU.
+
+```sh
+python3 tools/image/x86/test_serial_install.py "$out/q9-usb.img"
+```
