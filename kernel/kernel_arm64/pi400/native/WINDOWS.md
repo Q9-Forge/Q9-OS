@@ -17,6 +17,24 @@ q9sh <>>>/w4 &
 The extra shells are optional. The demos can write to panes without
 shells. Press Alt-F1 to return to `/term` and Alt-8 for full-screen 80×24.
 
+## Window lifetime
+
+An open path keeps the device alive. With no other paths or attachments,
+`mdir >/w4` opens the pane, writes the listing and removes it immediately.
+To read the output after the command exits, run
+
+```sh
+iniz w4
+mdir >/w4
+deiniz /w4
+```
+
+`iniz /w4` and `iniz w4` each add one persistent attachment. Each needs a
+matching `deiniz`. The demo scripts use `iniz -k` to ensure an attachment
+exists without adding another on repeated runs. After `wgrid`, run
+`deiniz w2 w3 w4` to release those attachments. A running shell or game
+keeps its pane until its final path closes. The primary console stays attached.
+
 ## Selecting a free window
 
 `/w` selects the first installed, unused device in its descriptor's candidate
@@ -24,8 +42,16 @@ list. The Pi build lists `/w2` through `/w20` in numeric order. The primary shel
 keeps `/term` and its alias `/w1`. To start a shell on the next free device,
 run `q9sh <>>>/w &`. Each separate open selects again. A duplicate or an
 inherited path keeps its device busy until the last reference closes.
-Exhaustion returns error 221 (E$MNF). A visible pane without open paths
-is available.
+An explicit attachment also reserves its device. With all 19 candidates
+installed and busy, the driver requests an in-memory instance of the
+`/w` template. IOMan attaches the logical device and SCF copies the path
+options. The first overflow instance is `/w21`, followed by `/w22` through
+`/w24`. A numbered overflow path becomes addressable after creation.
+The last close releases an unpinned instance and its number for
+reuse. These instances have no individual boot modules or `mdir` entries.
+After all 23 redirectable devices are busy, another open returns error 221.
+The renderer reserves capacity for 24 windows. Alt-M uses six columns
+once an overflow device has been attached.
 
 The selector follows [NitrOS-9 CoWin SS.Open](https://github.com/nitros9project/nitros9/blob/96f1dd32c26921731921c0941e252a1353636237/level2/coco3/modules/cowin.asm#L2367-L2440).
 The driver chooses among candidates using IOMan's availability callback.
@@ -52,7 +78,7 @@ Use Alt-F1 to select the shell. From serial, `window /w15 select` focuses
 a specific game and `window /w15 title NAME` sets its title.
 
 The 20 panes occupy five columns by four rows. WINMAN reserves about
-3.13 MiB of private state. Each attached SCF console also gets its own
+3.70 MiB of private state including the four overflow panes. Each attached SCF console also gets its own
 path table. The Pi process limit is 32. Four-pane demos still use /w1
 through /w4. Changing layouts does not stop games.
 
@@ -254,10 +280,10 @@ both its current entry and the pending replacement.
 
 Plug in a USB HID boot mouse. The pointer appears when the mouse is
 detected. Left-click to focus the top visible pane under the pointer.
-In `wstack` or the Alt-S cascade, drag the top border to move a window.
-Hover over the bottom-right corner until the diagonal arrow appears.
-Hold the left button and drag to resize in character steps. The top-left
-corner stays put. Graphics scale live. Text outside the visible area is
+In `wstack` or the Alt-S cascade, drag a title to move the window.
+Double-click the title to maximize or restore. Drag any corner or edge
+to resize in character steps. Use the top four pixels for the top edge.
+The opposite edge or corner stays put. Graphics scale live. Text outside the visible area is
 clipped and becomes visible again when the window grows. The text cursor
 stays within the visible area. The minimum outer size is 4×3 cells, or
 larger if needed to fit a defined working area. Close nested overlays
@@ -267,10 +293,24 @@ Fixed layouts retain their geometry. Run `window mouse` on a window or
 button bits (left 1, right 2, middle 4), cumulative wheel motion and the
 window containing the hotspot. Three-byte boot reports have no wheel.
 
-Startup loads the shared arrow at CC 01 and the resize cursor at CC 02.
-WINMAN centers the CC 02 image on the corner and uses the selected cursor
-if the resize buffer is unavailable. A hidden cursor stays hidden. Each window initially refers
-to that key. GCSet changes the selection for one window. Group zero hides
+Alt-Tab and Shift-Alt-Tab display the switcher and cycle through windows.
+An explicit title takes priority over the foreground program name.
+In custom layouts, title buttons appear at 14 columns and sound controls
+at 24 columns. The volume number appears at 32 columns.
+
+- Click `_` to minimize, then click its numbered task at the bottom to
+  restore. At least one window stays visible.
+- Click `X` to send S_QUIT to the newest process that inherited this
+  terminal as standard input. Programs can intercept it. The window
+  closes when its last path and explicit attachment are released.
+  The primary console has no close button. Output redirection alone does
+  not give the terminal control over a process.
+- Click `-` or `+` for 10% volume steps and `V` to mute or `M` to unmute.
+
+Startup loads CC 01 for the arrow, CC 02 and 05 for diagonals, CC 03
+for horizontal resizing and CC 04 for vertical resizing. WINMAN centers
+the resize image on the pointer. A hidden cursor stays hidden. Each
+window initially uses CC 01. GCSet changes the selection for one window. Group zero hides
 the pointer over that window. A missing or non-cursor key leaves the
 selection unchanged. For example, try these commands from serial.
 
@@ -390,8 +430,8 @@ Use the procedures above to check actual HDMI, keyboard and Q9 shell behavior.
 
 For a live test, start with the USB serial prompt idle and no extra
 shells or jobs holding the secondary windows. Close other serial clients.
-This replaces HDMI contents, starts 19 ten-second jobs, checks that
-a twentieth wildcard open returns 221, runs the procedures, checks buffer
+This replaces HDMI contents, starts 23 ten-second jobs, checks that
+a twenty-fourth wildcard open returns 221, runs the procedures, checks buffer
 usage and leaves the primary display at 80×24. Watch HDMI during the
 pauses to compare each scene with the table above.
 

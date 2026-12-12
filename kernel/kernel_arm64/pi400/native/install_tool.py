@@ -74,6 +74,7 @@ def plan(build):
         files.append(('SYS/FONTS/'+name,(build/'rootfs/DD/SYS/FONTS'/name).read_bytes()))
     files.append(('SYS/CURSORS/arrow.cur',(build/'rootfs/DD/SYS/CURSORS/arrow.cur').read_bytes()))
     files.append(('SYS/CURSORS/resize.cur',(build/'rootfs/DD/SYS/CURSORS/resize.cur').read_bytes()))
+    files.append(('SYS/CURSORS/edges.cur',(build/'rootfs/DD/SYS/CURSORS/edges.cur').read_bytes()))
     files.append(('startup',(build/'rootfs/DD/startup').read_bytes()))
     # Keep the currently bootable kernel until all commands are installed.
     files.append(('q9boot',(build/'q9boot').read_bytes()))

@@ -1,3 +1,4 @@
+iniz -k w2 w3 w4
 window /w1 grid
 window /w1 0 0 80 32
 echo Back window - select with Alt-F1 <>/w1

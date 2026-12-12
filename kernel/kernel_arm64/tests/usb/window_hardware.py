@@ -36,14 +36,19 @@ def usage(port):
 
 def test(port, repeats, pause):
     initial = usage(port)
+    command(port, 'mdir >/w4')
+    command(port, 'window /w1 size', '80 x 24')
+    for line in ('iniz /w4', 'iniz w4', 'deiniz /w4', 'mdir >/w4', 'deiniz w4'):
+        command(port, line)
+    command(port, 'window /w1 size', '80 x 24')
     command(port, 'window /w1 mosaic')
-    for unit in range(2,21):
+    for unit in range(2,25):
         command(port, f'echo Testing window {unit} >/w')
         command(port, 'sleep -s 10 <>>>/w &', r'\+\d+')
     command(port, 'echo Unexpected free device >/w', exhaustion=True)
     time.sleep(11)
     command(port, 'echo Available again >/w')
-    print('PASS 19 concurrent opens, exhaustion and reuse')
+    print('PASS 23 concurrent opens, exhaustion and reuse')
     for run in range(repeats):
         for script in ('wwild', 'wdefault', 'wover', 'wdraw', 'wgrid', 'wprotect',
                        'wplot', 'w80', 'wstack', 'wscroll', 'wcheck'):
@@ -54,6 +59,7 @@ def test(port, repeats, pause):
         command(port, 'window /w2 size', '62 x 22')
         if usage(port) != initial:
             raise RuntimeError('Shared GP allocation changed after demo cycle')
+    command(port, 'deiniz w2 w3 w4')
     command(port, 'display 1b 24 >/term')
     command(port, 'echo Descriptor reset >/term')
     command(port, 'window /w1 size', '80 x 24')

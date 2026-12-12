@@ -53,7 +53,7 @@ static unsigned shortcut(unsigned keycode,unsigned modifiers)
  if(!(modifiers&0x44)) return 0;
  if(keycode>=58 && keycode<=61) return WM_FIRST+keycode-58;
  switch(keycode) {
- case 43:return modifiers&0x22?WM_PREVIOUS:WM_NEXT;
+ case 43:return modifiers&0x22?WM_BACK:WM_SWITCH;
  case 40:return WM_MAX;
  case 23:return WM_TEXT;
  case 22:return WM_CASCADE;

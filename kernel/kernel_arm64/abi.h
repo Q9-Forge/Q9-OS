@@ -81,6 +81,10 @@ _Static_assert(offsetof(struct q9a_fork_params,params)==24, "fork entry register
 #define Q9A_READ_NOTIFY_CHILD 1U
 #define Q9A_READ_CHILD (-2)
 /* OS-9 I/O service numbers, native AArch64 registers and negative errors. */
+#define Q9A_I_ATTACH 0x80
+#define Q9A_I_DETACH 0x81
+#define Q9A_ATTACH_LOOKUP 0x100U
+#define Q9A_ATTACH_ENSURE 0x200U
 #define Q9A_I_DUP 0x82
 #define Q9A_I_CREATE 0x83
 #define Q9A_I_OPEN 0x84

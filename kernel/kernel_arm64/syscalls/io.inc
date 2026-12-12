@@ -1,10 +1,11 @@
 /* IOMan services and legacy console calls. Case fragment included inside q9a_exception's switch. */
+    case Q9A_I_ATTACH: case Q9A_I_DETACH:
     case Q9A_I_DELETE: case Q9A_I_MAKDIR: case Q9A_I_CREATE: case Q9A_I_CHDIR: case Q9A_I_OPEN: case Q9A_I_DUP: case Q9A_I_CLOSE:
     case Q9A_I_READ: case Q9A_I_WRITE: case Q9A_I_READLN: case Q9A_I_WRITLN:
     case Q9A_I_SEEK: case Q9A_I_GETSTT: case Q9A_I_SETSTT: {
         struct q9a_io_request r = {.service = (uint32_t)operation, .pid = current->pid, .path = a};
         char name[256];
-        if (operation == Q9A_I_DELETE || operation == Q9A_I_MAKDIR || operation == Q9A_I_CREATE || operation == Q9A_I_OPEN || operation == Q9A_I_CHDIR) {
+        if (operation == Q9A_I_ATTACH || operation == Q9A_I_DELETE || operation == Q9A_I_MAKDIR || operation == Q9A_I_CREATE || operation == Q9A_I_OPEN || operation == Q9A_I_CHDIR) {
             if (!user_string(name, (const char *)a, sizeof(name))) { f->x[0] = (uint64_t)-225; break; }
             r.buffer = (uintptr_t)name; r.argument = b;
             if (operation==Q9A_I_CREATE || operation==Q9A_I_MAKDIR) {

@@ -24,16 +24,16 @@ static int close_local(struct state *s, struct process_paths *p, unsigned int lo
         s->reader[system]=0;
         Q9IOMAN_Path *path=&s->paths[system-1];
         struct console_device *console=console_for_backend(s,path->backend);
-        if(console) s->deps.console.cancel(console->manager_state,path->backend_path);
+        if(console) console->binding->ops.cancel(console->manager_state,path->backend_path);
     }
     if(s->references[system]>1) {
         pipe_reference(s,system,-1);p->paths[local]=0;s->references[system]--;return 0;
     }
     s->error=0;
-    Q9IOMAN_Status code=q9ioman_close(&s->manager,system);
-    if(s->error==Q9A_IO_AGAIN || s->error==-250) return s->error;
+    Q9IOMAN_Status code=close_system(s,system);
+    if(code) return s->error?s->error:-(int)q9ioman_status_to_error(code);
     p->paths[local]=0;s->references[system]=0;
-    return s->error?s->error:code?-(int)q9ioman_status_to_error(code):0;
+    return s->error;
 }
 static void cancel_reads(void *ctx, uint32_t pid)
 {
@@ -44,14 +44,14 @@ static void cancel_reads(void *ctx, uint32_t pid)
         clear_chdir_name(s,p);
         if(p->chdir_system) {
             unsigned int old=s->exiting;s->exiting=1;
-            (void)q9ioman_close(&s->manager,p->chdir_system);p->chdir_system=0;s->exiting=old;
+            (void)close_system(s,p->chdir_system);p->chdir_system=0;s->exiting=old;
         }
     }
     for (unsigned int i = 1; i <= PATHS; i++) if (s->reader[i] == pid) {
         s->reader[i] = 0;
         Q9IOMAN_Path *path = &s->paths[i-1];
         struct console_device *console=console_for_backend(s,path->backend);
-        if(console) s->deps.console.cancel(console->manager_state,path->backend_path);
+        if(console) console->binding->ops.cancel(console->manager_state,path->backend_path);
     }
 }
 static void exit_process(void *ctx, uint32_t pid)
@@ -59,7 +59,7 @@ static void exit_process(void *ctx, uint32_t pid)
     struct state *s = ctx; struct process_paths *p = find(s, pid);
     if (!p) return;
     cancel_reads(ctx,pid);if(s->pipe_attached) s->pipe.exit(s->pipe_state,pid);s->exiting=1;
-    if(p->chdir_system) (void)q9ioman_close(&s->manager,p->chdir_system);
+    if(p->chdir_system) (void)close_system(s,p->chdir_system);
     for (unsigned int i = 0; i < 32; i++) if (p->paths[i]) (void)close_local(s, p, i);
     s->exiting=0;s->processes[pid-1]=0;
     release_path_name(s,p->directories[0]);release_path_name(s,p->directories[1]);
@@ -92,9 +92,16 @@ static int fork_process(void *ctx, uint32_t pid, uint32_t parent, const char *in
         if(!p->directories[0]) { s->deps.release(p,sizeof(*p));return -207; }
         p->directories[1]=p->directories[0];p->directories[0]->references++;
     }
+    p->born=++s->births;
     p->pid = pid; s->processes[pid-1]=p;
     if (source) {
         for (unsigned int i = 0; i < inherit_count; i++) { p->paths[i] = source->paths[i]; if (p->paths[i]) { s->references[p->paths[i]]++;pipe_reference(s,p->paths[i],1); } }
+    }
+    /* Capture inherited stdin once, before a shell redirects its own paths
+       for a subsequent fork. A write-only redirection conveys no ownership. */
+    if(p->paths[0]) {
+        struct console_device *c=console_for_backend(s,s->paths[p->paths[0]-1].backend);
+        if(c && c->session) p->terminal=(unsigned)(c-s->consoles)+1;
     }
     return 0;
 }

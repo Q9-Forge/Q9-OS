@@ -1,6 +1,7 @@
-/* Four independent text and graphics surfaces. Only the display backend touches pixels. */
+/* Independent text and graphics surfaces. Only the display backend touches pixels. */
 #include "window.h"
 #include "abi.h"
+#include "io.h"
 #include "graphics.h"
 #include "drivers/native.h"
 
@@ -11,7 +12,10 @@ struct window {
     unsigned col, row, fg, bg, border, visible, reverse, style, hidden;
     unsigned pointer, font, prefix, command, need, used;
     struct q9a_window_defaults initial;
-    unsigned ended, depth;
+    unsigned ended, detached, depth, minimized, maximized, owner, closing, gain, muted;
+    unsigned char program[12];
+    struct rect normal;
+    uint64_t generation;
     struct rect area;
     struct {
         struct rect area, box;
@@ -27,11 +31,14 @@ struct window {
 };
 static struct window windows[WM_COUNT];
 static struct q9a_console_devices devices;
+static unsigned return_columns;
 static unsigned cols, rows, focus, layout, previous, started, native_cols, native_rows;
 static unsigned blink_off, has_blink;
 static struct rect saved[WM_COUNT];
 static unsigned saved_hidden[WM_COUNT];
-static unsigned order[WM_COUNT];
+static unsigned order[WM_COUNT], units = WM_BASE;
+static uint64_t switch_until, clock_ms;
+static unsigned across(void) { return units > WM_BASE ? 6 : WM_ACROSS; }
 enum { GRID, HORIZONTAL, VERTICAL, DEVELOPMENT, FULL, CUSTOM, MOSAIC };
 static const uint32_t defaults[16] = {0x000000, 0x2040b0, 0x20b040, 0x20b0b0, 0xc03030, 0xb040b0,
                                       0xc09030, 0xdddddd, 0x686868, 0x5080ff, 0x50ff70, 0x50ffff,
@@ -70,7 +77,7 @@ static void span(unsigned x, unsigned y, unsigned count, const struct wm_cell *c
 }
 static int shown(unsigned id)
 {
-    if (windows[id].hidden || windows[id].ended)
+    if (id >= units || windows[id].detached || windows[id].hidden || windows[id].ended)
         return 0;
     if (layout == FULL)
         return id == focus;
@@ -79,6 +86,20 @@ static int shown(unsigned id)
     if (layout == DEVELOPMENT)
         return id != 3;
     return 1;
+}
+/* Title positions are shared by hit testing and the compositor. */
+static unsigned button(unsigned id, unsigned x)
+{
+    struct window *w = &windows[id];
+    if (layout != CUSTOM || w->box.w < 14) return 0;
+    unsigned right = w->box.w - x;
+    if (right == 3 && id) return w->closing ? '?' : 'X';
+    if (right == 5) return '_';
+    if (w->box.w < 24) return 0;
+    if (right == 7) return w->muted ? 'M' : 'V';
+    if (right == 9) return '+';
+    if (right == 11) return '-';
+    return 0;
 }
 static void paint(unsigned id, unsigned y, unsigned left, unsigned right)
 {
@@ -94,14 +115,23 @@ static void paint(unsigned id, unsigned y, unsigned left, unsigned right)
             if (!x || x == b.w - 1)
                 edges |= (y ? WM_LINE_N : 0) | (y + 1 < b.h ? WM_LINE_S : 0);
             line[x] = (struct wm_cell){' ', color, edges};
-            if (!y && b.w >= 7 && x > 0 && x < 6) {
+            unsigned char *title = w->title[0] ? w->title : w->program;
+            unsigned control = !y ? button(id,x) : 0;
+            if (control)
+                line[x] = (struct wm_cell){control, control=='X'||control=='?' ? 12 : color, 0};
+            else if (!y && layout==CUSTOM && b.w>=32 && x+15>=b.w && x+13<=b.w) {
+                unsigned n=w->muted?0:w->gain;
+                unsigned divisor=x+15==b.w?100:x+14==b.w?10:1;
+                line[x]=(struct wm_cell){'0'+n/divisor%10,color,0};
+            } else if (!y && b.w >= 7 && x > 0 && x < 6) {
                 unsigned unit = id + 1;
                 char label[] = "  /w  ";
                 label[4] = '0' + (unit < 10 ? unit : unit / 10);
                 if (unit >= 10) label[5] = '0' + unit % 10;
                 line[x] = (struct wm_cell){label[x], color, 0};
-            } else if (!y && x >= 7 && x < 19 && x+1 < b.w && w->title[x-7])
-                line[x] = (struct wm_cell){w->title[x-7], color, 0};
+            } else if (!y && x >= 7 && x < 19 && x+1 < b.w && title[x-7] &&
+                       (layout!=CUSTOM || x+(b.w>=24?12:6)<b.w))
+                line[x] = (struct wm_cell){title[x-7], color, 0};
         } else {
             line[x] = w->text[y - inset()][x - inset()];
             if (blink_off && (line[x].style & WM_BLINK))
@@ -126,6 +156,32 @@ static void map_row(uint8_t *owner, unsigned r)
             for (unsigned x = b.x; x < b.x + b.w; ++x)
                 owner[x] = id;
     }
+}
+static unsigned task_at(unsigned x)
+{
+    if (layout != CUSTOM || switch_until) return WM_COUNT;
+    unsigned n=0;
+    for (unsigned i=0;i<units;i++)
+        if (windows[i].minimized && n++ == x/5) return i;
+    return WM_COUNT;
+}
+/* A transient switcher shares the task strip. Composite it last so
+ * background writes cannot erase it. */
+static void task_strip(void)
+{
+    if (!switch_until && layout!=CUSTOM) return;
+    struct wm_cell strip[WM_COLS];
+    unsigned n=0, step=cols/units;
+    if (step>5 || !switch_until) step=5;
+    for (unsigned i=0;i<units;i++) {
+        struct window *w=&windows[i];
+        if (switch_until ? (w->hidden && !w->minimized) : !w->minimized) continue;
+        unsigned attr=i==focus ? 0xb0 : 0x1f;
+        char label[]={' ','w','0'+(i+1)/10,'0'+(i+1)%10,' '};
+        for (unsigned j=0;j<step && n<cols;j++)
+            strip[n++]=(struct wm_cell){label[step<4 ? 2+j : j],attr,0};
+    }
+    if(n) span(0,rows-1,n,strip,defaults,0);
 }
 static void compose(unsigned x, unsigned y, unsigned wide, unsigned high, unsigned only)
 {
@@ -173,6 +229,7 @@ static void compose(unsigned x, unsigned y, unsigned wide, unsigned high, unsign
             q9a_driver_call(&devices.output, Q9D_RASTER, (uintptr_t)&run, sizeof(run));
         }
     }
+    if (y+high>=rows) task_strip();
 }
 static void damage(unsigned x, unsigned y, unsigned wide, unsigned high)
 {
@@ -283,6 +340,8 @@ static void place(struct window *w, struct rect box)
 }
 static void arrange(unsigned mode)
 {
+    if (mode != CUSTOM) return_columns=0;
+    if (mode != FULL && mode != CUSTOM) switch_until=0;
     if (mode <= DEVELOPMENT && focus >= 4)
         focus = 0;
     if (mode != FULL && (cols != native_cols || rows != native_rows)) {
@@ -304,13 +363,16 @@ static void arrange(unsigned mode)
         }
     unsigned half = cols / 2, mid = rows / 2;
     layout = mode;
+    unsigned count=across();
     for (unsigned i = 0; i < WM_COUNT; i++) {
         struct window *w = &windows[i];
+        if (mode!=CUSTOM && mode!=FULL) w->minimized=w->maximized=0;
         if (mode == MOSAIC) {
-            unsigned col = i % WM_ACROSS, row = i / WM_ACROSS;
+            if (i>=units) { w->hidden=1; continue; }
+            unsigned col = i % count, row = i / count;
             unsigned x = col * cols / WM_ACROSS, y = row * rows / WM_DOWN_COUNT;
-            w->hidden = w->ended = 0;
-            place(w, (struct rect){x, y, (col+1)*cols/WM_ACROSS-x, (row+1)*rows/WM_DOWN_COUNT-y});
+            w->hidden = w->ended = w->detached;
+            place(w, (struct rect){x, y, (col+1)*cols/count-x, (row+1)*rows/WM_DOWN_COUNT-y});
             continue;
         }
         if (mode <= DEVELOPMENT)
@@ -344,13 +406,14 @@ static void cascade(void)
     if (layout == FULL)
         arrange(GRID);
     layout = CUSTOM;
-    unsigned dx = cols / 6, dy = rows / 5;
-    unsigned wide = cols - (WM_ACROSS-1)*dx;
+    unsigned count=across(), dx = cols / (count+1), dy = rows / 5;
+    unsigned wide = cols - (count-1)*dx;
     unsigned high = rows - (WM_DOWN_COUNT-1)*dy;
     for (unsigned i = 0; i < WM_COUNT; i++) {
         order[i] = i;
-        windows[i].hidden = windows[i].ended;
-        place(&windows[i], (struct rect){i%WM_ACROSS*dx, i/WM_ACROSS*dy, wide, high});
+        windows[i].minimized=windows[i].maximized=0;
+        windows[i].hidden = windows[i].ended || i>=units;
+        place(&windows[i], (struct rect){i%count*dx, (i% (count*4))/count*dy, wide, high});
     }
     for (unsigned i = WM_COUNT; i; --i)
         if (!windows[i-1].hidden) {
@@ -364,20 +427,21 @@ static void raise_window(unsigned id)
     focus = id;
     if (layout == DEVELOPMENT && id == 3)
         layout = GRID;
-    windows[id].hidden = 0;
+    windows[id].hidden = windows[id].minimized = 0;
     unsigned j = 0;
     for (unsigned i = 0; i < WM_COUNT; i++)
         if (order[i] != id)
             order[j++] = order[i];
     order[j] = id;
 }
-static void restore_window(unsigned id);
+static void restore_window(unsigned id, int activate);
 static void select_window(unsigned id)
 {
+    if (windows[id].detached) return;
     if (id >= 4 && layout <= DEVELOPMENT)
         arrange(MOSAIC);
     if (windows[id].ended) {
-        restore_window(id);
+        restore_window(id, 1);
         return;
     }
     unsigned old = focus;
@@ -386,8 +450,10 @@ static void select_window(unsigned id)
                       ((layout == HORIZONTAL || layout == VERTICAL) && id / 2 == old / 2);
     if (id == old && !windows[id].hidden && order[WM_COUNT - 1] == id)
         return;
+    int minimized=windows[id].minimized;
     raise_window(id);
-    if (same_layout)
+    if (minimized) redraw();
+    else if (same_layout)
         repaint_focus(old);
     else
         arrange(layout);
@@ -404,7 +470,7 @@ static void screen_mode(unsigned columns)
 }
 /* Device defaults survive DWEnd, like CoWin IT.VAL/IT.STY. SCF owns
  * the open paths and their options independently of this display state. */
-static void restore_window(unsigned id)
+static void restore_window(unsigned id, int activate)
 {
     struct window *w = &windows[id];
     struct q9a_window_defaults d = w->initial;
@@ -426,21 +492,33 @@ static void restore_window(unsigned id)
         screen_mode(d.width);
     } else {
         if (layout == FULL) {
-            unsigned hidden[WM_COUNT];
+            unsigned hidden[WM_COUNT], original = cols;
             for (unsigned i = 0; i < WM_COUNT; ++i)
                 hidden[i] = windows[i].hidden;
             arrange(GRID);
             for (unsigned i = 0; i < WM_COUNT; ++i)
                 windows[i].hidden = hidden[i];
+            if (!focus) return_columns = original;
         }
         w->box = (struct rect){d.x, d.y, d.width, d.height};
+        /* Opening a redirect must leave keyboard input with the shell. */
+        unsigned old = focus;
         raise_window(id);
-        arrange(CUSTOM);
+        if (!activate && !windows[old].hidden) focus = old;
+        arrange(!activate && layout == MOSAIC ? MOSAIC : CUSTOM);
     }
 }
 static void action(unsigned key)
 {
-    if (key >= WM_FIRST && key < WM_NEXT)
+    if (key==WM_SWITCH || key==WM_BACK) {
+        unsigned id=focus;
+        do {
+            id=(id+(key==WM_SWITCH?1:units-1))%units;
+        } while(id!=focus && windows[id].hidden && !windows[id].minimized);
+        switch_until=clock_ms ? clock_ms+850 : 0;
+        select_window(id);
+        if (switch_until) damage(0,rows-1,cols,1);
+    } else if (key >= WM_FIRST && key < WM_NEXT)
         select_window(key - WM_FIRST);
     else if (key == WM_NEXT || key == WM_PREVIOUS) {
         unsigned id = focus;
@@ -481,10 +559,11 @@ static void action(unsigned key)
     } else if (key >= WM_LEFT && key <= WM_DOWN) {
         unsigned id = focus;
         if (layout == MOSAIC) {
-            if (key == WM_LEFT && id % WM_ACROSS) --id;
-            if (key == WM_RIGHT && id % WM_ACROSS != WM_ACROSS-1) ++id;
-            if (key == WM_UP && id >= WM_ACROSS) id -= WM_ACROSS;
-            if (key == WM_DOWN && id + WM_ACROSS < WM_COUNT) id += WM_ACROSS;
+            unsigned count=across();
+            if (key == WM_LEFT && id % count) --id;
+            if (key == WM_RIGHT && id % count != count-1 && id+1<units) ++id;
+            if (key == WM_UP && id >= count) id -= count;
+            if (key == WM_DOWN && id + count < units) id += count;
         } else if (layout == HORIZONTAL || layout == VERTICAL)
             id ^= 1;
         else if (key == WM_LEFT)
@@ -649,6 +728,7 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
             if (layout == FULL)
                 arrange(GRID);
             layout = CUSTOM;
+            w->maximized=0;
             w->box = b;
             w->fg = a[5];
             w->bg = a[6];
@@ -664,6 +744,11 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
             return;
         case 0x24:
             reset_area(w);
+            if (transfers[id].pending) release(transfers[id].pending);
+            transfers[id]=(struct transfer){0};
+            surfaces[id].remaining=0;
+            w->prefix=w->used=w->need=0;
+            w->minimized=w->maximized=w->closing=0;
             w->ended = w->hidden = 1;
             w->head = w->tail = 0;
             surfaces[id].mode = 0;
@@ -802,7 +887,7 @@ static void write_byte(unsigned id, unsigned char c, struct text_damage *d)
 {
     struct window *w = &windows[id];
     if (w->ended)
-        restore_window(id);
+        restore_window(id, 1);
     unsigned x = w->col, y = w->row, all = 0, control = w->prefix;
     if (w->prefix) {
         if (!w->need) {
@@ -996,6 +1081,7 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
                 i ? 255 : 2, i & 1 ? cols / 2 : 0, i & 2 ? rows / 2 : 0,
                 i ? cols / 2 : 80, i ? rows / 2 : 24, 15, 0, 11, 0, 0xcc01};
             w->scale = 1;
+            w->gain=100;
             w->pointer = 0xcc01;
             w->fg = 15;
             w->border = 11;
@@ -1026,6 +1112,11 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
     if (op == Q9D_GP_LIST)
         return list_buffers((void *)a, b);
     if (op == Q9D_POLL) {
+        clock_ms=b;
+        if (switch_until && b>=switch_until) {
+            switch_until=0;
+            damage(0,rows-1,cols,1);
+        }
         poll_input();
         poll_mouse(b);
         if (has_blink && a != blink_off) {
@@ -1041,6 +1132,53 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
     if (b >= WM_COUNT)
         return -1;
     struct window *w = &windows[b];
+    if (op == Q9D_SESSION) {
+        struct q9a_session *session=(void *)a;
+        if (!session) return -225;
+        session->volume=w->muted?0:w->gain;
+        if (w->closing && w->closing==session->pid && w->generation==session->generation && b && session->pid>1) {
+            session->signal=Q9A_S_QUIT;
+            w->closing=0;
+        }
+        unsigned changed=w->owner!=session->pid || w->generation!=session->generation;
+        for(unsigned i=0;!changed && session->program && i<sizeof w->program;i++) {
+            changed=w->program[i]!=(unsigned char)session->program[i];
+            if (!session->program[i]) break;
+        }
+        if (changed) {
+            w->generation=session->generation;
+            w->owner=session->pid;
+            w->closing=0;
+            const char *name=session->program;
+            for(unsigned i=0;i<sizeof w->program;i++)
+                w->program[i]=name && *name ? *name++ : 0;
+            if (inset() && shown(b)) damage(w->box.x,w->box.y,w->box.w,1);
+        }
+        return 0;
+    }
+    if (op == Q9D_WINDOW_END) {
+        /* Device termination is stronger than DWEnd. Drop incomplete
+           uploads and UI state. The physical display belongs to /term. */
+        if (!b) return -225;
+        w->detached=1;
+        escape(b,27,0x24);
+        struct q9a_window_defaults initial=w->initial;
+        struct rect box=w->box;
+        for (unsigned i=0; i<sizeof(*w); ++i) ((unsigned char *)w)[i]=0;
+        w->initial=initial;
+        w->box=box;
+        w->hidden=w->ended=w->detached=1;
+        w->gain=100;
+        reset_palette(w);
+        while(units>WM_BASE && windows[units-1].detached) units--;
+        if (return_columns && !focus) {
+            unsigned i=1;
+            while (i<units && windows[i].hidden) ++i;
+            if (i==units) screen_mode(return_columns);
+        }
+        sync_pointer();
+        return 0;
+    }
     if (op == Q9D_WINDOW_DEFAULTS) {
         if (!a)
             return -225;
@@ -1048,11 +1186,15 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
         if (d.type == 255 && (d.x + d.width > native_cols || d.y + d.height > native_rows ||
                               d.width < 4 || d.height < 3))
             return -225;
+        if (b>=units) {
+            units=b+1;
+            w->hidden=1;
+        }
         w->initial = d;
-        if (!b)
-            restore_window(b);
-        else if (w->hidden)
-            w->ended = 1;
+        int reopen=w->detached;
+        w->detached=0;
+        if (!b || reopen || w->hidden || w->ended)
+            restore_window(b, 0);
         return 0;
     }
     if (op == Q9D_WRITE) {

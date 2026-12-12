@@ -8,7 +8,7 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
     if(retry) { current->last_service=frame->x[8];current->service_token=current->io_request.token;current->io_pending=0; }
     if (q9k64_is_syscall(syndrome) && !retry) {
         current->calls++;current->service_token=current->calls; current->last_service = frame->x[8];
-        if (frame->x[8] == Q9A_READ || frame->x[8] == Q9A_WRITE || (frame->x[8] >= Q9A_I_DUP && frame->x[8] <= Q9A_I_CLOSE)) current->io_calls++;
+        if (frame->x[8] == Q9A_READ || frame->x[8] == Q9A_WRITE || (frame->x[8] >= Q9A_I_ATTACH && frame->x[8] <= Q9A_I_CLOSE)) current->io_calls++;
     }
     struct frame original=*frame;
     current->frame = original;

@@ -52,8 +52,9 @@ process path exhaustion/exit cleanup, file `dump` and foreign-module `ident`.
 Existing core host tests remain under `make -C ioman test`.
 
 Descriptor source and format: [term](../../driver/scf/scpl011/desc/README.md).
-The current device table supports one attached SCF device and one RFM device; attaching additional
-SCF logical units and dynamically detaching devices remain future work.
+SCF devices attach on demand. IOMan releases a logical device after the last path and
+explicit attachment go away. The diagnostic console stays attached. Shared physical
+drivers and system mounts have separate lifetimes.
 
 SCF path-option GetStt/SetStt and `tmode` are now supported. Updates are atomic,
 validated and rejected while a read is pending. Lazy descriptor attachment is

@@ -10,6 +10,10 @@ to overwrite an existing file. Use `play &` to run it alongside another applicat
 
 ## Path contract
 
+Streams opened by a program inherit its terminal group. The title bar
+adjusts group gain independently of a program’s stream volume. Muting
+still drains queued frames so playback timing is preserved.
+
 Open `/snd` in mode 2. Each open gets an independent stream. Duplicated and
 inherited paths share that stream. Write whole frames using I$Write in
 blocks up to 4096 bytes. The default is 48000 Hz stereo at 100 percent.
@@ -35,7 +39,7 @@ remain in the hardware queue for about 60 ms.
 
 IOMan resolves the kind 3 sound descriptor on first open. The `sndfm`
 file manager connects `sndmix` and the selected driver. The mixer handles
-four 4096-frame queues, integer rate conversion by sample repetition,
+32 independent 4096-frame queues, integer rate conversion by sample repetition,
 gain and saturating addition. It outputs 480 stereo frames per block.
 The scheduler polls the manager through the existing IOMan poll callback.
 

@@ -1,3 +1,4 @@
+iniz -k w2 w3 w4
 window /w1 grid
 display 1b 71 00 1b 30 1b 32 0f 1b 33 01 0c <>/w1
 echo Q9   /w1   Text and attributes <>/w1

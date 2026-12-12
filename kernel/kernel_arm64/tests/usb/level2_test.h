@@ -3,7 +3,7 @@ static void level2_test(void)
 {
     assert(!window_command("/w1 mosaic"));
     assert(!window_command("/w19 title SQ2"));
-    for (unsigned i=0; i<WM_COUNT; ++i) {
+    for (unsigned i=0; i<WM_BASE; ++i) {
         struct rect b = windows[i].box;
         assert(shown(i) && b.w >= 25 && b.h == 12);
         for (unsigned y=b.y;y<b.y+b.h;y++)
@@ -22,7 +22,7 @@ static void level2_test(void)
     SEND(18, "\033\161\001\033\163\012\033\172");
     hot(22);
     assert(layout==CUSTOM && focus==19 && surfaces[18].front[0]==10);
-    for (unsigned i=0; i<WM_COUNT; i++)
+    for (unsigned i=0; i<WM_BASE; i++)
         assert(owners[windows[i].box.y][windows[i].box.x+4]==i);
     assert(owners[30][90]==19);
     assert(!window_command("/w19 select") && owners[30][90]==18);

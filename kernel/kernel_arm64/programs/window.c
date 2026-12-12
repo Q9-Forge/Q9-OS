@@ -120,6 +120,6 @@ int q9a_program(const char *args)
     }
     return call3(Q9A_I_WRITE, path, (uintptr_t)cmd, len).value == len ? 0 : 1;
 usage:
-    put("window [/w1..20] [select|size|title name|mouse|text|g1|g2|cascade|mosaic|grid|horizontal|vertical|dev|128|80|40|x y w h]\r\n");
+    put("window [/w1..24] [select|size|title name|mouse|text|g1|g2|cascade|mosaic|grid|horizontal|vertical|dev|128|80|40|x y w h]\r\n");
     return 1;
 }

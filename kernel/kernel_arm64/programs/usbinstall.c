@@ -85,10 +85,10 @@ static int install_file(const char *header)
               ((equal(target+len-3,".z3") && component(target+6,len-9)) ||
                (len>10 && equal(target+len-4,".agi") && component(target+6,len-10)))) {
         copy(parent,"/dd/GAMES");copy(name,target+6);
-    } else if(equal(target,"SYS/CURSORS/arrow.cur") || equal(target,"SYS/CURSORS/resize.cur") || (len>14 && target[0]=='S' && target[1]=='Y' && target[2]=='S' && target[3]=='/' &&
+    } else if(equal(target,"SYS/CURSORS/arrow.cur") || equal(target,"SYS/CURSORS/resize.cur") || equal(target,"SYS/CURSORS/edges.cur") || (len>14 && target[0]=='S' && target[1]=='Y' && target[2]=='S' && target[3]=='/' &&
               target[4]=='F' && target[5]=='O' && target[6]=='N' && target[7]=='T' &&
               target[8]=='S' && target[9]=='/' && equal(target+len-4,".fnt") && component(target+10,len-14))) {
-        if(equal(target,"SYS/CURSORS/arrow.cur") || equal(target,"SYS/CURSORS/resize.cur")) {
+        if(equal(target,"SYS/CURSORS/arrow.cur") || equal(target,"SYS/CURSORS/resize.cur") || equal(target,"SYS/CURSORS/edges.cur")) {
             copy(parent,"/dd/SYS/CURSORS");copy(name,target+12);
         } else {
             copy(parent,"/dd/SYS/FONTS");copy(name,target+10);

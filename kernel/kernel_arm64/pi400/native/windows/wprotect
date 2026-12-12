@@ -1,3 +1,4 @@
+iniz -k w2
 window /w1 grid
 display 1b 71 00 1b 33 01 1b 32 0f 0c 1b 36 01 <>/w1
 echo Protected while /w2 tries to overlap <>/w1

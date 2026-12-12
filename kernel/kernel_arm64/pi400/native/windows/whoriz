@@ -1,3 +1,4 @@
+iniz -k w2
 window /w1 horizontal
 echo Upper pane - Alt-F1 <>/w1
 echo Lower pane - Alt-F2 <>/w2

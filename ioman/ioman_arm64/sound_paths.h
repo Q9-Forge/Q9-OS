@@ -6,7 +6,8 @@ static Q9IOMAN_Status sound_open(void *ctx, const char *name, Q9IOMAN_u16 mode, 
         return status(s, -215);
     if (s->creating || mode != 2 || s->opening_mode != 2)
         return Q9IOMAN_E_WRONG_MODE;
-    int n = q9a_driver_call(&s->sound, AUDIO_OPEN, 0, 0);
+    unsigned group=s->caller?s->caller->terminal:0;
+    int n = q9a_driver_call(&s->sound, AUDIO_OPEN, group, group?s->consoles[group-1].gain:100);
     if (n >= 0)
         *path = n;
     return status(s, n);

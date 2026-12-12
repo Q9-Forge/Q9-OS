@@ -26,8 +26,8 @@ int main(void)
 {
     struct audio_links links = {{0, mix}, {0, null_output}};
     assert(!fm(0, Q9D_START, (uintptr_t)&links, sizeof links));
-    for (unsigned i = 0; i < 4; i++)
-        assert(fm(0, AUDIO_OPEN, 0, 0) == i);
+    for (unsigned i = 0; i < AUDIO_PATHS; i++)
+        assert(fm(0, AUDIO_OPEN, i+1, 100) == i);
     assert(fm(0, AUDIO_OPEN, 0, 0) == -200);
     assert(param(AUDIO_SET, 0, Q9A_SS_SND_FORMAT, Q9A_SND_FORMAT(0, 2)) == -225);
     assert(param(AUDIO_SET, 0, Q9A_SS_SND_VOLUME, 101) == -225);
@@ -55,9 +55,18 @@ int main(void)
     assert(frames == 9 * AUDIO_FRAMES);
     assert(fm(0, AUDIO_OPEN, 0, 0) == 1);
     assert(send(1, stereo, 12) == 12 && !param(AUDIO_SET, 1, Q9A_SS_SND_CLEAR, 0));
-    assert(!pending(1) && pending(4) == -201);
+    assert(!pending(1) && pending(AUDIO_PATHS) == -201);
     assert(!param(AUDIO_SET, 2, Q9A_SS_SND_FORMAT, Q9A_SND_FORMAT(44100, 1)));
     assert(send(2, zeros, 882) == 882);
     assert(mix(0, AUDIO_MIX, 0, (uintptr_t)&out) == 480 && !pending(2));
+    assert(!fm(0,AUDIO_GAIN,32,0));
+    assert(send(31,stereo,4)==4 && mix(0,AUDIO_MIX,0,(uintptr_t)&out)==1);
+    assert(!out.samples[0][0] && !pending(31));
+    assert(!fm(0,AUDIO_GAIN,32,50));
+    assert(send(31,stereo,4)==4 && mix(0,AUDIO_MIX,0,(uintptr_t)&out)==1);
+    assert(out.samples[0][0]==15000);
+    for(unsigned i=0;i<AUDIO_PATHS;i++) assert(send(i,stereo,4)==4);
+    assert(mix(0,AUDIO_MIX,0,(uintptr_t)&out)>0 && out.samples[0][0]==32767);
+    puts("PASS 32 streams with independent session gain and muted drain");
     puts("PASS /snd streams, rates, PCM mixing, volume, saturation, backpressure, drain and reuse");
 }

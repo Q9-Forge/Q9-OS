@@ -28,13 +28,11 @@ static int console_available(void *context,const char *name)
     struct state *s=context;
     struct console_device *c=console_named(s,name);
     if(c) {
-        for(unsigned p=0;p<PATHS;p++)
-            if(c->used[p]) return 0;
-        return 1;
+        return !c->binding->holds && !c->binding->paths;
     }
     struct q9a_io_dependencies *deps=&s->deps;
     struct q9a_module_view module={0};
-    if(deps->link_module(deps->module_context,name+1,15,&module)) return 0;
+    if(deps->link_module(deps->module_context,name+1,15,&module)) return -1;
     struct q9a_descriptor d;
     int ok=q9a_descriptor_parse(&module,&d) && !d.count;
     deps->unlink_module(deps->module_context,&module);
@@ -53,9 +51,14 @@ static void local_poll(void *ctx) { (void)ctx; }
 static int local_interrupt(void *ctx,uint32_t id) { (void)ctx;(void)id;return 0; }
 static int attach_device(struct state *s, const char *pathname)
 {
-    return attach_for_open(s,pathname,0);
+    int rc=attach_for_open(s,pathname,0,0);
+    if(!rc) {
+        struct console_device *c=console_named(s,pathname);
+        if(c) { detach_idle(s,c); return -203; }
+    }
+    return rc;
 }
-static int attach_for_open(struct state *s,const char *pathname,char *resolved)
+static int attach_for_open(struct state *s,const char *pathname,char *resolved,int scf_only)
 {
     struct q9a_io_dependencies *deps = &s->deps;
     if (!pathname || pathname[0] != '/' || !deps->link_module || !deps->unlink_module) return -225;
@@ -69,10 +72,15 @@ static int attach_for_open(struct state *s,const char *pathname,char *resolved)
     }
     if(i==1 || (pathname[i] && pathname[i]!='/')) return -215;
     name[i]=0;
+    struct console_device *building=0;
     struct q9a_module_view descriptor={0},manager={0},driver={0};
     if(deps->link_module(deps->module_context,name+1,15,&descriptor)) return -221;
     if(!q9a_desc_range(descriptor.entry,72,descriptor.name)) goto invalid;
     unsigned int kind=q9a_read16(descriptor.image+descriptor.entry+12);
+    if(scf_only && kind!=0) {
+        deps->unlink_module(deps->module_context,&descriptor);
+        return -208;
+    }
     if(kind==3) {
         int n=sound_attach(s,name,&descriptor);
         if(n) deps->unlink_module(deps->module_context,&descriptor);
@@ -86,26 +94,51 @@ static int attach_for_open(struct state *s,const char *pathname,char *resolved)
                deps->link_module(deps->module_context,config.driver,14,&driver) ||
                !callable(&driver,(uintptr_t)driver.image+driver.entry)) goto invalid;
             unsigned index=config.count;
+            struct q9a_instance_request instance={0};
             struct q9a_device_environment env={.descriptor=&descriptor,.context=s,
-                .available=console_available,.selection=&index};
+                .available=console_available,.selection=&index,.instance=&instance};
             q9a_char_init select=(q9a_char_init)(uintptr_t)(driver.image+driver.entry);
             int rc=select(0,0,&config.device,0,&env);
-            if(!rc) {
-                if(index>=config.count) goto invalid;
-                const char *next=(const char *)descriptor.image+config.candidates;
-                for(unsigned j=0;j<index;j++) while(*next++) {}
-                resolved[0]='/';
-                unsigned n=1;
-                while((resolved[n++]=*next++)) {} /* validated by descriptor_parse */
+            if(!rc && instance.name[0]) {
+                /* The selector supplies identity. SCF still copies the template's options. */
+                if(instance.name[0]!='/' || !instance.name[1] || instance.name[32]) goto invalid;
+                for(unsigned j=1;instance.name[j];j++) {
+                    char ch=instance.name[j];
+                    if((ch<'a'||ch>'z') && (j==1||ch<'0'||ch>'9')) goto invalid;
+                }
+                memcpy(name,instance.name,sizeof name);
+                memcpy(resolved,name,sizeof name);
+                if(console_named(s,name)) {
+                    deps->unlink_module(deps->module_context,&driver);
+                    deps->unlink_module(deps->module_context,&descriptor);
+                    return 0;
+                }
+                config.device.port=instance.port;
+                deps->unlink_module(deps->module_context,&driver);
+                driver=(struct q9a_module_view){0};
+            } else {
+                if(!rc) {
+                    if(index>=config.count) goto invalid;
+                    const char *next=(const char *)descriptor.image+config.candidates;
+                    for(unsigned j=0;j<index;j++) while(*next++) {}
+                    resolved[0]='/';
+                    unsigned n=1;
+                    while((resolved[n++]=*next++)) {} /* validated by descriptor_parse */
+                }
+                deps->unlink_module(deps->module_context,&driver);
+                deps->unlink_module(deps->module_context,&descriptor);
+                return rc ? rc : attach_for_open(s,resolved,0,scf_only);
             }
-            deps->unlink_module(deps->module_context,&driver);
-            deps->unlink_module(deps->module_context,&descriptor);
-            return rc ? rc : attach_device(s,resolved);
         }
         unsigned int slot;
         for(slot=0;slot<CONSOLES && s->consoles[slot].attached;slot++) { }
         if(slot==CONSOLES) goto invalid;
         struct console_device *console=&s->consoles[slot];
+        building=console;
+        struct console_binding *binding=deps->allocate(sizeof(*binding));
+        if(!binding) goto invalid;
+        memset(binding,0,sizeof(*binding));
+        console->binding=binding;
         if(deps->link_module(deps->module_context,config.manager,13,&manager) ||
             deps->link_module(deps->module_context,config.driver,14,&driver)) goto invalid;
         if(!callable(&manager,(uintptr_t)manager.image+manager.entry) || !callable(&driver,(uintptr_t)driver.image+driver.entry)) goto invalid;
@@ -115,24 +148,32 @@ static int attach_for_open(struct state *s,const char *pathname,char *resolved)
         if(!console->driver_state || !console->manager_state) goto invalid;
         q9a_char_init init_driver=(q9a_char_init)(uintptr_t)(driver.image+driver.entry);
         struct q9a_device_environment environment={&descriptor,s,native_acquire,native_quiesce,
-            deps->services,deps->boot_context,console->alias,0,0};
+            deps->services,deps->boot_context,console->alias,0,0,0,&console->session,&binding->terminate};
         struct q9a_char_ops chars={0};
         if(init_driver(console->driver_state,console->driver_size,&config.device,&chars,&environment) || chars.abi!=Q9A_IO_ABI ||
             chars.state!=console->driver_state || !callable(&driver,(uintptr_t)chars.read) || !callable(&driver,(uintptr_t)chars.write) ||
+            (binding->terminate && !callable(&driver,(uintptr_t)binding->terminate)) ||
+            (console->session && !callable(&driver,(uintptr_t)console->session)) ||
             (chars.control && !callable(&driver,(uintptr_t)chars.control)) ||
             (chars.get_status && !callable(&driver,(uintptr_t)chars.get_status)) ||
             (chars.write_span && !callable(&driver,(uintptr_t)chars.write_span))) goto invalid;
         q9a_scf_init init_manager=(q9a_scf_init)(uintptr_t)(manager.image+manager.entry);
-        if(init_manager(console->manager_state,Q9A_SCF_STATE_SIZE,&chars,&config.path,&config.unit,&deps->console) ||
-            deps->console.abi!=Q9A_IO_ABI || !callable(&manager,(uintptr_t)deps->console.open) ||
-            !callable(&manager,(uintptr_t)deps->console.read) || !callable(&manager,(uintptr_t)deps->console.write) ||
-            !callable(&manager,(uintptr_t)deps->console.close) || !callable(&manager,(uintptr_t)deps->console.getstat) ||
-            !callable(&manager,(uintptr_t)deps->console.cancel) || !callable(&manager,(uintptr_t)deps->console.setstat)) goto invalid;
+        if(init_manager(console->manager_state,Q9A_SCF_STATE_SIZE,&chars,&config.path,&config.unit,&binding->ops) ||
+            binding->ops.abi!=Q9A_IO_ABI || !callable(&manager,(uintptr_t)binding->ops.open) ||
+            !callable(&manager,(uintptr_t)binding->ops.read) || !callable(&manager,(uintptr_t)binding->ops.write) ||
+            !callable(&manager,(uintptr_t)binding->ops.close) || !callable(&manager,(uintptr_t)binding->ops.getstat) ||
+            !callable(&manager,(uintptr_t)binding->ops.cancel) || !callable(&manager,(uintptr_t)binding->ops.setstat)) goto invalid;
         for(i=0;name[i];i++) console->name[i]=name[i]; console->name[i]=0;
-        console->chars=chars;
+        console->chars=chars;console->gain=100;
         console->mode=config.device.mode;
         if(q9ioman_register_backend(&s->manager,console->name,&console->backend,console)) goto invalid;
-        console->attached=1;s->console_count++;
+        binding->descriptor=descriptor;
+        binding->manager=manager;
+        binding->driver=driver;
+        if(!++s->next_handle) ++s->next_handle;
+        binding->handle=s->next_handle;
+        console->attached=1;
+        if(slot>=s->console_count) s->console_count=slot+1;
     } else if(kind==2) {
         struct q9a_pipe_descriptor config;
         if(s->pipe_attached || !q9a_pipe_descriptor_parse(&descriptor,&config)) goto invalid;
@@ -231,7 +272,52 @@ static int attach_for_open(struct state *s,const char *pathname,char *resolved)
     } else goto invalid;
     return 0;
 invalid:
+    if(building) release_console(s,building);
     if(driver.image) deps->unlink_module(deps->module_context,&driver);
     if(manager.image) deps->unlink_module(deps->module_context,&manager);
     deps->unlink_module(deps->module_context,&descriptor); return -205;
+}
+
+/* Persistent SCF attachments are separate from local path references.
+ * Handles are opaque integers, never a pointer to the EL1 device table. */
+static int64_t device_reference(struct state *s,const struct q9a_io_request *r)
+{
+    if(r->service==Q9A_I_DETACH) {
+        for(unsigned i=0;i<s->console_count;i++) {
+            struct console_device *c=&s->consoles[i];
+            if(!c->attached || c->binding->handle!=r->path) continue;
+            if(!c->binding->holds) return -221;
+            c->binding->holds--;
+            detach_idle(s,c);
+            return 0;
+        }
+        return -221;
+    }
+    const char *p=(const char *)r->buffer;
+    if(!p || (r->argument>3 && r->argument!=Q9A_ATTACH_ENSURE && r->argument!=Q9A_ATTACH_LOOKUP))
+        return -225;
+    if(*p=='/') ++p;
+    char name[33]={'/'};
+    unsigned n=1;
+    while(*p) {
+        char ch=*p++;
+        if(ch>='A' && ch<='Z') ch+='a'-'A';
+        if(n>=sizeof(name)-1 || ((ch<'a'||ch>'z') && (n==1||ch<'0'||ch>'9'))) return -215;
+        name[n++]=ch;
+    }
+    if(n==1) return -215;
+    struct console_device *c=console_named(s,name);
+    for(unsigned i=0;!c && i<s->console_count;i++)
+        if(s->consoles[i].attached && same_text(s->consoles[i].alias,name)) c=&s->consoles[i];
+    if(r->argument==Q9A_ATTACH_LOOKUP)
+        return c && c->binding->holds ? (int64_t)c->binding->handle : -221;
+    if(!c) {
+        int error=attach_for_open(s,name,name,1);
+        if(error) return error;
+        c=console_named(s,name);
+        if(!c) return -208;
+    }
+    if(c->binding->holds==UINT32_MAX) return -250;
+    if(!c->binding->holds || r->argument!=Q9A_ATTACH_ENSURE) ++c->binding->holds;
+    return c->binding->handle;
 }

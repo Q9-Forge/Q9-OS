@@ -56,12 +56,23 @@ static int pointer_grid(void)
     drag = WM_COUNT;
     return 1;
 }
-static int resize_corner(unsigned id, unsigned x, unsigned y)
+enum { LEFT_EDGE=1, RIGHT_EDGE=2, TOP_EDGE=4, BOTTOM_EDGE=8 };
+static unsigned resize_corner(unsigned id, unsigned x, unsigned y)
 {
-    if (layout != CUSTOM || id >= WM_COUNT || windows[id].depth)
+    if (layout!=CUSTOM || id>=units || windows[id].depth || windows[id].maximized)
         return 0;
-    struct rect b = windows[id].box;
-    return x + 1 == b.x + b.w && y + 1 == b.y + b.h;
+    struct rect b=windows[id].box;
+    unsigned edge=x==b.x ? LEFT_EDGE : x+1==b.x+b.w ? RIGHT_EDGE : 0;
+    if (y+1==b.y+b.h) edge|=BOTTOM_EDGE;
+    /* The top four pixels resize. The rest of the title bar moves. */
+    if (y==b.y && (edge || (mouse.y%ch<4 && !button(id,x-b.x)))) edge|=TOP_EDGE;
+    return edge;
+}
+static unsigned resize_key(unsigned edge)
+{
+    if (!(edge & 3)) return 0xcc04;
+    if (!(edge & 12)) return 0xcc03;
+    return edge==6 || edge==9 ? 0xcc05 : 0xcc02;
 }
 static void sync_pointer(void)
 {
@@ -76,8 +87,9 @@ static void sync_pointer(void)
         b = lookup(id < WM_COUNT ? windows[id].pointer : 0xcc01);
         if (b && b->format != 0x86)
             b = 0;
-        if (b && (drag < WM_COUNT ? resizing : resize_corner(id, x / cw, y / ch))) {
-            struct buffer *cursor = lookup(0xcc02);
+        unsigned edge=drag < WM_COUNT ? resizing : resize_corner(id, x / cw, y / ch);
+        if (b && edge) {
+            struct buffer *cursor = lookup(resize_key(edge));
             if (cursor && cursor->format == 0x86) {
                 b = cursor;
                 x = x > b->width/2 ? x - b->width/2 : 0;
@@ -108,8 +120,18 @@ static void drag_window(unsigned x, unsigned y)
         unsigned min_h = w->area.y + w->area.h + 2;
         if (min_w < 4) min_w = 4;
         if (min_h < 3) min_h = 3;
-        next.w = x + 1 < old.x + min_w ? min_w : x + 1 - old.x;
-        next.h = y + 1 < old.y + min_h ? min_h : y + 1 - old.y;
+        if (resizing&LEFT_EDGE) {
+            unsigned end=old.x+old.w;
+            next.x=x+min_w>end ? end-min_w : x;
+            next.w=end-next.x;
+        }
+        if (resizing&TOP_EDGE) {
+            unsigned end=old.y+old.h;
+            next.y=y+min_h>end ? end-min_h : y;
+            next.h=end-next.y;
+        }
+        if (resizing&RIGHT_EDGE) next.w = x + 1 < old.x + min_w ? min_w : x + 1 - old.x;
+        if (resizing&BOTTOM_EDGE) next.h = y + 1 < old.y + min_h ? min_h : y + 1 - old.y;
     } else {
         next.x = clamp_position((int)x - (int)grab_x, cols - old.w);
         next.y = clamp_position(y, rows - old.h);
@@ -126,12 +148,64 @@ static void drag_window(unsigned x, unsigned y)
     for (unsigned r = 0; r < rows; r++)
         if (r - old.y < old.h || r - next.y < next.h)
             map_row(owners[r], r);
-    if (resizing)
+    if (resizing && next.x==old.x && next.y==old.y)
         damage(old.x, old.y, old.w > next.w ? old.w : next.w, old.h > next.h ? old.h : next.h);
     else {
         damage(old.x, old.y, old.w, old.h);
         damage(next.x, next.y, next.w, next.h);
     }
+}
+static uint64_t last_click;
+static unsigned click_id, click_x, click_y;
+static void title_control(unsigned id, unsigned cmd)
+{
+    struct window *w=&windows[id];
+    if (cmd=='_') {
+        for (unsigned i=WM_COUNT;i;i--) {
+            unsigned other=order[i-1];
+            if (other==id || !shown(other)) continue;
+            w->minimized=w->hidden=1;
+            raise_window(other);
+            redraw();
+            return;
+        }
+    } else if (cmd=='X' && id) {
+        if (w->owner>1) w->closing=w->owner;
+        else escape(id,27,0x24);
+    } else if (cmd=='V' || cmd=='M') w->muted=!w->muted;
+    else if (cmd=='-' || cmd=='+') {
+        w->gain=clamp_position((int)w->gain+(cmd=='+'?10:-10),100);
+        w->muted=0;
+    }
+    if (shown(id)) damage(w->box.x,w->box.y,w->box.w,1);
+}
+static void title_press(unsigned id,unsigned x,unsigned y,uint64_t now)
+{
+    struct window *w=&windows[id];
+    unsigned control=y==w->box.y ? button(id,x-w->box.x) : 0;
+    if (control) {
+        last_click=0;
+        title_control(id,control);
+        return;
+    }
+    resizing=resize_corner(id,x,y);
+    if (resizing) {
+        last_click=0;
+        drag=id;
+    } else if (y==w->box.y) {
+        if (now && last_click && now-last_click<400 && id==click_id && x==click_x && y==click_y) {
+            last_click=0;
+            struct rect b=w->maximized?w->normal:(struct rect){0,0,cols,rows};
+            if (w->depth || intersects_protected(id,b)) return;
+            if (!w->maximized) w->normal=w->box;
+            w->maximized=!w->maximized;
+            place(w,b);
+            redraw();
+            return;
+        }
+        last_click=now; click_id=id; click_x=x; click_y=y;
+        if (!w->maximized) { drag=id; grab_x=x-w->box.x; }
+    } else last_click=0;
 }
 static void poll_mouse(uint64_t now)
 {
@@ -170,14 +244,12 @@ static void poll_mouse(uint64_t now)
         if (!(mouse.buttons & 1) || layout != CUSTOM || focus != drag)
             drag = WM_COUNT;
         if ((mouse.buttons & 1) && !(previous_buttons & 1)) {
-            unsigned id = target_at_pointer();
+            unsigned task=y+1==rows ? task_at(x) : WM_COUNT;
+            unsigned id=task<WM_COUNT ? task : target_at_pointer();
             if (id < WM_COUNT) {
                 select_window(id);
-                resizing = resize_corner(id, x, y);
-                if (layout == CUSTOM && (resizing || windows[id].box.y == y)) {
-                    drag = id;
-                    grab_x = x - windows[id].box.x;
-                }
+                if (layout==CUSTOM && task==WM_COUNT)
+                    title_press(id,x,y,now);
             }
         } else if (drag < WM_COUNT)
             drag_window(x, y);

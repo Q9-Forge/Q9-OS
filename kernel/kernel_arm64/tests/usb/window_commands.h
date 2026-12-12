@@ -63,6 +63,7 @@ static void procedure(const char *name)
             target = redir[5] ? redir[5] - '1' : 1;
             *redir = 0;
         }
+        if (!strncmp(line, "iniz -k ", 8)) continue; /* covered by bindings_test */
         if (!strncmp(line, "window ", 7))
             assert(!window_command(line + 7));
         else if (!strncmp(line, "display ", 8))

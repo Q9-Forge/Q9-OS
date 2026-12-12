@@ -102,6 +102,32 @@ static int remote_ready(void *ctx,uint32_t pid,uint64_t token)
     if(p && p->pipe_pending && p->pipe_pending->token==token) return (int)p->pipe_pending->done;
     return p && p->pending && p->pending->token==token?(int)p->pending->done:-1;
 }
+/* Drivers own UI policy. Only IOMan knows which process inherited a
+ * terminal. Deliver a request only to the current foreground process. */
+static void poll_sessions(struct state *s)
+{
+    struct process_paths *front[CONSOLES]={0};
+    for(unsigned i=0;i<s->process_capacity;i++) {
+        struct process_paths *p=s->processes[i];
+        if(!p || !p->terminal || !p->paths[0]) continue;
+        unsigned slot=p->terminal-1;
+        if(s->paths[p->paths[0]-1].backend!=&s->consoles[slot].backend) continue;
+        if(!front[slot] || front[slot]->born<p->born) front[slot]=p;
+    }
+    for(unsigned i=0;i<s->console_count;i++) {
+        struct console_device *c=&s->consoles[i];
+        if(!c->attached || !c->session) continue;
+        unsigned pid=front[i]?front[i]->pid:0;
+        struct q9a_session info={pid && s->deps.program?s->deps.program(pid):0,pid,c->gain,0,front[i]?front[i]->born:0};
+        c->session(c->chars.state,&info);
+        if(info.volume<=100 && c->gain!=info.volume) {
+            c->gain=info.volume;
+            if(s->sound.entry) q9a_driver_call(&s->sound,AUDIO_GAIN,i+1,c->gain);
+        }
+        if(info.signal==Q9A_S_QUIT && pid>1 && s->deps.send_signal)
+            (void)s->deps.send_signal(pid,info.signal);
+    }
+}
 static void remote_poll(void *ctx)
 {
     struct state *s=ctx;
@@ -109,6 +135,7 @@ static void remote_poll(void *ctx)
     /* Service keyboard shortcuts even if no process has a pending read. */
     if(s->console_count && s->consoles[0].chars.control)
         s->consoles[0].chars.control(s->consoles[0].chars.state,Q9A_CONSOLE_POLL);
+    if(s->console_count && s->consoles[0].session) poll_sessions(s);
     if(s->pipe_attached) {
         s->pipe.poll(s->pipe_state);
         uint32_t pid,signal;

@@ -1,7 +1,7 @@
 /* Signed little-endian PCM. A stream keeps its fractional position across writes. */
 #include "audio.h"
 struct stream {
-    unsigned live, rate, channels, volume, read, count, phase;
+    unsigned group, gain, live, rate, channels, volume, read, count, phase;
     int16_t pcm[AUDIO_CAPACITY][2];
 };
 static struct stream streams[AUDIO_PATHS];
@@ -10,14 +10,14 @@ static int render(struct audio_block *block)
 {
     unsigned produced = 0;
     for (unsigned f = 0; f < AUDIO_FRAMES; f++) {
-        int sum[2] = {0};
+        int64_t sum[2] = {0};
         for (unsigned i = 0; i < AUDIO_PATHS; i++) {
             struct stream *s = streams + i;
             if (!s->count)
                 continue;
             produced = f + 1;
             for (unsigned c = 0; c < 2; c++)
-                sum[c] += s->pcm[s->read][c] * (int)s->volume;
+                sum[c] += s->pcm[s->read][c] * (int64_t)s->volume * s->gain;
             s->phase += s->rate;
             if (s->phase >= Q9A_SND_RATE) {
                 s->phase -= Q9A_SND_RATE;
@@ -26,7 +26,7 @@ static int render(struct audio_block *block)
             }
         }
         for (unsigned c = 0; c < 2; c++)
-            block->samples[f][c] = clip(sum[c] / 100);
+            block->samples[f][c] = clip((int)(sum[c] / 10000));
     }
     return produced;
 }
@@ -35,12 +35,21 @@ int64_t q9a_driver_dispatch(void *ctx, uint64_t op, uintptr_t id, uintptr_t arg)
     (void)ctx;
     if (op == Q9D_START || op == Q9D_STOP)
         return 0;
+    if (op == AUDIO_GAIN) {
+        if (!id || arg > 100) return -225;
+        for (unsigned i=0; i<AUDIO_PATHS; ++i)
+            if (streams[i].group == id) streams[i].gain = arg;
+        return 0;
+    }
     if (op == AUDIO_OPEN) {
+        if (arg > 100) return -225;
         for (unsigned i = 0; i < AUDIO_PATHS; i++)
             if (!streams[i].live && !streams[i].count) {
                 struct stream *s = streams + i;
                 s->read = s->phase = 0;
                 s->rate = Q9A_SND_RATE;
+                s->group = id;
+                s->gain = id ? arg : 100;
                 s->volume = 100;
                 s->channels = 2;
                 s->live = 1;

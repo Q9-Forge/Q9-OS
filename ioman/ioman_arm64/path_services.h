@@ -52,6 +52,7 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
     s->caller=p;s->token=r->token;
     if (!p) return -201;
     s->error = 0; s->buffer = (void *)(uintptr_t)r->buffer;
+    if(r->service==Q9A_I_ATTACH || r->service==Q9A_I_DETACH) return device_reference(s,r);
     if(r->service==Q9A_DIRECTORIES) {
         if(!s->buffer || r->count!=sizeof(struct q9a_directories)) return -225;
         struct q9a_directories *out=s->buffer;memset(out,0,sizeof(*out));
@@ -111,7 +112,7 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
             }
             p->chdir_system=system;
         }
-        code=q9ioman_close(&s->manager,system);
+        code=close_system(s,system);
         if(s->error==Q9A_IO_AGAIN) return Q9A_IO_AGAIN;
         p->chdir_system=0;
         if(code || s->error) {
@@ -148,7 +149,7 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
                     memcpy(name,c->name,sizeof(c->name));break;
                 }
             }
-            error = attach_for_open(s, name, name);
+            error = attach_for_open(s, name, name,0);
             if (error) return error;
             s->opening_mode = (unsigned int)r->argument & ~(Q9A_MODE_EXCL | Q9A_MODE_APPEND);
             s->create_permissions=(uint32_t)r->count; s->create_size=(uint32_t)r->path;
@@ -160,6 +161,7 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
             if (!core_mode) core_mode = 0x1000;
             Q9IOMAN_Status code = q9ioman_open_resolved(&s->manager, name, core_mode, &system);
             s->creating = 0;
+            if (code) detach_idle(s,console_named(s,name));
             if (code) return s->error ? s->error : -(int)q9ioman_status_to_error(code);
         }
         p->paths[local] = system; s->references[system]++; return local;

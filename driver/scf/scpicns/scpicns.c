@@ -53,6 +53,17 @@ static int control(void *ctx,uint32_t operation)
         return s->window?(int)q9a_driver_call(&s->winman,Q9D_GRID,0,s->window-1):-208;
     return (int)q9a_driver_call(&s->control,Q9D_CONTROL,operation,0);
 }
+static void terminate(void *ctx)
+{
+    struct state *s=ctx;
+    if(s->window)
+        q9a_driver_call(&s->winman,Q9D_WINDOW_END,0,s->window-1);
+}
+static void session(void *ctx,struct q9a_session *info)
+{
+    struct state *s=ctx;
+    q9a_driver_call(&s->winman,Q9D_SESSION,(uintptr_t)info,s->window-1);
+}
 static int get_status(void *ctx,uint32_t code,void *buffer,size_t size)
 {
     struct state *s=ctx;
@@ -76,14 +87,29 @@ int q9a_picns_start(void *ctx,size_t size,const struct q9a_device_config *config
         if(config->port!=255 || !environment->available ||
            !q9a_descriptor_parse(environment->descriptor,&selector)) return -225;
         const char *next=(const char *)environment->descriptor->image+selector.candidates;
+        int complete=1;
         for(unsigned j=0;j<selector.count;j++) {
             char name[33];
             name[0]='/';
             unsigned n=1;
             while((name[n++]=*next++)) {}
-            if(environment->available(environment->context,name)) {
+            int free=environment->available(environment->context,name);
+            if(free<0) complete=0;
+            if(free>0) {
                 *environment->selection=j;
                 return 0;
+            }
+        }
+        if(complete && environment->instance) {
+            for(unsigned unit=WM_BASE+1;unit<=WM_COUNT;unit++) {
+                char name[]="/w00";
+                name[2]+=(char)(unit/10);
+                name[3]+=(char)(unit%10);
+                if(environment->available(environment->context,name)) {
+                    memcpy(environment->instance->name,name,sizeof name);
+                    environment->instance->port=unit;
+                    return 0;
+                }
             }
         }
         return -221; /* CoWin SS.Open reports E$MNF on exhaustion. */
@@ -137,8 +163,14 @@ int q9a_picns_start(void *ctx,size_t size,const struct q9a_device_config *config
         } else error=(int)q9a_driver_call(instances[i],Q9D_START,(uintptr_t)&environment->services,0);
         if(error) return error;
     }
+    if(s->window>WM_BASE && descriptor.count) {
+        unsigned offset=(s->window-WM_BASE)*3;
+        descriptor.window=(struct q9a_window_defaults){255,offset,offset,64,24,15,0,11,0,0xcc01};
+    }
     if(s->window && descriptor.window.type &&
        q9a_driver_call(&s->winman,Q9D_WINDOW_DEFAULTS,(uintptr_t)&descriptor.window,s->window-1)) return -225;
     if(s->window && q9a_driver_call(&s->winman,Q9D_GRID,0,s->window-1)<=0) return -205;
+    if(environment->terminate) *environment->terminate=terminate;
+    if(s->window && environment->session) *environment->session=session;
     *ops=(struct q9a_char_ops){Q9A_IO_ABI,ctx,read_byte,write_byte,control,s->window?write_span:0,get_status};return 0;
 }

@@ -1,3 +1,4 @@
+iniz -k w2
 window /w1 grid
 echo This pane should stay still <>/w1
 echo Scroll test line 01 <>/w2

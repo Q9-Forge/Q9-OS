@@ -234,6 +234,64 @@ static void resize_test(void)
     SEND(1, "\033\052\314\002");
     puts("PASS corner resize, minimum size, cursor selection, preserved text and graphics");
 }
+static void desktop_test(void)
+{
+    cascade();
+    select_window(1);
+    struct window *w=&windows[1];
+    struct rect b=w->box;
+    struct q9a_session info={"q9sh",7,100,0,1};
+    assert(!q9a_driver_dispatch(0,Q9D_SESSION,(uintptr_t)&info,1));
+    assert(!memcmp(w->program,"q9sh",4));
+    mouse.y=8;
+    title_press(1,b.x+6,b.y,1000);
+    drag=WM_COUNT;
+    title_press(1,b.x+6,b.y,1300);
+    assert(w->maximized && w->box.w==cols && w->box.h==rows);
+    title_press(1,6,0,2000);
+    title_press(1,6,0,2170);
+    assert(!w->maximized && !memcmp(&b,&w->box,sizeof b));
+    for(unsigned edge=1;edge<=10;edge++) {
+        if(edge==3 || edge==7) continue;
+        unsigned x=edge&1?b.x:edge&2?b.x+b.w-1:b.x+5;
+        unsigned y=edge&4?b.y:edge&8?b.y+b.h-1:b.y+4;
+        mouse.y=y*ch;
+        title_press(1,x,y,3000);
+        assert(drag==1 && resizing==edge);
+        drag_window(x+1,y+1);
+        assert(w->box.w==b.w+(edge&2?1:0)-(edge&1?1:0));
+        assert(w->box.h==b.h+(edge&8?1:0)-(edge&4?1:0));
+        drag_window(x,y);
+        drag=WM_COUNT;
+        assert(!memcmp(&w->box,&b,sizeof b));
+    }
+    title_control(1,'-');
+    assert(!q9a_driver_dispatch(0,Q9D_SESSION,(uintptr_t)&info,1) && info.volume==90);
+    title_control(1,'V');
+    assert(!q9a_driver_dispatch(0,Q9D_SESSION,(uintptr_t)&info,1) && !info.volume);
+    title_control(1,'M');
+    assert(!q9a_driver_dispatch(0,Q9D_SESSION,(uintptr_t)&info,1) && info.volume==90);
+    title_control(1,'_');
+    assert(!shown(1) && focus!=1 && task_at(0)==1);
+    select_window(task_at(0));
+    assert(shown(1) && focus==1 && task_at(0)==WM_COUNT);
+    keypress(4,43);
+    q9a_driver_dispatch(0,Q9D_POLL,0,4000);
+    assert(switch_until && focus==2);
+    q9a_driver_dispatch(0,Q9D_POLL,0,5000);
+    assert(!switch_until);
+    assert(button(0,windows[0].box.w-3)==0);
+    title_control(1,'X');
+    info.generation++;
+    assert(!q9a_driver_dispatch(0,Q9D_SESSION,(uintptr_t)&info,1) && !info.signal);
+    title_control(1,'X');
+    assert(!q9a_driver_dispatch(0,Q9D_SESSION,(uintptr_t)&info,1) && info.signal==Q9A_S_QUIT);
+    assert(!w->ended);
+    info=(struct q9a_session){0};
+    assert(!q9a_driver_dispatch(0,Q9D_SESSION,(uintptr_t)&info,1) && !w->ended);
+    assert(!q9a_driver_dispatch(0,Q9D_WINDOW_END,0,1) && w->ended && w->detached);
+    puts("PASS eight resize directions, maximize, taskbar, switcher, title, volume and close");
+}
 static void pointer_test(void)
 {
     SEND(0, "\033\160\000");
@@ -492,6 +550,7 @@ int main(int argc, char **argv)
     level2_test();
     pointer_test();
     pointer_overlap_test();
+    desktop_test();
     for (unsigned y = 0; y < 768; y++)
         for (unsigned x = 1024; x < 1032; x++)
             assert(pixels[y][x] == 0x5a5a5a5a);

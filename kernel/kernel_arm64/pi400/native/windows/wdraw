@@ -1,3 +1,4 @@
+iniz -k w4
 window /w1 grid
 window /w4 g1
 display 1b 73 00 1b 7a 1b 35 00 1b 32 0a 1b 40 00 20 00 20 1b 4a 00 5f 00 5f <>/w4

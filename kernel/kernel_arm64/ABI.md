@@ -276,6 +276,8 @@ Results are returned in x0, with negative Q9 error codes on failure.
 
 | Service | Number | Arguments | Result |
 |---|---|---|---|
+| I$Attach | 0x80 | x0 device name, x1 mode | opaque SCF attachment token |
+| I$Detach | 0x81 | x0 attachment token | 0 |
 | I$Dup | 0x82 | x0 process path | new process path |
 | I$Create | 0x83 | x0 NUL-terminated pathname, x1 mode, x2 permissions, x3 size (u32) | process path; existing files truncated unless EXCL/APPEND |
 | I$Delete | 0x87 | x0 NUL-terminated pathname, x1 mode (data or execution 0x04; directory 0x80) | zero or negative error |
@@ -1248,7 +1250,34 @@ blocking SVC completion, unchanged shared text, another instance of the same
 module, target ownership, rejected ranges/register edits, pending signals,
 fault inspection, pause/continue, and debugger-death cleanup.
 
-### Window status snapshots (native I/O ABI 19)
+### SCF attachment lifetime (native I/O ABI 21)
+
+Rebuild IOMan, SCF, the kernel and drivers together. A logical driver may
+register a termination callback through the device environment. IOMan
+unregisters the idle backend, calls the hook and releases the instance and
+module links. The diagnostic console has a permanent system reference.
+
+I$Attach accepts a name with or without the leading slash. Modes 0–3 add
+one explicit reference that survives process exit. Mode 0x100 looks up
+an existing explicit reference without changing the count. Mode 0x200
+ensures at least one reference. I$Detach removes one explicit reference.
+Inherited and duplicated paths independently keep the device alive.
+
+### Logical console instances and foreground sessions (native I/O ABI 20)
+
+Rebuild the kernel, IOMan, SCF and device drivers together. A selector can
+return a validated candidate index or request an in-memory instance using
+its own descriptor, with a new device name and port. Availability returns
+a positive value for a free candidate, zero for a busy one and a negative
+value for a missing descriptor. IOMan owns attachments and path references.
+
+A console can register a session callback during attachment. IOMan supplies
+the newest process that inherited the console on path zero and still has
+it there, its generation, borrowed module name and audio gain. A session
+can return a new gain or request S_QUIT for the matching foreground job.
+The application interface and on-disk descriptor format are unchanged.
+
+### Window status snapshots (introduced in native I/O ABI 19)
 
 The optional get_status callback extends q9a_char_ops. Rebuild IOMan,
 SCF and character drivers together. SCF handles path options locally and

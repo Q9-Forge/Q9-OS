@@ -7,9 +7,9 @@
 extern unsigned char descriptor_module[],descriptor_end[],scf_module[],scf_end[],mux_module[],mux_end[],control_module[],control_end[];
 extern int q9a_ioman_start(void *,size_t,const struct q9a_io_dependencies *,struct q9a_io_ops *);
 static unsigned char io_state[Q9A_IO_STATE_SIZE] __attribute__((aligned(16)));
-static unsigned char heap[2*1024*1024] __attribute__((aligned(4096)));
+static unsigned char heap[6*1024*1024] __attribute__((aligned(4096)));
 static unsigned char control_data[4096] __attribute__((aligned(4096)));
-static size_t used;
+static size_t used, live;
 static unsigned starts[3],reads[3],writes[3],statuses,instances;
 static uint64_t input_ceiling;
 static Q9X_ModuleInfo desc_info,scf_info,mux_info,control_info;
@@ -27,8 +27,8 @@ static unsigned frames, raster_color;
 static int event=-1;
 static unsigned char fake_images[3][96];
 static void *allocate(size_t size)
-{ size=(size+15)&~(size_t)15;if(size>sizeof(heap)-used) return 0;void *p=heap+used;used+=size;return p; }
-static void release(void *p,size_t size) {(void)p;(void)size;}
+{ size=(size+15)&~(size_t)15;if(size>sizeof(heap)-used) return 0;void *p=heap+used;used+=size;live+=size;return p; }
+static void release(void *p,size_t size) {if(p) live-=(size+15)&~(size_t)15;}
 static int equal(const char *a,const char *b) {while(*a && *a==*b) {a++;b++;}return *a==*b;}
 static int64_t fake(void *ctx,uint64_t op,uintptr_t a,uintptr_t b)
 {
@@ -154,21 +154,30 @@ int test(void)
     if(Q9X_ValidateModule(winman_module,winman_end-winman_module,&wm_info)) return 16;
     if(q9a_ioman_start(io_state,sizeof(io_state),&deps,&io) || io.fork(io_state,1,0,"/dd",0)) return 17;
     const char *paths[]={"/term","/t0","/w2","/w3","/w4","/w1"};
-    for(unsigned i=0;i<6;i++) {
+    for(unsigned i=0;i<2;i++) {
         if(dispatch(Q9A_I_OPEN,0,(void *)paths[i],0,3)!=i) return 18+i;
     }
     if(!frames || starts[0]!=2 || starts[1]!=2) return 24;
     if(dispatch(Q9A_I_GETSTT,0,0,0,Q9A_SS_WSIZE)!=((24<<16)|80) ||
-       dispatch(Q9A_I_GETSTT,5,0,0,Q9A_SS_WSIZE)!=((24<<16)|80)) return 33;
-    struct q9a_gp_list gp;
-    struct q9a_mouse_state mouse;
-    unsigned char def[]={27,0x29,0xcc,1,0,96};
-    if(dispatch(Q9A_I_WRITE,0,def,sizeof def,0)!=sizeof def ||
-       dispatch(Q9A_I_GETSTT,5,&gp,sizeof gp,Q9A_SS_GPLIST) || gp.used!=96 ||
-       gp.slots[Q9A_GP_SLOTS-1].key!=0xcc01 ||
-       dispatch(Q9A_I_GETSTT,0,&gp,sizeof gp-1,Q9A_SS_GPLIST)!=-225 ||
-       dispatch(Q9A_I_GETSTT,1,&gp,sizeof gp,Q9A_SS_GPLIST)!=-208 ||
-       dispatch(Q9A_I_GETSTT,0,&mouse,sizeof mouse,Q9A_SS_MOUSE) || mouse.connected) return 42;
+       dispatch(Q9A_I_CREATE,0,"/w4",0x333,2)!=2 ||
+       dispatch(Q9A_I_CLOSE,2,0,0,0) ||
+       dispatch(Q9A_I_GETSTT,0,0,0,Q9A_SS_WSIZE)!=((24<<16)|80)) return 33;
+    size_t baseline=live;
+    int64_t h=dispatch(Q9A_I_ATTACH,0,"w4",0,0);
+    event='F';io.poll(io_state);
+    if(dispatch(Q9A_I_READ,0,&c,1,0)!=1 || c!='F') return 60;
+    if(h<=0 || dispatch(Q9A_I_ATTACH,0,"/w4",0,0)!=h ||
+       dispatch(Q9A_I_ATTACH,0,"W4",0,Q9A_ATTACH_ENSURE)!=h ||
+       dispatch(Q9A_I_DETACH,h,0,0,0) ||
+       dispatch(Q9A_I_ATTACH,0,"w4",0,Q9A_ATTACH_LOOKUP)!=h ||
+       dispatch(Q9A_I_OPEN,0,"/w4",0,3)!=2 ||
+       dispatch(Q9A_I_DETACH,h,0,0,0) || dispatch(Q9A_I_DETACH,h,0,0,0)!=-221 ||
+       dispatch(Q9A_I_WRITE,2,"A",1,0)!=1 || dispatch(Q9A_I_CLOSE,2,0,0,0) ||
+       dispatch(Q9A_I_ATTACH,0,"w4",0,Q9A_ATTACH_LOOKUP)!=-221) return 59;
+    if(live!=baseline) return 61;
+    int64_t next=dispatch(Q9A_I_ATTACH,0,"/w4",0,Q9A_ATTACH_ENSURE);
+    if(next<=0 || next==h || dispatch(Q9A_I_DETACH,h,0,0,0)!=-221 ||
+       dispatch(Q9A_I_DETACH,next,0,0,0) || live!=baseline) return 62;
     unsigned char line[80];
     for (unsigned i=0;i<80;i++) line[i]='a';
     unsigned start_frames=frames;
@@ -178,6 +187,17 @@ int test(void)
     if(dispatch(Q9A_I_WRITLN,0,line,80,0)!=61 || frames-start_frames!=2) return 36;
     unsigned serial_writes=writes[2];
     if(dispatch(Q9A_I_WRITE,1,line,80,0)!=80 || writes[2]-serial_writes!=80) return 37;
+    for(unsigned i=2;i<6;i++)
+        if(dispatch(Q9A_I_OPEN,0,(void *)paths[i],0,3)!=i) return 18+i;
+    struct q9a_gp_list gp;
+    struct q9a_mouse_state mouse;
+    unsigned char def[]={27,0x29,0xcc,1,0,96};
+    if(dispatch(Q9A_I_WRITE,0,def,sizeof def,0)!=sizeof def ||
+       dispatch(Q9A_I_GETSTT,5,&gp,sizeof gp,Q9A_SS_GPLIST) || gp.used!=96 ||
+       gp.slots[Q9A_GP_SLOTS-1].key!=0xcc01 ||
+       dispatch(Q9A_I_GETSTT,0,&gp,sizeof gp-1,Q9A_SS_GPLIST)!=-225 ||
+       dispatch(Q9A_I_GETSTT,1,&gp,sizeof gp,Q9A_SS_GPLIST)!=-208 ||
+       dispatch(Q9A_I_GETSTT,0,&mouse,sizeof mouse,Q9A_SS_MOUSE) || mouse.connected) return 42;
     event=WM_GRID;io.poll(io_state);
     if(dispatch(Q9A_I_GETSTT,5,0,0,Q9A_SS_WSIZE)!=((22<<16)|62)) return 25;
     event=WM_FIRST+3;io.poll(io_state);
@@ -233,11 +253,15 @@ int test(void)
     extras=1;
     unsigned char mosaic[]={27,0x70,7};
     if(dispatch(Q9A_I_WRITE,0,mosaic,sizeof mosaic,0)!=sizeof mosaic) return 52;
-    for(unsigned fd=6;fd<=21;fd++) {
+    for(unsigned fd=6;fd<=25;fd++) {
         if(dispatch(Q9A_I_OPEN,0,"/w",0,3)!=fd) return 53;
         if(dispatch(Q9A_I_WRITE,fd,"hi",2,0)!=2) return 54;
     }
     if(dispatch(Q9A_I_OPEN,0,"/w",0,3)!=-221) return 55;
+    if(dispatch(Q9A_I_CLOSE,22,0,0,0) || dispatch(Q9A_I_OPEN,0,"/w21",0,3)!=-221 ||
+       dispatch(Q9A_I_OPEN,0,"/w",0,3)!=22 ||
+       dispatch(Q9A_I_OPEN,0,"/w",0,3)!=-221 || dispatch(Q9A_I_CLOSE,22,0,0,0) ||
+       dispatch(Q9A_I_OPEN,0,"/w",0,3)!=22) return 58;
     unsigned char select[]={27,0x21};
     if(dispatch(Q9A_I_WRITE,21,select,sizeof select,0)!=sizeof select) return 56;
     event='Z';io.poll(io_state);
