@@ -9,7 +9,7 @@
 #               echo, mdir,
 #               mfree, procs, dir, list, copy, del, makdir, and disk-resident /dd/CMDS/hello.
 # Owner:        gud / afoe
-# Version:      0.12
+# Version:      0.13
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -20,6 +20,7 @@
 # 26-12-07| 0.10| Initial version for pure Q9 x86 image                                    | gud
 # 26-12-07| 0.11| Add pipeman, rbf, ata, file commands, and RBF disk.img (step 2)          | gud
 # 26-12-07| 0.12| Add disk-resident ident, date, tmode, login, tsmon to disk.img (step 3)  | gud
+# 26-12-13| 0.13| RBF file manager module is rbf32                                          | cla
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh tools/image/x86/mk_x86_image.sh [output-directory]
@@ -48,7 +49,7 @@ fi
 ld=${Q9X_LD:-ld.lld}
 
 mkdir -p "$outdir/kernel" "$outdir/ioman" "$outdir/scf" "$outdir/sc16550" \
-    "$outdir/nuldrv" "$outdir/pipe" "$outdir/rbf" "$outdir/rbata" "$outdir/cmds" "$outdir/cfg"
+    "$outdir/nuldrv" "$outdir/pipe" "$outdir/rbf32" "$outdir/rbata" "$outdir/cmds" "$outdir/cfg"
 
 echo "=== [1/8] kernel_x86 ($variant) ==="
 Q9X_VARIANT="$variant" Q9X_BOOTLOADER=1 sh "$kernel/build.sh" "$outdir/kernel" > "$outdir/kernel.log" 2>&1 \
@@ -57,7 +58,7 @@ cp "$outdir/kernel/q9kernel.elf" "$outdir/q9kernel.elf"
 modfix="$outdir/kernel/q9x86_modfix"
 # The output directory is reused between builds.  Refresh each sub-build's cached
 # helper so every module receives the current CRC-24 trailer, not a stale parity-only one.
-for module_dir in ioman scf sc16550 nuldrv pipe rbf rbata cmds; do
+for module_dir in ioman scf sc16550 nuldrv pipe rbf32 rbata cmds; do
     cp "$modfix" "$outdir/$module_dir/q9x86_modfix"
 done
 
@@ -72,8 +73,8 @@ CC="$cc" LD="$ld" OUT="$outdir/nuldrv" sh "$repo/driver/scf/null/null_x86/build.
 echo "=== [4/8] pipe_x86 ==="
 CC="$cc" LD="$ld" OUT="$outdir/pipe" sh "$repo/manager/pipe/pipe_x86/build.sh"
 
-echo "=== [5/8] rbf_x86 + ata_x86 ==="
-CC="$cc" LD="$ld" OUT="$outdir/rbf" sh "$repo/manager/rbf/rbf_x86/build.sh"
+echo "=== [5/8] rbf_x86 (rbf32) + ata_x86 ==="
+CC="$cc" LD="$ld" OUT="$outdir/rbf32" sh "$repo/manager/rbf/rbf_x86/build.sh"
 CC="$cc" LD="$ld" OUT="$outdir/rbata" sh "$repo/driver/rbf/ata_x86/build.sh"
 
 echo "=== [6/8] session programs + canonical Q9-Tools ==="
@@ -120,7 +121,7 @@ append_mod "$outdir/scf/scf"         "manager/scf/scf_x86"
 append_mod "$outdir/sc16550/sc16550" "driver/scf/sc16550_x86"
 append_mod "$outdir/nuldrv/nuldrv"       "driver/scf/null/null_x86"
 append_mod "$outdir/pipe/pipeman"    "manager/pipe/pipe_x86"
-append_mod "$outdir/rbf/rbf"         "manager/rbf/rbf_x86"
+append_mod "$outdir/rbf32/rbf32"     "manager/rbf/rbf_x86"
 append_mod "$outdir/rbata/rbata"     "driver/rbf/ata_x86"
 append_mod "$outdir/cfg/term"        "tools/image/x86/desc_term.S"
 append_mod "$outdir/cfg/null"          "tools/image/x86/desc_n0.S"
