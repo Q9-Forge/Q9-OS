@@ -38,6 +38,7 @@ trap 'rm -rf "$W"' EXIT
 die() { echo "FAIL  $*"; exit 1; }
 [ -n "${Q9E_CC:-}" ] || die "Q9E_CC not set (xtensa-esp32-elf-gcc of the Espressif tool chain)"
 export Q9_TOOLS_ROOT="$Q9_TOOLS"
+[ "${Q9_SECTOR_SIZE:-512}" = 512 ] || die "Q9_SECTOR_SIZE: this port reads 512-byte sectors only"
 RBF=${Q9_RBF:-$(command -v rbf || echo "$Q9_TOOLS/DEVELOPMENT/rbf/rbf")}
 [ -x "$RBF" ] || die "RBF image tool not found: $RBF (Q9_RBF)"
 PY=$K/build/venv/bin/python

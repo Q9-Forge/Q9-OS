@@ -7,7 +7,7 @@
 #               kept; the embedded modules are replaced by the Q9 ones: kernel (module name
 #               "kernel", which the start code searches), init, os9p2, ioman, scf, rbf, pipeman,
 #               sc68681, qata, null, the descriptors term, pipe, nil, dd, c0 and sysgo.
-#               Disk (classic RBF, 512-byte sectors, written by Q9-Tools rbf): the commands of cmds/,
+#               Disk (classic RBF, 512- or 256-byte sectors, Q9-Tools rbf): the commands of cmds/,
 #               every Q9-Tools command QCC builds for 68k, the native compiler (stages, qcc, qmake,
 #               /dd/DEFS/Q9, /dd/LIBS/Q9, /dd/SYS/qcc.conf, empty /dd/CMDS_QCC) and the SYS data
 #               (tools/image/q9tree.py).
@@ -29,7 +29,9 @@
 # Environment: Q9SDK (required), Q9_ROM_IMAGE (board ROM whose start code is kept, required),
 #              MWOS (the kernel build still uses the reference compiler, see kernel_68k/README),
 #              Q9_TOOLS (default ../Q9-Tools), Q9_QCC (default ../Q9-QCC), Q9_DISK_SIZE (64M),
-#              Q9_RBF (RBF image tool: rbf on PATH, else $Q9_TOOLS/DEVELOPMENT/rbf/rbf)
+#              Q9_RBF (RBF image tool: rbf on PATH, else $Q9_TOOLS/DEVELOPMENT/rbf/rbf),
+#              Q9_SECTOR_SIZE (logical sector size of the disk, 512 or 256; qata reads 256 through
+#              deblocking; the descriptors dd and c0 in the ROM get the same size)
 set -u
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 [ -n "${Q9SDK:-}" ] || { echo "FAIL  Q9SDK not set"; exit 2; }
@@ -38,6 +40,9 @@ OUT=${1:-$Q9SDK/DIST/68K/Q9FLUX}
 Q9_TOOLS=${Q9_TOOLS:-$ROOT/../Q9-Tools}
 Q9_QCC=${Q9_QCC:-$ROOT/../Q9-QCC}
 SIZE=${Q9_DISK_SIZE:-64M}
+SECT=${Q9_SECTOR_SIZE:-512}
+case "$SECT" in 256|512) ;; *) echo "FAIL  Q9_SECTOR_SIZE must be 256 or 512 (qata)"; exit 2;; esac
+[ "$SECT" = 256 ] && echo "WARNING  256-byte sectors: the disk does not mount yet (qata deblocking / rbf, open)"
 RBF=${Q9_RBF:-$(command -v rbf || echo "$Q9_TOOLS/DEVELOPMENT/rbf/rbf")}
 [ -x "$RBF" ] || { echo "FAIL  RBF image tool not found: $RBF (Q9_RBF)"; exit 2; }
 T=$Q9SDK/DEVTOOLS/MACOS_ARM64/BIN
@@ -64,7 +69,8 @@ MK="python3 $ROOT/tools/mkmod.py"
 $MK init -o "$W/init" && $MK scf term sc68681 -o "$W/term" && $MK pipe pipe -o "$W/pipe" \
     && $MK scf nil null port=0 vector=0 irqlvl=0 eko=0 -o "$W/nil" || die "configuration modules"
 for d in dd c0; do
-    python3 "$ROOT/tools/mkdesc.py" $d qata port=0xFFFFE000 devcon=000100000000000000000000 -o "$W/$d" || die "$d"
+    python3 "$ROOT/tools/mkdesc.py" $d qata port=0xFFFFE000 devcon=000100000000000000000000 ssize="$SECT" \
+        -o "$W/$d" || die "$d"
 done
 
 # --- 2. ROM: start code of the board ROM + Q9 modules ---------------------------------------------
@@ -142,6 +148,6 @@ python3 "$ROOT/tools/image/q9tree.py" --out "$OUT/DD" --cpu 68K --sdk "$Q9SDK" -
     --put "$W/sys/startup:SYS/startup" --mkdir CMDS_QCC --errno "$ROOT/include/q9errno.h" \
     --man "$Q9_TOOLS" --text-cr || die "q9tree.py"
 rm -f "$OUT/disk.img"
-"$RBF" create "$OUT/disk.img" --format os9-68k --sector-size 512 --size "$SIZE" --label Q9-68K \
+"$RBF" create "$OUT/disk.img" --format os9-68k --sector-size "$SECT" --size "$SIZE" --label Q9-68K \
     --tree "$OUT/DD" > /dev/null || die "rbf create"
-echo "done: $OUT (q9rom.bin, disk.img, DD/)"
+echo "done: $OUT (q9rom.bin, disk.img with $SECT-byte sectors, DD/)"

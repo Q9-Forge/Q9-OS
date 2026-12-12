@@ -28,7 +28,9 @@ cp -c -R "$IMG/DD" "$W/DD" 2>/dev/null || cp -R "$IMG/DD" "$W/DD"
 mkdir -p "$W/DD/SRC"
 printf '#include <stdio.h>\r\rint main(void)\r{\r    puts("hello from native qcc");\r    return 0;\r}\r' > "$W/DD/SRC/hello.c"
 RBF=${Q9_RBF:-$ROOT/../Q9-Tools/DEVELOPMENT/rbf/rbf}
-"$RBF" create "$W/disk.img" --format os9-68k --sector-size 512 --size 64M --label Q9-68K \
+SECT=$(python3 -c 'import sys; d = open(sys.argv[1], "rb").read(0x6a); print(int.from_bytes(d[0x68:0x6a], "big") or 256)' "$IMG/disk.img")
+SIZE=$(wc -c < "$IMG/disk.img" | tr -d " ")
+"$RBF" create "$W/disk.img" --format os9-68k --sector-size "$SECT" --size "$SIZE" --label Q9-68K \
     --tree "$W/DD" > /dev/null || { echo "FAIL  test disk"; exit 1; }
 cat > "$W/test.exp" <<'TCL'
 set timeout 60

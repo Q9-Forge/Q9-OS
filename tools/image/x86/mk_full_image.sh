@@ -35,6 +35,7 @@ W=$(mktemp -d "${TMPDIR:-/tmp}/q9x86img.XXXXXX")
 trap 'rm -rf "$W"' EXIT
 die() { echo "FAIL  $*"; exit 1; }
 [ -f "$Q9_TOOLS/ports/common/commands.json" ] || die "Q9-Tools not found: $Q9_TOOLS"
+[ "${Q9_SECTOR_SIZE:-512}" = 512 ] || die "Q9_SECTOR_SIZE: this port reads 512-byte sectors only"
 RBF=${Q9_RBF:-$(command -v rbf || echo "$Q9_TOOLS/DEVELOPMENT/rbf/rbf")}
 [ -x "$RBF" ] || die "RBF image tool not found: $RBF (Q9_RBF)"
 

@@ -91,5 +91,8 @@ tools/image/68k/test_full_image.sh $Q9SDK/DIST/68K/Q9FLUX
 q9.exe --rom $Q9SDK/DIST/68K/Q9FLUX/q9rom.bin --cf $Q9SDK/DIST/68K/Q9FLUX/disk.img
 ```
 
+`Q9_SECTOR_SIZE=256` writes the disk with 256-byte sectors and the descriptors `dd`/`c0` with the
+same size (qata reports it through `SS_VarSect`); such a disk does not mount yet (open).
+
 Open on 68k: `mdir` lists no modules, and the native `qcc` stops at "qcpp failed" (starting a
 stage from the driver; `qcpp` itself works from the shell).

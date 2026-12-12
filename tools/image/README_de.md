@@ -91,5 +91,9 @@ tools/image/68k/test_full_image.sh $Q9SDK/DIST/68K/Q9FLUX
 q9.exe --rom $Q9SDK/DIST/68K/Q9FLUX/q9rom.bin --cf $Q9SDK/DIST/68K/Q9FLUX/disk.img
 ```
 
+`Q9_SECTOR_SIZE=256` schreibt die Platte mit 256-Byte-Sektoren und die Deskriptoren `dd`/`c0` mit
+derselben Größe (qata meldet sie über `SS_VarSect`); eine solche Platte lässt sich noch nicht
+einbinden (offen).
+
 Offen auf 68k: `mdir` listet keine Module, und der native `qcc` bricht mit "qcpp failed" ab
 (Start einer Stufe aus dem Treiber; `qcpp` selbst läuft aus der Shell).
