@@ -23,7 +23,8 @@ static int close_local(struct state *s, struct process_paths *p, unsigned int lo
     if(s->reader[system]==p->pid) {
         s->reader[system]=0;
         Q9IOMAN_Path *path=&s->paths[system-1];
-        if(path->backend==&s->term_backend) s->deps.console.cancel(s->deps.console_state,path->backend_path);
+        struct console_device *console=console_for_backend(s,path->backend);
+        if(console) s->deps.console.cancel(console->manager_state,path->backend_path);
     }
     if(s->references[system]>1) {
         pipe_reference(s,system,-1);p->paths[local]=0;s->references[system]--;return 0;
@@ -49,8 +50,8 @@ static void cancel_reads(void *ctx, uint32_t pid)
     for (unsigned int i = 1; i <= PATHS; i++) if (s->reader[i] == pid) {
         s->reader[i] = 0;
         Q9IOMAN_Path *path = &s->paths[i-1];
-        if (path->backend == &s->term_backend)
-            s->deps.console.cancel(s->deps.console_state, path->backend_path);
+        struct console_device *console=console_for_backend(s,path->backend);
+        if(console) s->deps.console.cancel(console->manager_state,path->backend_path);
     }
 }
 static void exit_process(void *ctx, uint32_t pid)

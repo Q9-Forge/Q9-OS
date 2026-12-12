@@ -16,6 +16,12 @@ static int same_device(const char *device, const char *path)
     while (device[i] && device[i]==path[i]) i++;
     return i && !device[i] && (!path[i] || path[i]=='/');
 }
+static struct console_device *console_named(struct state *s,const char *path)
+{
+    for(unsigned int i=0;i<CONSOLES;i++)
+        if(s->consoles[i].attached && same_device(s->consoles[i].name,path)) return &s->consoles[i];
+    return 0;
+}
 /* A local file manager consumes the same owned path jobs as the remote
  * backend. Its gate restores x28 around every call into private module data. */
 static void local_submit(void *ctx,struct q9a_rfm_job *job)
@@ -31,7 +37,7 @@ static int attach_device(struct state *s, const char *pathname)
 {
     struct q9a_io_dependencies *deps = &s->deps;
     if (!pathname || pathname[0] != '/' || !deps->link_module || !deps->unlink_module) return -225;
-    if ((s->pipe_attached && same_device(s->pipe_name,pathname)) || (s->attached && same_device(s->device_name,pathname)) || remote_named(s,pathname)) return 0;
+    if ((s->pipe_attached && same_device(s->pipe_name,pathname)) || console_named(s,pathname) || remote_named(s,pathname)) return 0;
     char name[33]; name[0]='/'; unsigned int i;
     for (i=1;i<sizeof(name)-1 && pathname[i] && pathname[i]!='/';i++) {
         char c=pathname[i]; if(c>='A'&&c<='Z') c+='a'-'A';
@@ -45,32 +51,37 @@ static int attach_device(struct state *s, const char *pathname)
     if(!q9a_desc_range(descriptor.entry,72,descriptor.name)) goto invalid;
     unsigned int kind=q9a_read16(descriptor.image+descriptor.entry+12);
     if(kind==0) {
+        unsigned int slot;
+        for(slot=0;slot<CONSOLES && s->consoles[slot].attached;slot++) { }
+        if(slot==CONSOLES) goto invalid;
+        struct console_device *console=&s->consoles[slot];
         struct q9a_descriptor config;
-        if(s->attached || !q9a_descriptor_parse(&descriptor,&config) || config.device.mode!=3) goto invalid;
+        if(!q9a_descriptor_parse(&descriptor,&config) || config.device.mode!=3) goto invalid;
         if(deps->link_module(deps->module_context,config.manager,13,&manager) ||
             deps->link_module(deps->module_context,config.driver,14,&driver)) goto invalid;
         if(!callable(&manager,(uintptr_t)manager.image+manager.entry) || !callable(&driver,(uintptr_t)driver.image+driver.entry)) goto invalid;
-        if(!deps->driver_state) { deps->driver_size=Q9A_CHAR_STATE_SIZE;deps->driver_state=deps->allocate(deps->driver_size); }
-        if(!deps->console_state) deps->console_state=deps->allocate(Q9A_SCF_STATE_SIZE);
-        if(!deps->driver_state || !deps->console_state) goto invalid;
+        console->driver_size=Q9A_CHAR_STATE_SIZE;
+        console->driver_state=deps->allocate(console->driver_size);
+        console->manager_state=deps->allocate(Q9A_SCF_STATE_SIZE);
+        if(!console->driver_state || !console->manager_state) goto invalid;
         q9a_char_init init_driver=(q9a_char_init)(uintptr_t)(driver.image+driver.entry);
         struct q9a_device_environment environment={&descriptor,s,native_acquire,native_quiesce,
             deps->services,deps->boot_context};
         struct q9a_char_ops chars={0};
-        if(init_driver(deps->driver_state,deps->driver_size,&config.device,&chars,&environment) || chars.abi!=Q9A_IO_ABI ||
-            chars.state!=deps->driver_state || !callable(&driver,(uintptr_t)chars.read) || !callable(&driver,(uintptr_t)chars.write) ||
+        if(init_driver(console->driver_state,console->driver_size,&config.device,&chars,&environment) || chars.abi!=Q9A_IO_ABI ||
+            chars.state!=console->driver_state || !callable(&driver,(uintptr_t)chars.read) || !callable(&driver,(uintptr_t)chars.write) ||
             (chars.control && !callable(&driver,(uintptr_t)chars.control))) goto invalid;
         q9a_scf_init init_manager=(q9a_scf_init)(uintptr_t)(manager.image+manager.entry);
-        if(init_manager(deps->console_state,Q9A_SCF_STATE_SIZE,&chars,&config.path,&config.unit,&deps->console) ||
+        if(init_manager(console->manager_state,Q9A_SCF_STATE_SIZE,&chars,&config.path,&config.unit,&deps->console) ||
             deps->console.abi!=Q9A_IO_ABI || !callable(&manager,(uintptr_t)deps->console.open) ||
             !callable(&manager,(uintptr_t)deps->console.read) || !callable(&manager,(uintptr_t)deps->console.write) ||
             !callable(&manager,(uintptr_t)deps->console.close) || !callable(&manager,(uintptr_t)deps->console.getstat) ||
             !callable(&manager,(uintptr_t)deps->console.cancel) || !callable(&manager,(uintptr_t)deps->console.setstat)) goto invalid;
-        for(i=0;name[i];i++) s->device_name[i]=name[i]; s->device_name[i]=0;
-        s->chars=chars;
-        s->device_mode=config.device.mode;
-        if(q9ioman_register_backend(&s->manager,s->device_name,&s->term_backend,s)) goto invalid;
-        s->attached=1;
+        for(i=0;name[i];i++) console->name[i]=name[i]; console->name[i]=0;
+        console->chars=chars;
+        console->mode=config.device.mode;
+        if(q9ioman_register_backend(&s->manager,console->name,&console->backend,console)) goto invalid;
+        console->attached=1;s->console_count++;
     } else if(kind==2) {
         struct q9a_pipe_descriptor config;
         if(s->pipe_attached || !q9a_pipe_descriptor_parse(&descriptor,&config)) goto invalid;

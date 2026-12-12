@@ -114,6 +114,7 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
         assert code==(0 if mode in ('normal','unchanged','same-size-changed','boot-handoff') else 1),(mode,code,errors)
         after=disk.read_bytes();fixture.check_fats(after);actual=files(after)
         if mode in ('normal','same-size-changed'):
+            if mode=='normal':assert actual['sys/startup']==b'q9sh <>>>/t0 &\r'
             for name,data in items:assert actual[name.lower()]==data,name
             assert actual['q9boot.old']==old
         elif mode=='boot-handoff':

@@ -175,6 +175,15 @@ if name in {n for n, _ in programs} | {'init', 'kernel'}: raise SystemExit('dupl
 module = folder/(name+'.mod')
 module.write_bytes(build_descriptor(descriptor))
 programs.append((name, -7))
+serial_descriptor = None
+if pi400:
+    serial_path = Path(os.environ.get('Q9A_T0_CONFIG', here/'pi400/native/t0.json'))
+    serial_descriptor = json.loads(serial_path.read_text())
+    serial_name = serial_descriptor['name']
+    if serial_name in {n for n, _ in programs} | {'init', 'kernel'}:
+        raise SystemExit('duplicate serial descriptor module name')
+    (folder/(serial_name+'.mod')).write_bytes(build_descriptor(serial_descriptor))
+    programs.append((serial_name, -7))
 default_dd = here/'pi400/native/dd.json' if pi400 else here.parents[1]/('driver/remote/dhf/desc/dd.json' if os.environ.get('Q9A_DHF') == '1' else 'driver/remote/dwio/desc/dd.json')
 remote_config = json.loads(Path(os.environ.get('Q9A_DD_CONFIG', default_dd)).read_text())
 name = remote_config['name']
@@ -207,7 +216,8 @@ programs.append(('init', -2))
 # The kernel payload is emitted first by the loader build. Keep the remaining
 # image layout and directory registration order in the same functional groups.
 core_order = (['platform', 'tkbcm', 'init', 'ioman', 'fatfm', 'sdpi', remote_config['name'],
-               'scf', 'vidpi', 'usbhost', 'usbdev', 'maintpi', 'scpicns', descriptor['name'], 'pipeman',pipe_config['name'], 'sysgo', 'q9sh']
+               'scf', 'vidpi', 'usbhost', 'usbdev', 'maintpi', 'scpicns', descriptor['name'],
+               *([serial_descriptor['name']] if serial_descriptor else []), 'pipeman',pipe_config['name'], 'sysgo', 'q9sh']
               if pi400 else ['platform', 'tkvirt', 'init', 'ioman', 'scf', 'scpl011', descriptor['name'],
                              'rfm', 'dwio', remote_config['name'], *extra_names, 'rtvirt', 'pipeman',pipe_config['name'], 'sysgo'])
 by_name = dict(programs)
@@ -219,6 +229,10 @@ resident_shell=os.environ.get('Q9A_RESIDENT_SHELL')=='1'
 programs=[item for item in programs if (not pi400 or item[0] not in ('rfm','dwio','rtvirt')) and item not in disk_programs and
           (resident_profile=='all' or item[0] not in disk_commands or (resident_shell and item[0]=='q9sh'))]
 stage(out, disk_commands)
+if pi400:
+    startup = out/'rootfs/DD/SYS/startup'
+    startup.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(here/'pi400/native/startup', startup)
 (out/'rootfs/arm64-tools.json').write_text(json.dumps({
     'installed':{name:tool_manifest[name]['source'] for name in tool_manifest},
     'unavailable':json.loads((tools_root/'ports/common/unported.json').read_text())},indent=2)+'\n')

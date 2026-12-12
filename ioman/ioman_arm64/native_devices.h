@@ -41,7 +41,7 @@ static int native_quiesce(void *ctx,const struct q9a_driver_instance *keep,size_
 static void diagnostic(void *ctx,unsigned char ch)
 {
     struct state *s=ctx;
-    if(s->attached) s->chars.write(s->chars.state,ch);
+    if(s->console_count) s->consoles[0].chars.write(s->consoles[0].chars.state,ch);
     else if(s->deps.services.diagnostic) s->deps.services.diagnostic(ch);
 }
 static int control(void *ctx,uint32_t operation)
@@ -55,5 +55,6 @@ static int control(void *ctx,uint32_t operation)
         }
         return (int)q9a_driver_call(&s->block,Q9D_PROBE,0,0);
     }
-    return s->attached && s->chars.control?s->chars.control(s->chars.state,operation):-208;
+    return s->console_count && s->consoles[0].chars.control?
+        s->consoles[0].chars.control(s->consoles[0].chars.state,operation):-208;
 }

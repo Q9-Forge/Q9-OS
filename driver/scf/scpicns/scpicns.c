@@ -14,14 +14,14 @@ void *memcpy(void *dst,const void *src,size_t n)
 static int read_byte(void *ctx)
 {
     struct state *s=ctx;
-    int64_t c=q9a_driver_call(&s->devices.input,Q9D_READ,0,0);
-    return (int)(c>=0?c:q9a_driver_call(&s->devices.mirror,Q9D_READ,0,0));
+    const struct q9a_driver_instance *input=s->devices.input.entry?&s->devices.input:&s->devices.mirror;
+    return (int)q9a_driver_call(input,Q9D_READ,0,0);
 }
 static void write_byte(void *ctx,unsigned char c)
 {
     struct state *s=ctx;
-    (void)q9a_driver_call(&s->devices.output,Q9D_WRITE,c,0);
-    (void)q9a_driver_call(&s->devices.mirror,Q9D_WRITE,c,0);
+    const struct q9a_driver_instance *output=s->devices.output.entry?&s->devices.output:&s->devices.mirror;
+    (void)q9a_driver_call(output,Q9D_WRITE,c,0);
 }
 static int control(void *ctx,uint32_t operation)
 { struct state *s=ctx;return (int)q9a_driver_call(&s->control,Q9D_CONTROL,operation,0); }

@@ -97,6 +97,7 @@ static int read_byte(void)
 }
 void q9_pi_usb_init(void)
 {
+    if(initialized) return;
     __asm__ volatile("mrs %0,cntfrq_el0":"=r"(frequency));
     volatile uint32_t power[8] __attribute__((aligned(16)))={32,0,0x28001,8,8,3,3,0};
     if(!services.mailbox(power)) return;

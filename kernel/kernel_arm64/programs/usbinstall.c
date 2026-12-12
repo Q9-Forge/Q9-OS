@@ -75,11 +75,18 @@ static int install_file(const char *header)
     if(equal(target,"q9boot") || equal(target,"q9pi400.img")) { copy(parent,"/dd");copy(name,target); }
     else if(target[0]=='C'&&target[1]=='M'&&target[2]=='D'&&target[3]=='S'&&target[4]=='/'&&component(target+5)) {
         copy(parent,"/dd/CMDS");copy(name,target+5);
+    } else if(equal(target,"SYS/startup")) {
+        copy(parent,"/dd/SYS");copy(name,"startup");
     } else return -1;
     copy(dest,parent);append(dest,"/");append(dest,name);
     copy(leaf_temp,name);append(leaf_temp,".new");copy(leaf_old,name);append(leaf_old,".old");
     copy(temp,dest);append(temp,".new");copy(old,dest);append(old,".old");
-    dir=(int)call(Q9A_I_OPEN,(uintptr_t)parent,1|Q9A_MODE_DIR).value;if(dir<0) goto out;
+    dir=(int)call(Q9A_I_OPEN,(uintptr_t)parent,1|Q9A_MODE_DIR).value;
+    if(dir==-216 && equal(target,"SYS/startup")) {
+        if(call4(Q9A_I_MAKDIR,(uintptr_t)parent,2,0x333,0).value) goto out;
+        dir=(int)call(Q9A_I_OPEN,(uintptr_t)parent,1|Q9A_MODE_DIR).value;
+    }
+    if(dir<0) goto out;
     /* Capability check without changing any file: invalid leaf names must be
      * rejected by the new manager (older managers return unsupported). */
     if(rename_at(dir,".",".")!=-215) goto out;
@@ -151,7 +158,9 @@ out:
 int q9a_program(const char *args)
 {
     (void)args;char text[256];struct q9a_scf_path_options options;
-    console=(int)call(Q9A_I_OPEN,(uintptr_t)"/term",3).value;if(console<0) return 1;
+    console=(int)call(Q9A_I_OPEN,(uintptr_t)"/t0",3).value;
+    if(console<0) console=(int)call(Q9A_I_OPEN,(uintptr_t)"/term",3).value;
+    if(console<0) return 1;
     if(call4(Q9A_I_GETSTT,console,Q9A_SS_PATHOPT,(uintptr_t)&options,sizeof(options)).value) goto failed;
     options.pd_echo=0;options.pd_case=0;
     if(call4(Q9A_I_SETSTT,console,Q9A_SS_PATHOPT,(uintptr_t)&options,sizeof(options)).value) goto failed;
