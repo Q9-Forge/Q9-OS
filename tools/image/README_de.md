@@ -51,7 +51,8 @@ Compiler (`qcc`, seine Stufen, `qmake`, `/dd/DEFS/Q9`, `/dd/LIBS/Q9`, `/dd/SYS/q
 SYS-Daten. Der Test startet eine Kopie und prüft Befehle, SYS-Daten, Handbuchseiten, ein auf dem
 Ziel übersetztes Programm und qmake.
 
-x86 (QEMU `pc`, RBF-IDE-Platte mit 16 MiB, geschrieben von Q9-Tools `rbf` — klassisches
+x86 (QEMU `pc`, RBF-IDE-Platte mit 16 MiB, geschrieben von Q9-Tools `rbf` (`Q9_RBF`, sonst `rbf`
+im PATH, installiert per `qmake -P ACA` in Q9-Tools/DEVELOPMENT) — klassisches
 Big-Endian-RBF mit 512-Byte-Sektoren, wie `manager/rbf/rbf_32` es liest, höchstens 256 MiB; einen
 nativen Compiler für Q9 x86 gibt es noch nicht, das Abbild enthält daher die Befehle des Ports, die
 Header in `/dd/DEFS/Q9` und die SYS-Daten):
@@ -62,8 +63,8 @@ tools/image/x86/test_full_image.py $Q9SDK/DIST/X86/QEMU
 tools/image/x86/run_x86_qemu.sh $Q9SDK/DIST/X86/QEMU
 ```
 
-ESP32 (4 MiB Flash, dauerhaftes RBF-Volume; `kernel/kernel_esp32/pack.py` übernimmt den Baum über
-`Q9E_TREE`; auf dem ESP32 gibt es keinen Compiler):
+ESP32 (4 MiB Flash, dauerhaftes RBF-Volume, geschrieben von Q9-Tools `rbf` mit `--place Q9Boot=128`,
+der Bootstrom, den der Lader am Stück ab Flash 0x20000 liest; auf dem ESP32 gibt es keinen Compiler):
 
 ```sh
 Q9E_CC=.../xtensa-esp32-elf-gcc tools/image/esp32/mk_full_image.sh   # -> $Q9SDK/DIST/ESP32/QEMU

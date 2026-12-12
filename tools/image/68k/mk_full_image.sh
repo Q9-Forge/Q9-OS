@@ -29,7 +29,7 @@
 # Environment: Q9SDK (required), Q9_ROM_IMAGE (board ROM whose start code is kept, required),
 #              MWOS (the kernel build still uses the reference compiler, see kernel_68k/README),
 #              Q9_TOOLS (default ../Q9-Tools), Q9_QCC (default ../Q9-QCC), Q9_DISK_SIZE (64M),
-#              Q9_RBF (RBF image tool, default $Q9_TOOLS/DEVELOPMENT/rbf/rbf)
+#              Q9_RBF (RBF image tool: rbf on PATH, else $Q9_TOOLS/DEVELOPMENT/rbf/rbf)
 set -u
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 [ -n "${Q9SDK:-}" ] || { echo "FAIL  Q9SDK not set"; exit 2; }
@@ -38,7 +38,7 @@ OUT=${1:-$Q9SDK/DIST/68K/Q9FLUX}
 Q9_TOOLS=${Q9_TOOLS:-$ROOT/../Q9-Tools}
 Q9_QCC=${Q9_QCC:-$ROOT/../Q9-QCC}
 SIZE=${Q9_DISK_SIZE:-64M}
-RBF=${Q9_RBF:-$Q9_TOOLS/DEVELOPMENT/rbf/rbf}
+RBF=${Q9_RBF:-$(command -v rbf || echo "$Q9_TOOLS/DEVELOPMENT/rbf/rbf")}
 [ -x "$RBF" ] || { echo "FAIL  RBF image tool not found: $RBF (Q9_RBF)"; exit 2; }
 T=$Q9SDK/DEVTOOLS/MACOS_ARM64/BIN
 QLIB=$Q9SDK/Q9/68K/LIBS

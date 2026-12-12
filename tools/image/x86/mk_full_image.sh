@@ -22,7 +22,7 @@
 # 26-12-12| 0.10| Initial version                                                          | afoe
 #---------+-----+--------------------------------------------------------------------------+------
 # Environment: Q9SDK (required), Q9_TOOLS (default ../Q9-Tools), Q9_QCC (default ../Q9-QCC),
-#              Q9_RBF (RBF image tool, default $Q9_TOOLS/DEVELOPMENT/rbf/rbf), Q9_DISK_SIZE (16M;
+#              Q9_RBF (RBF image tool: rbf on PATH, else $Q9_TOOLS/DEVELOPMENT/rbf/rbf), Q9_DISK_SIZE (16M;
 #              at most 256M: the x86 RBF manager reads 512-byte sectors, one sector per map bit)
 set -u
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
@@ -35,7 +35,7 @@ W=$(mktemp -d "${TMPDIR:-/tmp}/q9x86img.XXXXXX")
 trap 'rm -rf "$W"' EXIT
 die() { echo "FAIL  $*"; exit 1; }
 [ -f "$Q9_TOOLS/ports/common/commands.json" ] || die "Q9-Tools not found: $Q9_TOOLS"
-RBF=${Q9_RBF:-$Q9_TOOLS/DEVELOPMENT/rbf/rbf}
+RBF=${Q9_RBF:-$(command -v rbf || echo "$Q9_TOOLS/DEVELOPMENT/rbf/rbf")}
 [ -x "$RBF" ] || die "RBF image tool not found: $RBF (Q9_RBF)"
 
 # --- 1. kernel, boot modules and commands (the port's own image build) ----------------------------
