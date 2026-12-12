@@ -84,6 +84,10 @@ int test(void)
     if(dispatch(Q9A_I_CLOSE,(uint64_t)path,0,0,0)) return 7;
     if(dispatch(Q9A_I_MAKDIR,0,"/dd/Q9TEST",0x333,0)) return 8;
     if(dispatch(Q9A_I_CHDIR,0,"/dd/Q9TEST",0,0)) return 9;
+    if(dispatch(Q9A_I_CHDIR,0,"..",0,3)) return 34;
+    /* q9sh passes Q9_UPDATE (3) for chd, including relative paths. */
+    if(dispatch(Q9A_I_CHDIR,0,"q9test",0,3)) return 35;
+    if(dispatch(Q9A_I_CHDIR,0,"/dd",0,Q9A_MODE_APPEND)!=-203) return 36;
     path=dispatch(Q9A_I_CREATE,0,"file.txt",0x333,3);if(path<0) return 10;
     if(dispatch(Q9A_I_WRITE,(uint64_t)path,"Hello FAT32\r",12,0)!=12) return 11;
     if(dispatch(Q9A_I_SEEK,(uint64_t)path,0,0,0)) return 12;
@@ -99,7 +103,7 @@ int test(void)
     if(dispatch(Q9A_I_GETSTT,(uint64_t)path,&fd,sizeof(fd),Q9A_SS_FDINFO) || fd.fd[12]!=12) return 21;
     struct q9a_rename rename={.old_name="file.txt",.new_name="renamed.txt"};
     if(dispatch(Q9A_I_SETSTT,(uint64_t)path,&rename,sizeof(rename)-1,Q9A_SS_RENAME)!=-225) return 27;
-    int64_t held=dispatch(Q9A_I_OPEN,0,"file.txt",0,1);if(held<0) return 31;
+    int64_t held=dispatch(Q9A_I_OPEN,0,"/dd/Q9TEST/file.txt",0,1);if(held<0) return 31;
     if(dispatch(Q9A_I_SETSTT,(uint64_t)path,&rename,sizeof(rename),Q9A_SS_RENAME)!=-253) return 32;
     if(dispatch(Q9A_I_CLOSE,(uint64_t)held,0,0,0)) return 33;
     if(dispatch(Q9A_I_SETSTT,(uint64_t)path,&rename,sizeof(rename),Q9A_SS_RENAME)) return 28;

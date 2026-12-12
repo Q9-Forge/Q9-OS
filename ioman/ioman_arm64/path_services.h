@@ -85,7 +85,8 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
         return remote_path_job(drive,Q9R_REMOVE,name,(unsigned int)r->argument,0);
     }
     if(r->service==Q9A_I_CHDIR) {
-        if(r->argument & ~(uint64_t)Q9A_MODE_EXEC) return -203;
+        /* Accept read/write access bits from chd. Only EXEC selects the directory. */
+        if(r->argument & ~UINT64_C(7)) return -203;
         unsigned int which=(r->argument&Q9A_MODE_EXEC)?1:0;
         if(p->chdir_name && p->chdir_token!=r->token) return -250;
         if(!p->chdir_name) {
@@ -100,7 +101,8 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
         uint16_t system=p->chdir_system;
         Q9IOMAN_Status code;
         if(!system) {
-            s->opening_mode=1|Q9A_MODE_DIR|(unsigned int)r->argument;
+            /* Validate with a read-only directory open, even for Q9_UPDATE. */
+            s->opening_mode=1|Q9A_MODE_DIR|(r->argument&Q9A_MODE_EXEC);
             code=q9ioman_open_resolved(&s->manager,p->chdir_name->text,1|Q9A_MODE_DIR,&system);
             if(code) {
                 int error=s->error?s->error:-(int)q9ioman_status_to_error(code);
