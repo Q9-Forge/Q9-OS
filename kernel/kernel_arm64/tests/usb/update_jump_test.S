@@ -31,6 +31,18 @@ el2:
 el1:
     mov x0,#0x700000
     mov sp,x0
+#ifdef TEST_MMU
+    bl test_mmu
+    cbz x0,passed
+    mov x3,x0
+    mov x2,#0x26
+    movk x2,#2,lsl #16
+    stp x2,x3,[sp,#-16]!
+    mov x0,#0x20
+    mov x1,sp
+    hlt #0xf000
+passed:
+#endif
     ldr x0,=q9_update_jump_start
     ldr x1,=q9_update_jump_end
     mov x2,#0xf00000
@@ -55,6 +67,10 @@ park: wfe
     b park
 .section .payload,"ax"
 payload:
+    mrs x5,sctlr_el1
+    mov x6,#0x1005
+    tst x5,x6
+    b.ne failure
     mov x4,#0xe00000
     cmp x0,x4
     b.ne failure

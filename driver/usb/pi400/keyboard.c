@@ -1,5 +1,6 @@
 /* Pi 400 VL805 keyboard backend. Hardware testing is required for this profile. */
 #include "pcie.h"
+#include "pi400/native/memory_layout.h"
 #include "../xhci/xhci.h"
 #include "drivers/native.h"
 static struct q9a_driver_services services;
@@ -12,9 +13,10 @@ static int q9_pi_vl805_reset(void)
 static struct q9_xhci controller;
 static struct q9_usb_bus bus;
 /* Dedicated DMA ownership: retained allocations cannot corrupt the process heap. */
-#define DMA_BYTES (256U*1024U)
+#define DMA_BYTES Q9_PI_XHCI_BYTES
 #define DMA_UNIT 64U
-static unsigned char dma[DMA_BYTES] __attribute__((aligned(4096)));
+static unsigned char local_dma[DMA_BYTES] __attribute__((aligned(4096)));
+static unsigned char *dma;
 static unsigned char used[DMA_BYTES/DMA_UNIT];
 static uint64_t frequency;
 static unsigned int ready,last_keys,last_errors;
@@ -88,7 +90,7 @@ static void release(void *ctx,void *ptr,size_t size)
 static void sync_dma(void *ctx,void *ptr,size_t size,int to_device)
 {
     (void)ctx;(void)ptr;(void)size;(void)to_device;
-    /* This native profile requires MMU and data cache off; check before enabling DMA. */
+    /* Rings and payloads are uncached. Order all accesses across ownership changes. */
     __asm__ volatile("dsb sy":::"memory");
 }
 void q9_pi_keyboard_init(void)
@@ -97,7 +99,9 @@ void q9_pi_keyboard_init(void)
     uint64_t control;
     __asm__ volatile("mrs %0,cntfrq_el0":"=r"(frequency));
     __asm__ volatile("mrs %0,sctlr_el1":"=r"(control));
-    if(frequency<1000 || (control&5)) { report(0,"Keyboard unsupported CPU state",(uint32_t)control);return; }
+    if(frequency<1000 || (control&5)==4) { report(0,"Keyboard unsupported CPU state",(uint32_t)control);return; }
+    dma=(control&1)?(unsigned char *)(uintptr_t)Q9_PI_XHCI_POOL:local_dma;
+    for(unsigned i=0;i<DMA_BYTES;++i) dma[i]=0;
     const struct q9_pi_pcie_ops pci={0,pci_read,pci_write,delay,firmware,diagnostic};
     int status=q9_pi_pcie_start(&pci);
     if(status) { report(0,"Keyboard PCIe failure",(uint32_t)-status);return; }

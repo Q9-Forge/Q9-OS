@@ -144,6 +144,12 @@ The focused window receives keyboard input. Raw arrow sequences are ESC [
 followed by A/B/C/D. In graphics mode F1–F12 send ESC [ followed by
 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 23 or 24 and a tilde.
 
+## Benchmarking
+
+Run `gfxbench` with `/w1` in 80×24 mode to measure text, scrolling, fills
+and frame uploads. Run `wstack` followed by `gfxbench stack` for window
+switching. See [memory profiles and test conditions](CACHES.md).
+
 ## Verification
 
 From `kernel/kernel_arm64` with the Pi build dependencies on PATH and

@@ -3,7 +3,7 @@
 #include "../platform.h"
 #include "../pi400/native/memory.h"
 #ifdef Q9A_BOARD_PI400
-extern int q9_pi_memory_reservations(struct q9_memory_map *);
+#include "../pi400/native/boot_memory.h"
 #endif
 #ifdef Q9A_IDENTITY_MMU
 /* Usable ranges must consist of whole identity-mapped blocks. */
@@ -33,8 +33,7 @@ int q9_boot_environment(struct q9a_boot_environment *env,const void *tree,
     /* Both boards keep the loader, kernel, stacks and raw stream in the first 16 MiB. */
     struct q9_memory_map map;
 #ifdef Q9A_BOARD_PI400
-    if(!q9_memory_parse(tree,256*1024,&map) || !q9_memory_exclude(&map,0,Q9A_RESERVED_END) ||
-       !q9_memory_exclude(&map,0xfc000000,UINT64_MAX-0xfc000000) || !q9_pi_memory_reservations(&map)) return -1;
+    if(!q9_pi_boot_memory(tree,&map)) return -1;
 #else
     /* A missing/corrupt firmware map is a boot error, never guessed RAM. */
     if(!q9_memory_parse(tree,Q9A_FIRMWARE_TREE_LIMIT,&map) ||
