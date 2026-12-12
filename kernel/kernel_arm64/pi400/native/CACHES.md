@@ -1,7 +1,8 @@
 # Pi 400 memory profiles and drawing benchmarks
 
-The Pi SD build supports `Q9A_MMU=identity` to enable the MMU and CPU
-instruction and data caches. The default stays `off`. Both builds use the
+Pi 400 SD builds default to `Q9A_MMU=identity`, enabling the MMU and CPU
+instruction and data caches. Use `Q9A_MMU=off` for the uncached fallback.
+Embedded Pi builds require `off`. Both SD builds use the
 same kernel, device modules and commands. The loader selects the memory
 profile. Build both from the same revision with the normal Pi dependencies
 configured. From `kernel/kernel_arm64` run
@@ -38,6 +39,16 @@ Repeat with `pi400-off` for the baseline. A power cycle returns to the SD
 boot configuration. A permanent [SD installation](INSTALL.md) must include
 the matching loader and device modules, particularly the USB host, platform
 and maintenance modules. An older keyboard driver rejects the cached profile.
+
+## Cold boot
+
+A Pi 400 cold boot passed with the August 20, 2025 start4.elf and its
+matching firmware files and boot configuration from the working SD card.
+With May 21, 2026 firmware and the settings from tryboot.txt, the same
+loader reported `SD: EMMC2 clock unavailable`. This clock request runs
+before the loader enables translation or caches. The firmware and settings
+changed together, so the cause remains unresolved. Preserve the working
+firmware and config.txt when updating Q9.
 
 ## Measure
 

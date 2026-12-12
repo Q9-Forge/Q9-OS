@@ -34,7 +34,10 @@ case "${Q9A_BOARD:-virt}" in
         defs="$defs -DQ9A_BOARD_PI400=1 -DQ9A_PI_RECOVERY=${Q9A_PI_RECOVERY:-0} -DQ9A_PI_DEBUG=${Q9A_PI_DEBUG:-0}"
         export Q9A_BOOT_SOURCE=${Q9A_BOOT_SOURCE:-sd}
         case "$Q9A_BOOT_SOURCE" in
-            sd) defs="$defs -DQ9A_SD_BOOT=1"; export Q9A_RESIDENT_COMMANDS=${Q9A_RESIDENT_COMMANDS:-core} ;;
+            sd)
+                defs="$defs -DQ9A_SD_BOOT=1"
+                export Q9A_RESIDENT_COMMANDS=${Q9A_RESIDENT_COMMANDS:-core}
+                Q9A_MMU=${Q9A_MMU:-identity} ;;
             embedded) export Q9A_RESIDENT_COMMANDS=${Q9A_RESIDENT_COMMANDS:-core} ;;
             *) echo "Q9A_BOOT_SOURCE must be sd or embedded" >&2; exit 2 ;;
         esac

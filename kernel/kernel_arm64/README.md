@@ -241,7 +241,9 @@ priority gates both execution and aging. A nonzero maximum age caps low-priority
 aging and gives higher priorities strict precedence. Runtime GetSys/SetSys
 access is available for these two policy fields; see ABI.md.
 
-EL0 privilege separation is active. The MMU is off by default. System-call buffers are
+EL0 privilege separation is active. Pi 400 SD builds enable the identity MMU and CPU caches by default.
+Set `Q9A_MMU=off` for uncached operation. QEMU and embedded Pi builds
+keep the MMU off by default. System-call buffers are
 checked against shared code (read only), private data, and stack; processes share an address space even in identity mode. Code/constants are shared; each process has initialized private data,
 BSS and a stack, freed at exit. Its descriptor/status reserve the PID until
 collected, after which the PID is reused. Disk-backed program/data loading is supported through IOMan/RFM.
