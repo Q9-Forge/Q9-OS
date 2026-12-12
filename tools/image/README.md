@@ -50,3 +50,13 @@ ARM64 (new names in `/dd/CMDS`, QCC builds of the port's commands in `/dd/CMDS_Q
 compiler (`qcc`, its stages, `qmake`, `/dd/DEFS/Q9`, `/dd/LIBS/Q9`, `/dd/SYS/qcc.conf`) and the SYS
 data. The test boots a copy and checks commands, SYS data, manual pages, a program compiled on the
 target and qmake.
+
+x86 (QEMU `pc`, RBF IDE disk of 16 MiB written by `x86/mk_rbf_disk.py --tree`; no native compiler
+for Q9 x86 yet, so the image holds the port's commands, the headers in `/dd/DEFS/Q9` and the SYS
+data):
+
+```sh
+tools/image/x86/mk_full_image.sh                   # -> $Q9SDK/DIST/X86/QEMU
+tools/image/x86/test_full_image.py $Q9SDK/DIST/X86/QEMU
+tools/image/x86/run_x86_qemu.sh $Q9SDK/DIST/X86/QEMU
+```

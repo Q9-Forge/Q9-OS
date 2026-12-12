@@ -50,3 +50,13 @@ baut (neue Namen in `/dd/CMDS`, QCC-Bauten der Port-Befehle in `/dd/CMDS_QCC`), 
 Compiler (`qcc`, seine Stufen, `qmake`, `/dd/DEFS/Q9`, `/dd/LIBS/Q9`, `/dd/SYS/qcc.conf`) und die
 SYS-Daten. Der Test startet eine Kopie und prüft Befehle, SYS-Daten, Handbuchseiten, ein auf dem
 Ziel übersetztes Programm und qmake.
+
+x86 (QEMU `pc`, RBF-IDE-Platte mit 16 MiB, geschrieben von `x86/mk_rbf_disk.py --tree`; einen
+nativen Compiler für Q9 x86 gibt es noch nicht, das Abbild enthält daher die Befehle des Ports, die
+Header in `/dd/DEFS/Q9` und die SYS-Daten):
+
+```sh
+tools/image/x86/mk_full_image.sh                   # -> $Q9SDK/DIST/X86/QEMU
+tools/image/x86/test_full_image.py $Q9SDK/DIST/X86/QEMU
+tools/image/x86/run_x86_qemu.sh $Q9SDK/DIST/X86/QEMU
+```
