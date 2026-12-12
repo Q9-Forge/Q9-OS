@@ -179,18 +179,20 @@ static uint32_t os_view_create(Q9X_Process *p)
                     ? Q9X_PbGet32(Q9X_g.os_globals, Q9X_OG_SECONDS) : 0U);
     Q9X_PbPut32(p->os_desc, Q9X_OD_START_TICKS, Q9X_g.sched.ticks);
     Q9X_PbPut32(p->os_data, Q9X_PDA_MAIN_ID, p->id);
-    Q9X_PbPut32(p->os_data, Q9X_PDA_USER, 0U);      /* superuser */
-    /* Current and alternate module directory: those of the parent (the
-     * root without one), each counted as used. */
+    /* Inherit group.user and module directories. Kernel-created processes
+     * start as superuser in the root module directory. */
     {
         const Q9X_Process *parent = Q9X_ProcLookup(&Q9X_g.procs, p->parent_id);
         uint8_t *exec_dir = Q9X_MdNodeRoot();
         uint8_t *data_dir = Q9X_MdNodeRoot();
 
+        uint32_t owner = 0U;
         if (parent != NULL && parent != p && parent->os_data != NULL) {
+            owner = Q9X_PbGet32(parent->os_data, Q9X_PDA_USER);
             exec_dir = (uint8_t *)Q9X_PbGet32(parent->os_data, Q9X_PDA_EXEC_DIR);
             data_dir = (uint8_t *)Q9X_PbGet32(parent->os_data, Q9X_PDA_DATA_DIR);
         }
+        Q9X_PbPut32(p->os_data, Q9X_PDA_USER, owner);
         Q9X_PbPut32(p->os_data, Q9X_PDA_EXEC_DIR, (uint32_t)exec_dir);
         Q9X_PbPut32(p->os_data, Q9X_PDA_DATA_DIR, (uint32_t)data_dir);
         Q9X_MdNodeUseDir(exec_dir, 1);
@@ -460,7 +462,7 @@ static uint8_t *start_image(Q9X_Process *process, const Q9X_ModDirEntry *entry,
     uint8_t *param_copy = param_top(process, param_area);
 
     Q9X_PbPut32(record, Q9X_FP_PROCID, process->id);
-    Q9X_PbPut32(record, Q9X_FP_OWNER, 0U);          /* group.user: superuser */
+    Q9X_PbPut32(record, Q9X_FP_OWNER, Q9X_PbGet32(process->os_data, Q9X_PDA_USER));
     Q9X_PbPut16(record, Q9X_FP_PRIORITY, priority);
     Q9X_PbPut16(record, Q9X_FP_PATHS, path_count);
     Q9X_PbPut32(record, Q9X_FP_PARSIZE, param_size);

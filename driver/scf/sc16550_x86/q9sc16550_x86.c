@@ -20,6 +20,7 @@
 #include "q9sc16550_x86.h"
 #include "q9iosvc_x86.h"
 #include "q9k_svcnum.h"
+#include "q9k_port_api.h"
 
 #define UART_DATA       0U              // RBR / THR / DLL
 #define UART_IER        1U              // interrupt enable / DLM
@@ -34,11 +35,10 @@
 #define IER_RX_AVAIL    0x01U           // enable received data available interrupt
 #define LCR_DLAB        0x80U
 #define LCR_8N1         0x03U
-#define FCR_ENABLE_CLR  0xC7U           // enable FIFOs, clear RX/TX, 14-byte threshold
+#define FCR_ENABLE_CLR  0x07U           // clear both FIFOs, interrupt on first RX byte
 #define MCR_DTR_RTS_OUT2 0x0BU          // DTR + RTS + OUT2 (routes IRQ on PC UART)
 
 #define PIC1_DATA       0x21U
-#define IRQ_BASE_VEC    0x20U
 #define ERR_NOTME       0xB0U
 
 #pragma GCC visibility push(hidden)
@@ -120,7 +120,7 @@ static uint32_t register_irq(Q9U16550_State *st, void *entry)
     put16(b, Q9_PB_CODE, Q9_SVC_IRQ);
     put16(b, Q9_PB_EDITION, 1U);
     put32(b, Q9_PB_PARAM_SIZE, Q9X_IRQ_SIZE);
-    put16(b, Q9X_IRQ_VECTOR, (uint16_t)(IRQ_BASE_VEC + st->irq));
+    put16(b, Q9X_IRQ_VECTOR, (uint16_t)(Q9X_VEC_IRQ_BASE + st->irq));
     put16(b, Q9X_IRQ_PRIORITY, 10U);
     put32(b, Q9X_IRQ_ENTRY, (uint32_t)(uintptr_t)entry);
     put32(b, Q9X_IRQ_STATICS, (uint32_t)(uintptr_t)st);

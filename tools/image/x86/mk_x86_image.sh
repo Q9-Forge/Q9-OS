@@ -93,8 +93,10 @@ build_asm_mod() {
     "$modfix" "$outdir/cfg/$name"
 }
 
+build_asm_mod reboot "$repo/cmds/x86/reboot.S"
 build_asm_mod init "$here/init.S" "-DQ9X_SYSGO_PARAMS=\"$sysgo_params\""
 build_asm_mod platform "$kernel/platform.S"
+CC="$cc" LD="$ld" sh "$here/build_module.sh" "$repo/driver/rtc/pc_x86" rtcpc "$outdir/rtcpc" "$modfix"
 if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
     build_asm_mod term "$here/desc_term.S" '-DQ9_TERM_PORT=0xb8000 -DQ9_TERM_DRIVER="scpc"'
     build_asm_mod t0 "$here/desc_term.S" '-DQ9_TERM_NAME="t0"'
@@ -126,6 +128,7 @@ append_mod() {
 }
 
 append_mod "$outdir/cfg/platform"    "kernel/kernel_x86/platform.S"
+append_mod "$outdir/rtcpc/rtcpc"    "driver/rtc/pc_x86"
 append_mod "$outdir/cfg/init"        "tools/image/x86/init.S"
 append_mod "$outdir/ioman/ioman"     "ioman/ioman_x86"
 append_mod "$outdir/scf/scf"         "manager/scf/scf_x86"
@@ -170,6 +173,7 @@ if os.getenv('Q9X_USB_BOOT') == '1':
     args += ['--serial-shell']
 for name in names:
     args += ['--cmd', str(out / 'cmds' / name) + ':' + name]
+args += ['--cmd', str(out / 'cfg/reboot') + ':reboot']
 subprocess.run(args, check=True)
 PYTHON
 

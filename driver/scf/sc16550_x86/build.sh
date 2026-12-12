@@ -37,7 +37,7 @@ mkdir -p "$OUT"
 target="--target=i386-unknown-none-elf -march=i386"
 cflags="$target -std=c11 -O2 -ffreestanding -fpie -fvisibility=hidden -fno-jump-tables \
 -fno-stack-protector -fno-asynchronous-unwind-tables -fno-strict-aliasing -mgeneral-regs-only \
--Wall -Wextra -Werror -I$here -I$repo/include -I$kernel -I$kernel/../kernel_common"
+-Wall -Wextra -Werror -I$here -I$repo/include -I$kernel -I$kernel/../kernel_common -I$kernel/port"
 
 "$cc" $target -I"$here" -I"$repo/include" -c "$here/q9sc16550_x86_entry.S" -o "$OUT/entry.o"
 "$cc" $cflags -c "$here/q9sc16550_x86.c" -o "$OUT/q9sc16550_x86.o"

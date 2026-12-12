@@ -314,6 +314,33 @@ static uint32_t init_processes(void)
 }
 
 //-------------------------------------------------------------------------------------------------
+// Bind the optional real-time clock before process creation, so process
+// timestamps and the system clock start on the same time base.
+static void init_rtc(const char *name)
+{
+    Q9X_ModDirEntry *module = NULL;
+    uint32_t seconds = 0;
+    if (!name || !*name)
+        return;
+    if (Q9X_ModDirLink(&Q9X_g.moddir, name, Q9X_MT_SYSTEM, &module) == Q9_ERR_OK) {
+        uint32_t off = module->info.exec_offset;
+        if ((module->info.attributes & Q9X_MA_SUPSTAT) &&
+            off >= Q9X_MODULE_HEADER_SIZE + 4 && off < module->info.size - 4 &&
+            Q9X_PbGet32(module->module, off - 4) == Q9X_RTC_SIGNATURE) {
+            Q9X_g.rtc = (Q9X_RtcEntry)(uintptr_t)(module->module + off);
+            if (Q9X_g.rtc(Q9X_RTC_READ, &seconds) == Q9_ERR_OK) {
+                Q9X_OsGlobalsPut32(Q9X_OG_SECONDS, seconds);
+                return;
+            }
+            // Keep the binding so a subsequent Q$Stime can repair invalid time.
+        } else {
+            (void)Q9X_ModDirUnlink(&Q9X_g.moddir, module);
+        }
+    }
+    Q9X_KPrintf("Q9X: clock %s unavailable, using software time\n", name);
+}
+
+//-------------------------------------------------------------------------------------------------
 // Function:     Q9X_KernelMain
 // Description:  Kernel cold start, called from _start on the boot stack with interrupts disabled.
 //               Ends in the idle loop of the system process.
@@ -345,6 +372,7 @@ void Q9X_KernelMain(uint32_t signature, uint32_t info_address)
         Q9X_Panic("required platform module missing or invalid", 0);
     Q9X_PicInit();
     load_configuration();
+    init_rtc(config->rtclock);
     if (init_processes() != Q9_ERR_OK)
         Q9X_Panic("cannot allocate the process table", 0);
     /* The hardware operations are bound before Q9X_PicInit; what belongs to the system process

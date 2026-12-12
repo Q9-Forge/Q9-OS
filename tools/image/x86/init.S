@@ -45,7 +45,7 @@ mod_entry:
     .long str_console - mod_start       /* 0x20 console */
     .long 0                             /* 0x24 customization modules */
     .long 0                             /* 0x28 ticker */
-    .long 0                             /* 0x2C real time clock */
+    .long str_clock - mod_start         /* 0x2C real time clock */
     .long str_ioman - mod_start         /* 0x30 I/O manager */
     .long 0                             /* 0x34 user accounting */
     .long 0                             /* 0x38 memory list */
@@ -82,6 +82,8 @@ str_sysdev:
     .asciz "/dd"
 str_console:
     .asciz "/term"
+str_clock:
+    .asciz "rtcpc"
 str_ioman:
     .asciz "ioman"
 

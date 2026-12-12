@@ -1867,7 +1867,13 @@ static uint32_t svc_stime(uint8_t *block, void *context)
     if (current->os_data != NULL &&
         Q9X_PbGet16(current->os_data, Q9X_PDA_USER) != 0U)
         return Q9_ERR_PERMIT;
-    Q9X_OsGlobalsPut32(Q9X_OG_SECONDS, Q9X_PbGet32(block, Q9X_TIME_SECONDS));
+    uint32_t seconds = Q9X_PbGet32(block, Q9X_TIME_SECONDS);
+    if (Q9X_g.rtc != NULL) {
+        uint32_t error = Q9X_g.rtc(Q9X_RTC_WRITE, &seconds);
+        if (error != Q9_ERR_OK)
+            return error;
+    }
+    Q9X_OsGlobalsPut32(Q9X_OG_SECONDS, seconds);
     Q9X_OsGlobalsPut16(Q9X_OG_TICKS_LEFT,
                        Q9X_PbGet16(Q9X_g.os_globals, Q9X_OG_TICKS_SEC));
     return Q9_ERR_OK;

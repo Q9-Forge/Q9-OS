@@ -39,7 +39,7 @@ sh tools/image/x86/test_x86_image.sh
 
 ## Legacy BIOS USB boot with a RAM disk
 
-From the Q9-OS root, build the image and boot it twice in QEMU.
+From the Q9-OS root, build the image and boot it with three memory sizes in QEMU.
 
 ```sh
 out=tools/image/x86/build/optiplex
@@ -59,16 +59,28 @@ flow control disabled). The kernel boot diagnostics remain on COM1.
 
 The BIOS loads the 16 KiB bootstrap and reads the rest from the same drive.
 The bootstrap places Q9Boot at 2 MiB, the 2 MiB RBF disk at 0x210000 and
-the module stream at 0x410000. The Multiboot handoff describes one usable
-range starting at 1 MiB, capped at 128 MiB. Q9Boot reserves memory through
-the end of the stream. The RAM disk driver exposes the intervening disk
+the module stream at 0x410000. The BIOS stage collects up to 256 E820 entries.
+It merges adjacent usable regions and excludes firmware reservations,
+nonvolatile memory and holes, even if records overlap or arrive out of
+order. The 32-bit handoff carries up to 64 usable ranges from 1 MiB to
+0xfffff000 (exclusive). RAM mapped above 4 GiB is unavailable. A contiguous
+region from 1 to 16 MiB is required for startup. Q9Boot reserves memory
+through the end of the stream. The RAM disk driver exposes the intervening disk
 as /dd. Files created or changed during a session disappear on reboot.
 The USB bootfile omits the ATA driver. No SATA mode changes are needed.
 
 The smoke test attaches only a read-only USB disk to SeaBIOS and checks
 startup, local keyboard editing, scrolling, the serial shell, module
-listing, free memory and RBF writes with
-64 MiB and 4 GiB of installed RAM.
+listing, free memory, RBF writes and RTC persistence with 64 MiB, 512 MiB
+and 4 GiB of installed RAM. Use `mfree -e` to inspect the free regions.
+
+Run the synthetic firmware map tests from the repository root.
+
+```sh
+cc -std=c11 -O2 -Wall -Wextra -Werror tools/image/x86/e820.c \
+    tools/image/x86/test_e820.c -o /tmp/q9-test-e820
+/tmp/q9-test-e820
+```
 
 ### Updating the USB stick over COM1
 
@@ -104,3 +116,26 @@ Run the transfer tests against a disposable copy in QEMU.
 ```sh
 python3 tools/image/x86/test_serial_install.py "$out/q9-usb.img"
 ```
+
+### Restarting from the serial console
+
+Run `reboot` without arguments from either shell as user 0.0. The PC
+resets immediately and loses all RAM disk changes. The BIOS boot order
+still applies. Use F12 to select legacy USB if the default is Ubuntu.
+
+To restart and then install in one operation, start with an idle COM1
+shell and run the following on the host.
+
+```sh
+python3 tools/image/x86/serial_install.py --port /dev/cu.usbserial-12 --reboot "$out/q9-usb.img"
+```
+
+The host verifies the shell with `ver` before sending `reboot`. Omit
+`--reboot` to wait for a manual restart instead.
+
+### Real-time clock
+
+The x86 init module selects [rtcpc](../../../driver/rtc/pc_x86/README.md).
+Use `date` to read UTC. As user 0.0, `setime YY MM DD hh mm ss` changes
+the system and hardware clocks. The time persists across a reboot even
+though files on the RAM disk do not.

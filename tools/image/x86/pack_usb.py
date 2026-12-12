@@ -37,15 +37,18 @@ def pack(out):
     struct.pack_into('<I', header, 1020, zlib.crc32(header[:1020]))
     source = Path(__file__).with_name('bios_usb.S')
     obj = out / 'bios_usb.o'
-    serial = out / 'serial_boot.o'
+    helpers = []
     bios = out / 'bios_usb.bin'
     cc = [os.getenv('Q9X_CC', 'clang'), '--target=i386-unknown-none-elf', '-march=i386']
     subprocess.run(cc + ['-c', source, '-o', obj], check=True)
-    subprocess.run(cc + ['-m16', '-Oz', '-ffreestanding', '-fno-pic', '-fno-stack-protector',
-                         '-Wall', '-Wextra', '-Werror', '-c', source.with_name('serial_boot.c'),
-                         '-o', serial], check=True)
+    for name in ('serial_boot', 'e820'):
+        helper = out / (name + '.o')
+        subprocess.run(cc + ['-m16', '-Oz', '-ffreestanding', '-fno-pic', '-fno-stack-protector',
+                             '-Wall', '-Wextra', '-Werror', '-c', source.with_name(name + '.c'),
+                             '-o', helper], check=True)
+        helpers.append(helper)
     subprocess.run([os.getenv('Q9X_LD', 'ld.lld'), '-m', 'elf_i386', '--oformat=binary',
-                    '--image-base=0', '-Ttext=0x7c00', '-o', bios, obj, serial], check=True)
+                    '--image-base=0', '-Ttext=0x7c00', '-o', bios, obj, *helpers], check=True)
     code = bios.read_bytes()
     if len(code) > 16384 or code[510:512] != b'\x55\xaa':
         raise ValueError('Invalid BIOS bootstrap')

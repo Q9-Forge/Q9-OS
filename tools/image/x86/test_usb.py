@@ -1,6 +1,7 @@
 """Smoke-test a BIOS USB boot with neither a host kernel nor an IDE disk."""
 import json
 import os
+import re
 import socket
 import tempfile
 from pathlib import Path
@@ -8,6 +9,8 @@ import select
 import subprocess
 import sys
 import time
+
+from serial_install import Link, reboot
 
 
 def exchange(process, command=None):
@@ -78,31 +81,68 @@ def local_console(vm, work):
             assert b'Q9-OS q9sh (shared shell)' in exchange(vm, 'ver')
 
 
+def serial_console(vm):
+    link = Link(vm.stdout.fileno(), vm.stdin.fileno())
+    for n in range(10):
+        text = str(n) * 96
+        result = exchange(vm, 'echo ' + text)
+        assert result.count(text.encode()) == 2, result
+    assert b'status 225' in exchange(vm, 'reboot -x')
+    link.send(b'login\r')
+    link.wait(b'User name: ', 5)
+    link.send(b'guest\r')
+    link.wait(b'Password: ', 5)
+    assert b'Logged in as guest' in exchange(vm, 'q9')
+    assert b"can't set system time" in exchange(vm, 'setime 25 01 01 01 02 03')
+    assert b'status 164' in exchange(vm, 'reboot')
+    exchange(vm, 'exit')
+    assert b'April 1, 2025' in exchange(vm, 'date')
+    assert b'28/02/29 12:34' in exchange(vm, 'setime 28 02 29 12 34 00')
+    reboot(link)
+    boot = link.wait(b'q9$ ', 30)
+    assert b'Q9USB1?' in boot and b'Q9-OS/x86 q9sh ready' in boot, boot
+    assert b'February 29, 2028 12:34' in exchange(vm, 'date')
+    assert b'usbtest' not in exchange(vm, 'dir /dd')
+
+
 def test(image, memory, work):
     args = ['qemu-system-i386', '-machine', 'pc', '-m', str(memory), '-usb',
+            '-rtc', 'base=2025-04-01T01:02:03',
             '-drive', f'if=none,id=stick,format=raw,readonly=on,file={image}',
-            '-device', 'usb-storage,drive=stick,bootindex=1', '-no-reboot',
+            '-device', 'usb-storage,drive=stick,bootindex=1',
             '-qmp', f'unix:{work}/monitor,server=on,wait=off',
             '-display', 'none', '-monitor', 'none', '-serial', 'stdio']
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as vm:
         try:
             startup = exchange(vm)
             assert b'Q9-OS/x86 q9sh ready' in startup, startup
+            # SeaBIOS on 'pc' reserves the PCI hole above 3 GiB for
+            # large guests. Account for the bootstrap and firmware below it.
+            match = re.search(rb'memory: (\d+) KiB RAM', startup)
+            assert match, startup
+            kib = int(match[1])
+            limit = min(memory, 3072) * 1024
+            assert limit - 8192 < kib < limit, (memory, kib)
             local_console(vm, work)
             modules = exchange(vm, 'mdir -u')
             assert b'rbram' in modules and b'rbata' not in modules, modules
-            memory_info = exchange(vm, 'mfree')
+            memory_info = exchange(vm, 'mfree -e')
             assert b'Current total free RAM:' in memory_info, memory_info
+            regions = re.findall(rb'\$([0-9a-fA-F]{8}) +\$([0-9a-fA-F]{8})', memory_info)
+            assert regions, memory_info
+            ends = [int(a, 16) + int(n, 16) for a, n in regions]
+            assert (limit - 8192) * 1024 < max(ends) <= limit * 1024, ends
             assert b'usbtest' not in exchange(vm, 'dir /dd')
             exchange(vm, 'echo RAM_DISK_OK >/dd/usbtest')
             result = exchange(vm, 'list /dd/usbtest')
             assert b'RAM_DISK_OK' in result, result
-            print(f'PASS {memory} MiB: USB BIOS boot, COM1, VGA, keyboard, scroll, startup, mdir, mfree, RAM disk write/read')
+            serial_console(vm)
+            print(f'PASS {memory} MiB: USB BIOS boot, COM1, VGA, keyboard, scroll, startup, mdir, mfree, RAM disk, bursts, guest denial, RTC persistence, reboot')
         finally:
             vm.terminate()
 
 
 if __name__ == '__main__':
-    for size in (64, 4096):
+    for size in (64, 512, 4096):
         with tempfile.TemporaryDirectory(dir="/tmp") as directory:
             test(Path(sys.argv[1]), size, Path(directory))

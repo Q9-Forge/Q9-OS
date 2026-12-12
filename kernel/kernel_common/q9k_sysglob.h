@@ -28,6 +28,7 @@
 #include "q9k_moddir.h"
 #include "q9k_osglob.h"
 #include "q9k_proc.h"
+#include "q9k_rtc.h"
 #include "q9k_syscall.h"
 
 #define Q9X_SYSGLOB_ID 0x58395121U      /* "!Q9X" marker after cold start */
@@ -61,6 +62,7 @@ typedef struct {
     uint32_t isr_depth;             /* nesting depth of Q9X_IsrDispatch of
                                        the current process */
     uint32_t irq_depth;             /* non-zero inside a hardware IRQ handler */
+    Q9X_RtcEntry rtc;              /* optional wall clock, independent of ticks */
 } Q9X_SysGlobals;
 
 /* The one instance (q9k_main.c). */

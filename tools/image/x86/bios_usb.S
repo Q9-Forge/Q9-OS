@@ -1,5 +1,6 @@
 // Legacy BIOS USB-HDD entry. The MBR reads the rest of this 16 KiB
 // bootstrap from the firmware-selected drive, never a fixed disk number.
+#include "e820.h"
 .code16
 .text
 .globl _start
@@ -61,46 +62,47 @@ stage2:
     movw $banner, %si
     call print
 
-    // Find a single contiguous usable range covering kernel, loader,
-    // RAM disk and arena. Limit first-boot RAM to 128 MiB on large PCs.
+    // Collect E820 before touching extended RAM. Older BIOSes return
+    // 20 bytes, leaving the default enabled attribute in place.
     xorl %ebx, %ebx
+    movw $RAW_MAP, %di
 next_range:
-    movw $range, %di
+    cmpw $RAW_END, %di
+    jae mem_error
+    movl $1, %es:20(%di)
     movl $0xe820, %eax
     movl $0x534d4150, %edx
-    movl $20, %ecx
+    movl $24, %ecx
+    pushw %di
     int $0x15
-    jc mem_error
+    popw %di
+    jc map_done
     cmpl $0x534d4150, %eax
     jne mem_error
     cmpl $20, %ecx
     jb mem_error
-    cmpl $1, range+16
-    jne skip
-    cmpl $0, range+4
-    jne skip
-    cmpl $0x100000, range
-    ja skip
-    movl range+8, %eax
-    cmpl $0, range+12
-    jne cap
-    addl range, %eax
-    jc cap
-    cmpl $0x1000000, %eax
-    jb skip
-    cmpl $0x8000000, %eax
-    jbe found
-cap:
-    movl $0x8000000, %eax
-found:
-    subl $0x100000, %eax
-    movl %eax, range+8
-    movl $0, range+12
-    movl $0x100000, range
-    jmp load
-skip:
+    cmpl $24, %ecx
+    jae 1f
+    movl $1, %es:20(%di)
+1:  addw $24, %di
     testl %ebx, %ebx
     jnz next_range
+map_done:
+    movzwl %di, %eax
+    subl $RAW_MAP, %eax
+    xorl %edx, %edx
+    movl $24, %ecx
+    divl %ecx
+    cld
+    subl $4, %esp
+    pushl $MB_MAP
+    pushl %eax
+    pushl $RAW_MAP
+    calll q9_e820_map
+    addl $16, %esp
+    movl %eax, map_length
+    testl %eax, %eax
+    jnz load
 mem_error:
     movw $mem_msg, %si
     jmp fatal
@@ -195,13 +197,12 @@ gdtr:
     .long gdt
 .balign 4
 info:
-    .long 0x48,0,0,0,0,1,module,0,0,0,0,24,map
+    .long 0x48,0,0,0,0,1,module,0,0,0,0
+map_length: .long 0,MB_MAP
 module:
     .long 0x410000
 module_end: .long 0,0,0
 loader_entry: .long 0
-map: .long 20
-range: .space 20
 banner: .asciz "Q9 x86 - loading USB image into RAM...\r\n"
 ready: .asciz "Q9Boot - local console and COM1, 115200 8N1\r\n"
 mem_msg: .asciz "Q9 BIOS memory error"

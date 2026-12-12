@@ -93,10 +93,20 @@ def install(link, image, timeout=180, progress=print):
     return sent
 
 
+def reboot(link):
+    """Verify a responsive Q9 shell before requesting a hardware reset."""
+    link.send(b'ver\r')
+    if b'Q9-OS q9sh (shared shell)' not in link.wait(b'q9$ ', 5):
+        raise RuntimeError('expected an idle Q9 shell on COM1')
+    link.send(b'reboot\r')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('image', type=Path)
     parser.add_argument('--port', required=True)
+    parser.add_argument('--reboot', action='store_true',
+                        help='restart a running Q9 PC before installing (discards RAM disk changes)')
     parser.add_argument('--timeout', type=int, default=180)
     args = parser.parse_args()
     image = args.image.read_bytes()
@@ -110,7 +120,10 @@ def main():
         attrs[6][termios.VMIN] = 1
         attrs[6][termios.VTIME] = 0
         termios.tcsetattr(fd, termios.TCSAFLUSH, attrs)
-        install(Link(fd, fd), image, args.timeout)
+        link = Link(fd, fd)
+        if args.reboot:
+            reboot(link)
+        install(link, image, args.timeout)
     finally:
         termios.tcsetattr(fd, termios.TCSANOW, old)
         os.close(fd)

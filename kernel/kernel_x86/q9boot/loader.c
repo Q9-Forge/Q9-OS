@@ -51,11 +51,12 @@ void q9boot_main(uint32_t sig,uint32_t addr){
  R(addr,sizeof(*mi));R(mi->mods_addr,sizeof(MbMod));R((uint32_t)(uintptr_t)p,end);R(mi->mmap_addr,mi->mmap_len);
  if((mi->flags&MB_CMDLINE)&&mi->cmdline)R(mi->cmdline,string_size((const char *)(uintptr_t)mi->cmdline));
  if(mods[0].string)R(mods[0].string,string_size((const char *)(uintptr_t)mods[0].string));
+ if(reserved>HI)goto bad;
  reserved=(reserved+PAGE-1)&~(PAGE-1);
  for(off=0;off<mi->mmap_len;){const MbMap *m;uint64_t e;uint32_t a,b;
   if(mi->mmap_len-off<sizeof(MbMap))goto bad;m=(const MbMap *)(uintptr_t)(mi->mmap_addr+off);e=m->base+m->length;
   if(m->size<20||m->size>mi->mmap_len-off-4||e<m->base)goto bad;off+=m->size+4;if(m->type!=1||m->base>=HI)continue;
-  if(e>HI)e=HI;a=m->base<LO?LO:(uint32_t)m->base;b=(uint32_t)e;if(a<reserved&&b>reserved)a=reserved;if(b>a&&!add_ram(a,b))goto bad;
+  if(e>HI)e=HI;a=m->base<LO?LO:(uint32_t)m->base;b=(uint32_t)e;if(a<reserved)a=reserved;if(b>a&&!add_ram(a,b))goto bad;
  }
  if(!q9_boot_memory_valid(&handoff.memory,0,HI,16))goto bad;
  bytes_copy((uint8_t *)(uintptr_t)(LO+12),p,ks);
