@@ -281,7 +281,7 @@ Results are returned in x0, with negative Q9 error codes on failure.
 | I$Delete | 0x87 | x0 NUL-terminated pathname, x1 mode (data or execution 0x04; directory 0x80) | zero or negative error |
 | I$MakDir | 0x85 | x0 pathname, x1 mode (data/execute selection), x2 permissions, x3 size (u32) | zero; no caller path allocated |
 | I$Open | 0x84 | x0 NUL-terminated pathname, x1 mode | process path |
-| I$ChgDir | 0x86 | x0 pathname, x1 0=data or 4=execution | zero |
+| I$ChgDir | 0x86 | x0 pathname, x1 access mode (0–3=data, 4–7=execution) | zero |
 | I$Seek | 0x88 | x0 path, x1 absolute position | zero |
 | I$Read | 0x89 | x0 path, x1 buffer, x2 count | bytes read; -211 at EOF (zero-length requests return zero) |
 | I$Write | 0x8a | x0 path, x1 buffer, x2 count | bytes written |
@@ -429,7 +429,10 @@ by value at fork. The kernel seeds both initial directories from the validated
 so console-only boot does not need a running remote server. Ordinary relative
 I$Open uses the data directory; mode flag 0x04 selects the execution directory and
 is removed before backend dispatch. Absolute names select their own device.
-I$ChgDir (0x86) takes x0 pathname, x1 0 (data) or 4 (execution). It resolves,
+I$ChgDir (0x86) takes x0 pathname and x1 access mode. The execution bit (4)
+selects the execution directory. Otherwise the call changes the data directory.
+Read and write bits are accepted, including Q9_UPDATE (3) from the shell.
+Other bits return error 203. The call resolves,
 opens the target as a directory, and closes that validation path before
 committing; failure leaves the old directory unchanged. No local path slot is
 consumed by a successful change. The lexical normalizer supports dot and
