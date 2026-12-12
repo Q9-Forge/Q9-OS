@@ -4,7 +4,7 @@
 * Description:  Console driver sc68681 (68681 DUART, channel A): module header, entry table and
 *               register adapters for the C code in q9duart.c. Holds no logic of its own.
 * Owner:        cla / afoe
-* Version:      0.10
+* Version:      0.11
 *
 * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 *
@@ -13,12 +13,14 @@
 * Date    | Ver.| Description                                                              | By
 *---------+-----+--------------------------------------------------------------------------+------
 * 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
+* 26-12-12| 0.11| Register convention of Q9-QCC #76: entries <name>, bodies <name>_stk     | afoe
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * The module name sc68681 is the name the existing device descriptors expect.
-* Calling convention of QCC: C functions carry the prefix "tc_", take their arguments on the
-* stack (first argument pushed first), return in D0 and use D0/D1/A0/A1 plus A5.
-* The interrupt routine may change only D0, D1, A0, A2, A3 and A6.
+* Calling convention of QCC (register convention since Q9-QCC #76, docs/ABI_68K.md): C functions
+* have their plain names, the first two 4-byte arguments come in D0/D1, the others on the stack
+* (pushed right to left), the result in D0; a function keeps every other register. The
+* assembler bodies below keep their stack layout under <name>_stk; the entry <name> adapts.
 
 Q9_MT_DRIVR     equ     14              module type: device driver
 Q9_ML_OBJECT    equ     1               language: object code
@@ -30,8 +32,8 @@ Q9_SVC_SEND4    equ     $0020           Q$Send (8) times 4: its entry in the dis
 D_SYSDIS        equ     $3A4            system globals: system dispatch table
 DISP_ROUTINE    equ     $400            dispatch table: offset from an entry to its routine
 STATIC_SIZE     equ     352             static storage (SCF part and ring, see q9duart.c)
-ARGS_ENTRY      equ     28              duart_entry: seven long arguments
-ARGS_IRQ        equ     12              duart_irq: three long arguments
+ARGS_ENTRY      equ     20              duart_entry: arguments 3-7 on the stack
+ARGS_IRQ        equ     4               duart_irq: argument 3 on the stack
 ARG_1           equ     48              adapters: first argument after 11 saved registers
 ARG_2           equ     52              second argument
 ARG_3           equ     56              third argument
@@ -83,14 +85,14 @@ DuTerm:         moveq   #5,d1
 *--------------------------------------------------------------------------------------------------
 DuCommon:
         movem.l d2-d7/a0-a6,-(sp)
-        move.l  d1,-(sp)
-        move.l  a1,-(sp)
-        move.l  a2,-(sp)
-        move.l  d0,-(sp)
-        move.l  a4,-(sp)
+        move.l  a6,-(sp)                arguments 3-7 from right to left
         move.l  a5,-(sp)
-        move.l  a6,-(sp)
-        bsr     tc_duart_entry
+        move.l  a4,-(sp)
+        move.l  d0,-(sp)
+        move.l  a2,-(sp)
+        move.l  d1,d0                   op (D0)
+        move.l  a1,d1                   argument 2 (D1)
+        bsr     duart_entry
         lea     ARGS_ENTRY(sp),sp
         movem.l (sp)+,d2-d7/a0-a6
         tst.l   d0
@@ -112,10 +114,10 @@ DuCommonErr:
 *--------------------------------------------------------------------------------------------------
 DuIrq:
         movem.l d2-d7/a1/a4/a5,-(sp)
-        move.l  a2,-(sp)
-        move.l  a3,-(sp)
-        move.l  a6,-(sp)
-        bsr     tc_duart_irq
+        move.l  a6,-(sp)                glob (argument 3)
+        move.l  a2,d0                   stat (D0)
+        move.l  a3,d1                   port (D1)
+        bsr     duart_irq
         lea     ARGS_IRQ(sp),sp
         movem.l (sp)+,d2-d7/a1/a4/a5
         tst.l   d0
@@ -127,24 +129,56 @@ DuIrqNotMine:
         rts
 
 *--------------------------------------------------------------------------------------------------
-* Function:     tc_duart_irq_addr
+* Function:     duart_irq_addr
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 0 argument(s) on the stack in the order duart_irq_addr_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from duart_irq_addr_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+duart_irq_addr:
+        movem.l d1-d7/a0-a6,-(sp)
+        bsr     duart_irq_addr_stk
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+*--------------------------------------------------------------------------------------------------
+* Function:     duart_irq_addr_stk
 * Description:  Address of the interrupt routine DuIrq.
 * Parameter:    -
 * Return:       D0 = address
 *--------------------------------------------------------------------------------------------------
-tc_duart_irq_addr:
+duart_irq_addr_stk:
         lea     DuIrq(pc),a0
         move.l  a0,d0
         rts
 
 *--------------------------------------------------------------------------------------------------
-* Function:     tc_duart_k_irq
+* Function:     duart_k_irq
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 1 argument(s) on the stack in the order duart_k_irq_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from duart_k_irq_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+duart_k_irq:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        bsr     duart_k_irq_stk
+        lea     4(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+*--------------------------------------------------------------------------------------------------
+* Function:     duart_k_irq_stk
 * Description:  Q$IRQ: installs or removes the interrupt routine.
 * Parameter:    unsigned long r[6]               D0 vector, D1 priority, A0 routine, A1 unused,
 *                                                A2 static storage, A3 port
 * Return:       D0 = 0 or the error number
 *--------------------------------------------------------------------------------------------------
-tc_duart_k_irq:
+duart_k_irq_stk:
         movem.l d2-d7/a2-a6,-(sp)
         movea.l ARG_1(sp),a5
         move.l  (a5),d0              K_D0
@@ -165,12 +199,27 @@ DuKIrqOut:
         rts
 
 *--------------------------------------------------------------------------------------------------
-* Function:     tc_duart_k_sleep
+* Function:     duart_k_sleep
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 0 argument(s) on the stack in the order duart_k_sleep_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from duart_k_sleep_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+duart_k_sleep:
+        movem.l d1-d7/a0-a6,-(sp)
+        bsr     duart_k_sleep_stk
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+*--------------------------------------------------------------------------------------------------
+* Function:     duart_k_sleep_stk
 * Description:  Q$Sleep until a signal arrives.
 * Parameter:    -
 * Return:       D0 = 0
 *--------------------------------------------------------------------------------------------------
-tc_duart_k_sleep:
+duart_k_sleep_stk:
         movem.l d2-d7/a2-a6,-(sp)
         moveq   #0,d0
         trap    #0
@@ -180,14 +229,33 @@ tc_duart_k_sleep:
         rts
 
 *--------------------------------------------------------------------------------------------------
-* Function:     tc_duart_k_send
+* Function:     duart_k_send
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 3 argument(s) on the stack in the order duart_k_send_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from duart_k_send_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+duart_k_send:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        move.l  d1,-(sp)
+        move.l  68(sp),-(sp)
+        bsr     duart_k_send_stk
+        lea     12(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+*--------------------------------------------------------------------------------------------------
+* Function:     duart_k_send_stk
 * Description:  Q$Send(pid, sig) through the system dispatch table, so that it can be used from
 *               the interrupt routine. A private register frame of SEND_FRAME bytes in A5 lies
 *               directly below the return linkage, as the kernel expects from system code.
 * Parameter:    u32 pid, u32 sig, u32 glob       (glob = system globals)
 * Return:       D0 = 0
 *--------------------------------------------------------------------------------------------------
-tc_duart_k_send:
+duart_k_send_stk:
         movem.l d2-d7/a2-a6,-(sp)
         move.l  ARG_3(sp),d0
         move.l  ARG_2(sp),d1
