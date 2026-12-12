@@ -42,14 +42,24 @@ existing file (SS_Size) and renames one (SS_Rename); the host tool
 The host tests (`manager_fs_test.c`) create, write, read and delete through the
 manager functions: growth from the descriptor into data blocks, case-insensitive
 duplicate names, directories larger than the descriptor, the not-empty check, link
-counts and the bitmap balance after create and delete; `rbf extract` then reads the
-result independently.
+counts, the bitmap balance after create and delete, owner and time stamps, and files
+of more than one descriptor block (80 segments by interleaved growth of two files,
+overwrites in both blocks, failures while adding a continuation descriptor);
+`rbf extract` then reads the result independently.
 
 Limits: like the classic path, the writer relies on the kernel running one manager
 service at a time; it has no locking of its own. A failed block write in the middle
 of an update can leave a reserved block (see below); there is no consistency check
-or recovery yet. Files with more than one descriptor block can be read and deleted,
-but writing to them is refused; sparse writes past the end are refused too.
+or recovery yet. Sparse writes past the end are refused.
+
+A file whose last descriptor block has no free segment slot gets a continuation
+descriptor: `fd_sync`, parity and segments as in the root, `link_prev` to the previous
+block, `link_next` back to the root, whose `link_prev` points to the last block. The
+information section of a continuation descriptor is zero; the documentation says it is
+only valid in the root (what the original RBF writes there is not known). Write order:
+data block, new descriptor, `link_next` of the previous block (this publishes it), then
+`link_prev` of the root. Deepest manager stack (write that appends a descriptor) is about
+6.5 KiB on ESP32 (`-fstack-usage`), within the 16 KiB kernel stack of a process.
 
 If a descriptor write fails after block allocation, the writer reads the descriptor
 back. It releases the new block only if the descriptor is bytewise unchanged. If the

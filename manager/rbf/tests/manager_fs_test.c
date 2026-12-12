@@ -34,6 +34,49 @@ static void make(Q9RBFX_PathDesc *pd, const char *name, int dir, uint32_t expect
     assert(rbf_create(pd, dir) == expect);
 }
 
+#define FRAG_ROUNDS 80U                 /* more segments than one descriptor holds (57) */
+
+static uint8_t frag_byte(uint32_t i) { return (uint8_t)(i * 13U + 5U); }
+
+/* Grow name and a filler file block by block in turn, so that every block of name becomes its
+ * own segment and the descriptor chain must grow. Returns the FD of name. */
+static uint32_t write_fragmented(Q9RBFX_PathDesc *pd, const char *name, const char *filler)
+{
+    static uint8_t data[FRAG_ROUNDS * 512U];
+    uint8_t fd[512];
+    uint32_t i, actual, file, fill, ext;
+    for (i = 0; i < sizeof(data); ++i) data[i] = frag_byte(i);
+    make(pd, name, 0, ERR_OK);
+    file = pd->fd_lsn;
+    make(pd, filler, 0, ERR_OK);
+    fill = pd->fd_lsn;
+    for (i = 0; i < FRAG_ROUNDS; ++i) {
+        assert(os9k_write_at(pd, file, i * 512U, data + i * 512U, 512U, &actual) == ERR_OK);
+        assert(actual == 512U);
+        assert(os9k_write_at(pd, fill, i * 512U, data, 512U, &actual) == ERR_OK);
+    }
+    assert(sec_read(pd->com.dev, file, fd) == ERR_OK);
+    ext = q9_getle32(fd, OS9K_LINK_NEXT);
+    assert(ext != file && q9_getle32(fd, OS9K_LINK_PREV) == ext);   /* two descriptors */
+    assert(sec_read(pd->com.dev, ext, fd) == ERR_OK && q9_getle32(fd, 0U) == 0xfdb0b0fdU);
+    assert(q9_getle32(fd, OS9K_LINK_PREV) == file && q9_getle32(fd, OS9K_LINK_NEXT) == file);
+    {
+        uint32_t parity = 0xffffffffU, off;
+        for (off = 0U; off < 512U; off += 4U) parity ^= q9_getle32(fd, off);
+        assert(parity == 0U);                           /* valid continuation descriptor */
+    }
+    return file;
+}
+
+static void check_fragmented(Q9RBFX_PathDesc *pd, uint32_t file, uint32_t patch_at)
+{
+    static uint8_t back[FRAG_ROUNDS * 512U];
+    uint32_t i, got;
+    assert(os9k_read_at(pd, file, 0, back, sizeof(back), &got) == ERR_OK && got == sizeof(back));
+    for (i = 0; i < sizeof(back); ++i)
+        assert(back[i] == (i >= patch_at && i < patch_at + 700U ? 0xA5U : frag_byte(i)));
+}
+
 static uint32_t write_file(Q9RBFX_PathDesc *pd, const char *name, const uint8_t *data, uint32_t n)
 {
     uint32_t actual, step, done = 0U;
@@ -240,7 +283,78 @@ int main(int argc, char **argv)
     }
     assert(free_blocks(&pd) == before);
 
+    /* descriptor chains: grow past one FD, overwrite across blocks in the continuation FD and at
+     * the end of the root FD, grow a chain further, delete everything again */
+    {
+        static uint8_t patch[700];
+        uint32_t file, actual;
+        memset(patch, 0xA5, sizeof(patch));
+        file = write_fragmented(&pd, "/dd/frag", "/dd/filler");
+        check_fragmented(&pd, file, 0xffffffffU);
+        for (actual = 0; actual < sizeof(patch); ++actual) patch[actual] = frag_byte(actual);
+        assert(os9k_write_at(&pd, file, 0, patch, sizeof(patch), &actual) == ERR_OK);
+        memset(patch, 0xA5, sizeof(patch));
+        assert(os9k_write_at(&pd, file, 70U * 512U + 100U, patch, sizeof(patch), &actual) == ERR_OK);
+        check_fragmented(&pd, file, 70U * 512U + 100U);
+        for (actual = 0; actual < sizeof(patch); ++actual) patch[actual] = frag_byte(70U * 512U + 100U + actual);
+        assert(os9k_write_at(&pd, file, 70U * 512U + 100U, patch, sizeof(patch), &actual) == ERR_OK);
+        check_fragmented(&pd, file, 0xffffffffU);
+        memset(patch, 0xA5, sizeof(patch));
+        assert(os9k_write_at(&pd, file, 56U * 512U + 300U, patch, sizeof(patch), &actual) == ERR_OK);
+        check_fragmented(&pd, file, 56U * 512U + 300U);
+        pd.com.name = (uint8_t *)"/dd/frag";
+        assert(rbf_open(&pd, 0) == ERR_OK && pd.file_size == FRAG_ROUNDS * 512U);
+        q9_putle32(patch, 0U, FRAG_ROUNDS * 512U + 3000U);  /* SS_Size growth on a chain */
+        assert(os9k_setstat(&pd, SS_SIZE, patch) == ERR_OK && pd.file_size == FRAG_ROUNDS * 512U + 3000U);
+        pd.com.name = (uint8_t *)"/dd/frag";
+        assert(rbf_delete(&pd) == ERR_OK);
+        pd.com.name = (uint8_t *)"/dd/filler";
+        assert(rbf_delete(&pd) == ERR_OK);
+        assert(free_blocks(&pd) == before);              /* continuation FDs freed as well */
+    }
+
+    /* failures while adding a continuation descriptor (append order: bitmap data block, data
+     * block, bitmap descriptor, new descriptor, link_next of the full one) */
+    {
+        static const uint8_t block[512];
+        uint8_t fd[512], old[512];
+        uint32_t file, fill, i, actual, out, free_now;
+        make(&pd, "/dd/full", 0, ERR_OK);
+        file = pd.fd_lsn;
+        make(&pd, "/dd/full_filler", 0, ERR_OK);
+        fill = pd.fd_lsn;
+        for (i = 0; i < OS9K_SEGMENTS; ++i) {           /* exactly one full descriptor */
+            assert(os9k_write_at(&pd, file, i * 512U, block, 512U, &actual) == ERR_OK);
+            assert(os9k_write_at(&pd, fill, i * 512U, block, 512U, &actual) == ERR_OK);
+        }
+        assert(sec_read(&dev, file, old) == ERR_OK && q9_getle32(old, OS9K_LINK_NEXT) == file);
+        assert(q9_getle32(old, 48U + (OS9K_SEGMENTS - 1U) * 8U + 4U) == 1U);
+        free_now = free_blocks(&pd);
+        fail_write_at = writes + 4U;                    /* new descriptor not written */
+        assert(os9k_append_block(&pd, file, &out) == ERR_PARAM);
+        fail_write_at = 0U;
+        assert(free_blocks(&pd) == free_now);
+        fail_write_at = writes + 5U;                    /* old descriptor unchanged: release */
+        assert(os9k_append_block(&pd, file, &out) == ERR_PARAM);
+        fail_write_at = 0U;
+        assert(free_blocks(&pd) == free_now);
+        assert(sec_read(&dev, file, fd) == ERR_OK && memcmp(fd, old, 512) == 0);
+        fail_write_after_at = writes + 5U;              /* written, but reported as failed */
+        assert(os9k_append_block(&pd, file, &out) == ERR_PARAM);
+        fail_write_after_at = 0U;
+        assert(free_blocks(&pd) == free_now - 2U);      /* now referenced: both stay */
+        assert(sec_read(&dev, file, fd) == ERR_OK && q9_getle32(fd, OS9K_LINK_NEXT) != file);
+        assert(os9k_append_block(&pd, file, &out) == ERR_OK);   /* into the continuation FD */
+        assert(free_blocks(&pd) == free_now - 3U);
+        pd.com.name = (uint8_t *)"/dd/full";
+        assert(rbf_delete(&pd) == ERR_OK);
+        pd.com.name = (uint8_t *)"/dd/full_filler";
+        assert(rbf_delete(&pd) == ERR_OK);
+        assert(free_blocks(&pd) == before);             /* nothing lost */
+    }
+
     /* leave files for the independent reader of the script */
+    write_fragmented(&pd, "/dd/keep_frag.dat", "/dd/keep_filler");
     write_file(&pd, "/dd/keep_big.dat", big, sizeof(big));
     make(&pd, "/dd/keepdir", 1, ERR_OK);
     write_file(&pd, "/dd/keepdir/keep_small.txt", small, sizeof(small));

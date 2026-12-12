@@ -38,6 +38,7 @@ assert (out / 'keep_big.dat').read_bytes() == big
 assert (out / 'keepdir' / 'keep_small.txt').read_bytes() == b'abcdefghij'
 assert not (out / 'big.dat').exists() and not (out / 'newdir').exists()
 assert (out / 'sub' / 'test.txt').read_bytes() == b'Hallo OS9000\n'
+assert (out / 'keep_frag.dat').read_bytes() == bytes((i * 13 + 5) & 0xff for i in range(80 * 512))
 print('OS-9000 image after manager writes, independent reader: OK')
 PY
 

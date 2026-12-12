@@ -112,31 +112,59 @@ static uint32_t os9k_alloc(Q9RBFX_PathDesc *pd, uint32_t *out)
     return ERR_FULL;
 }
 
-/* Append a block to a single-descriptor file. Existing multi-FD and inline
- * files are rejected here until their update paths are implemented. */
+#define OS9K_SEGMENTS       ((Q9RBF_SEC_SIZE - 56U) / 8U)   /* segment slots per FD block */
+#define OS9K_LINK_PREV      (Q9RBF_SEC_SIZE - 8U)           /* u32 link_prev */
+#define OS9K_LINK_NEXT      (Q9RBF_SEC_SIZE - 4U)           /* u32 link_next */
+
+/* Release a reserved block if a descriptor that should have published it reads back exactly as
+ * before the failed write; otherwise it may be referenced and stays reserved. */
+static void os9k_release_if_unchanged(Q9RBFX_PathDesc *pd, uint32_t fd_lsn, const uint8_t *old_fd,
+                                      uint32_t block)
+{
+    uint8_t check[Q9RBF_SEC_SIZE];
+    uint32_t i;
+    if (sec_read(pd->com.dev, fd_lsn, check) != ERR_OK) return;
+    for (i = 0U; i < Q9RBF_SEC_SIZE && check[i] == old_fd[i]; ++i) {}
+    if (i == Q9RBF_SEC_SIZE) (void)os9k_bitmap_change(pd, block, 0);
+}
+
+/* Append a zeroed data block to a non-inline file. The block goes into the last descriptor of
+ * the chain: it extends that descriptor's last segment when contiguous, else takes a free slot.
+ * When the last descriptor is full, a continuation descriptor is added: fd_sync, parity and the
+ * new segment, link_prev to the old last one and link_next to the root, as in the OS-9000
+ * documentation (the information section is only valid in the root). Write order: data block,
+ * new descriptor (not yet referenced), link_next of the old last one (publishes it), link_prev
+ * of the root. Caller serializes allocation and descriptor changes. */
 static uint32_t os9k_append_block(Q9RBFX_PathDesc *pd, uint32_t fd_lsn, uint32_t *out)
 {
     q9_rbf_volume volume = os9k_volume(pd);
     q9_rbf_fd info;
-    uint8_t fd[Q9RBF_SEC_SIZE], old_fd[Q9RBF_SEC_SIZE], check[Q9RBF_SEC_SIZE];
-    uint32_t err, next, i, slot = 0xffffffffU, previous = 0xffffffffU, lsn;
+    uint8_t fd[Q9RBF_SEC_SIZE], old_fd[Q9RBF_SEC_SIZE], ext[Q9RBF_SEC_SIZE];
+    uint32_t err, next, i, slot = 0xffffffffU, previous = 0xffffffffU, lsn, last = fd_lsn;
+    uint32_t chain = 0U, ext_lsn;
     err = sec_read(pd->com.dev, fd_lsn, fd);
     if (err != ERR_OK) return err;
     if (q9_rbf_decode_fd(&volume, fd, sizeof(fd), &info) || info.inline_data) return ERR_PARAM;
+    for (;;) {                                          /* last descriptor of the chain */
+        next = q9_getle32(fd, OS9K_LINK_NEXT);
+        if (!next || next == fd_lsn) break;
+        if (next >= volume.blocks || ++chain >= volume.blocks) return ERR_PARAM;
+        last = next;
+        err = sec_read(pd->com.dev, last, fd);
+        if (err != ERR_OK) return err;
+        if (q9_getle32(fd, 0U) != 0xfdb0b0fdU) return ERR_PARAM;
+    }
     for (i = 0U; i < Q9RBF_SEC_SIZE; ++i) old_fd[i] = fd[i];
-    next = q9_getle32(fd, Q9RBF_SEC_SIZE - 4U);
-    if (next != 0U && next != fd_lsn) return ERR_UNKSVC;
-    for (i = 0U; i < (Q9RBF_SEC_SIZE - 56U) / 8U; ++i) {
+    for (i = 0U; i < OS9K_SEGMENTS; ++i) {
         uint32_t start, count;
         if (q9_rbf_decode_segment(&volume, fd, sizeof(fd), i, &start, &count)) return ERR_PARAM;
         if (!count) { slot = i; break; }
         previous = i;
     }
-    if (slot == 0xffffffffU) return ERR_FULL;
     err = os9k_alloc(pd, &lsn);
     if (err != ERR_OK) return err;
-    zero_mem(check, sizeof(check));
-    err = sec_write(pd->com.dev, lsn, check);
+    zero_mem(ext, sizeof(ext));
+    err = sec_write(pd->com.dev, lsn, ext);
     if (err != ERR_OK) {
         (void)os9k_bitmap_change(pd, lsn, 0);
         return err;
@@ -146,23 +174,59 @@ static uint32_t os9k_append_block(Q9RBFX_PathDesc *pd, uint32_t fd_lsn, uint32_t
         uint32_t start = q9_getle32(fd, off), count = q9_getle32(fd, off + 4U);
         if (start + count == lsn && count != 0xffffffffU) {
             q9_putle32(fd, off + 4U, count + 1U);
-            goto store_descriptor;
+            slot = 0xfffffffeU;                         /* merged, no new slot */
         }
     }
-    q9_putle32(fd, 48U + slot * 8U, lsn);
-    q9_putle32(fd, 52U + slot * 8U, 1U);
-store_descriptor:
-    err = os9k_store_fd(pd, fd_lsn, fd);
-    if (err == ERR_OK) {
-        *out = lsn;
-    } else if (sec_read(pd->com.dev, fd_lsn, check) == ERR_OK) {
-        /* The caller must serialize allocation and FD updates. Only the exact
-         * old descriptor proves the block is not referenced. If readback is
-         * new, torn, or unavailable, leave it reserved for later recovery. */
-        for (i = 0U; i < Q9RBF_SEC_SIZE && check[i] == old_fd[i]; ++i) {}
-        if (i == Q9RBF_SEC_SIZE) (void)os9k_bitmap_change(pd, lsn, 0);
+    if (slot != 0xffffffffU) {                          /* room in the last descriptor */
+        if (slot != 0xfffffffeU) {
+            q9_putle32(fd, 48U + slot * 8U, lsn);
+            q9_putle32(fd, 52U + slot * 8U, 1U);
+        }
+        err = os9k_store_fd(pd, last, fd);
+        if (err == ERR_OK) *out = lsn;
+        else os9k_release_if_unchanged(pd, last, old_fd, lsn);
+        return err;
     }
-    return err;
+    err = os9k_alloc(pd, &ext_lsn);                     /* continuation descriptor */
+    if (err != ERR_OK) {
+        (void)os9k_bitmap_change(pd, lsn, 0);
+        return err;
+    }
+    zero_mem(ext, sizeof(ext));
+    q9_putle32(ext, 0U, 0xfdb0b0fdU);
+    q9_putle32(ext, 48U, lsn);
+    q9_putle32(ext, 52U, 1U);
+    q9_putle32(ext, OS9K_LINK_PREV, last);
+    q9_putle32(ext, OS9K_LINK_NEXT, fd_lsn);
+    err = os9k_store_fd(pd, ext_lsn, ext);
+    if (err != ERR_OK) {                                /* nothing refers to either block yet */
+        (void)os9k_bitmap_change(pd, ext_lsn, 0);
+        (void)os9k_bitmap_change(pd, lsn, 0);
+        return err;
+    }
+    q9_putle32(fd, OS9K_LINK_NEXT, ext_lsn);
+    if (last == fd_lsn) q9_putle32(fd, OS9K_LINK_PREV, ext_lsn);
+    err = os9k_store_fd(pd, last, fd);
+    if (err != ERR_OK) {
+        uint8_t check[Q9RBF_SEC_SIZE];
+        if (sec_read(pd->com.dev, last, check) == ERR_OK) {
+            for (i = 0U; i < Q9RBF_SEC_SIZE && check[i] == old_fd[i]; ++i) {}
+            if (i == Q9RBF_SEC_SIZE) {
+                (void)os9k_bitmap_change(pd, ext_lsn, 0);
+                (void)os9k_bitmap_change(pd, lsn, 0);
+            }
+        }
+        return err;
+    }
+    if (last != fd_lsn) {                               /* back link of the root */
+        err = sec_read(pd->com.dev, fd_lsn, fd);
+        if (err != ERR_OK) return err;
+        q9_putle32(fd, OS9K_LINK_PREV, ext_lsn);
+        err = os9k_store_fd(pd, fd_lsn, fd);
+        if (err != ERR_OK) return err;                  /* chain complete; only link_prev is stale */
+    }
+    *out = lsn;
+    return ERR_OK;
 }
 
 /* Move an inline file into an ordinary data block before it grows past the
@@ -195,8 +259,9 @@ static uint32_t os9k_expand_inline(Q9RBFX_PathDesc *pd, uint32_t fd_lsn,
     return err;
 }
 
-/* Write sequentially to a non-inline single-FD file; sparse seeks and FD
- * continuation mutation are rejected. Returns the successfully written size. */
+/* Write at pos (at most the current end: sparse writes are refused). Inline files move into a
+ * data block when they outgrow the descriptor; descriptor chains grow as needed. actual is the
+ * number of bytes written, also after an error. */
 static uint32_t os9k_write_at(Q9RBFX_PathDesc *pd, uint32_t fd_lsn, uint32_t pos,
                               const uint8_t *src, uint32_t count, uint32_t *actual)
 {
@@ -209,8 +274,8 @@ static uint32_t os9k_write_at(Q9RBFX_PathDesc *pd, uint32_t fd_lsn, uint32_t pos
     err = sec_read(pd->com.dev, fd_lsn, fd);
     if (err != ERR_OK) return err;
     if (q9_rbf_decode_fd(&volume, fd, sizeof(fd), &info)) return ERR_PARAM;
-    next = q9_getle32(fd, Q9RBF_SEC_SIZE - 4U);
-    if (next != 0U && next != fd_lsn) return ERR_UNKSVC;
+    next = q9_getle32(fd, OS9K_LINK_NEXT);
+    if (info.inline_data && next != 0U && next != fd_lsn) return ERR_PARAM;
     if (pos > info.size) return ERR_PARAM;
     if (info.inline_data) {
         uint32_t i;
