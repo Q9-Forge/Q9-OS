@@ -1,6 +1,8 @@
 # Updating SD files from running Q9
 
-Run `usbinstall` at the Q9 prompt, then run the Mac sender:
+Leave the USB serial shell at its prompt and disconnect the Mac terminal
+application to release the port. The Mac sender starts `usbinstall` on `/t0`
+and sends the handshake. Run this from the repository root.
 
 ```sh
 python3 kernel/kernel_arm64/pi400/native/install_tool.py kernel/kernel_arm64/build/sdboot
@@ -12,11 +14,11 @@ rotation. Both the Mac and Q9 show the file/module name and upload percentage. Q
 refreshes one line using carriage returns; each block acknowledgement carries
 that progress text, so it cannot interfere with the transfer framing. Installation
 is confirmed after readback and commit. If all files match, the installer returns
-without rebooting. Older
-receivers require the one-time RAM upgrade below.
+without rebooting. See below for older receivers.
 
-The sender installs the command manifest into `/dd/CMDS`, then `q9boot`, then
-`q9pi400.img`. It verifies every received file's CRC32 in RAM, writes a `.new`
+The sender installs the command manifest into `/dd/CMDS`, the Pi startup script
+at `/dd/SYS/startup`, then `q9boot` and `q9pi400.img`. It creates `/dd/SYS`
+when needed and verifies every received file's CRC32 in RAM, writes a `.new`
 file, closes and reopens it, and compares every byte before accepting COMMIT.
 The receiver renames the current file to `.old`, then renames `.new` into place.
 It restores `.old` if the second rename fails and the filesystem still permits
@@ -28,34 +30,25 @@ No Linux session is needed. `--no-boot` installs files and returns to the curren
 shell instead. A firmware power-cycle still follows the existing Pi boot config;
 this tool does not change config.txt or make Q9 the normal boot target.
 
-## Enabling this on an older Q9 installation
+## Upgrading from a single console
 
-Build a self-contained recovery image with the new receiver and rename support:
-
-```sh
-Q9_TOOLS_ROOT=/path/to/Q9-Tools Q9_TINYUSB_ROOT=/path/to/q9-tinyusb \
-Q9A_BOARD=pi400 Q9A_BOOT_SOURCE=embedded \
-sh kernel/kernel_arm64/build.sh kernel/kernel_arm64/build/usbinstall-recovery
-```
-
-1. Run `update` in the old Q9 shell.
-2. Send `build/usbinstall-recovery/q9pi400.q9u` with `update_tool.py send`.
-3. In the new shell, run `usbinstall`, then run the Mac installer above.
-
-This one-time RAM upgrade supplies the new kernel's generic status-buffer
-plumbing, IOMan, fatfm rename support and a resident copy of usbinstall. Later
-updates load usbinstall from CMDS. The existing RAM updater remains available.
+Older receivers may reject `SYS/startup` even if they speak protocol version 4.
+For a first installation, mount the SD card on the Mac and back up any custom
+startup script. Copy the staged `CMDS`, `SYS/startup`, `q9boot` and `q9pi400.img`
+from `build/sdboot/rootfs/DD` to the corresponding paths on the boot partition.
+Keep the final carriage return in `SYS/startup`. After boot, check for `t0`
+in `mdir` and press Return in the serial terminal to check the second shell.
 
 ## Boundaries and failures
 
 usbinstall is an ordinary user program using file and console paths; it does not
 access video, keyboard, USB registers or filesystem internals. Its private
-`/term` path has echo and case conversion disabled. Printable hex avoids SCF's
+`/t0` path (with `/term` fallback) has echo and case conversion disabled. Printable hex avoids SCF's
 control characters; transfers acknowledge each 120-byte block. Ctrl-C cancels a
 stalled receiver. The sender selects Q9's verified VID/PID, as the RAM updater does.
 
-Files are limited to 1 MiB. Targets are q9boot, q9pi400.img, or a simple command
-name under CMDS. Rename is a Q9 status extension, SS_RENAME (0x5139), on an open
+Files are limited to 1 MiB. Targets are q9boot, q9pi400.img, `SYS/startup`, or
+a simple command name under CMDS. Rename is a Q9 status extension, SS_RENAME (0x5139), on an open
 directory: two fixed 64-byte leaf names. fatfm rejects directories as sources,
 path traversal, overwrite of existing destinations and open source files.
 The kernel only checks the request buffer; IOMan and fatfm handle the operation.
@@ -78,5 +71,4 @@ The first test connects the real sender, receiver and FAT manager through host
 pipes, with a simulated SD block transport and independent FAT-chain checks.
 It covers success, bad CRC, truncated transport, invalid paths, disk errors and
 replacement rollback. The ARM64 test covers the packaged file manager and IOMan
-rename dispatch, including x28 preservation. Physical USB/SD installation still
-requires the first hardware run.
+rename dispatch, including x28 preservation. Check the serial prompt after reboot on hardware.

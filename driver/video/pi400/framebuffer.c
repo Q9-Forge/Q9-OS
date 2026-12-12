@@ -28,6 +28,35 @@ void q9_fb_init(struct q9_framebuffer *s,volatile uint32_t *pixels,unsigned int 
         for(unsigned int x=0;x<width;x++) pixels[y*pitch+x]=0;
     q9_fb_cursor(s,1);
 }
+/* Attach immediately after init, while the display is still blank. */
+void q9_fb_cache(struct q9_framebuffer *s,unsigned char *cells,unsigned int size)
+{
+    unsigned count=(s->width/8)*(s->height/16);
+    if(!s->pixels || s->panning || !cells || size<count) return;
+    for(unsigned i=0;i<count;i++) cells[i]=' ';
+    s->cells=cells;
+}
+
+/* Avoid reads from uncached video memory. Only changed glyph bits need stores. */
+static void update_cell(struct q9_framebuffer *s,unsigned row,unsigned col,unsigned char c)
+{
+    unsigned char *cell=&s->cells[row*(s->width/8)+col];
+    unsigned char old=*cell;
+    if(old==c) return;
+    *cell=c;
+    volatile uint32_t *dst=s->pixels+(s->origin+row*16)*s->pitch+col*8;
+    for(unsigned y=0;y<8;y++) {
+        unsigned bits=(unsigned char)font8x8_basic[c][y];
+        unsigned changed=bits^(unsigned char)font8x8_basic[old][y];
+        while(changed) {
+            unsigned x=__builtin_ctz(changed);
+            uint32_t color=(bits>>x)&1?0xffffff:0;
+            dst[y*2*s->pitch+x]=color;
+            dst[(y*2+1)*s->pitch+x]=color;
+            changed&=changed-1;
+        }
+    }
+}
 static void clear_row(struct q9_framebuffer *s,unsigned int y)
 {
     for(unsigned int n=0;n<16;n++) for(unsigned int x=0;x<s->width;x++)
@@ -35,6 +64,16 @@ static void clear_row(struct q9_framebuffer *s,unsigned int y)
 }
 static void scroll(struct q9_framebuffer *s)
 {
+    if(s->cells) {
+        unsigned rows=s->height/16,cols=s->width/8;
+        for(unsigned r=0;r<rows;r++) {
+            for(unsigned x=0;x<cols;x++) {
+                unsigned char c=r+1<rows?s->cells[(r+1)*cols+x]:' ';
+                if(s->cells[r*cols+x]!=c) update_cell(s,r,x,c);
+            }
+        }
+        return;
+    }
     unsigned int old=s->origin,actual=old;
     if(s->panning) {
         /* Both copies of the discarded top row become the new blank bottom row.
@@ -65,13 +104,16 @@ void q9_fb_put(struct q9_framebuffer *s,unsigned char c)
     else if(c=='\n') s->row++;
     else if(c==8) { if(s->column) s->column--; }
     else if(c>=32 && c<128) {
-        unsigned int top=s->origin+s->row*16;
-        if(s->panning) top%=s->height;
-        for(unsigned int y=0;y<16;y++) for(unsigned int x=0;x<8;x++) {
-            uint32_t color=(font8x8_basic[c][y/2]>>x)&1?0xffffff:0;
-            unsigned int index=(top+y)*s->pitch+s->column*8+x;
-            s->pixels[index]=color;
-            if(s->panning) s->pixels[index+s->height*s->pitch]=color;
+        if(s->cells) update_cell(s,s->row,s->column,c);
+        else {
+            unsigned int top=s->origin+s->row*16;
+            if(s->panning) top%=s->height;
+            for(unsigned int y=0;y<16;y++) for(unsigned int x=0;x<8;x++) {
+                uint32_t color=(font8x8_basic[c][y/2]>>x)&1?0xffffff:0;
+                unsigned int index=(top+y)*s->pitch+s->column*8+x;
+                s->pixels[index]=color;
+                if(s->panning) s->pixels[index+s->height*s->pitch]=color;
+            }
         }
         if(++s->column>=s->width/8) { s->column=0;s->row++; }
     }

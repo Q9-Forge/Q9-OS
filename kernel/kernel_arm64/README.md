@@ -603,15 +603,19 @@ firmware RAM summary. Initialization failures remain visible in normal builds.
 ### Pi hardware driver modules
 
 The native kernel no longer links the display renderer, USB host controller,
-keyboard HID stack, or TinyUSB device stack. Three boot-resident OS-9 driver
-modules provide that hardware support:
+keyboard HID stack, or TinyUSB device stack. Boot-resident OS-9 driver modules
+provide that hardware support:
 
 | Module | Source | Responsibility |
 | --- | --- | --- |
 | `vidpi` | `driver/video/pi400` | HDMI framebuffer, circular scrolling, visible underline cursor |
 | `usbhost` | `driver/usb/pi400`, `driver/usb/host`, `driver/usb/xhci` | PCIe/VL805, USB bus enumeration, HID keyboard input |
 | `usbdev` | `driver/usb/pi400/device.c`, pinned TinyUSB | USB CDC connection to the Mac, including update transport |
-| `scusb` | `pi400/native/scusb.c` | SCF console combining display, keyboard and serial driver instances |
+| `scpicns` | `driver/scf/scpicns` | SCF console binding the display, keyboard, and maintenance transport |
+
+The Pi build also installs `/t0`, an SCF device backed by USB CDC, and stages
+`/dd/SYS/startup` to start a second `q9sh` there. `/term` remains on the HDMI
+display and USB keyboard, so the serial shell can run commands independently.
 
 The loader retains its early framebuffer console for boot failures. The kernel
 keeps memory discovery, firmware mailbox access, reboot/update policy and small

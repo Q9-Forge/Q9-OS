@@ -32,7 +32,12 @@ struct result call4(unsigned op,uint64_t a,uint64_t b,uint64_t c,uint64_t d)
     if(op==Q9A_SRQMEM) return (struct result){(int64_t)(uintptr_t)calloc(1,a),a};
     if(op==Q9A_SRTMEM) {free((void *)(uintptr_t)a);return result(0);}
     if(op==Q9A_POWER) return result(0);
-    if(op==Q9A_I_OPEN && !strcmp((void *)(uintptr_t)a,"/term")) return result(100);
+    if(op==Q9A_I_OPEN && !strcmp((void *)(uintptr_t)a,"/t0"))
+        return result(!strcmp(scenario,"unchanged")?-216:100);
+    if(op==Q9A_I_OPEN && !strcmp((void *)(uintptr_t)a,"/term")) {
+        assert(!strcmp(scenario,"unchanged"));
+        return result(100);
+    }
     if(a==100) {
         if(op==Q9A_I_CLOSE) return result(0);
         if(op==Q9A_I_GETSTT) {memset((void *)(uintptr_t)c,0,d);return result(0);}
@@ -52,6 +57,7 @@ struct result call4(unsigned op,uint64_t a,uint64_t b,uint64_t c,uint64_t d)
     }
     j.path=a;
     if(op==Q9A_I_CLOSE) {j.operation=Q9R_CLOSE;used[a]=0;}
+    else if(op==Q9A_I_MAKDIR) {j.operation=Q9R_MKDIR;j.name=(void *)(uintptr_t)a;j.mode=b;}
     else if(op==Q9A_I_DELETE) {j.operation=Q9R_REMOVE;j.name=(void *)(uintptr_t)a;j.mode=b;}
     else if(op==Q9A_I_READ || op==Q9A_I_WRITE) {
         j.operation=op==Q9A_I_READ?Q9R_READ:Q9R_WRITE;j.data=(void *)(uintptr_t)b;j.count=j.data_size=c;

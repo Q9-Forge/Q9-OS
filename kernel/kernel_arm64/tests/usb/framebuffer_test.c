@@ -15,6 +15,11 @@ static void trial(unsigned fail,int clamp,unsigned height) {
     for(unsigned i=0;i<pitch*height;i++) b[i]=0xabcdef;
     struct q9_framebuffer fast,reference;struct display d={0,0,fail,clamp};
     q9_fb_init(&fast,a,width,height,pitch,height*2,&d,offset);
+    unsigned char cells[64];
+    if(height%16) {
+        q9_fb_cache(&fast,cells,sizeof cells);
+        assert(fast.cells==cells);
+    }
     q9_fb_init(&reference,b,width,height,pitch,height,0,0);
     const char text[]="hello world\r\nabc\bZ\rY\n1234567890\r\n\n";
     for(unsigned n=0;n<20000;n++) {
@@ -41,6 +46,7 @@ static void cursor_test(void) {
 }
 int main(void) {
     cursor_test();
+    trial(0,0,17);trial(0,0,65);
     trial(0,0,48);trial(0,0,64);trial(1,0,48);trial(8,0,48);trial(8,1,48);trial(9,1,48);
     struct q9_framebuffer s;uint32_t sentinel=42;
     q9_fb_init(&s,&sentinel,7,16,7,16,0,0);q9_fb_put(&s,'X');assert(sentinel==42);

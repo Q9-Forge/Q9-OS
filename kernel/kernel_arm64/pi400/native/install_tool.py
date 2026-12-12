@@ -67,6 +67,7 @@ def plan(build):
         if not isinstance(name,str) or not 1<=len(name)<=24 or not all(c.isascii() and (c.isalnum() or c in '_-') for c in name):
             raise ValueError('invalid command name in manifest')
         files.append(('CMDS/'+name,(build/'rootfs/DD/CMDS'/name).read_bytes()))
+    files.append(('SYS/startup',(build/'rootfs/DD/SYS/startup').read_bytes()))
     # Keep the currently bootable kernel until all commands are installed.
     files.append(('q9boot',(build/'q9boot').read_bytes()))
     files.append(('q9pi400.img',(build/'q9pi400.img').read_bytes()))
@@ -75,9 +76,10 @@ def plan(build):
     return files
 
 
-def install(link, files, boot_packet=None, progress=print):
+def install(link, files, boot_packet=None, progress=print, hello_sent=False):
     if boot_packet is not None:validate(boot_packet)
-    link.write(b'HELLO\r');link.expect(b'Q9INSTALL READY 4')
+    if not hello_sent:link.write(b'HELLO\r')
+    link.expect(b'Q9INSTALL READY 4')
     changed=0
     for name,data in files:
         progress(f'Checking {name} ({len(data):,} bytes)...')
@@ -125,9 +127,13 @@ def main():
     packet=None if args.no_boot else (args.build/'q9pi400.q9u').read_bytes()
     if packet is not None:validate(packet)
     port=args.port or usb_port()
-    print(f'Using {port}. Run usbinstall at the Q9 prompt first.',flush=True)
+    print(f'Using {port}. Starting usbinstall on the Q9 serial shell.',flush=True)
     link=InstallSerial(port)
-    try:changed=install(link,files,packet,console_progress)
+    try:
+        # Queue the receiver's first line with the command: Q9's serial driver
+        # is polled, so usbinstall must not wait for HELLO before the host sends it.
+        link.write(b'usbinstall\rHELLO\r')
+        changed=install(link,files,packet,console_progress,hello_sent=True)
     finally:link.close()
     print(f'{changed} file(s) installed; remaining files unchanged.'+(' Q9 is restarting from SD.' if packet and changed else ''))
 

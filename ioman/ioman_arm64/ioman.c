@@ -14,8 +14,20 @@ void *memcpy(void *destination, const void *source, size_t count)
 void *memset(void *destination, int value, size_t count)
 { unsigned char *d = destination; while (count--) *d++ = (unsigned char)value; return destination; }
 #define PATHS 64
+#define CONSOLES 2
 struct path_name { uint32_t references,length;char text[]; };
 struct remote_device;
+struct state;
+struct console_device {
+    struct state *owner;
+    Q9IOMAN_BackendOps backend;
+    struct q9a_char_ops chars;
+    void *driver_state,*manager_state;
+    size_t driver_size;
+    char name[33];
+    unsigned int mode,attached;
+    unsigned char used[PATHS];
+};
 struct process_paths {
     struct q9_pipe_job *pipe_pending;
     uint32_t pid;uint16_t paths[32];struct path_name *directories[2];
@@ -39,7 +51,7 @@ struct remote_device {
 struct state {
     Q9IOMAN_Manager manager;
     Q9IOMAN_Path paths[PATHS];
-    Q9IOMAN_BackendOps term_backend,pipe_backend;
+    Q9IOMAN_BackendOps pipe_backend;
     struct q9_pipe_ops pipe;void *pipe_state;
     char pipe_name[33];unsigned int pipe_attached;
     struct q9a_io_dependencies deps;
@@ -49,19 +61,17 @@ struct state {
     unsigned int process_capacity;
     uint32_t references[PATHS + 1];
     uint32_t reader[PATHS + 1];
-    unsigned char term_used[PATHS];
     void *buffer;
     int error, creating;
     unsigned int opening_mode;
     uint32_t create_permissions, create_size;
-    char device_name[33];
-    unsigned int device_mode, attached;
+    struct console_device consoles[CONSOLES];
+    unsigned int console_count;
     unsigned int remote_count;
     struct remote_device remotes[Q9A_REMOTE_DEVICES];
     /* Further device names of an attached drive: a descriptor with the same manager, driver
        and port names the same hardware, so it shares the drive instead of a second attachment. */
     struct { char name[33]; struct remote_device *device; } aliases[Q9A_REMOTE_DEVICES];
-    struct q9a_char_ops chars;
     struct q9a_driver_instance block,local_fileman;
     struct {struct q9a_module_view module;struct q9a_native_allocation storage;unsigned failed,type;} native[8];
     unsigned native_count;
@@ -91,7 +101,12 @@ int q9a_ioman_start(void *ctx, size_t size, const struct q9a_io_dependencies *de
     if (size < sizeof(struct state) || !deps || !deps->allocate || !deps->release) return -1;
     unsigned char *p = ctx; for (size_t i = 0; i < sizeof(struct state); i++) p[i] = 0;
     struct state *s = ctx; s->deps = *deps;
-    s->term_backend.open = term_open; s->term_backend.operate = term_operate; s->term_backend.close = term_close;
+    for(unsigned int i=0;i<CONSOLES;i++) {
+        s->consoles[i].owner=s;
+        s->consoles[i].backend.open=term_open;
+        s->consoles[i].backend.operate=term_operate;
+        s->consoles[i].backend.close=term_close;
+    }
     s->pipe_backend.open=pipe_open;s->pipe_backend.operate=pipe_operate;s->pipe_backend.close=pipe_close;
     s->remote_count = deps->remote_count ? deps->remote_count : 1;
     if (s->remote_count > Q9A_REMOTE_DEVICES) s->remote_count = Q9A_REMOTE_DEVICES;
