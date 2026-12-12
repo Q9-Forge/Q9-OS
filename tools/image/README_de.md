@@ -68,3 +68,12 @@ ESP32 (4 MiB Flash, dauerhaftes RBF-Volume; `kernel/kernel_esp32/pack.py` übern
 Q9E_CC=.../xtensa-esp32-elf-gcc tools/image/esp32/mk_full_image.sh   # -> $Q9SDK/DIST/ESP32/QEMU
 Q9E_QEMU=.../qemu-system-xtensa tools/image/esp32/test_full_image.py $Q9SDK/DIST/ESP32/QEMU
 ```
+
+RV64 (QEMU `virt`, `/dd` als DriveWire-RFM-Verzeichnis `RFM/DD`; mit der Homebrew-Werkzeugkette
+ergänzt das Skript die freistehenden Header von Q9-Tools für `riscv64-elf-gcc`; noch kein Compiler
+für Q9 RV64):
+
+```sh
+tools/image/riscv64/mk_full_image.sh               # -> $Q9SDK/DIST/RV64/QEMU
+tools/image/riscv64/test_full_image.py $Q9SDK/DIST/RV64/QEMU
+```

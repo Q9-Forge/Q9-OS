@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Seal the fixed-address RV64 kernel ELF as a Q9 system module."""
 from pathlib import Path
+import os
 import shutil
 import struct
 import subprocess
@@ -13,10 +14,16 @@ from module_format import FORMAT_REVISION, RISCV_MODULE_SYNC, seal
 
 out = Path(sys.argv[1]).resolve()
 elf = out / "kernel.elf"
-objcopy = shutil.which("riscv64-unknown-elf-objcopy")
-nm = shutil.which("riscv64-unknown-elf-nm")
+def tool(variable, name):
+    """Tool from the environment (as build_modules.py), else the GNU or the Homebrew name."""
+    return (os.environ.get(variable) or shutil.which("riscv64-unknown-elf-" + name)
+            or shutil.which("riscv64-elf-" + name))
+
+
+objcopy = tool("Q9R_OBJCOPY", "objcopy")
+nm = tool("Q9R_NM", "nm")
 if not objcopy or not nm:
-    raise SystemExit("RV64 kernel packaging needs riscv64-unknown-elf-objcopy and nm")
+    raise SystemExit("RV64 kernel packaging needs objcopy and nm (Q9R_OBJCOPY, Q9R_NM)")
 rows = subprocess.check_output([nm, "-n", str(elf)], text=True).splitlines()
 symbols = {row.split()[2]: int(row.split()[0], 16)
            for row in rows if len(row.split()) == 3}
