@@ -37,6 +37,7 @@ static int attach_device(struct state *s, const char *pathname)
 {
     struct q9a_io_dependencies *deps = &s->deps;
     if (!pathname || pathname[0] != '/' || !deps->link_module || !deps->unlink_module) return -225;
+    if (s->sound.entry && same_device(s->sound_name,pathname)) return 0;
     if ((s->pipe_attached && same_device(s->pipe_name,pathname)) || console_named(s,pathname) || remote_named(s,pathname)) return 0;
     char name[33]; name[0]='/'; unsigned int i;
     for (i=1;i<sizeof(name)-1 && pathname[i] && pathname[i]!='/';i++) {
@@ -50,6 +51,11 @@ static int attach_device(struct state *s, const char *pathname)
     if(deps->link_module(deps->module_context,name+1,15,&descriptor)) return -221;
     if(!q9a_desc_range(descriptor.entry,72,descriptor.name)) goto invalid;
     unsigned int kind=q9a_read16(descriptor.image+descriptor.entry+12);
+    if(kind==3) {
+        int n=sound_attach(s,name,&descriptor);
+        if(n) deps->unlink_module(deps->module_context,&descriptor);
+        return n;
+    }
     if(kind==0) {
         unsigned int slot;
         for(slot=0;slot<CONSOLES && s->consoles[slot].attached;slot++) { }

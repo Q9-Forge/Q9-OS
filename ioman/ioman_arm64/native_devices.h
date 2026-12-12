@@ -11,7 +11,7 @@ static int native_module(struct state *s,const char *name,unsigned type,uint64_t
         if(s->native[i].failed) return -205;
         *out=s->native[i].storage.instance;return 0;
     }
-    if(s->native_count==8) {s->deps.unlink_module(s->deps.module_context,&view);return -207;}
+    if(s->native_count==sizeof s->native/sizeof s->native[0]) {s->deps.unlink_module(s->deps.module_context,&view);return -207;}
     unsigned i=s->native_count;
     int error=s->deps.instantiate(s->deps.module_context,&view,ceiling,&s->native[i].storage);
     if(error) {s->deps.unlink_module(s->deps.module_context,&view);return error;}

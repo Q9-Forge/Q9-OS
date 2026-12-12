@@ -49,6 +49,10 @@ flags=['--target=aarch64-none-elf','-mcpu=cortex-a72','-std=c11','-O2','-g','-ff
 fat=repo/'fileman/fatfm'
 maintenance=repo/'driver/system/pi400'
 groups={
+ 'sndfm':[repo/'manager/sound/sndfm.c',common],
+ 'sndmix':[repo/'manager/sound/sndmix.c',common],
+ 'sndnull':[repo/'driver/sound/null/sndnull.c',common],
+ 'sndpi':[repo/'driver/sound/pi400/sndpi.c',common],
  'maintpi':[maintenance/'maintenance.c',maintenance/'update.c',native/'update_format.c',native/'update_jump.S',native/'memory.c',native/'firmware.c',common],
  'fatfm':[fat/'fatfm.c',fat/'string.c',fat/'vendor/ff.c',fat/'vendor/ffunicode.c',common],
  'sdpi':[repo/'driver/block/pi400/device.c',repo/'driver/block/pi400/sdhost.c',common],
@@ -70,6 +74,6 @@ for name,sources in groups.items():
     rows=subprocess.check_output(['llvm-nm','-n',str(elf)],text=True).splitlines()
     symbols={r.split()[2]:int(r.split()[0],16) for r in rows if len(r.split())==3}
     packed=bytearray(build_shared(elf.read_bytes(),symbols['q9a_module_name'],stack_size=0))
-    struct.pack_into('<HH',packed,0x12,0xd01 if name=='fatfm' else 0xe01,0xa000)
+    struct.pack_into('<HH',packed,0x12,0xd01 if name in ('fatfm','sndfm') else 0xe01,0xa000)
     (out/'modules'/(name+'.mod')).write_bytes(seal(packed))
     print(f'Built {name}.mod: {len(packed)} bytes, {struct.unpack_from("<I",packed,0x2c)[0]} bytes private state')

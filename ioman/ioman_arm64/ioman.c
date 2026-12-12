@@ -6,6 +6,7 @@
 #include "descriptor.h"
 #include "module_native.h"
 #include "fatfm.h"
+#include "../../manager/sound/audio.h"
 #include "../../manager/pipe/pipe_common/pipe.h"
 #include "../ioman_68k/q9ioman.h"
 /* Freestanding compiler helper for native-width structure copies. */
@@ -51,6 +52,9 @@ struct remote_device {
 struct state {
     Q9IOMAN_Manager manager;
     Q9IOMAN_Path paths[PATHS];
+    Q9IOMAN_BackendOps sound_backend;
+    struct q9a_driver_instance sound;
+    char sound_name[33];
     Q9IOMAN_BackendOps pipe_backend;
     struct q9_pipe_ops pipe;void *pipe_state;
     char pipe_name[33];unsigned int pipe_attached;
@@ -73,7 +77,7 @@ struct state {
        and port names the same hardware, so it shares the drive instead of a second attachment. */
     struct { char name[33]; struct remote_device *device; } aliases[Q9A_REMOTE_DEVICES];
     struct q9a_driver_instance block,local_fileman;
-    struct {struct q9a_module_view module;struct q9a_native_allocation storage;unsigned failed,type;} native[8];
+    struct {struct q9a_module_view module;struct q9a_native_allocation storage;unsigned failed,type;} native[12];
     unsigned native_count;
 };
 _Static_assert(sizeof(struct state) <= Q9A_IO_STATE_SIZE, "IOMan state capacity");
@@ -85,6 +89,7 @@ static Q9IOMAN_Status status(struct state *s, int n)
 static int attach_device(struct state *,const char *);
 static int same_text(const char *,const char *);
 #include "native_devices.h"
+#include "sound_paths.h"
 #include "console_paths.h"
 
 #include "remote_jobs.h"

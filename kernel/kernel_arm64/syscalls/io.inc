@@ -18,7 +18,8 @@
             }
         } else {
             r.argument = b;
-            if (operation==Q9A_I_SETSTT && (b==Q9A_SS_SIZE || b==Q9A_SS_ATTR || b==Q9A_SS_SSIG)) {
+            if (operation==Q9A_I_SETSTT && (b==Q9A_SS_SIZE || b==Q9A_SS_ATTR || b==Q9A_SS_SSIG ||
+                    b==Q9A_SS_SND_FORMAT || b==Q9A_SS_SND_VOLUME)) {
                 if (f->x[2]>UINT32_MAX) { f->x[0]=(uint64_t)-225; break; }
                 r.count=f->x[2];
             }

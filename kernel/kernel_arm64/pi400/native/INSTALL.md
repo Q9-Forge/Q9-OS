@@ -77,3 +77,7 @@ pipes, with a simulated SD block transport and independent FAT-chain checks.
 It covers success, bad CRC, truncated transport, invalid paths, disk errors and
 replacement rollback. The ARM64 test covers the packaged file manager and IOMan
 rename dispatch, including x28 preservation. Check the serial prompt after reboot on hardware.
+
+## HDMI sound
+
+Run `play` for a short test melody. See the [sound interface](../../../../manager/sound/README.md) for WAV playback, stream formats and driver options.

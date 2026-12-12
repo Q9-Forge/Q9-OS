@@ -105,6 +105,7 @@ static int remote_ready(void *ctx,uint32_t pid,uint64_t token)
 static void remote_poll(void *ctx)
 {
     struct state *s=ctx;
+    if(s->sound.entry) q9a_driver_call(&s->sound,Q9D_POLL,0,0);
     /* Service keyboard shortcuts even if no process has a pending read. */
     if(s->console_count && s->consoles[0].chars.control)
         s->consoles[0].chars.control(s->consoles[0].chars.state,Q9A_CONSOLE_POLL);
