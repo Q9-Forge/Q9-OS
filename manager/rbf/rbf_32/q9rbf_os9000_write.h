@@ -2,8 +2,9 @@
 #ifndef Q9_RBF_OS9000_WRITE_H
 #define Q9_RBF_OS9000_WRITE_H
 
-/* This first-stage implementation is deliberately not wired into dispatch.
- * It is exercised with file-backed tests before volume writes are enabled. */
+/* Included by q9rbf.c: create, write and delete on OS-9000 volumes. Like the classic path, the
+ * manager relies on the kernel running one manager service at a time; the rollbacks below only
+ * cover failures of single block writes. */
 static uint32_t os9k_store_fd(Q9RBFX_PathDesc *pd, uint32_t lsn, uint8_t *fd)
 {
     uint32_t parity = 0xffffffffU, off;
@@ -290,5 +291,164 @@ static uint32_t os9k_dir_insert(Q9RBFX_PathDesc *pd, uint32_t parent,
     err = os9k_write_at(pd, parent, slot, entry, sizeof(entry), &actual);
     if (err != ERR_OK) return err;
     return actual == sizeof(entry) ? ERR_OK : ERR_PARAM;
+}
+
+#define OS9K_FD_SMALL       0x10000U    /* FD_SMALLFILE: data inside the file descriptor */
+#define OS9K_FD_DIRECTORY   0x8000U     /* FD_DIRECTORY */
+#define OS9K_FD_PERMS       0x777U      /* read, write, execute/search for owner, group, world */
+#define OS9K_INLINE_MAX     (Q9RBF_SEC_SIZE - 56U)
+#define ERR_DNE             0xEEU       /* directory not empty */
+
+/* Find a directory entry by name and return its child FD and byte position in the directory. */
+static uint32_t os9k_dir_locate(Q9RBFX_PathDesc *pd, uint32_t dir, const char *name,
+                                uint32_t len, uint32_t *child, uint32_t *where)
+{
+    uint8_t fd[Q9RBF_SEC_SIZE], entry[64];
+    char decoded[45];
+    q9_rbf_volume volume = os9k_volume(pd);
+    q9_rbf_fd info;
+    uint32_t pos, actual, fdlsn, err, i;
+    err = sec_read(pd->com.dev, dir, fd);
+    if (err != ERR_OK) return err;
+    if (q9_rbf_decode_fd(&volume, fd, sizeof(fd), &info) || !info.directory || info.size % 64U)
+        return ERR_PARAM;
+    for (pos = 0U; pos < info.size; pos += 64U) {
+        err = os9k_read_at(pd, dir, pos, entry, sizeof(entry), &actual);
+        if (err != ERR_OK || actual != sizeof(entry)) return err != ERR_OK ? err : ERR_PARAM;
+        if (q9_rbf_decode_dirent(&volume, entry, sizeof(entry), decoded, sizeof(decoded), &fdlsn))
+            return ERR_PARAM;
+        if (!decoded[0]) continue;
+        for (i = 0U; i < len && decoded[i] && to_lower(decoded[i]) == to_lower(name[i]); ++i) {}
+        if (i == len && decoded[i] == 0) { *child = fdlsn; *where = pos; return ERR_OK; }
+    }
+    return ERR_PNNF;
+}
+
+/* Add delta to the link count of a file descriptor. */
+static uint32_t os9k_links(Q9RBFX_PathDesc *pd, uint32_t fd_lsn, int delta)
+{
+    uint8_t fd[Q9RBF_SEC_SIZE];
+    uint32_t links, err = sec_read(pd->com.dev, fd_lsn, fd);
+    if (err != ERR_OK) return err;
+    links = q9_getle16(fd, 18U);
+    if (delta < 0 && links == 0U) return ERR_PARAM;
+    q9_putle16(fd, 18U, (uint16_t)(links + (uint32_t)delta));
+    return os9k_store_fd(pd, fd_lsn, fd);
+}
+
+/* Allocate and write the file descriptor of a new, empty small file or directory. A directory
+ * starts with its ".." and "." entries inside the descriptor. */
+static uint32_t os9k_new_fd(Q9RBFX_PathDesc *pd, int is_dir, uint32_t parent, uint32_t *out)
+{
+    uint8_t fd[Q9RBF_SEC_SIZE];
+    uint32_t lsn, err = os9k_alloc(pd, &lsn);
+    if (err != ERR_OK) return err;
+    zero_mem(fd, sizeof(fd));
+    q9_putle32(fd, 0U, 0xfdb0b0fdU);
+    q9_putle32(fd, 8U, OS9K_FD_SMALL | OS9K_FD_PERMS | (is_dir ? OS9K_FD_DIRECTORY : 0U));
+    q9_putle16(fd, 18U, is_dir ? 2U : 1U);
+    if (is_dir) {
+        fd[48U] = '.'; fd[49U] = '.';
+        q9_putle32(fd, 48U + 60U, parent);
+        fd[112U] = '.';
+        q9_putle32(fd, 112U + 60U, lsn);
+        q9_putle32(fd, 20U, 128U);
+    }
+    q9_putle32(fd, Q9RBF_SEC_SIZE - 8U, lsn);       /* link_prev: only descriptor block */
+    q9_putle32(fd, Q9RBF_SEC_SIZE - 4U, lsn);       /* link_next */
+    err = os9k_store_fd(pd, lsn, fd);
+    if (err != ERR_OK) {
+        (void)os9k_bitmap_change(pd, lsn, 0);
+        return err;
+    }
+    *out = lsn;
+    return ERR_OK;
+}
+
+/* Give the data blocks and descriptor blocks of a file back to the bitmap. */
+static uint32_t os9k_free_file(Q9RBFX_PathDesc *pd, uint32_t fd_lsn)
+{
+    q9_rbf_volume volume = os9k_volume(pd);
+    q9_rbf_fd info;
+    uint8_t fd[Q9RBF_SEC_SIZE];
+    uint32_t current = fd_lsn, chain = 0U, err, i, k;
+    err = sec_read(pd->com.dev, current, fd);
+    if (err != ERR_OK) return err;
+    if (q9_rbf_decode_fd(&volume, fd, sizeof(fd), &info)) return ERR_PARAM;
+    for (;;) {
+        uint32_t next = q9_getle32(fd, Q9RBF_SEC_SIZE - 4U);
+        if (!info.inline_data) {
+            for (i = 0U; i < (Q9RBF_SEC_SIZE - 56U) / 8U; ++i) {
+                uint32_t start, count;
+                if (q9_rbf_decode_segment(&volume, fd, sizeof(fd), i, &start, &count)) return ERR_PARAM;
+                if (!count) break;
+                for (k = 0U; k < count; ++k) (void)os9k_bitmap_change(pd, start + k, 0);
+            }
+        }
+        (void)os9k_bitmap_change(pd, current, 0);
+        if (!next || next == fd_lsn) return ERR_OK;
+        if (next >= volume.blocks || ++chain >= volume.blocks) return ERR_PARAM;
+        current = next;
+        err = sec_read(pd->com.dev, current, fd);
+        if (err != ERR_OK) return err;
+    }
+}
+
+/* Create a file or directory leaf in parent. */
+static uint32_t os9k_create(Q9RBFX_PathDesc *pd, uint32_t parent, const char *leaf,
+                            uint32_t len, int is_dir, uint32_t *out)
+{
+    uint32_t child, where, lsn, err;
+    err = os9k_dir_locate(pd, parent, leaf, len, &child, &where);
+    if (err == ERR_OK) return ERR_CEF;
+    if (err != ERR_PNNF) return err;
+    err = os9k_new_fd(pd, is_dir, parent, &lsn);
+    if (err != ERR_OK) return err;
+    err = os9k_dir_insert(pd, parent, leaf, len, lsn);
+    if (err != ERR_OK) {
+        (void)os9k_bitmap_change(pd, lsn, 0);
+        return err;
+    }
+    if (is_dir) {
+        err = os9k_links(pd, parent, 1);       /* ".." of the new directory */
+        if (err != ERR_OK) return err;
+    }
+    *out = lsn;
+    return ERR_OK;
+}
+
+/* Delete leaf of parent: remove the entry; when the last link goes, free the file. A directory
+ * must be empty (only "." and ".."). */
+static uint32_t os9k_delete(Q9RBFX_PathDesc *pd, uint32_t parent, const char *leaf, uint32_t len)
+{
+    q9_rbf_volume volume = os9k_volume(pd);
+    q9_rbf_fd info;
+    uint8_t fd[Q9RBF_SEC_SIZE], entry[64];
+    char decoded[45];
+    uint32_t child, where, pos, actual, fdlsn, err;
+    err = os9k_dir_locate(pd, parent, leaf, len, &child, &where);
+    if (err != ERR_OK) return err;
+    err = sec_read(pd->com.dev, child, fd);
+    if (err != ERR_OK) return err;
+    if (q9_rbf_decode_fd(&volume, fd, sizeof(fd), &info)) return ERR_PARAM;
+    if (info.directory) {
+        for (pos = 0U; pos < info.size; pos += 64U) {
+            err = os9k_read_at(pd, child, pos, entry, sizeof(entry), &actual);
+            if (err != ERR_OK || actual != sizeof(entry)) return err != ERR_OK ? err : ERR_PARAM;
+            if (q9_rbf_decode_dirent(&volume, entry, sizeof(entry), decoded, sizeof(decoded), &fdlsn))
+                return ERR_PARAM;
+            if (decoded[0] && !(decoded[0] == '.' && (!decoded[1] || (decoded[1] == '.' && !decoded[2]))))
+                return ERR_DNE;
+        }
+    }
+    zero_mem(entry, sizeof(entry));
+    err = os9k_write_at(pd, parent, where, entry, sizeof(entry), &actual);
+    if (err != ERR_OK) return err;
+    if (info.directory) {
+        (void)os9k_links(pd, parent, -1);
+        return os9k_free_file(pd, child);
+    }
+    if (info.links > 1U) return os9k_links(pd, child, -1);   /* other hard links remain */
+    return os9k_free_file(pd, child);
 }
 #endif

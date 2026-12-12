@@ -23,3 +23,21 @@ python3 -c 'import pathlib,sys; pathlib.Path(sys.argv[1]).write_bytes(bytes(rang
 "$cc" -std=c11 -Wall -Wextra -Werror -I"$root/include" -I"$root/kernel/kernel_x86" -I"$root/kernel/kernel_common" \
     "$here/manager_write_test.c" "$here/../common/rbf_format.c" -o "$tmp/write-test"
 "$tmp/write-test" "$tmp/os9000.img"
+
+"$cc" -std=c11 -Wall -Wextra -Werror -I"$root/include" -I"$root/kernel/kernel_x86" -I"$root/kernel/kernel_common" \
+    "$here/manager_fs_test.c" "$here/../common/rbf_format.c" -o "$tmp/fs-test"
+"$tool" create "$tmp/fs.img" --size 8M --format os9000-x86 --tree "$tmp/tree"
+"$tmp/fs-test" "$tmp/fs.img"
+# the independent host reader must see what the manager wrote
+"$tool" extract "$tmp/fs.img" "$tmp/fs-out"
+python3 - "$tmp/fs-out" <<'PY'
+import pathlib, sys
+out = pathlib.Path(sys.argv[1])
+big = bytes((i * 7 + 3) & 0xff for i in range(5000))
+assert (out / 'keep_big.dat').read_bytes() == big
+assert (out / 'keepdir' / 'keep_small.txt').read_bytes() == b'abcdefghij'
+assert not (out / 'big.dat').exists() and not (out / 'newdir').exists()
+assert (out / 'sub' / 'test.txt').read_bytes() == b'Hallo OS9000\n'
+print('OS-9000 image after manager writes, independent reader: OK')
+PY
+

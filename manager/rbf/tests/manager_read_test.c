@@ -86,10 +86,7 @@ int main(int argc, char **argv)
     assert(got == sizeof(data));
     for (got = 0; got < sizeof(data); ++got) assert(data[got] == (uint8_t)(500U + got));
     pd.com.mode = MODE_WRITE;
-    assert(rbf_open(&pd, 0) == ERR_BMODE);
-    assert(rbf_create(&pd, 0) == ERR_BMODE);
-    assert(rbf_delete(&pd) == ERR_BMODE);
-    assert(rbf_setstat(data, &pd) == ERR_BMODE);
+    assert(rbf_setstat(data, &pd) == ERR_BMODE);   /* SetStat on OS-9000: not yet */
     assert(writes == 0);
-    fclose(disk); puts("OS-9000 manager read and write protection: OK"); return 0;
+    fclose(disk); puts("OS-9000 manager read: OK"); return 0;
 }

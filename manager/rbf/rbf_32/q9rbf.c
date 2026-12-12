@@ -635,7 +635,6 @@ static uint32_t rbf_open(Q9RBFX_PathDesc *pd, int require_dir)
 
     if (err != ERR_OK)
         return err;
-    if (pd->disk_format && (pd->com.mode & MODE_WRITE)) return ERR_BMODE;
     err = resolve_path(pd, 0, &fd_lsn, 0, 0);
     if (err != ERR_OK)
         return err;
@@ -646,6 +645,8 @@ static uint32_t rbf_open(Q9RBFX_PathDesc *pd, int require_dir)
         return ERR_DIR;
     return ERR_OK;
 }
+
+#include "q9rbf_os9000_write.h"
 
 static uint32_t rbf_create(Q9RBFX_PathDesc *pd, int is_dir)
 {
@@ -658,10 +659,13 @@ static uint32_t rbf_create(Q9RBFX_PathDesc *pd, int is_dir)
 
     if (err != ERR_OK)
         return err;
-    if (pd->disk_format) return ERR_BMODE;
     err = resolve_path(pd, 1, &parent_fd, &leaf, &leaf_len);
     if (err != ERR_OK)
         return err;
+    if (pd->disk_format) {
+        err = os9k_create(pd, parent_fd, leaf, leaf_len, is_dir, &new_fd_lsn);
+        return err != ERR_OK ? err : load_fd_into_pd(pd, new_fd_lsn);
+    }
     if (dir_find(pd->com.dev, parent_fd, leaf, leaf_len, 0, 0, 0) == ERR_OK)
         return ERR_CEF;
 
@@ -716,10 +720,11 @@ static uint32_t rbf_delete(Q9RBFX_PathDesc *pd)
 
     if (err != ERR_OK)
         return err;
-    if (pd->disk_format) return ERR_BMODE;
     err = resolve_path(pd, 1, &parent_fd, &leaf, &leaf_len);
     if (err != ERR_OK)
         return err;
+    if (pd->disk_format)
+        return os9k_delete(pd, parent_fd, leaf, leaf_len);
     err = dir_find(pd->com.dev, parent_fd, leaf, leaf_len, &child_fd, &ent_sec, &ent_off);
     if (err != ERR_OK)
         return err;
@@ -816,8 +821,22 @@ static uint32_t rbf_write(uint8_t *block, Q9RBFX_PathDesc *pd, int line_mode)
     uint32_t sent = 0U;
     uint32_t err;
 
-    if (pd->disk_format || (pd->com.mode & MODE_WRITE) == 0U || pd->is_dir)
+    if ((pd->com.mode & MODE_WRITE) == 0U || pd->is_dir)
         return ERR_BMODE;
+    if (pd->disk_format) {
+        uint32_t n = want, done = 0U, i;
+        if (line_mode) {
+            for (i = 0U; i < want; ++i) {
+                if (buf[i] == '\r' || buf[i] == '\n') { n = i + 1U; break; }
+            }
+        }
+        err = os9k_write_at(pd, pd->fd_lsn, pd->file_pos, buf, n, &done);
+        pd->file_pos += done;
+        if (pd->file_pos > pd->file_size)
+            pd->file_size = pd->file_pos;
+        q9_putle32(block, Q9_IO_WRITE_COUNT, done);
+        return err;
+    }
     err = sec_read(pd->com.dev, pd->fd_lsn, fd);
     if (err != ERR_OK)
         return err;
