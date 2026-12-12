@@ -26,3 +26,27 @@ Accounts: `super` (password `q9`) and `guest` (no password).
 | `script_test.sh` + `.exp` | startup in procedure-file syntax, q9sh redirection and options, environment, profile, mkdatmod, bash script (scripts from `cmds/q9sh/tests/scripts`) |
 
 `run_image_tests.sh` builds the image and runs all tests on copies of it.
+
+## Full images (`q9tree.py`, `arm64/`)
+
+`q9tree.py` puts the whole `/dd` tree of an image together on the host, following SDK rule 3: the
+common SDK directories (`Q9/SYS`, `DEFS`, `ETC`, `LIB`) and those of the CPU family, the commands,
+the native compiler, a generated `SYS/errmsg` (from `include/q9errno.h`) and manual pages
+`SYS/MAN/<command>` (the `README.md` of every Q9-Tools command in the image). A name written twice
+stops the build; `<tree>.manifest` lists every file with its kind, size and source.
+
+ARM64 (QEMU `virt`, `/dd` as DHF host directory, no reference software):
+
+```sh
+export Q9SDK=/path/to/Q9SDK
+tools/image/arm64/mk_full_image.sh                 # -> $Q9SDK/DIST/ARM64/QEMU
+tools/image/arm64/test_full_image.py $Q9SDK/DIST/ARM64/QEMU
+../Q9-Flux/Q9-Flux-PI400/bin/flux-q9-arm64 --root $Q9SDK/DIST/ARM64/QEMU/DD \
+    --image $Q9SDK/DIST/ARM64/QEMU/q9boot.elf --memory 512M
+```
+
+The image holds the port's commands in `/dd/CMDS`, every Q9-Tools command that QCC builds for Q9
+ARM64 (new names in `/dd/CMDS`, QCC builds of the port's commands in `/dd/CMDS_QCC`), the native
+compiler (`qcc`, its stages, `qmake`, `/dd/DEFS/Q9`, `/dd/LIBS/Q9`, `/dd/SYS/qcc.conf`) and the SYS
+data. The test boots a copy and checks commands, SYS data, manual pages, a program compiled on the
+target and qmake.

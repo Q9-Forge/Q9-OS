@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+#--------------------------------------------------------------------------------------------------
+# File:         q9tree.py
+# Description:  Puts the /dd tree of a full Q9 image together on the host (SDK rule 3): the common
+#               directories of the SDK (Q9/SYS, DEFS, ETC, LIB), the directories of the CPU family,
+#               commands, compiler and further files given on the command line, a generated
+#               SYS/errmsg (from include/q9errno.h) and manual pages SYS/MAN/<command> (from the
+#               README.md of every Q9-Tools command). A name that two sources would write stops
+#               the build. The result is a plain directory plus <out>.manifest with one line per
+#               file: kind (x = program, t = text, b = binary), place, size, source. The image
+#               writers of the ports (68k/x86/ESP32 RBF disk, ARM64/RV64 RFM directory) take both.
+# Owner:        afoe
+# Version:      0.10
+#
+# This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+#
+# Edition History
+#---------+-----+--------------------------------------------------------------------------+------
+# Date    | Ver.| Description                                                              | By
+#---------+-----+--------------------------------------------------------------------------+------
+# 26-12-12| 0.10| Initial version                                                          | afoe
+#---------+-----+--------------------------------------------------------------------------+------
+"""Usage: q9tree.py --out DIR --cpu 68K [--sdk DIR] [--cmds DIR]... [--cmds-qcc DIR]
+                  [--put SRC:DEST]... [--man Q9-TOOLS] [--errno q9errno.h]"""
+import argparse
+import os
+import re
+import shutil
+import sys
+from pathlib import Path
+
+# SDK directory -> place in the image, per CPU family (DOC/02_sdk_structure.md rule 3). The
+# compiler expects its headers in /dd/DEFS/Q9 and its libraries in /dd/LIBS/Q9 (Q9-QCC qcc.c).
+SDK_MAP = {
+    '68K': [('Q9/SYS', 'SYS'), ('Q9/DEFS', 'DEFS'), ('Q9/ETC', 'ETC'), ('Q9/LIB', 'LIB'),
+            ('Q9/68K/SYS', 'SYS'), ('Q9/68K/DEFS/QCC', 'DEFS/Q9'), ('Q9/68K/LIB', 'LIB'),
+            ('Q9/68K/LIBS', 'LIBS/Q9')],
+    'X86': [('Q9/SYS', 'SYS'), ('Q9/DEFS', 'DEFS'), ('Q9/ETC', 'ETC'), ('Q9/LIB', 'LIB'),
+            ('Q9/X86/SYS', 'SYS'), ('Q9/X86/DEFS', 'DEFS'), ('Q9/X86/LIB', 'LIB')],
+    'ARM64': [('Q9/SYS', 'SYS'), ('Q9/DEFS', 'DEFS'), ('Q9/ETC', 'ETC'), ('Q9/LIB', 'LIB')],
+    'RISCV64': [('Q9/SYS', 'SYS'), ('Q9/DEFS', 'DEFS'), ('Q9/ETC', 'ETC'), ('Q9/LIB', 'LIB')],
+    'ESP32': [('Q9/SYS', 'SYS'), ('Q9/DEFS', 'DEFS'), ('Q9/ETC', 'ETC'), ('Q9/LIB', 'LIB')],
+}
+SKIP = {'README.md', 'README_de.md', '.DS_Store', '.gitkeep'}
+
+
+class Tree:
+    """The /dd tree under construction: place -> (host file, source note)."""
+
+    def __init__(self, out: Path):
+        self.out = out
+        self.files = {}
+
+    def add(self, src: Path, place: str, note: str) -> None:
+        place = place.strip('/')
+        key = place.lower()  # RBF names are not case sensitive
+        if key in self.files:
+            old = self.files[key]
+            raise SystemExit(f'FAIL  {place}: written twice ({old[1]} and {note})')
+        self.files[key] = (place, src, note)
+
+    def add_dir(self, src: Path, place: str, note: str) -> int:
+        count = 0
+        for root, dirs, names in os.walk(src):
+            dirs.sort()
+            for name in sorted(names):
+                if name in SKIP or name.startswith('.'):
+                    continue
+                path = Path(root) / name
+                rel = path.relative_to(src).as_posix()
+                self.add(path, f'{place}/{rel}', note)
+                count += 1
+        return count
+
+    def write(self) -> Path:
+        if self.out.exists():
+            shutil.rmtree(self.out)
+        self.out.mkdir(parents=True)
+        lines = []
+        for place, src, note in sorted(self.files.values(), key=lambda v: v[0].lower()):
+            dest = self.out / place
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dest)
+            data = dest.read_bytes()
+            k = kind(place, data)
+            dest.chmod(0o755 if k == 'x' else 0o644)  # DHF checks execute access on the host mode
+            lines.append(f'{k} {place} {len(data)} {note}')
+        manifest = self.out.parent / (self.out.name + '.manifest')
+        manifest.write_text('\n'.join(lines) + '\n')
+        return manifest
+
+
+def kind(place: str, data: bytes) -> str:
+    """x = program (commands directories), t = text, b = other binary data."""
+    top = place.split('/')[0].upper()
+    if top.startswith('CMDS'):
+        return 'x'
+    if b'\0' in data:
+        return 'b'
+    try:
+        data.decode('utf-8')
+    except UnicodeDecodeError:
+        return 'b'
+    return 't'
+
+
+def errmsg(header: Path, out: Path) -> None:
+    """SYS/errmsg: one line per error number of the Q9 kernel, "ggg:nnn NAME  text"."""
+    rows = []
+    for line in header.read_text().splitlines():
+        m = re.match(r'#define\s+Q9_ERR_(\w+)\s+0x([0-9A-Fa-f]+)\s*/\*\s*(.*?)\s*\*/', line)
+        if m and int(m.group(2), 16):
+            rows.append((int(m.group(2), 16), m.group(1), m.group(3)))
+    text = ['* Q9 error messages: group:number (decimal), name, text. Generated from',
+            '* Q9-OS include/q9errno.h by tools/image/q9tree.py.']
+    text += [f'{n >> 16:03d}:{n & 0xFFFF:03d} E${name:<8} {desc}' for n, name, desc in sorted(rows)]
+    out.write_text('\n'.join(text) + '\n')
+
+
+def manpages(tools: Path, built: set, work: Path, tree: Tree) -> int:
+    """SYS/MAN/<command>: the README.md of every command that is part of the image."""
+    count = 0
+    for readme in sorted(tools.glob('*/*/README.md')):
+        name = readme.parent.name
+        makefile = readme.parent / 'q9makefile'
+        if makefile.exists():
+            m = re.search(r'^MODULE\s*=\s*(\S+)', makefile.read_text(errors='replace'), re.M)
+            if m:
+                name = m.group(1)
+        if name.lower() not in built:
+            continue
+        page = work / f'man_{name}'
+        page.write_text(readme.read_text(errors='replace'))
+        tree.add(page, f'SYS/MAN/{name}', f'{readme.relative_to(tools.parent)}')
+        count += 1
+    return count
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description='Assemble the /dd tree of a full Q9 image.')
+    ap.add_argument('--out', required=True, type=Path, help='output directory (replaced)')
+    ap.add_argument('--cpu', required=True, choices=sorted(SDK_MAP), help='CPU family')
+    ap.add_argument('--sdk', type=Path, default=os.environ.get('Q9SDK'), help='SDK root')
+    ap.add_argument('--cmds', type=Path, action='append', default=[],
+                    help='directory whose files go to /dd/CMDS')
+    ap.add_argument('--cmds-qcc', type=Path, help='directory whose files go to /dd/CMDS_QCC')
+    ap.add_argument('--put', action='append', default=[], metavar='SRC:DEST',
+                    help='file or directory SRC to the place DEST (relative to /dd)')
+    ap.add_argument('--man', type=Path, help='Q9-Tools root: README.md -> SYS/MAN/<command>')
+    ap.add_argument('--errno', type=Path, help='q9errno.h -> SYS/errmsg')
+    args = ap.parse_args()
+    if args.sdk is None:
+        raise SystemExit('FAIL  Q9SDK not set (--sdk)')
+
+    tree = Tree(args.out)
+    work = args.out.parent / (args.out.name + '.work')
+    if work.exists():
+        shutil.rmtree(work)
+    work.mkdir(parents=True)
+    for sdk_dir, place in SDK_MAP[args.cpu]:
+        src = args.sdk / sdk_dir
+        if src.is_dir():
+            n = tree.add_dir(src, place, f'SDK {sdk_dir}')
+            print(f'  SDK {sdk_dir:<18} -> /dd/{place:<8} {n} files')
+    for d in args.cmds:
+        print(f'  {d} -> /dd/CMDS {tree.add_dir(d, "CMDS", str(d))} files')
+    if args.cmds_qcc:
+        print(f'  {args.cmds_qcc} -> /dd/CMDS_QCC '
+              f'{tree.add_dir(args.cmds_qcc, "CMDS_QCC", str(args.cmds_qcc))} files')
+    for item in args.put:
+        src, _, dest = item.rpartition(':')
+        src = Path(src)
+        if src.is_dir():
+            tree.add_dir(src, dest, str(src))
+        else:
+            tree.add(src, dest, str(src))
+    if args.errno:
+        errmsg(args.errno, work / 'errmsg')
+        tree.add(work / 'errmsg', 'SYS/errmsg', f'generated from {args.errno.name}')
+    if args.man:
+        built = {p.split('/', 1)[1].lower() for p, _, _ in tree.files.values()
+                 if p.upper().startswith('CMDS/')}
+        print(f'  manual pages: {manpages(args.man, built, work, tree)}')
+    manifest = tree.write()
+    shutil.rmtree(work)
+    print(f'tree {args.out}: {len(tree.files)} files, manifest {manifest}')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
