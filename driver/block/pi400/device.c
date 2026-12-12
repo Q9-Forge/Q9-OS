@@ -60,7 +60,13 @@ static int initialize(void)
     if(property(0x28001,0,3,&value) || (value&3)!=1) {
         text("SD: firmware power request failed\r\n");return -1;
     }
-    if(property(0x30002,12,0,&hz) || !hz) { text("SD: EMMC2 clock unavailable\r\n");return -1; }
+    struct q9_sd_reply reply;
+    if(q9_sd_clock(services.mailbox,&hz,&reply)) {
+        text("SD: EMMC2 clock unavailable, measured code/length/id/value: ");
+        hex(reply.code);text(" ");hex(reply.length);text(" ");
+        hex(reply.status);text(" ");hex(reply.value);text("\r\n");
+        return -1;
+    }
     const struct q9_sd_io io={0,read_register,write_register,millis};
     return q9_sd_init(&card,&io,hz);
 }

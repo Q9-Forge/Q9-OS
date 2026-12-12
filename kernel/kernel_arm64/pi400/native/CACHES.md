@@ -42,13 +42,19 @@ and maintenance modules. An older keyboard driver rejects the cached profile.
 
 ## Cold boot
 
-A Pi 400 cold boot passed with the August 20, 2025 start4.elf and its
-matching firmware files and boot configuration from the working SD card.
-With May 21, 2026 firmware and the settings from tryboot.txt, the same
-loader reported `SD: EMMC2 clock unavailable`. This clock request runs
-before the loader enables translation or caches. The firmware and settings
-changed together, so the cause remains unresolved. Preserve the working
-firmware and config.txt when updating Q9.
+The Pi 400 SD loader and sdpi driver share the EMMC2 clock query. Both
+send a four-byte clock ID and reserve eight bytes for the reply, following
+the [Pi mailbox interface](https://github.com/raspberrypi/firmware/wiki/Mailbox-property-interface#get-clock-rate).
+If the configured rate is unavailable or outside the SD host's supported
+range, the driver asks for the measured rate. It rejects unusable replies
+from both queries before setting the SD clock divider.
+
+With the same config.txt and 8 GB card, the previous loader booted with
+August 20, 2025 firmware but reported `SD: EMMC2 clock unavailable` with
+May 21, 2026 firmware. The revised loader and sdpi module cold-booted with
+the May firmware and passed 50 command directory listings and 50 startup
+file reads over USB serial. Update both q9pi400.img and q9boot together.
+The loader initializes SD before activating the MMU and caches.
 
 ## Measure
 
