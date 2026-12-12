@@ -1,0 +1,64 @@
+#!/bin/bash
+#--------------------------------------------------------------------------------------------------
+# File:         mk_full_image.sh
+# Description:  Builds the full Q9 ESP32 flash image (4 MiB, Espressif QEMU or a board): loader,
+#               kernel and boot modules, every command of the port and of Q9-Tools that this port
+#               builds, the C headers /dd/DEFS/Q9 and the SYS data (tools/image/q9tree.py: SDK files,
+#               errmsg, manual pages) on the persistent RBF flash volume. There is no compiler on
+#               the ESP32 (RAM). No reference (vendor) software is used.
+#               Usage: tools/image/esp32/mk_full_image.sh [output directory]
+#               default output: $Q9SDK/DIST/ESP32/QEMU (q9esp32-flash.bin, DD/, DD.manifest)
+#               Check: tools/image/esp32/test_full_image.py <out>, kernel/kernel_esp32/tests/system_test.py
+# Owner:        afoe
+# Version:      0.10
+#
+# This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+#
+# Edition History
+#---------+-----+--------------------------------------------------------------------------+------
+# Date    | Ver.| Description                                                              | By
+#---------+-----+--------------------------------------------------------------------------+------
+# 26-12-12| 0.10| Initial version                                                          | afoe
+#---------+-----+--------------------------------------------------------------------------+------
+# Environment: Q9SDK (required), Q9E_CC (Espressif xtensa-esp32-elf-gcc), Q9_TOOLS (default
+#              ../Q9-Tools), Q9_QCC (default ../Q9-QCC); esptool 4.8.1 in kernel/kernel_esp32/build/venv
+#              (created when missing)
+set -u
+ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
+[ -n "${Q9SDK:-}" ] || { echo "FAIL  Q9SDK not set"; exit 2; }
+OUT=${1:-$Q9SDK/DIST/ESP32/QEMU}
+Q9_TOOLS=${Q9_TOOLS:-$ROOT/../Q9-Tools}
+Q9_QCC=${Q9_QCC:-$ROOT/../Q9-QCC}
+K=$ROOT/kernel/kernel_esp32
+W=$(mktemp -d "${TMPDIR:-/tmp}/q9esp32img.XXXXXX")
+trap 'rm -rf "$W"' EXIT
+die() { echo "FAIL  $*"; exit 1; }
+[ -n "${Q9E_CC:-}" ] || die "Q9E_CC not set (xtensa-esp32-elf-gcc of the Espressif tool chain)"
+export Q9_TOOLS_ROOT="$Q9_TOOLS"
+PY=$K/build/venv/bin/python
+if [ ! -x "$PY" ]; then
+    mkdir -p "$K/build" && python3 -m venv "$K/build/venv" && "$K/build/venv/bin/pip" -q install esptool==4.8.1 \
+        || die "esptool venv"
+fi
+
+# --- 1. kernel, boot modules and commands --------------------------------------------------------
+echo "system"
+for s in build.py modules.py; do
+    "$PY" "$K/$s" > "$W/$s.log" 2>&1 || { tail -5 "$W/$s.log"; die "$s"; }
+done
+mkdir -p "$W/cmds"
+for p in "$K"/build/modules/*.bin; do        # modules from flash offset 0x220000 on are disk commands
+    b=$(basename "$p" .bin); off=$((16#${b%%-*} + 0x10000))
+    [ "$off" -ge $((0x230000)) ] && cp "$p" "$W/cmds/${b#*-}"
+done
+echo "  $(ls "$W/cmds" | wc -l | tr -d ' ') disk commands"
+
+# --- 2. /dd tree and flash image ------------------------------------------------------------------
+echo "tree and flash"
+PUT=()
+[ -d "$Q9_QCC/Q9-DEFS/include" ] && PUT+=(--put "$Q9_QCC/Q9-DEFS/include:DEFS/Q9")
+python3 "$ROOT/tools/image/q9tree.py" --out "$OUT/DD" --cpu ESP32 --sdk "$Q9SDK" --cmds "$W/cmds" \
+    "${PUT[@]}" --errno "$ROOT/include/q9errno.h" --man "$Q9_TOOLS" || die "q9tree.py"
+Q9E_TREE="$OUT/DD" "$PY" "$K/pack.py" > "$W/pack.log" 2>&1 || { tail -5 "$W/pack.log"; die "pack.py"; }
+cp "$K/build/q9esp32-flash.bin" "$OUT/q9esp32-flash.bin" || die "flash image"
+echo "done: $OUT (q9esp32-flash.bin, DD/)"

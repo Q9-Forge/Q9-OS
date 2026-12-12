@@ -34,10 +34,29 @@ disk=rbf.RbfImage(8064,'Q9ESP32')
 disk.add_file(disk.root_fd,'Q9Boot',boot,att=0x2d,data_lsn=128)
 commands=disk.mkdir(disk.root_fd,'CMDS')
 system=disk.mkdir(disk.root_fd,'SYS')
-disk.add_file(system,'motd',b'Q9-OS on ESP32. /dd is persistent flash storage.\r\n')
+# Q9E_TREE: a /dd tree of tools/image/q9tree.py (full image, tools/image/esp32/mk_full_image.sh). Its
+# files go to the volume except the commands, which come from the module build below.
+tree=os.environ.get('Q9E_TREE')
+entries=[l.split(' ',3) for l in Path(tree+'.manifest').read_text().splitlines() if l] if tree else []
+places={e[1].upper() for e in entries}
+dirs={'':disk.root_fd,'CMDS':commands,'SYS':system}
+def directory(path):
+ if path not in dirs:
+  parent,_,name=path.rpartition('/')
+  dirs[path]=disk.mkdir(directory(parent),name)
+ return dirs[path]
+for kind,place,_,_ in entries:
+ if place.upper().startswith('CMDS/') or place.upper()=='Q9BOOT':continue
+ data=Path(tree,place).read_bytes()
+ if kind=='t':data=data.replace(b'\r\n',b'\r').replace(b'\n',b'\r')
+ parent,_,name=place.rpartition('/')
+ disk.add_file(directory(parent),name,data,att=0x2d if kind=='x' else 0x1b)
+if 'SYS/MOTD' not in places:
+ disk.add_file(system,'motd',b'Q9-OS on ESP32. /dd is persistent flash storage.\r\n')
 # Keep the message available for an explicit `list /dd/SYS/motd`, but keep
 # the normal boot path quiet so the kernel sign-on is the only banner.
-disk.add_file(system,'startup',b'')
+if 'SYS/STARTUP' not in places:
+ disk.add_file(system,'startup',b'')
 for p in sorted(mods.glob('*.bin')):
  name=p.stem.split('-',1)[1]
  offset=int(p.stem.split('-')[0],16)+0x10000

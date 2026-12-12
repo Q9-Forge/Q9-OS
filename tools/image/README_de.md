@@ -60,3 +60,11 @@ tools/image/x86/mk_full_image.sh                   # -> $Q9SDK/DIST/X86/QEMU
 tools/image/x86/test_full_image.py $Q9SDK/DIST/X86/QEMU
 tools/image/x86/run_x86_qemu.sh $Q9SDK/DIST/X86/QEMU
 ```
+
+ESP32 (4 MiB Flash, dauerhaftes RBF-Volume; `kernel/kernel_esp32/pack.py` übernimmt den Baum über
+`Q9E_TREE`; auf dem ESP32 gibt es keinen Compiler):
+
+```sh
+Q9E_CC=.../xtensa-esp32-elf-gcc tools/image/esp32/mk_full_image.sh   # -> $Q9SDK/DIST/ESP32/QEMU
+Q9E_QEMU=.../qemu-system-xtensa tools/image/esp32/test_full_image.py $Q9SDK/DIST/ESP32/QEMU
+```
