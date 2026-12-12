@@ -788,6 +788,8 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
         write_bytes(b, s->bytes, s->count);
         return 0;
     }
+    if (op == Q9D_RX_COUNT)
+        return (uint8_t)(w->head - w->tail);
     if (op == Q9D_GRID)
         return width(w) | (height(w) << 16);
     if (op == Q9D_READ) {

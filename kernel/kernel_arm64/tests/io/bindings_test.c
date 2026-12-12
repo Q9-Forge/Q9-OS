@@ -164,8 +164,12 @@ int test(void)
     if(dispatch(Q9A_I_GETSTT,5,0,0,Q9A_SS_WSIZE)!=((22<<16)|62)) return 25;
     event=WM_FIRST+3;io.poll(io_state);
     event='z';io.poll(io_state);
+    if(dispatch(Q9A_I_GETSTT,0,0,0,Q9A_SS_READY)!=-246 ||
+       dispatch(Q9A_I_GETSTT,4,0,0,Q9A_SS_READY)!=1 ||
+       dispatch(Q9A_I_GETSTT,4,0,0,Q9A_SS_READY)!=1) return 38;
     if(dispatch(Q9A_I_READ,0,&c,1,0)!=Q9A_IO_AGAIN ||
        dispatch(Q9A_I_READ,4,&c,1,0)!=1 || c!='z') return 26;
+    if(dispatch(Q9A_I_GETSTT,4,0,0,Q9A_SS_READY)!=-246) return 39;
     if(dispatch(Q9A_I_READ,1,&c,1,0)!=1 || c!='u') return 27;
     writes[2]=0;
     if(dispatch(Q9A_I_WRITE,2,"abc",3,0)!=3 || writes[2]) return 28;

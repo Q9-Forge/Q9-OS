@@ -58,6 +58,10 @@ static unsigned mask(struct drawn c, unsigned y)
         bits ^= 255;
     return bits;
 }
+static inline uint32_t pixel_color(uint32_t rgb)
+{
+    return screen.rgb_bytes ? __builtin_bswap32(rgb) >> 8 : rgb;
+}
 static int blit(const struct wm_span *s)
 {
     if (!s || !s->cells || !s->palette || s->y >= grid_rows || s->x >= grid_cols ||
@@ -68,7 +72,8 @@ static int blit(const struct wm_span *s)
         if (c.glyph >= 128)
             return -1;
         struct drawn *old = &shadow[s->y][s->x + n];
-        struct drawn next = {s->palette[c.attr & 15], s->palette[c.attr >> 4], c.glyph, c.style};
+        struct drawn next = {pixel_color(s->palette[c.attr & 15]), pixel_color(s->palette[c.attr >> 4]),
+                             c.glyph, c.style};
         int valid = old->glyph < 128;
         int same = valid && old->fg == next.fg && old->bg == next.bg;
         if (same && old->glyph == next.glyph && old->style == next.style)
@@ -137,7 +142,7 @@ static int raster(const struct wm_raster *s)
         }
         const uint8_t *src = s->pixels + ((y - oy) * WM_HEIGHT / vh) * WM_WIDTH;
         for (unsigned x = first; x < end; ++x)
-            dst[x] = x - ox < vw ? s->palette[src[(x - ox) * WM_WIDTH / vw]] : 0;
+            dst[x] = x - ox < vw ? pixel_color(s->palette[src[(x - ox) * WM_WIDTH / vw]]) : 0;
     }
     return 0;
 }

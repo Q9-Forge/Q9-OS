@@ -5,6 +5,7 @@
 struct q9_framebuffer {
     volatile uint32_t *pixels;
     unsigned int width,height,pitch,column,row,origin,panning,cursor_visible;
+    unsigned int rgb_bytes; /* Scanout uses R,G,B,X instead of B,G,R,X. */
     unsigned char *cells;
     void *context;
     int (*offset)(void *,unsigned int,unsigned int *);

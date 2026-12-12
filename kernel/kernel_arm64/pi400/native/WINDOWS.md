@@ -48,6 +48,10 @@ view. It does not reflow text. Programs with wide tables work best maximized.
 
 ## Keyboard
 
+For each WINMAN window, `I$GetStt` with `Q9A_SS_READY` reports the number of
+queued bytes without consuming them. An escape sequence can span several
+bytes. An empty queue returns -246. Use `I$Read` to consume the bytes.
+
 | Keys | Action |
 | --- | --- |
 | Alt-F1 through Alt-F4 | Focus a pane. In split layouts, F1/F2 and F3/F4 select the two pairs. |

@@ -142,6 +142,12 @@ int main(int argc, char **argv)
     hot(10);
     check_size(62, 22);
     check_frame(defaults[11]);
+    screen.rgb_bytes = 1;
+    redraw();
+    check_frame(0xffff50);
+    screen.rgb_bytes = 0;
+    redraw();
+    check_frame(defaults[11]);
     assert(shadow[0][4].glyph == '1');
     const struct { unsigned mod, code, expected; } cycle[] = {
         {2, 0x9c, 3}, {0, 0x9c, 0}, {0, 0x9c, 1}, {32, 0x9c, 0},

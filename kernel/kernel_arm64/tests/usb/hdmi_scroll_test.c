@@ -21,6 +21,7 @@ static void init_display(struct q9_framebuffer *s,volatile uint32_t *address,
 int q9_pi_mailbox(volatile uint32_t *m)
 {
     if(m[2]==0x48003) {
+        assert(m[16]==0x48006 && m[19]==1);
         m[11]=2*height; /* Firmware may grant extra virtual rows. */
         m[28]=0x10000000;m[29]=sizeof pixels;m[33]=pitch*4;
     } else if(m[2]==0x10006) {
@@ -31,7 +32,7 @@ int q9_pi_mailbox(volatile uint32_t *m)
 int main(void)
 {
     q9_pi_video_init();
-    assert(screen.cells && !screen.panning);
+    assert(screen.cells && !screen.panning && screen.rgb_bytes);
     for(unsigned n=0;n<height/16-1;n++) {
         q9_pi_video_put('A'+n%26);q9_pi_video_put('\r');q9_pi_video_put('\n');
     }

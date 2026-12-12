@@ -43,6 +43,11 @@ static int control(void *ctx,uint32_t operation)
         __asm__ volatile("mrs %0,cntpct_el0":"=r"(now));
         return (int)q9a_driver_call(&s->winman,Q9D_POLL,(now/s->blink_period)&1,0);
     }
+    if(operation==Q9A_SS_READY) {
+        if(!s->window) return -208;
+        int n=(int)q9a_driver_call(&s->winman,Q9D_RX_COUNT,0,s->window-1);
+        return n==0?-246:n;
+    }
     if(operation==Q9A_SS_WSIZE)
         return s->window?(int)q9a_driver_call(&s->winman,Q9D_GRID,0,s->window-1):-208;
     return (int)q9a_driver_call(&s->control,Q9D_CONTROL,operation,0);

@@ -88,6 +88,12 @@ static void graphics_test(void)
     assert(pixels[16][533] == 0x27215a); /* unpresented palette and pixels */
     SEND(1, "\033\172");
     assert(pixels[16][533] == 0x646566 && pixels[367][1001] == 0x646566);
+    screen.rgb_bytes = 1;
+    redraw();
+    assert(pixels[16][533] == 0x666564 && pixels[367][1001] == 0x666564);
+    screen.rgb_bytes = 0;
+    redraw();
+    assert(pixels[16][533] == 0x646566);
     SEND(1, "\033\164\000\000\000\022\033\172");
     assert(pixels[16][533] == surfaces[1].palette[2] && pixels[16][535] == 0x646566);
     SEND(1, "\033\171\000\000\000\000\003\001\000");
