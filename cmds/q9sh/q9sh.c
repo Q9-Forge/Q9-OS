@@ -5,7 +5,7 @@
 //               redirection, pipes, background jobs, command lists, environment variables and
 //               procedure files.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-12-11| 0.11| q9sh_native only for 64-bit ports: no static state on x86 and ESP32      | cla
+// 26-12-12| 0.12| State of main at file scope (QCC: no static structure locals)           | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Syntax (one line):
@@ -1442,9 +1443,11 @@ int32_t q9sh_native(const char *params, uint32_t size)
 #endif
 
 #ifndef Q9SH_NO_NATIVE_MAIN
+/* At file scope: QCC does not support static structures inside a function. */
+static Q9SH_State q9sh_main_state;
+
 int main(int argc, char **argv)
 {
-    static Q9SH_State state;
-    return q9sh_run(&state, argc, argv, 0, 0);
+    return q9sh_run(&q9sh_main_state, argc, argv, 0, 0);
 }
 #endif

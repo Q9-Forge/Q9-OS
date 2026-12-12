@@ -486,13 +486,12 @@ checks the gaps below.
 | `$1541B0` | 4 | `Q9M_FLinkFrame_PostPC` | q9m68k_entry.a | PC field of the frame after the C search |
 | `$1541B4` | 4 | `Q9M_FLinkFrame_RTEPC` | q9m68k_entry.a | PC field right before RTE |
 | `$1541B8` | 4 | `Q9M_FLinkFrame_RTESR` | q9m68k_entry.a | SR field right before RTE |
-| `$1541C0` | 4 | `Q9M_RACERING_HI` | q9m68k_cinit.c | end of the trace cells |
 
 ## Free gaps (>= 16 bytes)
 
 | Range | Bytes | Window |
 |---|---:|---|
-| `$1541C4`-`$15FFFF` | 48700 | diagnostic |
+| `$1541BC`-`$15FFFF` | 48708 | diagnostic |
 | `$150000`-`$1540BF` | 16576 | diagnostic |
 | `$0025AC`-`$003FFF` | 6740 | scratch |
 | `$001004`-`$0011FF` | 508 | scratch |
