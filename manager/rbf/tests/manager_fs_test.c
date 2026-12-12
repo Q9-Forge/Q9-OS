@@ -191,6 +191,55 @@ int main(int argc, char **argv)
     assert(rbf_delete(&pd) == ERR_OK);
     assert(free_blocks(&pd) == before);
 
+    /* owner and time stamps: create takes group/user of the opener and the current time; write,
+     * SS_Size and directory changes set mtime/utime, ctime stays */
+    {
+        uint8_t fd[512], size[4];
+        uint32_t file, actual, t0 = test_now;
+        pd.com.owner.gu.group = 3U;
+        pd.com.owner.gu.user = 42U;
+        make(&pd, "/dd/stamped", 0, ERR_OK);
+        file = pd.fd_lsn;
+        assert(sec_read(&dev, file, fd) == ERR_OK);
+        assert(q9_getle16(fd, OS9K_FD_GROUP) == 3U && q9_getle16(fd, OS9K_FD_OWNER) == 42U);
+        assert(q9_getle32(fd, OS9K_FD_CTIME) == t0 && q9_getle32(fd, OS9K_FD_ATIME) == t0);
+        assert(q9_getle32(fd, OS9K_FD_MTIME) == t0 && q9_getle32(fd, OS9K_FD_UTIME) == t0);
+        assert(sec_read(&dev, pd.dd_dir, fd) == ERR_OK && q9_getle32(fd, OS9K_FD_MTIME) == t0);
+        test_now = t0 + 100U;                           /* write through the dispatcher entry */
+        {
+            uint8_t block[64];
+            memset(block, 0, sizeof(block));
+            q9_putle32(block, Q9_IO_WRITE_BUFFER, (uint32_t)(uintptr_t)small);
+            q9_putle32(block, Q9_IO_WRITE_COUNT, sizeof(small));
+            if ((uintptr_t)small <= 0xffffffffU) {      /* 32-bit pointer in the block */
+                assert(rbf_write(block, &pd, 0) == ERR_OK);
+                assert(q9_getle32(block, Q9_IO_WRITE_COUNT) == sizeof(small));
+            } else {                                    /* 64-bit host: same path below it */
+                assert(os9k_write_at(&pd, file, 0, small, sizeof(small), &actual) == ERR_OK);
+                assert(os9k_touch(&pd, file) == ERR_OK);
+            }
+        }
+        assert(sec_read(&dev, file, fd) == ERR_OK);
+        assert(q9_getle32(fd, OS9K_FD_CTIME) == t0 && q9_getle32(fd, OS9K_FD_MTIME) == t0 + 100U);
+        assert(q9_getle32(fd, OS9K_FD_UTIME) == t0 + 100U && q9_getle32(fd, 20U) == sizeof(small));
+        test_now = t0 + 200U;
+        q9_putle32(size, 0U, 3U);
+        assert(os9k_setstat(&pd, SS_SIZE, size) == ERR_OK);
+        assert(sec_read(&dev, file, fd) == ERR_OK && q9_getle32(fd, OS9K_FD_MTIME) == t0 + 200U);
+        test_now = t0 + 300U;
+        pd.com.name = (uint8_t *)"/dd/stamped";
+        assert(rbf_delete(&pd) == ERR_OK);
+        assert(sec_read(&dev, pd.dd_dir, fd) == ERR_OK && q9_getle32(fd, OS9K_FD_MTIME) == t0 + 300U);
+        test_now = 0U;                                  /* no clock: stamps stay 0, no error */
+        make(&pd, "/dd/unstamped", 0, ERR_OK);
+        assert(sec_read(&dev, pd.fd_lsn, fd) == ERR_OK && q9_getle32(fd, OS9K_FD_CTIME) == 0U);
+        assert(rbf_delete(&pd) == ERR_OK);
+        test_now = t0;
+        pd.com.owner.value = 0U;
+        (void)actual;
+    }
+    assert(free_blocks(&pd) == before);
+
     /* leave files for the independent reader of the script */
     write_file(&pd, "/dd/keep_big.dat", big, sizeof(big));
     make(&pd, "/dd/keepdir", 1, ERR_OK);

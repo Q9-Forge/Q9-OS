@@ -60,6 +60,7 @@ typedef struct {
 } Q9RBFX_PathDesc;
 
 uint32_t q9rbfx_drv_initcall(void *entry, void *drv_globals);
+uint32_t q9rbfx_kcall(void *block);     // kernel service with a parameter block (port entry)
 uint32_t q9rbfx_dispatch(Q9RBFX_State *st, uint32_t index, uint8_t *block, void *arg);
 
 #pragma GCC visibility pop

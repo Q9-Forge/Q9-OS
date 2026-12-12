@@ -11,8 +11,11 @@ SS_Rename, other codes report an unknown service. New files start as small
 files (data inside the file descriptor, `FD_SMALLFILE`) and move into data blocks when
 they grow; a new directory gets `..` and `.` and raises the link count of its parent.
 Deleting a directory requires it to be empty; a file with further hard links only
-loses its entry. Time stamps, owner and group of new files stay 0, and the permissions
-are 0x777. The 68k manager is unchanged. OS-9000 directory reads expose native 64-byte
+loses its entry. New files get group and owner of the creating process, the permissions
+0x777 and the current time (`Q$Time`, seconds since 1970) in all time stamps. Writes,
+SS_Size and changes of a directory set `fd_mtime` and `fd_utime` (at most one extra
+descriptor write per second); `fd_atime` is not updated on reads, which would cost a
+write per read. The 68k manager is unchanged. OS-9000 directory reads expose native 64-byte
 entries; Q9-Tools `dir` understands both layouts. Other consumers written for classic
 32-byte entries need adaptation. The x86 and ESP32 builds include the decoder; the
 ESP32 rbf module brings its own call0 `__bswapsi2` (`rbf_esp32/bswap.c`).
@@ -30,7 +33,8 @@ python3 manager/rbf/tests/qemu_os9000_read.py q9boot.elf Q9Boot disk.img
 python3 manager/rbf/tests/qemu_os9000_write.py q9boot.elf Q9Boot copy-of-disk.img path/to/rbf
 ```
 
-The write test changes the image: in Q9 it creates a directory, copies a small file
+The write test changes the image: in Q9 it sets the clock (`setime`, checked in the
+time stamps of the image and in `dir -e`), creates a directory, copies a small file
 and a file of several segments, lists them, creates and deletes a file, overwrites an
 existing file (SS_Size) and renames one (SS_Rename); the host tool
 `rbf` then extracts the volume and compares the contents.

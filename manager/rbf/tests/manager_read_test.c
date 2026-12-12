@@ -15,6 +15,14 @@ static int fail_read_after_write_failure;
 static uint8_t inline_fd[512];
 static uint32_t inline_lsn;
 uint32_t q9rbfx_drv_initcall(void *entry, void *globals) { (void)entry; (void)globals; return 0; }
+static uint32_t test_now = 1765500000U;      /* Q$Time of the fake kernel, 0: no time */
+uint32_t q9rbfx_kcall(void *block)
+{
+    uint8_t *b = (uint8_t *)block;
+    if (q9_getle16(b, Q9_PB_CODE) != Q9_SVC_TIME) return ERR_UNKSVC;
+    q9_putle32(b, Q9X_TIME_SECONDS, test_now);
+    return ERR_OK;
+}
 static uint32_t disk_read(void *g, Q9_DevList *dev, uint32_t lsn, uint8_t *buf)
 {
     (void)g; (void)dev;

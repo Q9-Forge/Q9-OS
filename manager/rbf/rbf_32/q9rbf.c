@@ -7,10 +7,12 @@
 //               entries with bit-7 terminated names). Supports Attach, Detach, Open, Create,
 //               ChgDir, MakDir, Delete, Close, Dup, Read, ReadLn, Write, WritLn, Seek,
 //               GetStat (SS_Opt, SS_Size, SS_Pos, SS_EOF, SS_DevNm) and SetStat (SS_Size).
-//               OS-9000 little-endian RBF is supported read-only with 512-byte blocks.
+//               OS-9000 little-endian RBF (512-byte blocks) is detected from the identification
+//               block: read, create, write, delete, SetStat SS_Size and SS_Rename, with owner and
+//               time stamps (q9rbf_os9000_write.h).
 //               Position-independent code without global variables.
 // Owner:        gud / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -19,6 +21,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image (step 2)                           | gud
+// 26-12-12| 0.11| OS-9000 RBF: detection, read, write, SetStat, owner and time stamps       | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9rbf.h"
@@ -835,6 +838,8 @@ static uint32_t rbf_write(uint8_t *block, Q9RBFX_PathDesc *pd, int line_mode)
         if (pd->file_pos > pd->file_size)
             pd->file_size = pd->file_pos;
         q9_putle32(block, Q9_IO_WRITE_COUNT, done);
+        if (err == ERR_OK && done)
+            err = os9k_touch(pd, pd->fd_lsn);
         return err;
     }
     err = sec_read(pd->com.dev, pd->fd_lsn, fd);

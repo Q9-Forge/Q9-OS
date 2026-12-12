@@ -298,6 +298,40 @@ static uint32_t os9k_dir_insert(Q9RBFX_PathDesc *pd, uint32_t parent,
 #define OS9K_FD_PERMS       0x777U      /* read, write, execute/search for owner, group, world */
 #define OS9K_INLINE_MAX     (Q9RBF_SEC_SIZE - 56U)
 #define ERR_DNE             0xEEU       /* directory not empty */
+#define OS9K_FD_GROUP       14U         /* u16 fd_group */
+#define OS9K_FD_OWNER       16U         /* u16 fd_owner */
+#define OS9K_FD_CTIME       24U         /* u32 fd_ctime: creation, never changed */
+#define OS9K_FD_ATIME       28U         /* u32 fd_atime: last access */
+#define OS9K_FD_MTIME       32U         /* u32 fd_mtime: last modification */
+#define OS9K_FD_UTIME       36U         /* u32 fd_utime: last change of data or descriptor */
+
+/* Current system time in seconds since 1970 (Q$Time), 0 when the kernel cannot tell. */
+static uint32_t os9k_now(void)
+{
+    uint8_t b[Q9X_PB_MAXSIZE];
+    zero_mem(b, sizeof(b));
+    q9_putle16(b, Q9_PB_CODE, Q9_SVC_TIME);
+    q9_putle16(b, Q9_PB_EDITION, 1U);
+    q9_putle32(b, Q9_PB_PARAM_SIZE, Q9X_PB_MAXSIZE);
+    return q9rbfx_kcall(b) == ERR_OK ? q9_getle32(b, Q9X_TIME_SECONDS) : 0U;
+}
+
+/* Set fd_mtime and fd_utime of a file or directory after a change. The descriptor is written
+ * only when the second has changed, so a stream of writes costs at most one extra descriptor
+ * write per second. fd_atime is not kept up to date on reads (no write per read). */
+static uint32_t os9k_touch(Q9RBFX_PathDesc *pd, uint32_t fd_lsn)
+{
+    uint8_t fd[Q9RBF_SEC_SIZE];
+    uint32_t now = os9k_now(), err;
+    if (!now) return ERR_OK;
+    err = sec_read(pd->com.dev, fd_lsn, fd);
+    if (err != ERR_OK) return err;
+    if (q9_getle32(fd, 0U) != 0xfdb0b0fdU) return ERR_PARAM;
+    if (q9_getle32(fd, OS9K_FD_MTIME) == now && q9_getle32(fd, OS9K_FD_UTIME) == now) return ERR_OK;
+    q9_putle32(fd, OS9K_FD_MTIME, now);
+    q9_putle32(fd, OS9K_FD_UTIME, now);
+    return os9k_store_fd(pd, fd_lsn, fd);
+}
 
 /* Find a directory entry by name and return its child FD and byte position in the directory. */
 static uint32_t os9k_dir_locate(Q9RBFX_PathDesc *pd, uint32_t dir, const char *name,
@@ -337,7 +371,8 @@ static uint32_t os9k_links(Q9RBFX_PathDesc *pd, uint32_t fd_lsn, int delta)
 }
 
 /* Allocate and write the file descriptor of a new, empty small file or directory. A directory
- * starts with its ".." and "." entries inside the descriptor. */
+ * starts with its ".." and "." entries inside the descriptor. Group and owner come from the
+ * process that creates it, all time stamps are the current time. */
 static uint32_t os9k_new_fd(Q9RBFX_PathDesc *pd, int is_dir, uint32_t parent, uint32_t *out)
 {
     uint8_t fd[Q9RBF_SEC_SIZE];
@@ -347,6 +382,15 @@ static uint32_t os9k_new_fd(Q9RBFX_PathDesc *pd, int is_dir, uint32_t parent, ui
     q9_putle32(fd, 0U, 0xfdb0b0fdU);
     q9_putle32(fd, 8U, OS9K_FD_SMALL | OS9K_FD_PERMS | (is_dir ? OS9K_FD_DIRECTORY : 0U));
     q9_putle16(fd, 18U, is_dir ? 2U : 1U);
+    q9_putle16(fd, OS9K_FD_GROUP, pd->com.owner.gu.group);
+    q9_putle16(fd, OS9K_FD_OWNER, pd->com.owner.gu.user);
+    {
+        uint32_t now = os9k_now();
+        q9_putle32(fd, OS9K_FD_CTIME, now);
+        q9_putle32(fd, OS9K_FD_ATIME, now);
+        q9_putle32(fd, OS9K_FD_MTIME, now);
+        q9_putle32(fd, OS9K_FD_UTIME, now);
+    }
     if (is_dir) {
         fd[48U] = '.'; fd[49U] = '.';
         q9_putle32(fd, 48U + 60U, parent);
@@ -413,6 +457,7 @@ static uint32_t os9k_create(Q9RBFX_PathDesc *pd, uint32_t parent, const char *le
         err = os9k_links(pd, parent, 1);       /* ".." of the new directory */
         if (err != ERR_OK) return err;
     }
+    (void)os9k_touch(pd, parent);              /* entry is in place: time stamp is secondary */
     *out = lsn;
     return ERR_OK;
 }
@@ -444,6 +489,7 @@ static uint32_t os9k_delete(Q9RBFX_PathDesc *pd, uint32_t parent, const char *le
     zero_mem(entry, sizeof(entry));
     err = os9k_write_at(pd, parent, where, entry, sizeof(entry), &actual);
     if (err != ERR_OK) return err;
+    (void)os9k_touch(pd, parent);
     if (info.directory) {
         (void)os9k_links(pd, parent, -1);
         return os9k_free_file(pd, child);
@@ -471,8 +517,9 @@ static uint32_t os9k_set_size(Q9RBFX_PathDesc *pd, uint32_t size)
             for (i = 48U + size; i < 48U + info.size; ++i) fd[i] = 0U;
         q9_putle32(fd, 20U, size);
         err = os9k_store_fd(pd, pd->fd_lsn, fd);
-        if (err == ERR_OK) pd->file_size = size;
-        return err;
+        if (err != ERR_OK) return err;
+        pd->file_size = size;
+        return os9k_touch(pd, pd->fd_lsn);
     }
     zero_mem(zero, sizeof(zero));
     while (info.size < size) {
@@ -483,7 +530,7 @@ static uint32_t os9k_set_size(Q9RBFX_PathDesc *pd, uint32_t size)
         pd->file_size = info.size;
         if (err != ERR_OK) return err;
     }
-    return ERR_OK;
+    return os9k_touch(pd, pd->fd_lsn);
 }
 
 /* SS_Rename on an open directory: names holds the old and the new leaf name, 64 bytes each.
@@ -512,7 +559,8 @@ static uint32_t os9k_rename(Q9RBFX_PathDesc *pd, const uint8_t *names)
     q9_putle32(entry, 60U, child);
     err = os9k_write_at(pd, pd->fd_lsn, where, entry, sizeof(entry), &actual);
     if (err != ERR_OK) return err;
-    return actual == sizeof(entry) ? ERR_OK : ERR_PARAM;
+    if (actual != sizeof(entry)) return ERR_PARAM;
+    return os9k_touch(pd, pd->fd_lsn);
 }
 
 /* SetStat codes on OS-9000 volumes; others are not supported yet. */
