@@ -16,7 +16,7 @@ static Q9X_ModuleInfo desc_info,scf_info,mux_info,control_info;
 #include "../../../../driver/video/winman/window.h"
 #define MODULE(name) extern unsigned char name##_module[],name##_end[]
 MODULE(winman); MODULE(term); MODULE(t0); MODULE(w2); MODULE(w3); MODULE(w4);
-static unsigned char wm_data[768*1024] __attribute__((aligned(4096)));
+static unsigned char wm_data[1024*1024] __attribute__((aligned(4096)));
 static Q9X_ModuleInfo wm_info;
 static unsigned frames, raster_color;
 static int event=-1;

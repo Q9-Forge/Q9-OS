@@ -2,7 +2,7 @@
 #include "../winman/window.h"
 extern char font8x8_basic[128][8] __attribute__((visibility("hidden")));
 struct drawn {
-    uint32_t fg, bg;
+    uint32_t fg, bg, version;
     unsigned char glyph, style;
 };
 static struct drawn shadow[WM_ROWS][WM_COLS];
@@ -32,31 +32,58 @@ static int64_t grid(unsigned columns)
             screen.pixels[y * screen.pitch + x] = 0;
     for (unsigned y = 0; y < h; y++)
         for (unsigned x = 0; x < w; x++)
-            shadow[y][x] = (struct drawn){0, 0, ' ', 0};
+            shadow[y][x] = (struct drawn){0, 0, 0, ' ', 0};
     return w | (h << 16);
 }
-static unsigned mask(struct drawn c, unsigned y)
+static uint64_t coverage(struct drawn c, unsigned y, unsigned w, unsigned h, const struct wm_font_view *font)
 {
-    /* At 8x16, use two pixels in both axes. Overlap at the elbow so
-     * corners join without extending beyond the outside of the frame. */
+    uint64_t full = (UINT64_C(1) << (2 * w)) - 1;
     if (c.style & (WM_LINE_N | WM_LINE_S | WM_LINE_W | WM_LINE_E)) {
-        unsigned bits = 0;
-        if ((y <= 3 && (c.style & WM_LINE_N)) || (y >= 3 && (c.style & WM_LINE_S)))
-            bits = 0x18;
-        if (y == 3) {
+        /* Draw solid, connected strokes independently of the typeface. */
+        unsigned mid = h / 2 - 2;
+        uint64_t bits = 0;
+        if ((y < mid + 2 && (c.style & WM_LINE_N)) || (y >= mid && (c.style & WM_LINE_S)))
+            bits = 15u << (w - 2);
+        if (y == mid || y == mid + 1) {
             if (c.style & WM_LINE_W)
-                bits |= 0x1f;
+                bits |= full >> (w - 2);
             if (c.style & WM_LINE_E)
-                bits |= 0xf8;
+                bits |= full & (full << (w - 2));
         }
         return bits;
     }
-    unsigned bits = (unsigned char)font8x8_basic[c.glyph][y];
-    if (y == 7 && (c.style & WM_UNDERLINE))
-        bits = 255;
-    if (y == 7 && (c.style & WM_CURSOR))
-        bits ^= 255;
+    uint64_t bits = 0;
+    if (font->format == 0x85) {
+        unsigned index = c.glyph - 32u;
+        if (index < 95) {
+            unsigned stride = w / 4;
+            const uint8_t *row = font->bytes + (index * h + y) * stride;
+            for (unsigned i = 0; i < stride; i++)
+                bits |= (uint64_t)row[i] << (8 * i);
+        }
+    } else {
+        /* Level 2 rows start with the high bit. The boot font starts with the low bit. */
+        unsigned row = font->bytes ? font->bytes[c.glyph * 8 + y] : (uint8_t)font8x8_basic[c.glyph][y];
+        for (unsigned x = 0; x < w; x++)
+            if (row & (font->bytes ? 128u >> x : 1u << x))
+                bits |= 3u << (2 * x);
+    }
+    if (y >= h - (h == 8 ? 1 : 2)) {
+        if (c.style & WM_UNDERLINE)
+            bits = full;
+        if (c.style & WM_CURSOR)
+            bits ^= full;
+    }
     return bits;
+}
+
+/* Mix packed RGB one channel at a time to avoid carries across channels. */
+static uint32_t shade(uint32_t fg, uint32_t bg)
+{
+    uint32_t result = 0;
+    for (unsigned shift = 0; shift < 24; shift += 8)
+        result |= ((((fg >> shift) & 255) + 2 * ((bg >> shift) & 255) + 1) / 3) << shift;
+    return result;
 }
 static inline uint32_t pixel_color(uint32_t rgb)
 {
@@ -73,25 +100,37 @@ static int blit(const struct wm_span *s)
             return -1;
         struct drawn *old = &shadow[s->y][s->x + n];
         struct drawn next = {pixel_color(s->palette[c.attr & 15]), pixel_color(s->palette[c.attr >> 4]),
-                             c.glyph, c.style};
+                             s->font.version, c.glyph, c.style};
         int valid = old->glyph < 128;
-        int same = valid && old->fg == next.fg && old->bg == next.bg;
+        unsigned lines = WM_LINE_N | WM_LINE_S | WM_LINE_W | WM_LINE_E;
+        int same = valid && !!(old->style & lines) == !!(next.style & lines) &&
+                    old->version == next.version && old->fg == next.fg && old->bg == next.bg;
         if (same && old->glyph == next.glyph && old->style == next.style)
             continue;
         volatile uint32_t *dst = screen.pixels + (offset_y + s->y * cell_height) * screen.pitch + offset_x +
                                  (s->x + n) * cell_width;
-        for (unsigned y = 0; y < 8; y++) {
-            unsigned bits = mask(next, y), before = valid ? mask(*old, y) : 0;
-            unsigned changed = same ? bits ^ before : 255;
+        unsigned w = s->font.bytes ? s->font.width : 8;
+        unsigned h = s->font.bytes ? s->font.height : 8;
+        if (c.style & (WM_LINE_N | WM_LINE_S | WM_LINE_W | WM_LINE_E)) {
+            w = 8;
+            h = 16;
+        }
+        uint32_t colors[4] = {next.bg, shade(next.fg, next.bg), shade(next.bg, next.fg), next.fg};
+        for (unsigned y = 0; y < h; y++) {
+            uint64_t bits = coverage(next, y, w, h, &s->font);
+            uint64_t changed = same ? bits ^ coverage(*old, y, w, h, &s->font) : (UINT64_C(1) << (2 * w)) - 1;
+            /* Collapse each pair to one dirty bit. Never read video memory. */
+            changed = (changed | (changed >> 1)) & UINT64_C(0x555555555555);
             while (changed) {
-                unsigned x = __builtin_ctz(changed);
+                unsigned shift = __builtin_ctzll(changed), x = shift / 2;
                 changed &= changed - 1;
-                uint32_t color = (bits >> x) & 1 ? next.fg : next.bg;
-                if (valid && !same && color == (((before >> x) & 1) ? old->fg : old->bg))
-                    continue;
-                for (unsigned r = y * cell_height / 8; r < (y + 1) * cell_height / 8; r++)
-                    for (unsigned k = x * cell_width / 8; k < (x + 1) * cell_width / 8; k++)
-                        dst[r * screen.pitch + k] = color;
+                uint32_t color = colors[(bits >> shift) & 3];
+                if (cell_width == w && cell_height == h)
+                    dst[y * screen.pitch + x] = color;
+                else
+                    for (unsigned r = y * cell_height / h; r < (y + 1) * cell_height / h; r++)
+                        for (unsigned k = x * cell_width / w; k < (x + 1) * cell_width / w; k++)
+                            dst[r * screen.pitch + k] = color;
             }
         }
         *old = next;

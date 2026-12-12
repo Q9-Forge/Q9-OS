@@ -16,10 +16,15 @@ struct wm_raster {
 struct wm_cell {
     uint8_t glyph, attr, style;
 };
+struct wm_font_view {
+    const uint8_t *bytes;
+    unsigned width, height, format, version;
+};
 struct wm_span {
     unsigned x, y, count;
     const struct wm_cell *cells;
     const uint32_t *palette;
+    struct wm_font_view font;
 };
 enum { WM_UNDERLINE = 1, WM_CURSOR = 2, WM_BLINK = 4 };
 /* Border segments connect the center of a cell to its edges. */

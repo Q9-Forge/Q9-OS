@@ -32,7 +32,7 @@ disk_programs = [('diskhello', 25), ('diskother', 26)] if os.environ.get('Q9A_LO
 if os.environ.get('Q9A_PIPE_TEST')=='1': disk_programs += [('pipecheck',-25)]
 if os.environ.get('Q9A_DEBUG_TEST')=='1': disk_programs += [('debugloop',-19),('debugguard',-20),('debugsleep',-21),('debugfp',-22)]
 if os.environ.get('Q9A_BOARD')=='pi400':
-    programs += [('update', 33),('usbstat',34),('sdinfo',35),('usbinstall',36),('display',37),('window',38),('wgfx',39),('gfxbench',40),('play',41)]
+    programs += [('update', 33),('usbstat',34),('sdinfo',35),('usbinstall',36),('display',37),('window',38),('wgfx',39),('gfxbench',40),('play',41),('merge',42)]
     programs=[('tkbcm' if name=='tkvirt' else 'scpicns' if name=='scpl011' else name,command) for name,command in programs]
 programs += disk_programs
 if os.environ.get('Q9A_DHF') == '1': programs += [('dhfmgr', -3), ('dhfdrv', -8)]
@@ -70,7 +70,7 @@ for name, command in programs:
     if name == 'q9sh': source = here.parents[1]/'cmds/q9sh/q9sh.c'
     if name == 'optcheck': source = here/'tests/modules/optcheck.c'
     if name == 'scfcheck': source = here/'tests/modules/scfcheck.c'
-    if name in ('usbinstall','display','window','wgfx','gfxbench','play'): source = here/'programs'/(name+'.c')
+    if name in ('usbinstall','display','window','wgfx','gfxbench','play','merge'): source = here/'programs'/(name+'.c')
     if name == 'rfmcheck': source = here/'tests/modules/rfmcheck.c'
     if name in ('diskhello','diskother'): source = here/'tests/modules/diskhello.c'
     if name=='pipecheck': source=here/'tests/modules/pipecheck.c'
@@ -241,6 +241,24 @@ programs=[item for item in programs if (not pi400 or item[0] not in ('rfm','dwio
           (resident_profile=='all' or item[0] not in disk_commands or (resident_shell and item[0]=='q9sh'))]
 procedures = {}
 if pi400:
+    font_files = sorted((here.parents[1]/'driver/video/winman/fonts').glob('*.fnt'))
+    for font in font_files:
+        if not re.fullmatch(r'[a-z][a-z0-9]{0,22}', font.stem) or 'f'+font.stem in built_names:
+            raise SystemExit('invalid or duplicate font procedure: '+font.stem)
+        # A family file contains only GPLoad records. Selection belongs to the procedure.
+        data = font.read_bytes()
+        pos = 0
+        group = data[2] if len(data) >= 3 else 0
+        for slot, (width, height) in enumerate(((8, 16), (12, 32), (24, 32)), 1):
+            size = 95 * height * (width // 4)
+            header = struct.pack('>5B3H', 27, 0x2b, group, slot, 0x85, width, height, size)
+            if not group or not data.startswith(header, pos):
+                raise SystemExit('invalid GPLoad header in '+font.name)
+            pos += len(header) + size
+        if pos != len(data):
+            raise SystemExit('truncated font or trailing display commands in '+font.name)
+        procedures['f'+font.stem] = (f'merge /dd/SYS/FONTS/{font.name}\r'
+                                     f'display 1b 3a {group:02x} 00\r').encode('ascii')
     for script in sorted((here/'pi400/native/windows').glob('w*')):
         if not re.fullmatch(r'w[a-z0-9]{1,23}',script.name) or script.name in built_names:
             raise SystemExit('invalid or duplicate procedure: '+script.name)
@@ -250,6 +268,11 @@ if pi400:
     startup = out/'rootfs/DD/SYS/startup'
     startup.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(here/'pi400/native/startup', startup)
+    fonts = startup.parent/'FONTS'
+    fonts.mkdir(exist_ok=True)
+    for font in font_files:
+        shutil.copyfile(font, fonts/font.name)
+    (out/'rootfs/fonts.json').write_text(json.dumps([font.name for font in font_files]) + '\n')
 (out/'rootfs/arm64-tools.json').write_text(json.dumps({
     'installed':{name:tool_manifest[name]['source'] for name in tool_manifest},
     'unavailable':json.loads((tools_root/'ports/common/unported.json').read_text())},indent=2)+'\n')

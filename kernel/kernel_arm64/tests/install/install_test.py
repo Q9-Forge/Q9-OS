@@ -71,6 +71,8 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
     bad_names = {'bad-name':'CMDS/../bad', 'bad-subdir':'GAMES/sub/file.z3',
                  'bad-type':'GAMES/test.cmd', 'bad-path':'GAMES/../test.z3',
                  'bad-empty':'GAMES/.z3', 'bad-long':'GAMES/'+'a'*25+'.z3'}
+    bad_names.update({'font-path':'SYS/FONTS/../a.fnt','font-empty':'SYS/FONTS/.fnt',
+                      'font-type':'SYS/FONTS/font.cmd','font-long':'SYS/FONTS/'+'x'*25+'.fnt'})
     bad_names.update({'agi-empty':'GAMES/.agi','agi-path':'GAMES/../bad.agi',
                       'agi-long':'GAMES/'+'a'*25+'.agi'})
     for mode in ('normal','games','unchanged','same-size-changed','boot-handoff','crc-error','disk-error','commit-error','truncated',*bad_names):
@@ -124,7 +126,13 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
         after=disk.read_bytes();fixture.check_fats(after);actual=files(after)
         if mode in ('normal','same-size-changed'):
             if mode=='normal':
-                assert actual['sys/startup']==b'q9sh <>>>/t0 &\r'
+                for font in (root/'driver/video/winman/fonts').glob('*.fnt'):
+                    assert actual['sys/fonts/'+font.name]==font.read_bytes()
+                    group = {'console':'c8', 'jet':'c9', 'plex':'ca', 'vt323':'cb'}[font.stem]
+                    assert len(font.read_bytes()) == 30433
+                    assert actual['cmds/f'+font.stem] == (
+                        f'merge /dd/SYS/FONTS/{font.name}\rdisplay 1b 3a {group} 00\r').encode()
+                assert actual['sys/startup']==b'merge /dd/SYS/FONTS/console.fnt >/term\rq9sh <>>>/t0 &\r'
                 for script in (here/'pi400/native/windows').glob('w*'):
                     data=actual['cmds/'+script.name]
                     assert data==script.read_bytes().replace(b'\n',b'\r') and data.endswith(b'\r')

@@ -118,6 +118,33 @@ static void check_focus(unsigned id, unsigned expected_raster)
 }
 #include "window_commands.h"
 #include "graphics_test.h"
+static void check_native_font(unsigned columns, unsigned width, unsigned height)
+{
+    assert(grid(columns) > 0 && cell_width == width && cell_height == height);
+    const uint32_t palette[16] = {0x0000ff, 0xff0000};
+    const uint32_t shades[] = {0x0000ff, 0x5500aa, 0xaa0055, 0xff0000};
+    struct wm_cell cell = {' ', 1, 0};
+    struct wm_font_view font = font_view(width == 8 ? 0xc801 : width == 12 ? 0xc802 : 0xc803);
+    assert(font.width == width && font.height == height && font.format == 0x85);
+    struct wm_span span = {0, 0, 1, &cell, palette, font};
+    for (unsigned i = 0; i < 95; ++i) {
+        cell.glyph = 32 + i;
+        assert(!blit(&span));
+        for (unsigned y = 0; y < height; ++y) {
+            uint64_t row = 0;
+            for (unsigned j = 0; j < width / 4; j++)
+                row |= (uint64_t)font.bytes[(i * height + y) * (width / 4) + j] << (8 * j);
+            for (unsigned x = 0; x < width; ++x)
+                assert(pixels[offset_y + y][offset_x + x] == shades[(row >> (2 * x)) & 3]);
+        }
+    }
+    cell.style = WM_UNDERLINE;
+    assert(!blit(&span));
+    assert(pixels[offset_y + height - 1][offset_x + width - 1] == palette[1]);
+    cell.style |= WM_CURSOR;
+    assert(!blit(&span));
+    assert(pixels[offset_y + height - 1][offset_x + width - 1] == palette[0]);
+}
 int main(int argc, char **argv)
 {
     memset(pixels, 0x5a, sizeof pixels);
@@ -126,6 +153,77 @@ int main(int argc, char **argv)
     keyboard.window_keys = 1;
     assert(!q9a_driver_dispatch(0, Q9D_START, (uintptr_t)&dev, sizeof dev));
     check_size(80, 24);
+    assert(argc > 4);
+    for (unsigned i = 0; i < 5; ++i) {
+        unsigned family = i % 4;
+        unsigned id = i == 4 ? 1 : i; /* Reload the default through a JetBrains window. */
+        unsigned previous_font = windows[id].font;
+        FILE *file = fopen(argv[family + 1], "rb");
+        assert(file);
+        char block[137];
+        size_t n;
+        while ((n = fread(block, 1, sizeof block, file)))
+            send(id, block, n);
+        assert(feof(file) && !transfers[id].remaining);
+        fclose(file);
+        assert(windows[id].font == previous_font);
+        if (i && i < 4) {
+            const char select[] = {27, 0x3a, (char)(200 + i), 0};
+            send(id, select, sizeof select);
+            assert(windows[id].font == (200 + i) << 8);
+        }
+    }
+    assert(pool_end == 4 * 30400);
+    screen_mode(40);
+    for (unsigned id = 0; id < 4; ++id)
+        assert(font_view(windows[id].font).version == lookup(((200 + id) << 8) + 3)->version);
+    arrange(GRID);
+    for (unsigned id = 0; id < 4; ++id) {
+        struct rect box = windows[id].box;
+        assert(shadow[box.y + 1][box.x + 1].version == lookup(((200 + id) << 8) + 1)->version);
+        if (id) {
+            SEND(id, "\033\072\000\000");
+            kill_buffer((200 + id) << 8);
+        }
+    }
+    assert(pool_end == 30400);
+    screen_mode(80);
+    for (unsigned id = 1; id < WM_COUNT; ++id)
+        windows[id].hidden = 1; /* Restore the single-shell startup layout. */
+    argv += 4; argc -= 4;
+    assert(shadow[0][0].version == lookup(0xc802)->version);
+    check_native_font(80, 12, 32);
+    check_native_font(40, 24, 32);
+    check_native_font(0, 8, 16);
+    grid(80);
+    redraw();
+    /* Reserved Level 2 buffer, split header, literal payload, per-window selection. */
+    SEND(1, "\033\051\011\001\004\000");
+    assert(lookup(0x901) && !font_view(0x901).bytes);
+    SEND(1, "\033\053\011");
+    SEND(1, "\001\005\000\010\000\010\004\000");
+    char legacy[1024] = {27, 13, 0, 10, 27, 42};
+    legacy['A' * 8] = (char)128;
+    send(1, legacy, 1023);
+    assert(!lookup(0x901) && windows[1].col == 0);
+    send(1, legacy + 1023, 1);
+    SEND(1, "\033\072\011\001");
+    assert(windows[1].font == 0x901 && !windows[0].font);
+    SEND(0, "\033\072\011\001\014A");
+    assert(pixels[0][offset_x] == 0xffffff && pixels[0][offset_x + 11] == 0);
+    SEND(1, "\033\053\011\001\005\000\010\000\010\004\000");
+    legacy['A' * 8] = 1;
+    send(1, legacy, 1023);
+    assert(pixels[0][offset_x] == 0xffffff);
+    send(1, legacy + 1023, 1);
+    assert(!pixels[0][offset_x] && pixels[0][offset_x + 11] == 0xffffff);
+    SEND(0, "\033\052\011\000");
+    assert(!lookup(0x901) && pool_end == 30400);
+    SEND(0, "\033\072\000\000\014");
+    SEND(1, "\033\072\000\000");
+    SEND(1, "\033\053\011\001\005\000\010\000\010\000\003\033\015\000");
+    assert(!lookup(0x901) && windows[1].col == 0 && !transfers[1].remaining);
+    puts("PASS native console fonts, split GPLoad, shared replacement, selection and group release");
     char sample[40*64];
     for (unsigned i=0;i<sizeof sample;i++)
         sample[i]='A'+i%26;

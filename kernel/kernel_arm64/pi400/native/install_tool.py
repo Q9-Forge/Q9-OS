@@ -67,6 +67,11 @@ def plan(build):
         if not isinstance(name,str) or not 1<=len(name)<=24 or not all(c.isascii() and (c.isalnum() or c in '_-') for c in name):
             raise ValueError('invalid command name in manifest')
         files.append(('CMDS/'+name,(build/'rootfs/DD/CMDS'/name).read_bytes()))
+    for name in json.loads((build/'rootfs/fonts.json').read_text()):
+        if not (isinstance(name,str) and name.endswith('.fnt') and 1<=len(name[:-4])<=23
+                and name[:-4].isascii() and name[:-4].isalnum()):
+            raise ValueError('invalid font name in manifest')
+        files.append(('SYS/FONTS/'+name,(build/'rootfs/DD/SYS/FONTS'/name).read_bytes()))
     files.append(('SYS/startup',(build/'rootfs/DD/SYS/startup').read_bytes()))
     # Keep the currently bootable kernel until all commands are installed.
     files.append(('q9boot',(build/'q9boot').read_bytes()))

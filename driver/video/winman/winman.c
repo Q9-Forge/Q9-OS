@@ -11,7 +11,7 @@ struct window {
     struct rect box;
     uint32_t palette[16];
     unsigned col, row, fg, bg, border, visible, reverse, style, hidden;
-    unsigned prefix, command, need, used;
+    unsigned font, prefix, command, need, used;
     unsigned char args[9], queue[256];
     uint8_t head, tail;
 };
@@ -50,10 +50,12 @@ static void clear(struct window *w)
         erase(w, r, 0);
     w->row = w->col = 0;
 }
+static void redraw(void);
+#include "buffers.h"
 static void span(unsigned x, unsigned y, unsigned count, const struct wm_cell *cells,
-                 const uint32_t *palette)
+                 const uint32_t *palette, unsigned font)
 {
-    struct wm_span s = {x, y, count, cells, palette};
+    struct wm_span s = {x, y, count, cells, palette, font_view(font)};
     q9a_driver_call(&devices.output, Q9D_BLIT, (uintptr_t)&s, sizeof(s));
 }
 static int shown(unsigned id)
@@ -92,7 +94,7 @@ static void paint(unsigned id, unsigned y, unsigned left, unsigned right)
                 line[x].style |= WM_CURSOR;
         }
     }
-    span(b.x + left, b.y + y, right - left, line + left, w->palette);
+    span(b.x + left, b.y + y, right - left, line + left, w->palette, w->font);
 }
 /* Cache the topmost window at each cell. Only geometry, visibility and
  * stacking changes affect ownership. Text and graphics writes reuse it. */
@@ -122,7 +124,7 @@ static void compose(unsigned x, unsigned y, unsigned wide, unsigned high, unsign
             if (id == WM_COUNT) {
                 /* Clear exposed desktop gaps without blanking visible windows. */
                 static const struct wm_cell blank[WM_COLS] = {0};
-                span(left, r, k - left, blank, defaults);
+                span(left, r, k - left, blank, defaults, 0);
                 continue;
             }
             struct rect b = windows[id].box;
@@ -432,6 +434,21 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
             w->style &= ~WM_BLINK;
     } else
         switch (code) {
+        case 0x29:
+            define_buffer(a);
+            return;
+        case 0x2a:
+            kill_buffer(word(a));
+            redraw();
+            return;
+        case 0x2b:
+            begin_load(id, a);
+            return;
+        case 0x3a:
+            if (word(a) && !font_view(word(a)).bytes)
+                return;
+            w->font = word(a);
+            break;
         case 0x20: { /* DWSet: the current screen omits the border parameter. */
             struct rect b = {a[1], a[2], a[3], a[4]};
             if ((a[0] == 1 || a[0] == 2) && !b.x && !b.y && b.w == (a[0] == 1 ? 40 : 80) && b.h == 24 &&
@@ -531,7 +548,11 @@ static unsigned parameters(unsigned prefix, unsigned code)
         return 8;
     if (code == 0x70)
         return 1;
-    if (code == 0x31)
+    if (code == 0x29)
+        return 4;
+    if (code == 0x2b)
+        return 9;
+    if (code == 0x2a || code == 0x3a || code == 0x31)
         return 2;
     return code >= 0x32 && code <= 0x34;
 }
@@ -677,7 +698,9 @@ static void write_bytes(unsigned id, const uint8_t *bytes, unsigned count)
     struct surface *g = &surfaces[id];
     while (count) {
         unsigned n = 1;
-        if (g->remaining)
+        if (transfers[id].remaining)
+            n = load_bytes(id, bytes, count);
+        else if (g->remaining)
             n = block_span(g, bytes, count);
         else
             write_byte(id, *bytes, &d);

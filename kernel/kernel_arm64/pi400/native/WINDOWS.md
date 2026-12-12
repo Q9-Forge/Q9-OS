@@ -41,8 +41,11 @@ more shells.
 
 The four grid panes each occupy 64×24 cells including a one-cell border,
 leaving **62×22** for text. The 40×24 and 80×24 modes use the entire text
-area. On a 1024×768 display the font scales to 24×32 or 12×32 pixels, with
-32 pixels of margin on each side. Switching modes keeps the HDMI signal
+area. At 1024×768 the Pi video driver uses separate 24×32, 12×32 and 8×16
+bitmap fonts for 40, 80 and 128 columns. The first two modes leave 32 pixels
+on each side. Each glyph stores two bits of coverage per pixel so its edges
+blend with the cell background. The fonts are generated offline with `driver/video/winman/fonts/make_console_font.py`.
+The default modes use the glyphs at their native sizes. Switching modes keeps the HDMI signal
 unchanged. Resizing clips existing lines and may scroll the cursor into
 view. It does not reflow text. Programs with wide tables work best maximized.
 
@@ -90,6 +93,76 @@ sequence in one write when multiple processes share a window.
 | 1B 32 n, 1B 33 n, 1B 34 n | Foreground, background or active border slot |
 | 1F 20/21, 1F 22/23, 1F 24/25 | Reverse, underline or blink on/off |
 | 1B 70 n | Q9 extension. Values 0–6 select grid, horizontal, vertical, development, 128, 80 or 40 columns. |
+
+## Console font buffers
+
+Run one of these procedures in a window to change its font. The procedure
+loads all three native sizes and selects the family for the current window.
+Other windows keep their selection. The default at boot is Source Code Pro.
+
+| Command | Typeface | Group (hex) |
+|---|---|---|
+| `fconsole` | Source Code Pro Medium | C8 |
+| `fjet` | JetBrains Mono Regular | C9 |
+| `fplex` | IBM Plex Mono SemiBold | CA |
+| `fvt323` | VT323 | CB |
+
+The bundled `.fnt` files contain only three GPLoad records. Loading a family
+keeps the window’s current font selection. The shortcuts above run `merge`
+and then a separate `display` command. For example, from a serial shell:
+
+```sh
+merge /dd/SYS/FONTS/jet.fnt >/w2
+display 1b 3a c9 00 >/w2
+```
+
+The first command loads the shared buffers. The second selects JetBrains
+Mono on the second window. Another window can select the same family with
+`display 1b 3a c9 00 >/w3` without reading the SD card again.
+Use `display 1b 3a 00 00` to return to the default family.
+
+The Pi startup script streams `/dd/SYS/FONTS/console.fnt` to WINMAN with
+`merge`, which concatenates files using binary I$Read and I$Write. Each
+font file is an executable display stream. Send only trusted files to a
+window. Use one writer per window until a transfer finishes. A short
+transfer leaves the parser waiting for the rest of the declared bytes.
+
+Try these commands from the console or serial shell. The first pair selects
+a specific font, then restores automatic selection. The last pair removes
+the shared group to show the boot font, then loads it again.
+
+```sh
+display 1b 3a c8 01 >/term
+display 1b 3a 00 00 >/term
+display 1b 2a c8 00 >/term
+merge /dd/SYS/FONTS/console.fnt >/term
+```
+
+| Hex bytes | Action |
+|---|---|
+| 1B 29 g b len | DefBuf reserves space for a new buffer. |
+| 1B 2B g b fmt width height len data | GPLoad creates or replaces a font. |
+| 1B 3A g b | Font selects a shared buffer for this window and repaints its text. |
+| 1B 2A g b | KilBuf frees one buffer, or the group when b is zero. |
+
+These commands use the [Level 2 window protocol](https://www.lcurtisboyle.com/nitros9/EOUDOCS/NitrOS-9_EOU_Level_2_Windowing_System_Manual.pdf).
+Width, height and payload length are big-endian 16-bit values. Other
+parameters are single bytes. WINMAN reserves 144 KiB for up to 16 shared
+buffers. Replacing a populated buffer requires a spare slot and free space
+for its capacity until the new bytes arrive. Invalid or oversized transfers
+are consumed without changing the previous font. Explicit selections keep
+their group and buffer number across deletion and reloading.
+
+- Format 05 supports Level 2 6×8 and 8×8 bitmaps of 128 or 256 characters.
+  Each row starts at the most significant bit. Console output uses printable ASCII.
+- Q9 format 85 stores ASCII 32–126 in character order, top row first,
+  four pixels per byte starting at the low two bits. Coverage runs from
+  zero (background) to three (foreground).
+- Q9 slot 00 follows the grid within a family. Group 00 defaults to C8.
+  In each family, buffers 01, 02 and 03
+  hold 8×16, 12×32 and 24×32 respectively. Missing fonts fall back to
+  the built-in monochrome face. Selecting a different size explicitly
+  scales it to the window cells. Graphics text and AGI are independent.
 
 ## Graphics windows
 

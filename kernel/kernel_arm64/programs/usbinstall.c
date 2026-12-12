@@ -81,6 +81,13 @@ static int install_file(const char *header)
               ((equal(target+len-3,".z3") && component(target+6,len-9)) ||
                (len>10 && equal(target+len-4,".agi") && component(target+6,len-10)))) {
         copy(parent,"/dd/GAMES");copy(name,target+6);
+    } else if(len>14 && target[0]=='S' && target[1]=='Y' && target[2]=='S' && target[3]=='/' &&
+              target[4]=='F' && target[5]=='O' && target[6]=='N' && target[7]=='T' &&
+              target[8]=='S' && target[9]=='/' && equal(target+len-4,".fnt") && component(target+10,len-14)) {
+        copy(parent,"/dd/SYS/FONTS");copy(name,target+10);
+        int sys=(int)call(Q9A_I_OPEN,(uintptr_t)"/dd/SYS",1|Q9A_MODE_DIR).value;
+        if(sys>=0) call(Q9A_I_CLOSE,sys,0);
+        else if(sys!=-216 || call4(Q9A_I_MAKDIR,(uintptr_t)"/dd/SYS",2,0x333,0).value) return -1;
     } else if(equal(target,"SYS/startup")) {
         copy(parent,"/dd/SYS");copy(name,"startup");
     } else return -1;
@@ -88,7 +95,7 @@ static int install_file(const char *header)
     copy(leaf_temp,name);append(leaf_temp,".new");copy(leaf_old,name);append(leaf_old,".old");
     copy(temp,dest);append(temp,".new");copy(old,dest);append(old,".old");
     dir=(int)call(Q9A_I_OPEN,(uintptr_t)parent,1|Q9A_MODE_DIR).value;
-    if(dir==-216 && (equal(parent,"/dd/SYS") || equal(parent,"/dd/GAMES"))) {
+    if(dir==-216 && (equal(parent,"/dd/SYS") || equal(parent,"/dd/SYS/FONTS") || equal(parent,"/dd/GAMES"))) {
         if(call4(Q9A_I_MAKDIR,(uintptr_t)parent,2,0x333,0).value) goto out;
         dir=(int)call(Q9A_I_OPEN,(uintptr_t)parent,1|Q9A_MODE_DIR).value;
     }
