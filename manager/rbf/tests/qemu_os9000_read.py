@@ -3,6 +3,8 @@
 
 Arguments: q9boot.elf Q9Boot image. The image must contain SYS/motd, CMDS/dir,
 CMDS/list and CMDS/makdir. QEMU snapshot mode prevents changes to the image.
+Build the system with Q9X_SYSGO_PARAMS=once (tools/image/x86/mk_x86_image.sh), so that
+sysgo shuts down after the shell exits.
 """
 import select
 import subprocess
