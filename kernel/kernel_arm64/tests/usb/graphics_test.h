@@ -4,6 +4,51 @@
 #include "../../programs/wgfx.c"
 #undef q9a_program
 
+/* Compare in-place copies to a snapshot, including clipped edges and overlap. */
+static void blit_test(void)
+{
+    struct surface *s = &surfaces[1];
+    static const unsigned cases[][6] = {
+        {0,0,100,3,1,0}, {1,0,100,3,0,0}, {0,0,319,199,1,1}, {1,1,319,199,0,0},
+        {317,198,20,6,2,4}, {2,4,20,6,317,198}, {320,0,1,1,0,0}, {0,0,1,1,0,200},
+        {0,0,0,1,1,1}, {0,0,321,1,1,1}, {2,3,7,7,2,3}
+    };
+    static uint8_t expected[64000];
+    for (unsigned k=0;k<sizeof cases/sizeof cases[0];++k) {
+        const unsigned *c=cases[k];
+        unsigned x=c[0],y=c[1],w=c[2],h=c[3],dx=c[4],dy=c[5];
+        uint8_t copy[]={27,0x7d,x>>8,x,y,w>>8,w,h,dx>>8,dx,dy};
+        for (unsigned i=0;i<64000;i++) expected[i]=s->back[i]=s->front[i]=(i+i/320)&15;
+        if (w<=320 && h<=200)
+            for (unsigned j=0;j<h && y+j<200 && dy+j<200;j++)
+                for (unsigned i=0;i<w && x+i<320 && dx+i<320;i++)
+                    expected[(dy+j)*320+dx+i]=s->front[(y+j)*320+x+i];
+        send(1,(const char *)copy,9);
+        send(1,(const char *)copy+9,2);
+        assert(!memcmp(s->back,expected,64000));
+        for (unsigned i=0;i<64000;i++) assert(s->front[i]==((i+i/320)&15));
+        SEND(1,"\033\172");
+        assert(!memcmp(s->front,expected,64000));
+    }
+    /* G1 masks both the key and incoming indices. Copy unpresented pixels. */
+    SEND(1,"\033\163\003\033\172\033\176\000\000\000\000\003\001\020\000");
+    assert(s->remaining==2 && !s->x1);
+    SEND(1,"\025\020");
+    assert(s->x0==1 && s->x1==2 && s->back[1]==5 && s->front[1]==3);
+    SEND(1,"\033\175\000\000\000\000\003\001\000\004\000\033\172");
+    assert(s->front[4]==3 && s->front[5]==5 && s->front[6]==3);
+    /* Opaque uploads must reset the key. Transparent pixels never dirty a row. */
+    SEND(1,"\033\171\000\000\000\000\001\001\000\033\172");
+    assert(!s->front[0]);
+    SEND(1,"\033\176\000\000\000\000\002\001\017\377\017");
+    assert(!s->x1 && !s->remaining);
+    SEND(1,"\033\161\002\033\176\001\076\307\000\003\002\377\377\033");
+    assert(s->remaining==4);
+    SEND(1,"\172\015\033\172\033\172");
+    assert(!s->remaining && !s->front[63998] && s->front[63999]==27 && !s->x1);
+    puts("PASS overlap-safe copies, sprite keys, dirty bounds and clipped split payloads");
+}
+
 static void graphics_test(void)
 {
     assert(!graphics_demo(""));
@@ -88,5 +133,6 @@ static void graphics_test(void)
     send(1,(const char *)frame,sizeof frame);
     assert(!surfaces[1].remaining && !windows[1].prefix);
     for (unsigned i=0;i<64000;i++) assert(surfaces[1].front[i]==(i&15));
+    blit_test();
     puts("PASS mixed graphics, palettes, clipping, flood fill, overlap, restore and interrupted transfers");
 }

@@ -4,7 +4,8 @@
 #undef font8x8_basic
 struct surface {
     unsigned mode, x0, y0, x1, y1;
-    unsigned remaining, pos, stride, start;
+    unsigned remaining, pos, stride;
+    uint16_t start, key; /* 256 selects an opaque upload. */
     uint32_t colors[256], palette[256];
     uint8_t back[WM_HEIGHT * WM_WIDTH], front[WM_HEIGHT * WM_WIDTH];
 };
@@ -16,19 +17,43 @@ static void dirty_all(struct surface *s)
     s->x1 = WM_WIDTH;
     s->y1 = WM_HEIGHT;
 }
+static void dirty_rect(struct surface *s, unsigned x, unsigned y, unsigned w, unsigned h)
+{
+    if (x < s->x0) s->x0 = x;
+    if (y < s->y0) s->y0 = y;
+    if (x + w > s->x1) s->x1 = x + w;
+    if (y + h > s->y1) s->y1 = y + h;
+}
+/* Both ends refer to the pending frame. Traverse overlapping rows and
+ * columns in memmove order without allocating a temporary rectangle. */
+static void copy_rect(struct surface *s, unsigned x, unsigned y, unsigned w, unsigned h,
+                      unsigned dx, unsigned dy)
+{
+    if (!w || !h || w > WM_WIDTH || h > WM_HEIGHT || x >= WM_WIDTH || dx >= WM_WIDTH ||
+        y >= WM_HEIGHT || dy >= WM_HEIGHT || (x == dx && y == dy))
+        return;
+    unsigned maxw = WM_WIDTH - (x > dx ? x : dx);
+    unsigned maxh = WM_HEIGHT - (y > dy ? y : dy);
+    if (w > maxw) w = maxw;
+    if (h > maxh) h = maxh;
+    for (unsigned i = 0; i < h; ++i) {
+        unsigned row = dy > y ? h - 1 - i : i;
+        const uint8_t *src = s->back + (y + row) * WM_WIDTH + x;
+        uint8_t *dst = s->back + (dy + row) * WM_WIDTH + dx;
+        if (y == dy && dx > x) {
+            for (unsigned j = w; j; --j) dst[j - 1] = src[j - 1];
+        } else {
+            for (unsigned j = 0; j < w; ++j) dst[j] = src[j];
+        }
+    }
+    dirty_rect(s, dx, dy, w, h);
+}
 static void plot(struct surface *s, unsigned x, unsigned y, unsigned color)
 {
     if (x >= WM_WIDTH || y >= WM_HEIGHT)
         return;
     s->back[y * WM_WIDTH + x] = color;
-    if (x < s->x0)
-        s->x0 = x;
-    if (x >= s->x1)
-        s->x1 = x + 1;
-    if (y < s->y0)
-        s->y0 = y;
-    if (y >= s->y1)
-        s->y1 = y + 1;
+    dirty_rect(s, x, y, 1, 1);
 }
 static void segment(struct surface *s, int x, int y, int u, int v, unsigned color)
 {
@@ -105,7 +130,10 @@ static unsigned gfx_length(unsigned code)
     case 0x75:
     case 0x76:
     case 0x77:
+    case 0x7e:
         return 7;
+    case 0x7d:
+        return 9;
     case 0x78:
     case 0x7b:
         return 5;
@@ -130,11 +158,20 @@ static unsigned block_span(struct surface *s, const uint8_t *bytes, unsigned cou
         unsigned end = x + n < WM_WIDTH ? x + n : WM_WIDTH;
         uint8_t *dst = s->back + y * WM_WIDTH + x;
         unsigned mask = s->mode == 1 ? 15 : 255;
-        for (unsigned i = 0; i < end - x; i++) dst[i] = bytes[i] & mask;
-        if (x < s->x0) s->x0 = x;
-        if (end > s->x1) s->x1 = end;
-        if (y < s->y0) s->y0 = y;
-        if (y >= s->y1) s->y1 = y + 1;
+        if (s->key == 256) {
+            for (unsigned i = 0; i < end - x; i++) dst[i] = bytes[i] & mask;
+            dirty_rect(s, x, y, end - x, 1);
+        } else {
+            unsigned first = end, last = x;
+            for (unsigned i = 0; i < end - x; ++i) {
+                unsigned color = bytes[i] & mask;
+                if (color == s->key) continue;
+                dst[i] = color;
+                if (first == end) first = x + i;
+                last = x + i + 1;
+            }
+            if (last > first) dirty_rect(s, first, y, last - first, 1);
+        }
     }
     s->pos += n;
     s->remaining -= n;
@@ -181,8 +218,13 @@ static void draw(struct surface *s, unsigned code, const uint8_t *p)
     case 0x78:
         circle(s, x, y, p[3], c);
         break;
+    case 0x7d:
+        copy_rect(s, x, y, u, v, 256 * p[6] + p[7], p[8]);
+        break;
     case 0x79:
+    case 0x7e:
         if (u && u <= WM_WIDTH && v && v <= WM_HEIGHT) {
+            s->key = code == 0x7e ? c : 256;
             s->start = x;
             s->stride = u;
             s->pos = y * u;

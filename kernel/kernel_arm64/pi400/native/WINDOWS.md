@@ -129,6 +129,23 @@ text palette. Higher entries use RGB332.
 | 1B 7A | Present pending graphics and palette changes |
 | 1B 7B x y character color | Draw a transparent 8×8 ASCII glyph |
 | 1B 7C x y color | Four-connected flood fill |
+| 1B 7D x y width height x2 y2 | Copy pending pixels to x2,y2 within this pane |
+| 1B 7E x y width height key data | Draw a row-major sprite, skipping indices equal to key |
+
+Copy and sprite dimensions follow the block limits below. Copies read the
+back buffer, including changes made since the last Present. Overlapping
+regions behave as if the source were saved first. The copy clips at both
+source and destination edges. A sprite leaves the background intact where
+its pixels match the key. G1 compares the low four bits of both values.
+G2 compares all eight. A fully transparent sprite causes no redraw.
+
+For example, in graphics mode this draws a 3×2 sprite with transparent
+index 0 at (10,10), copies it to (20,10) and presents both changes.
+
+```text
+display 1b 7e 00 0a 0a 00 03 02 00 00 0e 00 0e 0e 0e <>/w1
+display 1b 7d 00 0a 0a 00 03 02 00 14 0a 1b 7a <>/w1
+```
 
 Line and rectangle endpoints must be inside the canvas and are inclusive.
 Blocks accept widths 1–320 and heights 1–200. The receiver consumes the
@@ -146,8 +163,8 @@ followed by A/B/C/D. In graphics mode F1–F12 send ESC [ followed by
 
 ## Benchmarking
 
-Run `gfxbench` with `/w1` in 80×24 mode to measure text, scrolling, fills
-and frame uploads. Run `wstack` followed by `gfxbench stack` for window
+Run `gfxbench` with `/w1` in 80×24 mode to measure text, scrolling, fills,
+frame uploads, rectangle copies and transparent sprites. Run `wstack` followed by `gfxbench stack` for window
 switching. See [memory profiles and test conditions](CACHES.md).
 
 ## Verification

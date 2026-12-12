@@ -94,7 +94,14 @@ int q9a_program(const char *args)
     static const unsigned char begin[] = {27, 0x21, 27, 0x71, 0, 5, 0x20, 12};
     static const unsigned char graphics[] = {27, 0x71, 2};
     unsigned char line[80], bar[] = {27, 0x77, 0, 96, 68, 0, 223, 131, 1, 27, 0x7a};
-    struct sample results[4];
+    unsigned char copy[] = {27, 0x7d, 0, 0, 0, 0, 128, 64, 0, 192, 68, 27, 0x7a};
+    static unsigned char sprite[9 + 32 * 32 + 2] = {27, 0x7e, 0, 144, 84, 0, 32, 32, 0};
+    for (int y = -16; y < 16; ++y)
+        for (int x = -16; x < 16; ++x)
+            sprite[9 + (y + 16) * 32 + x + 16] = x * x + y * y < 225 ? 14 : 0;
+    sprite[sizeof sprite - 2] = 27;
+    sprite[sizeof sprite - 1] = 0x7a;
+    struct sample results[6];
     for (unsigned i = 0; i < 20; ++i) {
         unsigned char *block = strips[i];
         block[0] = 27;
@@ -107,7 +114,7 @@ int q9a_program(const char *args)
     }
     if (!send_bytes(begin, sizeof begin))
         goto failed;
-    for (unsigned test = 0; test < 4; ++test) {
+    for (unsigned test = 0; test < 6; ++test) {
         if (test == 1) {
             unsigned char bottom[] = {2, 32, 55};
             if (!send_bytes(bottom, sizeof bottom))
@@ -134,7 +141,7 @@ int q9a_program(const char *args)
                 bar[8] = 1 + count % 254;
                 if (!send_bytes(bar, sizeof bar))
                     goto failed;
-            } else {
+            } else if (test == 3) {
                 for (unsigned i = 0; i < 20; ++i) {
                     unsigned char *block = strips[(i + count) % 20];
                     block[4] = 10 * i;
@@ -142,6 +149,14 @@ int q9a_program(const char *args)
                         goto failed;
                 }
                 if (!send_bytes("\033\172", 2))
+                    goto failed;
+            } else if (test == 4) {
+                copy[4] = (count & 1) * 64;
+                if (!send_bytes(copy, sizeof copy))
+                    goto failed;
+            } else {
+                sprite[9 + 16 * 32 + 16] = 1 + count % 254;
+                if (!send_bytes(sprite, sizeof sprite))
                     goto failed;
             }
             ++count;
@@ -158,6 +173,8 @@ int q9a_program(const char *args)
     report("Scroll lines   ", results[1], 1);
     report("128x64 fills   ", results[2], 1);
     report("Full frames    ", results[3], 1);
+    report("128x64 copies  ", results[4], 1);
+    report("32x32 sprites  ", results[5], 1);
     return 0;
 failed:
     send_bytes(text, sizeof text);

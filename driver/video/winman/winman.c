@@ -12,7 +12,7 @@ struct window {
     uint32_t palette[16];
     unsigned col, row, fg, bg, border, visible, reverse, style, hidden;
     unsigned prefix, command, need, used;
-    unsigned char args[8], queue[256];
+    unsigned char args[9], queue[256];
     uint8_t head, tail;
 };
 static struct window windows[WM_COUNT];
@@ -397,7 +397,7 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
 {
     struct window *w = &windows[id];
     const unsigned char *a = w->args;
-    if (prefix == 0x1b && code >= 0x71 && code <= 0x7c) {
+    if (prefix == 0x1b && code >= 0x71 && code <= 0x7e) {
         if (code == 0x71)
             graphics_mode(id, a[0]);
         else if (surfaces[id].mode) {
