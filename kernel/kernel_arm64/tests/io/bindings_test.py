@@ -14,6 +14,7 @@ with tempfile.TemporaryDirectory(prefix='q9-console-native-') as tmp:
     sys.path.insert(0,str(here))
     from device_descriptor import build_descriptor
     config=json.loads((here/'pi400/native/term.json').read_text())
+    config.pop('window')
     config['name']='ttyx';config['port']=0
     for role,name in [('input','inputx'),('output','outputx'),('mirror','mirrorx'),('control','servicex')]:
         config['bindings'][role]['module']=name
@@ -52,7 +53,7 @@ _start:
         ('descriptor_module','descriptor_end',out/'descriptor.mod'),
         ('scf_module','scf_end',build/'modules/scf.mod'),('mux_module','mux_end',build/'modules/scpicns.mod'),
         ('control_module','control_end',build/'modules/maintpi.mod'),
-        *[(n+'_module',n+'_end',build/'modules'/(n+'.mod')) for n in ('winman','term','t0','w2','w3','w4')]]))
+        *[(n+'_module',n+'_end',build/'modules'/(n+'.mod')) for n in ('winman','term','t0','w','w2','w3','w4')]]))
     objs=[compile(start,'start'),compile(here/'tests/io/bindings_test.c','test'),
         compile(here.parents[1]/'ioman/ioman_arm64/ioman.c','ioman',['-Dmemcpy=q9_io_copy','-Dmemset=q9_io_set']),
         compile(here.parents[1]/'ioman/ioman_68k/q9ioman.c','core'),
@@ -61,4 +62,4 @@ _start:
     subprocess.run(['ld.lld','-m','aarch64elf','-T',str(ld),'-o',str(out/'test.elf'),*objs],check=True)
     subprocess.run(['qemu-system-aarch64','-M','virt','-cpu','cortex-a72','-m','128M','-display','none','-serial','null','-monitor','none',
         '-semihosting-config','enable=on,target=native','-kernel',str(out/'test.elf')],check=True,timeout=30)
-print('Packaged winman, /w1 alias, keyboard focus, serial isolation, maintenance and x28 checks passed')
+print('Packaged winman, wildcard allocation, inheritance, SCF options, DWEnd, focus, serial and x28 checks passed')

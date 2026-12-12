@@ -98,6 +98,7 @@ static int same_text(const char *,const char *);
 
 #include "process_paths.h"
 
+static int attach_for_open(struct state *,const char *,char *);
 #include "path_services.h"
 
 #include "device_attach.h"

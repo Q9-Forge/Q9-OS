@@ -13,7 +13,16 @@ struct window {
     uint32_t palette[16];
     unsigned col, row, fg, bg, border, visible, reverse, style, hidden;
     unsigned pointer, font, prefix, command, need, used;
-    unsigned char args[9], queue[256];
+    struct q9a_window_defaults initial;
+    unsigned ended, depth;
+    struct rect area;
+    struct {
+        struct rect area, box;
+        unsigned col, row, fg, bg, style, reverse, key;
+    } overlays[8];
+    unsigned text_x, screen, logic, scale, pattern, protect, transparent, proportional;
+    int pen_x, pen_y;
+    unsigned char args[12], queue[256];
     uint8_t head, tail;
 };
 static struct window windows[WM_COUNT];
@@ -33,8 +42,8 @@ static void reset_palette(struct window *w)
         w->palette[i] = defaults[i];
 }
 static unsigned inset(void) { return layout == FULL ? 0 : 1; }
-static unsigned width(const struct window *w) { return w->box.w - 2 * inset(); }
-static unsigned height(const struct window *w) { return w->box.h - 2 * inset(); }
+static unsigned width(const struct window *w) { return w->area.w ? w->area.w : w->box.w - 2 * inset(); }
+static unsigned height(const struct window *w) { return w->area.h ? w->area.h : w->box.h - 2 * inset(); }
 static struct wm_cell cell(const struct window *w, unsigned char c)
 {
     unsigned attr = w->reverse ? w->bg + 16 * w->fg : w->fg + 16 * w->bg;
@@ -42,12 +51,12 @@ static struct wm_cell cell(const struct window *w, unsigned char c)
 }
 static void erase(struct window *w, unsigned row, unsigned x)
 {
-    for (; x < WM_COLS; x++)
-        w->text[row][x] = cell(w, ' ');
+    for (; x < (w->area.w ? w->area.w : WM_COLS); x++)
+        w->text[row + w->area.y][x + w->area.x] = cell(w, ' ');
 }
 static void clear(struct window *w)
 {
-    for (unsigned r = 0; r < WM_ROWS; r++)
+    for (unsigned r = 0; r < (w->area.h ? w->area.h : WM_ROWS); r++)
         erase(w, r, 0);
     w->row = w->col = 0;
 }
@@ -61,7 +70,7 @@ static void span(unsigned x, unsigned y, unsigned count, const struct wm_cell *c
 }
 static int shown(unsigned id)
 {
-    if (windows[id].hidden)
+    if (windows[id].hidden || windows[id].ended)
         return 0;
     if (layout == FULL)
         return id == focus;
@@ -91,7 +100,7 @@ static void paint(unsigned id, unsigned y, unsigned left, unsigned right)
             line[x] = w->text[y - inset()][x - inset()];
             if (blink_off && (line[x].style & WM_BLINK))
                 line[x].glyph = ' ';
-            if (id == focus && w->visible && w->row + inset() == y && w->col + inset() == x)
+            if (id == focus && w->visible && w->row + w->area.y + inset() == y && w->col + w->area.x + inset() == x)
                 line[x].style |= WM_CURSOR;
         }
     }
@@ -185,6 +194,8 @@ static void graphics_mode(unsigned id, unsigned mode)
     if (mode > 2)
         return;
     struct surface *g = &surfaces[id];
+    windows[id].text_x = windows[id].screen = 0;
+    windows[id].scale = 0;
     g->mode = mode;
     g->remaining = 0;
     if (mode) {
@@ -215,7 +226,7 @@ static int focus_cell(unsigned id, unsigned x, unsigned y)
     unsigned col = x - w->box.x, row = y - w->box.y;
     if (!col || !row || col + 1 == w->box.w || row + 1 == w->box.h)
         return 1;
-    return !surfaces[id].mode && w->visible && col == w->col + 1 && row == w->row + 1;
+    return !surfaces[id].mode && w->visible && col == w->col + w->area.x + 1 && row == w->row + w->area.y + 1;
 }
 static void repaint_focus(unsigned old)
 {
@@ -238,9 +249,14 @@ static void repaint_focus(unsigned old)
         if (start != cols) damage(start, y, cols - start, 1);
     }
 }
+#include "level2.h"
 static void place(struct window *w, struct rect box)
 {
+    if (w->depth && (w->box.w != box.w || w->box.h != box.h))
+        reset_area(w);
     w->box = box;
+    if (w->area.x + w->area.w > box.w - 2 * inset() || w->area.y + w->area.h > box.h - 2 * inset())
+        reset_area(w);
     /* Keep the cursor row in view when shrinking. */
     if (w->row >= height(w)) {
         unsigned n = w->row - height(w) + 1;
@@ -277,7 +293,7 @@ static void arrange(unsigned mode)
     layout = mode;
     for (unsigned i = 0; i < WM_COUNT; i++) {
         struct window *w = &windows[i];
-        if (mode != CUSTOM && mode != FULL)
+        if (!w->ended && mode != CUSTOM && mode != FULL)
             w->hidden = 0;
         if (mode == CUSTOM) {
             place(w, w->box);
@@ -313,8 +329,13 @@ static void raise_window(unsigned id)
             order[j++] = order[i];
     order[j] = id;
 }
+static void restore_window(unsigned id);
 static void select_window(unsigned id)
 {
+    if (windows[id].ended) {
+        restore_window(id);
+        return;
+    }
     unsigned old = focus;
     int same_layout = layout == CUSTOM || layout == GRID ||
                       (layout == DEVELOPMENT && id != 3) ||
@@ -336,6 +357,42 @@ static void screen_mode(unsigned columns)
     cols = size & 65535;
     rows = size >> 16;
     arrange(FULL);
+}
+/* Device defaults survive DWEnd, like CoWin IT.VAL/IT.STY. SCF owns
+ * the open paths and their options independently of this display state. */
+static void restore_window(unsigned id)
+{
+    struct window *w = &windows[id];
+    struct q9a_window_defaults d = w->initial;
+    w->text_x = w->screen = 0;
+    w->logic = w->pattern = w->protect = w->transparent = w->proportional = 0;
+    w->pen_x = w->pen_y = 0;
+    w->scale = 1;
+    w->ended = w->style = w->reverse = 0;
+    w->visible = 1;
+    w->fg = d.fg;
+    w->bg = d.bg;
+    w->border = d.border;
+    w->pointer = d.pointer;
+    w->font = d.font;
+    reset_palette(w);
+    clear(w);
+    if (d.type == 1 || d.type == 2) {
+        raise_window(id);
+        screen_mode(d.width);
+    } else {
+        if (layout == FULL) {
+            unsigned hidden[WM_COUNT];
+            for (unsigned i = 0; i < WM_COUNT; ++i)
+                hidden[i] = windows[i].hidden;
+            arrange(GRID);
+            for (unsigned i = 0; i < WM_COUNT; ++i)
+                windows[i].hidden = hidden[i];
+        }
+        w->box = (struct rect){d.x, d.y, d.width, d.height};
+        raise_window(id);
+        arrange(CUSTOM);
+    }
 }
 static void action(unsigned key)
 {
@@ -391,11 +448,12 @@ static void action(unsigned key)
 static void scroll(struct window *w)
 {
     for (unsigned r = 1; r < height(w); r++)
-        for (unsigned x = 0; x < WM_COLS; x++)
-            w->text[r - 1][x] = w->text[r][x];
+        for (unsigned x = w->area.x; x < w->area.x + width(w); x++)
+            w->text[w->area.y + r - 1][x] = w->text[w->area.y + r][x];
     erase(w, height(w) - 1, 0);
     w->row = height(w) - 1;
 }
+static void put_gc(unsigned id, unsigned x, unsigned y);
 static void escape(unsigned id, unsigned prefix, unsigned code)
 {
     struct window *w = &windows[id];
@@ -409,6 +467,13 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
             else
                 draw(&surfaces[id], code, a);
         }
+        return;
+    }
+    if (prefix == 0x1b && code >= 0x40 && code <= 0x54) {
+        if (code == 0x4e)
+            put_gc(id, word(a), word(a + 2));
+        else
+            level2_draw(id, code, a);
         return;
     }
     if (prefix == 2) {
@@ -435,11 +500,34 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
             w->style &= ~WM_BLINK;
     } else
         switch (code) {
+        case 0x22:
+        case 0x23:
+        case 0x25:
+            area_command(id, code, a);
+            break;
+        case 0x2c:
+        case 0x2d:
+            block_command(id, code, a);
+            return;
+        case 0x2e:
+            w->pattern = word(a);
+            return;
+        case 0x2f:
+            if (*a <= 3) w->logic = *a;
+            return;
+        case 0x35: w->scale = !!*a; return;
+        case 0x36: w->protect = !!*a; return;
+        case 0x3c: w->transparent = !!*a; return;
+        case 0x3d:
+            w->style = (w->style & ~WM_BOLD) | (*a ? WM_BOLD : 0);
+            return;
+        case 0x3f: w->proportional = !!*a; return;
         case 0x29:
             define_buffer(a);
             return;
         case 0x2a:
-            kill_buffer(word(a));
+            if (a[0] != 255)
+                kill_buffer(word(a));
             redraw();
             return;
         case 0x2b:
@@ -460,9 +548,38 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
             break;
         case 0x20: { /* DWSet: the current screen omits the border parameter. */
             struct rect b = {a[1], a[2], a[3], a[4]};
+            if (!a[0] && intersects_protected(id, b))
+                return;
+            if (a[0] == 3 || a[0] == 4 || a[0] > 8)
+                return;
+            unsigned columns = a[0] == 5 || a[0] == 7 ? 80 : 40;
+            if (a[0] >= 5 && !b.x && !b.y && b.w == columns && (b.h == 24 || b.h == 25) &&
+                a[5] < 16 && a[6] < 16 && a[7] < 16) {
+                reset_area(w);
+                raise_window(id);
+                screen_mode(columns);
+                w->fg = a[5];
+                w->bg = a[6];
+                w->border = a[7];
+                clear(w);
+                graphics_mode(id, 1);
+                w->screen = a[0];
+                w->scale = 1;
+                w->pen_x = w->pen_y = 0;
+                if (w->bg) {
+                    for (unsigned i = 0; i < sizeof(surfaces[id].back); ++i)
+                        surfaces[id].back[i] = w->bg;
+                    dirty_all(&surfaces[id]);
+                    present(id);
+                }
+                return;
+            }
             if ((a[0] == 1 || a[0] == 2) && !b.x && !b.y && b.w == (a[0] == 1 ? 40 : 80) && b.h == 24 &&
                 a[5] < 16 && a[6] < 16 && a[7] < 16) {
-                focus = id;
+                reset_area(w);
+                w->screen = 0;
+                surfaces[id].mode = 0;
+                raise_window(id);
                 w->fg = a[5];
                 w->bg = a[6];
                 w->border = a[7];
@@ -473,6 +590,9 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
             if (b.w < 4 || b.h < 3 || b.x + b.w > native_cols || b.y + b.h > native_rows || a[5] > 15 ||
                 a[6] > 15 || (a[0] && a[7] > 15))
                 return;
+            reset_area(w);
+            w->screen = 0;
+            surfaces[id].mode = 0;
             if (layout == FULL)
                 arrange(GRID);
             layout = CUSTOM;
@@ -490,18 +610,19 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
             select_window(id);
             return;
         case 0x24:
-            if (layout == FULL)
-                arrange(GRID);
-            layout = CUSTOM;
-            w->hidden = 1;
+            reset_area(w);
+            w->ended = w->hidden = 1;
+            w->head = w->tail = 0;
+            surfaces[id].mode = 0;
+            clear(w);
             if (id == focus) {
-                for (unsigned i = 0; i < WM_COUNT; i++)
-                    if (!windows[i].hidden) {
-                        raise_window(i);
-                        redraw();
-                        return;
+                for (unsigned j = WM_COUNT; j; --j) {
+                    unsigned other = order[j - 1];
+                    if (!windows[other].hidden && !windows[other].ended) {
+                        raise_window(other);
+                        break;
                     }
-                w->hidden = 0;
+                }
             }
             redraw();
             return;
@@ -518,6 +639,12 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
             return;
         case 0x30:
             reset_palette(w);
+            if (surfaces[id].mode) {
+                for (unsigned j = 0; j < 16; j++)
+                    surfaces[id].colors[j] = w->palette[j];
+                dirty_all(&surfaces[id]);
+                present(id);
+            }
             break;
         case 0x31:
             if (a[0] < 16 && a[1] < 64) {
@@ -525,6 +652,11 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
                 unsigned r = ((c >> 4) & 2) | ((c >> 2) & 1), g = ((c >> 3) & 2) | ((c >> 1) & 1),
                          b = ((c >> 2) & 2) | (c & 1);
                 w->palette[a[0]] = (r * 85 << 16) | (g * 85 << 8) | b * 85;
+                if (surfaces[id].mode) {
+                    surfaces[id].colors[a[0]] = w->palette[a[0]];
+                    dirty_all(&surfaces[id]);
+                    present(id);
+                }
             }
             break;
         case 0x32:
@@ -553,17 +685,16 @@ static unsigned parameters(unsigned prefix, unsigned code)
         return 0;
     if (code >= 0x71)
         return gfx_length(code);
-    if (code == 0x20)
-        return 8;
+    /* CoWin L0027. DWSet drops its final byte on the current screen. */
+    static const uint8_t lengths[] = {
+        8,0,7,0,0,4,0,0, 0,4,2,9,10,6,2,1,
+        0,2,1,1,1,1,1,0, 0,2,2,0,1,1,0,1,
+        4,4,4,4,4,4,4,4, 4,4,4,4,0,0,4,0,
+        2,4,12,2,4
+    };
     if (code == 0x70)
         return 1;
-    if (code == 0x29)
-        return 4;
-    if (code == 0x2b)
-        return 9;
-    if (code == 0x2a || code == 0x39 || code == 0x3a || code == 0x31)
-        return 2;
-    return code >= 0x32 && code <= 0x34;
+    return code >= 0x20 && code <= 0x54 ? lengths[code - 0x20] : 0;
 }
 /* Damage belongs to one synchronous write. Keep cursor movement off the
  * display until the final cell is known. A scroll subsumes earlier changes. */
@@ -587,7 +718,7 @@ static void mark(struct text_damage *d, unsigned x, unsigned y)
 static void flush_text(unsigned id, struct text_damage *d)
 {
     struct window *w = &windows[id];
-    unsigned left = w->box.x + inset(), top = w->box.y + inset();
+    unsigned left = w->box.x + inset() + w->area.x, top = w->box.y + inset() + w->area.y;
     if (d->full) {
         compose(left, top, width(w), height(w), id);
         d->full = 0;
@@ -603,7 +734,9 @@ static void flush_text(unsigned id, struct text_damage *d)
 static void write_byte(unsigned id, unsigned char c, struct text_damage *d)
 {
     struct window *w = &windows[id];
-    unsigned x = w->col, y = w->row, all = 0;
+    if (w->ended)
+        restore_window(id);
+    unsigned x = w->col, y = w->row, all = 0, control = w->prefix;
     if (w->prefix) {
         if (!w->need) {
             w->command = c;
@@ -623,6 +756,8 @@ static void write_byte(unsigned id, unsigned char c, struct text_damage *d)
         if (prefix == 0x1b && w->command <= 0x71 && (w->command < 0x32 || w->command > 0x33))
             flush_text(id, d);
         escape(id, prefix, w->command);
+        if (w->screen && prefix == 2)
+            w->text_x = w->col * (w->screen == 5 || w->screen == 7 ? 4 : 8);
         if (prefix != 2 && prefix != 5)
             return;
     } else
@@ -666,7 +801,7 @@ static void write_byte(unsigned id, unsigned char c, struct text_damage *d)
             break;
         case 11:
             erase(w, y, x);
-            for (unsigned r = y + 1; r < WM_ROWS; r++)
+            for (unsigned r = y + 1; r < height(w); r++)
                 erase(w, r, 0);
             all = 1;
             break;
@@ -680,9 +815,11 @@ static void write_byte(unsigned id, unsigned char c, struct text_damage *d)
         default:
             if (c < 32 || c > 126)
                 return;
-            w->text[y][x] = cell(w, c);
+            w->text[y + w->area.y][x + w->area.x] = cell(w, c);
             w->col++;
         }
+    if (!control && w->screen && surfaces[id].mode)
+        graphics_character(w, &surfaces[id], c, x, y);
     if (w->col >= width(w)) {
         w->col = 0;
         w->row++;
@@ -717,8 +854,20 @@ static void write_bytes(unsigned id, const uint8_t *bytes, unsigned count)
         count -= n;
     }
     flush_text(id, &d);
+    if (windows[id].screen && g->mode)
+        present(id);
 }
 #include "pointer.h"
+static void put_gc(unsigned id, unsigned x, unsigned y)
+{
+    struct window *w = &windows[id];
+    x = pixel_x(w, x);
+    if (x >= WM_WIDTH || y >= WM_HEIGHT || !shown(id) || !pointer_grid())
+        return;
+    mouse.x = (w->box.x + inset()) * cw + x * width(w) * cw / WM_WIDTH;
+    mouse.y = (w->box.y + inset()) * ch + y * height(w) * ch / WM_HEIGHT;
+    snap_pointer();
+}
 static void poll_input(void)
 {
     /* Bound work per scheduler poll even under continuous keyboard traffic. */
@@ -775,6 +924,10 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
             struct window *w = &windows[i];
             order[i] = i;
             reset_palette(w);
+            w->initial = (struct q9a_window_defaults){
+                i ? 255 : 2, i & 1 ? cols / 2 : 0, i & 2 ? rows / 2 : 0,
+                i ? cols / 2 : 80, i ? rows / 2 : 24, 15, 0, 11, 0, 0xcc01};
+            w->scale = 1;
             w->pointer = 0xcc01;
             w->fg = 15;
             w->border = 11;
@@ -820,6 +973,20 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
     if (b >= WM_COUNT)
         return -1;
     struct window *w = &windows[b];
+    if (op == Q9D_WINDOW_DEFAULTS) {
+        if (!a)
+            return -225;
+        struct q9a_window_defaults d = *(const struct q9a_window_defaults *)a;
+        if (d.type == 255 && (d.x + d.width > native_cols || d.y + d.height > native_rows ||
+                              d.width < 4 || d.height < 3))
+            return -225;
+        w->initial = d;
+        if (!b)
+            restore_window(b);
+        else if (layout == FULL && w->hidden)
+            w->ended = 1;
+        return 0;
+    }
     if (op == Q9D_WRITE) {
         uint8_t c = a;
         write_bytes(b, &c, 1);

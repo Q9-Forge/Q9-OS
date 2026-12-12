@@ -69,7 +69,25 @@ static int quiesce(void *ctx)
 int q9a_picns_start(void *ctx,size_t size,const struct q9a_device_config *config,
                    struct q9a_char_ops *ops,const struct q9a_device_environment *environment)
 {
-    if(!config || size<sizeof(struct state) || !environment || !environment->descriptor ||
+    if(!config || !environment || !environment->descriptor) return -225;
+    if(environment->selection) {
+        struct q9a_descriptor selector;
+        if(config->port!=255 || !environment->available ||
+           !q9a_descriptor_parse(environment->descriptor,&selector)) return -225;
+        const char *next=(const char *)environment->descriptor->image+selector.candidates;
+        for(unsigned j=0;j<selector.count;j++) {
+            char name[33];
+            name[0]='/';
+            unsigned n=1;
+            while((name[n++]=*next++)) {}
+            if(environment->available(environment->context,name)) {
+                *environment->selection=j;
+                return 0;
+            }
+        }
+        return -221; /* CoWin SS.Open reports E$MNF on exhaustion. */
+    }
+    if(!ctx || !ops || size<sizeof(struct state) ||
        !environment->acquire || !environment->quiesce) return -225;
     struct state *s=ctx;
     /* A failed hardware start may leave DMA active; don't start it twice. */
@@ -118,6 +136,8 @@ int q9a_picns_start(void *ctx,size_t size,const struct q9a_device_config *config
         } else error=(int)q9a_driver_call(instances[i],Q9D_START,(uintptr_t)&environment->services,0);
         if(error) return error;
     }
+    if(s->window && descriptor.window.type &&
+       q9a_driver_call(&s->winman,Q9D_WINDOW_DEFAULTS,(uintptr_t)&descriptor.window,s->window-1)) return -225;
     if(s->window && q9a_driver_call(&s->winman,Q9D_GRID,0,s->window-1)<=0) return -205;
     *ops=(struct q9a_char_ops){Q9A_IO_ABI,ctx,read_byte,write_byte,control,s->window?write_span:0,get_status};return 0;
 }

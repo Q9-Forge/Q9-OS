@@ -1,0 +1,27 @@
+window /w1 grid
+display 1b 71 00 1b 30 1b 32 0f 1b 33 01 0c <>/w1
+echo Q9   /w1   Text and attributes <>/w1
+display 1b 3d 01 1b 32 0e <>/w1
+echo Bold yellow <>/w1
+display 1b 3d 00 1f 22 1b 32 0f <>/w1
+echo Underlined white <>/w1
+display 1f 23 1f 20 <>/w1
+echo Reverse video <>/w1
+display 1f 21 <>/w1
+display 1b 71 00 1b 30 1b 32 0f 1b 33 03 0c <>/w2
+echo Q9   /w2   Saved overlay <>/w2
+display 1b 22 01 04 04 20 06 0e 01 <>/w2
+echo This text must disappear <>/w2
+display 1b 23 <>/w2
+echo Overlay removed. No blue box below. <>/w2
+display 1b 71 00 1b 30 1b 32 0f 1b 33 05 0c <>/w3
+echo Q9   /w3   GetBlk and PutBlk <>/w3
+display 1b 32 0e 1b 33 04 <>/w3
+echo COPY <>/w3
+display 1b 2c 45 01 00 00 00 01 00 04 00 01 <>/w3
+display 1b 2d 45 01 00 08 00 03 1b 2d 45 01 00 10 00 05 1b 2a 45 01 <>/w3
+window /w4 g1
+display 1b 73 00 1b 7a 1b 35 00 1b 32 0b 1b 40 00 10 00 10 1b 48 01 2f 00 b7 <>/w4
+display 1b 40 00 a0 00 64 1b 32 09 1b 54 00 60 00 40 1b 32 0e 1b 53 00 25 <>/w4
+display 1b 32 0f 1b 51 00 60 00 40 1b 50 00 25 <>/w4
+window /w1

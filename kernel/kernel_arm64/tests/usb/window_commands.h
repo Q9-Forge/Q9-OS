@@ -57,8 +57,9 @@ static void procedure(const char *name)
         char *redir = strstr(line, " <>/w");
         target = 0;
         if (redir) {
-            assert(redir[5] >= '1' && redir[5] <= '4' && !redir[6]);
-            target = redir[5] - '1';
+            /* The packaged IOMan test covers concurrent wildcard opens. */
+            assert(!redir[5] || (redir[5] >= '1' && redir[5] <= '4' && !redir[6]));
+            target = redir[5] ? redir[5] - '1' : 1;
             *redir = 0;
         }
         if (!strncmp(line, "window ", 7))
@@ -76,6 +77,37 @@ static void procedure(const char *name)
     for (unsigned i = 0; i < 4; i++)
         assert(!windows[i].prefix);
     const char *base = strrchr(name, '/') + 1;
+    if (!strcmp(base, "wplot")) {
+        assert(windows[0].screen == 8 && surfaces[0].front[8*WM_WIDTH+8] == 11);
+        assert(surfaces[0].front[112*WM_WIDTH+160] == (14 ^ 15));
+    }
+    if (!strcmp(base, "wprotect"))
+        assert(windows[1].box.x == 64 && windows[1].box.y == 0 && !windows[0].protect);
+    if (!strcmp(base, "wcheck")) {
+        assert(windows[0].text[1][0].style & WM_BOLD);
+        assert(windows[0].text[2][0].style & WM_UNDERLINE);
+        assert(windows[1].text[4][4].glyph == ' ' && !windows[1].depth);
+        for (unsigned i = 0; i < 3; i++)
+            assert(windows[2].text[1+2*i][8*i].glyph == 'C');
+        assert(surfaces[3].front[100*WM_WIDTH+160] == 14 && !lookup(0x4501));
+    }
+    if (!strcmp(base, "wdefault")) {
+        for (unsigned i = 1; i < 4; i++) {
+            assert(windows[i].box.x == (i&1 ? 64 : 0) && windows[i].box.y == (i&2 ? 24 : 0));
+            assert(windows[i].text[0][0].glyph == 'R' && !windows[i].bg && !surfaces[i].mode);
+        }
+    }
+    if (!strcmp(base, "wover")) {
+        assert(!windows[0].depth && windows[0].text[6][6].glyph == 'W');
+        assert(windows[0].text[6][5].attr == 0x1f && windows[0].text[6][6].attr == 0x5f);
+    }
+    if (!strcmp(base, "wdraw")) {
+        for (unsigned i = 0; i < 3; i++)
+            assert(surfaces[3].front[(32+i*32)*WM_WIDTH+32+i*96] == 15);
+        assert(!lookup(0x4502));
+    }
+    if (!strcmp(base, "wwild"))
+        assert(windows[1].text[0][0].glyph == 'F' && windows[1].text[1][0].glyph == 'R');
     if (!strcmp(base, "w40"))
         check_size(40, 24);
     if (!strcmp(base, "w80") || !strcmp(base, "wcolors"))

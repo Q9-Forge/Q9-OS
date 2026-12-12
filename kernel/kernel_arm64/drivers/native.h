@@ -12,7 +12,11 @@ enum q9a_driver_operation {
     Q9D_TX_FLUSH, Q9D_RX_CLEAR, Q9D_QUIET, Q9D_STATUS, Q9D_RECONNECT,
     Q9D_PROBE, Q9D_BLOCK_READ, Q9D_BLOCK_WRITE, Q9D_BLOCK_INFO, Q9D_BLOCK_SYNC,
     Q9D_FILE_JOB, Q9D_CONTROL, Q9D_GRID, Q9D_BLIT, Q9D_RASTER, Q9D_WRITE_SPAN,
-    Q9D_MOUSE, Q9D_VIEWPORT, Q9D_POINTER, Q9D_GP_LIST
+    Q9D_MOUSE, Q9D_VIEWPORT, Q9D_POINTER, Q9D_GP_LIST, Q9D_WINDOW_DEFAULTS
+};
+struct q9a_window_defaults {
+    uint8_t type,x,y,width,height,fg,bg,border;
+    uint16_t font,pointer;
 };
 struct q9a_output_span { const unsigned char *bytes; unsigned int count; };
 struct q9a_block_read { uint64_t sector; void *buffer; };

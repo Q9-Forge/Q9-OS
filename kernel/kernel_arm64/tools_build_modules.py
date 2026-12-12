@@ -183,9 +183,15 @@ programs.append((name, -7))
 serial_descriptor = None
 if pi400:
     if descriptor['port']==1:
-        for unit in range(2,5):
-            window=dict(descriptor,name=f'w{unit}',port=unit,
+        defaults=json.loads((here/'pi400/native/windows.json').read_text())
+        for device,geometry in dict(defaults,w=None).items():
+            unit=255 if device=='w' else int(device[1:])
+            window=dict(descriptor,name=device,port=unit,
                         bindings={'input':{'module':'winman'},'output':{'module':'winman'}})
+            if geometry: window['window']=geometry
+            else:
+                window.pop('window',None)
+                window['candidates']=sorted(defaults,key=lambda n:int(n[1:]))
             (folder/(window['name']+'.mod')).write_bytes(build_descriptor(window))
             programs.append((window['name'],-7))
     serial_path = Path(os.environ.get('Q9A_T0_CONFIG', here/'pi400/native/t0.json'))

@@ -148,7 +148,7 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
                     memcpy(name,c->name,sizeof(c->name));break;
                 }
             }
-            error = attach_device(s, name);
+            error = attach_for_open(s, name, name);
             if (error) return error;
             s->opening_mode = (unsigned int)r->argument & ~(Q9A_MODE_EXCL | Q9A_MODE_APPEND);
             s->create_permissions=(uint32_t)r->count; s->create_size=(uint32_t)r->path;

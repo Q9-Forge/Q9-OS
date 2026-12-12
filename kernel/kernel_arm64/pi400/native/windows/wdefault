@@ -1,0 +1,9 @@
+window /w1 grid
+window /w2 14 8 48 12
+display 1b 33 04 0c 1b 24 <>/w2
+echo Restored /w2 at upper right <>/w2
+display 1b 24 <>/w3
+echo Restored /w3 at lower left <>/w3
+display 1b 24 <>/w4
+echo Restored /w4 at lower right <>/w4
+window /w1

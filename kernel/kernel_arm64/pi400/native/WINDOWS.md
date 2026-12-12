@@ -17,6 +17,28 @@ q9sh <>>>/w4 &
 The extra shells are optional. The demos can write to panes without
 shells. Press Alt-F1 to return to `/term` and Alt-8 for full-screen 80×24.
 
+## Selecting a free window
+
+`/w` selects the first installed, unused device in its descriptor's candidate
+list. The Pi build lists `/w2`, `/w3` and `/w4` in order. The primary shell
+keeps `/term` and its alias `/w1`. To start a shell on the next free device,
+run `q9sh <>>>/w &`. Each separate open selects again. A duplicate or an
+inherited path keeps its device busy until the last reference closes.
+Exhaustion returns error 221 (E$MNF). A visible pane without open paths
+is available.
+
+The selector follows [NitrOS-9 CoWin SS.Open](https://github.com/nitros9project/nitros9/blob/96f1dd32c26921731921c0941e252a1353636237/level2/coco3/modules/cowin.asm#L2367-L2440).
+The driver chooses among candidates using IOMan's availability callback.
+SCF copies the chosen descriptor's path defaults on open. Echo and other
+path options belong to each open path. Display state belongs to the device.
+
+`display 1b 24` ends the current display, including its overlays. The next
+output recreates the window using the defaults packaged from `term.json`
+or `windows.json`. The shell, SCF options and shared GP buffers survive.
+The Pi defaults use 80×24 on the primary and bordered grid positions on
+the other devices. Type 255 means a rectangle on the native grid. Font
+zero follows the default family. Pointer 52225 selects CC/01.
+
 ## Try the procedures
 
 After [installing the complete SD build](INSTALL.md), run the following
@@ -29,6 +51,13 @@ more shells.
 | Command | Expected HDMI result |
 | --- | --- |
 | `wgfx` | Mixed grid with text controls, a 16-color lighthouse scene and a 256-color Mandelbrot set. |
+| `wcheck` | Four panes showing text attributes, overlay removal, three copies of COPY and outlined filled shapes. |
+| `wwild` | Two lines in the first free window, normally the upper right. |
+| `wdefault` | A temporary red window disappears and all three secondary windows return to their descriptor positions. |
+| `wover` | Two nested overlays disappear. A magenta working area remains on blue. |
+| `wdraw` | Three copies of a green square with a white X and a yellow circle on the fourth pane. |
+| `wplot` | Full-screen graphics with bold and proportional text. Use `w80` to return to text. |
+| `wprotect` | The second pane stays at upper right when asked to overlap the protected first pane. |
 | `wgrid` | Four labeled panes with navy, dark green, burgundy and purple backgrounds. Use Alt-F1 through Alt-F4 to select a pane. |
 | `wscroll` | 30 numbered lines scroll in the second pane. The message in the first stays in place. |
 | `whoriz` | Two full-width panes, top and bottom. |
@@ -88,11 +117,42 @@ sequence in one write when multiple processes share a window.
 | 06, 08, 09, 0A, 0D | Right, left, up, down, carriage return |
 | 1B 20 00 x y w h fg bg | Define a bordered rectangle in the native grid |
 | 1B 20 type 00 00 w 18 fg bg border | Full screen for type 01 with width 28 hex or type 02 with width 50 hex |
-| 1B 21, 1B 24 | Select or hide the target window. Hiding keeps its shell alive. |
+| 1B 21, 1B 24 | Select or end the display on the target device. |
+| 1B 22 save x y w h fg bg, 1B 23 | Push or pop a text overlay. Save 01 clears and restores the region. Save 00 writes through. |
+| 1B 25 x y w h | Set a text working area relative to the current overlay or pane. |
+| 1B 2C g b X Y W H, 1B 2D g b X Y | Capture or restore a rectangle. Capitals denote unsigned big-endian words. Text uses cells including attributes. Graphics uses indexed pixels. |
+| 1B 2E g b, 1B 2F n | Select a captured pixel tile or logic operation (00 store, 01 AND, 02 OR, 03 XOR). |
+| 1B 35 n, 1B 36 n | Switch scaling or overlap protection off (00) or on (01). |
+| 1B 3C n, 1B 3D n, 1B 3F n | Transparent graphics text, bold or proportional graphics text. |
 | 1B 30, 1B 31 slot color | Reset palette or set a six-bit RGB palette value |
 | 1B 32 n, 1B 33 n, 1B 34 n | Foreground, background or active border slot |
 | 1F 20/21, 1F 22/23, 1F 24/25 | Reverse, underline or blink on/off |
 | 1B 70 n | Q9 extension. Values 0–6 select grid, horizontal, vertical, development, 128, 80 or 40 columns. |
+
+### Level 2 drawing
+
+The [CoWin command table](https://github.com/nitros9project/nitros9/blob/96f1dd32c26921731921c0941e252a1353636237/level2/coco3/modules/cowin.asm#L92-L198)
+defines the parameter lengths. Each drawing command starts with 1B.
+Coordinates and radii use high byte first. Relative coordinates are signed.
+Even codes 40 through 4A use absolute coordinates. Add one for relative
+coordinates. Only SetDP and LineM move the drawing position.
+
+| Code | Operation |
+| --- | --- |
+| 40, 42, 44, 46, 48, 4A | SetDP, Point, Line, LineM, Box, Bar. Each takes X and Y. |
+| 4E, 4F | Position the pointer at X,Y or flood fill from the drawing position. |
+| 50, 53 | Circle or filled circle with one radius. |
+| 51, 54 | Ellipse or filled ellipse with X and Y radii. |
+| 52 | Arc with two radii and two direction vectors. |
+
+Q9 uses its own indexed 320×200 renderer. Types 05 and 07 share pairs of
+logical horizontal pixels. Type 08 is the closest fit for 16-color drawing.
+Full-screen graphics text uses the built-in bitmap or a selected Level 2
+font. Native Q9 graphics commands still use explicit presentation.
+Text overlays nest up to eight levels and use group FF for saved cells.
+Blocks must fit the destination and use the same representation. Q9 does
+not reproduce GIME memory layouts, all packed GPLoad formats, text block
+wrapping, or graphics overlays.
 
 ## Console font buffers
 
@@ -287,6 +347,7 @@ From `kernel/kernel_arm64` with the Pi build dependencies on PATH and
 
 ```sh
 Q9A_BOARD=pi400 Q9A_BOOT_SOURCE=sd sh build.sh build/pi400-graphics
+python3 tests/descriptor_test.py
 python3 tests/windows_test.py build/pi400-graphics
 python3 tests/io/bindings_test.py build/pi400-graphics
 python3 tests/boot/boot_test.py build/pi400-graphics/q9boot
@@ -297,3 +358,14 @@ The host test exercises HID reports, the window manager and a simulated
 framebuffer. It runs the demo files through the command parsers with mock
 I/O. The ARM64 test runs packaged modules with simulated hardware in QEMU.
 Use the procedures above to check actual HDMI, keyboard and Q9 shell behavior.
+
+For a live test, start with the USB serial prompt idle and no extra
+shells or jobs holding the secondary windows. Close other serial clients.
+This replaces HDMI contents, starts three five-second jobs, checks that
+a fourth wildcard open returns 221, runs the procedures, checks buffer
+usage and leaves the primary display at 80×24. Watch HDMI during the
+pauses to compare each scene with the table above.
+
+```sh
+python3 tests/usb/window_hardware.py /dev/cu.usbmodemQ9PI4001 --rounds 2 --pause 2
+```

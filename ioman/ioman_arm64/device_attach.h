@@ -22,6 +22,24 @@ static struct console_device *console_named(struct state *s,const char *path)
         if(s->consoles[i].attached && same_device(s->consoles[i].name,path)) return &s->consoles[i];
     return 0;
 }
+/* Duplicated and inherited paths stay busy until the last close. */
+static int console_available(void *context,const char *name)
+{
+    struct state *s=context;
+    struct console_device *c=console_named(s,name);
+    if(c) {
+        for(unsigned p=0;p<PATHS;p++)
+            if(c->used[p]) return 0;
+        return 1;
+    }
+    struct q9a_io_dependencies *deps=&s->deps;
+    struct q9a_module_view module={0};
+    if(deps->link_module(deps->module_context,name+1,15,&module)) return 0;
+    struct q9a_descriptor d;
+    int ok=q9a_descriptor_parse(&module,&d) && !d.count;
+    deps->unlink_module(deps->module_context,&module);
+    return ok;
+}
 /* A local file manager consumes the same owned path jobs as the remote
  * backend. Its gate restores x28 around every call into private module data. */
 static void local_submit(void *ctx,struct q9a_rfm_job *job)
@@ -34,6 +52,10 @@ static void local_cancel(void *ctx,struct q9a_rfm_job *job) { (void)ctx;(void)jo
 static void local_poll(void *ctx) { (void)ctx; }
 static int local_interrupt(void *ctx,uint32_t id) { (void)ctx;(void)id;return 0; }
 static int attach_device(struct state *s, const char *pathname)
+{
+    return attach_for_open(s,pathname,0);
+}
+static int attach_for_open(struct state *s,const char *pathname,char *resolved)
 {
     struct q9a_io_dependencies *deps = &s->deps;
     if (!pathname || pathname[0] != '/' || !deps->link_module || !deps->unlink_module) return -225;
@@ -57,12 +79,33 @@ static int attach_device(struct state *s, const char *pathname)
         return n;
     }
     if(kind==0) {
+        struct q9a_descriptor config;
+        if(!q9a_descriptor_parse(&descriptor,&config) || config.device.mode!=3) goto invalid;
+        if(config.count) {
+            if(!resolved || pathname[i] ||
+               deps->link_module(deps->module_context,config.driver,14,&driver) ||
+               !callable(&driver,(uintptr_t)driver.image+driver.entry)) goto invalid;
+            unsigned index=config.count;
+            struct q9a_device_environment env={.descriptor=&descriptor,.context=s,
+                .available=console_available,.selection=&index};
+            q9a_char_init select=(q9a_char_init)(uintptr_t)(driver.image+driver.entry);
+            int rc=select(0,0,&config.device,0,&env);
+            if(!rc) {
+                if(index>=config.count) goto invalid;
+                const char *next=(const char *)descriptor.image+config.candidates;
+                for(unsigned j=0;j<index;j++) while(*next++) {}
+                resolved[0]='/';
+                unsigned n=1;
+                while((resolved[n++]=*next++)) {} /* validated by descriptor_parse */
+            }
+            deps->unlink_module(deps->module_context,&driver);
+            deps->unlink_module(deps->module_context,&descriptor);
+            return rc ? rc : attach_device(s,resolved);
+        }
         unsigned int slot;
         for(slot=0;slot<CONSOLES && s->consoles[slot].attached;slot++) { }
         if(slot==CONSOLES) goto invalid;
         struct console_device *console=&s->consoles[slot];
-        struct q9a_descriptor config;
-        if(!q9a_descriptor_parse(&descriptor,&config) || config.device.mode!=3) goto invalid;
         if(deps->link_module(deps->module_context,config.manager,13,&manager) ||
             deps->link_module(deps->module_context,config.driver,14,&driver)) goto invalid;
         if(!callable(&manager,(uintptr_t)manager.image+manager.entry) || !callable(&driver,(uintptr_t)driver.image+driver.entry)) goto invalid;
@@ -72,7 +115,7 @@ static int attach_device(struct state *s, const char *pathname)
         if(!console->driver_state || !console->manager_state) goto invalid;
         q9a_char_init init_driver=(q9a_char_init)(uintptr_t)(driver.image+driver.entry);
         struct q9a_device_environment environment={&descriptor,s,native_acquire,native_quiesce,
-            deps->services,deps->boot_context,console->alias};
+            deps->services,deps->boot_context,console->alias,0,0};
         struct q9a_char_ops chars={0};
         if(init_driver(console->driver_state,console->driver_size,&config.device,&chars,&environment) || chars.abi!=Q9A_IO_ABI ||
             chars.state!=console->driver_state || !callable(&driver,(uintptr_t)chars.read) || !callable(&driver,(uintptr_t)chars.write) ||

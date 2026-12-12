@@ -35,6 +35,7 @@ int q9a_program(const char *args)
             continue;
         hex_byte(b->key >> 8); put("  "); hex_byte(b->key);
         put(b->loading ? "  Loading  " : b->format == 0x86 ? "  Cursor   " :
+            b->format == 0x87 ? "  Text     " : b->format == 0x88 ? "  Pixels   " :
             b->format ? "  Font     " : "  Reserved ");
         field(b->width, 3); put("x"); field(b->height, 2);
         field(b->capacity, 9); put("\r\n");

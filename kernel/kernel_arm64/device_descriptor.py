@@ -27,7 +27,7 @@ def build_block_descriptor(config, module_sync=MODULE_SYNC):
 
 def build_descriptor(config, module_sync=MODULE_SYNC):
     keys = {'name', 'manager', 'driver', 'port', 'irq', 'mode', 'baud', 'clock', 'path_options'}
-    if set(config) - {'logical_unit_options','bindings'} != keys: raise ValueError('invalid descriptor keys')
+    if set(config) - {'logical_unit_options','bindings','window','candidates'} != keys: raise ValueError('invalid descriptor keys')
     for field in ('name', 'manager', 'driver'):
         if not isinstance(config[field], str) or not re.fullmatch('[a-z][a-z0-9]{0,30}', config[field]):
             raise ValueError('descriptor module names must be lowercase')
@@ -83,13 +83,35 @@ def build_descriptor(config, module_sync=MODULE_SYNC):
         limit=binding.get('memory_limit',0)
         if type(limit) is not int or limit<0 or limit>2**64-1: raise ValueError('invalid memory limit')
         offset=len(image); image+=binding['module'].encode()+b'\0';records.append((offset,limit))
+    window=config.get('window')
+    if 'window' in config:
+        fields=('type','x','y','width','height','fg','bg','border','font','pointer')
+        if not bindings or not isinstance(window,dict) or set(window)!=set(fields):
+            raise ValueError('invalid window record')
+        values=[window[f] for f in fields]
+        if any(type(v) is not int or not 0<=v<=limit for v,limit in
+               zip(values,(255,127,47,128,48,15,15,15,65535,65535))):
+            raise ValueError('invalid window field')
+        t,x,y,w,h=values[:5]
+        if not (t==255 and w>=4 and h>=3 and x+w<=128 and y+h<=48 or
+                t in (1,2) and (x,y,w,h)==(0,0,40*t,24)):
+            raise ValueError('invalid default window geometry')
+    if 'candidates' in config:
+        names=config['candidates']
+        if (not isinstance(names,list) or not 1<=len(names)<=32 or window or
+            any(not isinstance(n,str) or not re.fullmatch('[a-z][a-z0-9]{0,30}',n)
+                or n==config['name'] for n in names) or len(set(names))!=len(names)):
+            raise ValueError('invalid SCF candidates')
+        struct.pack_into('<II',image,entry+28,len(image),len(names))
+        for n in names: image+=n.encode()+b'\0'
     binding_offset=0
     if bindings:
         if not ('input' in bindings or 'mirror' in bindings) or not ('output' in bindings or 'mirror' in bindings):
             raise ValueError('console needs input and output bindings')
         image+=bytes(-len(image)%8);binding_offset=len(image)
-        image+=struct.pack('<II',1,4)
+        image+=struct.pack('<II',2 if window else 1,4)
         for offset,limit in records: image+=struct.pack('<IIQ',offset,0,limit)
+    if window: image+=struct.pack('<8BHH',*values)
     name_offset = len(image); image += config['name'].encode()+b'\0'
     struct.pack_into('<QHHHHIIHH', image, entry, config['port'], 0, 832, 0, config['mode'], manager_offset, driver_offset, 1, 0)
     struct.pack_into('<8I', image, entry+40, 1, 72, path_offset, unit_offset, config['irq'], config['baud'], config['clock'], binding_offset)

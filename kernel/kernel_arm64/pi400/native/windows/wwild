@@ -1,0 +1,4 @@
+window /w1 grid
+display 1b 71 00 1b 32 0f 1b 33 02 0c <>/w
+echo First free numbered window <>/w
+echo Reused after close <>/w

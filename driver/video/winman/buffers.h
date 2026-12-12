@@ -72,7 +72,7 @@ static unsigned generation(void)
 }
 static void define_buffer(const uint8_t *a)
 {
-    if (!lookup(word(a))) {
+    if (a[0] != 255 && !lookup(word(a))) {
         struct buffer *b = reserve(word(a), word(a + 2));
         if (b)
             b->version = generation();
@@ -96,7 +96,7 @@ static void begin_load(unsigned id, const uint8_t *a)
     struct transfer *t = &transfers[id];
     *t = (struct transfer){n, 0, 0};
     struct buffer *old = lookup(key);
-    if (!n || (old && n > old->capacity))
+    if (a[0] == 255 || !n || (old && n > old->capacity))
         return;
     if (a[2] == 0x86) {
         /* Two bits per pixel, four pixels per byte. */

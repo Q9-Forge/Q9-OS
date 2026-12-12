@@ -12,6 +12,8 @@ struct q9a_descriptor {
     struct q9a_device_config device;
     struct q9a_scf_path_options path;
     struct q9a_scf_lu_options unit;
+    uint32_t candidates,count;
+    struct q9a_window_defaults window;
     struct q9a_device_binding bindings[Q9_BIND_COUNT];
 };
 static inline int q9a_desc_range(uint32_t off, uint32_t count, uint32_t end)
@@ -38,14 +40,22 @@ static inline int q9a_descriptor_parse(const struct q9a_module_view *v, struct q
     d->device.mode = q9a_read16(c+14);
     if (q9a_read16(c+8) || q9a_read16(c+10) != sizeof(struct q9a_scf_path_options)+272 ||
         q9a_read16(c+12) || !d->device.mode || (d->device.mode & ~3U) ||
-        q9a_read16(c+24) != 1 || q9a_read16(c+26) || q9a_read32(c+28) ||
-        q9a_read32(c+32) || q9a_read32(c+36) ||
+        q9a_read16(c+24) != 1 || q9a_read16(c+26) || q9a_read32(c+36) ||
         q9a_read32(c+40) != 1 || q9a_read32(c+44) != 72) return 0;
     uint32_t path = q9a_read32(c+48), unit = q9a_read32(c+52);
     uint32_t fixed_end = v->entry + 72;
     if (path != fixed_end || unit != path + sizeof(d->path) ||
         !q9a_desc_range(unit, sizeof(d->unit), v->name)) return 0;
     uint32_t names = unit + sizeof(d->unit);
+    d->candidates=q9a_read32(c+28);
+    d->count=q9a_read32(c+32);
+    if(d->count>32 || (!d->count != !d->candidates)) return 0;
+    uint32_t pos=d->candidates;
+    for(unsigned i=0;i<d->count;i++) {
+        char name[32];
+        if(!q9a_desc_name(name,m,pos,names,v->name)) return 0;
+        while(m[pos++]) {}
+    }
     if (!q9a_desc_name(d->manager, m, q9a_read32(c+16), names, v->name) ||
         !q9a_desc_name(d->driver, m, q9a_read32(c+20), names, v->name)) return 0;
     d->device.irq = q9a_read32(c+56); d->device.baud = q9a_read32(c+60); d->device.clock = q9a_read32(c+64);
@@ -77,9 +87,21 @@ static inline int q9a_descriptor_bindings(const struct q9a_module_view *v,struct
     uint32_t names=v->entry+72+sizeof(d->path)+sizeof(d->unit);
     uint32_t bindings=q9a_read32(c+68);
     for(unsigned i=0;i<Q9_BIND_COUNT;i++) { d->bindings[i].module[0]=0;d->bindings[i].ceiling=0; }
+    d->window=(struct q9a_window_defaults){0};
     if(bindings) {
         if(bindings<names || !q9a_desc_range(bindings,72,v->name) ||
-           q9a_read32(m+bindings)!=1 || q9a_read32(m+bindings+4)!=Q9_BIND_COUNT) return 0;
+           q9a_read32(m+bindings+4)!=Q9_BIND_COUNT) return 0;
+        unsigned version=q9a_read32(m+bindings);
+        if(version==2) {
+            if(!q9a_desc_range(bindings,84,v->name)) return 0;
+            const uint8_t *p=m+bindings+72;
+            if(p[5]>15 || p[6]>15 || p[7]>15) return 0;
+            if(p[0]==255) {
+                if(p[3]<4 || p[4]<3 || p[1]+p[3]>128 || p[2]+p[4]>48) return 0;
+            } else if((p[0]!=1 && p[0]!=2) || p[1] || p[2] || p[3]!=40*p[0] || p[4]!=24) return 0;
+            d->window=(struct q9a_window_defaults){p[0],p[1],p[2],p[3],p[4],p[5],p[6],p[7],
+                                                  q9a_read16(p+8),q9a_read16(p+10)};
+        } else if(version!=1) return 0;
         for(unsigned i=0;i<Q9_BIND_COUNT;i++) {
             const uint8_t *binding=m+bindings+8+i*16;
             uint32_t name=q9a_read32(binding);

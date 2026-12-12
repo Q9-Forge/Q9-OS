@@ -172,7 +172,17 @@ base = build_descriptor(config)
 bound_config=dict(config,bindings={'input':{'module':'testinput','memory_limit':1073741824},
                                   'output':{'module':'testoutput'},'mirror':{'module':'testmirror'}})
 bound=build_descriptor(bound_config)
-fixtures = {'good': base, 'bindings': bound}
+window=build_descriptor(dict(bound_config,window=json.loads((root/'pi400/native/term.json').read_text())['window']))
+selector=build_descriptor(dict(bound_config,candidates=['w2','w3','w4']))
+fixtures = {'good': base, 'bindings': bound, 'window': window, 'selector': selector}
+for label,delta in [('type',0),('width',3),('color',6)]:
+    bad=bytearray(window)
+    bad[struct.unpack_from('<I',window,88+68)[0]+72+delta]=99
+    fixtures['bad-window-'+label]=seal(bad)
+for label,offset in [('offset',28),('count',32)]:
+    bad=bytearray(selector)
+    struct.pack_into('<I',bad,88+offset,len(selector))
+    fixtures['bad-selector-'+label]=seal(bad)
 extension=struct.unpack_from('<I',bound,88+68)[0]
 for name, offset, value in [('binding-version',extension,99),('binding-count',extension+4,5),
                           ('binding-name',extension+8,len(bound)),('binding-reserved',extension+12,1),
@@ -186,5 +196,5 @@ for name, offset in [('unsupported-page-pause',690),('unsafe-string',176),('unsu
     m=bytearray(base); m[offset]=1; fixtures[name]=seal(m)
 for name, data in fixtures.items():
     path=out/(name+'.mod');path.write_bytes(data)
-    subprocess.run([str(out/'check'), str(path), '1' if name in ('good','bindings') else '0'],check=True)
+    subprocess.run([str(out/'check'), str(path), '1' if name in ('good','bindings','window','selector') else '0'],check=True)
     print('PASS descriptor '+name)

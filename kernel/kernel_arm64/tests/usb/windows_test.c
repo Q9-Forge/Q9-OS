@@ -260,6 +260,7 @@ static void pointer_test(void)
     assert(!mouse.connected && !mouse.window);
     puts("PASS cursor selection, focus, title drag, clipping, text and graphics restoration");
 }
+#include "level2_test.h"
 int main(int argc, char **argv)
 {
     memset(pixels, 0x5a, sizeof pixels);
@@ -437,12 +438,15 @@ int main(int argc, char **argv)
     for (unsigned i = 0; i < 128; i++)
         SEND(0, "test\r\n");
     assert(shadow[21][1].glyph == 't' && shadow[22][1].glyph == ' ');
-    assert(shadow[1][65].glyph == 'o');
+    assert(shadow[1][65].glyph != 'o');
+    SEND(1, "new");
+    assert(shadow[1][65].glyph == 'n');
     graphics_test();
     if (argc>1) procedure(argv[argc-1]); /* wreset, including both graphics modes */
     for (unsigned i=0;i<4;++i) assert(!surfaces[i].mode);
     for (int i = 1; i < argc; i++)
         procedure(argv[i]);
+    level2_test();
     pointer_test();
     pointer_overlap_test();
     for (unsigned y = 0; y < 768; y++)

@@ -83,6 +83,8 @@ static void drag_title(unsigned x, unsigned y)
     struct rect *box = &windows[drag].box, old = *box;
     box->x = clamp_position((int)x - (int)grab_x, cols - box->w);
     box->y = clamp_position(y, rows - box->h);
+    if (intersects_protected(drag, *box))
+        *box = old;
     if (box->x == old.x && box->y == old.y)
         return;
     for (unsigned r = 0; r < rows; r++)

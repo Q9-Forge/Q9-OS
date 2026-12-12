@@ -70,6 +70,8 @@ static uint64_t coverage(struct drawn c, unsigned y, unsigned w, unsigned h, con
             if (row & (font->bytes ? 128u >> x : 1u << x))
                 bits |= 3u << (2 * x);
     }
+    if (c.style & WM_BOLD)
+        bits |= (bits << 2) & full;
     if (y >= h - (h == 8 ? 1 : 2)) {
         if (c.style & WM_UNDERLINE)
             bits = full;

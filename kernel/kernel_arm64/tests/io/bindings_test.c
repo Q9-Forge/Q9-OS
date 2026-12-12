@@ -15,7 +15,7 @@ static uint64_t input_ceiling;
 static Q9X_ModuleInfo desc_info,scf_info,mux_info,control_info;
 #include "../../../../driver/video/winman/window.h"
 #define MODULE(name) extern unsigned char name##_module[],name##_end[]
-MODULE(winman); MODULE(term); MODULE(t0); MODULE(w2); MODULE(w3); MODULE(w4);
+MODULE(winman); MODULE(term); MODULE(t0); MODULE(w); MODULE(w2); MODULE(w3); MODULE(w4);
 static unsigned char wm_data[1024*1024] __attribute__((aligned(4096)));
 static Q9X_ModuleInfo wm_info;
 static unsigned frames, raster_color;
@@ -55,9 +55,9 @@ static int link(void *ctx,const char *name,unsigned type,struct q9a_module_view 
     (void)ctx;
     if(type==15) {
         struct {const char *name;unsigned char *start,*end;} descriptors[]={
-            {"term",term_module,term_end},{"t0",t0_module,t0_end},{"w2",w2_module,w2_end},
+            {"term",term_module,term_end},{"t0",t0_module,t0_end},{"w",w_module,w_end},{"w2",w2_module,w2_end},
             {"w3",w3_module,w3_end},{"w4",w4_module,w4_end}};
-        for(unsigned i=0;i<5;i++) if(equal(name,descriptors[i].name)) {
+        for(unsigned i=0;i<sizeof(descriptors)/sizeof(descriptors[0]);i++) if(equal(name,descriptors[i].name)) {
             Q9X_ModuleInfo info;
             unsigned char *start=descriptors[i].start,*end=descriptors[i].end;
             if(Q9X_ValidateModule(start,end-start,&info)) return -205;
@@ -191,5 +191,35 @@ int test(void)
     unsigned char gfx[]={27,0x71,2,27,0x72,255,1,2,3,27,0x79,0,0,0,0,1,1,255,27,0x7a};
     if(dispatch(Q9A_I_WRITE,path,gfx,sizeof(gfx),0)!=sizeof(gfx) || raster_color!=0x010203) return 34;
     if(dispatch(Q9A_I_CLOSE,path,0,0,0)) return 32;
+    if(dispatch(Q9A_I_OPEN,0,"/w",0,3)!=2 ||
+       dispatch(Q9A_I_OPEN,0,"/w",0,3)!=-221 ||
+       dispatch(Q9A_I_DUP,2,0,0,0)!=6 ||
+       dispatch(Q9A_I_CLOSE,2,0,0,0) ||
+       dispatch(Q9A_I_OPEN,0,"/w",0,3)!=-221 ||
+       dispatch(Q9A_I_CLOSE,6,0,0,0) ||
+       dispatch(Q9A_I_CREATE,0,"/w",0x333,2)!=2) return 43;
+    struct q9a_scf_path_options options;
+    if(dispatch(Q9A_I_GETSTT,2,&options,sizeof options,Q9A_SS_PATHOPT) || !options.pd_echo) return 45;
+    options.pd_echo=0;
+    if(dispatch(Q9A_I_SETSTT,2,&options,sizeof options,Q9A_SS_PATHOPT) ||
+       dispatch(Q9A_I_OPEN,0,"/w2",0,3)!=6 ||
+       dispatch(Q9A_I_GETSTT,6,&options,sizeof options,Q9A_SS_PATHOPT) || !options.pd_echo) return 46;
+    unsigned char reset[]={27,0x24,'A'};
+    if(dispatch(Q9A_I_WRITE,2,reset,sizeof reset,0)!=sizeof reset ||
+       dispatch(Q9A_I_GETSTT,2,0,0,Q9A_SS_WSIZE)!=((22<<16)|62)) return 44;
+    if(dispatch(Q9A_I_GETSTT,2,&options,sizeof options,Q9A_SS_PATHOPT) || options.pd_echo ||
+       dispatch(Q9A_I_GETSTT,6,0,0,Q9A_SS_WSIZE)!=((22<<16)|62)) return 47;
+    /* A process inheriting the three standard paths keeps /w2 in use. */
+    if(io.fork(io_state,2,1,"/dd",3) || dispatch(Q9A_I_CLOSE,2,0,0,0) ||
+       dispatch(Q9A_I_CLOSE,6,0,0,0) || dispatch(Q9A_I_OPEN,0,"/w",0,3)!=-221) return 48;
+    io.exit(io_state,2);
+    if(dispatch(Q9A_I_OPEN,0,"/w",0,3)!=2 ||
+       dispatch(Q9A_I_GETSTT,2,&options,sizeof options,Q9A_SS_PATHOPT) || !options.pd_echo) return 49;
+    if(dispatch(Q9A_I_CLOSE,3,0,0,0) || dispatch(Q9A_I_CLOSE,4,0,0,0) ||
+       dispatch(Q9A_I_OPEN,0,"/w",0,3)!=3 || dispatch(Q9A_I_OPEN,0,"/w",0,3)!=4) return 50;
+    event=WM_FIRST+2;io.poll(io_state);
+    event='K';io.poll(io_state);
+    if(dispatch(Q9A_I_READ,3,&c,1,0)!=1 || c!='K' ||
+       dispatch(Q9A_I_GETSTT,4,0,0,Q9A_SS_READY)!=-246) return 51;
     io.exit(io_state,1);return 0;
 }

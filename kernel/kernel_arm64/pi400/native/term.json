@@ -3,6 +3,10 @@
   "manager": "scf",
   "driver": "scpicns",
   "port": 1,
+  "window": {
+    "type": 2, "x": 0, "y": 0, "width": 80, "height": 24,
+    "fg": 15, "bg": 0, "border": 11, "font": 0, "pointer": 52225
+  },
   "irq": 0,
   "mode": 3,
   "baud": 0,
