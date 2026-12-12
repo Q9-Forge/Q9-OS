@@ -16,7 +16,7 @@ that progress text, so it cannot interfere with the transfer framing. Installati
 is confirmed after readback and commit. If all files match, the installer returns
 without rebooting. See below for older receivers.
 
-The sender installs the command manifest into `/dd/CMDS`, the console fonts under
+The sender installs compiled commands into `/dd/CMDS`, shell procedures into `/dd/SCRIPTS`, the console fonts under
 `/dd/SYS/FONTS`, cursor files under `/dd/SYS/CURSORS`, the Pi startup script
 at `/dd/startup`, then `q9boot` and `q9pi400.img`. It creates the system directories
 when needed and verifies every received file's CRC32 in RAM, writes a `.new`
@@ -24,6 +24,12 @@ file, closes and reopens it, and compares every byte before accepting COMMIT.
 The receiver renames the current file to `.old`, then renames `.new` into place.
 It restores `.old` if the second rename fails and the filesystem still permits
 writes. A missing target is a new installation, not an error.
+
+Q9sh searches `/dd/scripts` by default when PATH is unset. A custom PATH
+should include this directory to keep short procedure names available.
+On upgrades, files already in CMDS take precedence. The installer leaves
+old copies alone so local changes survive. Compare any duplicate procedures
+before removing the older copies from CMDS.
 
 After installation, the default sender uses the existing RAM-update protocol to
 start the small SD bootstrap. The bootstrap reads the newly installed q9boot.
@@ -42,7 +48,7 @@ on the SD card before the new startup script runs.
 
 Older receivers may reject `startup` even if they speak protocol version 4.
 For a first installation, mount the SD card on the Mac and back up any custom
-startup script. Copy the staged `startup`, `CMDS`, `SYS`, `q9boot` and `q9pi400.img`
+startup script. Copy the staged `startup`, `CMDS`, `SCRIPTS`, `SYS`, `q9boot` and `q9pi400.img`
 from `build/sdboot/rootfs/DD` to the corresponding paths on the boot partition.
 Keep the final carriage return in `startup`. After boot, check for `t0`
 in `mdir` and press Return in the serial terminal to check the second shell.
@@ -56,7 +62,7 @@ control characters; transfers acknowledge each 120-byte block. Ctrl-C cancels a
 stalled receiver. The sender selects Q9's verified VID/PID, as the RAM updater does.
 
 AGI packages can be up to 2 MiB. All other files are limited to 1 MiB. Targets include q9boot, q9pi400.img, `startup`,
-`SYS/FONTS/<name>.fnt`, `SYS/CURSORS/arrow.cur`, `SYS/CURSORS/resize.cur`, `SYS/CURSORS/edges.cur`, `SYS/walk.ike`, a simple command name under CMDS, `GAMES/<name>.z3` and `GAMES/<name>.agi`.
+`SYS/FONTS/<name>.fnt`, `SYS/CURSORS/arrow.cur`, `SYS/CURSORS/resize.cur`, `SYS/CURSORS/edges.cur`, `SYS/walk.ike`, a simple name under CMDS or SCRIPTS, `GAMES/<name>.z3` and `GAMES/<name>.agi`.
 The receiver creates GAMES as needed. Game names allow 1–24 ASCII letters,
 digits, underscores or hyphens. Nested paths are rejected. The OS update
 does not include game data. Update older receivers before installing games.

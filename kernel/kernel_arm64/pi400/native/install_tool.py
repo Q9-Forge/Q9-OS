@@ -60,13 +60,14 @@ class InstallSerial(Serial):
 
 def plan(build):
     build=Path(build)
-    names=json.loads((build/'rootfs/commands.json').read_text())
-    if len(names)!=len(set(names)) or not names:raise ValueError('invalid command manifest')
     files=[]
-    for name in names:
-        if not isinstance(name,str) or not 1<=len(name)<=24 or not all(c.isascii() and (c.isalnum() or c in '_-') for c in name):
-            raise ValueError('invalid command name in manifest')
-        files.append(('CMDS/'+name,(build/'rootfs/DD/CMDS'/name).read_bytes()))
+    for folder,manifest in [('CMDS','commands.json'),('SCRIPTS','scripts.json')]:
+        names=json.loads((build/'rootfs'/manifest).read_text())
+        if len(names)!=len(set(names)) or not names:raise ValueError('invalid '+manifest)
+        for name in names:
+            if not isinstance(name,str) or not 1<=len(name)<=24 or not all(c.isascii() and (c.isalnum() or c in '_-') for c in name):
+                raise ValueError('invalid name in '+manifest)
+            files.append((folder+'/'+name,(build/'rootfs/DD'/folder/name).read_bytes()))
     for name in json.loads((build/'rootfs/fonts.json').read_text()):
         if not (isinstance(name,str) and name.endswith('.fnt') and 1<=len(name[:-4])<=23
                 and name[:-4].isascii() and name[:-4].isalnum()):

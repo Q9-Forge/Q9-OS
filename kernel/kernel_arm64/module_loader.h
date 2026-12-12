@@ -20,7 +20,7 @@ static void retire_boot_program(Q9X_ModDirEntry *entry)
 static int group_idle(uint8_t *group, int pressure)
 {
     for (unsigned int i=0;i<directory.capacity;i++) if (modules[i].module && modules[i].group==group) {
-        if (modules[i].link_count || module_state[i].pinned) return 0;
+        if (modules[i].link_count || module_state[i].pinned || module_state[i].resident) return 0;
         if (!pressure && sticky_module(&modules[i]) && !module_state[i].debit) return 0;
     }
     return 1;

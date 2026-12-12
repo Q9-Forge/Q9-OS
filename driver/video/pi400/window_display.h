@@ -4,6 +4,7 @@ extern char font8x8_basic[128][8] __attribute__((visibility("hidden")));
 struct drawn {
     uint32_t fg, bg, version;
     unsigned char glyph, style;
+    uint16_t cursor;
 };
 static struct drawn shadow[WM_ROWS][WM_COLS];
 static unsigned grid_cols, grid_rows, cell_width, cell_height, offset_x, offset_y;
@@ -34,8 +35,28 @@ static int64_t grid(unsigned columns)
             screen.pixels[y * screen.pitch + x] = 0;
     for (unsigned y = 0; y < h; y++)
         for (unsigned x = 0; x < w; x++)
-            shadow[y][x] = (struct drawn){0, 0, 0, ' ', 0};
+            shadow[y][x] = (struct drawn){0, 0, 0, ' ', 0, 0};
     return w | (h << 16);
+}
+static uint64_t glyph_row(unsigned glyph, unsigned y, unsigned w, const struct wm_font_view *font)
+{
+    uint64_t bits = 0;
+    if (font->format == 0x85) {
+        unsigned index = font->glyphs == 95 ? glyph - 32u : glyph;
+        if (index < font->glyphs) {
+            unsigned stride = w / 4;
+            const uint8_t *row = font->bytes + (index * font->height + y) * stride;
+            for (unsigned i = 0; i < stride; i++)
+                bits |= (uint64_t)row[i] << (8 * i);
+        }
+    } else if (glyph < (font->bytes ? font->glyphs : 128u)) {
+        /* Level 2 rows start with the high bit. The boot font starts with the low bit. */
+        unsigned row = font->bytes ? font->bytes[glyph * 8 + y] : (uint8_t)font8x8_basic[glyph][y];
+        for (unsigned x = 0; x < w; x++)
+            if (row & (font->bytes ? 128u >> x : 1u << x))
+                bits |= 3u << (2 * x);
+    }
+    return bits;
 }
 static uint64_t coverage(struct drawn c, unsigned y, unsigned w, unsigned h, const struct wm_font_view *font)
 {
@@ -54,28 +75,19 @@ static uint64_t coverage(struct drawn c, unsigned y, unsigned w, unsigned h, con
         }
         return bits;
     }
-    uint64_t bits = 0;
-    if (font->format == 0x85) {
-        unsigned index = c.glyph - 32u;
-        if (index < 95) {
-            unsigned stride = w / 4;
-            const uint8_t *row = font->bytes + (index * h + y) * stride;
-            for (unsigned i = 0; i < stride; i++)
-                bits |= (uint64_t)row[i] << (8 * i);
-        }
-    } else {
-        /* Level 2 rows start with the high bit. The boot font starts with the low bit. */
-        unsigned row = font->bytes ? font->bytes[c.glyph * 8 + y] : (uint8_t)font8x8_basic[c.glyph][y];
-        for (unsigned x = 0; x < w; x++)
-            if (row & (font->bytes ? 128u >> x : 1u << x))
-                bits |= 3u << (2 * x);
-    }
+    uint64_t bits = glyph_row(c.glyph, y, w, font);
     if (c.style & WM_BOLD)
         bits |= (bits << 2) & full;
     if (y >= h - (h == 8 ? 1 : 2)) {
         if (c.style & WM_UNDERLINE)
             bits = full;
-        if (c.style & WM_CURSOR)
+    }
+    if (c.style & WM_CURSOR) {
+        unsigned glyph = c.cursor - 1u;
+        if ((glyph >= 32 && glyph <= 126) || (font->glyphs != 95 && glyph < font->glyphs)) {
+            /* XOR the selected font row over the cell without changing its text. */
+            bits ^= glyph_row(glyph, y, w, font);
+        } else if (y >= h - (h == 8 ? 1 : 2))
             bits ^= full;
     }
     return bits;
@@ -95,21 +107,19 @@ static inline uint32_t pixel_color(uint32_t rgb)
 }
 static int blit_cells(const struct wm_span *s)
 {
-    if (!s || !s->cells || !s->palette || s->y >= grid_rows || s->x >= grid_cols ||
+    if (!s || !s->cells || !s->palette || !s->background || s->y >= grid_rows || s->x >= grid_cols ||
         s->count > grid_cols - s->x)
         return -1;
     for (unsigned n = 0; n < s->count; n++) {
         struct wm_cell c = s->cells[n];
-        if (c.glyph >= 128)
-            return -1;
         struct drawn *old = &shadow[s->y][s->x + n];
-        struct drawn next = {pixel_color(s->palette[c.attr & 15]), pixel_color(s->palette[c.attr >> 4]),
-                             s->font.version, c.glyph, c.style};
-        int valid = old->glyph < 128;
+        struct drawn next = {pixel_color(s->palette[c.attr & 15]), pixel_color(s->background[c.attr >> 4]),
+                             s->font.version, c.glyph, c.style, (c.style & WM_CURSOR) ? s->cursor : 0};
+        int valid = old->cursor != UINT16_MAX; /* all 256 glyph bytes are valid */
         unsigned lines = WM_LINE_N | WM_LINE_S | WM_LINE_W | WM_LINE_E;
         int same = valid && !!(old->style & lines) == !!(next.style & lines) &&
                     old->version == next.version && old->fg == next.fg && old->bg == next.bg;
-        if (same && old->glyph == next.glyph && old->style == next.style)
+        if (same && old->glyph == next.glyph && old->style == next.style && old->cursor == next.cursor)
             continue;
         volatile uint32_t *dst = screen.pixels + (offset_y + s->y * cell_height) * screen.pitch + offset_x +
                                  (s->x + n) * cell_width;
@@ -151,8 +161,8 @@ static int raster_cells_span(const struct wm_raster *s)
         s->count > s->w - s->left)
         return -1;
     unsigned bw = s->w * cell_width, bh = s->h * cell_height;
-    unsigned vw = bw * 3 > bh * 4 ? bh * 4 / 3 : bw;
-    unsigned vh = bh * 4 > bw * 3 ? bw * 3 / 4 : bh;
+    unsigned vw, vh;
+    wm_fit_canvas(bw, bh, &vw, &vh);
     unsigned ox = (bw - vw) / 2, oy = (bh - vh) / 2;
     unsigned first = s->left * cell_width, end = first + s->count * cell_width;
     unsigned top = s->row * cell_height, bottom = top + cell_height;
@@ -174,7 +184,7 @@ static int raster_cells_span(const struct wm_raster *s)
     if (first >= end || top >= bottom)
         return 0;
     for (unsigned i = 0; i < s->count; ++i)
-        shadow[s->y + s->row][s->x + s->left + i].glyph = 255;
+        shadow[s->y + s->row][s->x + s->left + i].cursor = UINT16_MAX;
     for (unsigned y = top; y < bottom; ++y) {
         volatile uint32_t *dst = screen.pixels + (offset_y + s->y * cell_height + y) * screen.pitch +
                                  offset_x + s->x * cell_width;

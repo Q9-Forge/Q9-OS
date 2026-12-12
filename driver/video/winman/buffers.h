@@ -4,7 +4,8 @@ static uint64_t gp_used;
 static unsigned revision;
 struct buffer {
     struct buffer *next;
-    unsigned key, capacity, version, width, height, format;
+    unsigned key, capacity, version, width, height;
+    uint16_t format, glyphs;
     uint8_t bytes[];
 };
 static struct buffer *groups[256];
@@ -152,7 +153,7 @@ static void begin_load(unsigned id, const uint8_t *a, int extended)
         if ((w != 6 && w != 8) || h != 8 || (n != 1024 && n != 2048))
             return;
     } else if (a[2] != 0x85 || !((w == 8 && h == 16) || ((w == 12 || w == 24) && h == 32)) ||
-               n != 95 * h * (w / 4))
+               (n != 95 * h * (w / 4) && n != 256 * h * (w / 4)))
         return;
     /* Reuse a reserved but empty buffer. Stage replacements separately. */
     struct buffer *b = old && !old->format ? old : reserve(key, old ? old->capacity : n);
@@ -161,6 +162,7 @@ static void begin_load(unsigned id, const uint8_t *a, int extended)
         b->width = w;
         b->height = h;
         b->format = a[2];
+        b->glyphs = a[2] == 5 ? n/8 : a[2] == 0x85 ? n/(h*(w/4)) : 0;
         t->pending = b;
     }
 }
@@ -192,5 +194,5 @@ static struct wm_font_view font_view(unsigned key)
     struct buffer *b = lookup(key);
     if (!b || (b->format != 5 && b->format != 0x85))
         return (struct wm_font_view){0};
-    return (struct wm_font_view){b->bytes, b->width, b->height, b->format, b->version};
+    return (struct wm_font_view){b->bytes, b->width, b->height, b->format, b->version, b->glyphs};
 }

@@ -7,9 +7,10 @@
 
 struct window {
     struct wm_cell text[WM_ROWS][WM_COLS];
+    unsigned press_sequence, press_x, press_y;
     struct rect box;
-    uint32_t palette[16];
-    unsigned col, row, fg, bg, border, visible, reverse, style, hidden;
+    uint32_t palette[16], background[16];
+    unsigned col, row, fg, bg, border, visible, cursor, reverse, style, hidden;
     unsigned pointer, font, prefix, command, need, used;
     struct q9a_window_defaults initial;
     unsigned ended, detached, depth, minimized, maximized, owner, closing, gain, muted;
@@ -20,7 +21,7 @@ struct window {
     struct {
         struct rect area, box;
         unsigned col, row, fg, bg, style, reverse, key;
-        unsigned text_x, logic, scale, pattern, transparent, proportional, font, pointer, visible;
+        unsigned text_x, logic, scale, pattern, transparent, proportional, font, pointer, visible, cursor;
         int pen_x, pen_y;
     } overlays[8];
     unsigned text_x, screen, logic, scale, pattern, protect, transparent, proportional;
@@ -46,7 +47,7 @@ static const uint32_t defaults[16] = {0x000000, 0x2040b0, 0x20b040, 0x20b0b0, 0x
 static void reset_palette(struct window *w)
 {
     for (unsigned i = 0; i < 16; i++)
-        w->palette[i] = defaults[i];
+        w->palette[i] = w->background[i] = defaults[i];
 }
 static unsigned inset(void) { return layout == FULL ? 0 : 1; }
 static unsigned width(const struct window *w) { return w->area.w ? w->area.w : w->box.w - 2 * inset(); }
@@ -70,9 +71,9 @@ static void clear(struct window *w)
 static void redraw(void);
 #include "buffers.h"
 static void span(unsigned x, unsigned y, unsigned count, const struct wm_cell *cells,
-                 const uint32_t *palette, unsigned font)
+                 const uint32_t *palette, const uint32_t *background, unsigned font, unsigned cursor)
 {
-    struct wm_span s = {x, y, count, cells, palette, font_view(font)};
+    struct wm_span s = {x, y, count, cells, palette, font_view(font), background, cursor};
     q9a_driver_call(&devices.output, Q9D_BLIT, (uintptr_t)&s, sizeof(s));
 }
 static int shown(unsigned id)
@@ -140,7 +141,7 @@ static void paint(unsigned id, unsigned y, unsigned left, unsigned right)
                 line[x].style |= WM_CURSOR;
         }
     }
-    span(b.x + left, b.y + y, right - left, line + left, w->palette, w->font);
+    span(b.x + left, b.y + y, right - left, line + left, w->palette, w->background, w->font, w->cursor);
 }
 /* Cache the topmost window at each cell. Only geometry, visibility and
  * stacking changes affect ownership. Text and graphics writes reuse it. */
@@ -181,7 +182,7 @@ static void task_strip(void)
         for (unsigned j=0;j<step && n<cols;j++)
             strip[n++]=(struct wm_cell){label[step<4 ? 2+j : j],attr,0};
     }
-    if(n) span(0,rows-1,n,strip,defaults,0);
+    if(n) span(0,rows-1,n,strip,defaults,defaults,0,0);
 }
 static void compose(unsigned x, unsigned y, unsigned wide, unsigned high, unsigned only)
 {
@@ -196,7 +197,7 @@ static void compose(unsigned x, unsigned y, unsigned wide, unsigned high, unsign
             if (id == WM_COUNT) {
                 /* Clear exposed desktop gaps without blanking visible windows. */
                 static const struct wm_cell blank[WM_COLS] = {0};
-                span(left, r, k - left, blank, defaults, 0);
+                span(left, r, k - left, blank, defaults, defaults, 0, 0);
                 continue;
             }
             struct rect b = windows[id].box;
@@ -480,6 +481,7 @@ static void restore_window(unsigned id, int activate)
     w->scale = 1;
     w->ended = w->style = w->reverse = 0;
     w->visible = 1;
+    w->cursor = 0;
     w->fg = d.fg;
     w->bg = d.bg;
     w->border = d.border;
@@ -617,6 +619,8 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
     } else if (prefix == 5) {
         if (code == 0x20 || code == 0x21)
             w->visible = code & 1;
+        else if (code == 0x22)
+            w->cursor = 1u + a[0];
     } else if (prefix == 0x1f) {
         if (code == 0x20 || code == 0x21)
             w->reverse = !(code & 1);
@@ -803,12 +807,20 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
                 unsigned c = a[1]; /* CoCo RGB palette bits: R G B r g b */
                 unsigned r = ((c >> 4) & 2) | ((c >> 2) & 1), g = ((c >> 3) & 2) | ((c >> 1) & 1),
                          b = ((c >> 2) & 2) | (c & 1);
-                w->palette[a[0]] = (r * 85 << 16) | (g * 85 << 8) | b * 85;
+                w->palette[a[0]] = w->background[a[0]] = (r * 85 << 16) | (g * 85 << 8) | b * 85;
                 if (surfaces[id].mode) {
                     surfaces[id].colors[a[0]] = w->palette[a[0]];
                     dirty_all(&surfaces[id]);
                     present(id);
                 }
+            }
+            break;
+        case 0x60:
+        case 0x61:
+            /* WildBits text LUTs use index,R,G,B,A. The display is opaque. */
+            if (a[0] < 16) {
+                uint32_t *lut = code == 0x60 ? w->palette : w->background;
+                lut[a[0]] = (a[1] << 16) | (a[2] << 8) | a[3];
             }
             break;
         case 0x32:
@@ -844,6 +856,7 @@ static unsigned parameters(unsigned prefix, unsigned code)
         4,4,4,4,4,4,4,4, 4,4,4,4,0,0,4,0,
         2,4,12,2,4
     };
+    if (code == 0x60 || code == 0x61) return 5;
     if (code == 0x6d) return 6;
     if (code == 0x6e) return 11;
     if (code == 0x6f)
@@ -969,7 +982,7 @@ static void write_byte(unsigned id, unsigned char c, struct text_damage *d)
             w->col = 0;
             break;
         default:
-            if (c < 32 || c > 126)
+            if (c < 32)
                 return;
             w->text[y + w->area.y][x + w->area.x] = cell(w, c);
             w->col++;
@@ -1090,6 +1103,7 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
             w->fg = 15;
             w->border = 11;
             w->visible = 1;
+            w->cursor = 0;
             clear(w);
         }
         native_cols = cols;
@@ -1140,6 +1154,11 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
     if (b >= WM_COUNT)
         return -1;
     struct window *w = &windows[b];
+    if (op == Q9D_CANVAS_MOUSE) {
+        if (!a) return -225;
+        *(struct q9a_canvas_mouse *)a = canvas_mouse(b);
+        return 0;
+    }
     if (op == Q9D_GP_GROUP) return claim_group(b);
     if (op == Q9D_SESSION) {
         struct q9a_session *session=(void *)a;

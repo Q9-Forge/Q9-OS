@@ -38,20 +38,38 @@ keeps its pane until its final path closes. The primary console stays attached.
 ## Selecting a free window
 
 `/w` selects the first installed, unused device in its descriptor's candidate
-list. The Pi build lists `/w2` through `/w20` in numeric order. The primary shell
+list. The Pi build lists `/w2` through `/w7` in numeric order. The primary shell
 keeps `/term` and its alias `/w1`. To start a shell on the next free device,
 run `q9sh <>>>/w &`. Each separate open selects again. A duplicate or an
 inherited path keeps its device busy until the last reference closes.
-An explicit attachment also reserves its device. With all 19 candidates
-installed and busy, the driver requests an in-memory instance of the
-`/w` template. IOMan attaches the logical device and SCF copies the path
-options. The first overflow instance is `/w21`, followed by `/w22` through
-`/w24`. A numbered overflow path becomes addressable after creation.
-The last close releases an unpinned instance and its number for
-reuse. These instances have no individual boot modules or `mdir` entries.
+An explicit attachment also reserves its device. With all six candidates
+busy, the driver selects the first unused number from `/w8` through `/w24`.
+The selector reuses an idle descriptor or asks the kernel to register a
+new one. Created descriptors stay in `mdir` until reboot, even with zero
+links. A direct open of a missing descriptor returns error 221 (module
+not found).
+
+From a fresh boot, try:
+
+```
+mdir>/w8
+iniz w2 w3 w4 w5 w6 w7
+iniz w
+mdir
+mdir>/w8
+deiniz w8
+mdir
+mdir>/w8
+deiniz w2 w3 w4 w5 w6 w7
+```
+
+The first redirection fails. The wildcard attachment creates `w8`, making
+the second redirection succeed. With no open paths, `deiniz w8` closes
+the window and releases its device state. The descriptor remains, so the
+third redirection opens a temporary window that closes when `mdir` exits.
 After all 23 redirectable devices are busy, another open returns error 221.
 The renderer reserves capacity for 24 windows. Alt-M uses six columns
-once an overflow device has been attached.
+when the highest active number exceeds 20.
 
 The selector follows [NitrOS-9 CoWin SS.Open](https://github.com/nitros9project/nitros9/blob/96f1dd32c26921731921c0941e252a1353636237/level2/coco3/modules/cowin.asm#L2367-L2440).
 The driver chooses among candidates using IOMan's availability callback.
@@ -85,7 +103,7 @@ through /w4. Changing layouts does not stop games.
 ## Try the procedures
 
 After [installing the complete SD build](INSTALL.md), run the following
-commands one at a time. They are Q9 procedure files in `/dd/CMDS`. Run them
+commands one at a time. They are Q9 procedure files in `/dd/SCRIPTS`. The default shell search path includes this directory. Run them
 from the serial shell to keep the controlling prompt visible, or use the
 HDMI shell on `/w1`. Press Return to refresh a cleared prompt on another
 pane. The procedures change screen contents and layouts without starting
@@ -158,6 +176,8 @@ sequence in one write when multiple processes share a window.
 | 01, 02 x y | Home, or move to column and row encoded with a 0x20 bias |
 | 03, 04, 0B, 0C | Erase line, to end of line, to end of screen, clear and home |
 | 05 20, 05 21 | Hide or show cursor |
+| 05 22 ch | Select a text cursor glyph in the active font. The byte is a direct glyph index. Missing glyphs in older fonts use an underline. |
+| 1B 60 i r g b a, 1B 61 i r g b a | Set foreground or background text color i (0–15) independently. The display is opaque. |
 | 06, 08, 09, 0A, 0D | Right, left, up, down, carriage return |
 | 1B 20 00 x y w h fg bg | Define a bordered rectangle in the native grid |
 | 1B 20 type 00 00 w 18 fg bg border | Full screen for type 01 with width 28 hex or type 02 with width 50 hex |
@@ -268,10 +288,17 @@ their group and buffer number across deletion and reloading.
   PutBlk decodes the pixels at the destination with the active logic mode.
 - Format 88 stores a row-major byte per indexed pixel.
 - Format 05 supports Level 2 6×8 and 8×8 bitmaps of 128 or 256 characters.
-  Each row starts at the most significant bit. Console output uses printable ASCII.
-- Q9 format 85 stores ASCII 32–126 in character order, top row first,
+  Each row starts at the most significant bit.
+- Q9 format 85 stores 256 glyphs in byte order, top row first,
   four pixels per byte starting at the low two bits. Coverage runs from
-  zero (background) to three (foreground).
+  zero (background) to three (foreground). The legacy 95-glyph layout
+  starting at ASCII 32 is recognized by length. Each current family uses
+  81,920 bytes of GP data. Codes 32–126 retain the native typeface.
+  Other slots come from the NitrOS-9 WildBits banner font. The console
+  interprets bytes below 32 as controls during text output. `05 22 ch`
+  accepts every index including 00 and FF. Run
+  `python3 make_console_font.py --refresh-extended` in the font directory
+  with NITROS9_ROOT set to refresh the extended glyphs from the pinned tree.
 - Q9 slot 00 follows the grid within a family. Group 00 defaults to C8.
   In each family, buffers 01, 02 and 03
   hold 8×16, 12×32 and 24×32 respectively. Missing fonts fall back to

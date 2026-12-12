@@ -6,7 +6,7 @@
 #include "scf_options.h"
 #include "rfm.h"
 #include "drivers/native.h"
-#define Q9A_IO_ABI 22U
+#define Q9A_IO_ABI 23U
 #define Q9A_CHAR_STATE_SIZE 4096U
 #define Q9A_IO_STATE_SIZE 32768U
 #define Q9A_SCF_STATE_SIZE 65536U
@@ -30,7 +30,7 @@ struct q9a_char_ops {
 struct q9a_device_config { uint64_t port; uint32_t irq, baud, clock, mode, timeout_ms, slots, stride; };
 struct q9a_module_view;
 /* Driver-owned descriptor extensions use only generic lifetime services. */
-/* A selector may request a new logical instance of its own template. */
+/* Only a selector may request creation of a numbered descriptor. */
 struct q9a_instance_request { char name[33]; uint32_t port; };
 struct q9a_session {
     const char *program;
@@ -99,6 +99,9 @@ struct q9a_io_dependencies {
     const char *system_device;
     int (*send_signal)(uint32_t,uint32_t);
     const char *(*program)(uint32_t);
+    /* Register a resident descriptor with one link owned by the attachment. */
+    int (*create_descriptor)(void *,const struct q9a_module_view *,
+                             const struct q9a_instance_request *,struct q9a_module_view *);
 };
 struct q9a_io_request {
     uint32_t service, pid;

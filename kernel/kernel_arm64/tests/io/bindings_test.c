@@ -2,7 +2,7 @@
  * Device names are deliberately unrelated to the Pi drivers. */
 #include "abi.h"
 #include "io.h"
-#include "descriptor.h"
+#include "descriptor_instance.h"
 #include "drivers/profile.h"
 extern unsigned char descriptor_module[],descriptor_end[],scf_module[],scf_end[],mux_module[],mux_end[],control_module[],control_end[];
 extern int q9a_ioman_start(void *,size_t,const struct q9a_io_dependencies *,struct q9a_io_ops *);
@@ -16,8 +16,7 @@ static Q9X_ModuleInfo desc_info,scf_info,mux_info,control_info;
 #include "../../../../driver/video/winman/window.h"
 #define MODULE(name) extern unsigned char name##_module[],name##_end[]
 MODULE(winman); MODULE(term); MODULE(t0); MODULE(w); MODULE(w2); MODULE(w3); MODULE(w4);
-#define EXTRA_DEVICES(X) X(w5) X(w6) X(w7) X(w8) X(w9) X(w10) X(w11) X(w12) \
-                         X(w13) X(w14) X(w15) X(w16) X(w17) X(w18) X(w19) X(w20)
+#define EXTRA_DEVICES(X) X(w5) X(w6) X(w7)
 #define DECLARE(n) MODULE(n);
 EXTRA_DEVICES(DECLARE)
 static int extras;
@@ -55,10 +54,34 @@ static int64_t fake(void *ctx,uint64_t op,uintptr_t a,uintptr_t b)
 }
 static struct q9a_module_view view(unsigned char *image,unsigned char *end,Q9X_ModuleInfo *info)
 { return (struct q9a_module_view){image,(size_t)(end-image),info->exec_offset,info->name_offset}; }
+static unsigned char instances_data[25][2048];
+static unsigned links[25],registered[25];
+static int create_descriptor(void *ctx,const struct q9a_module_view *src,
+    const struct q9a_instance_request *request,struct q9a_module_view *out)
+{
+    (void)ctx;
+    unsigned port=request->port;
+    size_t size=descriptor_instance_size(src,request);
+    if(port<8 || port>24 || registered[port] || size>sizeof(instances_data[0])) return -205;
+    unsigned char *data=instances_data[port];
+    Q9X_ModuleInfo info;
+    if(!descriptor_instance_build(data,size,src,request) || Q9X_ValidateModule(data,size,&info) ||
+       info.type!=15 || !equal((char *)data+info.name_offset,request->name+1)) return -205;
+    *out=view(data,data+size,&info);
+    registered[port]=links[port]=1;
+    return 0;
+}
 static int link(void *ctx,const char *name,unsigned type,struct q9a_module_view *out)
 {
     (void)ctx;
     if(type==15) {
+        for(unsigned n=8;n<=24;n++) if(registered[n]) {
+            unsigned char *data=instances_data[n];
+            if(equal(name,(char *)data+q9a_read32(data+12))) {
+                *out=(struct q9a_module_view){data,q9a_read32(data+4),q9a_read32(data+36),q9a_read32(data+12)};
+                ++links[n];return 0;
+            }
+        }
         struct {const char *name;unsigned char *start,*end;} descriptors[]={
             {"term",term_module,term_end},{"t0",t0_module,t0_end},{"w",w_module,w_end},{"w2",w2_module,w2_end},
             {"w3",w3_module,w3_end},{"w4",w4_module,w4_end},
@@ -84,7 +107,11 @@ static int link(void *ctx,const char *name,unsigned type,struct q9a_module_view 
     else return -221;
     return 0;
 }
-static void unlink(void *ctx,const struct q9a_module_view *v) {(void)ctx;(void)v;}
+static void unlink(void *ctx,const struct q9a_module_view *v)
+{
+    (void)ctx;
+    for(unsigned n=8;n<=24;n++) if(v->image==instances_data[n]) --links[n];
+}
 static int instantiate(void *ctx,const struct q9a_module_view *v,uint64_t ceiling,struct q9a_native_allocation *out)
 {
     (void)ctx;instances++;
@@ -135,7 +162,7 @@ int test(void)
     if(start(failed_state,sizeof(failed_state),&config,&chars,&environment)!=-221 || acquisitions!=1) return 14;
     if(start(failed_state,sizeof(failed_state),&config,&chars,&environment)!=-205 || acquisitions!=1) return 15;
     struct q9a_io_dependencies deps={.allocate=allocate,.release=release,.path_limit=64,
-        .link_module=link,.unlink_module=unlink,.instantiate=instantiate,.services={Q9A_DRIVER_ABI,0,0}};
+        .link_module=link,.unlink_module=unlink,.create_descriptor=create_descriptor,.instantiate=instantiate,.services={Q9A_DRIVER_ABI,0,0}};
     if(q9a_ioman_start(io_state,sizeof(io_state),&deps,&io) || io.fork(io_state,1,0,"/dd",0)) return 2;
     __asm__ volatile("mov x28,#0x1234":::"memory");
     int64_t path=dispatch(Q9A_I_OPEN,0,"/ttyx",0,3);if(path<0) return 3;
@@ -254,14 +281,26 @@ int test(void)
     if(dispatch(Q9A_I_READ,3,&c,1,0)!=1 || c!='K' ||
        dispatch(Q9A_I_GETSTT,4,0,0,Q9A_SS_READY)!=-246) return 51;
     extras=1;
+    if(dispatch(Q9A_I_CREATE,0,"/w8",0x333,2)!=-221 ||
+       dispatch(Q9A_I_OPEN,0,"/w20",0,3)!=-221 || links[8]) return 75;
     unsigned char mosaic[]={27,0x70,7};
     if(dispatch(Q9A_I_WRITE,0,mosaic,sizeof mosaic,0)!=sizeof mosaic) return 52;
     for(unsigned fd=6;fd<=25;fd++) {
         if(dispatch(Q9A_I_OPEN,0,"/w",0,3)!=fd) return 53;
         if(dispatch(Q9A_I_WRITE,fd,"hi",2,0)!=2) return 54;
     }
-    if(dispatch(Q9A_I_OPEN,0,"/w",0,3)!=-221) return 55;
-    if(dispatch(Q9A_I_CLOSE,22,0,0,0) || dispatch(Q9A_I_OPEN,0,"/w21",0,3)!=-221 ||
+    for(unsigned n=8;n<=24;n++) if(links[n]!=1) return 76;
+    if(dispatch(Q9A_I_OPEN,0,"/w8",0,3)!=26 || dispatch(Q9A_I_CLOSE,26,0,0,0) ||
+       links[8]!=1 || dispatch(Q9A_I_OPEN,0,"/w",0,3)!=-221) return 55;
+    /* A detached descriptor is still registered, with no outstanding links.
+       Both named and wildcard attachments must reuse the same module. */
+    if(dispatch(Q9A_I_CLOSE,22,0,0,0) || links[21] || !registered[21]) return 78;
+    int64_t held=dispatch(Q9A_I_ATTACH,0,"w",0,0);
+    if(held<=0 || dispatch(Q9A_I_ATTACH,0,"w21",0,Q9A_ATTACH_LOOKUP)!=held ||
+       dispatch(Q9A_I_DETACH,held,0,0,0) || links[21] ||
+       dispatch(Q9A_I_ATTACH,0,"w21",0,Q9A_ATTACH_LOOKUP)!=-221) return 79;
+    if(dispatch(Q9A_I_OPEN,0,"/w21",0,3)!=22 || links[21]!=1 ||
+       dispatch(Q9A_I_CLOSE,22,0,0,0) || links[21] ||
        dispatch(Q9A_I_OPEN,0,"/w",0,3)!=22 ||
        dispatch(Q9A_I_OPEN,0,"/w",0,3)!=-221 || dispatch(Q9A_I_CLOSE,22,0,0,0) ||
        dispatch(Q9A_I_OPEN,0,"/w",0,3)!=22) return 58;
@@ -269,5 +308,7 @@ int test(void)
     if(dispatch(Q9A_I_WRITE,21,select,sizeof select,0)!=sizeof select) return 56;
     event='Z';io.poll(io_state);
     if(dispatch(Q9A_I_READ,21,&c,1,0)!=1 || c!='Z') return 57;
-    io.exit(io_state,1);return 0;
+    io.exit(io_state,1);
+    for(unsigned n=8;n<=24;n++) if(links[n] || !registered[n]) return 77;
+    return 0;
 }

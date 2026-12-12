@@ -1250,6 +1250,32 @@ blocking SVC completion, unchanged shared text, another instance of the same
 module, target ownership, rejected ranges/register edits, pending signals,
 fault inspection, pause/continue, and debugger-death cleanup.
 
+### In-memory device descriptors (native I/O ABI 23)
+
+Rebuild the kernel and I/O modules together. Only an installed selector
+can request a new descriptor. IOMan reports error 221 when descriptor
+lookup fails. It never derives a selector name from a numeric suffix.
+
+The driver chooses the instance name and port. The kernel's
+`create_descriptor` callback copies the template options and bindings,
+clears the selector fields, sets the name and port, and seals the module
+with header parity and CRC-24. The module directory owns the allocation.
+Each attachment takes one link and releases it on termination. The
+descriptor remains resident at zero links until reboot. Subsequent named
+opens and selector requests reuse the same module.
+SCF initializes paths from the registered descriptor.
+
+### Canvas mouse
+
+Use I$GetStt with `Q9A_SS_CANVAS_MOUSE` (0x4d43), a pointer to
+`struct q9a_canvas_mouse` in x2 and its size in x3. CGFX exposes this
+as `CGfxCanvasMouse`. When `inside` is set, x and y are 320×200 canvas
+coordinates, independent of the window size. Frames, letterboxing,
+obscured pixels and window drags do not count as canvas hits. Read
+`buttons` for current state. Save the initial `sequence` and compare
+it on subsequent reads. Each left press on the canvas increments it
+and stores the latest `press_x` and `press_y` even after release.
+
 ### Dynamic GP buffers (native I/O ABI 22)
 
 Rebuild the kernel, IOMan, SCF, WINMAN, console drivers and gplist together.

@@ -67,6 +67,8 @@ static void session(void *ctx,struct q9a_session *info)
 static int get_status(void *ctx,uint32_t code,void *buffer,size_t size)
 {
     struct state *s=ctx;
+    if(s->window && code==Q9A_SS_CANVAS_MOUSE && buffer && size==sizeof(struct q9a_canvas_mouse))
+        return (int)q9a_driver_call(&s->winman,Q9D_CANVAS_MOUSE,(uintptr_t)buffer,s->window-1);
     if(s->window && code==Q9A_SS_GPGROUP && buffer && size==sizeof(uint32_t)) {
         int group=(int)q9a_driver_call(&s->winman,Q9D_GP_GROUP,0,s->window-1);
         if(group<0) return group;
@@ -107,10 +109,13 @@ int q9a_picns_start(void *ctx,size_t size,const struct q9a_device_config *config
             }
         }
         if(complete && environment->instance) {
-            for(unsigned unit=WM_BASE+1;unit<=WM_COUNT;unit++) {
+            /* The primary console and the ordered candidates occupy 1..count+1. */
+            for(unsigned unit=selector.count+2;unit<=WM_COUNT;unit++) {
                 char name[]="/w00";
-                name[2]+=(char)(unit/10);
-                name[3]+=(char)(unit%10);
+                unsigned n=2;
+                if(unit>=10) name[n++]+=(char)(unit/10);
+                name[n++]+=(char)(unit%10);
+                name[n]=0;
                 if(environment->available(environment->context,name)) {
                     memcpy(environment->instance->name,name,sizeof name);
                     environment->instance->port=unit;
@@ -171,7 +176,12 @@ int q9a_picns_start(void *ctx,size_t size,const struct q9a_device_config *config
         } else error=(int)q9a_driver_call(instances[i],Q9D_START,(uintptr_t)&environment->services,0);
         if(error) return error;
     }
-    if(s->window>WM_BASE && descriptor.count) {
+    if(!descriptor.window.type && s->window>1 && s->window<=WM_BASE) {
+        unsigned x=(s->window-1)%WM_ACROSS, y=(s->window-1)/WM_ACROSS;
+        unsigned left=x*WM_COLS/WM_ACROSS, height=WM_ROWS/WM_DOWN_COUNT;
+        descriptor.window=(struct q9a_window_defaults){255,left,y*height,
+            (x+1)*WM_COLS/WM_ACROSS-left,height,15,0,11,0,0xcc01};
+    } else if(!descriptor.window.type && s->window>WM_BASE) {
         unsigned offset=(s->window-WM_BASE)*3;
         descriptor.window=(struct q9a_window_defaults){255,offset,offset,64,24,15,0,11,0,0xcc01};
     }

@@ -10,7 +10,7 @@ with tempfile.TemporaryDirectory() as tmp:
         drivers/'video/pi400/framebuffer.c',drivers/'usb/host/keyboard.c',drivers/'usb/host/bus.c',
         '-o',exe],check=True)
     scripts=here/'pi400/native/windows'
-    staged=Path(sys.argv[1])/'rootfs/DD/CMDS' if len(sys.argv)>1 else scripts
+    staged=Path(sys.argv[1])/'rootfs/DD/SCRIPTS' if len(sys.argv)>1 else scripts
     names=sorted(p.name for p in scripts.glob('w*'))
     names.remove('wreset')
     fonts = staged.parent/'SYS/FONTS' if len(sys.argv)>1 else drivers/'video/winman/fonts'

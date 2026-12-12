@@ -120,6 +120,10 @@ struct q9a_rename { char old_name[64], new_name[64]; };
 struct q9a_fd_info { uint32_t id; unsigned char fd[256]; };
 #define Q9A_SS_GPLIST 0x4750U
 #define Q9A_SS_MOUSE 0x4d53U
+#define Q9A_SS_CANVAS_MOUSE 0x4d43U
+struct q9a_canvas_mouse {
+    uint32_t inside, x, y, buttons, sequence, press_x, press_y;
+};
 #define Q9A_SS_GPGROUP 0x4747U
 #define Q9A_GP_PAGE 32 /* entries per GetStt, independent of live buffer count */
 struct q9a_gp_info {

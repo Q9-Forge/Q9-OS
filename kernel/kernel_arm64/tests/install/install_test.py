@@ -75,6 +75,8 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
                       'font-type':'SYS/FONTS/font.cmd','font-long':'SYS/FONTS/'+'x'*25+'.fnt'})
     bad_names.update({'old-startup':'SYS/startup','agi-empty':'GAMES/.agi','agi-path':'GAMES/../bad.agi',
                       'agi-long':'GAMES/'+'a'*25+'.agi'})
+    bad_names.update({'script-subdir':'SCRIPTS/sub/file','script-traversal':'SCRIPTS/../bad',
+                      'script-empty':'SCRIPTS/','script-long':'SCRIPTS/'+'a'*25})
     oversize={'large-agi':'00200001 00000000 GAMES/test.agi',
               'large-z3':'00100001 00000000 GAMES/test.z3',
               'large-cmd':'00100001 00000000 CMDS/test'}
@@ -92,7 +94,8 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
             elif mode=='games':
                 items=[('GAMES/raakatu.z3',b'\x03'+bytes(22527)),('GAMES/beacon.z3',b'\x03'+bytes(2559))]
                 items.append(('GAMES/bayou.agi',b'Q9AGI'+bytes(0x1b0000)))
-                assert install(link,items+items,progress=lambda s:None)==3
+                items.append(('SCRIPTS/countchocula',b'display 0c\r'))
+                assert install(link,items+items,progress=lambda s:None)==len(items)
             elif mode=='unchanged':
                 messages=[]
                 assert install(link,[('q9boot',old)],package(bytes.fromhex('df4f03d5')+bytes(60)),progress=messages.append)==0
@@ -134,8 +137,8 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
                 for font in (root/'driver/video/winman/fonts').glob('*.fnt'):
                     assert actual['sys/fonts/'+font.name]==font.read_bytes()
                     group = {'console':'c8', 'jet':'c9', 'plex':'ca', 'vt323':'cb'}[font.stem]
-                    assert len(font.read_bytes()) == 30433
-                    assert actual['cmds/f'+font.stem] == (
+                    assert len(font.read_bytes()) == 81953
+                    assert actual['scripts/f'+font.stem] == (
                         f'merge /dd/SYS/FONTS/{font.name}\rdisplay 1b 3a {group} 00\r').encode()
                 arrow=actual['sys/cursors/arrow.cur']
                 assert arrow[:11]==struct.pack('>5B3H',27,0x2b,204,1,0x86,16,24,96) and len(arrow)==107
@@ -145,7 +148,7 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
                 assert 'sys/startup' not in actual
                 assert actual['startup']==b'merge /dd/SYS/FONTS/console.fnt >/term\rmerge /dd/SYS/CURSORS/arrow.cur >/term\rmerge /dd/SYS/CURSORS/resize.cur >/term\rmerge /dd/SYS/CURSORS/edges.cur >/term\rq9sh <>>>/t0 &\r'
                 for script in (here/'pi400/native/windows').glob('w*'):
-                    data=actual['cmds/'+script.name]
+                    data=actual['scripts/'+script.name]
                     assert data==script.read_bytes().replace(b'\n',b'\r') and data.endswith(b'\r')
             for name,data in items:assert actual[name.lower()]==data,name
             assert actual['q9boot.old']==old

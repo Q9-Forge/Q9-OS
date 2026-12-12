@@ -144,9 +144,10 @@ static void check_native_font(unsigned columns, unsigned width, unsigned height)
     struct wm_cell cell = {' ', 1, 0};
     struct wm_font_view font = font_view(width == 8 ? 0xc801 : width == 12 ? 0xc802 : 0xc803);
     assert(font.width == width && font.height == height && font.format == 0x85);
-    struct wm_span span = {0, 0, 1, &cell, palette, font};
-    for (unsigned i = 0; i < 95; ++i) {
-        cell.glyph = 32 + i;
+    struct wm_span span = {0, 0, 1, &cell, palette, font, palette, 0};
+    assert(font.glyphs == 256);
+    for (unsigned i = 0; i < 256; ++i) {
+        cell.glyph = i;
         assert(!blit(&span));
         for (unsigned y = 0; y < height; ++y) {
             uint64_t row = 0;
@@ -156,12 +157,54 @@ static void check_native_font(unsigned columns, unsigned width, unsigned height)
                 assert(pixels[offset_y + y][offset_x + x] == shades[(row >> (2 * x)) & 3]);
         }
     }
+    for (unsigned i=0; i<256; ++i) {
+        struct drawn cursor = {0,0,1,' ',WM_CURSOR,i+1};
+        for (unsigned y=0; y<height; ++y)
+            assert(coverage(cursor,y,width,height,&font) == glyph_row(i,y,width,&font));
+    }
     cell.style = WM_UNDERLINE;
     assert(!blit(&span));
     assert(pixels[offset_y + height - 1][offset_x + width - 1] == palette[1]);
     cell.style |= WM_CURSOR;
     assert(!blit(&span));
     assert(pixels[offset_y + height - 1][offset_x + width - 1] == palette[0]);
+    cell.glyph = ' ';
+    cell.style = WM_CURSOR;
+    const unsigned shapes[] = {0xb0, 0xb1, 0xf0};
+    for (unsigned i=0; i<3; ++i) {
+        span.cursor = shapes[i]+1;
+        assert(!blit(&span));
+        for (unsigned y=0; y<height; ++y)
+            for (unsigned x=0; x<width; ++x) {
+                unsigned row=y*8/height, col=x*8/width;
+                unsigned on = i==2 ? (row==1 || row==3 || row==5) && col<7 :
+                                    (col+i*row)%2 == 0;
+                assert(pixels[offset_y+y][offset_x+x] == palette[on]);
+            }
+    }
+    span.cursor = 'A'+1;
+    assert(!blit(&span));
+    cell.style = 0;
+    assert(!blit(&span));
+    for (unsigned y=0; y<height; ++y)
+        for (unsigned x=0; x<width; ++x)
+            assert(pixels[offset_y+y][offset_x+x] == palette[0]);
+    uint8_t custom[2048] = {0};
+    custom[0xb1*8] = 0x40;
+    struct wm_font_view face = {custom,8,8,5,1,256};
+    struct drawn cursor = {0,0,1,' ',WM_CURSOR,0xb2};
+    assert(coverage(cursor,0,8,8,&face)==12);
+    face.glyphs = 128;
+    assert(coverage(cursor,0,8,8,&face)==0);
+    /* A legacy native font starts at space. Never index past its last row. */
+    struct wm_font_view legacy = font;
+    legacy.bytes += 32*height*(width/4);
+    legacy.glyphs = 95;
+    for (unsigned y=0; y<height; ++y) {
+        assert(glyph_row('A',y,width,&legacy)==glyph_row('A',y,width,&font));
+        assert(!glyph_row(255,y,width,&legacy));
+    }
+    puts("PASS per-font cursor patterns, custom glyph and text restoration");
 }
 static void timed_move(int x, int y, unsigned buttons, uint64_t ms)
 {
@@ -310,6 +353,34 @@ static void pointer_test(void)
     move_mouse(7, 8, 0);
     assert(mouse.connected && mouse.window == 4 && overlay.width == 4);
     assert(!resize_corner(3, cols-1, rows-1));
+    graphics_mode(3, 1);
+    assert(!canvas_mouse(3).inside); /* frame */
+    move_mouse(120, 88, 0);
+    move_mouse(120, 88, 0);
+    struct q9a_canvas_mouse m = canvas_mouse(3);
+    assert(m.inside && !canvas_mouse(0).inside);
+    assert(m.x == 154 && m.y == 95);
+    struct rect saved = windows[3].box;
+    unsigned mx = mouse.x, my = mouse.y;
+    windows[3].box.w = 40;
+    windows[3].box.h = 20;
+    mouse.x = (saved.x+20)*cw;
+    mouse.y = (saved.y+10)*ch;
+    struct q9a_canvas_mouse center = canvas_mouse(3);
+    assert(center.inside && center.x == 160 && center.y == 100);
+    mouse.y = (saved.y+inset())*ch;
+    assert(!canvas_mouse(3).inside); /* top letterbox */
+    windows[3].box = saved;
+    mouse.x = mx;
+    mouse.y = my;
+    move_mouse(0,0,1);
+    move_mouse(1,0,1);
+    move_mouse(-1,0,0);
+    assert(canvas_mouse(3).sequence == m.sequence+1);
+    assert(canvas_mouse(3).press_x == m.x && canvas_mouse(3).press_y == m.y);
+    move_mouse(-120,-88,0);
+    move_mouse(-120,-88,0);
+    graphics_mode(3, 0);
     unsigned initial = mouse.x;
     timed_move(16, 0, 0, 100);
     assert(mouse.x == initial + 16 && drawn_x == initial);
@@ -400,7 +471,7 @@ int main(int argc, char **argv)
             assert(windows[id].font == (200 + i) << 8);
         }
     }
-    assert(gp_used == 4 * 30400);
+    assert(gp_used == 4 * 81920);
     screen_mode(40);
     for (unsigned id = 0; id < 4; ++id)
         assert(font_view(windows[id].font).version == lookup(((200 + id) << 8) + 3)->version);
@@ -413,7 +484,7 @@ int main(int argc, char **argv)
             kill_buffer((200 + id) << 8);
         }
     }
-    assert(gp_used == 30400);
+    assert(gp_used == 81920);
     screen_mode(80);
     for (unsigned id = 1; id < WM_COUNT; ++id)
         windows[id].hidden = 1; /* Restore the single-shell startup layout. */
@@ -424,6 +495,10 @@ int main(int argc, char **argv)
     check_native_font(0, 8, 16);
     grid(80);
     redraw();
+    SEND(0, "\014\177\200\261\377");
+    assert(shadow[0][0].glyph==127 && shadow[0][1].glyph==128 &&
+           shadow[0][2].glyph==177 && shadow[0][3].glyph==255);
+    SEND(0, "\014");
     /* Reserved Level 2 buffer, split header, literal payload, per-window selection. */
     SEND(1, "\033\051\011\001\004\000");
     assert(lookup(0x901) && !font_view(0x901).bytes);
@@ -445,7 +520,7 @@ int main(int argc, char **argv)
     send(1, legacy + 1023, 1);
     assert(!pixels[0][offset_x] && pixels[0][offset_x + 11] == 0xffffff);
     SEND(0, "\033\052\011\000");
-    assert(!lookup(0x901) && gp_used == 30400);
+    assert(!lookup(0x901) && gp_used == 81920);
     SEND(0, "\033\072\000\000\014");
     SEND(1, "\033\072\000\000");
     SEND(1, "\033\053\011\001\005\000\010\000\010\000\003\033\015\000");
@@ -558,6 +633,17 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; i++)
         procedure(argv[i]);
     level2_test();
+    SEND(0, "\033\140\000\340\240\040\377\033\141\001\121\043\020\377");
+    assert(windows[0].palette[0] == 0xe0a020 && windows[0].background[1] == 0x512310);
+    assert(windows[0].background[0] != 0xe0a020 && windows[1].palette[0] != 0xe0a020);
+    SEND(0, "\033\060");
+    assert(windows[0].background[1] == defaults[1]);
+    SEND(0, "\005\042\261");
+    assert(windows[0].cursor == 0xb2 && !windows[1].cursor);
+    SEND(0, "\005\040");
+    assert(!windows[0].visible && windows[0].cursor == 0xb2);
+    SEND(0, "\005\041");
+    assert(windows[0].visible && windows[0].cursor == 0xb2);
     pointer_test();
     pointer_overlap_test();
     desktop_test();

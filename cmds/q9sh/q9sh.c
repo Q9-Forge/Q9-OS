@@ -751,6 +751,9 @@ static long start(Q9SH_State *st, char *name, char *args)
     err = mod;
     // PATH
     path = env_get(st, "PATH");
+#ifdef Q9SH_Q9_RUNTIME
+    if (!path) path = "/dd/scripts";
+#endif
     while (mod == -(long)Q9_ERR_PNNF && proc < 0 && path != 0 && *path != 0 &&
            *name != '/') {
         n = 0;

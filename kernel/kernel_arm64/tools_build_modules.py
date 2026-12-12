@@ -187,7 +187,7 @@ if pi400:
     if descriptor['port']==1:
         defaults=json.loads((here/'pi400/native/windows.json').read_text())
         # Extra numbered descriptors default to cells of the 5 by 4 overview.
-        for unit in range(5,21):
+        for unit in range(5,8):
             x,y=(unit-1)%5,(unit-1)//5
             defaults[f'w{unit}']=dict(defaults['w2'],x=x*128//5,y=y*12,
                                       width=(x+1)*128//5-x*128//5,height=12)
@@ -263,7 +263,7 @@ if pi400:
         pos = 0
         group = data[2] if len(data) >= 3 else 0
         for slot, (width, height) in enumerate(((8, 16), (12, 32), (24, 32)), 1):
-            size = 95 * height * (width // 4)
+            size = 256 * height * (width // 4)
             header = struct.pack('>5B3H', 27, 0x2b, group, slot, 0x85, width, height, size)
             if not group or not data.startswith(header, pos):
                 raise SystemExit('invalid GPLoad header in '+font.name)
@@ -328,6 +328,6 @@ assembly += ['.global q9a_boot_info', 'q9a_boot_info:', '.quad 0x5141424f4f54303
 for obsolete in folder.glob('*.mod'):
     if obsolete.stem not in built_names: obsolete.unlink()
 (out/'bootmodules.S').write_text('\n'.join(assembly)+'\n')
-print(f'Built {len(programs)} ARM64 Q9 boot modules; staged {len(disk_commands)} disk commands and {len(procedures)} procedures in {out / "rootfs/DD/CMDS"}')
+print(f'Built {len(programs)} ARM64 Q9 boot modules; staged {len(disk_commands)} disk commands and {len(procedures)} procedures under {out / "rootfs/DD"}')
 
 (out/'bootmodules.json').write_text(json.dumps([name for name, _ in programs], indent=2)+'\n')

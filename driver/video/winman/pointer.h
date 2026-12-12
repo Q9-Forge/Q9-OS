@@ -57,6 +57,28 @@ static int pointer_grid(void)
     return 1;
 }
 enum { LEFT_EDGE=1, RIGHT_EDGE=2, TOP_EDGE=4, BOTTOM_EDGE=8 };
+/* Grid-relative mouse coordinates exclude the physical display margins. */
+static struct q9a_canvas_mouse canvas_mouse(unsigned id)
+{
+    struct window *w = &windows[id];
+    struct q9a_canvas_mouse m = {0,0,0,0,w->press_sequence,w->press_x,w->press_y};
+    if (!mouse.connected || !surfaces[id].mode || !shown(id) || !pointer_grid() ||
+        target_at_pointer() != id || drag != WM_COUNT)
+        return m;
+    unsigned pad = inset();
+    unsigned bw = (w->box.w-2*pad)*cw, bh = (w->box.h-2*pad)*ch, vw, vh;
+    wm_fit_canvas(bw, bh, &vw, &vh);
+    unsigned x = mouse.x - (w->box.x+pad)*cw - (bw-vw)/2;
+    unsigned y = mouse.y - (w->box.y+pad)*ch - (bh-vh)/2;
+    if (x < vw && y < vh) {
+        m.inside = 1;
+        m.x = x*WM_WIDTH/vw;
+        m.y = y*WM_HEIGHT/vh;
+        m.buttons = mouse.buttons;
+    }
+    return m;
+}
+
 static unsigned resize_corner(unsigned id, unsigned x, unsigned y)
 {
     if (layout!=CUSTOM || id>=units || windows[id].depth || windows[id].maximized)
@@ -247,6 +269,13 @@ static void poll_mouse(uint64_t now)
             unsigned task=y+1==rows ? task_at(x) : WM_COUNT;
             unsigned id=task<WM_COUNT ? task : target_at_pointer();
             if (id < WM_COUNT) {
+                /* Latch a press even when release is in the same USB poll. */
+                struct q9a_canvas_mouse m = canvas_mouse(id);
+                if (task == WM_COUNT && m.inside) {
+                    windows[id].press_x = m.x;
+                    windows[id].press_y = m.y;
+                    windows[id].press_sequence++;
+                }
                 select_window(id);
                 if (layout==CUSTOM && task==WM_COUNT)
                     title_press(id,x,y,now);

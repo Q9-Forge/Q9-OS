@@ -42,7 +42,7 @@ extern const uint8_t q9a_kernel_module[];
 static Q9X_Arena *arena;
 static Q9X_ModDir directory;
 #define INITIAL_MODULE_SLOTS 64U
-struct module_state { uint16_t explicit_links; uint8_t debit, pinned; };
+struct module_state { uint16_t explicit_links; uint8_t debit, pinned, resident; };
 static Q9X_ModDirEntry initial_modules[INITIAL_MODULE_SLOTS], *modules=initial_modules;
 static struct module_state initial_module_state[INITIAL_MODULE_SLOTS], *module_state=initial_module_state;
 static void *module_storage;

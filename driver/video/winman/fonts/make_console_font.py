@@ -1,6 +1,8 @@
 """Regenerate a display stream with Pillow. Builds use the checked-in .fnt files.
 
 Usage: python3 make_console_font.py path/to/font.ttf
+       python3 make_console_font.py --refresh-extended
+Set NITROS9_ROOT to the NitrOS-9 checkout for the extended WildBits glyphs.
 Sources under https://raw.githubusercontent.com/
   adobe-fonts/source-code-pro/release/TTF/SourceCodePro-Medium.ttf
   google/fonts/main/ofl/ibmplexmono/IBMPlexMono-SemiBold.ttf
@@ -9,6 +11,9 @@ Sources under https://raw.githubusercontent.com/
 """
 from hashlib import sha256
 from pathlib import Path
+import os
+import re
+import subprocess
 import struct
 import sys
 from PIL import Image, ImageDraw, ImageFont
@@ -20,21 +25,72 @@ faces = {
     'd3c38e55c78f5b0f28009fddba4834ec503278936a5986032424c9bd2d23aa46': ('plex', 202, 144, 111),
     'cf4de751ada78ceac033dbe16a687742939995b77bc2a052ae17a4957958594d': ('vt323', 203, 120, 92),
 }
-path = Path(sys.argv[1])
-name, group, cell, baseline = faces[sha256(path.read_bytes()).hexdigest()]
-font = ImageFont.truetype(str(path), 120)
-advance = round(font.getlength('M'))
-with Path(__file__).with_name(name + '.fnt').open('wb') as out:
+# Keep all WildBits slots outside printable ASCII, including control pictures.
+def banner_font():
+    repo = Path(os.getenv("NITROS9_ROOT", Path(__file__).resolve().parents[6]/"coco-shelf/nitros9"))
+    pin = "bac9811b4e937f130d8aa30a2b8e453a3dcdc8fb"
+    data = subprocess.check_output(["git", "-C", repo, "show",
+                                    pin+":level1/wildbits/sys/fonts/bannerfont.asm"])
+    rows = dict(re.findall(rb"^L([0-9A-F]{4}) +fcb +([$,0-9A-F]+)", data, re.M))
+    glyphs = [bytes.fromhex(rows[b"%04X" % (8*i)].replace(b"$", b"").replace(b",", b"").decode())
+              for i in range(256)]
+    if any(len(g) != 8 for g in glyphs):
+        raise ValueError("Invalid WildBits font")
+    return glyphs
+
+
+def ascii_glyph(code, width, height):
+    image = Image.new('L', (advance, cell))
+    ImageDraw.Draw(image).text((0, baseline), chr(code), font=font, fill=255, anchor='ls')
+    ink = min(width, 20)
+    sample = image.resize((ink, height), Image.Resampling.LANCZOS)
+    image = Image.new('L', (width, height))
+    image.paste(sample, ((width - ink) // 2, 0))
+    for y in range(height):
+        yield sum(min(3, (image.getpixel((x, y)) + 42) // 80) << (2*x) for x in range(width))
+
+
+def build(name, group, refresh):
+    path = Path(__file__).with_name(name + '.fnt')
+    old = path.read_bytes() if refresh else None
+    pos = 0
+    out = bytearray()
     for slot, (width, height) in enumerate(((8, 16), (12, 32), (24, 32)), 1):
         stride = width // 4
-        out.write(struct.pack('>5B3H', 27, 0x2b, group, slot, 0x85, width, height, 95 * stride * height))
-        for code in range(32, 127):
-            image = Image.new('L', (advance, cell))
-            ImageDraw.Draw(image).text((0, baseline), chr(code), font=font, fill=255, anchor='ls')
-            ink = min(width, 20)
-            sample = image.resize((ink, height), Image.Resampling.LANCZOS)
-            image = Image.new('L', (width, height))
-            image.paste(sample, ((width - ink) // 2, 0))
-            for y in range(height):
-                bits = sum(min(3, (image.getpixel((x, y)) + 42) // 80) << (2*x) for x in range(width))
-                out.write(bits.to_bytes(stride, 'little'))
+        size = stride * height
+        header = struct.pack('>5B2H', 27, 0x2b, group, slot, 0x85, width, height)
+        out += header + struct.pack('>H', 256 * size)
+        if refresh:
+            length = struct.unpack_from('>H', old, pos+9)[0]
+            if not old.startswith(header, pos) or length not in (95*size, 256*size):
+                raise ValueError(path)
+            pos += 11
+            start = pos + (32*size if length == 256*size else 0)
+            pos += length
+        for code, glyph in enumerate(banner):
+            if 32 <= code <= 126:
+                if refresh:
+                    offset = start + (code-32)*size
+                    out += old[offset:offset+size]
+                    continue
+                rows = ascii_glyph(code, width, height)
+            else:
+                rows = (sum(3 << (2*x) for x in range(width)
+                            if glyph[y*8//height] & (128 >> (x*8//width))) for y in range(height))
+            for bits in rows:
+                out += bits.to_bytes(stride, 'little')
+    if refresh and pos != len(old):
+        raise ValueError(path)
+    path.write_bytes(out)
+
+
+banner = banner_font()
+if sys.argv[1:] == ['--refresh-extended']:
+    for name, group, _, _ in faces.values():
+        build(name, group, True)
+else:
+    path = Path(sys.argv[1])
+    name, group, cell, baseline = faces[sha256(path.read_bytes()).hexdigest()]
+    font = ImageFont.truetype(str(path), 120)
+    advance = round(font.getlength('M'))
+    build(name, group, False)

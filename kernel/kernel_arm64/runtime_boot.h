@@ -85,6 +85,7 @@ void q9a_start_runtime(Q9X_Arena *memory, uint64_t started, uint64_t frequency,
     if (spawn(startup[0], startup[1], &initial, 0) < 0) {
         q9a_puts("Q9 ARM64: cannot start init program\r\n"); q9a_kernel_fault();
     }
+    initial_console_attached = 1;
     start_ticker();
     if (!(init_config.compat&4)) {
         int error=set_wall(0,1,0,0);

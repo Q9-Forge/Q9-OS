@@ -100,7 +100,8 @@ static int attach_for_open(struct state *s,const char *pathname,char *resolved,i
             q9a_char_init select=(q9a_char_init)(uintptr_t)(driver.image+driver.entry);
             int rc=select(0,0,&config.device,0,&env);
             if(!rc && instance.name[0]) {
-                /* The selector supplies identity. SCF still copies the template's options. */
+                /* The selector owns the name and port. Attach only a registered
+                   descriptor, with the same lifetime as any other device. */
                 if(instance.name[0]!='/' || !instance.name[1] || instance.name[32]) goto invalid;
                 for(unsigned j=1;instance.name[j];j++) {
                     char ch=instance.name[j];
@@ -108,14 +109,22 @@ static int attach_for_open(struct state *s,const char *pathname,char *resolved,i
                 }
                 memcpy(name,instance.name,sizeof name);
                 memcpy(resolved,name,sizeof name);
+                deps->unlink_module(deps->module_context,&driver);
+                driver=(struct q9a_module_view){0};
                 if(console_named(s,name)) {
-                    deps->unlink_module(deps->module_context,&driver);
                     deps->unlink_module(deps->module_context,&descriptor);
                     return 0;
                 }
-                config.device.port=instance.port;
-                deps->unlink_module(deps->module_context,&driver);
-                driver=(struct q9a_module_view){0};
+                /* A previous attachment may have left a resident descriptor. */
+                struct q9a_module_view selected={0};
+                rc=deps->link_module(deps->module_context,name+1,15,&selected);
+                if(rc==-221 && deps->create_descriptor)
+                    rc=deps->create_descriptor(deps->module_context,&descriptor,&instance,&selected);
+                deps->unlink_module(deps->module_context,&descriptor);
+                if(rc) return rc;
+                descriptor=selected;
+                if(!q9a_descriptor_parse(&descriptor,&config) || config.count ||
+                   config.device.mode!=3 || config.device.port!=instance.port) goto invalid;
             } else {
                 if(!rc) {
                     if(index>=config.count) goto invalid;

@@ -5,6 +5,12 @@
 /* Character spans are consumed synchronously. No pointers survive a blit. */
 enum { WM_COLS = 128, WM_ROWS = 48, WM_BASE = 20, WM_COUNT = 24, WM_ACROSS = 5, WM_DOWN_COUNT = 4 };
 enum { WM_WIDTH = 320, WM_HEIGHT = 200 };
+/* Share the exact integer letterboxing rules between input and rendering. */
+static inline void wm_fit_canvas(unsigned width, unsigned height, unsigned *vw, unsigned *vh)
+{
+    *vw = width * 3 > height * 4 ? height * 4 / 3 : width;
+    *vh = height * 4 > width * 3 ? width * 3 / 4 : height;
+}
 /* Destination and clip in grid cells. Dirty source bounds are half-open. */
 struct wm_raster {
     unsigned x, y, w, h;
@@ -24,13 +30,15 @@ struct wm_pointer {
 };
 struct wm_font_view {
     const uint8_t *bytes;
-    unsigned width, height, format, version;
+    unsigned width, height, format, version, glyphs;
 };
 struct wm_span {
     unsigned x, y, count;
     const struct wm_cell *cells;
     const uint32_t *palette;
     struct wm_font_view font;
+    const uint32_t *background;
+    unsigned cursor; /* zero for underline, otherwise 1 + font character */
 };
 enum { WM_UNDERLINE = 1, WM_CURSOR = 2, WM_BLINK = 4, WM_BOLD = 128 };
 /* Border segments connect the center of a cell to its edges. */

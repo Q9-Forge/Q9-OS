@@ -80,6 +80,9 @@ static int install_file(const char *header)
     if(equal(target,"q9boot") || equal(target,"q9pi400.img")) { copy(parent,"/dd");copy(name,target); }
     else if(target[0]=='C'&&target[1]=='M'&&target[2]=='D'&&target[3]=='S'&&target[4]=='/'&&component(target+5,len-5)) {
         copy(parent,"/dd/CMDS");copy(name,target+5);
+    } else if(len>8 && target[0]=='S' && target[1]=='C' && target[2]=='R' && target[3]=='I' &&
+              target[4]=='P' && target[5]=='T' && target[6]=='S' && target[7]=='/' && component(target+8,len-8)) {
+        copy(parent,"/dd/SCRIPTS");copy(name,target+8);
     } else if(len>9 && target[0]=='G' && target[1]=='A' && target[2]=='M' &&
               target[3]=='E' && target[4]=='S' && target[5]=='/' &&
               ((equal(target+len-3,".z3") && component(target+6,len-9)) ||
@@ -105,7 +108,7 @@ static int install_file(const char *header)
     copy(leaf_temp,name);append(leaf_temp,".new");copy(leaf_old,name);append(leaf_old,".old");
     copy(temp,dest);append(temp,".new");copy(old,dest);append(old,".old");
     dir=(int)call(Q9A_I_OPEN,(uintptr_t)parent,1|Q9A_MODE_DIR).value;
-    if(dir==-216 && (equal(parent,"/dd/SYS") || equal(parent,"/dd/SYS/CURSORS") || equal(parent,"/dd/SYS/FONTS") || equal(parent,"/dd/GAMES"))) {
+    if(dir==-216 && (equal(parent,"/dd/SYS") || equal(parent,"/dd/SYS/CURSORS") || equal(parent,"/dd/SYS/FONTS") || equal(parent,"/dd/SCRIPTS") || equal(parent,"/dd/GAMES"))) {
         if(call4(Q9A_I_MAKDIR,(uintptr_t)parent,2,0x333,0).value) goto out;
         dir=(int)call(Q9A_I_OPEN,(uintptr_t)parent,1|Q9A_MODE_DIR).value;
     }
