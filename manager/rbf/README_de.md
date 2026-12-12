@@ -16,3 +16,5 @@ und Datenträgeraufbau stehen in [docs/abi_de.md](docs/abi_de.md).
 | `build.sh` | Bau mit der QCC-Kette (Modul `build/rbf`, Besitzer 0.0) |
 
 Test: `manager/tests/run_io_chain_test.sh` (Emulator, zusammen mit scf und den Treibern).
+
+Der 32-Bit-Manager erkennt außerdem OS-9000-RBF mit 512-Byte-Blöcken und unterstützt es derzeit nur lesend. Schreiboperationen werden abgewiesen; Verzeichniseinträge behalten ihr natives 64-Byte-Format; Q9-Tools `dir` unterstützt beide Formate. Der 68k-Manager bleibt unverändert. Details und Hosttests: [common/README.md](common/README.md).

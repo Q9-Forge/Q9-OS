@@ -55,7 +55,8 @@ typedef struct {
     uint32_t dd_dir;                    // volume root directory FD LSN
     uint8_t fd_att;                     // cached FD_ATT
     uint8_t is_dir;                     // 1 if directory
-    uint8_t pad[2];
+    uint8_t disk_format;                // 0 classic RBF, 1 OS-9000 little endian
+    uint8_t pad;
 } Q9RBFX_PathDesc;
 
 uint32_t q9rbfx_drv_initcall(void *entry, void *drv_globals);

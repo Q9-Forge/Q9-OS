@@ -1,0 +1,294 @@
+/* OS-9000 write primitives. Included by q9rbf.c after the read helpers. */
+#ifndef Q9_RBF_OS9000_WRITE_H
+#define Q9_RBF_OS9000_WRITE_H
+
+/* This first-stage implementation is deliberately not wired into dispatch.
+ * It is exercised with file-backed tests before volume writes are enabled. */
+static uint32_t os9k_store_fd(Q9RBFX_PathDesc *pd, uint32_t lsn, uint8_t *fd)
+{
+    uint32_t parity = 0xffffffffU, off;
+    q9_putle32(fd, 4U, 0U);
+    for (off = 0U; off < Q9RBF_SEC_SIZE; off += 4U) parity ^= q9_getle32(fd, off);
+    q9_putle32(fd, 4U, parity);
+    return sec_write(pd->com.dev, lsn, fd);
+}
+
+/* Resolve an already allocated file block. Continuation blocks are read but
+ * never changed by this helper. */
+static uint32_t os9k_map_block(Q9RBFX_PathDesc *pd, uint32_t fd_lsn,
+                               uint32_t logical, uint32_t *physical)
+{
+    q9_rbf_volume volume = os9k_volume(pd);
+    q9_rbf_fd info;
+    uint8_t fd[Q9RBF_SEC_SIZE];
+    uint32_t current = fd_lsn, chain = 0U, err, i;
+    if (!current || current >= volume.blocks) return ERR_PARAM;
+    err = sec_read(pd->com.dev, current, fd);
+    if (err != ERR_OK) return err;
+    if (q9_rbf_decode_fd(&volume, fd, sizeof(fd), &info) || info.inline_data) return ERR_PARAM;
+    for (;;) {
+        for (i = 0U; i < (Q9RBF_SEC_SIZE - 56U) / 8U; ++i) {
+            uint32_t start, count;
+            if (q9_rbf_decode_segment(&volume, fd, sizeof(fd), i, &start, &count)) return ERR_PARAM;
+            if (!count) break;
+            if (logical < count) { *physical = start + logical; return ERR_OK; }
+            logical -= count;
+        }
+        current = q9_getle32(fd, Q9RBF_SEC_SIZE - 4U);
+        if (!current || current == fd_lsn) return ERR_EOF;
+        if (current >= volume.blocks || ++chain >= volume.blocks) return ERR_PARAM;
+        err = sec_read(pd->com.dev, current, fd);
+        if (err != ERR_OK) return err;
+    }
+}
+
+/* Locate the bitmap through its file descriptor rather than assuming physical
+ * contiguity. Its size must cover the entire advertised volume. */
+static uint32_t os9k_bitmap_block(Q9RBFX_PathDesc *pd, uint32_t index, uint32_t *physical)
+{
+    q9_rbf_volume volume = os9k_volume(pd);
+    q9_rbf_fd info;
+    uint8_t fd[Q9RBF_SEC_SIZE];
+    uint32_t err = sec_read(pd->com.dev, pd->dd_map, fd);
+    if (err != ERR_OK) return err;
+    if (q9_rbf_decode_fd(&volume, fd, sizeof(fd), &info) || info.directory || info.inline_data ||
+        info.size < (pd->dd_tot / 8U + ((pd->dd_tot & 7U) != 0U))) return ERR_PARAM;
+    return os9k_map_block(pd, pd->dd_map, index, physical);
+}
+
+static uint32_t os9k_bitmap_change(Q9RBFX_PathDesc *pd, uint32_t block, int used)
+{
+    uint8_t map[Q9RBF_SEC_SIZE];
+    uint32_t map_lsn, byte = block / 8U, err;
+    uint8_t mask;
+    if (!block || block >= pd->dd_tot) return ERR_PARAM;
+    err = os9k_bitmap_block(pd, byte / Q9RBF_SEC_SIZE, &map_lsn);
+    if (err != ERR_OK) return err;
+    err = sec_read(pd->com.dev, map_lsn, map);
+    if (err != ERR_OK) return err;
+    mask = (uint8_t)(0x80U >> (block & 7U));
+    if (!!(map[byte % Q9RBF_SEC_SIZE] & mask) == !!used) return ERR_PARAM;
+    if (used) map[byte % Q9RBF_SEC_SIZE] |= mask;
+    else map[byte % Q9RBF_SEC_SIZE] &= (uint8_t)~mask;
+    return sec_write(pd->com.dev, map_lsn, map);
+}
+
+static uint32_t os9k_alloc(Q9RBFX_PathDesc *pd, uint32_t *out)
+{
+    uint8_t map[Q9RBF_SEC_SIZE];
+    uint32_t map_index, maps = (pd->dd_tot / (Q9RBF_SEC_SIZE * 8U)) +
+                    ((pd->dd_tot % (Q9RBF_SEC_SIZE * 8U)) != 0U);
+    for (map_index = 0U; map_index < maps; ++map_index) {
+        uint32_t map_lsn, i, err = os9k_bitmap_block(pd, map_index, &map_lsn);
+        if (err != ERR_OK) return err;
+        err = sec_read(pd->com.dev, map_lsn, map);
+        if (err != ERR_OK) return err;
+        for (i = 0U; i < Q9RBF_SEC_SIZE; ++i) {
+            uint32_t bit;
+            if (map[i] == 0xffU) continue;
+            for (bit = 0U; bit < 8U; ++bit) {
+                uint32_t lsn = (map_index * Q9RBF_SEC_SIZE + i) * 8U + bit;
+                uint8_t mask = (uint8_t)(0x80U >> bit);
+                if (lsn >= pd->dd_tot) return ERR_FULL;
+                if (!lsn || (map[i] & mask)) continue;
+                map[i] |= mask;
+                err = sec_write(pd->com.dev, map_lsn, map);
+                if (err == ERR_OK) {
+                    *out = lsn;
+                } else {
+                    /* No descriptor can reference this unpublished block.
+                     * Undo the reservation if readback proves it was set.
+                     * Allocation and rollback require exclusive serialization. */
+                    uint8_t verify[Q9RBF_SEC_SIZE];
+                    if (sec_read(pd->com.dev, map_lsn, verify) == ERR_OK &&
+                        (verify[i] & mask) != 0U)
+                        (void)os9k_bitmap_change(pd, lsn, 0);
+                }
+                return err;
+            }
+        }
+    }
+    return ERR_FULL;
+}
+
+/* Append a block to a single-descriptor file. Existing multi-FD and inline
+ * files are rejected here until their update paths are implemented. */
+static uint32_t os9k_append_block(Q9RBFX_PathDesc *pd, uint32_t fd_lsn, uint32_t *out)
+{
+    q9_rbf_volume volume = os9k_volume(pd);
+    q9_rbf_fd info;
+    uint8_t fd[Q9RBF_SEC_SIZE], old_fd[Q9RBF_SEC_SIZE], check[Q9RBF_SEC_SIZE];
+    uint32_t err, next, i, slot = 0xffffffffU, previous = 0xffffffffU, lsn;
+    err = sec_read(pd->com.dev, fd_lsn, fd);
+    if (err != ERR_OK) return err;
+    if (q9_rbf_decode_fd(&volume, fd, sizeof(fd), &info) || info.inline_data) return ERR_PARAM;
+    for (i = 0U; i < Q9RBF_SEC_SIZE; ++i) old_fd[i] = fd[i];
+    next = q9_getle32(fd, Q9RBF_SEC_SIZE - 4U);
+    if (next != 0U && next != fd_lsn) return ERR_UNKSVC;
+    for (i = 0U; i < (Q9RBF_SEC_SIZE - 56U) / 8U; ++i) {
+        uint32_t start, count;
+        if (q9_rbf_decode_segment(&volume, fd, sizeof(fd), i, &start, &count)) return ERR_PARAM;
+        if (!count) { slot = i; break; }
+        previous = i;
+    }
+    if (slot == 0xffffffffU) return ERR_FULL;
+    err = os9k_alloc(pd, &lsn);
+    if (err != ERR_OK) return err;
+    zero_mem(check, sizeof(check));
+    err = sec_write(pd->com.dev, lsn, check);
+    if (err != ERR_OK) {
+        (void)os9k_bitmap_change(pd, lsn, 0);
+        return err;
+    }
+    if (previous != 0xffffffffU) {
+        uint32_t off = 48U + previous * 8U;
+        uint32_t start = q9_getle32(fd, off), count = q9_getle32(fd, off + 4U);
+        if (start + count == lsn && count != 0xffffffffU) {
+            q9_putle32(fd, off + 4U, count + 1U);
+            goto store_descriptor;
+        }
+    }
+    q9_putle32(fd, 48U + slot * 8U, lsn);
+    q9_putle32(fd, 52U + slot * 8U, 1U);
+store_descriptor:
+    err = os9k_store_fd(pd, fd_lsn, fd);
+    if (err == ERR_OK) {
+        *out = lsn;
+    } else if (sec_read(pd->com.dev, fd_lsn, check) == ERR_OK) {
+        /* The caller must serialize allocation and FD updates. Only the exact
+         * old descriptor proves the block is not referenced. If readback is
+         * new, torn, or unavailable, leave it reserved for later recovery. */
+        for (i = 0U; i < Q9RBF_SEC_SIZE && check[i] == old_fd[i]; ++i) {}
+        if (i == Q9RBF_SEC_SIZE) (void)os9k_bitmap_change(pd, lsn, 0);
+    }
+    return err;
+}
+
+/* Move an inline file into an ordinary data block before it grows past the
+ * inline area. Caller serializes FD and allocation changes. */
+static uint32_t os9k_expand_inline(Q9RBFX_PathDesc *pd, uint32_t fd_lsn,
+                                   uint8_t *fd, uint32_t size)
+{
+    uint8_t old_fd[Q9RBF_SEC_SIZE], data[Q9RBF_SEC_SIZE];
+    uint32_t i, block, err;
+    if (size > Q9RBF_SEC_SIZE - 56U) return ERR_PARAM;
+    for (i = 0U; i < Q9RBF_SEC_SIZE; ++i) old_fd[i] = fd[i];
+    err = os9k_alloc(pd, &block);
+    if (err != ERR_OK) return err;
+    zero_mem(data, sizeof(data));
+    for (i = 0U; i < size; ++i) data[i] = fd[48U + i];
+    err = sec_write(pd->com.dev, block, data);
+    if (err != ERR_OK) {
+        (void)os9k_bitmap_change(pd, block, 0);
+        return err;
+    }
+    for (i = 48U; i < Q9RBF_SEC_SIZE - 8U; ++i) fd[i] = 0U;
+    q9_putle32(fd, 8U, q9_getle32(fd, 8U) & ~0x10000U);
+    q9_putle32(fd, 48U, block);
+    q9_putle32(fd, 52U, 1U);
+    err = os9k_store_fd(pd, fd_lsn, fd);
+    if (err != ERR_OK && sec_read(pd->com.dev, fd_lsn, data) == ERR_OK) {
+        for (i = 0U; i < Q9RBF_SEC_SIZE && data[i] == old_fd[i]; ++i) {}
+        if (i == Q9RBF_SEC_SIZE) (void)os9k_bitmap_change(pd, block, 0);
+    }
+    return err;
+}
+
+/* Write sequentially to a non-inline single-FD file; sparse seeks and FD
+ * continuation mutation are rejected. Returns the successfully written size. */
+static uint32_t os9k_write_at(Q9RBFX_PathDesc *pd, uint32_t fd_lsn, uint32_t pos,
+                              const uint8_t *src, uint32_t count, uint32_t *actual)
+{
+    q9_rbf_volume volume = os9k_volume(pd);
+    q9_rbf_fd info;
+    uint8_t fd[Q9RBF_SEC_SIZE], data[Q9RBF_SEC_SIZE];
+    uint32_t err, next, done = 0U;
+    *actual = 0U;
+    if (!fd_lsn || fd_lsn >= volume.blocks || count > 0xffffffffU - pos) return ERR_PARAM;
+    err = sec_read(pd->com.dev, fd_lsn, fd);
+    if (err != ERR_OK) return err;
+    if (q9_rbf_decode_fd(&volume, fd, sizeof(fd), &info)) return ERR_PARAM;
+    next = q9_getle32(fd, Q9RBF_SEC_SIZE - 4U);
+    if (next != 0U && next != fd_lsn) return ERR_UNKSVC;
+    if (pos > info.size) return ERR_PARAM;
+    if (info.inline_data) {
+        uint32_t i;
+        if (pos + count <= Q9RBF_SEC_SIZE - 56U) {
+            for (i = 0U; i < count; ++i) fd[48U + pos + i] = src[i];
+            if (pos + count > info.size) q9_putle32(fd, 20U, pos + count);
+            if (!count) return ERR_OK;
+            err = os9k_store_fd(pd, fd_lsn, fd);
+            if (err == ERR_OK) *actual = count;
+            return err;
+        }
+        err = os9k_expand_inline(pd, fd_lsn, fd, info.size);
+        if (err != ERR_OK) return err;
+    }
+    while (done < count) {
+        uint32_t lsn, off = (pos + done) % Q9RBF_SEC_SIZE;
+        uint32_t logical = (pos + done) / Q9RBF_SEC_SIZE;
+        uint32_t n = Q9RBF_SEC_SIZE - off, i;
+        if (n > count - done) n = count - done;
+        err = os9k_map_block(pd, fd_lsn, logical, &lsn);
+        if (err == ERR_EOF) err = os9k_append_block(pd, fd_lsn, &lsn);
+        if (err != ERR_OK) { *actual = done; return err; }
+        err = sec_read(pd->com.dev, lsn, data);
+        if (err != ERR_OK) { *actual = done; return err; }
+        for (i = 0U; i < n; ++i) data[off + i] = src[done + i];
+        err = sec_write(pd->com.dev, lsn, data);
+        if (err != ERR_OK) { *actual = done; return err; }
+        done += n;
+        if (pos + done > info.size) {
+            err = sec_read(pd->com.dev, fd_lsn, fd);
+            if (err != ERR_OK) { *actual = done; return err; }
+            q9_putle32(fd, 20U, pos + done);
+            err = os9k_store_fd(pd, fd_lsn, fd);
+            if (err != ERR_OK) { *actual = done; return err; }
+            info.size = pos + done;
+        }
+    }
+    *actual = done;
+    return ERR_OK;
+}
+
+/* Add one native 64-byte entry. The caller must hold the volume lock across
+ * lookup and insertion, and must already have initialized the child FD. */
+static uint32_t os9k_dir_insert(Q9RBFX_PathDesc *pd, uint32_t parent,
+                                const char *name, uint32_t len, uint32_t child)
+{
+    q9_rbf_volume volume = os9k_volume(pd);
+    q9_rbf_fd info;
+    uint8_t fd[Q9RBF_SEC_SIZE], entry[64];
+    uint32_t i, pos, actual, found, err, slot = 0xffffffffU;
+    if (!name || !len || len > 43U || !child || child >= volume.blocks ||
+        (len == 1U && name[0] == '.') ||
+        (len == 2U && name[0] == '.' && name[1] == '.')) return ERR_BPNAM;
+    for (i = 0U; i < len; ++i) {
+        uint8_t c = (uint8_t)name[i];
+        if (c < 33U || c >= 127U || c == '/' || c == '\\') return ERR_BPNAM;
+    }
+    err = sec_read(pd->com.dev, child, fd);
+    if (err != ERR_OK) return err;
+    if (q9_rbf_decode_fd(&volume, fd, sizeof(fd), &info)) return ERR_PARAM;
+    err = sec_read(pd->com.dev, parent, fd);
+    if (err != ERR_OK) return err;
+    if (q9_rbf_decode_fd(&volume, fd, sizeof(fd), &info) || !info.directory || info.size % 64U)
+        return ERR_PARAM;
+    if (info.size > 0xffffffffU - 64U) return ERR_FULL;
+    err = os9k_dir_find(pd, parent, name, len, &found);
+    if (err == ERR_OK) return ERR_CEF;
+    if (err != ERR_PNNF) return err;
+    for (pos = 0U; pos < info.size; pos += 64U) {
+        err = os9k_read_at(pd, parent, pos, entry, sizeof(entry), &actual);
+        if (err != ERR_OK || actual != sizeof(entry)) return err != ERR_OK ? err : ERR_PARAM;
+        if (!entry[0]) { slot = pos; break; }
+    }
+    if (slot == 0xffffffffU) slot = info.size;
+    zero_mem(entry, sizeof(entry));
+    for (i = 0U; i < len; ++i) entry[i] = (uint8_t)name[i];
+    q9_putle32(entry, 60U, child);
+    err = os9k_write_at(pd, parent, slot, entry, sizeof(entry), &actual);
+    if (err != ERR_OK) return err;
+    return actual == sizeof(entry) ? ERR_OK : ERR_PARAM;
+}
+#endif

@@ -16,3 +16,5 @@ path options that programs read with `SS_Opt`. The driver interface and the disk
 | `build.sh` | build with the QCC chain (module `build/rbf`, owner 0.0) |
 
 Test: `manager/tests/run_io_chain_test.sh` (emulator, together with scf and the drivers).
+
+The 32-bit manager also recognizes OS-9000 RBF with 512-byte blocks, currently read-only. Write operations are rejected and directory entries retain their native 64-byte format, which Q9-Tools `dir` supports. The 68k manager is unchanged. Details and host tests: [common/README.md](common/README.md).

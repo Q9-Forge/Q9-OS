@@ -42,9 +42,10 @@ cflags="$target -std=c11 -O2 -ffreestanding -fpie -fvisibility=hidden -fno-jump-
 
 "$cc" $target -I"$here" -I"$common" -I"$repo/include" -c "$here/q9rbf_x86_entry.S" -o "$OUT/entry.o"
 "$cc" $cflags -c "$common/q9rbf.c" -o "$OUT/q9rbf.o"
+"$cc" $cflags -c "$repo/manager/rbf/common/rbf_format.c" -o "$OUT/rbf_format.o"
 
 "$LD" -m elf_i386 -static -T "$here/q9rbf_x86.ld" --emit-relocs \
-    -o "$OUT/rbf.elf" "$OUT/entry.o" "$OUT/q9rbf.o"
+    -o "$OUT/rbf.elf" "$OUT/entry.o" "$OUT/q9rbf.o" "$OUT/rbf_format.o"
 if llvm-readelf -r "$OUT/rbf.elf" | grep -E "R_386_(32|RELATIVE|GLOB_DAT|JUMP_SLOT|GOT32|GOT32X) " ; then
     echo "q9rbf_x86: absolute relocations or GOT entries found" >&2
     exit 1
