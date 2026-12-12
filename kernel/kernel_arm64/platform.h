@@ -4,6 +4,7 @@
  * inside the first 16 MiB of RAM (Q9A_RESERVED_END), which the kernel never
  * allocates. */
 #ifdef Q9A_BOARD_PI400
+#define Q9A_IDENTITY_BLOCK_SIZE 0x00200000
 #define Q9A_RAM_BASE 0x00000000
 #define Q9A_BOOT_ADDRESS 0x00080000
 #define Q9A_BOOT_POOL_ADDRESS 0x00100000

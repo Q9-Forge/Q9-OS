@@ -8,6 +8,7 @@ struct state {
     struct q9a_scf_lu_options unit;
     struct path paths[64];
     unsigned char redraw[64];
+    unsigned char output[1024];
     unsigned int skip_lf, reader;
 };
 _Static_assert(sizeof(struct path) == 832, "descriptor path allocation size");
@@ -15,14 +16,24 @@ _Static_assert(sizeof(struct state) <= Q9A_SCF_STATE_SIZE, "SCF state capacity")
 static void copy(void *destination, const void *source, size_t count)
 { unsigned char *d = destination; const unsigned char *s = source; while (count--) *d++ = *s++; }
 static void byte(struct state *s, unsigned char c) { s->driver.write(s->driver.state, c); }
-static void formatted(struct state *s, struct path *p, unsigned char c)
+/* Only WritLn uses staging. Echo and byte-only devices remain immediate. */
+static void emit(struct state *s, unsigned char c, unsigned *used)
+{
+    if (!used) { byte(s,c); return; }
+    s->output[(*used)++] = c;
+    if (*used == sizeof(s->output)) {
+        s->driver.write_span(s->driver.state,s->output,*used);
+        *used = 0;
+    }
+}
+static void formatted(struct state *s, struct path *p, unsigned char c, unsigned *used)
 {
     const struct q9a_scf_path_options *o = &p->options;
     if (o->pd_case && c >= 'a' && c <= 'z') c -= 'a'-'A';
-    byte(s, c);
+    emit(s, c, used);
     if (c == o->pd_eorch) {
-        if (o->pd_alf) byte(s, 10);
-        for (unsigned int i = 0; i < o->pd_nulls; i++) byte(s, 0);
+        if (o->pd_alf) emit(s, 10, used);
+        for (unsigned int i = 0; i < o->pd_nulls; i++) emit(s, 0, used);
         p->options.pd_col = 0;
     } else p->options.pd_col++;
 }
@@ -85,7 +96,7 @@ static int read_path(void *ctx, unsigned int path, void *buffer, unsigned int co
                 else {
                     unsigned int erase = map->func_code == Q9A_EDIT_DELINE ? p->length : p->length ? 1 : 0;
                     if (erase && o->pd_echo && map->func_code == Q9A_EDIT_DELINE && !o->pd_delete) {
-                        formatted(s, p, o->pd_eorch); p->length = 0; continue;
+                        formatted(s, p, o->pd_eorch, 0); p->length = 0; continue;
                     }
                     while (erase--) {
                         p->length--;
@@ -101,7 +112,7 @@ static int read_path(void *ctx, unsigned int path, void *buffer, unsigned int co
             continue;
         }
         p->line[p->length++] = (unsigned char)c;
-        if (o->pd_echo) formatted(s, p, (unsigned char)c);
+        if (o->pd_echo) formatted(s, p, (unsigned char)c, 0);
         if (c == o->pd_eorch || p->length >= count) { s->reader=0; return deliver(p, out, count); }
     }
 }
@@ -115,11 +126,21 @@ static int write_path(void *ctx, unsigned int path, const void *buffer, unsigned
     if (count) for (unsigned int i=0;i<64;i++)
         if (s->paths[i].open && s->paths[i].length) s->redraw[i]=1;
     const unsigned char *bytes = buffer;
-    for (unsigned int i = 0; i < count; i++) {
-        if (line) formatted(s, p, bytes[i]); else byte(s, bytes[i]);
-        if (line && bytes[i] == p->options.pd_eorch) return (int)i + 1;
+    if (!line) {
+        if (s->driver.write_span) {
+            if (count) s->driver.write_span(s->driver.state, bytes, count);
+        } else for (unsigned i = 0; i < count; i++) byte(s, bytes[i]);
+        return (int)count;
     }
-    return (int)count;
+    unsigned used = 0, consumed = 0;
+    unsigned *batch = s->driver.write_span ? &used : 0;
+    while (consumed < count) {
+        unsigned char c = bytes[consumed++];
+        formatted(s, p, c, batch);
+        if (c == p->options.pd_eorch) break;
+    }
+    if (used) s->driver.write_span(s->driver.state, s->output, used);
+    return (int)consumed;
 }
 static void cancel_read(void *ctx, unsigned int path)
 {

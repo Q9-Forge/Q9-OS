@@ -32,7 +32,7 @@ disk_programs = [('diskhello', 25), ('diskother', 26)] if os.environ.get('Q9A_LO
 if os.environ.get('Q9A_PIPE_TEST')=='1': disk_programs += [('pipecheck',-25)]
 if os.environ.get('Q9A_DEBUG_TEST')=='1': disk_programs += [('debugloop',-19),('debugguard',-20),('debugsleep',-21),('debugfp',-22)]
 if os.environ.get('Q9A_BOARD')=='pi400':
-    programs += [('update', 33),('usbstat',34),('sdinfo',35),('usbinstall',36),('display',37),('window',38)]
+    programs += [('update', 33),('usbstat',34),('sdinfo',35),('usbinstall',36),('display',37),('window',38),('wgfx',39),('gfxbench',40)]
     programs=[('tkbcm' if name=='tkvirt' else 'scpicns' if name=='scpl011' else name,command) for name,command in programs]
 programs += disk_programs
 if os.environ.get('Q9A_DHF') == '1': programs += [('dhfmgr', -3), ('dhfdrv', -8)]
@@ -70,7 +70,7 @@ for name, command in programs:
     if name == 'q9sh': source = here.parents[1]/'cmds/q9sh/q9sh.c'
     if name == 'optcheck': source = here/'tests/modules/optcheck.c'
     if name == 'scfcheck': source = here/'tests/modules/scfcheck.c'
-    if name in ('usbinstall','display','window'): source = here/'programs'/(name+'.c')
+    if name in ('usbinstall','display','window','wgfx','gfxbench'): source = here/'programs'/(name+'.c')
     if name == 'rfmcheck': source = here/'tests/modules/rfmcheck.c'
     if name in ('diskhello','diskother'): source = here/'tests/modules/diskhello.c'
     if name=='pipecheck': source=here/'tests/modules/pipecheck.c'

@@ -6,7 +6,7 @@ import sys
 
 DISK_COMMANDS = ('q9sh', 'version', 'uptime', 'echo', 'sleep', 'dir', 'pwd', 'dump', 'ident', 'tmode', 'del', 'load', 'link', 'unlink', 'makdir', 'deldir', 'date', 'mfree', 'mdir', 'procs', 'fault', 'reboot', 'halt', 'probe', 'spin')
 
-PI_DISK_COMMANDS = DISK_COMMANDS + ('update', 'usbstat', 'sdinfo', 'usbinstall', 'display', 'window')
+PI_DISK_COMMANDS = DISK_COMMANDS + ('update', 'usbstat', 'sdinfo', 'usbinstall', 'display', 'window', 'wgfx', 'gfxbench')
 
 
 def stage(build, names=DISK_COMMANDS, procedures=None):

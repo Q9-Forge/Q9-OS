@@ -4,6 +4,15 @@
 
 /* Character spans are consumed synchronously. No pointers survive a blit. */
 enum { WM_COLS = 128, WM_ROWS = 48, WM_COUNT = 4 };
+enum { WM_WIDTH = 320, WM_HEIGHT = 200 };
+/* Destination and clip in grid cells. Dirty source bounds are half-open. */
+struct wm_raster {
+    unsigned x, y, w, h;
+    unsigned left, row, count;
+    const uint8_t *pixels;
+    const uint32_t *palette;
+    unsigned x0, y0, x1, y1;
+};
 struct wm_cell {
     uint8_t glyph, attr, style;
 };
@@ -31,6 +40,8 @@ enum {
     WM_DEV,
     WM_40,
     WM_80,
-    WM_NATIVE
+    WM_NATIVE,
+    WM_TEXT,
+    WM_F1
 };
 #endif

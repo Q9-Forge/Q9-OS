@@ -241,9 +241,10 @@ priority gates both execution and aging. A nonzero maximum age caps low-priority
 aging and gives higher priorities strict precedence. Runtime GetSys/SetSys
 access is available for these two policy fields; see ABI.md.
 
-EL0 privilege separation is active, but the MMU is off. System-call buffers are
-checked against shared code (read only), private data, and stack; hardware memory isolation is not
-available. Code/constants are shared; each process has initialized private data,
+EL0 privilege separation is active. Pi 400 SD builds enable the identity MMU and CPU caches by default.
+Set `Q9A_MMU=off` for uncached operation. QEMU and embedded Pi builds
+keep the MMU off by default. System-call buffers are
+checked against shared code (read only), private data, and stack; processes share an address space even in identity mode. Code/constants are shared; each process has initialized private data,
 BSS and a stack, freed at exit. Its descriptor/status reserve the PID until
 collected, after which the PID is reused. Disk-backed program/data loading is supported through IOMan/RFM.
 General mounting remains future work. Signal intercept nesting is bounded to four contexts. Existing ARM32, x86 and 68k binaries cannot execute
@@ -290,7 +291,7 @@ Code/constants now stay in one resident module. Each fork receives zeroed BSS,
 copied initialized data and native 64-bit code/data pointer relocation through
 `m_idata`/`m_idref`. The compiler reserves x28 as the private-data base; the
 packager transforms data references before sealing the shared module. Data
-and stacks are separate allocations. The MMU remains off.
+and stacks are separate allocations.
 
 The `probe` diagnostic verifies shared code identity, unchanged module bytes,
 independent initialized globals and BSS, relocated function/data/interior
@@ -587,11 +588,13 @@ at `0x800000`, a preserved device tree at `0xe00000`, and a position-independent
 handoff stub at `0xf00000`. All lie in the low 16 MiB already excluded from the
 allocator. Before overwriting boot RAM, it halts xHCI DMA, disconnects USB CDC,
 disables timer interrupts, and enters the new loader at EL1 with the device tree
-in x0. This currently requires the native MMU/data-cache-off profile.
+in x0. In the Pi identity profile the uncached handoff code drains the
+Cortex-A72 caches and disables translation before entering the new image.
+See [Pi memory profiles and benchmarking](pi400/native/CACHES.md).
 
 RAM updates do not change the SD card. A power cycle returns to the normal SD
-boot configuration. USB enumeration and complete warm-device reinitialization
-still require testing on the physical Pi; the handoff itself is covered by
+boot configuration. The warm USB restart path has been exercised on a Pi 400.
+The handoff itself is covered by
 `tests/usb/update_jump_test.py` on QEMU's Pi 4 model. Format and sender tests are
 in `tests/usb/update_format_test.c` and `tests/usb/update_tool_test.py`.
 

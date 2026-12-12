@@ -16,9 +16,9 @@ static Q9X_ModuleInfo desc_info,scf_info,mux_info,control_info;
 #include "../../../../driver/video/winman/window.h"
 #define MODULE(name) extern unsigned char name##_module[],name##_end[]
 MODULE(winman); MODULE(term); MODULE(t0); MODULE(w2); MODULE(w3); MODULE(w4);
-static unsigned char wm_data[98304] __attribute__((aligned(4096)));
+static unsigned char wm_data[768*1024] __attribute__((aligned(4096)));
 static Q9X_ModuleInfo wm_info;
-static unsigned frames;
+static unsigned frames, raster_color;
 static int event=-1;
 static unsigned char fake_images[3][96];
 static void *allocate(size_t size)
@@ -30,6 +30,12 @@ static int64_t fake(void *ctx,uint64_t op,uintptr_t a,uintptr_t b)
     unsigned n=(unsigned)(uintptr_t)ctx-1;(void)b;
     if(op==Q9D_START) {starts[n]++;return ((struct q9a_driver_services *)a)->abi==Q9A_DRIVER_ABI?0:-1;}
     if(op==Q9D_GRID && n==1) return a==80 ? (24<<16)|80 : (48<<16)|128;
+    if(op==Q9D_RASTER && n==1) {
+        const struct wm_raster *r=(void *)a;
+        if(b!=sizeof(*r)) return -1;
+        raster_color=r->palette[r->pixels[0]];
+        return 0;
+    }
     if(op==Q9D_BLIT && n==1) {
         const struct wm_span *s=(void *)a;
         if(b!=sizeof(*s) || s->x+s->count>128 || s->y>=48) return -1;
@@ -145,12 +151,25 @@ int test(void)
     if(!frames || starts[0]!=2 || starts[1]!=2) return 24;
     if(dispatch(Q9A_I_GETSTT,0,0,0,Q9A_SS_WSIZE)!=((24<<16)|80) ||
        dispatch(Q9A_I_GETSTT,5,0,0,Q9A_SS_WSIZE)!=((24<<16)|80)) return 33;
+    unsigned char line[80];
+    for (unsigned i=0;i<80;i++) line[i]='a';
+    unsigned start_frames=frames;
+    if(dispatch(Q9A_I_WRITE,0,line,80,0)!=80 || frames-start_frames!=2) return 35;
+    start_frames=frames;
+    line[60]=13;
+    if(dispatch(Q9A_I_WRITLN,0,line,80,0)!=61 || frames-start_frames!=2) return 36;
+    unsigned serial_writes=writes[2];
+    if(dispatch(Q9A_I_WRITE,1,line,80,0)!=80 || writes[2]-serial_writes!=80) return 37;
     event=WM_GRID;io.poll(io_state);
     if(dispatch(Q9A_I_GETSTT,5,0,0,Q9A_SS_WSIZE)!=((22<<16)|62)) return 25;
     event=WM_FIRST+3;io.poll(io_state);
     event='z';io.poll(io_state);
+    if(dispatch(Q9A_I_GETSTT,0,0,0,Q9A_SS_READY)!=-246 ||
+       dispatch(Q9A_I_GETSTT,4,0,0,Q9A_SS_READY)!=1 ||
+       dispatch(Q9A_I_GETSTT,4,0,0,Q9A_SS_READY)!=1) return 38;
     if(dispatch(Q9A_I_READ,0,&c,1,0)!=Q9A_IO_AGAIN ||
        dispatch(Q9A_I_READ,4,&c,1,0)!=1 || c!='z') return 26;
+    if(dispatch(Q9A_I_GETSTT,4,0,0,Q9A_SS_READY)!=-246) return 39;
     if(dispatch(Q9A_I_READ,1,&c,1,0)!=1 || c!='u') return 27;
     writes[2]=0;
     if(dispatch(Q9A_I_WRITE,2,"abc",3,0)!=3 || writes[2]) return 28;
@@ -159,7 +178,9 @@ int test(void)
     path=dispatch(Q9A_I_CREATE,0,"/w2",0x333,2);
     if(path!=2) return 30;
     unsigned before=frames;
-    if(dispatch(Q9A_I_WRITE,path,"mfree",5,0)!=5 || frames==before || writes[2]) return 31;
+    if(dispatch(Q9A_I_WRITE,path,"mfree",5,0)!=5 || frames!=before+1 || writes[2]) return 31;
+    unsigned char gfx[]={27,0x71,2,27,0x72,255,1,2,3,27,0x79,0,0,0,0,1,1,255,27,0x7a};
+    if(dispatch(Q9A_I_WRITE,path,gfx,sizeof(gfx),0)!=sizeof(gfx) || raster_color!=0x010203) return 34;
     if(dispatch(Q9A_I_CLOSE,path,0,0,0)) return 32;
     io.exit(io_state,1);return 0;
 }

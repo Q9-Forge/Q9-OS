@@ -7,7 +7,7 @@ static int read_byte(void *ctx) { struct state *s = ctx; return reg(s, 0x18) & (
 static void write_byte(void *ctx, unsigned char c) { struct state *s = ctx; while (reg(s, 0x18) & (1U << 5)) { } wr(s, 0, c); }
 int q9a_pl011_start(void *ctx, size_t size, const struct q9a_device_config *config, struct q9a_char_ops *ops, const struct q9a_device_environment *environment)
 {
-    (void)environment;ops->control=0;
+    (void)environment;ops->control=0;ops->write_span=0;
     /* Validate this machine profile before touching MMIO. IRQ is retained for
        future interrupt-driven input; this driver currently uses polling. */
     if (size < sizeof(struct state) || config->port != 0x09000000 || config->irq != 33 ||

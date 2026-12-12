@@ -1,12 +1,14 @@
 #include <assert.h>
 #include <stdio.h>
 #include "../../../../driver/block/pi400/firmware.h"
-static unsigned fault;
+static unsigned fault,calls;
+static uint32_t configured=100000000, measured=96000000;
 static uint32_t gpio_length=0x80000008;
 static int mailbox(volatile uint32_t *m)
 {
     assert(!((uintptr_t)m&15));
-    assert(m[0]==32 && !m[1] && m[3]==8 && m[4]==8 && !m[7]);
+    assert(m[0]==32 && !m[1] && m[3]==8 && m[4]==((m[2]==0x30002 || m[2]==0x30047)?4:8) && !m[7]);
+    ++calls;
     if(fault==1) return 0;
     m[1]=0x80000000;m[4]=fault==2?8:0x80000008;
     if(m[2]==0x38041) {
@@ -16,7 +18,9 @@ static int mailbox(volatile uint32_t *m)
     } else if(m[2]==0x28001) {
         assert(m[5]==0 && m[6]==3);m[6]=1;
     } else {
-        assert(m[2]==0x30002 && m[5]==12 && !m[6]);m[6]=100000000;
+        assert((m[2]==0x30002 || m[2]==0x30047) && m[5]==12 && !m[6]);
+        m[6]=m[2]==0x30002?configured:measured;
+        if(fault==4 && m[2]==0x30002) m[4]=4;
         if(fault==3) m[5]=0; /* clocks must still echo their ID */
     }
     return 1;
@@ -38,5 +42,19 @@ int main(void)
         result=99;
         assert(q9_sd_property(mailbox,0x30002,12,0,&result,0)==-1 && result==99);
     }
+    for(fault=1;fault<=3;fault++) {
+        result=99;calls=0;
+        assert(q9_sd_clock(mailbox,&result,0)==-1 && result==99 && calls==2);
+    }
+    fault=0;calls=0;
+    assert(!q9_sd_clock(mailbox,&result,0) && result==configured && calls==1);
+    fault=4;calls=0;
+    assert(!q9_sd_clock(mailbox,&result,0) && result==measured && calls==2);
+    fault=0;configured=0;calls=0;
+    assert(!q9_sd_clock(mailbox,&result,0) && result==measured && calls==2);
+    measured=0;result=99;
+    assert(q9_sd_clock(mailbox,&result,0)==-1 && result==99);
+    configured=399999;measured=1000000001;
+    assert(q9_sd_clock(mailbox,&result,0)==-1 && result==99);
     puts("SD mailbox GPIO status, clock/power identity and failure tests passed");
 }

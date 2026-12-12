@@ -11,12 +11,21 @@ static struct q9_framebuffer screen;
 static struct q9_usb_bus keyboard;
 static struct q9_usb_keyboard keys;
 static uint32_t pixels[768][1032];
+static unsigned text_blits, text_cells, raster_cells;
 static int64_t display(void *ctx, uint64_t op, uintptr_t a, uintptr_t b)
 {
     (void)ctx;
     if (op == Q9D_GRID)
         return grid(a);
+    if (op == Q9D_RASTER) {
+        assert(b == sizeof(struct wm_raster));
+        raster_cells += ((const struct wm_raster *)a)->count;
+        assert(!raster((void *)a));
+        return 0;
+    }
     assert(op == Q9D_BLIT && b == sizeof(struct wm_span));
+    ++text_blits;
+    text_cells += ((const struct wm_span *)a)->count;
     int result = blit((void *)a);
     assert(!result);
     return result;
@@ -45,8 +54,24 @@ static void hot(unsigned code)
 }
 static void send(unsigned id, const char *s, unsigned n)
 {
-    while (n--)
-        assert(!q9a_driver_dispatch(0, Q9D_WRITE, (unsigned char)*s++, id));
+    struct q9a_output_span span = {(const uint8_t *)s, n};
+    assert(!q9a_driver_dispatch(0, Q9D_WRITE_SPAN, (uintptr_t)&span, id));
+}
+static void compare_writes(const char *bytes, unsigned n, unsigned expected)
+{
+    static uint32_t reference[768][1032];
+    send(0,"\014",1);
+    text_blits = 0;
+    for (unsigned i=0;i<n;i++)
+        assert(!q9a_driver_dispatch(0,Q9D_WRITE,(uint8_t)bytes[i],0));
+    unsigned single = text_blits;
+    memcpy(reference,pixels,sizeof pixels);
+    send(0,"\014",1);
+    text_blits = 0;
+    send(0,bytes,n);
+    printf("PASS %u bytes: %u -> 1 WINMAN calls, %u -> %u text blits\n",n,n,single,text_blits);
+    assert(text_blits == expected && !memcmp(reference,pixels,sizeof pixels));
+    send(0,"\014",1);
 }
 #define SEND(id, s) send(id, s, sizeof(s) - 1)
 static void check_size(unsigned w, unsigned h)
@@ -68,7 +93,31 @@ static void check_frame(uint32_t color)
         }
     }
 }
+/* Compare the incremental result to a full composition of the same stack. */
+static void check_focus(unsigned id, unsigned expected_raster)
+{
+    static uint32_t incremental[768][1032];
+    struct rect old = windows[focus].box, next = windows[id].box;
+    /* Budget at most both perimeters, two cursors and the covered portion. */
+    unsigned budget = 2 * (old.w + old.h + next.w + next.h) - 8 + 2;
+    for (unsigned y = next.y; y < next.y + next.h; ++y)
+        for (unsigned x = next.x; x < next.x + next.w; ++x)
+            budget += owners[y][x] != id;
+    text_cells = raster_cells = 0;
+    hot(58 + id);
+    assert(layout == CUSTOM && focus == id);
+    unsigned painted = text_cells + raster_cells;
+    printf("PASS focus /w%u: %u text cells and %u graphics cells\n", id+1, text_cells, raster_cells);
+    assert(painted <= budget && raster_cells == expected_raster);
+    memcpy(incremental, pixels, sizeof pixels);
+    redraw();
+    assert(!memcmp(incremental, pixels, sizeof pixels));
+    text_cells = raster_cells = 0;
+    hot(58 + id);
+    assert(!text_cells && !raster_cells);
+}
 #include "window_commands.h"
+#include "graphics_test.h"
 int main(int argc, char **argv)
 {
     memset(pixels, 0x5a, sizeof pixels);
@@ -77,11 +126,27 @@ int main(int argc, char **argv)
     keyboard.window_keys = 1;
     assert(!q9a_driver_dispatch(0, Q9D_START, (uintptr_t)&dev, sizeof dev));
     check_size(80, 24);
+    char sample[40*64];
+    for (unsigned i=0;i<sizeof sample;i++)
+        sample[i]='A'+i%26;
+    compare_writes(sample, 79, 1);
+    compare_writes(sample, 80, 2);
+    for (unsigned i=0;i<sizeof sample;i+=64) {
+        sample[i+62]=13;
+        sample[i+63]=10;
+    }
+    compare_writes(sample, sizeof sample, 24);
     assert(layout == FULL && focus == 0 && cell_width == 12 && cell_height == 32);
     hot(43);
     assert(focus == 0);
     hot(10);
     check_size(62, 22);
+    check_frame(defaults[11]);
+    screen.rgb_bytes = 1;
+    redraw();
+    check_frame(0xffff50);
+    screen.rgb_bytes = 0;
+    redraw();
     check_frame(defaults[11]);
     assert(shadow[0][4].glyph == '1');
     const struct { unsigned mod, code, expected; } cycle[] = {
@@ -160,6 +225,9 @@ int main(int argc, char **argv)
         SEND(0, "test\r\n");
     assert(shadow[21][1].glyph == 't' && shadow[22][1].glyph == ' ');
     assert(shadow[1][65].glyph == 'o');
+    graphics_test();
+    if (argc>1) procedure(argv[argc-1]); /* wreset, including both graphics modes */
+    for (unsigned i=0;i<4;++i) assert(!surfaces[i].mode);
     for (int i = 1; i < argc; i++)
         procedure(argv[i]);
     for (unsigned y = 0; y < 768; y++)

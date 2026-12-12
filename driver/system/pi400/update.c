@@ -54,7 +54,7 @@ int q9_pi_update(void)
         say("Update unavailable: USB or firmware tree missing.\r\n");return -1;
     }
     uint64_t control;__asm__ volatile("mrs %0,sctlr_el1":"=r"(control));
-    if(control&5) { say("Update requires native MMU/cache-off mode.\r\n");return -1; }
+    if((control&5)==4) { say("Update requires mapped or uncached RAM.\r\n");return -1; }
     uint32_t tree_size=(uint32_t)tree[4]<<24|(uint32_t)tree[5]<<16|(uint32_t)tree[6]<<8|tree[7];
     if(tree_size<40 || tree_size>256*1024) return -1;
     struct q9_memory_map map;

@@ -34,7 +34,10 @@ case "${Q9A_BOARD:-virt}" in
         defs="$defs -DQ9A_BOARD_PI400=1 -DQ9A_PI_RECOVERY=${Q9A_PI_RECOVERY:-0} -DQ9A_PI_DEBUG=${Q9A_PI_DEBUG:-0}"
         export Q9A_BOOT_SOURCE=${Q9A_BOOT_SOURCE:-sd}
         case "$Q9A_BOOT_SOURCE" in
-            sd) defs="$defs -DQ9A_SD_BOOT=1"; export Q9A_RESIDENT_COMMANDS=${Q9A_RESIDENT_COMMANDS:-core} ;;
+            sd)
+                defs="$defs -DQ9A_SD_BOOT=1"
+                export Q9A_RESIDENT_COMMANDS=${Q9A_RESIDENT_COMMANDS:-core}
+                Q9A_MMU=${Q9A_MMU:-identity} ;;
             embedded) export Q9A_RESIDENT_COMMANDS=${Q9A_RESIDENT_COMMANDS:-core} ;;
             *) echo "Q9A_BOOT_SOURCE must be sd or embedded" >&2; exit 2 ;;
         esac
@@ -42,7 +45,9 @@ case "${Q9A_BOARD:-virt}" in
         export Q9A_TERM_CONFIG=${Q9A_TERM_CONFIG:-"$here/pi400/native/term.json"}
         sed -e 's/0x40100000/0x00080000/g' -e 's/0x40300000/0x00200000/g' "$here/boot/boot.ld" > "$out/boot-pi.ld"
         boot_script="$out/boot-pi.ld"
-        if [ "${Q9A_MMU:-off}" != off ]; then echo "Native Pi currently requires Q9A_MMU=off" >&2; exit 2; fi ;;
+        if [ "${Q9A_MMU:-off}" = identity ] && [ "$Q9A_BOOT_SOURCE" != sd ]; then
+            echo "Pi identity MMU requires the SD module placement layout" >&2; exit 2
+        fi ;;
     *) echo "Q9A_BOARD must be virt or pi400" >&2; exit 2 ;;
 esac
 case "${Q9A_MMU:-off}" in
@@ -105,7 +110,9 @@ for source in "$@"; do
         -Wall -Wextra -Werror $defs -c "$source" -o "$out/boot_$name.o"
 done
 set -- "$out/boot_entry.o" "$out/boot_loader.o" "$out/q9k_string.o"
-for source in "$here/boot/environment.c" "$here/identity_mmu.c"; do
+mmu_source="$here/identity_mmu.c"
+if [ "${Q9A_BOARD:-virt}" = pi400 ]; then mmu_source="$here/pi400/native/identity_mmu.c"; fi
+for source in "$here/boot/environment.c" "$mmu_source"; do
     name=$(basename "$source" .c)
     "$cc" --target=aarch64-none-elf -mcpu=cortex-a72 -O2 -ffreestanding -fno-builtin -mgeneral-regs-only \
         -mstrict-align -Wall -Wextra -Werror $defs -I"$common" -c "$source" -o "$out/boot_$name.o"

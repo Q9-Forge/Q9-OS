@@ -49,11 +49,13 @@ static unsigned shortcut(unsigned keycode,unsigned modifiers)
   if(keycode==79) return WM_NEXT;
   if(keycode==80) return WM_PREVIOUS;
  }
+ if(!modifiers && keycode>=58 && keycode<=69) return WM_F1+keycode-58;
  if(!(modifiers&0x44)) return 0;
  if(keycode>=58 && keycode<=61) return WM_FIRST+keycode-58;
  switch(keycode) {
  case 43:return modifiers&0x22?WM_PREVIOUS:WM_NEXT;
  case 40:return WM_MAX;
+ case 23:return WM_TEXT;
  case 10:return WM_GRID;
  case 11:return WM_HORIZONTAL;
  case 25:return WM_VERTICAL;

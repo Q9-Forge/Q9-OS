@@ -35,7 +35,7 @@ static Q9IOMAN_Status term_operate(void *ctx, Q9IOMAN_u16 path, Q9IOMAN_Operatio
         n = s->deps.console.read(console->manager_state, path, s->buffer, count, op == Q9IOMAN_OP_READ_LINE);
     else if (op == Q9IOMAN_OP_WRITE || op == Q9IOMAN_OP_WRITE_LINE)
         n = s->deps.console.write(console->manager_state, path, s->buffer, count, op == Q9IOMAN_OP_WRITE_LINE);
-    else if (op==Q9IOMAN_OP_GET_STATUS && count==Q9A_SS_WSIZE) {
+    else if (op==Q9IOMAN_OP_GET_STATUS && (count==Q9A_SS_WSIZE || count==Q9A_SS_READY)) {
         n=console->chars.control?console->chars.control(console->chars.state,count):-208;
         if(n>=0) {result->value=(uint32_t)n;n=0;}
     }

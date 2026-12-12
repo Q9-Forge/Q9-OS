@@ -58,6 +58,10 @@ static unsigned mask(struct drawn c, unsigned y)
         bits ^= 255;
     return bits;
 }
+static inline uint32_t pixel_color(uint32_t rgb)
+{
+    return screen.rgb_bytes ? __builtin_bswap32(rgb) >> 8 : rgb;
+}
 static int blit(const struct wm_span *s)
 {
     if (!s || !s->cells || !s->palette || s->y >= grid_rows || s->x >= grid_cols ||
@@ -68,20 +72,22 @@ static int blit(const struct wm_span *s)
         if (c.glyph >= 128)
             return -1;
         struct drawn *old = &shadow[s->y][s->x + n];
-        struct drawn next = {s->palette[c.attr & 15], s->palette[c.attr >> 4], c.glyph, c.style};
-        int same = old->fg == next.fg && old->bg == next.bg;
+        struct drawn next = {pixel_color(s->palette[c.attr & 15]), pixel_color(s->palette[c.attr >> 4]),
+                             c.glyph, c.style};
+        int valid = old->glyph < 128;
+        int same = valid && old->fg == next.fg && old->bg == next.bg;
         if (same && old->glyph == next.glyph && old->style == next.style)
             continue;
         volatile uint32_t *dst = screen.pixels + (offset_y + s->y * cell_height) * screen.pitch + offset_x +
                                  (s->x + n) * cell_width;
         for (unsigned y = 0; y < 8; y++) {
-            unsigned bits = mask(next, y), before = mask(*old, y);
+            unsigned bits = mask(next, y), before = valid ? mask(*old, y) : 0;
             unsigned changed = same ? bits ^ before : 255;
             while (changed) {
                 unsigned x = __builtin_ctz(changed);
                 changed &= changed - 1;
                 uint32_t color = (bits >> x) & 1 ? next.fg : next.bg;
-                if (!same && color == (((before >> x) & 1) ? old->fg : old->bg))
+                if (valid && !same && color == (((before >> x) & 1) ? old->fg : old->bg))
                     continue;
                 for (unsigned r = y * cell_height / 8; r < (y + 1) * cell_height / 8; r++)
                     for (unsigned k = x * cell_width / 8; k < (x + 1) * cell_width / 8; k++)
@@ -89,6 +95,54 @@ static int blit(const struct wm_span *s)
             }
         }
         *old = next;
+    }
+    return 0;
+}
+
+/* Scale 320x200 to the largest centered 4:3 viewport. Only draw the
+ * unobscured part of one cell row, using the pitch supplied by firmware. */
+static int raster(const struct wm_raster *s)
+{
+    if (!s || !s->pixels || !s->palette || !s->w || !s->h || s->x >= grid_cols || s->y >= grid_rows ||
+        s->w > grid_cols - s->x || s->h > grid_rows - s->y || s->row >= s->h || s->left >= s->w ||
+        s->count > s->w - s->left)
+        return -1;
+    unsigned bw = s->w * cell_width, bh = s->h * cell_height;
+    unsigned vw = bw * 3 > bh * 4 ? bh * 4 / 3 : bw;
+    unsigned vh = bh * 4 > bw * 3 ? bw * 3 / 4 : bh;
+    unsigned ox = (bw - vw) / 2, oy = (bh - vh) / 2;
+    unsigned first = s->left * cell_width, end = first + s->count * cell_width;
+    unsigned top = s->row * cell_height, bottom = top + cell_height;
+    /* Partial updates leave the letterbox untouched. */
+    if (s->x0 || s->y0 || s->x1 != WM_WIDTH || s->y1 != WM_HEIGHT) {
+        unsigned l = ox + (s->x0 * vw + WM_WIDTH - 1) / WM_WIDTH;
+        unsigned r = ox + (s->x1 * vw + WM_WIDTH - 1) / WM_WIDTH;
+        unsigned t = oy + (s->y0 * vh + WM_HEIGHT - 1) / WM_HEIGHT;
+        unsigned b = oy + (s->y1 * vh + WM_HEIGHT - 1) / WM_HEIGHT;
+        if (first < l)
+            first = l;
+        if (end > r)
+            end = r;
+        if (top < t)
+            top = t;
+        if (bottom > b)
+            bottom = b;
+    }
+    if (first >= end || top >= bottom)
+        return 0;
+    for (unsigned i = 0; i < s->count; ++i)
+        shadow[s->y + s->row][s->x + s->left + i].glyph = 255;
+    for (unsigned y = top; y < bottom; ++y) {
+        volatile uint32_t *dst = screen.pixels + (offset_y + s->y * cell_height + y) * screen.pitch +
+                                 offset_x + s->x * cell_width;
+        if (y - oy >= vh) {
+            for (unsigned x = first; x < end; ++x)
+                dst[x] = 0;
+            continue;
+        }
+        const uint8_t *src = s->pixels + ((y - oy) * WM_HEIGHT / vh) * WM_WIDTH;
+        for (unsigned x = first; x < end; ++x)
+            dst[x] = x - ox < vw ? pixel_color(s->palette[src[(x - ox) * WM_WIDTH / vw]]) : 0;
     }
     return 0;
 }

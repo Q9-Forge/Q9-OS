@@ -40,7 +40,11 @@ int q9a_program(const char *args)
         put("\r\n");
         return 0;
     }
-    if (*p >= '0' && *p <= '9' && !match(p, "40") && !match(p, "80") && !match(p, "128")) {
+    if (match(p, "text") || match(p, "g1") || match(p, "g2")) {
+        cmd[1] = 0x71;
+        cmd[2] = *p == 'g' ? p[1] - '0' : 0;
+        len = 3;
+    } else if (*p >= '0' && *p <= '9' && !match(p, "40") && !match(p, "80") && !match(p, "128")) {
         cmd[1] = 0x20;
         cmd[2] = 0;
         for (unsigned i = 3; i < 7; i++) {
@@ -82,6 +86,6 @@ int q9a_program(const char *args)
     }
     return call3(Q9A_I_WRITE, path, (uintptr_t)cmd, len).value == len ? 0 : 1;
 usage:
-    put("window [/w1..4] [select|size|grid|horizontal|vertical|dev|128|80|40|x y w h]\r\n");
+    put("window [/w1..4] [select|size|text|g1|g2|grid|horizontal|vertical|dev|128|80|40|x y w h]\r\n");
     return 1;
 }

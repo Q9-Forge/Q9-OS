@@ -33,6 +33,9 @@ static int allocate_screen(void)
     if(!display_mailbox(gpu) || gpu[4]!=0x80000008 || address<gpu[5] ||
        (uint64_t)address+request[29]>(uint64_t)gpu[5]+gpu[6]) return 0;
     q9_fb_init(&screen,(volatile uint32_t *)address,width,height,pitch,virtual_height,0,0);
+    /* Pi 400 HDMI scans RGB bytes even when a BGR request is echoed back.
+     * Request RGB explicitly and convert WINMAN's 0x00RRGGBB at scanout. */
+    screen.rgb_bytes=1;
     q9_fb_cache(&screen,cells,sizeof cells);
     return screen.pixels!=0;
 }
@@ -64,6 +67,7 @@ int64_t q9a_driver_dispatch(void *data,uint64_t operation,uintptr_t a,uintptr_t 
         if(!services.mailbox) return -1;
         q9_pi_video_init();return screen.pixels?0:-1;
     case Q9D_GRID: return grid(a);
+    case Q9D_RASTER: return b==sizeof(struct wm_raster)?raster((void *)a):-1;
     case Q9D_BLIT: return b==sizeof(struct wm_span)?blit((void *)a):-1;
     case Q9D_WRITE: q9_pi_video_put((unsigned char)a);return 0;
     case Q9D_STOP: q9_fb_cursor(&screen,0);return 0;

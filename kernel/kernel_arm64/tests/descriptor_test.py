@@ -42,9 +42,16 @@ static int no_link(void *ctx, const char *name, unsigned int type, struct q9a_mo
 { (void)ctx; (void)name; (void)type; (void)view; links++; return -221; }
 static void no_unlink(void *ctx, const struct q9a_module_view *view) { (void)ctx; (void)view; }
 int q9a_scf_start(void *, size_t, const struct q9a_char_ops *, const struct q9a_scf_path_options *, const struct q9a_scf_lu_options *, struct q9a_file_ops *);
-struct stream { const unsigned char *input; unsigned int offset, length, used; unsigned char output[128]; };
+struct stream { const unsigned char *input; unsigned int offset, length, used; unsigned char output[4096]; unsigned spans; };
 static int input(void *ctx) { struct stream *s = ctx; return s->offset < s->length ? s->input[s->offset++] : -1; }
 static void output(void *ctx, unsigned char c) { struct stream *s = ctx; if (s->used < sizeof(s->output)) s->output[s->used++] = c; }
+static void output_span(void *ctx, const unsigned char *bytes, unsigned count) {
+    struct stream *s=ctx;
+    if (!count || count > sizeof(s->output)-s->used) abort();
+    memcpy(s->output+s->used,bytes,count);
+    s->used+=count;
+    s->spans++;
+}
 int main(int argc, char **argv) {
     if (argc != 3) return 1;
     unsigned char image[4096]; FILE *f = fopen(argv[1], "rb"); if (!f) return 2;
@@ -83,7 +90,7 @@ int main(int argc, char **argv) {
     if(retained!=1) return 36; /* Only the expanded PID pointer table survives. */
     if (strcmp(d.manager,"scf") || strcmp(d.driver,"scpl011") || d.device.port != 0x09000000 || d.device.irq != 33) return 4;
     void *state = malloc(Q9A_SCF_STATE_SIZE); if (!state) return 5;
-    struct stream stream = {0}; struct q9a_char_ops driver = {Q9A_IO_ABI, &stream, input, output, 0};
+    struct stream stream = {0}; struct q9a_char_ops driver = {Q9A_IO_ABI, &stream, input, output, 0, 0};
     struct q9a_file_ops ops;
     if (q9a_scf_start(state, Q9A_SCF_STATE_SIZE, &driver, &d.path, &d.unit, &ops) || ops.open(state, 0, 3)) return 6;
     unsigned char bytes[32]; stream.input = (const unsigned char *)"ab\bcd\r"; stream.length = 6;
@@ -131,6 +138,28 @@ int main(int argc, char **argv) {
         ops.read(state,0,bytes,sizeof(bytes),1)!=5 || memcmp(bytes,"next\r",5)) return 26;
     stream.offset=0; stream.input=(const unsigned char *)"\005"; stream.length=1;
     if (ops.read(state,0,bytes,sizeof(bytes),1)!=Q9A_IO_QUIT) return 27;
+    /* Echo must still be immediate on a span-capable terminal. */
+    stream=(struct stream){.input=(const unsigned char *)"a",.length=1};
+    d.path.pd_echo=255; d.path.pd_alf=255; d.path.pd_nulls=2;
+    driver.write_span=output_span;
+    if (q9a_scf_start(state,Q9A_SCF_STATE_SIZE,&driver,&d.path,&d.unit,&ops) || ops.open(state,0,3)) return 37;
+    if (ops.read(state,0,bytes,sizeof(bytes),1)!=Q9A_IO_AGAIN || stream.used!=1 ||
+        stream.output[0]!='A' || stream.spans) return 38;
+    ops.cancel(state,0);
+    stream.used=0;
+    if (ops.write(state,0,"hi\rignored",10,1)!=3 || stream.spans!=1 || stream.used!=6 ||
+        memcmp(stream.output,"HI\r\n\0\0",6)) return 39;
+    if (ops.write(state,0,"",0,0) || ops.write(state,0,"",0,1) || stream.spans!=1) return 40;
+    unsigned char longline[2050];
+    memset(longline,'x',sizeof(longline)); longline[2047]=13;
+    stream.used=stream.spans=0;
+    if (ops.write(state,0,longline,sizeof(longline),1)!=2048 || stream.spans!=3 || stream.used!=2051 ||
+        memcmp(stream.output+2047,"\r\n\0\0",4)) return 41;
+    for (unsigned i=0;i<2047;i++) if(stream.output[i]!='X') return 42;
+    stream.used=stream.spans=0;
+    longline[4]=0;
+    if (ops.write(state,0,longline,sizeof(longline),0)!=sizeof(longline) ||
+        stream.spans!=1 || stream.used!=sizeof(longline) || memcmp(stream.output,longline,sizeof(longline))) return 43;
     free(state); return 0;
 }
 ''')

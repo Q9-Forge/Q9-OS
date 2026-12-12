@@ -1,5 +1,5 @@
 window /w1 grid
-display 1b 30 1b 32 0f 1b 33 00 1b 34 0b 1f 21 1f 23 1f 25 05 21 0c <>/w1
-display 1b 30 1b 32 0f 1b 33 00 1b 34 0b 1f 21 1f 23 1f 25 05 21 0c <>/w2
-display 1b 30 1b 32 0f 1b 33 00 1b 34 0b 1f 21 1f 23 1f 25 05 21 0c <>/w3
-display 1b 30 1b 32 0f 1b 33 00 1b 34 0b 1f 21 1f 23 1f 25 05 21 0c <>/w4
+display 1b 71 00 1b 30 1b 32 0f 1b 33 00 1b 34 0b 1f 21 1f 23 1f 25 05 21 0c <>/w1
+display 1b 71 00 1b 30 1b 32 0f 1b 33 00 1b 34 0b 1f 21 1f 23 1f 25 05 21 0c <>/w2
+display 1b 71 00 1b 30 1b 32 0f 1b 33 00 1b 34 0b 1f 21 1f 23 1f 25 05 21 0c <>/w3
+display 1b 71 00 1b 30 1b 32 0f 1b 33 00 1b 34 0b 1f 21 1f 23 1f 25 05 21 0c <>/w4

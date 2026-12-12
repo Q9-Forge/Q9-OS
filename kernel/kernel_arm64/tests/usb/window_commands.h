@@ -77,8 +77,19 @@ static void procedure(const char *name)
         check_size(80, 24);
     if (!strcmp(base, "w128"))
         check_size(128, 48);
-    if (!strcmp(base, "wstack"))
+    if (!strcmp(base, "wstack")) {
         assert(layout == CUSTOM && focus == 2);
+        /* /w3 and /w4 don't overlap. Only their borders and cursors change. */
+        check_focus(3, 0);
+        check_focus(0, 0);
+        check_focus(1, 0);
+        check_focus(2, 0);
+        /* A raised picture needs pixels only where it was obscured. */
+        SEND(0, "\033\161\001\033\163\003\033\172");
+        check_focus(0, 55 * 23); /* Interior covered by /w2 and /w3. */
+        check_focus(3, 0);
+        SEND(0, "\033\161\000");
+    }
     if (!strcmp(base, "wgrid")) {
         const uint32_t bg[] = {0x000055, 0x005500, 0x550000, 0x550055};
         assert(layout == GRID && windows[3].fg == 13);

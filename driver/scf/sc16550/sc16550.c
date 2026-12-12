@@ -78,5 +78,6 @@ int q9a_16550_start(void *context, size_t context_size,
     ops->read = read_byte;
     ops->write = write_byte;
     ops->control = 0;
+    ops->write_span = 0;
     return 0;
 }

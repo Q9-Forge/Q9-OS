@@ -1245,6 +1245,26 @@ blocking SVC completion, unchanged shared text, another instance of the same
 module, target ownership, rejected ranges/register edits, pending signals,
 fault inspection, pause/continue, and debugger-death cleanup.
 
+### Batched console output (native I/O ABI 18)
+
+The internal `q9a_char_ops` table appends an optional `write_span` callback.
+Rebuild IOMan, SCF and character drivers together. The application ABI,
+device descriptors and SCF path options are unchanged. IOMan validates a
+non-null callback against the driver image before handing it to SCF.
+
+The callback consumes every byte synchronously and retains no pointer.
+A raw I$Write forwards its nonempty buffer directly. I$WritLn applies the
+existing case, end-of-record, auto-LF and padding rules before sending at
+most 1024 output bytes per call. SCF flushes all pending bytes before returning
+the input count. Keyboard echo, diagnostics and devices without a span callback
+use the required byte callback.
+
+Pi HDMI windows forward spans to WINMAN via Q9D_WRITE_SPAN. The window
+manager combines changed text cells by row and flushes on completion or
+before display changes that affect coordinates or rendering. Graphics blocks
+consume runs of pixels, with presentation still controlled by the caller.
+Serial terminals continue to use byte output.
+
 ### PIPEMAN and shell pipelines (native I/O ABI 17)
 
 `pipeman.mod` and the `/pipe` descriptor expose CPU-independent in-memory FIFOs
