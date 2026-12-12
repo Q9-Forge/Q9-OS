@@ -29,6 +29,11 @@ static struct result call3(unsigned op, unsigned path, uintptr_t data, unsigned 
     send(path == 1 ? target : path - 3, (void *)data, length);
     return (struct result){length};
 }
+static struct result call4(unsigned op, unsigned path, unsigned code, uintptr_t data, unsigned length)
+{
+    assert(op == Q9A_I_GETSTT && path >= 3 && path <= 6 && code == Q9A_SS_MOUSE);
+    return (struct result){q9a_driver_dispatch(0, Q9D_MOUSE, data, length)};
+}
 #define q9a_program window_command
 #include "../../programs/window.c"
 #undef q9a_program

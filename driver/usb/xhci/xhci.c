@@ -75,7 +75,10 @@ static int command_raw(struct q9_xhci *s,uint32_t control,uint64_t parameter)
  if(s->broken) return -1;
  s->command_done=0;s->command_address=enqueue(s,&s->commands,parameter,0,control);
  barrier();wr(s,s->doorbells,0);uint32_t start=now(s);
- while(!s->command_done && !s->broken && (uint32_t)(now(s)-start)<1000) { q9_xhci_poll(s);s->platform.delay(s->platform.ctx,1); }
+ while(!s->command_done && !s->broken && (uint32_t)(now(s)-start)<1000) {
+  q9_xhci_poll(s);
+  if(!s->command_done) s->platform.delay(s->platform.ctx,1);
+ }
  if(!s->command_done) { s->broken=1;return -1; }
  return s->command_code==1?0:-1;
 }
@@ -167,7 +170,12 @@ static int control(void *ctx,unsigned int slot,const struct q9_usb_setup *setup,
  if(setup->length) enqueue(s,&ep->ring,ep->buffer.bus,setup->length,(3U<<10)|(in?(1U<<16)|(1U<<2):0));
  ep->last=enqueue(s,&ep->ring,0,0,(4U<<10)|(1U<<5)|((!setup->length || !in)?1U<<16:0));
  wr(s,s->doorbells+slot*4,1);uint32_t start=now(s);
- while(!ep->done && !s->broken && (uint32_t)(now(s)-start)<1000) { q9_xhci_poll(s);s->platform.delay(s->platform.ctx,1); }
+ /* Hub port status runs on the input path. Most requests finish within
+  * a few polls. Back off only for a slow device, never after completion. */
+ for(unsigned spins=0;!ep->done && !s->broken && (uint32_t)(now(s)-start)<1000;spins++) {
+  q9_xhci_poll(s);
+  if(!ep->done && spins>=63) s->platform.delay(s->platform.ctx,1);
+ }
  if(!ep->done) { s->broken=1;return -1; }
  int result=finish(s,ep,actual);
  if(result<0 && ep->code==6) {
@@ -199,7 +207,12 @@ static int endpoint(void *ctx,unsigned int slot,uint8_t address,uint16_t packet,
  uint32_t *context=(void *)((uint8_t *)d->input.p+(dci+1)*s->context_size);
  unsigned int exponent;
  if(d->speed>=3) { if(interval>16) return -1;exponent=interval-1; }
- else { exponent=3;while(exponent<10 && (1U<<(exponent-3))<interval) exponent++; }
+ else {
+  /* Low/full speed bInterval is in frames. Choose the longest supported
+   * interval no longer than requested (e.g. 10 frames -> 8, not 16). */
+  exponent=3;
+  while(exponent<10 && (1U<<(exponent-2))<=interval) exponent++;
+ }
  context[0]=exponent<<16;context[1]=(3U<<1)|(7U<<3)|((uint32_t)packet<<16);
  context[2]=(uint32_t)ep->ring.mem.bus|1;context[3]=(uint32_t)(ep->ring.mem.bus>>32);context[4]=8|((uint32_t)packet<<16);
  sync(s,d->input.p,d->input.size,1);return command(s,12,slot,d->input.bus);

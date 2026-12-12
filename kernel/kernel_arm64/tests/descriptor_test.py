@@ -90,7 +90,7 @@ int main(int argc, char **argv) {
     if(retained!=1) return 36; /* Only the expanded PID pointer table survives. */
     if (strcmp(d.manager,"scf") || strcmp(d.driver,"scpl011") || d.device.port != 0x09000000 || d.device.irq != 33) return 4;
     void *state = malloc(Q9A_SCF_STATE_SIZE); if (!state) return 5;
-    struct stream stream = {0}; struct q9a_char_ops driver = {Q9A_IO_ABI, &stream, input, output, 0, 0};
+    struct stream stream = {0}; struct q9a_char_ops driver = {Q9A_IO_ABI, &stream, input, output, 0, 0, 0};
     struct q9a_file_ops ops;
     if (q9a_scf_start(state, Q9A_SCF_STATE_SIZE, &driver, &d.path, &d.unit, &ops) || ops.open(state, 0, 3)) return 6;
     unsigned char bytes[32]; stream.input = (const unsigned char *)"ab\bcd\r"; stream.length = 6;

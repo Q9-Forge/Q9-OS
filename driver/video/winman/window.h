@@ -16,6 +16,12 @@ struct wm_raster {
 struct wm_cell {
     uint8_t glyph, attr, style;
 };
+/* The cursor image is borrowed for a synchronous call. Coordinates are
+ * pixels relative to the grid. A null image hides the pointer. */
+struct wm_pointer {
+    unsigned x, y, width, height;
+    const uint8_t *image;
+};
 struct wm_font_view {
     const uint8_t *bytes;
     unsigned width, height, format, version;

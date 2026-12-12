@@ -114,6 +114,21 @@ struct q9a_rename { char old_name[64], new_name[64]; };
 #define Q9A_SS_FD 0x0fU
 #define Q9A_SS_FDINFO 0x20U
 struct q9a_fd_info { uint32_t id; unsigned char fd[256]; };
+#define Q9A_SS_GPLIST 0x4750U
+#define Q9A_SS_MOUSE 0x4d53U
+#define Q9A_GP_SLOTS 16
+struct q9a_gp_info {
+    uint16_t key, width, height;
+    uint8_t format, loading;
+    uint32_t capacity;
+};
+struct q9a_gp_list {
+    uint32_t used, total;
+    struct q9a_gp_info slots[Q9A_GP_SLOTS];
+};
+struct q9a_mouse_state {
+    uint32_t connected, x, y, buttons, wheel, window;
+};
 #define Q9A_SS_WSIZE 0x5749U /* columns in low half, rows in high half */
 #define Q9A_SS_PATHOPT 0U /* native path-option buffer */
 #define Q9A_WRITE 0xF0

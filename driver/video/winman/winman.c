@@ -1,5 +1,6 @@
 /* Four independent text and graphics surfaces. Only the display backend touches pixels. */
 #include "window.h"
+#include "abi.h"
 #include "graphics.h"
 #include "drivers/native.h"
 
@@ -11,7 +12,7 @@ struct window {
     struct rect box;
     uint32_t palette[16];
     unsigned col, row, fg, bg, border, visible, reverse, style, hidden;
-    unsigned font, prefix, command, need, used;
+    unsigned pointer, font, prefix, command, need, used;
     unsigned char args[9], queue[256];
     uint8_t head, tail;
 };
@@ -444,6 +445,14 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
         case 0x2b:
             begin_load(id, a);
             return;
+        case 0x39: { /* GCSet, group zero hides the pointer. */
+            struct buffer *b = lookup(word(a));
+            if (!a[0])
+                w->pointer = 0;
+            else if (b && b->format == 0x86)
+                w->pointer = b->key;
+            return;
+        }
         case 0x3a:
             if (word(a) && !font_view(word(a)).bytes)
                 return;
@@ -552,7 +561,7 @@ static unsigned parameters(unsigned prefix, unsigned code)
         return 4;
     if (code == 0x2b)
         return 9;
-    if (code == 0x2a || code == 0x3a || code == 0x31)
+    if (code == 0x2a || code == 0x39 || code == 0x3a || code == 0x31)
         return 2;
     return code >= 0x32 && code <= 0x34;
 }
@@ -709,6 +718,7 @@ static void write_bytes(unsigned id, const uint8_t *bytes, unsigned count)
     }
     flush_text(id, &d);
 }
+#include "pointer.h"
 static void poll_input(void)
 {
     /* Bound work per scheduler poll even under continuous keyboard traffic. */
@@ -765,6 +775,7 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
             struct window *w = &windows[i];
             order[i] = i;
             reset_palette(w);
+            w->pointer = 0xcc01;
             w->fg = 15;
             w->border = 11;
             w->visible = 1;
@@ -785,8 +796,17 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
         return 0;
     if (!started)
         return -1;
+    if (op == Q9D_MOUSE) {
+        if (!a || b != sizeof(mouse))
+            return -225;
+        *(struct q9a_mouse_state *)a = mouse;
+        return 0;
+    }
+    if (op == Q9D_GP_LIST)
+        return list_buffers((void *)a, b);
     if (op == Q9D_POLL) {
         poll_input();
+        poll_mouse(b);
         if (has_blink && a != blink_off) {
             blink_off = a;
             for (unsigned i = 0; i < WM_COUNT; ++i) {
@@ -803,12 +823,14 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
     if (op == Q9D_WRITE) {
         uint8_t c = a;
         write_bytes(b, &c, 1);
+        sync_pointer();
         return 0;
     }
     if (op == Q9D_WRITE_SPAN) {
         const struct q9a_output_span *s = (const void *)a;
         if (!s || (!s->bytes && s->count)) return -1;
         write_bytes(b, s->bytes, s->count);
+        sync_pointer();
         return 0;
     }
     if (op == Q9D_RX_COUNT)

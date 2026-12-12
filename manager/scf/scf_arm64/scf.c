@@ -161,7 +161,8 @@ static int get_status(void *ctx, unsigned int path, unsigned int code, void *buf
 {
     struct state *s = ctx;
     if (path >= 64 || !s->paths[path].open) return -201;
-    if (code != Q9A_SS_PATHOPT) return -208;
+    if (code != Q9A_SS_PATHOPT)
+        return s->driver.get_status ? s->driver.get_status(s->driver.state, code, buffer, size) : -208;
     if (!buffer || size != sizeof(struct q9a_scf_path_options)) return -225;
     copy(buffer, &s->paths[path].options, size); return 0;
 }

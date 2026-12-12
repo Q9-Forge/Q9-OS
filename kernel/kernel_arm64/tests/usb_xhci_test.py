@@ -17,6 +17,7 @@ for hub in [False,True]:
    '-device','loader,addr=0x40000000,data=0xd503207f,data-len=4,cpu-num=0','-qtest',f'unix:{qt},server=on,wait=off','-qmp',f'unix:{qmp},server=on,wait=off','-device','qemu-xhci,id=xhci']
   if hub:cmd+=['-device','usb-hub,bus=xhci.0,port=1']
   cmd+=['-device',f'usb-kbd,id=keyboard,bus=xhci.0,port={"1.1" if hub else "1"}']
+  cmd+=['-device',f'usb-mouse,id=mouse,bus=xhci.0,port={"1.2" if hub else "2"}']
   with (out/('hub-qemu.log' if hub else 'direct-qemu.log')).open('wb') as log:
    qemu=subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT)
    try:

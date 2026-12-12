@@ -6,7 +6,7 @@
 #include "scf_options.h"
 #include "rfm.h"
 #include "drivers/native.h"
-#define Q9A_IO_ABI 18U
+#define Q9A_IO_ABI 19U
 #define Q9A_CHAR_STATE_SIZE 4096U
 #define Q9A_IO_STATE_SIZE 16384U
 #define Q9A_SCF_STATE_SIZE 65536U
@@ -25,6 +25,7 @@ struct q9a_char_ops {
     int (*control)(void *, uint32_t);
     /* Optional synchronous output. The source is borrowed for this call only. */
     void (*write_span)(void *, const unsigned char *, unsigned int);
+    int (*get_status)(void *, uint32_t, void *, size_t);
 };
 struct q9a_device_config { uint64_t port; uint32_t irq, baud, clock, mode, timeout_ms, slots, stride; };
 struct q9a_module_view;

@@ -74,7 +74,7 @@ Names can be adjusted to follow nearby project conventions, but the ownership bo
 
 ## Current implementation and gaps
 
-The current Pi 400 build in `kernel/kernel_arm64/tools_build_drivers.py` compiles `driver/usb/host/bus.c`, `host/keyboard.c`, `xhci/xhci.c`, and `pi400/keyboard.c` together into the `usbhost` driver module. The host bus currently enumerates USB2 devices/hubs and handles boot keyboards; it does not expose a general interface-claim service or a mass-storage class driver.
+The current Pi 400 build in `kernel/kernel_arm64/tools_build_drivers.py` compiles `driver/usb/host/bus.c`, `host/keyboard.c`, `xhci/xhci.c`, and `pi400/keyboard.c` together into the `usbhost` driver module. The host bus currently enumerates USB2 devices/hubs and handles boot keyboards and boot mice with separate event queues; it does not expose a general interface-claim service or a mass-storage class driver.
 
 The Pi 400's `/term` descriptor binds `usbhost` as console input, `vidpi` as output, `usbdev` as the maintenance transport, and `maintpi` as control. The separate `/t0` descriptor binds USB CDC for serial input and output; `SYS/startup` starts a second `q9sh` there, independently of the HDMI/keyboard shell. Its `/dd` descriptor binds `fatfm` to the SD-card driver `sdpi`. There is no USB disk descriptor or USB MSC driver yet.
 

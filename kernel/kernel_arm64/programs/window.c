@@ -30,6 +30,25 @@ int q9a_program(const char *args)
     }
     unsigned char cmd[10] = {27, 0x21};
     unsigned len = 2;
+    if (match(p, "mouse")) {
+        struct q9a_mouse_state state;
+        if (call4(Q9A_I_GETSTT, path, Q9A_SS_MOUSE, (uintptr_t)&state, sizeof state).value < 0)
+            return 1;
+        if (!state.connected) {
+            put("No mouse connected\r\n");
+            return 0;
+        }
+        put("Mouse "); number(state.x); put(","); number(state.y);
+        put(" buttons "); number(state.buttons); put(" wheel ");
+        if ((int32_t)state.wheel < 0) {
+            put("-");
+            number(0u - state.wheel);
+        } else
+            number(state.wheel);
+        if (state.window) { put(" /w"); number(state.window); }
+        put("\r\n");
+        return 0;
+    }
     if (match(p, "size")) {
         int64_t size = call(Q9A_I_GETSTT, path, Q9A_SS_WSIZE).value;
         if (size < 0)
@@ -86,6 +105,6 @@ int q9a_program(const char *args)
     }
     return call3(Q9A_I_WRITE, path, (uintptr_t)cmd, len).value == len ? 0 : 1;
 usage:
-    put("window [/w1..4] [select|size|text|g1|g2|grid|horizontal|vertical|dev|128|80|40|x y w h]\r\n");
+    put("window [/w1..4] [select|size|mouse|text|g1|g2|grid|horizontal|vertical|dev|128|80|40|x y w h]\r\n");
     return 1;
 }

@@ -7,6 +7,7 @@ struct drawn {
 };
 static struct drawn shadow[WM_ROWS][WM_COLS];
 static unsigned grid_cols, grid_rows, cell_width, cell_height, offset_x, offset_y;
+#include "pointer.h"
 static int64_t grid(unsigned columns)
 {
     if (!screen.pixels || (columns && columns != 40 && columns != 80))
@@ -21,6 +22,7 @@ static int64_t grid(unsigned columns)
         return w | (h << 16);
     if (!grid_cols)
         q9_fb_cursor(&screen, 0);
+    overlay.width = 0; /* The entire backing surface is cleared below. */
     grid_cols = w;
     grid_rows = h;
     cell_width = columns ? (screen.width / 80) * 80 / w : 8;
@@ -89,7 +91,7 @@ static inline uint32_t pixel_color(uint32_t rgb)
 {
     return screen.rgb_bytes ? __builtin_bswap32(rgb) >> 8 : rgb;
 }
-static int blit(const struct wm_span *s)
+static int blit_cells(const struct wm_span *s)
 {
     if (!s || !s->cells || !s->palette || s->y >= grid_rows || s->x >= grid_cols ||
         s->count > grid_cols - s->x)
@@ -140,7 +142,7 @@ static int blit(const struct wm_span *s)
 
 /* Scale 320x200 to the largest centered 4:3 viewport. Only draw the
  * unobscured part of one cell row, using the pitch supplied by firmware. */
-static int raster(const struct wm_raster *s)
+static int raster_cells_span(const struct wm_raster *s)
 {
     if (!s || !s->pixels || !s->palette || !s->w || !s->h || s->x >= grid_cols || s->y >= grid_rows ||
         s->w > grid_cols - s->x || s->h > grid_rows - s->y || s->row >= s->h || s->left >= s->w ||
@@ -184,4 +186,22 @@ static int raster(const struct wm_raster *s)
             dst[x] = x - ox < vw ? pixel_color(s->palette[src[(x - ox) * WM_WIDTH / vw]]) : 0;
     }
     return 0;
+}
+
+/* Refresh saved pixels only for spans that actually intersect the pointer. */
+static int blit(const struct wm_span *s)
+{
+    int hit = s && intersects_pointer(s->x, s->y, s->count);
+    if (hit) pointer_pixels(0);
+    int result = blit_cells(s);
+    if (hit) pointer_pixels(1);
+    return result;
+}
+static int raster(const struct wm_raster *s)
+{
+    int hit = s && intersects_pointer(s->x + s->left, s->y + s->row, s->count);
+    if (hit) pointer_pixels(0);
+    int result = raster_cells_span(s);
+    if (hit) pointer_pixels(1);
+    return result;
 }

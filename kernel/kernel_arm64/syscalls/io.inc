@@ -37,6 +37,13 @@
                 }
             }
         }
+        if (operation==Q9A_I_GETSTT && (b==Q9A_SS_GPLIST || b==Q9A_SS_MOUSE)) {
+            size_t size=b==Q9A_SS_GPLIST?sizeof(struct q9a_gp_list):sizeof(struct q9a_mouse_state);
+            r.buffer=f->x[2];r.count=f->x[3];
+            if(r.count!=size || (r.buffer&3) || !user_range((void *)(uintptr_t)r.buffer,size,1)) {
+                f->x[0]=(uint64_t)-225;break;
+            }
+        }
         if (operation==Q9A_I_GETSTT && b==Q9A_SS_FD) {
             r.buffer=f->x[2]; r.count=f->x[3];
             if (r.count>256 || !user_range((void *)(uintptr_t)r.buffer,(size_t)r.count,1)) { f->x[0]=(uint64_t)-225; break; }

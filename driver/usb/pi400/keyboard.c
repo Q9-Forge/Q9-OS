@@ -152,6 +152,7 @@ int64_t q9a_driver_dispatch(void *data,uint64_t operation,uintptr_t a,uintptr_t 
         services=*(const struct q9a_driver_services *)a;
         if(!services.mailbox) return -1;
         q9_pi_keyboard_init();return ready?0:-1;
+    case Q9D_MOUSE: return ready?q9_usb_mouse_event(&bus):-1;
     case Q9D_READ: return q9_pi_keyboard_getchar();
     case Q9D_STOP: return q9_pi_keyboard_stop();
     default:return -1;

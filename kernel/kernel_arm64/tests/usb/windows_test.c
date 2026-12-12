@@ -15,6 +15,12 @@ static unsigned text_blits, text_cells, raster_cells;
 static int64_t display(void *ctx, uint64_t op, uintptr_t a, uintptr_t b)
 {
     (void)ctx;
+    if (op == Q9D_VIEWPORT)
+        return (cell_height << 16) | cell_width;
+    if (op == Q9D_POINTER) {
+        assert(b == sizeof(struct wm_pointer));
+        return set_pointer((void *)a);
+    }
     if (op == Q9D_GRID)
         return grid(a);
     if (op == Q9D_RASTER) {
@@ -35,6 +41,8 @@ static int64_t input(void *ctx, uint64_t op, uintptr_t a, uintptr_t b)
     (void)ctx;
     (void)a;
     (void)b;
+    if (op == Q9D_MOUSE)
+        return q9_usb_mouse_event(&keyboard);
     assert(op == Q9D_READ);
     return q9_usb_getchar(&keyboard);
 }
@@ -144,6 +152,113 @@ static void check_native_font(unsigned columns, unsigned width, unsigned height)
     cell.style |= WM_CURSOR;
     assert(!blit(&span));
     assert(pixels[offset_y + height - 1][offset_x + width - 1] == palette[0]);
+}
+static void timed_move(int x, int y, unsigned buttons, uint64_t ms)
+{
+    keyboard.motion[keyboard.motion_in] = (UINT64_C(1) << 32) | buttons |
+        ((unsigned)(uint8_t)x << 8) | ((unsigned)(uint8_t)y << 16);
+    keyboard.motion_in = (keyboard.motion_in + 1) % 32;
+    poll_mouse(ms);
+}
+static void move_mouse(int x, int y, unsigned buttons)
+{
+    timed_move(x, y, buttons, 0);
+}
+static void pointer_overlap_test(void)
+{
+    /* Move by single pixels, change shape, clip and reverse. Compare every
+     * frame against a fresh draw on a non-uniform background. */
+    static uint32_t saved[768][1032];
+    uint8_t art[256];
+    for (unsigned i = 0; i < sizeof art; i++)
+        art[i] = (uint8_t)(i * 71 + 45);
+    for (unsigned y = 0; y < screen.height; y++)
+        for (unsigned x = 0; x < screen.width; x++)
+            pixels[y][x] = y * 1024 + x;
+    memcpy(saved, pixels, sizeof saved);
+    for (unsigned n = 0; n < 96; n++) {
+        unsigned delta = n < 48 ? n : 95 - n;
+        struct wm_pointer p = {grid_cols * cell_width - 48 + delta,
+                               grid_rows * cell_height - 48 + delta,
+                               n % 7 ? 32 : 16, 32, art};
+        assert(!set_pointer(&p));
+        for (unsigned y = screen.height - 64; y < screen.height; y++)
+            for (unsigned x = screen.width - 96; x < screen.width; x++) {
+                unsigned u = x - offset_x - p.x, v = y - offset_y - p.y;
+                unsigned ink = u < p.width && v < p.height ? ink_at(art, v * p.width + u) : 0;
+                assert(pixels[y][x] == (ink ? pointer_color(ink, saved[y][x]) : saved[y][x]));
+            }
+    }
+    erase_pointer();
+    assert(!memcmp(pixels, saved, sizeof saved));
+    puts("PASS 96 overlapping moves with clipping, inversion, resizing and exact restore");
+}
+static void pointer_test(void)
+{
+    SEND(0, "\033\160\000");
+    SEND(0, "\033\053\314\001\206\000\004\000\002\000\002\252\377");
+    assert(lookup(0xcc01) && !font_view(0xcc01).bytes);
+    move_mouse(7, 8, 0);
+    assert(mouse.connected && mouse.window == 4 && overlay.width == 4);
+    unsigned initial = mouse.x;
+    timed_move(16, 0, 0, 100);
+    assert(mouse.x == initial + 16 && drawn_x == initial);
+    for (unsigned t = 1; t <= 8; ++t) {
+        poll_mouse(100 + t);
+        assert(drawn_x == initial + 2 * t);
+    }
+    timed_move(-16, 0, 0, 110);
+    poll_mouse(112);
+    assert(drawn_x == initial + 12);
+    timed_move(0, 0, 1, 113);
+    assert(drawn_x == initial && mouse.x == initial && focus == 3);
+    timed_move(0, 0, 0, 114);
+    timed_move(-7, 0, 0, 115);
+    timed_move(7, 0, 0, 119);
+    poll_mouse(127);
+    assert(drawn_x == initial);
+    puts("PASS smooth motion, immediate button position, reversal and exact stop");
+    move_mouse(0, 0, 1);
+    assert(focus == 3);
+    move_mouse(0, 0, 0);
+    SEND(3, "\033\071\000\000");
+    assert(!overlay.width);
+    move_mouse(-16, 0, 0);
+    assert(mouse.window == 3 && overlay.width == 4);
+    SEND(2, "\033\071\314\002");
+    assert(windows[2].pointer == 0xcc01);
+    /* A title click raises a custom pane. Motion drags by cell increments. */
+    SEND(1, "\033\040\000\074\030\020\010\007\000");
+    move_mouse(0, 0, 1);
+    assert(focus == 1 && drag == 1);
+    move_mouse(16, 16, 1);
+    assert(windows[1].box.x == 62 && windows[1].box.y == 25);
+    move_mouse(0, 0, 0);
+    assert(drag == WM_COUNT);
+    SEND(1, "\033\160\005");
+    assert(overlay.width && mouse.window == 2);
+    for (unsigned i=0; i<6; ++i) move_mouse(-127,-127,0);
+    assert(!mouse.x && !mouse.y);
+    SEND(1, "\033\063\001\014");
+    assert(pixels[0][offset_x] == 0xffffff);
+    move_mouse(20, 0, 0);
+    assert(pixels[0][offset_x] == defaults[1]);
+    static uint8_t surface[WM_WIDTH * WM_HEIGHT];
+    static const uint32_t pal[256] = {0x123456};
+    struct wm_raster r = {0,0,80,24,0,0,80,surface,pal,0,0,WM_WIDTH,WM_HEIGHT};
+    move_mouse(60,28,0);
+    assert(!raster(&r) && pixels[28][offset_x + 80] == 0xffffff);
+    move_mouse(20,0,0);
+    assert(pixels[28][offset_x + 80] == 0x123456);
+    for (unsigned i=0;i<10;i++) move_mouse(127,127,0);
+    assert(mouse.x == 959 && mouse.y == 767);
+    SEND(1, "\033\052\314\001");
+    assert(!overlay.width);
+    keyboard.motion[keyboard.motion_in]=0;
+    keyboard.motion_in=(keyboard.motion_in+1)%32;
+    poll_mouse(0);
+    assert(!mouse.connected && !mouse.window);
+    puts("PASS cursor selection, focus, title drag, clipping, text and graphics restoration");
 }
 int main(int argc, char **argv)
 {
@@ -328,6 +443,8 @@ int main(int argc, char **argv)
     for (unsigned i=0;i<4;++i) assert(!surfaces[i].mode);
     for (int i = 1; i < argc; i++)
         procedure(argv[i]);
+    pointer_test();
+    pointer_overlap_test();
     for (unsigned y = 0; y < 768; y++)
         for (unsigned x = 1024; x < 1032; x++)
             assert(pixels[y][x] == 0x5a5a5a5a);

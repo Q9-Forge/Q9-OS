@@ -32,7 +32,7 @@ disk_programs = [('diskhello', 25), ('diskother', 26)] if os.environ.get('Q9A_LO
 if os.environ.get('Q9A_PIPE_TEST')=='1': disk_programs += [('pipecheck',-25)]
 if os.environ.get('Q9A_DEBUG_TEST')=='1': disk_programs += [('debugloop',-19),('debugguard',-20),('debugsleep',-21),('debugfp',-22)]
 if os.environ.get('Q9A_BOARD')=='pi400':
-    programs += [('update', 33),('usbstat',34),('sdinfo',35),('usbinstall',36),('display',37),('window',38),('wgfx',39),('gfxbench',40),('play',41),('merge',42)]
+    programs += [('update', 33),('usbstat',34),('sdinfo',35),('usbinstall',36),('display',37),('window',38),('wgfx',39),('gfxbench',40),('play',41),('merge',42),('gplist',43)]
     programs=[('tkbcm' if name=='tkvirt' else 'scpicns' if name=='scpl011' else name,command) for name,command in programs]
 programs += disk_programs
 if os.environ.get('Q9A_DHF') == '1': programs += [('dhfmgr', -3), ('dhfdrv', -8)]
@@ -70,7 +70,7 @@ for name, command in programs:
     if name == 'q9sh': source = here.parents[1]/'cmds/q9sh/q9sh.c'
     if name == 'optcheck': source = here/'tests/modules/optcheck.c'
     if name == 'scfcheck': source = here/'tests/modules/scfcheck.c'
-    if name in ('usbinstall','display','window','wgfx','gfxbench','play','merge'): source = here/'programs'/(name+'.c')
+    if name in ('usbinstall','display','window','wgfx','gfxbench','play','merge','gplist'): source = here/'programs'/(name+'.c')
     if name == 'rfmcheck': source = here/'tests/modules/rfmcheck.c'
     if name in ('diskhello','diskother'): source = here/'tests/modules/diskhello.c'
     if name=='pipecheck': source=here/'tests/modules/pipecheck.c'
@@ -268,6 +268,16 @@ if pi400:
     startup = out/'rootfs/DD/SYS/startup'
     startup.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(here/'pi400/native/startup', startup)
+    cursors = startup.parent/'CURSORS'
+    cursors.mkdir(exist_ok=True)
+    # Q9 two-bit cursor stream. No GCSet in the file.
+    arrow = (here.parents[1]/'driver/video/winman/cursors/arrow.txt').read_text().splitlines()
+    if len(arrow) > 24 or any(len(row)>16 for row in arrow):
+        raise SystemExit('invalid cursor dimensions')
+    pixels = ''.join(row.ljust(16,'.') for row in arrow).ljust(16*24,'.')
+    image = bytes(sum('.#o+'.index(pixels[i+j]) << (2*j) for j in range(4))
+                  for i in range(0,len(pixels),4))
+    (cursors/'arrow.cur').write_bytes(struct.pack('>5B3H',27,0x2b,0xcc,1,0x86,16,24,len(image))+image)
     fonts = startup.parent/'FONTS'
     fonts.mkdir(exist_ok=True)
     for font in font_files:

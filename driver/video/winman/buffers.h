@@ -1,6 +1,6 @@
 /* Shared Level 2 group/buffer namespace. Only complete uploads are visible.
  * WINMAN serializes display writes. Offsets survive compaction between spans. */
-enum { GP_SLOTS = 16, GP_BYTES = 144 * 1024 };
+enum { GP_SLOTS = Q9A_GP_SLOTS, GP_BYTES = 144 * 1024 };
 static uint8_t pool[GP_BYTES];
 static unsigned pool_end, revision;
 struct buffer {
@@ -12,6 +12,20 @@ struct transfer {
     struct buffer *pending;
 };
 static struct transfer transfers[WM_COUNT];
+
+static int list_buffers(struct q9a_gp_list *out, size_t size)
+{
+    if (!out || size != sizeof(*out))
+        return -225;
+    out->used = pool_end;
+    out->total = GP_BYTES;
+    for (unsigned i = 0; i < GP_SLOTS; ++i) {
+        const struct buffer *b = &buffers[i];
+        out->slots[i] = (struct q9a_gp_info){b->key, b->width, b->height, b->format,
+                                             b->capacity && !b->version, b->capacity};
+    }
+    return 0;
+}
 
 static unsigned word(const uint8_t *p) { return p[0] * 256u + p[1]; }
 
@@ -84,7 +98,11 @@ static void begin_load(unsigned id, const uint8_t *a)
     struct buffer *old = lookup(key);
     if (!n || (old && n > old->capacity))
         return;
-    if (a[2] == 5) {
+    if (a[2] == 0x86) {
+        /* Two bits per pixel, four pixels per byte. */
+        if (!w || w > 32 || (w & 3) || !h || h > 32 || n != w * h / 4)
+            return;
+    } else if (a[2] == 5) {
         if ((w != 6 && w != 8) || h != 8 || (n != 1024 && n != 2048))
             return;
     } else if (a[2] != 0x85 || !((w == 8 && h == 16) || ((w == 12 || w == 24) && h == 32)) ||
@@ -126,7 +144,7 @@ static struct wm_font_view font_view(unsigned key)
     if (!(key & 255))
         key = (key ? key : 0xc800) + (rows != 24 ? 1 : cols == 40 ? 3 : 2);
     struct buffer *b = lookup(key);
-    if (!b || !b->format)
+    if (!b || (b->format != 5 && b->format != 0x85))
         return (struct wm_font_view){0};
     return (struct wm_font_view){pool + b->offset, b->width, b->height, b->format, b->version};
 }

@@ -73,6 +73,20 @@ int main(int argc,char **argv) {
  pump(&host,bus,50);assert(q9_usb_getchar(bus)=='a');assert(q9_usb_getchar(bus)==-1);
  qmp(&host,"{\"execute\":\"send-key\",\"arguments\":{\"keys\":[{\"type\":\"qcode\",\"data\":\"shift\"},{\"type\":\"qcode\",\"data\":\"b\"}],\"hold-time\":20}}");
  pump(&host,bus,50);assert(q9_usb_getchar(bus)=='B');
+ assert(bus->mice==1 && q9_usb_mouse_event(bus)>0);
+ qmp(&host,"{\"execute\":\"input-send-event\",\"arguments\":{\"events\":[{\"type\":\"rel\",\"data\":{\"axis\":\"x\",\"value\":17}},{\"type\":\"rel\",\"data\":{\"axis\":\"y\",\"value\":-9}},{\"type\":\"btn\",\"data\":{\"button\":\"left\",\"down\":true}}]}}");
+ pump(&host,bus,50);
+ int dx=0,dy=0,buttons=0;int64_t ev;
+ while((ev=q9_usb_mouse_event(bus))>0) {dx+=(int8_t)(ev>>8);dy+=(int8_t)(ev>>16);buttons=ev&7;}
+ assert(dx==17 && dy==-9 && buttons==1 && q9_usb_getchar(bus)==-1);
+ qmp(&host,"{\"execute\":\"device_del\",\"arguments\":{\"id\":\"mouse\"}}");pump(&host,bus,300);
+ assert(!bus->mice && q9_usb_mouse_event(bus)==0);
+ /* A routine hub status scan must not insert a millisecond sleep per port. */
+ bus->next_scan=host.ms;
+ unsigned before_scan=host.ms;
+ q9_usb_poll(bus);
+ fprintf(stderr,"steady USB scan: %u ms of explicit delays\n",host.ms-before_scan);
+ assert(host.ms==before_scan);
  /* Short control replies and EP0 STALL recovery precede the wrap test. */
  struct q9_usb_device *kbd=0;for(unsigned int j=0;j<Q9_USB_DEVICES;j++)if(bus->devices[j].keyboards)kbd=bus->devices+j;
  assert(kbd);uint8_t short_buffer[64];unsigned int short_count=0;
@@ -90,6 +104,6 @@ int main(int argc,char **argv) {
  qmp(&host,"{\"execute\":\"device_del\",\"arguments\":{\"id\":\"keyboard\"}}");pump(&host,bus,300);
  keyboards=0;for(unsigned int i=0;i<Q9_USB_DEVICES;i++)keyboards+=bus->devices[i].keyboards;
  assert(!keyboards);q9_usb_shutdown(bus);assert(!q9_xhci_shutdown(hc) && !host.live);
- printf("PASS real QEMU xHCI %s: enumeration, HID a/B, ring wrap, removal and DMA cleanup\n",argv[4]);
+ printf("PASS real QEMU xHCI %s: enumeration, HID a/B, mouse motion and click, ring wrap, removal and DMA cleanup\n",argv[4]);
  free(bus);free(hc);munmap(host.ram,128*1024*1024);close(host.qtest);close(host.qmp);return 0;
 }

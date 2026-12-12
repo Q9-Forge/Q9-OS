@@ -17,7 +17,7 @@ is confirmed after readback and commit. If all files match, the installer return
 without rebooting. See below for older receivers.
 
 The sender installs the command manifest into `/dd/CMDS`, the console fonts under
-`/dd/SYS/FONTS`, the Pi startup script
+`/dd/SYS/FONTS`, the arrow at /dd/SYS/CURSORS/arrow.cur, the Pi startup script
 at `/dd/SYS/startup`, then `q9boot` and `q9pi400.img`. It creates the system directories
 when needed and verifies every received file's CRC32 in RAM, writes a `.new`
 file, closes and reopens it, and compares every byte before accepting COMMIT.
@@ -56,7 +56,7 @@ control characters; transfers acknowledge each 120-byte block. Ctrl-C cancels a
 stalled receiver. The sender selects Q9's verified VID/PID, as the RAM updater does.
 
 Files are limited to 1 MiB. Targets include q9boot, q9pi400.img, `SYS/startup`,
-`SYS/FONTS/<name>.fnt`, a simple command name under CMDS, `GAMES/<name>.z3` and `GAMES/<name>.agi`.
+`SYS/FONTS/<name>.fnt`, the cursor file SYS/CURSORS/arrow.cur, a simple command name under CMDS, `GAMES/<name>.z3` and `GAMES/<name>.agi`.
 The receiver creates GAMES as needed. Game names allow 1–24 ASCII letters,
 digits, underscores or hyphens. Nested paths are rejected. The OS update
 does not include game data. Update older receivers before installing games.

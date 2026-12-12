@@ -164,6 +164,42 @@ their group and buffer number across deletion and reloading.
   the built-in monochrome face. Selecting a different size explicitly
   scales it to the window cells. Graphics text and AGI are independent.
 
+## USB mouse and Get/Put buffers
+
+Run `gplist` from either shell. It queries the shared pool through
+`/term` and prints the group and buffer in hex, type, pixel dimensions,
+allocated bytes, and total used and free space. Reserved and incomplete
+buffers consume space too. Reloading an existing key can temporarily show
+both its current entry and the pending replacement.
+
+Plug in a USB HID boot mouse. The pointer appears when the mouse is
+detected. Left-click to focus the top visible pane under the pointer.
+In custom layouts such as `wstack`, drag a pane by its top border.
+Fixed layouts retain their geometry. Run `window mouse` on a window or
+`window /w1 mouse` from serial to read grid-relative pixel coordinates,
+button bits (left 1, right 2, middle 4), cumulative wheel motion and the
+window containing the hotspot. Three-byte boot reports have no wheel.
+
+Startup loads the shared arrow at CC 01. Each window initially refers
+to that key. GCSet changes the selection for one window. Group zero hides
+the pointer over that window. A missing or non-cursor key leaves the
+selection unchanged. For example, try these commands from serial.
+
+```sh
+gplist
+display 1b 39 00 00 >/w2
+merge /dd/SYS/CURSORS/arrow.cur >/w2
+display 1b 39 cc 01 >/w2
+```
+
+The arrow file contains one GPLoad record and no selection command.
+Q9 format 86 accepts widths divisible by four through 32 pixels and
+heights from 1 to 32. The upper-left pixel is the hotspot. Rows run
+top to bottom, four pixels per byte, low pair first. Values 0, 1, 2
+and 3 mean transparent, black, white and invert. WINMAN owns the GP
+buffers and hit testing. VIDPI copies the selected image and restores
+the pixels beneath it when the pointer moves.
+
 ## Graphics windows
 
 Run `wgfx` from `/term`. It writes to all four panes and returns immediately.

@@ -1,1 +1,1 @@
-merge /dd/SYS/FONTS/console.fnt >/termq9sh <>>>/t0 &
+merge /dd/SYS/FONTS/console.fnt >/termmerge /dd/SYS/CURSORS/arrow.cur >/termq9sh <>>>/t0 &

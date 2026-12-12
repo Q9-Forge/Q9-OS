@@ -132,7 +132,9 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
                     assert len(font.read_bytes()) == 30433
                     assert actual['cmds/f'+font.stem] == (
                         f'merge /dd/SYS/FONTS/{font.name}\rdisplay 1b 3a {group} 00\r').encode()
-                assert actual['sys/startup']==b'merge /dd/SYS/FONTS/console.fnt >/term\rq9sh <>>>/t0 &\r'
+                arrow=actual['sys/cursors/arrow.cur']
+                assert arrow[:11]==struct.pack('>5B3H',27,0x2b,204,1,0x86,16,24,96) and len(arrow)==107
+                assert actual['sys/startup']==b'merge /dd/SYS/FONTS/console.fnt >/term\rmerge /dd/SYS/CURSORS/arrow.cur >/term\rq9sh <>>>/t0 &\r'
                 for script in (here/'pi400/native/windows').glob('w*'):
                     data=actual['cmds/'+script.name]
                     assert data==script.read_bytes().replace(b'\n',b'\r') and data.endswith(b'\r')

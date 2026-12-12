@@ -77,6 +77,7 @@ static int attach_device(struct state *s, const char *pathname)
         if(init_driver(console->driver_state,console->driver_size,&config.device,&chars,&environment) || chars.abi!=Q9A_IO_ABI ||
             chars.state!=console->driver_state || !callable(&driver,(uintptr_t)chars.read) || !callable(&driver,(uintptr_t)chars.write) ||
             (chars.control && !callable(&driver,(uintptr_t)chars.control)) ||
+            (chars.get_status && !callable(&driver,(uintptr_t)chars.get_status)) ||
             (chars.write_span && !callable(&driver,(uintptr_t)chars.write_span))) goto invalid;
         q9a_scf_init init_manager=(q9a_scf_init)(uintptr_t)(manager.image+manager.entry);
         if(init_manager(console->manager_state,Q9A_SCF_STATE_SIZE,&chars,&config.path,&config.unit,&deps->console) ||

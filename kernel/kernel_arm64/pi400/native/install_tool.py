@@ -72,6 +72,7 @@ def plan(build):
                 and name[:-4].isascii() and name[:-4].isalnum()):
             raise ValueError('invalid font name in manifest')
         files.append(('SYS/FONTS/'+name,(build/'rootfs/DD/SYS/FONTS'/name).read_bytes()))
+    files.append(('SYS/CURSORS/arrow.cur',(build/'rootfs/DD/SYS/CURSORS/arrow.cur').read_bytes()))
     files.append(('SYS/startup',(build/'rootfs/DD/SYS/startup').read_bytes()))
     # Keep the currently bootable kernel until all commands are installed.
     files.append(('q9boot',(build/'q9boot').read_bytes()))

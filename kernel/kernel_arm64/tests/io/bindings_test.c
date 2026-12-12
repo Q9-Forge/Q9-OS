@@ -151,6 +151,15 @@ int test(void)
     if(!frames || starts[0]!=2 || starts[1]!=2) return 24;
     if(dispatch(Q9A_I_GETSTT,0,0,0,Q9A_SS_WSIZE)!=((24<<16)|80) ||
        dispatch(Q9A_I_GETSTT,5,0,0,Q9A_SS_WSIZE)!=((24<<16)|80)) return 33;
+    struct q9a_gp_list gp;
+    struct q9a_mouse_state mouse;
+    unsigned char def[]={27,0x29,0xcc,1,0,96};
+    if(dispatch(Q9A_I_WRITE,0,def,sizeof def,0)!=sizeof def ||
+       dispatch(Q9A_I_GETSTT,5,&gp,sizeof gp,Q9A_SS_GPLIST) || gp.used!=96 ||
+       gp.slots[Q9A_GP_SLOTS-1].key!=0xcc01 ||
+       dispatch(Q9A_I_GETSTT,0,&gp,sizeof gp-1,Q9A_SS_GPLIST)!=-225 ||
+       dispatch(Q9A_I_GETSTT,1,&gp,sizeof gp,Q9A_SS_GPLIST)!=-208 ||
+       dispatch(Q9A_I_GETSTT,0,&mouse,sizeof mouse,Q9A_SS_MOUSE) || mouse.connected) return 42;
     unsigned char line[80];
     for (unsigned i=0;i<80;i++) line[i]='a';
     unsigned start_frames=frames;
