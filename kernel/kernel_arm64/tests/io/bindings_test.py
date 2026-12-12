@@ -62,4 +62,4 @@ _start:
     subprocess.run(['ld.lld','-m','aarch64elf','-T',str(ld),'-o',str(out/'test.elf'),*objs],check=True)
     subprocess.run(['qemu-system-aarch64','-M','virt','-cpu','cortex-a72','-m','128M','-display','none','-serial','null','-monitor','none',
         '-semihosting-config','enable=on,target=native','-kernel',str(out/'test.elf')],check=True,timeout=30)
-print('Packaged winman, wildcard allocation, inheritance, SCF options, DWEnd, focus, serial and x28 checks passed')
+print('Packaged winman, wildcard allocation, device reports, inheritance, SCF options, DWEnd, focus, serial and x28 checks passed')

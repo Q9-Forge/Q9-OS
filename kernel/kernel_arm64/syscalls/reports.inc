@@ -28,6 +28,41 @@
             }
         }
         break;
+    case Q9A_PATH_REPORT: {
+        if (a>UINT32_MAX || f->x[2]>Q9A_PATH_LOCAL || f->x[3]>UINT32_MAX ||
+            !user_range((void *)b,sizeof(struct q9a_path_info),1)) {
+            f->x[0]=(uint64_t)-225;
+            break;
+        }
+        struct q9a_path_info info={0};
+        struct q9a_io_request r={.service=Q9A_PATH_REPORT,.pid=current->pid,.path=a,
+            .argument=f->x[2] | (f->x[3]<<32),.buffer=(uintptr_t)&info,.count=sizeof info};
+        int64_t rc=io_service(&r);
+        if (rc>0) memcpy((void *)b,&info,sizeof info);
+        f->x[0]=(uint64_t)rc;
+        break;
+    }
+    case Q9A_DEVICE: {
+        if (a>UINT32_MAX || !user_range((void *)b,sizeof(struct q9a_device_info),1)) {
+            f->x[0]=(uint64_t)-225;
+            break;
+        }
+        f->x[0]=0;
+        for (uint32_t i=(uint32_t)a;i<directory.capacity;i++) {
+            const Q9X_ModDirEntry *m=&modules[i];
+            if (!m->module || m->info.type!=Q9X_MT_DESCRIPTOR) continue;
+            struct q9a_module_view view={m->module,m->info.size,m->info.exec_offset,m->info.name_offset};
+            struct q9a_device_info info={0};
+            struct q9a_io_request r={.service=Q9A_DEVICE,.pid=current->pid,
+                .argument=(uintptr_t)&view,.buffer=(uintptr_t)&info,.count=sizeof info};
+            int64_t rc=io_service(&r);
+            if (rc<0) { f->x[0]=(uint64_t)rc; break; }
+            memcpy((void *)b,&info,sizeof info);
+            f->x[0]=(uint64_t)i+1;
+            break;
+        }
+        break;
+    }
     case Q9A_MODULE: {
         Q9X_ModDirEntry *m=module_at_index(a);
         if (m && user_range((void *)b, sizeof(struct q9a_module), 1)) {

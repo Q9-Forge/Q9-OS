@@ -1250,6 +1250,40 @@ blocking SVC completion, unchanged shared text, another instance of the same
 module, target ownership, rejected ranges/register edits, pending signals,
 fault inspection, pause/continue, and debugger-death cleanup.
 
+### System path reports
+
+`Q9A_PATH_REPORT` (0xFA) takes a number in x0, a writable
+`struct q9a_path_info` in x1, a query in x2 and an owner cursor in x3.
+A positive return gives the system path number, zero ends enumeration
+and a negative result reports an OS error. Only positive results fill
+the record. Use zero for x3 except when paging through owners.
+
+| Query | Input number | Result |
+| --- | --- | --- |
+| Q9A_PATH_NEXT | Previous system path, initially zero | Next open system path |
+| Q9A_PATH_LOCAL | Local path in the calling process | Corresponding system path |
+| Q9A_PATH_DETAIL | Open system path | Next PID greater than x3, its local path bit mask and program name, plus SCF options when applicable |
+
+The reference count includes inherited and duplicated paths. Each
+record is sampled during one call. A released system path number can be
+reused. Reports do not pin a path or copy process buffers, input data or
+kernel addresses. A stale number can return error 201.
+
+### Device enumeration
+
+`Q9A_DEVICE` (0xF9) takes a directory cursor in x0 and a writable
+`struct q9a_device_info` in x1. Start at zero. A positive return value
+is the next cursor and supplies one descriptor record. Zero means end
+of enumeration. A negative result reports an OS error. Each call samples
+one entry. The directory may change between calls.
+
+IOMan reads the descriptor names and counts system paths routed to the
+device, references to those paths, and explicit attachments. A registered
+backend sets active even with no open paths. Selector descriptors are
+marked separately. Enumeration does not open devices, allocate instances
+or expose kernel addresses. Aliases without a descriptor have no separate
+row.
+
 ### In-memory device descriptors (native I/O ABI 23)
 
 Rebuild the kernel and I/O modules together. Only an installed selector

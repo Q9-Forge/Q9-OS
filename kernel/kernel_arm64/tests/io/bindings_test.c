@@ -146,6 +146,18 @@ static int64_t dispatch(unsigned code,uint64_t path,void *buffer,uint64_t count,
     struct q9a_io_request r={.service=code,.pid=1,.path=path,.buffer=(uintptr_t)buffer,.count=count,.argument=argument,.token=++token};
     return io.dispatch(io_state,&r);
 }
+static int report_matches(const char *name,unsigned active,unsigned selector,
+                          unsigned paths,unsigned refs,unsigned holds)
+{
+    struct q9a_module_view descriptor;
+    struct q9a_device_info device;
+    if(link(0,name+1,15,&descriptor)) return 0;
+    int64_t rc=dispatch(Q9A_DEVICE,0,&device,sizeof device,(uintptr_t)&descriptor);
+    unlink(0,&descriptor);
+    return !rc && equal(name,device.name) && equal(device.driver,"scpicns") &&
+           equal(device.manager,"scf") && device.active==active && device.selector==selector &&
+           device.paths==paths && device.references==refs && device.attachments==holds;
+}
 int test(void)
 {
     if(Q9X_ValidateModule(descriptor_module,descriptor_end-descriptor_module,&desc_info) ||
@@ -189,10 +201,13 @@ int test(void)
        dispatch(Q9A_I_CREATE,0,"/w4",0x333,2)!=2 ||
        dispatch(Q9A_I_CLOSE,2,0,0,0) ||
        dispatch(Q9A_I_GETSTT,0,0,0,Q9A_SS_WSIZE)!=((24<<16)|80)) return 33;
+    if(!report_matches("/w4",0,0,0,0,0) || !report_matches("/w",0,1,0,0,0) ||
+       !report_matches("/term",1,0,1,1,0) || dispatch(Q9A_DEVICE,0,0,0,0)!=-225) return 80;
     size_t baseline=live;
     int64_t h=dispatch(Q9A_I_ATTACH,0,"w4",0,0);
     event='F';io.poll(io_state);
     if(dispatch(Q9A_I_READ,0,&c,1,0)!=1 || c!='F') return 60;
+    if(!report_matches("/w4",1,0,0,0,1)) return 81;
     if(h<=0 || dispatch(Q9A_I_ATTACH,0,"/w4",0,0)!=h ||
        dispatch(Q9A_I_ATTACH,0,"W4",0,Q9A_ATTACH_ENSURE)!=h ||
        dispatch(Q9A_I_DETACH,h,0,0,0) ||
@@ -245,14 +260,26 @@ int test(void)
     if(dispatch(Q9A_I_CLOSE,2,0,0,0)) return 29;
     path=dispatch(Q9A_I_CREATE,0,"/w2",0x333,2);
     if(path!=2) return 30;
+    struct q9a_path_info record;
+    int64_t system=dispatch(Q9A_PATH_REPORT,2,&record,sizeof record,Q9A_PATH_LOCAL);
+    if(system<=0 || record.system!=system || record.mode!=2 || record.references!=1 ||
+       !equal(record.device,"/w2")) return 83;
+    if(dispatch(Q9A_PATH_REPORT,system-1,&record,sizeof record,Q9A_PATH_NEXT)!=system ||
+       dispatch(Q9A_PATH_REPORT,system,&record,sizeof record-1,Q9A_PATH_DETAIL)!=-225 ||
+       dispatch(Q9A_PATH_REPORT,32,&record,sizeof record,Q9A_PATH_LOCAL)!=-201 ||
+       dispatch(Q9A_PATH_REPORT,0,&record,sizeof record,Q9A_PATH_DETAIL)!=-201) return 84;
     unsigned before=frames;
     if(dispatch(Q9A_I_WRITE,path,"mfree",5,0)!=5 || frames!=before+1 || writes[2]) return 31;
     unsigned char gfx[]={27,0x71,2,27,0x72,255,1,2,3,27,0x79,0,0,0,0,1,1,255,27,0x7a};
     if(dispatch(Q9A_I_WRITE,path,gfx,sizeof(gfx),0)!=sizeof(gfx) || raster_color!=0x010203) return 34;
     if(dispatch(Q9A_I_CLOSE,path,0,0,0)) return 32;
+    if(dispatch(Q9A_PATH_REPORT,system,&record,sizeof record,Q9A_PATH_DETAIL)!=-201) return 85;
     if(dispatch(Q9A_I_OPEN,0,"/w",0,3)!=2 ||
        dispatch(Q9A_I_OPEN,0,"/w",0,3)!=-221 ||
        dispatch(Q9A_I_DUP,2,0,0,0)!=6 ||
+       !report_matches("/w2",1,0,1,2,0) ||
+       dispatch(Q9A_PATH_REPORT,system,&record,sizeof record,Q9A_PATH_DETAIL)!=system ||
+       record.locals!=((1U<<2)|(1U<<6)) || record.references!=2 || record.pid!=1 ||
        dispatch(Q9A_I_CLOSE,2,0,0,0) ||
        dispatch(Q9A_I_OPEN,0,"/w",0,3)!=-221 ||
        dispatch(Q9A_I_CLOSE,6,0,0,0) ||
@@ -269,7 +296,13 @@ int test(void)
     if(dispatch(Q9A_I_GETSTT,2,&options,sizeof options,Q9A_SS_PATHOPT) || options.pd_echo ||
        dispatch(Q9A_I_GETSTT,6,0,0,Q9A_SS_WSIZE)!=((22<<16)|62)) return 47;
     /* A process inheriting the three standard paths keeps /w2 in use. */
-    if(io.fork(io_state,2,1,"/dd",3) || dispatch(Q9A_I_CLOSE,2,0,0,0) ||
+    if(io.fork(io_state,2,1,"/dd",3)) return 48;
+    if(dispatch(Q9A_PATH_REPORT,system,&record,sizeof record,Q9A_PATH_DETAIL)!=system ||
+       !record.scf || record.echo || record.pid!=1 || record.references!=2 || record.locals!=4 ||
+       dispatch(Q9A_PATH_REPORT,system,&record,sizeof record,(UINT64_C(1)<<32)|Q9A_PATH_DETAIL)!=system ||
+       record.pid!=2 || record.locals!=4 ||
+       dispatch(Q9A_PATH_REPORT,system,&record,sizeof record,(UINT64_C(2)<<32)|Q9A_PATH_DETAIL)!=0) return 86;
+    if(dispatch(Q9A_I_CLOSE,2,0,0,0) ||
        dispatch(Q9A_I_CLOSE,6,0,0,0) || dispatch(Q9A_I_OPEN,0,"/w",0,3)!=-221) return 48;
     io.exit(io_state,2);
     if(dispatch(Q9A_I_OPEN,0,"/w",0,3)!=2 ||
@@ -295,6 +328,7 @@ int test(void)
     /* A detached descriptor is still registered, with no outstanding links.
        Both named and wildcard attachments must reuse the same module. */
     if(dispatch(Q9A_I_CLOSE,22,0,0,0) || links[21] || !registered[21]) return 78;
+    if(!report_matches("/w21",0,0,0,0,0) || links[21]) return 82;
     int64_t held=dispatch(Q9A_I_ATTACH,0,"w",0,0);
     if(held<=0 || dispatch(Q9A_I_ATTACH,0,"w21",0,Q9A_ATTACH_LOOKUP)!=held ||
        dispatch(Q9A_I_DETACH,held,0,0,0) || links[21] ||
