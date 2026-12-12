@@ -51,7 +51,8 @@ Compiler (`qcc`, seine Stufen, `qmake`, `/dd/DEFS/Q9`, `/dd/LIBS/Q9`, `/dd/SYS/q
 SYS-Daten. Der Test startet eine Kopie und prüft Befehle, SYS-Daten, Handbuchseiten, ein auf dem
 Ziel übersetztes Programm und qmake.
 
-x86 (QEMU `pc`, RBF-IDE-Platte mit 16 MiB, geschrieben von `x86/mk_rbf_disk.py --tree`; einen
+x86 (QEMU `pc`, RBF-IDE-Platte mit 16 MiB, geschrieben von Q9-Tools `rbf` — klassisches
+Big-Endian-RBF mit 512-Byte-Sektoren, wie `manager/rbf/rbf_32` es liest, höchstens 256 MiB; einen
 nativen Compiler für Q9 x86 gibt es noch nicht, das Abbild enthält daher die Befehle des Ports, die
 Header in `/dd/DEFS/Q9` und die SYS-Daten):
 
@@ -80,7 +81,7 @@ tools/image/riscv64/test_full_image.py $Q9SDK/DIST/RV64/QEMU
 
 68k (Q9-Flux, CB030-Platine): Der Startcode des Platinen-ROMs bleibt, seine eingebetteten Module
 werden durch die Q9-Module ersetzt (kernel, init, os9p2, ioman, Manager, Treiber, Deskriptoren,
-sysgo); `/dd` ist eine CompactFlash-RBF-Platte mit 64 MiB mit den Befehlen, dem nativen Compiler
+sysgo); `/dd` ist eine CompactFlash-RBF-Platte mit 64 MiB (Q9-Tools `rbf`, klassisches RBF, 512-Byte-Sektoren) mit den Befehlen, dem nativen Compiler
 und den SYS-Daten. Der Kernelbau nutzt noch den Referenzcompiler (`MWOS`).
 
 ```sh

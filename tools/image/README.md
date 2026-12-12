@@ -51,7 +51,8 @@ compiler (`qcc`, its stages, `qmake`, `/dd/DEFS/Q9`, `/dd/LIBS/Q9`, `/dd/SYS/qcc
 data. The test boots a copy and checks commands, SYS data, manual pages, a program compiled on the
 target and qmake.
 
-x86 (QEMU `pc`, RBF IDE disk of 16 MiB written by `x86/mk_rbf_disk.py --tree`; no native compiler
+x86 (QEMU `pc`, RBF IDE disk of 16 MiB written by Q9-Tools `rbf` — classic big-endian RBF with
+512-byte sectors, as `manager/rbf/rbf_32` reads it, at most 256 MiB; no native compiler
 for Q9 x86 yet, so the image holds the port's commands, the headers in `/dd/DEFS/Q9` and the SYS
 data):
 
@@ -80,7 +81,7 @@ tools/image/riscv64/test_full_image.py $Q9SDK/DIST/RV64/QEMU
 
 68k (Q9-Flux, CB030 board): the start code of the board ROM is kept and its embedded modules are
 replaced by the Q9 modules (kernel, init, os9p2, ioman, managers, drivers, descriptors, sysgo);
-`/dd` is a 64 MiB CompactFlash RBF disk with the commands, the native compiler and the SYS data.
+`/dd` is a 64 MiB CompactFlash RBF disk (Q9-Tools `rbf`, classic RBF, 512-byte sectors) with the commands, the native compiler and the SYS data.
 The kernel build still uses the reference compiler (`MWOS`).
 
 ```sh

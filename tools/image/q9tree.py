@@ -22,7 +22,8 @@
 # 26-12-12| 0.10| Initial version                                                          | afoe
 #---------+-----+--------------------------------------------------------------------------+------
 """Usage: q9tree.py --out DIR --cpu 68K [--sdk DIR] [--cmds DIR]... [--cmds-qcc DIR]
-                  [--put SRC:DEST]... [--man Q9-TOOLS] [--errno q9errno.h]"""
+                  [--put SRC:DEST]... [--man Q9-TOOLS] [--errno q9errno.h] [--mkdir PLACE]...
+                  [--text-cr]"""
 import argparse
 import os
 import re
@@ -48,8 +49,9 @@ SKIP = {'README.md', 'README_de.md', '.DS_Store', '.gitkeep'}
 class Tree:
     """The /dd tree under construction: place -> (host file, source note)."""
 
-    def __init__(self, out: Path):
+    def __init__(self, out: Path, text_cr: bool = False):
         self.out = out
+        self.text_cr = text_cr
         self.files = {}
         self.dirs = []
 
@@ -85,6 +87,9 @@ class Tree:
             shutil.copyfile(src, dest)
             data = dest.read_bytes()
             k = kind(place, data)
+            if k == 't' and self.text_cr:  # OS-9 text: lines end with CR (ReadLn)
+                data = data.replace(b'\r\n', b'\r').replace(b'\n', b'\r')
+                dest.write_bytes(data)
             dest.chmod(0o755 if k == 'x' else 0o644)  # DHF checks execute access on the host mode
             lines.append(f'{k} {place} {len(data)} {note}')
         for place in self.dirs:
@@ -153,13 +158,15 @@ def main() -> int:
                     help='file or directory SRC to the place DEST (relative to /dd)')
     ap.add_argument('--man', type=Path, help='Q9-Tools root: README.md -> SYS/MAN/<command>')
     ap.add_argument('--errno', type=Path, help='q9errno.h -> SYS/errmsg')
+    ap.add_argument('--text-cr', action='store_true',
+                    help='text files with CR line ends (for RBF images written byte by byte)')
     ap.add_argument('--mkdir', action='append', default=[], metavar='PLACE',
                     help='empty directory PLACE (relative to /dd), e.g. CMDS_QCC')
     args = ap.parse_args()
     if args.sdk is None:
         raise SystemExit('FAIL  Q9SDK not set (--sdk)')
 
-    tree = Tree(args.out)
+    tree = Tree(args.out, args.text_cr)
     work = args.out.parent / (args.out.name + '.work')
     if work.exists():
         shutil.rmtree(work)

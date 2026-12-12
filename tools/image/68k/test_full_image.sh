@@ -6,7 +6,8 @@
 #               checks boot from the ROM modules, commands, SYS data, manual pages, the native
 #               compiler (compile and run a program) and qmake.
 #               Usage: tools/image/68k/test_full_image.sh <image directory>
-#               Environment: Q9_FLUX (default ../Q9-Flux beside Q9-OS), Q9_COMPILE_TIMEOUT (s, 1800)
+#               Environment: Q9_FLUX (default ../Q9-Flux beside Q9-OS), Q9_COMPILE_TIMEOUT (s, 1800),
+#               Q9_RBF (RBF image tool, default ../Q9-Tools/DEVELOPMENT/rbf/rbf)
 # Owner:        afoe
 # Version:      0.10
 #
@@ -25,13 +26,9 @@ FLUX=${Q9_FLUX:-$ROOT/../Q9-Flux}/Q9-Flux-68k
 W=$(mktemp -d "${TMPDIR:-/tmp}/q9-68ktest.XXXXXX")
 cp -c -R "$IMG/DD" "$W/DD" 2>/dev/null || cp -R "$IMG/DD" "$W/DD"
 mkdir -p "$W/DD/SRC"
-printf '#include <stdio.h>\n\nint main(void)\n{\n    puts("hello from native qcc");\n    return 0;\n}\n' > "$W/DD/SRC/hello.c"
-python3 - "$IMG/DD.manifest" "$W/DD.manifest" <<'PY'
-import sys
-lines = open(sys.argv[1]).read().splitlines() + ['t SRC/hello.c 0 test']
-open(sys.argv[2], 'w').write('\n'.join(lines) + '\n')
-PY
-python3 "$ROOT/tools/image/x86/mk_rbf_disk.py" -o "$W/disk.img" --sectors 131072 --volume Q9-68K \
+printf '#include <stdio.h>\r\rint main(void)\r{\r    puts("hello from native qcc");\r    return 0;\r}\r' > "$W/DD/SRC/hello.c"
+RBF=${Q9_RBF:-$ROOT/../Q9-Tools/DEVELOPMENT/rbf/rbf}
+"$RBF" create "$W/disk.img" --format os9-68k --sector-size 512 --size 64M --label Q9-68K \
     --tree "$W/DD" > /dev/null || { echo "FAIL  test disk"; exit 1; }
 cat > "$W/test.exp" <<'TCL'
 set timeout 60

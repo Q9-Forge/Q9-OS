@@ -6,7 +6,7 @@
 #               identification sector, allocation bitmap, root directory and arbitrary nested
 #               directories/files. Pure Python, zero third-party/reference binaries.
 # Owner:        gud / afoe
-# Version:      0.12
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -16,7 +16,6 @@
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-12-07| 0.10| Initial version for pure Q9 x86 image (step 2)                           | gud
 # 26-12-07| 0.11| Populate /dd/SYS/startup and /dd/SYS/password (step 3)                   | gud
-# 26-12-12| 0.12| --tree: whole /dd tree of tools/image/q9tree.py (text with CR line ends) | afoe
 #---------+-----+--------------------------------------------------------------------------+------
 
 import argparse
@@ -193,60 +192,29 @@ def main() -> int:
     ap.add_argument("--volume", default="Q9X86", help="Volume name")
     ap.add_argument("--cmd", action="append", default=[], help="Add module file into /dd/CMDS (host_path[:dest_name])")
     ap.add_argument("--q9boot", help="Store the kernel-first module stream as /dd/q9boot")
-    ap.add_argument("--tree", help="Add a whole /dd tree of tools/image/q9tree.py (uses <tree>.manifest: "
-                                   "text files get CR line ends, programs execute permission)")
     args = ap.parse_args()
 
     rbf = RbfImage(args.sectors, args.volume)
-    dirs = {"": rbf.root_fd}
-    added = set()
+    cmds_fd = rbf.mkdir(rbf.root_fd, "CMDS")
+    sys_fd = rbf.mkdir(rbf.root_fd, "SYS")
 
-    def directory(path: str) -> int:
-        """File descriptor sector of a directory below /dd, created on first use."""
-        if path not in dirs:
-            parent, _, name = path.rpartition("/")
-            dirs[path] = rbf.mkdir(directory(parent), name)
-        return dirs[path]
-
-    cmds_fd = directory("CMDS")
-    sys_fd = directory("SYS")
-
-    if args.tree:
-        tree = args.tree.rstrip("/")
-        with open(tree + ".manifest") as f:
-            entries = [line.split(" ", 3) for line in f.read().splitlines() if line]
-        for kind, place, _size, _note in entries:
-            if kind == "d":
-                directory(place)
-                continue
-            with open(os.path.join(tree, place), "rb") as f:
-                data = f.read()
-            if kind == "t":
-                data = data.replace(b"\r\n", b"\r").replace(b"\n", b"\r")
-            parent, _, name = place.rpartition("/")
-            rbf.add_file(directory(parent), name, data, att=0x3F if kind == "x" else 0x1B)
-            added.add(place.upper())
-
-    if "SYS/MOTD" not in added:
-        rbf.add_file(sys_fd, "motd", b"Welcome to Q9-OS/x86 pure Q9 system!\r")
-    if "SYS/STARTUP" not in added:
-        rbf.add_file(
-            sys_fd,
-            "startup",
-            b"* Q9-OS/x86 startup procedure\r"
-            b"list /dd/SYS/motd\r"
-            b"date\r"
-            b"echo Q9-OS/x86 startup complete\r",
-        )
-    if "SYS/PASSWORD" not in added:
-        rbf.add_file(
-            sys_fd,
-            "password",
-            b"# user,pass,grp.usr,prio,execdir,datadir,shell\r"
-            b"root,,0.0,128,/dd/CMDS,/dd,q9sh\r"
-            b"guest,q9,0.10,128,/dd/CMDS,/dd,q9sh\r",
-        )
-    if args.q9boot and "Q9BOOT" not in added:
+    rbf.add_file(sys_fd, "motd", b"Welcome to Q9-OS/x86 pure Q9 system!\r")
+    rbf.add_file(
+        sys_fd,
+        "startup",
+        b"* Q9-OS/x86 startup procedure\r"
+        b"list /dd/SYS/motd\r"
+        b"date\r"
+        b"echo Q9-OS/x86 startup complete\r",
+    )
+    rbf.add_file(
+        sys_fd,
+        "password",
+        b"# user,pass,grp.usr,prio,execdir,datadir,shell\r"
+        b"root,,0.0,128,/dd/CMDS,/dd,q9sh\r"
+        b"guest,q9,0.10,128,/dd/CMDS,/dd,q9sh\r",
+    )
+    if args.q9boot:
         with open(args.q9boot, "rb") as f:
             rbf.add_file(rbf.root_fd, "q9boot", f.read())
 
@@ -258,8 +226,6 @@ def main() -> int:
             dest_name = os.path.basename(spec)
         with open(host_path, "rb") as f:
             data = f.read()
-        if "CMDS/" + dest_name.upper() in added:
-            continue  # already in the tree
         rbf.add_file(cmds_fd, dest_name, data, att=0x3F)
 
     rbf.save(args.output)

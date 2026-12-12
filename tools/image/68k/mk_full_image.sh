@@ -7,7 +7,7 @@
 #               kept; the embedded modules are replaced by the Q9 ones: kernel (module name
 #               "kernel", which the start code searches), init, os9p2, ioman, scf, rbf, pipeman,
 #               sc68681, qata, null, the descriptors term, pipe, nil, dd, c0 and sysgo.
-#               Disk (RBF, written by tools/image/x86/mk_rbf_disk.py --tree): the commands of cmds/,
+#               Disk (classic RBF, 512-byte sectors, written by Q9-Tools rbf): the commands of cmds/,
 #               every Q9-Tools command QCC builds for 68k, the native compiler (stages, qcc, qmake,
 #               /dd/DEFS/Q9, /dd/LIBS/Q9, /dd/SYS/qcc.conf, empty /dd/CMDS_QCC) and the SYS data
 #               (tools/image/q9tree.py).
@@ -28,7 +28,8 @@
 #---------+-----+--------------------------------------------------------------------------+------
 # Environment: Q9SDK (required), Q9_ROM_IMAGE (board ROM whose start code is kept, required),
 #              MWOS (the kernel build still uses the reference compiler, see kernel_68k/README),
-#              Q9_TOOLS (default ../Q9-Tools), Q9_QCC (default ../Q9-QCC), Q9_DISK_SECTORS (131072)
+#              Q9_TOOLS (default ../Q9-Tools), Q9_QCC (default ../Q9-QCC), Q9_DISK_SIZE (64M),
+#              Q9_RBF (RBF image tool, default $Q9_TOOLS/DEVELOPMENT/rbf/rbf)
 set -u
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 [ -n "${Q9SDK:-}" ] || { echo "FAIL  Q9SDK not set"; exit 2; }
@@ -36,7 +37,9 @@ ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 OUT=${1:-$Q9SDK/DIST/68K/Q9FLUX}
 Q9_TOOLS=${Q9_TOOLS:-$ROOT/../Q9-Tools}
 Q9_QCC=${Q9_QCC:-$ROOT/../Q9-QCC}
-SECTORS=${Q9_DISK_SECTORS:-131072}
+SIZE=${Q9_DISK_SIZE:-64M}
+RBF=${Q9_RBF:-$Q9_TOOLS/DEVELOPMENT/rbf/rbf}
+[ -x "$RBF" ] || { echo "FAIL  RBF image tool not found: $RBF (Q9_RBF)"; exit 2; }
 T=$Q9SDK/DEVTOOLS/MACOS_ARM64/BIN
 QLIB=$Q9SDK/Q9/68K/LIBS
 QDEFS=$Q9SDK/Q9/68K/DEFS/QCC
@@ -137,7 +140,8 @@ printf '* Q9 68k image -- startup\n' > "$W/sys/startup"
 python3 "$ROOT/tools/image/q9tree.py" --out "$OUT/DD" --cpu 68K --sdk "$Q9SDK" --cmds "$W/cmds_img" \
     --cmds "$W/tools_img" --cmds "$W/compiler" --put "$W/sys/password:SYS/password" \
     --put "$W/sys/startup:SYS/startup" --mkdir CMDS_QCC --errno "$ROOT/include/q9errno.h" \
-    --man "$Q9_TOOLS" || die "q9tree.py"
-python3 "$ROOT/tools/image/x86/mk_rbf_disk.py" -o "$OUT/disk.img" --sectors "$SECTORS" --volume Q9-68K \
-    --tree "$OUT/DD" || die "mk_rbf_disk.py"
+    --man "$Q9_TOOLS" --text-cr || die "q9tree.py"
+rm -f "$OUT/disk.img"
+"$RBF" create "$OUT/disk.img" --format os9-68k --sector-size 512 --size "$SIZE" --label Q9-68K \
+    --tree "$OUT/DD" > /dev/null || die "rbf create"
 echo "done: $OUT (q9rom.bin, disk.img, DD/)"
