@@ -77,3 +77,17 @@ für Q9 RV64):
 tools/image/riscv64/mk_full_image.sh               # -> $Q9SDK/DIST/RV64/QEMU
 tools/image/riscv64/test_full_image.py $Q9SDK/DIST/RV64/QEMU
 ```
+
+68k (Q9-Flux, CB030-Platine): Der Startcode des Platinen-ROMs bleibt, seine eingebetteten Module
+werden durch die Q9-Module ersetzt (kernel, init, os9p2, ioman, Manager, Treiber, Deskriptoren,
+sysgo); `/dd` ist eine CompactFlash-RBF-Platte mit 64 MiB mit den Befehlen, dem nativen Compiler
+und den SYS-Daten. Der Kernelbau nutzt noch den Referenzcompiler (`MWOS`).
+
+```sh
+Q9_ROM_IMAGE=.../romimage.dev.running.BIN MWOS=... tools/image/68k/mk_full_image.sh   # -> $Q9SDK/DIST/68K/Q9FLUX
+tools/image/68k/test_full_image.sh $Q9SDK/DIST/68K/Q9FLUX
+q9.exe --rom $Q9SDK/DIST/68K/Q9FLUX/q9rom.bin --cf $Q9SDK/DIST/68K/Q9FLUX/disk.img
+```
+
+Offen auf 68k: `mdir` listet keine Module, und der native `qcc` bricht mit "qcpp failed" ab
+(Start einer Stufe aus dem Treiber; `qcpp` selbst läuft aus der Shell).

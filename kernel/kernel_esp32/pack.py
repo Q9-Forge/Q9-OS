@@ -47,6 +47,7 @@ def directory(path):
  return dirs[path]
 for kind,place,_,_ in entries:
  if place.upper().startswith('CMDS/') or place.upper()=='Q9BOOT':continue
+ if kind=='d':directory(place);continue
  data=Path(tree,place).read_bytes()
  if kind=='t':data=data.replace(b'\r\n',b'\r').replace(b'\n',b'\r')
  parent,_,name=place.rpartition('/')

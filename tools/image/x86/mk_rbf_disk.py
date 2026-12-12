@@ -216,6 +216,9 @@ def main() -> int:
         with open(tree + ".manifest") as f:
             entries = [line.split(" ", 3) for line in f.read().splitlines() if line]
         for kind, place, _size, _note in entries:
+            if kind == "d":
+                directory(place)
+                continue
             with open(os.path.join(tree, place), "rb") as f:
                 data = f.read()
             if kind == "t":

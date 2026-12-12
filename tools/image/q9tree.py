@@ -7,8 +7,9 @@
 #               SYS/errmsg (from include/q9errno.h) and manual pages SYS/MAN/<command> (from the
 #               README.md of every Q9-Tools command). A name that two sources would write stops
 #               the build. The result is a plain directory plus <out>.manifest with one line per
-#               file: kind (x = program, t = text, b = binary), place, size, source. The image
-#               writers of the ports (68k/x86/ESP32 RBF disk, ARM64/RV64 RFM directory) take both.
+#               file: kind (x = program, t = text, b = binary, d = empty directory), place, size,
+#               source. The image writers of the ports (68k/x86/ESP32 RBF disk, ARM64 DHF and RV64
+#               RFM directory) take both.
 # Owner:        afoe
 # Version:      0.10
 #
@@ -50,6 +51,7 @@ class Tree:
     def __init__(self, out: Path):
         self.out = out
         self.files = {}
+        self.dirs = []
 
     def add(self, src: Path, place: str, note: str) -> None:
         place = place.strip('/')
@@ -85,6 +87,9 @@ class Tree:
             k = kind(place, data)
             dest.chmod(0o755 if k == 'x' else 0o644)  # DHF checks execute access on the host mode
             lines.append(f'{k} {place} {len(data)} {note}')
+        for place in self.dirs:
+            (self.out / place).mkdir(parents=True, exist_ok=True)
+            lines.append(f'd {place} 0 empty directory')
         manifest = self.out.parent / (self.out.name + '.manifest')
         manifest.write_text('\n'.join(lines) + '\n')
         return manifest
@@ -148,6 +153,8 @@ def main() -> int:
                     help='file or directory SRC to the place DEST (relative to /dd)')
     ap.add_argument('--man', type=Path, help='Q9-Tools root: README.md -> SYS/MAN/<command>')
     ap.add_argument('--errno', type=Path, help='q9errno.h -> SYS/errmsg')
+    ap.add_argument('--mkdir', action='append', default=[], metavar='PLACE',
+                    help='empty directory PLACE (relative to /dd), e.g. CMDS_QCC')
     args = ap.parse_args()
     if args.sdk is None:
         raise SystemExit('FAIL  Q9SDK not set (--sdk)')
@@ -181,6 +188,8 @@ def main() -> int:
         built = {p.split('/', 1)[1].lower() for p, _, _ in tree.files.values()
                  if p.upper().startswith('CMDS/')}
         print(f'  manual pages: {manpages(args.man, built, work, tree)}')
+    for place in args.mkdir:
+        tree.dirs.append(place.strip('/'))
     manifest = tree.write()
     shutil.rmtree(work)
     print(f'tree {args.out}: {len(tree.files)} files, manifest {manifest}')

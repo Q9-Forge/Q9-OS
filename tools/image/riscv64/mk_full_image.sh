@@ -56,7 +56,7 @@ echo "tree"
 PUT=()
 [ -d "$Q9_QCC/Q9-DEFS/include" ] && PUT+=(--put "$Q9_QCC/Q9-DEFS/include:DEFS/Q9")
 python3 "$ROOT/tools/image/q9tree.py" --out "$OUT/RFM/DD" --cpu RISCV64 --sdk "$Q9SDK" \
-    --cmds "$W/b/rootfs/DD/CMDS" --put "$W/b/rootfs/DD/init.mod:init.mod" "${PUT[@]}" \
+    --cmds "$W/b/rootfs/DD/CMDS" --put "$W/b/rootfs/DD/init.mod:init.mod" ${PUT[@]+"${PUT[@]}"} \
     --errno "$ROOT/include/q9errno.h" --man "$Q9_TOOLS" || die "q9tree.py"
 cp "$W/b/q9riscv64.elf" "$OUT/q9riscv64.elf" || die "q9riscv64.elf"
 echo "done: $OUT (q9riscv64.elf, RFM/DD/)"

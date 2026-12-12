@@ -51,7 +51,7 @@ echo "tree and disk"
 PUT=()
 [ -d "$Q9_QCC/Q9-DEFS/include" ] && PUT+=(--put "$Q9_QCC/Q9-DEFS/include:DEFS/Q9")
 python3 "$ROOT/tools/image/q9tree.py" --out "$OUT/DD" --cpu X86 --sdk "$Q9SDK" --cmds "$W/cmds" \
-    "${PUT[@]}" --put "$W/x86/q9boot:q9boot" --errno "$ROOT/include/q9errno.h" --man "$Q9_TOOLS" \
+    ${PUT[@]+"${PUT[@]}"} --put "$W/x86/q9boot:q9boot" --errno "$ROOT/include/q9errno.h" --man "$Q9_TOOLS" \
     || die "q9tree.py"
 python3 "$ROOT/tools/image/x86/mk_rbf_disk.py" -o "$OUT/disk.img" --sectors "$SECTORS" --volume Q9X86 \
     --tree "$OUT/DD" || die "mk_rbf_disk.py"

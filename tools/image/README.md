@@ -77,3 +77,17 @@ yet):
 tools/image/riscv64/mk_full_image.sh               # -> $Q9SDK/DIST/RV64/QEMU
 tools/image/riscv64/test_full_image.py $Q9SDK/DIST/RV64/QEMU
 ```
+
+68k (Q9-Flux, CB030 board): the start code of the board ROM is kept and its embedded modules are
+replaced by the Q9 modules (kernel, init, os9p2, ioman, managers, drivers, descriptors, sysgo);
+`/dd` is a 64 MiB CompactFlash RBF disk with the commands, the native compiler and the SYS data.
+The kernel build still uses the reference compiler (`MWOS`).
+
+```sh
+Q9_ROM_IMAGE=.../romimage.dev.running.BIN MWOS=... tools/image/68k/mk_full_image.sh   # -> $Q9SDK/DIST/68K/Q9FLUX
+tools/image/68k/test_full_image.sh $Q9SDK/DIST/68K/Q9FLUX
+q9.exe --rom $Q9SDK/DIST/68K/Q9FLUX/q9rom.bin --cf $Q9SDK/DIST/68K/Q9FLUX/disk.img
+```
+
+Open on 68k: `mdir` lists no modules, and the native `qcc` stops at "qcpp failed" (starting a
+stage from the driver; `qcpp` itself works from the shell).

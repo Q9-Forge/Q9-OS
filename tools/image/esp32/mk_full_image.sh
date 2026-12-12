@@ -58,7 +58,7 @@ echo "tree and flash"
 PUT=()
 [ -d "$Q9_QCC/Q9-DEFS/include" ] && PUT+=(--put "$Q9_QCC/Q9-DEFS/include:DEFS/Q9")
 python3 "$ROOT/tools/image/q9tree.py" --out "$OUT/DD" --cpu ESP32 --sdk "$Q9SDK" --cmds "$W/cmds" \
-    "${PUT[@]}" --errno "$ROOT/include/q9errno.h" --man "$Q9_TOOLS" || die "q9tree.py"
+    ${PUT[@]+"${PUT[@]}"} --errno "$ROOT/include/q9errno.h" --man "$Q9_TOOLS" || die "q9tree.py"
 Q9E_TREE="$OUT/DD" "$PY" "$K/pack.py" > "$W/pack.log" 2>&1 || { tail -5 "$W/pack.log"; die "pack.py"; }
 cp "$K/build/q9esp32-flash.bin" "$OUT/q9esp32-flash.bin" || die "flash image"
 echo "done: $OUT (q9esp32-flash.bin, DD/)"
