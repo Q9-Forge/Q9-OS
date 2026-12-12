@@ -2,7 +2,8 @@
 // File:         q9rbf.c
 //
 // Description:  shared Random Block File Manager (module "rbf"): implements standard Q9 RBF
-//               on-disk format (LSN 0 identification sector, allocation bitmap at LSN 1..N,
+//               on-disk format (LSN 0 identification sector, allocation bitmap at LSN 1..N with
+//               one bit per cluster of DD_BIT sectors,
 //               512-byte file descriptors with 5-byte BE segment lists, 32-byte directory
 //               entries with bit-7 terminated names). Supports Attach, Detach, Open, Create,
 //               ChgDir, MakDir, Delete, Close, Dup, Read, ReadLn, Write, WritLn, Seek,
@@ -12,7 +13,7 @@
 //               time stamps (q9rbf_os9000_write.h).
 //               Position-independent code without global variables.
 // Owner:        gud / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -22,6 +23,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image (step 2)                           | gud
 // 26-12-12| 0.11| OS-9000 RBF: detection, read, write, SetStat, owner and time stamps       | cla
+// 26-12-13| 0.12| Classic RBF: clusters (DD_BIT) for volumes beyond 256 MiB                | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9rbf.h"
@@ -130,11 +132,12 @@ static uint32_t sec_write(Q9_DevList *dev, uint32_t lba, const uint8_t *buf)
     return d->write_sec((void *)(uintptr_t)dev->drv_globals, dev, lba, buf);
 }
 
+#define Q9RBF_DD_BIT        0x06U   // u16 BE sectors per cluster of the classic bitmap, 0 = 1
 #define Q9RBF_RID_FLAGS     24U     // u16 rid_flags of the OS-9000 identification block
 #define Q9RBF_RID_EPOCH70   1U      // RID_FLAG_EPOCH: time stamps count from 1970, else 1980
 
 static uint32_t read_vol_info(Q9_DevList *dev, uint32_t *dd_tot, uint32_t *dd_map,
-                              uint32_t *dd_dir, uint8_t *disk_format)
+                              uint32_t *dd_dir, uint8_t *disk_format, uint32_t *dd_cluster)
 {
     uint8_t sec[Q9RBF_SEC_SIZE];
     uint32_t err = sec_read(dev, 0U, sec);
@@ -142,6 +145,7 @@ static uint32_t read_vol_info(Q9_DevList *dev, uint32_t *dd_tot, uint32_t *dd_ma
     if (err != ERR_OK)
         return err;
     *disk_format = 0U;
+    *dd_cluster = 1U;
     if (q9_getle32(sec, 0U) == 0xadb0b0adU) {
         q9_rbf_volume volume;
         if (q9_rbf_decode_volume(sec, sizeof(sec), 0U, &volume) != 0 ||
@@ -156,6 +160,7 @@ static uint32_t read_vol_info(Q9_DevList *dev, uint32_t *dd_tot, uint32_t *dd_ma
     *dd_tot = be24(sec, 0x00U);
     *dd_map = be16(sec, 0x04U);
     *dd_dir = be24(sec, 0x08U);
+    *dd_cluster = be16(sec, Q9RBF_DD_BIT) ? be16(sec, Q9RBF_DD_BIT) : 1U;
     if (*dd_tot < 4U || *dd_dir == 0U || *dd_dir >= *dd_tot)
         return ERR_PNNF;
     return ERR_OK;
@@ -173,11 +178,14 @@ static q9_rbf_volume os9k_volume(const Q9RBFX_PathDesc *pd)
 }
 
 // Allocate one free sector from the volume allocation bitmap (LSN 1..).
+// Classic bitmap: one bit per cluster of dd_cluster sectors, from LSN 1 on. Allocates the first
+// free cluster that lies completely inside the volume; out_lsn is its first sector.
 static uint32_t bitmap_alloc(Q9_DevList *dev, uint32_t dd_tot, uint32_t dd_map,
-                             uint32_t *out_lsn)
+                             uint32_t dd_cluster, uint32_t *out_lsn)
 {
     uint8_t sec[Q9RBF_SEC_SIZE];
     uint32_t map_secs = (dd_map + Q9RBF_SEC_SIZE - 1U) / Q9RBF_SEC_SIZE;
+    uint32_t clusters = dd_tot / dd_cluster;       // a partial last cluster is not used
     uint32_t ms;
 
     for (ms = 0U; ms < map_secs; ++ms) {
@@ -193,15 +201,15 @@ static uint32_t bitmap_alloc(Q9_DevList *dev, uint32_t dd_tot, uint32_t dd_map,
                 continue;
             for (bit = 0U; bit < 8U; ++bit) {
                 uint8_t mask = (uint8_t)(0x80U >> bit);
-                uint32_t lsn = (ms * Q9RBF_SEC_SIZE + b) * 8U + bit;
-                if (lsn >= dd_tot)
+                uint32_t cluster = (ms * Q9RBF_SEC_SIZE + b) * 8U + bit;
+                if (cluster >= clusters)
                     return ERR_FULL;
                 if ((sec[b] & mask) == 0U) {
                     sec[b] |= mask;
                     err = sec_write(dev, 1U + ms, sec);
                     if (err != ERR_OK)
                         return err;
-                    *out_lsn = lsn;
+                    *out_lsn = cluster * dd_cluster;
                     return ERR_OK;
                 }
             }
@@ -210,16 +218,18 @@ static uint32_t bitmap_alloc(Q9_DevList *dev, uint32_t dd_tot, uint32_t dd_map,
     return ERR_FULL;
 }
 
-static uint32_t bitmap_free(Q9_DevList *dev, uint32_t dd_tot, uint32_t lsn)
+// Clears the bit of the cluster that holds lsn.
+static uint32_t bitmap_free(Q9_DevList *dev, uint32_t dd_tot, uint32_t dd_cluster, uint32_t lsn)
 {
     uint8_t sec[Q9RBF_SEC_SIZE];
-    uint32_t byte_idx = lsn >> 3;
+    uint32_t cluster = lsn / dd_cluster;
+    uint32_t byte_idx = cluster >> 3;
     uint32_t map_sec = 1U + (byte_idx / Q9RBF_SEC_SIZE);
     uint32_t off = byte_idx % Q9RBF_SEC_SIZE;
-    uint8_t mask = (uint8_t)(0x80U >> (lsn & 7U));
+    uint8_t mask = (uint8_t)(0x80U >> (cluster & 7U));
     uint32_t err;
 
-    if (lsn == 0U || lsn >= dd_tot)
+    if (cluster == 0U || lsn >= dd_tot)
         return ERR_OK;
     err = sec_read(dev, map_sec, sec);
     if (err != ERR_OK)
@@ -326,51 +336,74 @@ static uint32_t os9k_dir_find(Q9RBFX_PathDesc *pd, uint32_t fd_lsn,
     return ERR_PNNF;
 }
 
-// Append one newly allocated sector to a file descriptor (coalescing contiguous segments).
+// Frees the clusters of count sectors from lsn on, each cluster once.
+static void bitmap_free_range(Q9_DevList *dev, uint32_t dd_tot, uint32_t dd_cluster,
+                              uint32_t lsn, uint32_t count)
+{
+    uint32_t k;
+
+    for (k = 0U; k < count; ++k) {
+        if (k == 0U || (lsn + k) % dd_cluster == 0U)
+            (void)bitmap_free(dev, dd_tot, dd_cluster, lsn + k);
+    }
+}
+
+// Adds one zeroed sector to the end of a classic file. The rest of the file's last cluster comes
+// first (it belongs to the file already); then a new cluster, merged into the last segment when
+// it follows directly, else in a new segment. The descriptor is written back.
 static uint32_t fd_append_sector(Q9_DevList *dev, uint32_t dd_tot, uint32_t dd_map,
-                                 uint32_t fd_lsn, uint8_t *fd, uint32_t *out_lsn)
+                                 uint32_t dd_cluster, uint32_t fd_lsn, uint8_t *fd,
+                                 uint32_t *out_lsn)
 {
     uint32_t new_lsn = 0U;
     uint32_t err;
-    uint32_t i;
+    uint32_t used = 0U;                             // segments in use
+    uint32_t poff = 0U;
+    uint32_t plsn = 0U;
+    uint32_t pcnt = 0U;
     uint8_t zsec[Q9RBF_SEC_SIZE];
 
-    err = bitmap_alloc(dev, dd_tot, dd_map, &new_lsn);
-    if (err != ERR_OK)
-        return err;
-    zero_mem(zsec, sizeof(zsec));
-    err = sec_write(dev, new_lsn, zsec);
-    if (err != ERR_OK)
-        return err;
-
-    for (i = 0U; i < Q9RBF_FD_MAX_SEGS; ++i) {
-        uint32_t off = Q9RBF_FD_SEG_OFF + i * Q9RBF_FD_SEG_SIZE;
-        uint32_t seg_lsn = be24(fd, off);
-        uint32_t seg_cnt = be16(fd, off + 3U);
-        if (seg_cnt == 0U) {
-            if (i > 0U) {
-                uint32_t poff = Q9RBF_FD_SEG_OFF + (i - 1U) * Q9RBF_FD_SEG_SIZE;
-                uint32_t plsn = be24(fd, poff);
-                uint32_t pcnt = be16(fd, poff + 3U);
-                if (plsn + pcnt == new_lsn && pcnt < 0xFFFFU) {
-                    put_be16(fd, poff + 3U, (uint16_t)(pcnt + 1U));
-                    err = sec_write(dev, fd_lsn, fd);
-                    if (err == ERR_OK)
-                        *out_lsn = new_lsn;
-                    return err;
-                }
-            }
-            put_be24(fd, off, new_lsn);
-            put_be16(fd, off + 3U, 1U);
-            err = sec_write(dev, fd_lsn, fd);
-            if (err == ERR_OK)
-                *out_lsn = new_lsn;
-            return err;
-        }
-        (void)seg_lsn;
+    while (used < Q9RBF_FD_MAX_SEGS &&
+           be16(fd, Q9RBF_FD_SEG_OFF + used * Q9RBF_FD_SEG_SIZE + 3U) != 0U)
+        ++used;
+    if (used != 0U) {
+        poff = Q9RBF_FD_SEG_OFF + (used - 1U) * Q9RBF_FD_SEG_SIZE;
+        plsn = be24(fd, poff);
+        pcnt = be16(fd, poff + 3U);
     }
-    (void)bitmap_free(dev, dd_tot, new_lsn);
-    return ERR_FULL;
+    zero_mem(zsec, sizeof(zsec));
+    if (used != 0U && (plsn + pcnt) % dd_cluster != 0U && pcnt < 0xFFFFU &&
+        plsn + pcnt < dd_tot) {                     // rest of the file's last cluster
+        err = sec_write(dev, plsn + pcnt, zsec);
+        if (err != ERR_OK)
+            return err;
+        put_be16(fd, poff + 3U, (uint16_t)(pcnt + 1U));
+        err = sec_write(dev, fd_lsn, fd);
+        if (err == ERR_OK)
+            *out_lsn = plsn + pcnt;
+        return err;
+    }
+    err = bitmap_alloc(dev, dd_tot, dd_map, dd_cluster, &new_lsn);
+    if (err != ERR_OK)
+        return err;
+    err = sec_write(dev, new_lsn, zsec);
+    if (err != ERR_OK) {
+        (void)bitmap_free(dev, dd_tot, dd_cluster, new_lsn);
+        return err;
+    }
+    if (used != 0U && plsn + pcnt == new_lsn && pcnt < 0xFFFFU) {
+        put_be16(fd, poff + 3U, (uint16_t)(pcnt + 1U));
+    } else if (used < Q9RBF_FD_MAX_SEGS) {
+        put_be24(fd, Q9RBF_FD_SEG_OFF + used * Q9RBF_FD_SEG_SIZE, new_lsn);
+        put_be16(fd, Q9RBF_FD_SEG_OFF + used * Q9RBF_FD_SEG_SIZE + 3U, 1U);
+    } else {
+        (void)bitmap_free(dev, dd_tot, dd_cluster, new_lsn);
+        return ERR_FULL;                            // segment list full
+    }
+    err = sec_write(dev, fd_lsn, fd);
+    if (err == ERR_OK)
+        *out_lsn = new_lsn;
+    return err;
 }
 
 static char to_lower(char c)
@@ -455,7 +488,7 @@ static uint32_t dir_find(Q9_DevList *dev, uint32_t dir_fd_lsn, const char *name,
 }
 
 // Insert a new 32-byte entry (name -> child_fd_lsn) into directory dir_fd_lsn.
-static uint32_t dir_add(Q9_DevList *dev, uint32_t dd_tot, uint32_t dd_map,
+static uint32_t dir_add(Q9_DevList *dev, uint32_t dd_tot, uint32_t dd_map, uint32_t dd_cluster,
                         uint32_t dir_fd_lsn, const char *name, uint32_t len,
                         uint32_t child_fd_lsn)
 {
@@ -495,7 +528,7 @@ static uint32_t dir_add(Q9_DevList *dev, uint32_t dd_tot, uint32_t dd_map,
         uint32_t off = dsize % Q9RBF_SEC_SIZE;
         uint32_t plsn = 0U;
         if (fd_map_sector(fd, lsec, &plsn) != ERR_OK) {
-            err = fd_append_sector(dev, dd_tot, dd_map, dir_fd_lsn, fd, &plsn);
+            err = fd_append_sector(dev, dd_tot, dd_map, dd_cluster, dir_fd_lsn, fd, &plsn);
             if (err != ERR_OK)
                 return err;
         }
@@ -637,7 +670,8 @@ static uint32_t rbf_detach(Q9_DevList *dev)
 static uint32_t rbf_open(Q9RBFX_PathDesc *pd, int require_dir)
 {
     uint32_t fd_lsn = 0U;
-    uint32_t err = read_vol_info(pd->com.dev, &pd->dd_tot, &pd->dd_map, &pd->dd_dir, &pd->disk_format);
+    uint32_t err = read_vol_info(pd->com.dev, &pd->dd_tot, &pd->dd_map, &pd->dd_dir, &pd->disk_format,
+                                 &pd->dd_cluster);
 
     if (err != ERR_OK)
         return err;
@@ -661,7 +695,8 @@ static uint32_t rbf_create(Q9RBFX_PathDesc *pd, int is_dir)
     uint32_t leaf_len = 0U;
     uint32_t new_fd_lsn = 0U;
     uint8_t fd[Q9RBF_SEC_SIZE];
-    uint32_t err = read_vol_info(pd->com.dev, &pd->dd_tot, &pd->dd_map, &pd->dd_dir, &pd->disk_format);
+    uint32_t err = read_vol_info(pd->com.dev, &pd->dd_tot, &pd->dd_map, &pd->dd_dir, &pd->disk_format,
+                                 &pd->dd_cluster);
 
     if (err != ERR_OK)
         return err;
@@ -675,7 +710,7 @@ static uint32_t rbf_create(Q9RBFX_PathDesc *pd, int is_dir)
     if (dir_find(pd->com.dev, parent_fd, leaf, leaf_len, 0, 0, 0) == ERR_OK)
         return ERR_CEF;
 
-    err = bitmap_alloc(pd->com.dev, pd->dd_tot, pd->dd_map, &new_fd_lsn);
+    err = bitmap_alloc(pd->com.dev, pd->dd_tot, pd->dd_map, pd->dd_cluster, &new_fd_lsn);
     if (err != ERR_OK)
         return err;
 
@@ -685,9 +720,9 @@ static uint32_t rbf_create(Q9RBFX_PathDesc *pd, int is_dir)
     if (is_dir) {
         uint32_t data_lsn = 0U;
         uint8_t dsec[Q9RBF_SEC_SIZE];
-        err = bitmap_alloc(pd->com.dev, pd->dd_tot, pd->dd_map, &data_lsn);
+        err = bitmap_alloc(pd->com.dev, pd->dd_tot, pd->dd_map, pd->dd_cluster, &data_lsn);
         if (err != ERR_OK) {
-            (void)bitmap_free(pd->com.dev, pd->dd_tot, new_fd_lsn);
+            (void)bitmap_free(pd->com.dev, pd->dd_tot, pd->dd_cluster, new_fd_lsn);
             return err;
         }
         zero_mem(dsec, sizeof(dsec));
@@ -705,7 +740,8 @@ static uint32_t rbf_create(Q9RBFX_PathDesc *pd, int is_dir)
     err = sec_write(pd->com.dev, new_fd_lsn, fd);
     if (err != ERR_OK)
         return err;
-    err = dir_add(pd->com.dev, pd->dd_tot, pd->dd_map, parent_fd, leaf, leaf_len, new_fd_lsn);
+    err = dir_add(pd->com.dev, pd->dd_tot, pd->dd_map, pd->dd_cluster, parent_fd, leaf, leaf_len,
+                  new_fd_lsn);
     if (err != ERR_OK)
         return err;
     return load_fd_into_pd(pd, new_fd_lsn);
@@ -722,7 +758,8 @@ static uint32_t rbf_delete(Q9RBFX_PathDesc *pd)
     uint8_t fd[Q9RBF_SEC_SIZE];
     uint8_t sec[Q9RBF_SEC_SIZE];
     uint32_t i;
-    uint32_t err = read_vol_info(pd->com.dev, &pd->dd_tot, &pd->dd_map, &pd->dd_dir, &pd->disk_format);
+    uint32_t err = read_vol_info(pd->com.dev, &pd->dd_tot, &pd->dd_map, &pd->dd_dir, &pd->disk_format,
+                                 &pd->dd_cluster);
 
     if (err != ERR_OK)
         return err;
@@ -744,13 +781,11 @@ static uint32_t rbf_delete(Q9RBFX_PathDesc *pd)
         uint32_t off = Q9RBF_FD_SEG_OFF + i * Q9RBF_FD_SEG_SIZE;
         uint32_t seg_lsn = be24(fd, off);
         uint32_t seg_cnt = be16(fd, off + 3U);
-        uint32_t k;
         if (seg_cnt == 0U)
             break;
-        for (k = 0U; k < seg_cnt; ++k)
-            (void)bitmap_free(pd->com.dev, pd->dd_tot, seg_lsn + k);
+        bitmap_free_range(pd->com.dev, pd->dd_tot, pd->dd_cluster, seg_lsn, seg_cnt);
     }
-    (void)bitmap_free(pd->com.dev, pd->dd_tot, child_fd);
+    (void)bitmap_free(pd->com.dev, pd->dd_tot, pd->dd_cluster, child_fd);
 
     err = sec_read(pd->com.dev, ent_sec, sec);
     if (err != ERR_OK)
@@ -818,12 +853,71 @@ static uint32_t rbf_read(uint8_t *block, Q9RBFX_PathDesc *pd, int line_mode)
     return (got == 0U && want > 0U) ? ERR_EOF : ERR_OK;
 }
 
+// Writes want bytes of buf at the file position of a classic file (WritLn: up to the first line
+// end), growing it sector by sector. sent receives the number of bytes written, also on errors.
+static uint32_t classic_write(Q9RBFX_PathDesc *pd, const uint8_t *buf, uint32_t want, int line_mode,
+                              uint32_t *out_sent)
+{
+    uint8_t fd[Q9RBF_SEC_SIZE];
+    uint8_t sec[Q9RBF_SEC_SIZE];
+    uint32_t sent = 0U;
+    uint32_t err;
+
+    err = sec_read(pd->com.dev, pd->fd_lsn, fd);
+    if (err != ERR_OK) {
+        *out_sent = sent;
+        return err;
+    }
+    pd->file_size = be32(fd, 0x09U);
+
+    while (sent < want) {
+        uint32_t lsec = pd->file_pos / Q9RBF_SEC_SIZE;
+        uint32_t off = pd->file_pos % Q9RBF_SEC_SIZE;
+        uint32_t plsn = 0U;
+        int stop = 0;
+
+        while (fd_map_sector(fd, lsec, &plsn) != ERR_OK) {
+            err = fd_append_sector(pd->com.dev, pd->dd_tot, pd->dd_map, pd->dd_cluster, pd->fd_lsn,
+                                   fd, &plsn);
+            if (err != ERR_OK) {
+                *out_sent = sent;
+                return err;
+            }
+        }
+        err = sec_read(pd->com.dev, plsn, sec);
+        if (err != ERR_OK) {
+            *out_sent = sent;
+            return err;
+        }
+        while (sent < want && off < Q9RBF_SEC_SIZE) {
+            uint8_t ch = buf[sent++];
+            sec[off++] = ch;
+            ++pd->file_pos;
+            if (line_mode && (ch == '\r' || ch == '\n')) {
+                stop = 1;
+                break;
+            }
+        }
+        err = sec_write(pd->com.dev, plsn, sec);
+        if (err != ERR_OK) {
+            *out_sent = sent;
+            return err;
+        }
+        if (pd->file_pos > pd->file_size)
+            pd->file_size = pd->file_pos;
+        if (stop)
+            break;
+    }
+
+    put_be32(fd, 0x09U, pd->file_size);
+    *out_sent = sent;
+    return sec_write(pd->com.dev, pd->fd_lsn, fd);
+}
+
 static uint32_t rbf_write(uint8_t *block, Q9RBFX_PathDesc *pd, int line_mode)
 {
     const uint8_t *buf = (const uint8_t *)(uintptr_t)q9_getle32(block, Q9_IO_WRITE_BUFFER);
     uint32_t want = q9_getle32(block, Q9_IO_WRITE_COUNT);
-    uint8_t fd[Q9RBF_SEC_SIZE];
-    uint8_t sec[Q9RBF_SEC_SIZE];
     uint32_t sent = 0U;
     uint32_t err;
 
@@ -845,47 +939,7 @@ static uint32_t rbf_write(uint8_t *block, Q9RBFX_PathDesc *pd, int line_mode)
             err = os9k_touch(pd, pd->fd_lsn);
         return err;
     }
-    err = sec_read(pd->com.dev, pd->fd_lsn, fd);
-    if (err != ERR_OK)
-        return err;
-    pd->file_size = be32(fd, 0x09U);
-
-    while (sent < want) {
-        uint32_t lsec = pd->file_pos / Q9RBF_SEC_SIZE;
-        uint32_t off = pd->file_pos % Q9RBF_SEC_SIZE;
-        uint32_t plsn = 0U;
-        int stop = 0;
-
-        while (fd_map_sector(fd, lsec, &plsn) != ERR_OK) {
-            err = fd_append_sector(pd->com.dev, pd->dd_tot, pd->dd_map, pd->fd_lsn, fd, &plsn);
-            if (err != ERR_OK) {
-                q9_putle32(block, Q9_IO_WRITE_COUNT, sent);
-                return err;
-            }
-        }
-        err = sec_read(pd->com.dev, plsn, sec);
-        if (err != ERR_OK)
-            return err;
-        while (sent < want && off < Q9RBF_SEC_SIZE) {
-            uint8_t ch = buf[sent++];
-            sec[off++] = ch;
-            ++pd->file_pos;
-            if (line_mode && (ch == '\r' || ch == '\n')) {
-                stop = 1;
-                break;
-            }
-        }
-        err = sec_write(pd->com.dev, plsn, sec);
-        if (err != ERR_OK)
-            return err;
-        if (pd->file_pos > pd->file_size)
-            pd->file_size = pd->file_pos;
-        if (stop)
-            break;
-    }
-
-    put_be32(fd, 0x09U, pd->file_size);
-    err = sec_write(pd->com.dev, pd->fd_lsn, fd);
+    err = classic_write(pd, buf, want, line_mode, &sent);
     q9_putle32(block, Q9_IO_WRITE_COUNT, sent);
     return err;
 }

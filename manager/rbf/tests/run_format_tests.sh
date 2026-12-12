@@ -48,3 +48,22 @@ assert (out / 'keep_frag.dat').read_bytes() == bytes((i * 13 + 5) & 0xff for i i
 print('OS-9000 image after manager writes, independent reader: OK')
 PY
 
+
+# classic volumes written by the manager, cluster size 1, 2 and 3 (sparse 300 and 600 MiB images)
+"$cc" -std=c11 -Wall -Wextra -Werror -I"$root/include" -I"$root/kernel/kernel_x86" -I"$root/kernel/kernel_common" \
+    "$here/manager_classic_test.c" "$here/../common/rbf_format.c" -o "$tmp/classic-test"
+for size in 2M 300M 600M; do
+    "$tool" create "$tmp/c$size.img" --size "$size" --sector-size 512 --format os9-68k --tree "$tmp/tree"
+    "$tmp/classic-test" "$tmp/c$size.img"
+    "$tool" extract "$tmp/c$size.img" "$tmp/c$size-out"
+    python3 - "$tmp/c$size-out" <<'PY'
+import pathlib, sys
+out = pathlib.Path(sys.argv[1])
+assert (out / 'keep_c.dat').read_bytes() == bytes((i * 7 + 11) & 0xff for i in range(5000))
+assert (out / 'keepdir' / 'keep_small').read_bytes() == bytes((i * 7 + 11) & 0xff for i in range(10))
+assert (out / 'sub' / 'test.txt').read_bytes() == b'Hallo OS9000\n'
+assert not (out / 'grow.dat').exists() and not (out / 'cdir').exists()
+PY
+    if "$tool" check -? >/dev/null 2>&1; then "$tool" check "$tmp/c$size.img"; fi
+done
+echo "classic images after manager writes, independent reader: OK"

@@ -4,7 +4,14 @@ The shared C decoder handles classic OS-9 RBF and little-endian OS-9000 RBF
 identification blocks, file descriptors, segment entries and directory entries.
 It checks bounds and validates OS-9000 file-descriptor parity.
 
-The 32-bit manager detects both formats on opening a volume. On OS-9000 volumes
+The 32-bit manager detects both formats on opening a volume. On classic volumes it
+honours the cluster size (`DD_BIT`, any value from 1): the bitmap has one bit per cluster,
+segments count sectors. A growing file first uses the rest of its last cluster, then a
+new cluster (merged into the last segment when it follows directly); a new descriptor
+gets a cluster of its own; delete frees every cluster of the file once. With 512-byte
+sectors this covers the full classic range of 2^24 sectors (8 GiB); before, only one bit
+per sector worked, i.e. about 256 MiB. `tests/manager_classic_test.c` checks cluster
+sizes 1, 2 and 3. On OS-9000 volumes
 (512-byte blocks only) it opens, reads, creates files and directories, writes and
 deletes; SetStat supports SS_Size (shrink sets the size, growth appends zeros) and
 SS_Rename, other codes report an unknown service. New files start as small

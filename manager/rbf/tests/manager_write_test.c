@@ -16,7 +16,7 @@ int main(int argc, char **argv)
     assert(argc == 2);
     disk = fopen(argv[1], "rb+"); assert(disk);
     dev.drv_static = &driver; pd.com.dev = &dev;
-    assert(read_vol_info(&dev, &pd.dd_tot, &pd.dd_map, &pd.dd_dir, &pd.disk_format) == ERR_OK);
+    assert(read_vol_info(&dev, &pd.dd_tot, &pd.dd_map, &pd.dd_dir, &pd.disk_format, &pd.dd_cluster) == ERR_OK);
     assert(pd.disk_format == 1);
     assert(os9k_bitmap_block(&pd, 0, &lsn) == ERR_OK);
     assert(disk_read(0, &dev, lsn, original) == ERR_OK);

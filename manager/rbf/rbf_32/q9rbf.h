@@ -58,6 +58,7 @@ typedef struct {
     uint8_t disk_format;                // 0 classic RBF, 1 OS-9000 little endian (times from
                                         // 1970), 2 the same with times from 1980 (rid_flags)
     uint8_t pad;
+    uint32_t dd_cluster;                // classic: sectors per bitmap bit (DD_BIT), OS-9000: 1
 } Q9RBFX_PathDesc;
 
 uint32_t q9rbfx_drv_initcall(void *entry, void *drv_globals);

@@ -116,7 +116,7 @@ int main(int argc, char **argv)
     dev.drv_static = &driver;
     pd.com.dev = &dev;
     pd.com.mode = MODE_READ | MODE_WRITE;
-    assert(read_vol_info(&dev, &pd.dd_tot, &pd.dd_map, &pd.dd_dir, &pd.disk_format) == ERR_OK);
+    assert(read_vol_info(&dev, &pd.dd_tot, &pd.dd_map, &pd.dd_dir, &pd.disk_format, &pd.dd_cluster) == ERR_OK);
     assert(pd.disk_format == 1);
     before = free_blocks(&pd);
     root_links = links_of(&pd, pd.dd_dir);
@@ -286,7 +286,7 @@ int main(int argc, char **argv)
             assert(rbf_delete(&pd) == ERR_OK);
             q9_putle16(ident, Q9RBF_RID_FLAGS, Q9RBF_RID_EPOCH70);
             assert(sec_write(&dev, 0U, ident) == ERR_OK);
-            assert(read_vol_info(&dev, &pd.dd_tot, &pd.dd_map, &pd.dd_dir, &pd.disk_format) == ERR_OK);
+            assert(read_vol_info(&dev, &pd.dd_tot, &pd.dd_map, &pd.dd_dir, &pd.disk_format, &pd.dd_cluster) == ERR_OK);
             assert(pd.disk_format == 1U);
         }
         test_now = 0U;                                  /* no clock: stamps stay 0, no error */
