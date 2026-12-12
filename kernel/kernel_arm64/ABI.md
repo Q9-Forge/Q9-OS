@@ -1250,6 +1250,24 @@ blocking SVC completion, unchanged shared text, another instance of the same
 module, target ownership, rejected ranges/register edits, pending signals,
 fault inspection, pause/continue, and debugger-death cleanup.
 
+### Dynamic GP buffers (native I/O ABI 22)
+
+Rebuild the kernel, IOMan, SCF, WINMAN, console drivers and gplist together.
+The device environment supplies zeroed system allocation and matching
+release callbacks. WINMAN uses one allocation per descriptor and payload.
+
+I$GetStt Q9A_SS_GPLIST takes a writable, 8-byte aligned q9a_gp_list.
+Initialize cursor to zero. Read count entries and repeat with the returned
+cursor until it is zero. Each page has up to 32 entries. The cursor tracks
+keys, so concurrent changes may appear between pages. Used counts payload
+capacity in bytes including incomplete uploads.
+
+Q9A_SS_GPGROUP (0x4747) takes a writable uint32_t and returns an unused
+application group for the current foreground window session. The group
+is released on session change or window termination. Ordinary allocations
+remain shared until KilBuf. Applications should still free scratch buffers
+on normal exit. The shared namespace offers no access control.
+
 ### SCF attachment lifetime (native I/O ABI 21)
 
 Rebuild IOMan, SCF, the kernel and drivers together. A logical driver may
@@ -1286,7 +1304,7 @@ lies inside the driver image. I$GetStt accepts Q9A_SS_GPLIST (0x4750)
 and Q9A_SS_MOUSE (0x4d53) on window paths. Supply the aligned writable
 address of a q9a_gp_list or q9a_mouse_state in x2 and its exact size
 in x3. A successful call returns zero. The layouts in abi.h contain no
-pointers. A zero-capacity slot is free. Wheel counts wrap modulo 2^32.
+pointers. Wheel counts wrap modulo 2^32.
 Window numbers are one-based, or zero outside a window.
 
 ### Batched console output (introduced in native I/O ABI 18)

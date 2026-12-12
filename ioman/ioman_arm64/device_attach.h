@@ -148,7 +148,8 @@ static int attach_for_open(struct state *s,const char *pathname,char *resolved,i
         if(!console->driver_state || !console->manager_state) goto invalid;
         q9a_char_init init_driver=(q9a_char_init)(uintptr_t)(driver.image+driver.entry);
         struct q9a_device_environment environment={&descriptor,s,native_acquire,native_quiesce,
-            deps->services,deps->boot_context,console->alias,0,0,0,&console->session,&binding->terminate};
+            deps->services,deps->boot_context,console->alias,0,0,0,&console->session,&binding->terminate,
+            deps->allocate,deps->release};
         struct q9a_char_ops chars={0};
         if(init_driver(console->driver_state,console->driver_size,&config.device,&chars,&environment) || chars.abi!=Q9A_IO_ABI ||
             chars.state!=console->driver_state || !callable(&driver,(uintptr_t)chars.read) || !callable(&driver,(uintptr_t)chars.write) ||

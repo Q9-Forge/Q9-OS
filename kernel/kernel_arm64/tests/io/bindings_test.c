@@ -189,12 +189,15 @@ int test(void)
     if(dispatch(Q9A_I_WRITE,1,line,80,0)!=80 || writes[2]-serial_writes!=80) return 37;
     for(unsigned i=2;i<6;i++)
         if(dispatch(Q9A_I_OPEN,0,(void *)paths[i],0,3)!=i) return 18+i;
-    struct q9a_gp_list gp;
+    uint32_t group=0;
+    if(dispatch(Q9A_I_GETSTT,4,&group,sizeof group,Q9A_SS_GPGROUP) ||
+       !group || group>199 || dispatch(Q9A_I_GETSTT,1,&group,sizeof group,Q9A_SS_GPGROUP)!=-208) return 63;
+    struct q9a_gp_list gp={0};
     struct q9a_mouse_state mouse;
     unsigned char def[]={27,0x29,0xcc,1,0,96};
     if(dispatch(Q9A_I_WRITE,0,def,sizeof def,0)!=sizeof def ||
        dispatch(Q9A_I_GETSTT,5,&gp,sizeof gp,Q9A_SS_GPLIST) || gp.used!=96 ||
-       gp.slots[Q9A_GP_SLOTS-1].key!=0xcc01 ||
+       gp.count!=1 || gp.cursor || gp.slots[0].key!=0xcc01 ||
        dispatch(Q9A_I_GETSTT,0,&gp,sizeof gp-1,Q9A_SS_GPLIST)!=-225 ||
        dispatch(Q9A_I_GETSTT,1,&gp,sizeof gp,Q9A_SS_GPLIST)!=-208 ||
        dispatch(Q9A_I_GETSTT,0,&mouse,sizeof mouse,Q9A_SS_MOUSE) || mouse.connected) return 42;

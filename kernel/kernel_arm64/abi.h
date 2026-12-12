@@ -120,15 +120,17 @@ struct q9a_rename { char old_name[64], new_name[64]; };
 struct q9a_fd_info { uint32_t id; unsigned char fd[256]; };
 #define Q9A_SS_GPLIST 0x4750U
 #define Q9A_SS_MOUSE 0x4d53U
-#define Q9A_GP_SLOTS 16
+#define Q9A_SS_GPGROUP 0x4747U
+#define Q9A_GP_PAGE 32 /* entries per GetStt, independent of live buffer count */
 struct q9a_gp_info {
     uint16_t key, width, height;
     uint8_t format, loading;
     uint32_t capacity;
 };
 struct q9a_gp_list {
-    uint32_t used, total;
-    struct q9a_gp_info slots[Q9A_GP_SLOTS];
+    uint64_t used;
+    uint32_t cursor, count; /* start at zero, repeat until cursor is zero */
+    struct q9a_gp_info slots[Q9A_GP_PAGE];
 };
 struct q9a_mouse_state {
     uint32_t connected, x, y, buttons, wheel, window;

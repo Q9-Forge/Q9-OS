@@ -9,7 +9,7 @@ static int transfer_rect(struct window *w, struct surface *g, unsigned key, stru
     struct buffer *b = lookup(key);
     unsigned format = g ? 0x88 : 0x87;
     if (!get) {
-        if (!b || b->format != format)
+        if (!b || (b->format != format && !(g && b->format == 8)))
             return 0;
         r.w = b->width;
         r.h = b->height;
@@ -28,14 +28,18 @@ static int transfer_rect(struct window *w, struct surface *g, unsigned key, stru
         b->format = format;
         b->version = generation();
     }
-    uint8_t *p = pool + b->offset;
+    uint8_t *p = b->bytes;
     for (unsigned y = r.y; y < r.y + r.h; ++y)
         for (unsigned x = r.x; x < r.x + r.w; ++x) {
             if (g) {
                 uint8_t *pixel = &g->back[y * WM_WIDTH + x];
                 if (get)
                     *p++ = *pixel;
-                else {
+                else if (b->format == 8) {
+                    unsigned i = x-r.x;
+                    unsigned packed = p[(y-r.y)*((r.w+1)/2) + i/2];
+                    *pixel = logic_color(w->logic, *pixel, (i & 1) ? packed & 15 : packed >> 4);
+                } else {
                     *pixel = key >> 8 == 255 ? *p : logic_color(w->logic, *pixel, *p);
                     ++p;
                 }
@@ -207,7 +211,7 @@ static void ink(struct window *w, struct surface *g, unsigned x, unsigned y)
     unsigned color = w->fg;
     struct buffer *tile = w->pattern ? lookup(w->pattern) : 0;
     if (tile && tile->format == 0x88)
-        color = pool[tile->offset + y % tile->height * tile->width + x % tile->width];
+        color = tile->bytes[y % tile->height * tile->width + x % tile->width];
     plot(g, x, y, logic_color(w->logic, g->back[(r.y+y)*WM_WIDTH+r.x+x], color));
 }
 static int in_arc(const uint8_t *a, int x, int y)

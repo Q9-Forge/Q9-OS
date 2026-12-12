@@ -96,6 +96,8 @@ static int install_file(const char *header)
         int sys=(int)call(Q9A_I_OPEN,(uintptr_t)"/dd/SYS",1|Q9A_MODE_DIR).value;
         if(sys>=0) call(Q9A_I_CLOSE,sys,0);
         else if(sys!=-216 || call4(Q9A_I_MAKDIR,(uintptr_t)"/dd/SYS",2,0x333,0).value) return -1;
+    } else if(equal(target,"SYS/walk.ike")) {
+        copy(parent,"/dd/SYS");copy(name,"walk.ike");
     } else if(equal(target,"startup")) {
         copy(parent,"/dd");copy(name,"startup");
     } else return -1;

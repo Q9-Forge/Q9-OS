@@ -101,7 +101,7 @@ static void sync_pointer(void)
     if (drawn_version == version && (!version || (drawn_x == x && drawn_y == y)))
         return;
     struct wm_pointer p = {x, y, b ? b->width : 0, b ? b->height : 0,
-                           b ? pool + b->offset : 0};
+                           b ? b->bytes : 0};
     if (!q9a_driver_call(&devices.output, Q9D_POINTER, (uintptr_t)&p, sizeof p)) {
         drawn_x = p.x;
         drawn_y = p.y;

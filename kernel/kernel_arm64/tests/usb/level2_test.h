@@ -32,7 +32,7 @@ static void level2_test(void)
     hot(10);
     assert(layout==GRID && focus==0 && !shown(4));
     puts("PASS 20-pane coverage, two-digit selection, titles, wrap and maximize");
-    unsigned used = pool_end;
+    unsigned used = gp_used;
     SEND(0, "\033\160\000\033\066\001");
     SEND(1, "\033\040\000\002\002\020\010\007\000");
     assert(windows[1].box.x == 64);
@@ -53,9 +53,9 @@ static void level2_test(void)
     SEND(0, "\033\043");
     assert(w->depth == 1 && w->text[0][0].glyph == 'B');
     SEND(0, "\033\043");
-    assert(w->depth == 0 && w->text[0][0].glyph == 'A' && pool_end == used);
+    assert(w->depth == 0 && w->text[0][0].glyph == 'A' && gp_used == used);
     SEND(0, "\033\042\000\000\000\020\010\017\003D\033\043");
-    assert(w->text[0][0].glyph == 'D' && pool_end == used);
+    assert(w->text[0][0].glyph == 'D' && gp_used == used);
     SEND(0, "\033\045\001\001\004\00212345678");
     check_size(4,2);
     assert(w->text[1][1].glyph == '5' && w->text[2][1].glyph == ' ');
@@ -67,7 +67,7 @@ static void level2_test(void)
         SEND(0, "\033\042\000\000\000\010\004\017\003");
     assert(w->depth == 8);
     SEND(0, "\033\044\033\041");
-    assert(!w->depth && pool_end == used);
+    assert(!w->depth && gp_used == used);
     puts("PASS lazy DWEnd, saved and destructive overlays, nesting limit and scoped scrolling");
 
     SEND(0, "\033\062\012\033\075\001TEST\033\054\106\001\000");
@@ -80,7 +80,7 @@ static void level2_test(void)
     SEND(0, "\033\054\106\001\000\000\000\000\000\005\000\001");
     assert(lookup(0x4601)->width == 4);
     SEND(0, "\033\055\106\001\377\377\377\377\033\052\106\001");
-    assert(pool_end == used);
+    assert(gp_used == used);
     puts("PASS split GetBlk, interleaved streams, cross-device attributes and bounds");
 
     SEND(0, "\033\040\010\000\000\050\030\017\000\000");
@@ -120,7 +120,7 @@ static void level2_test(void)
     static uint8_t before[WM_WIDTH * WM_HEIGHT], outer[WM_WIDTH * WM_HEIGHT];
     memcpy(before, g->front, sizeof before);
     SEND(0, "\033\042\001\004\003\014\010\017\003");
-    assert(pool_end == used+96*64 && w->depth == 1);
+    assert(gp_used == used+96*64 && w->depth == 1);
     SEND(0, "\033\062\012\033\117");
     for (unsigned j=0; j<WM_HEIGHT; ++j)
         for (unsigned i=0; i<WM_WIDTH; ++i)
@@ -136,15 +136,70 @@ static void level2_test(void)
     SEND(0, "\033\043");
     assert(!memcmp(outer,g->front,sizeof outer) && !w->logic);
     SEND(0, "\033\043");
-    assert(!memcmp(before,g->front,sizeof before) && pool_end == used && w->pen_x == 40);
+    assert(!memcmp(before,g->front,sizeof before) && gp_used == used && w->pen_x == 40);
     SEND(0, "\033\042\000\001\001\002\002\017\003\033\163\007\033\043");
-    assert(g->front[8*WM_WIDTH+8]==7 && pool_end==used);
+    assert(g->front[8*WM_WIDTH+8]==7 && gp_used==used);
     SEND(0, "\033\042\001\001\001\002\002\017\003");
-    assert(pool_end > used);
+    assert(gp_used > used);
     SEND(0, "\033\044X");
-    assert(pool_end == used && !g->clip.w);
+    assert(gp_used == used && !g->clip.w);
     puts("PASS graphics overlays, nested restore, XOR, flood and scroll clipping, write-through and release");
     check_size(80,24);
     assert(!g->mode && !w->style && w->fg == 15 && !w->bg && !w->depth);
     puts("PASS graphics scaling, signed coordinates, pen movement, logic, fill, split Arc and reset");
+}
+
+static void gp_test(void)
+{
+    size_t base = gp_live;
+    uint64_t used = gp_used;
+    for (int i = 255; i; --i) {
+        char def[] = {27,0x29,33,(char)i,4,0};
+        send(0, def, sizeof def);
+    }
+    assert(gp_used == used + 255*1024);
+    struct q9a_gp_list page = {0};
+    unsigned seen = 0;
+    do {
+        assert(!list_buffers(&page, sizeof page));
+        for (unsigned j = 0; j < page.count; ++j)
+            if ((page.slots[j].key >> 8) == 33)
+                assert(page.slots[j].key == 33*256 + ++seen);
+    } while (page.cursor);
+    assert(seen == 255);
+    kill_buffer(33*256);
+    assert(gp_live == base);
+
+    /* Extended reserve and load can exceed both a word and the former pool. */
+    SEND(0, "\033\155\041\001\000\003\000\000");
+    assert(lookup(0x2101)->capacity == 196608);
+    SEND(0, "\033\156\041\001\210\002\000\001\200\000\003\000\000");
+    static char pixels[196608];
+    pixels[196607] = 13;
+    send(0, pixels, sizeof pixels);
+    assert(lookup(0x2101)->bytes[196607] == 13);
+    kill_buffer(0x2100);
+    assert(gp_live == base);
+
+    /* Two padded rows of three pixels each. Escape and CR are literal. */
+    SEND(0, "\033\161\001\033\053\041\001\010\000\003\000\002\000\004\033\300\015\340");
+    SEND(0, "\033\055\041\001\000\000\000\000");
+    uint8_t *front = surfaces[0].front;
+    assert(front[0]==1 && front[1]==11 && front[2]==12);
+    assert(front[WM_WIDTH]==0 && front[WM_WIDTH+1]==13 && front[WM_WIDTH+2]==14);
+    gp_fail = 1;
+    SEND(0, "\033\053\041\001\010\000\003\000\002\000\004\377\377\377\377");
+    gp_fail = 0;
+    assert(lookup(0x2101)->bytes[0] == 27 && !transfers[0].remaining);
+    kill_buffer(0x2100);
+    assert(gp_used == used && gp_live == base);
+    int g = claim_group(0);
+    assert(g > 0 && g < 200 && g == claim_group(0) && g != claim_group(1));
+    char partial[] = {27,0x2b,(char)g,1,8,0,32,0,32,2,0,27};
+    send(0, partial, sizeof partial);
+    assert(transfers[0].remaining == 511);
+    end_group(0);
+    end_group(1);
+    assert(gp_live == base && !transfers[0].remaining);
+    puts("PASS dynamic GP groups, pagination, 32-bit lengths, packed rows, OOM and cleanup");
 }

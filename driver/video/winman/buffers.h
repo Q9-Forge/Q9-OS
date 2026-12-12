@@ -1,12 +1,15 @@
-/* Shared Level 2 group/buffer namespace. Only complete uploads are visible.
- * WINMAN serializes display writes. Offsets survive compaction between spans. */
-enum { GP_SLOTS = Q9A_GP_SLOTS, GP_BYTES = 144 * 1024 };
-static uint8_t pool[GP_BYTES];
-static unsigned pool_end, revision;
+/* One arena allocation per GP buffer, including the descriptor. The index
+ * has one head per protocol group, with buffers ordered by number. */
+static uint64_t gp_used;
+static unsigned revision;
 struct buffer {
-    unsigned key, offset, capacity, version, width, height, format;
+    struct buffer *next;
+    unsigned key, capacity, version, width, height, format;
+    uint8_t bytes[];
 };
-static struct buffer buffers[GP_SLOTS];
+static struct buffer *groups[256];
+static unsigned temporary[WM_COUNT];
+static unsigned saved_fg[WM_COUNT];
 struct transfer {
     unsigned remaining, used;
     struct buffer *pending;
@@ -15,54 +18,65 @@ static struct transfer transfers[WM_COUNT];
 
 static int list_buffers(struct q9a_gp_list *out, size_t size)
 {
-    if (!out || size != sizeof(*out))
-        return -225;
-    out->used = pool_end;
-    out->total = GP_BYTES;
-    for (unsigned i = 0; i < GP_SLOTS; ++i) {
-        const struct buffer *b = &buffers[i];
-        out->slots[i] = (struct q9a_gp_info){b->key, b->width, b->height, b->format,
-                                             b->capacity && !b->version, b->capacity};
+    if (!out || size != sizeof(*out) || out->cursor > 0x1ffff) return -225;
+    /* Cursor is an inclusive key plus a staging bit, never a kernel address.
+     * A published image precedes its in-progress replacement. */
+    unsigned start = out->cursor;
+    out->used = gp_used;
+    out->count = out->cursor = 0;
+    for (unsigned g = start >> 9; g < 256; ++g) {
+        for (struct buffer *b = groups[g]; b; b = b->next) {
+            unsigned position = 2*b->key + !b->version;
+            if (position < start) continue;
+            if (out->count == Q9A_GP_PAGE) {
+                out->cursor = position;
+                return 0;
+            }
+            out->slots[out->count++] = (struct q9a_gp_info){
+                b->key, b->width, b->height, b->format, !b->version, b->capacity};
+        }
     }
     return 0;
 }
 
 static unsigned word(const uint8_t *p) { return p[0] * 256u + p[1]; }
-
+static unsigned length_field(const uint8_t *p, int extended)
+{
+    return extended ? (word(p) << 16) | word(p + 2) : word(p);
+}
 static struct buffer *lookup(unsigned key)
 {
-    for (unsigned i = 0; i < GP_SLOTS; i++)
-        if (buffers[i].key == key && buffers[i].capacity && buffers[i].version)
-            return &buffers[i];
+    for (struct buffer *b = groups[(key >> 8) & 255]; b && b->key <= key; b = b->next)
+        if (b->key == key && b->version) return b;
     return 0;
 }
 static void release(struct buffer *b)
 {
-    unsigned end = b->offset + b->capacity;
-    for (unsigned i = end; i < pool_end; ++i)
-        pool[i - b->capacity] = pool[i];
-    pool_end -= b->capacity;
-    for (unsigned i = 0; i < GP_SLOTS; ++i)
-        if (buffers[i].offset >= end)
-            buffers[i].offset -= b->capacity;
-    *b = (struct buffer){0};
+    struct buffer **link = &groups[b->key >> 8];
+    while (*link != b) link = &(*link)->next;
+    *link = b->next;
+    gp_used -= b->capacity;
+    devices.release(b, sizeof(*b) + b->capacity);
 }
 static struct buffer *reserve(unsigned key, unsigned size)
 {
-    if (!(key >> 8) || !(key & 255) || !size || size > GP_BYTES - pool_end)
+    if (!devices.allocate || !devices.release || key > 65535 || !(key >> 8) ||
+        !(key & 255) || !size || size > UINT32_MAX - sizeof(struct buffer))
         return 0;
-    struct buffer *slot = 0;
-    for (unsigned i = 0; i < GP_SLOTS; i++) {
-        if (!buffers[i].capacity)
-            slot = &buffers[i];
-        else if (buffers[i].key == key && !buffers[i].version)
-            return 0; /* Another window is uploading this key. */
+    struct buffer **link = &groups[key >> 8];
+    while (*link && (*link)->key <= key) {
+        if ((*link)->key == key && !(*link)->version) return 0;
+        link = &(*link)->next;
     }
-    if (slot) {
-        *slot = (struct buffer){key, pool_end, size, 0, 0, 0, 0};
-        pool_end += size;
+    struct buffer *b = devices.allocate(sizeof(*b) + size);
+    if (b) {
+        b->key = key;
+        b->capacity = size;
+        b->next = *link;
+        *link = b;
+        gp_used += size;
     }
-    return slot;
+    return b;
 }
 static unsigned generation(void)
 {
@@ -70,35 +84,67 @@ static unsigned generation(void)
         ++revision;
     return revision;
 }
-static void define_buffer(const uint8_t *a)
+static void define_buffer(const uint8_t *a, int extended)
 {
     if (a[0] != 255 && !lookup(word(a))) {
-        struct buffer *b = reserve(word(a), word(a + 2));
+        struct buffer *b = reserve(word(a), length_field(a + 2, extended));
         if (b)
             b->version = generation();
     }
 }
 static void kill_buffer(unsigned key)
 {
-    for (unsigned i = 0; i < GP_SLOTS; ++i) {
-        struct buffer *b = &buffers[i];
-        if (!b->capacity || (key & 255 ? key != b->key : (key >> 8) != (b->key >> 8)))
-            continue;
-        for (unsigned j = 0; j < WM_COUNT; ++j)
-            if (transfers[j].pending == b)
-                transfers[j].pending = 0; /* Drain its remaining bytes literally. */
-        release(b);
+    struct buffer *b = groups[key >> 8];
+    while (b) {
+        struct buffer *next = b->next;
+        if (!(key & 255) || key == b->key) {
+            for (unsigned j = 0; j < WM_COUNT; ++j)
+                if (transfers[j].pending == b)
+                    transfers[j].pending = 0; /* Drain remaining payload literally. */
+            release(b);
+        }
+        b = next;
     }
 }
-static void begin_load(unsigned id, const uint8_t *a)
+/* Optional scratch groups belong to the foreground session. Ordinary
+ * shared GP buffers retain the Level 2 lifetime until explicit KilBuf. */
+static int claim_group(unsigned id)
 {
-    unsigned key = word(a), w = word(a + 3), h = word(a + 5), n = word(a + 7);
+    if (temporary[id]) return temporary[id];
+    for (unsigned g = 199; g; --g) {
+        if (groups[g]) continue;
+        unsigned j = 0;
+        while (j < WM_COUNT && temporary[j] != g) ++j;
+        if (j == WM_COUNT) {
+            saved_fg[id] = windows[id].fg;
+            temporary[id] = g;
+            return (int)g;
+        }
+    }
+    return -207;
+}
+static void end_group(unsigned id)
+{
+    if (!temporary[id]) return;
+    if (transfers[id].pending && (transfers[id].pending->key >> 8) == temporary[id])
+        transfers[id] = (struct transfer){0};
+    kill_buffer(temporary[id] << 8);
+    windows[id].fg = saved_fg[id];
+    temporary[id] = 0;
+}
+static void begin_load(unsigned id, const uint8_t *a, int extended)
+{
+    unsigned key = word(a), w = word(a + 3), h = word(a + 5), n = length_field(a + 7, extended);
     struct transfer *t = &transfers[id];
     *t = (struct transfer){n, 0, 0};
     struct buffer *old = lookup(key);
     if (a[0] == 255 || !n || (old && n > old->capacity))
         return;
-    if (a[2] == 0x86) {
+    if (a[2] == 8 || a[2] == 0x88) {
+        /* Type 8 pads odd-width rows to a byte. Native indices take one byte. */
+        unsigned stride = a[2] == 8 ? (w+1)/2 : w;
+        if (!w || !h || n != stride*h) return;
+    } else if (a[2] == 0x86) {
         /* Two bits per pixel, four pixels per byte. */
         if (!w || w > 32 || (w & 3) || !h || h > 32 || n != w * h / 4)
             return;
@@ -125,7 +171,7 @@ static unsigned load_bytes(unsigned id, const uint8_t *src, unsigned count)
     struct buffer *b = t->pending;
     if (b)
         for (unsigned i = 0; i < n; ++i)
-            pool[b->offset + t->used + i] = src[i];
+            b->bytes[t->used + i] = src[i];
     t->used += n;
     t->remaining -= n;
     if (!t->remaining && b) {
@@ -134,7 +180,7 @@ static unsigned load_bytes(unsigned id, const uint8_t *src, unsigned count)
             release(old);
         b->version = generation();
         t->pending = 0;
-        redraw();
+        if (b->format != 8 && b->format != 0x88) redraw();
     }
     return n;
 }
@@ -146,5 +192,5 @@ static struct wm_font_view font_view(unsigned key)
     struct buffer *b = lookup(key);
     if (!b || (b->format != 5 && b->format != 0x85))
         return (struct wm_font_view){0};
-    return (struct wm_font_view){pool + b->offset, b->width, b->height, b->format, b->version};
+    return (struct wm_font_view){b->bytes, b->width, b->height, b->format, b->version};
 }

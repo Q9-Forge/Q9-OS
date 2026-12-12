@@ -31,7 +31,7 @@ def command(port, line, expected=None, *, exhaustion=False):
 
 
 def usage(port):
-    return re.search(r'(\d+) used, (\d+) free', command(port, 'gplist', r'\d+ used, \d+ free')).groups()
+    return re.search(r'(\d+) used, (\d+) buffers', command(port, 'gplist', r'\d+ used, \d+ buffers')).groups()
 
 
 def test(port, repeats, pause):

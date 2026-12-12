@@ -67,6 +67,12 @@ static void session(void *ctx,struct q9a_session *info)
 static int get_status(void *ctx,uint32_t code,void *buffer,size_t size)
 {
     struct state *s=ctx;
+    if(s->window && code==Q9A_SS_GPGROUP && buffer && size==sizeof(uint32_t)) {
+        int group=(int)q9a_driver_call(&s->winman,Q9D_GP_GROUP,0,s->window-1);
+        if(group<0) return group;
+        *(uint32_t *)buffer=(uint32_t)group;
+        return 0;
+    }
     if(!s->window || (code!=Q9A_SS_GPLIST && code!=Q9A_SS_MOUSE)) return -208;
     return (int)q9a_driver_call(&s->winman,code==Q9A_SS_GPLIST?Q9D_GP_LIST:Q9D_MOUSE,
                                 (uintptr_t)buffer,size);
@@ -126,6 +132,8 @@ int q9a_picns_start(void *ctx,size_t size,const struct q9a_device_config *config
        (!descriptor.bindings[Q9_BIND_OUTPUT].module[0] && !descriptor.bindings[Q9_BIND_MIRROR].module[0])) return -225;
     s->attempted=1;s->context=environment->context;s->quiesce=environment->quiesce;
     s->devices.magic=Q9A_CONSOLE_DEVICES_MAGIC;
+    s->devices.allocate=environment->allocate;
+    s->devices.release=environment->release;
     /* Port zero is an ordinary byte console (including /t0). Only the
        primary window starts physical hardware and maintenance services. */
     if(config->port>WM_COUNT) return -225;

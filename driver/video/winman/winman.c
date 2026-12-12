@@ -654,16 +654,18 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
             w->style = (w->style & ~WM_BOLD) | (*a ? WM_BOLD : 0);
             return;
         case 0x3f: w->proportional = !!*a; return;
+        case 0x6d:
         case 0x29:
-            define_buffer(a);
+            define_buffer(a, code == 0x6d);
             return;
         case 0x2a:
             if (a[0] != 255)
                 kill_buffer(word(a));
             redraw();
             return;
+        case 0x6e:
         case 0x2b:
-            begin_load(id, a);
+            begin_load(id, a, code == 0x6e);
             return;
         case 0x39: { /* GCSet, group zero hides the pointer. */
             struct buffer *b = lookup(word(a));
@@ -842,6 +844,8 @@ static unsigned parameters(unsigned prefix, unsigned code)
         4,4,4,4,4,4,4,4, 4,4,4,4,0,0,4,0,
         2,4,12,2,4
     };
+    if (code == 0x6d) return 6;
+    if (code == 0x6e) return 11;
     if (code == 0x6f)
         return 12;
     if (code == 0x70)
@@ -1099,8 +1103,12 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
                 windows[i].hidden = 1;
         return 0;
     }
-    if (op == Q9D_STOP)
+    if (op == Q9D_STOP) {
+        for (unsigned id = 0; id < WM_COUNT; ++id) end_group(id);
+        for (unsigned group = 1; group <= 255; ++group)
+            kill_buffer(group << 8);
         return 0;
+    }
     if (!started)
         return -1;
     if (op == Q9D_MOUSE) {
@@ -1132,6 +1140,7 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
     if (b >= WM_COUNT)
         return -1;
     struct window *w = &windows[b];
+    if (op == Q9D_GP_GROUP) return claim_group(b);
     if (op == Q9D_SESSION) {
         struct q9a_session *session=(void *)a;
         if (!session) return -225;
@@ -1146,6 +1155,11 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
             if (!session->program[i]) break;
         }
         if (changed) {
+            if (temporary[b] && w->owner &&
+                (w->owner != session->pid || w->generation != session->generation)) {
+                end_group(b);
+                graphics_mode(b, 0);
+            }
             w->generation=session->generation;
             w->owner=session->pid;
             w->closing=0;
@@ -1160,6 +1174,7 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
         /* Device termination is stronger than DWEnd. Drop incomplete
            uploads and UI state. The physical display belongs to /term. */
         if (!b) return -225;
+        end_group(b);
         w->detached=1;
         escape(b,27,0x24);
         struct q9a_window_defaults initial=w->initial;

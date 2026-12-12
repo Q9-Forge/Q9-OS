@@ -6,7 +6,7 @@
 #include "scf_options.h"
 #include "rfm.h"
 #include "drivers/native.h"
-#define Q9A_IO_ABI 21U
+#define Q9A_IO_ABI 22U
 #define Q9A_CHAR_STATE_SIZE 4096U
 #define Q9A_IO_STATE_SIZE 32768U
 #define Q9A_SCF_STATE_SIZE 65536U
@@ -54,6 +54,8 @@ struct q9a_device_environment {
     struct q9a_instance_request *instance;
     q9a_session_hook *session;
     void (**terminate)(void *);
+    void *(*allocate)(size_t);
+    void (*release)(void *, size_t);
 };
 #define Q9A_CONSOLE_POLL 0x10000U
 typedef int (*q9a_char_init)(void *, size_t, const struct q9a_device_config *, struct q9a_char_ops *, const struct q9a_device_environment *);

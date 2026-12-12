@@ -1,4 +1,4 @@
-/* Inspect the shared WINMAN pool, even from a serial shell. */
+/* Inspect the shared WINMAN buffers, even from a serial shell. */
 #include "user.h"
 static void hex_byte(unsigned value)
 {
@@ -19,27 +19,31 @@ int q9a_program(const char *args)
 {
     (void)args;
     struct q9a_gp_list list;
+    list.cursor = 0;
+    unsigned count = 0;
     int fd = call(Q9A_I_OPEN, (uintptr_t)"/term", 1).value;
     if (fd < 0)
         return -fd;
-    int rc = call4(Q9A_I_GETSTT, fd, Q9A_SS_GPLIST, (uintptr_t)&list, sizeof list).value;
-    call(Q9A_I_CLOSE, fd, 0);
-    if (rc < 0) {
-        put("gplist: WINMAN unavailable\r\n");
-        return -rc;
-    }
     put("Grp Buf Type       Size    Bytes\r\n");
-    for (unsigned i = Q9A_GP_SLOTS; i; i--) {
-        const struct q9a_gp_info *b = &list.slots[i - 1];
-        if (!b->capacity)
-            continue;
-        hex_byte(b->key >> 8); put("  "); hex_byte(b->key);
-        put(b->loading ? "  Loading  " : b->format == 0x86 ? "  Cursor   " :
-            b->format == 0x87 ? "  Text     " : b->format == 0x88 ? "  Pixels   " :
-            b->format ? "  Font     " : "  Reserved ");
-        field(b->width, 3); put("x"); field(b->height, 2);
-        field(b->capacity, 9); put("\r\n");
-    }
-    number(list.used); put(" used, "); number(list.total - list.used); put(" free\r\n");
+    do {
+        int rc = call4(Q9A_I_GETSTT, fd, Q9A_SS_GPLIST, (uintptr_t)&list, sizeof list).value;
+        if (rc < 0) {
+            call(Q9A_I_CLOSE, fd, 0);
+            put("gplist: WINMAN unavailable\r\n");
+            return -rc;
+        }
+        count += list.count;
+        for (unsigned i = 0; i < list.count; ++i) {
+            const struct q9a_gp_info *b = &list.slots[i];
+            hex_byte(b->key >> 8); put("  "); hex_byte(b->key);
+            put(b->loading ? "  Loading  " : b->format == 0x86 ? "  Cursor   " :
+                b->format == 0x87 ? "  Text     " : b->format == 0x88 ? "  Pixels   " :
+                b->format == 8 ? "  Packed   " : b->format ? "  Font     " : "  Reserved ");
+            field(b->width, 3); put("x"); field(b->height, 2);
+            field(b->capacity, 9); put("\r\n");
+        }
+    } while (list.cursor);
+    call(Q9A_I_CLOSE, fd, 0);
+    number(list.used); put(" used, "); number(count); put(" buffers\r\n");
     return 0;
 }

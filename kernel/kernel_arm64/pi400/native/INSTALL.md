@@ -56,7 +56,7 @@ control characters; transfers acknowledge each 120-byte block. Ctrl-C cancels a
 stalled receiver. The sender selects Q9's verified VID/PID, as the RAM updater does.
 
 AGI packages can be up to 2 MiB. All other files are limited to 1 MiB. Targets include q9boot, q9pi400.img, `startup`,
-`SYS/FONTS/<name>.fnt`, `SYS/CURSORS/arrow.cur`, `SYS/CURSORS/resize.cur`, `SYS/CURSORS/edges.cur`, a simple command name under CMDS, `GAMES/<name>.z3` and `GAMES/<name>.agi`.
+`SYS/FONTS/<name>.fnt`, `SYS/CURSORS/arrow.cur`, `SYS/CURSORS/resize.cur`, `SYS/CURSORS/edges.cur`, `SYS/walk.ike`, a simple command name under CMDS, `GAMES/<name>.z3` and `GAMES/<name>.agi`.
 The receiver creates GAMES as needed. Game names allow 1–24 ASCII letters,
 digits, underscores or hyphens. Nested paths are rejected. The OS update
 does not include game data. Update older receivers before installing games.

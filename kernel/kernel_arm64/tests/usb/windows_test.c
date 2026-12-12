@@ -1,5 +1,15 @@
 /* Exercise real HID translation, compositor and framebuffer code together. */
 #include <assert.h>
+#include <stdlib.h>
+static size_t gp_live;
+static int gp_fail;
+static void *gp_alloc(size_t size) {
+    if (gp_fail) return 0;
+    void *p = calloc(1, size);
+    if (p) gp_live += size;
+    return p;
+}
+static void gp_free(void *ptr, size_t size) { gp_live -= size; free(ptr); }
 #include <stdio.h>
 #include <string.h>
 #include "../../../../driver/usb/host/usb.h"
@@ -366,7 +376,7 @@ int main(int argc, char **argv)
 {
     memset(pixels, 0x5a, sizeof pixels);
     q9_fb_init(&screen, &pixels[0][0], 1024, 768, 1032, 768, 0, 0);
-    struct q9a_console_devices dev = {.input = {0, input}, .output = {0, display}};
+    struct q9a_console_devices dev = {.allocate = gp_alloc, .release = gp_free, .input = {0, input}, .output = {0, display}};
     keyboard.window_keys = 1;
     assert(!q9a_driver_dispatch(0, Q9D_START, (uintptr_t)&dev, sizeof dev));
     check_size(80, 24);
@@ -390,7 +400,7 @@ int main(int argc, char **argv)
             assert(windows[id].font == (200 + i) << 8);
         }
     }
-    assert(pool_end == 4 * 30400);
+    assert(gp_used == 4 * 30400);
     screen_mode(40);
     for (unsigned id = 0; id < 4; ++id)
         assert(font_view(windows[id].font).version == lookup(((200 + id) << 8) + 3)->version);
@@ -403,7 +413,7 @@ int main(int argc, char **argv)
             kill_buffer((200 + id) << 8);
         }
     }
-    assert(pool_end == 30400);
+    assert(gp_used == 30400);
     screen_mode(80);
     for (unsigned id = 1; id < WM_COUNT; ++id)
         windows[id].hidden = 1; /* Restore the single-shell startup layout. */
@@ -435,7 +445,7 @@ int main(int argc, char **argv)
     send(1, legacy + 1023, 1);
     assert(!pixels[0][offset_x] && pixels[0][offset_x + 11] == 0xffffff);
     SEND(0, "\033\052\011\000");
-    assert(!lookup(0x901) && pool_end == 30400);
+    assert(!lookup(0x901) && gp_used == 30400);
     SEND(0, "\033\072\000\000\014");
     SEND(1, "\033\072\000\000");
     SEND(1, "\033\053\011\001\005\000\010\000\010\000\003\033\015\000");
@@ -551,6 +561,8 @@ int main(int argc, char **argv)
     pointer_test();
     pointer_overlap_test();
     desktop_test();
+    gp_test();
+    assert(!q9a_driver_dispatch(0, Q9D_STOP, 0, 0) && !gp_live && !gp_used);
     for (unsigned y = 0; y < 768; y++)
         for (unsigned x = 1024; x < 1032; x++)
             assert(pixels[y][x] == 0x5a5a5a5a);

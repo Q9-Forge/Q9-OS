@@ -247,18 +247,26 @@ merge /dd/SYS/FONTS/console.fnt >/term
 | Hex bytes | Action |
 |---|---|
 | 1B 29 g b len | DefBuf reserves space for a new buffer. |
-| 1B 2B g b fmt width height len data | GPLoad creates or replaces a font. |
+| 1B 2B g b fmt width height len data | GPLoad creates or replaces a font, cursor or image. |
+| 1B 6D g b len32 | DfnGPBufX reserves a buffer with a 32-bit length. |
+| 1B 6E g b fmt width height len32 data | GPLoadX accepts a 32-bit payload length. |
 | 1B 3A g b | Font selects a shared buffer for this window and repaints its text. |
 | 1B 2A g b | KilBuf frees one buffer, or the group when b is zero. |
 
 These commands use the [Level 2 window protocol](https://www.lcurtisboyle.com/nitros9/EOUDOCS/NitrOS-9_EOU_Level_2_Windowing_System_Manual.pdf).
-Width, height and payload length are big-endian 16-bit values. Other
-parameters are single bytes. WINMAN reserves 144 KiB for up to 16 shared
-buffers. Replacing a populated buffer requires a spare slot and free space
-for its capacity until the new bytes arrive. Invalid or oversized transfers
+Width, height and ordinary lengths are 16-bit big-endian values. The
+extended lengths are 32-bit big-endian. Other parameters are single bytes.
+Application groups are 1–199, system groups 200–254 and buffer numbers
+1–255, all in decimal. WINMAN allocates each descriptor and payload from
+the system arena. Replacements keep the old allocation until the entire
+new payload arrives. Invalid or oversized transfers
 are consumed without changing the previous font. Explicit selections keep
 their group and buffer number across deletion and reloading.
 
+- Format 08 stores two palette indices per byte, high nibble first.
+  Pad an odd-width row in the low nibble. A 32×32 icon uses 512 bytes.
+  PutBlk decodes the pixels at the destination with the active logic mode.
+- Format 88 stores a row-major byte per indexed pixel.
 - Format 05 supports Level 2 6×8 and 8×8 bitmaps of 128 or 256 characters.
   Each row starts at the most significant bit. Console output uses printable ASCII.
 - Q9 format 85 stores ASCII 32–126 in character order, top row first,
@@ -274,7 +282,7 @@ their group and buffer number across deletion and reloading.
 
 Run `gplist` from either shell. It queries the shared pool through
 `/term` and prints the group and buffer in hex, type, pixel dimensions,
-allocated bytes, and total used and free space. Reserved and incomplete
+allocated capacity, total payload bytes and buffer count. Use `mfree` for system memory. Reserved and incomplete
 buffers consume space too. Reloading an existing key can temporarily show
 both its current entry and the pending replacement.
 
