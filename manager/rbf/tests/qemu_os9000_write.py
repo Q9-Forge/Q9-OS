@@ -2,10 +2,11 @@
 """Write to an OS-9000 RBF volume from a running Q9 x86 system and check the result on the host.
 
 Arguments: q9boot.elf Q9Boot image rbf-tool. The image (changed in place: use a copy) must contain
-SYS/motd, q9boot and CMDS/{makdir,copy,list,dir,del}. Build the system with
+SYS/motd, q9boot and CMDS/{makdir,copy,list,dir,del,rename}. Build the system with
 Q9X_SYSGO_PARAMS=once (tools/image/x86/mk_x86_image.sh). In Q9 the test creates a directory,
 copies a small file and the 120 KB q9boot (several segments), lists them, creates and deletes a
-file; the host tool rbf then extracts the volume and compares the contents.
+file, overwrites existing files (SS_Size) and renames one (SS_Rename); the host tool rbf then
+extracts the volume and compares the contents.
 """
 import os
 import pathlib
@@ -23,7 +24,8 @@ cmd = ['qemu-system-i386', '-machine', 'pc', '-cpu', 'qemu32', '-m', '64', '-ker
        '-display', 'none', '-serial', 'stdio', '-monitor', 'none', '-no-reboot']
 commands = [b'makdir /dd/neu\r', b'copy /dd/SYS/motd /dd/neu/m1\r', b'copy /dd/q9boot /dd/neu/big\r',
             b'list /dd/neu/m1\r', b'dir -e /dd/neu\r', b'copy /dd/SYS/motd /dd/neu/tmp\r',
-            b'del /dd/neu/tmp\r', b'dir /dd/neu\r', b'exit\r']
+            b'del /dd/neu/tmp\r', b'copy /dd/q9boot /dd/neu/m1\r', b'copy /dd/SYS/motd /dd/neu/m1\r',
+            b'copy /dd/SYS/motd /dd/neu/m1\r', b'rename /dd/neu/m1 renamed\r', b'dir /dd/neu\r', b'exit\r']
 process = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 data = b''
 sent = 0
@@ -54,14 +56,16 @@ print(text)
 for required in ('Directory of /dd/neu', 'all processes ended'):
     if required not in text:
         raise SystemExit(f'FAIL: missing {required!r}')
-for bad in ("can't", 'error'):
+for bad in ("can't", 'error', 'unable'):
     if bad in text.split('q9$ makdir', 1)[-1]:
         raise SystemExit(f'FAIL: {bad!r} in the output of the write commands')
 with tempfile.TemporaryDirectory() as tmp:
     out = pathlib.Path(tmp) / 'out'
     subprocess.run([tool, 'extract', image, str(out)], check=True)
-    if (out / 'neu' / 'm1').read_bytes() != (out / 'SYS' / 'motd').read_bytes():
-        raise SystemExit('FAIL: /dd/neu/m1 differs from /dd/SYS/motd')
+    if (out / 'neu' / 'renamed').read_bytes() != (out / 'SYS' / 'motd').read_bytes():
+        raise SystemExit('FAIL: /dd/neu/renamed differs from /dd/SYS/motd')
+    if (out / 'neu' / 'm1').exists():
+        raise SystemExit('FAIL: /dd/neu/m1 still exists after rename')
     if (out / 'neu' / 'big').read_bytes() != (out / 'q9boot').read_bytes():
         raise SystemExit('FAIL: /dd/neu/big differs from /dd/q9boot')
     if (out / 'neu' / 'tmp').exists():

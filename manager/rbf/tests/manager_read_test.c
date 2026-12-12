@@ -85,8 +85,14 @@ int main(int argc, char **argv)
     assert(os9k_read_at(&pd, pd.fd_lsn, 500, data, sizeof(data), &got) == ERR_OK);
     assert(got == sizeof(data));
     for (got = 0; got < sizeof(data); ++got) assert(data[got] == (uint8_t)(500U + got));
-    pd.com.mode = MODE_WRITE;
-    assert(rbf_setstat(data, &pd) == ERR_BMODE);   /* SetStat on OS-9000: not yet */
+    {
+        uint8_t size[4] = {0, 0, 0, 0};
+        pd.com.mode = MODE_READ;                    /* SS_Size needs a path opened for writing */
+        assert(os9k_setstat(&pd, SS_SIZE, size) == ERR_BMODE);
+        pd.com.mode = MODE_WRITE;
+        assert(os9k_setstat(&pd, 0x7777U, size) == ERR_UNKSVC);
+        assert(os9k_setstat(&pd, SS_SIZE, 0) == ERR_PARAM);
+    }
     assert(writes == 0);
     fclose(disk); puts("OS-9000 manager read: OK"); return 0;
 }

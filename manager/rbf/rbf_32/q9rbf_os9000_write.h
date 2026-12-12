@@ -451,4 +451,77 @@ static uint32_t os9k_delete(Q9RBFX_PathDesc *pd, uint32_t parent, const char *le
     if (info.links > 1U) return os9k_links(pd, child, -1);   /* other hard links remain */
     return os9k_free_file(pd, child);
 }
+
+/* SS_Size on an open file. Shrinking only sets the size, as on classic volumes: the blocks stay
+ * with the file, later writes reuse them and delete frees them. Growing appends zero bytes. */
+static uint32_t os9k_set_size(Q9RBFX_PathDesc *pd, uint32_t size)
+{
+    q9_rbf_volume volume = os9k_volume(pd);
+    q9_rbf_fd info;
+    uint8_t fd[Q9RBF_SEC_SIZE], zero[Q9RBF_SEC_SIZE];
+    uint32_t err, i, actual;
+    if (pd->is_dir) return ERR_PARAM;
+    if (!(pd->com.mode & MODE_WRITE)) return ERR_BMODE;
+    err = sec_read(pd->com.dev, pd->fd_lsn, fd);
+    if (err != ERR_OK) return err;
+    if (q9_rbf_decode_fd(&volume, fd, sizeof(fd), &info) || info.directory) return ERR_PARAM;
+    if (size <= info.size) {
+        if (size == info.size) return ERR_OK;
+        if (info.inline_data)                           /* no stale bytes in the descriptor */
+            for (i = 48U + size; i < 48U + info.size; ++i) fd[i] = 0U;
+        q9_putle32(fd, 20U, size);
+        err = os9k_store_fd(pd, pd->fd_lsn, fd);
+        if (err == ERR_OK) pd->file_size = size;
+        return err;
+    }
+    zero_mem(zero, sizeof(zero));
+    while (info.size < size) {
+        uint32_t n = size - info.size;
+        if (n > sizeof(zero)) n = sizeof(zero);
+        err = os9k_write_at(pd, pd->fd_lsn, info.size, zero, n, &actual);
+        info.size += actual;
+        pd->file_size = info.size;
+        if (err != ERR_OK) return err;
+    }
+    return ERR_OK;
+}
+
+/* SS_Rename on an open directory: names holds the old and the new leaf name, 64 bytes each.
+ * The entry keeps its place and its file descriptor; only the name changes. */
+static uint32_t os9k_rename(Q9RBFX_PathDesc *pd, const uint8_t *names)
+{
+    uint8_t entry[64];
+    uint32_t len[2], which, i, child, where, other, other_where, actual, err;
+    if (!names || !pd->is_dir || !(pd->com.mode & MODE_WRITE)) return ERR_BMODE;
+    for (which = 0U; which < 2U; ++which) {
+        const uint8_t *name = names + which * 64U;
+        for (i = 0U; i <= 43U && name[i] != 0U; ++i)
+            if (name[i] < 33U || name[i] >= 127U || name[i] == '/' || name[i] == '\\')
+                return ERR_BPNAM;
+        if (i == 0U || i > 43U || (name[0] == '.' && (i == 1U || (i == 2U && name[1] == '.'))))
+            return ERR_BPNAM;
+        len[which] = i;
+    }
+    err = os9k_dir_locate(pd, pd->fd_lsn, (const char *)names, len[0], &child, &where);
+    if (err != ERR_OK) return err;
+    err = os9k_dir_locate(pd, pd->fd_lsn, (const char *)names + 64U, len[1], &other, &other_where);
+    if (err == ERR_OK && other_where != where) return ERR_CEF;    /* only a change of case */
+    if (err != ERR_OK && err != ERR_PNNF) return err;
+    zero_mem(entry, sizeof(entry));
+    for (i = 0U; i < len[1]; ++i) entry[i] = names[64U + i];
+    q9_putle32(entry, 60U, child);
+    err = os9k_write_at(pd, pd->fd_lsn, where, entry, sizeof(entry), &actual);
+    if (err != ERR_OK) return err;
+    return actual == sizeof(entry) ? ERR_OK : ERR_PARAM;
+}
+
+/* SetStat codes on OS-9000 volumes; others are not supported yet. */
+static uint32_t os9k_setstat(Q9RBFX_PathDesc *pd, uint32_t code, const uint8_t *param)
+{
+    if (code == SS_SIZE)
+        return param ? os9k_set_size(pd, q9_getle32(param, 0U)) : ERR_PARAM;
+    if (code == SS_RENAME)
+        return os9k_rename(pd, param);
+    return ERR_UNKSVC;
+}
 #endif

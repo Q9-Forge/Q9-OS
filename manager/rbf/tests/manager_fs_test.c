@@ -118,6 +118,72 @@ int main(int argc, char **argv)
     assert(rbf_delete(&pd) == ERR_OK);
     assert(links_of(&pd, pd.dd_dir) == root_links);
 
+    /* SS_Size: truncate (as fopen "wb" does on an existing file), rewrite shorter, grow with zeros */
+    {
+        static uint8_t expect[5000];
+        uint8_t size[4];
+        uint32_t actual;
+        check_file(&pd, "/dd/big.dat", big, sizeof(big));
+        q9_putle32(size, 0U, 0U);
+        assert(os9k_setstat(&pd, SS_SIZE, size) == ERR_OK && pd.file_size == 0U);
+        check_file(&pd, "/dd/big.dat", big, 0);
+        assert(os9k_write_at(&pd, pd.fd_lsn, 0, big + 7, 1200, &actual) == ERR_OK && actual == 1200U);
+        memcpy(expect, big + 7, 1200);
+        memset(expect + 1200, 0, sizeof(expect) - 1200);  /* old bytes behind the end must not return */
+        q9_putle32(size, 0U, 1300U);
+        assert(os9k_setstat(&pd, SS_SIZE, size) == ERR_OK && pd.file_size == 1300U);
+        check_file(&pd, "/dd/big.dat", expect, 1300);
+        q9_putle32(size, 0U, 5000U);
+        assert(os9k_setstat(&pd, SS_SIZE, size) == ERR_OK);
+        check_file(&pd, "/dd/big.dat", expect, 5000);
+        assert(os9k_write_at(&pd, pd.fd_lsn, 0, big, sizeof(big), &actual) == ERR_OK);
+        check_file(&pd, "/dd/big.dat", big, sizeof(big));
+
+        check_file(&pd, "/dd/small.txt", small, sizeof(small));   /* inline file */
+        q9_putle32(size, 0U, 4U);
+        assert(os9k_setstat(&pd, SS_SIZE, size) == ERR_OK);
+        q9_putle32(size, 0U, 8U);
+        assert(os9k_setstat(&pd, SS_SIZE, size) == ERR_OK);
+        check_file(&pd, "/dd/small.txt", (const uint8_t *)"abcd\0\0\0\0", 8);
+        assert(os9k_write_at(&pd, pd.fd_lsn, 0, small, sizeof(small), &actual) == ERR_OK);
+        check_file(&pd, "/dd/small.txt", small, sizeof(small));
+
+        pd.com.name = (uint8_t *)"/dd";
+        assert(rbf_open(&pd, 1) == ERR_OK && pd.is_dir);
+        q9_putle32(size, 0U, 0U);
+        assert(os9k_setstat(&pd, SS_SIZE, size) == ERR_PARAM);    /* not on directories */
+    }
+
+    /* SS_Rename in the open root directory */
+    {
+        uint8_t names[128];
+        memset(names, 0, sizeof(names));
+        strcpy((char *)names, "small.txt"); strcpy((char *)names + 64, "Renamed_Small.txt");
+        assert(os9k_setstat(&pd, SS_RENAME, names) == ERR_OK);
+        check_file(&pd, "/dd/renamed_small.txt", small, sizeof(small));
+        pd.com.name = (uint8_t *)"/dd/small.txt";
+        assert(rbf_open(&pd, 0) == ERR_PNNF);
+        pd.com.name = (uint8_t *)"/dd";
+        assert(rbf_open(&pd, 1) == ERR_OK);
+        memset(names, 0, sizeof(names));
+        strcpy((char *)names, "renamed_small.txt"); strcpy((char *)names + 64, "big.dat");
+        assert(os9k_setstat(&pd, SS_RENAME, names) == ERR_CEF);
+        strcpy((char *)names + 64, "a/b");
+        assert(os9k_setstat(&pd, SS_RENAME, names) == ERR_BPNAM);
+        memset(names + 64, 0, 64); strcpy((char *)names + 64, "..");
+        assert(os9k_setstat(&pd, SS_RENAME, names) == ERR_BPNAM);
+        memset(names + 64, 0, 64); strcpy((char *)names + 64, "x");
+        names[0] = 'q';                                           /* old name missing */
+        assert(os9k_setstat(&pd, SS_RENAME, names) == ERR_PNNF);
+        memset(names, 0, sizeof(names));
+        strcpy((char *)names, "Renamed_Small.TXT"); strcpy((char *)names + 64, "small.txt");
+        assert(os9k_setstat(&pd, SS_RENAME, names) == ERR_OK);
+        pd.com.mode = MODE_READ;
+        assert(os9k_setstat(&pd, SS_RENAME, names) == ERR_BMODE);
+        pd.com.mode = MODE_READ | MODE_WRITE;
+        check_file(&pd, "/dd/small.txt", small, sizeof(small));
+    }
+
     /* delete and re-create: no block may be lost */
     pd.com.name = (uint8_t *)"/dd/small.txt";
     assert(rbf_delete(&pd) == ERR_OK);

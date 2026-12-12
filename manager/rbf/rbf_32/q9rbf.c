@@ -944,7 +944,7 @@ static uint32_t rbf_setstat(uint8_t *block, Q9RBFX_PathDesc *pd)
     uint16_t code = q9_getle16(block, Q9_IO_SETSTAT_CODE);
     const uint8_t *param = (const uint8_t *)(uintptr_t)q9_getle32(block, Q9_IO_SETSTAT_PARAM);
 
-    if (pd->disk_format) return ERR_BMODE;
+    if (pd->disk_format) return os9k_setstat(pd, code, param);
 
     if (code == SS_RENAME) {
         uint32_t lengths[2], which, i, child, sector, offset, other, error;
