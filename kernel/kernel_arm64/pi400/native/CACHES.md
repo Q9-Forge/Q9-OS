@@ -56,6 +56,31 @@ the May firmware and passed 50 command directory listings and 50 startup
 file reads over USB serial. Update both q9pi400.img and q9boot together.
 The loader initializes SD before activating the MMU and caches.
 
+## ARM clock at startup
+
+The Pi platform module requests the lower of the firmware's maximum ARM
+rate and the Pi 400's rated 1.8 GHz at each startup. It uses the
+[firmware clock properties](https://github.com/raspberrypi/firmware/wiki/Mailbox-property-interface#set-clock-rate).
+Firmware retains control of voltage and throttling. If the query fails or
+firmware rejects the request, startup continues at the firmware-selected
+rate. The request also applies to uncached builds. Q9 makes no periodic
+clock adjustments, so idle power consumption may increase.
+
+Recent firmware can enable [initial_turbo](https://www.raspberrypi.com/documentation/computers/config_txt.html#overclocking-options)
+for the first 60 seconds. A USB update restarts Q9 without restarting
+that firmware timer. For comparable measurements, wait until Q9 uptime
+exceeds 60 seconds before running gfxbench. A temporary diagnostic on
+the Pi 400 measured 600 MHz after boost expired and 1.8 GHz after the
+clock request. In the same session the full-frame rate went from 114 to
+340 operations per second.
+
+Run the host clock policy test from kernel/kernel_arm64 with
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror tests/boot/pi400_clock_test.c -o build/pi400_clock_test
+build/pi400_clock_test
+```
+
 ## Measure
 
 Use the same HDMI display, font settings and workload in both runs.
@@ -81,8 +106,9 @@ fractional rates use operations × 100 / ticks, times 79 for text.
 
 ## Pi 400 results
 
-Medians of three runs per profile on the same Pi 400, launched from /t0
-with identical q9boot streams using the RAM trial above.
+These historical medians predate the ARM clock request. Both profiles ran
+three times on the same Pi 400 from /t0 with identical q9boot streams
+using the RAM trial above.
 
 | Completed operations per second | Off | Cached | Speedup |
 | --- | ---: | ---: | ---: |
@@ -96,6 +122,31 @@ The CPU caches are on-chip. Seven 4 KiB translation tables occupy 28 KiB
 inside the existing 16 MiB boot reservation. No tables are allocated per
 window or process. The cached loader rounds usable RAM ranges inward to
 2 MiB boundaries, so the firmware memory map can affect usable capacity.
+
+## Copy and sprite benchmarks
+
+The last two `gfxbench` samples alternate between two 128×64 source
+rectangles and upload a 32×32 sprite with a transparent background,
+respectively. Each operation includes a Present. The sprite test sends
+all 1,024 indices each time. The copy sends only the command.
+
+Each column below is one run of gfxbench started at 73 seconds of Q9
+uptime on the same Pi 400 with May 2026 firmware, cached SD boot and
+/w1 in 80×24 mode. The baseline used a firmware reboot. Only platform.mod
+changed in q9boot between the baseline and the two revised runs.
+
+| Operations per second | Before | After USB update | After firmware reboot |
+| --- | ---: | ---: | ---: |
+| Text characters | 308,258 | 888,039 | 894,438 |
+| Scrolled lines | 196 | 539 | 629 |
+| 128×64 fills | 787 | 2,351 | 2,347 |
+| 320×200 frames | 114 | 340 | 340 |
+| 128×64 copies | 829 | 2,496 | 2,489 |
+| 32×32 sprites | 6,320 | 18,845 | 18,843 |
+
+Earlier measurements compared a firmware reboot during startup boost
+with a USB restart after boost expired. The previous platform module also
+slowed down after a firmware reboot once the boost expired.
 
 ## Hardware boundary
 
