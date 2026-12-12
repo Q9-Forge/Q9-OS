@@ -25,6 +25,10 @@
 #define Q9_SYSTEM_BANNER ""
 #endif
 
+#ifndef Q9_STARTUP_PATH
+#define Q9_STARTUP_PATH "/dd/SYS/startup"
+#endif
+
 #define RETRY_TICKS     50U
 
 #pragma GCC visibility push(hidden)
@@ -38,11 +42,11 @@ static int32_t sysgo_run(int run_once)
     (void)q9_chgdir("/dd", Q9_UPDATE);
     (void)q9_chgdir("/dd/CMDS", Q9_EXEC);
 
-    // Run /dd/SYS/startup through q9sh if present on the system disk.
+    // Run the configured startup procedure before opening the interactive shell.
     {
-        int32_t sp = q9_open("/dd/SYS/startup", Q9_READ);
+        const char *script = Q9_STARTUP_PATH;
+        int32_t sp = q9_open(script, Q9_READ);
         if (sp >= 0) {
-            const char *script = "/dd/SYS/startup";
             int32_t spid;
             (void)q9_close((uint32_t)sp);
             spid = q9_fork_load("q9sh", script, q9_strlen(script) + 1U, 3U);

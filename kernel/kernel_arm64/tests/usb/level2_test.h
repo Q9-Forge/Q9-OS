@@ -1,6 +1,37 @@
 /* Byte streams pass through the same dispatch entry as the console driver. */
 static void level2_test(void)
 {
+    assert(!window_command("/w1 mosaic"));
+    assert(!window_command("/w19 title SQ2"));
+    for (unsigned i=0; i<WM_COUNT; ++i) {
+        struct rect b = windows[i].box;
+        assert(shown(i) && b.w >= 25 && b.h == 12);
+        for (unsigned y=b.y;y<b.y+b.h;y++)
+            for (unsigned x=b.x;x<b.x+b.w;x++) assert(owners[y][x]==i);
+    }
+    assert(shadow[36][76+4].glyph == '1' && shadow[36][76+5].glyph == '9');
+    assert(shadow[36][76+7].glyph == 'S');
+    assert(!window_command("/w20 select") && focus==19);
+    action(WM_NEXT);
+    assert(focus==0);
+    action(WM_PREVIOUS);
+    action(WM_MAX);
+    assert(focus==19 && layout==FULL);
+    action(WM_MAX);
+    assert(focus==19 && layout==MOSAIC);
+    SEND(18, "\033\161\001\033\163\012\033\172");
+    hot(22);
+    assert(layout==CUSTOM && focus==19 && surfaces[18].front[0]==10);
+    for (unsigned i=0; i<WM_COUNT; i++)
+        assert(owners[windows[i].box.y][windows[i].box.x+4]==i);
+    assert(owners[30][90]==19);
+    assert(!window_command("/w19 select") && owners[30][90]==18);
+    hot(16);
+    assert(layout==MOSAIC && surfaces[18].front[0]==10);
+    SEND(18, "\033\161\000");
+    hot(10);
+    assert(layout==GRID && focus==0 && !shown(4));
+    puts("PASS 20-pane coverage, two-digit selection, titles, wrap and maximize");
     unsigned used = pool_end;
     SEND(0, "\033\160\000\033\066\001");
     SEND(1, "\033\040\000\002\002\020\010\007\000");
@@ -86,7 +117,33 @@ static void level2_test(void)
     static const char arc[]={27,0x52,0,6,0,6,0,1,0,0,0,0,0,1};
     for (unsigned i=0; i<sizeof arc; ++i) send(0,arc+i,1);
     assert(!w->prefix && g->front[40*WM_WIDTH+46] == 12 && g->front[40*WM_WIDTH+34] == 9);
+    static uint8_t before[WM_WIDTH * WM_HEIGHT], outer[WM_WIDTH * WM_HEIGHT];
+    memcpy(before, g->front, sizeof before);
+    SEND(0, "\033\042\001\004\003\014\010\017\003");
+    assert(pool_end == used+96*64 && w->depth == 1);
+    SEND(0, "\033\062\012\033\117");
+    for (unsigned j=0; j<WM_HEIGHT; ++j)
+        for (unsigned i=0; i<WM_WIDTH; ++i)
+            assert(g->front[j*WM_WIDTH+i] == ((i>=32 && i<128 && j>=24 && j<88) ?
+                10 : before[j*WM_WIDTH+i]));
+    memcpy(outer, g->front, sizeof outer);
+    SEND(0, "\033\042\001\002\001\010\004\017\001");
+    assert(w->depth == 2 && g->clip.x == 48 && g->clip.y == 32);
+    SEND(0, "\033\042\001\007\003\002\002\017\002");
+    assert(w->depth == 2);
+    SEND(0, "\033\057\003\033\100\000\000\000\000\033\112\001\077\000\307");
+    SEND(0, "scroll\r\nscroll\r\nscroll\r\nscroll\r\nscroll\r\n");
+    SEND(0, "\033\043");
+    assert(!memcmp(outer,g->front,sizeof outer) && !w->logic);
+    SEND(0, "\033\043");
+    assert(!memcmp(before,g->front,sizeof before) && pool_end == used && w->pen_x == 40);
+    SEND(0, "\033\042\000\001\001\002\002\017\003\033\163\007\033\043");
+    assert(g->front[8*WM_WIDTH+8]==7 && pool_end==used);
+    SEND(0, "\033\042\001\001\001\002\002\017\003");
+    assert(pool_end > used);
     SEND(0, "\033\044X");
+    assert(pool_end == used && !g->clip.w);
+    puts("PASS graphics overlays, nested restore, XOR, flood and scroll clipping, write-through and release");
     check_size(80,24);
     assert(!g->mode && !w->style && w->fg == 15 && !w->bg && !w->depth);
     puts("PASS graphics scaling, signed coordinates, pen movement, logic, fill, split Arc and reset");

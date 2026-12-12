@@ -73,9 +73,12 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
                  'bad-empty':'GAMES/.z3', 'bad-long':'GAMES/'+'a'*25+'.z3'}
     bad_names.update({'font-path':'SYS/FONTS/../a.fnt','font-empty':'SYS/FONTS/.fnt',
                       'font-type':'SYS/FONTS/font.cmd','font-long':'SYS/FONTS/'+'x'*25+'.fnt'})
-    bad_names.update({'agi-empty':'GAMES/.agi','agi-path':'GAMES/../bad.agi',
+    bad_names.update({'old-startup':'SYS/startup','agi-empty':'GAMES/.agi','agi-path':'GAMES/../bad.agi',
                       'agi-long':'GAMES/'+'a'*25+'.agi'})
-    for mode in ('normal','games','unchanged','same-size-changed','boot-handoff','crc-error','disk-error','commit-error','truncated',*bad_names):
+    oversize={'large-agi':'00200001 00000000 GAMES/test.agi',
+              'large-z3':'00100001 00000000 GAMES/test.z3',
+              'large-cmd':'00100001 00000000 CMDS/test'}
+    for mode in ('normal','games','unchanged','same-size-changed','boot-handoff','crc-error','disk-error','commit-error','truncated',*bad_names,*oversize):
         disk.write_bytes(seed())
         p=subprocess.Popen([str(exe),str(disk),mode],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
         link=Pipe(p)
@@ -88,7 +91,7 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
                     assert messages.index(f'Uploading {name}: 100%')<messages.index(f'Installed {name}')
             elif mode=='games':
                 items=[('GAMES/raakatu.z3',b'\x03'+bytes(22527)),('GAMES/beacon.z3',b'\x03'+bytes(2559))]
-                items.append(('GAMES/bayou.agi',b'Q9AGI'+bytes(4096)))
+                items.append(('GAMES/bayou.agi',b'Q9AGI'+bytes(0x1b0000)))
                 assert install(link,items+items,progress=lambda s:None)==3
             elif mode=='unchanged':
                 messages=[]
@@ -110,7 +113,9 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
                 else:raise AssertionError('failure not reported')
             else:
                 link.write(b'HELLO\r');link.expect(b'Q9INSTALL READY 4')
-                if mode in bad_names:
+                if mode in oversize:
+                    link.write(f'FILE {oversize[mode]}\r'.encode())
+                elif mode in bad_names:
                     link.write(f'FILE 00000001 00000000 {bad_names[mode]}\r'.encode())
                 else:
                     link.write(b'FILE 00000004 00000000 q9boot\r');link.expect(b'Q9INSTALL SEND')
@@ -134,7 +139,8 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
                         f'merge /dd/SYS/FONTS/{font.name}\rdisplay 1b 3a {group} 00\r').encode()
                 arrow=actual['sys/cursors/arrow.cur']
                 assert arrow[:11]==struct.pack('>5B3H',27,0x2b,204,1,0x86,16,24,96) and len(arrow)==107
-                assert actual['sys/startup']==b'merge /dd/SYS/FONTS/console.fnt >/term\rmerge /dd/SYS/CURSORS/arrow.cur >/term\rq9sh <>>>/t0 &\r'
+                assert 'sys/startup' not in actual
+                assert actual['startup']==b'merge /dd/SYS/FONTS/console.fnt >/term\rmerge /dd/SYS/CURSORS/arrow.cur >/term\rq9sh <>>>/t0 &\r'
                 for script in (here/'pi400/native/windows').glob('w*'):
                     data=actual['cmds/'+script.name]
                     assert data==script.read_bytes().replace(b'\n',b'\r') and data.endswith(b'\r')

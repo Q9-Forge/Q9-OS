@@ -36,7 +36,7 @@ static int transfer_rect(struct window *w, struct surface *g, unsigned key, stru
                 if (get)
                     *p++ = *pixel;
                 else {
-                    *pixel = logic_color(w->logic, *pixel, *p);
+                    *pixel = key >> 8 == 255 ? *p : logic_color(w->logic, *pixel, *p);
                     ++p;
                 }
             } else {
@@ -75,9 +75,14 @@ static void block_command(unsigned id, unsigned code, const uint8_t *a)
         r.h = b->height;
     }
     if (g) {
+        struct rect clip = viewport(g);
         r.x = pixel_x(w, r.x);
         if (get && r.w)
             r.w = 1 + pixel_x(w, r.w - 1);
+        if (r.x + r.w > clip.w || r.y + r.h > clip.h)
+            return;
+        r.x += clip.x;
+        r.y += clip.y;
     } else {
         if (r.x + r.w > width(w) || r.y + r.h > height(w))
             return;
@@ -100,18 +105,28 @@ static void reset_area(struct window *w)
             kill_buffer(key);
     }
     w->area = (struct rect){0};
+    surfaces[w-windows].clip = (struct rect){0};
+}
+static struct rect pixel_area(const struct window *w, struct rect cells)
+{
+    if (!cells.w)
+        return (struct rect){0};
+    unsigned step = w->screen == 5 || w->screen == 7 ? 4 : 8;
+    return (struct rect){cells.x*step, cells.y*8, cells.w*step, cells.h*8};
 }
 static void area_command(unsigned id, unsigned code, const uint8_t *a)
 {
     struct window *w = &windows[id];
-    if (surfaces[id].mode)
-        return;
+    struct surface *g = surfaces[id].mode ? &surfaces[id] : 0;
     if (code == 0x23) {
         if (!w->depth)
             return;
         const __typeof__(w->overlays[0]) *o = &w->overlays[--w->depth];
         if (o->key) {
-            transfer_rect(w, 0, o->key, o->box, 0);
+            struct rect saved = g ? pixel_area(w, o->box) : o->box;
+            transfer_rect(w, g, o->key, saved, 0);
+            if (g)
+                dirty_rect(g, saved.x, saved.y, saved.w, saved.h);
             kill_buffer(o->key);
         }
         w->area = o->area;
@@ -121,6 +136,21 @@ static void area_command(unsigned id, unsigned code, const uint8_t *a)
         w->bg = o->bg;
         w->style = o->style;
         w->reverse = o->reverse;
+        w->text_x = o->text_x;
+        w->pen_x = o->pen_x;
+        w->pen_y = o->pen_y;
+        w->logic = o->logic;
+        w->scale = o->scale;
+        w->pattern = o->pattern;
+        w->transparent = o->transparent;
+        w->proportional = o->proportional;
+        w->font = o->font;
+        w->pointer = o->pointer;
+        w->visible = o->visible;
+        if (g) {
+            g->clip = pixel_area(w, w->area);
+            present(id);
+        }
         return;
     }
     int overlay = code == 0x22;
@@ -132,21 +162,34 @@ static void area_command(unsigned id, unsigned code, const uint8_t *a)
         return;
     r.x += parent.x;
     r.y += parent.y;
+    struct rect region = g ? pixel_area(w, r) : r;
+    if (g && (region.x + region.w > WM_WIDTH || region.y + region.h > WM_HEIGHT))
+        return;
     if (overlay) {
         if (w->depth >= 8 || *a > 1 || p[4] > 15 || p[5] > 15)
             return;
         unsigned key = *a ? 0xff01 + id * 8 + w->depth : 0;
-        if (key && !transfer_rect(w, 0, key, r, 1))
+        if (key && !transfer_rect(w, g, key, region, 1))
             return;
         w->overlays[w->depth++] = (__typeof__(w->overlays[0])){
-            w->area, r, w->col, w->row, w->fg, w->bg, w->style, w->reverse, key};
+            w->area, r, w->col, w->row, w->fg, w->bg, w->style, w->reverse, key,
+            w->text_x, w->logic, w->scale, w->pattern, w->transparent, w->proportional,
+            w->font, w->pointer, w->visible, w->pen_x, w->pen_y};
+        w->logic = w->pattern = 0;
         w->fg = p[4];
         w->bg = p[5];
         w->style = w->reverse = 0;
     }
     w->area = r;
-    w->col = w->row = 0;
-    if (overlay && *a)
+    w->text_x = w->col = w->row = 0;
+    w->pen_x = w->pen_y = 0;
+    if (g) {
+        g->clip = region;
+        if (overlay && *a) {
+            fill_view(g, w->bg);
+            present(id);
+        }
+    } else if (overlay && *a)
         clear(w);
 }
 
@@ -158,13 +201,14 @@ static int pixel_x(const struct window *w, int x)
 }
 static void ink(struct window *w, struct surface *g, unsigned x, unsigned y)
 {
-    if (x >= WM_WIDTH || y >= WM_HEIGHT)
+    struct rect r = viewport(g);
+    if (x >= r.w || y >= r.h)
         return;
     unsigned color = w->fg;
     struct buffer *tile = w->pattern ? lookup(w->pattern) : 0;
     if (tile && tile->format == 0x88)
         color = pool[tile->offset + y % tile->height * tile->width + x % tile->width];
-    plot(g, x, y, logic_color(w->logic, g->back[y * WM_WIDTH + x], color));
+    plot(g, x, y, logic_color(w->logic, g->back[(r.y+y)*WM_WIDTH+r.x+x], color));
 }
 static int in_arc(const uint8_t *a, int x, int y)
 {
@@ -204,8 +248,9 @@ static void level2_draw(unsigned id, unsigned code, const uint8_t *a)
     if (code >= 0x50)
         oval(w, g, x, y, code, a);
     else if (code == 0x4f) {
-        if ((unsigned)x < WM_WIDTH && (unsigned)y < WM_HEIGHT)
-            flood(g, x, y, logic_color(w->logic, g->back[y*WM_WIDTH+x], w->fg));
+        struct rect r = viewport(g);
+        if ((unsigned)x < r.w && (unsigned)y < r.h)
+            flood(g, x, y, logic_color(w->logic, g->back[(r.y+y)*WM_WIDTH+r.x+x], w->fg));
     } else {
         int u = (int16_t)word(a), v = (int16_t)word(a+2);
         if (code & 1) {
@@ -257,6 +302,7 @@ static int intersects_protected(unsigned id, struct rect b)
 static void graphics_character(struct window *w, struct surface *g, unsigned c, unsigned col, unsigned row)
 {
     unsigned step = w->screen == 5 || w->screen == 7 ? 4 : 8;
+    struct rect r = viewport(g);
     unsigned x = w->text_x, y = row * 8;
     unsigned fg = w->reverse ? w->bg : w->fg, bg = w->reverse ? w->fg : w->bg;
     if (c >= 32 && c <= 126) {
@@ -293,7 +339,7 @@ static void graphics_character(struct window *w, struct surface *g, unsigned c, 
             }
         w->text_x += (end-start+stride-1)/stride;
         w->col = w->text_x / step;
-        if (w->text_x >= WM_WIDTH)
+        if (w->text_x >= r.w)
             w->text_x = 0;
     } else {
         if (c == 3 || c == 4 || c == 11 || c == 12) {
@@ -308,9 +354,10 @@ static void graphics_character(struct window *w, struct surface *g, unsigned c, 
     }
     if (w->row >= height(w) || (w->col >= width(w) && row+1 == height(w))) {
         unsigned bottom = height(w)*8;
-        if (bottom > WM_HEIGHT) bottom = WM_HEIGHT;
-        for (unsigned i = 0; i < bottom*WM_WIDTH; ++i)
-            g->back[i] = i < (bottom-8)*WM_WIDTH ? g->back[i+8*WM_WIDTH] : bg;
-        dirty_all(g);
+        if (bottom > r.h) bottom = r.h;
+        copy_rect(g, 0, 8, r.w, bottom-8, 0, 0);
+        for (unsigned j = bottom-8; j < bottom; j++)
+            for (unsigned i = 0; i < r.w; ++i)
+                plot(g, i, j, bg);
     }
 }

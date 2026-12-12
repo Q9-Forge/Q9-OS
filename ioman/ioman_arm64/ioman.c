@@ -15,7 +15,7 @@ void *memcpy(void *destination, const void *source, size_t count)
 void *memset(void *destination, int value, size_t count)
 { unsigned char *d = destination; while (count--) *d++ = (unsigned char)value; return destination; }
 #define PATHS 64
-#define CONSOLES 5
+#define CONSOLES 21
 struct path_name { uint32_t references,length;char text[]; };
 struct remote_device;
 struct state;

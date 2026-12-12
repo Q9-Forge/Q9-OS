@@ -2,7 +2,9 @@
 #define font8x8_basic wm_font
 #include "../pi400/font8x8_basic.h"
 #undef font8x8_basic
+struct rect { unsigned x, y, w, h; };
 struct surface {
+    struct rect clip;
     unsigned mode, x0, y0, x1, y1;
     unsigned remaining, pos, stride;
     uint16_t start, key; /* 256 selects an opaque upload. */
@@ -11,6 +13,12 @@ struct surface {
 };
 static struct surface surfaces[WM_COUNT];
 
+/* Drawing coordinates are local to the active working area.
+ * Dirty bounds and both frame buffers always use surface coordinates. */
+static struct rect viewport(const struct surface *s)
+{
+    return s->clip.w ? s->clip : (struct rect){0, 0, WM_WIDTH, WM_HEIGHT};
+}
 static void dirty_all(struct surface *s)
 {
     s->x0 = s->y0 = 0;
@@ -29,11 +37,16 @@ static void dirty_rect(struct surface *s, unsigned x, unsigned y, unsigned w, un
 static void copy_rect(struct surface *s, unsigned x, unsigned y, unsigned w, unsigned h,
                       unsigned dx, unsigned dy)
 {
-    if (!w || !h || w > WM_WIDTH || h > WM_HEIGHT || x >= WM_WIDTH || dx >= WM_WIDTH ||
-        y >= WM_HEIGHT || dy >= WM_HEIGHT || (x == dx && y == dy))
+    struct rect r = viewport(s);
+    if (!w || !h || w > WM_WIDTH || h > WM_HEIGHT || x >= r.w || dx >= r.w ||
+        y >= r.h || dy >= r.h || (x == dx && y == dy))
         return;
-    unsigned maxw = WM_WIDTH - (x > dx ? x : dx);
-    unsigned maxh = WM_HEIGHT - (y > dy ? y : dy);
+    unsigned maxw = r.w - (x > dx ? x : dx);
+    unsigned maxh = r.h - (y > dy ? y : dy);
+    x += r.x;
+    dx += r.x;
+    y += r.y;
+    dy += r.y;
     if (w > maxw) w = maxw;
     if (h > maxh) h = maxh;
     for (unsigned i = 0; i < h; ++i) {
@@ -50,8 +63,11 @@ static void copy_rect(struct surface *s, unsigned x, unsigned y, unsigned w, uns
 }
 static void plot(struct surface *s, unsigned x, unsigned y, unsigned color)
 {
-    if (x >= WM_WIDTH || y >= WM_HEIGHT)
+    struct rect r = viewport(s);
+    if (x >= r.w || y >= r.h)
         return;
+    x += r.x;
+    y += r.y;
     s->back[y * WM_WIDTH + x] = color;
     dirty_rect(s, x, y, 1, 1);
 }
@@ -97,8 +113,11 @@ static void circle(struct surface *s, int x, int y, int r, unsigned color)
 static void flood(struct surface *s, unsigned x, unsigned y, unsigned color)
 {
     static uint16_t queue[WM_WIDTH * WM_HEIGHT];
-    if (x >= WM_WIDTH || y >= WM_HEIGHT)
+    struct rect r = viewport(s);
+    if (x >= r.w || y >= r.h)
         return;
+    x += r.x;
+    y += r.y;
     unsigned first = 0, last = 0, seed = y * WM_WIDTH + x, old = s->back[seed];
     if (color == old)
         return;
@@ -106,7 +125,9 @@ static void flood(struct surface *s, unsigned x, unsigned y, unsigned color)
     s->back[seed] = color;
     while (first < last) {
         unsigned n = queue[first++], col = n % WM_WIDTH;
-        unsigned next[] = {col ? n - 1 : n, col + 1 < WM_WIDTH ? n + 1 : n, n - WM_WIDTH, n + WM_WIDTH};
+        unsigned row = n / WM_WIDTH;
+        unsigned next[] = {col > r.x ? n - 1 : n, col + 1 < r.x + r.w ? n + 1 : n,
+                           row > r.y ? n - WM_WIDTH : n, row + 1 < r.y + r.h ? n + WM_WIDTH : n};
         for (unsigned i = 0; i < 4; ++i) {
             unsigned k = next[i];
             if (k < WM_WIDTH * WM_HEIGHT && s->back[k] == old) {
@@ -115,7 +136,15 @@ static void flood(struct surface *s, unsigned x, unsigned y, unsigned color)
             }
         }
     }
-    dirty_all(s);
+    dirty_rect(s, r.x, r.y, r.w, r.h);
+}
+static void fill_view(struct surface *s, unsigned color)
+{
+    struct rect r = viewport(s);
+    for (unsigned j = 0; j < r.h; ++j)
+        for (unsigned i = 0; i < r.w; ++i)
+            s->back[(r.y+j)*WM_WIDTH+r.x+i] = color;
+    dirty_rect(s, r.x, r.y, r.w, r.h);
 }
 static unsigned gfx_length(unsigned code)
 {
@@ -154,8 +183,11 @@ static unsigned block_span(struct surface *s, const uint8_t *bytes, unsigned cou
     unsigned offset = s->pos % s->stride, y = s->pos / s->stride;
     unsigned x = s->start + offset, n = s->stride - offset;
     if (n > count) n = count;
-    if (y < WM_HEIGHT && x < WM_WIDTH) {
-        unsigned end = x + n < WM_WIDTH ? x + n : WM_WIDTH;
+    struct rect r = viewport(s);
+    if (y < r.h && x < r.w) {
+        unsigned end = r.x + (x + n < r.w ? x + n : r.w);
+        x += r.x;
+        y += r.y;
         uint8_t *dst = s->back + y * WM_WIDTH + x;
         unsigned mask = s->mode == 1 ? 15 : 255;
         if (s->key == 256) {
@@ -189,9 +221,7 @@ static void draw(struct surface *s, unsigned code, const uint8_t *p)
         dirty_all(s);
         break;
     case 0x73:
-        for (unsigned i = 0; i < sizeof(s->back); i++)
-            s->back[i] = c;
-        dirty_all(s);
+        fill_view(s, c);
         break;
     case 0x74:
         plot(s, x, y, c);

@@ -53,7 +53,7 @@ _start:
         ('descriptor_module','descriptor_end',out/'descriptor.mod'),
         ('scf_module','scf_end',build/'modules/scf.mod'),('mux_module','mux_end',build/'modules/scpicns.mod'),
         ('control_module','control_end',build/'modules/maintpi.mod'),
-        *[(n+'_module',n+'_end',build/'modules'/(n+'.mod')) for n in ('winman','term','t0','w','w2','w3','w4')]]))
+        *[(n+'_module',n+'_end',build/'modules'/(n+'.mod')) for n in ('winman','term','t0','w',*(f'w{i}' for i in range(2,21)))]]))
     objs=[compile(start,'start'),compile(here/'tests/io/bindings_test.c','test'),
         compile(here.parents[1]/'ioman/ioman_arm64/ioman.c','ioman',['-Dmemcpy=q9_io_copy','-Dmemset=q9_io_set']),
         compile(here.parents[1]/'ioman/ioman_68k/q9ioman.c','core'),

@@ -19,17 +19,28 @@ int q9a_program(const char *args)
     const char *p = skip(args);
     unsigned path = 1;
     if (*p == '/') {
-        if (p[1] != 'w' || p[2] < '1' || p[2] > '4' || (p[3] && p[3] != ' ' && p[3] != 13))
+        if (p[1] != 'w' || p[2] < '1' || p[2] > '9')
             goto usage;
-        char name[] = {'/', 'w', p[2], 0};
+        unsigned n = p[3] >= '0' && p[3] <= '9' ? 4 : 3;
+        if (p[n] && p[n] != ' ' && p[n] != 13)
+            goto usage;
+        char name[] = {'/', 'w', p[2], n == 4 ? p[3] : 0, 0};
         int64_t id = call(Q9A_I_OPEN, (uintptr_t)name, 3).value;
         if (id < 0)
             return 1;
         path = (unsigned)id;
-        p = skip(p + 3);
+        p = skip(p + n);
     }
-    unsigned char cmd[10] = {27, 0x21};
+    unsigned char cmd[14] = {27, 0x21};
     unsigned len = 2;
+    if (p[0]=='t' && p[1]=='i' && p[2]=='t' && p[3]=='l' && p[4]=='e' &&
+        (!p[5] || p[5]==13 || p[5]==' ')) {
+        p = skip(p + 5);
+        cmd[1] = 0x6f;
+        for (unsigned i=2; i<sizeof cmd && *p && *p!=13; ++i)
+            cmd[i] = *p++;
+        return call3(Q9A_I_WRITE, path, (uintptr_t)cmd, sizeof cmd).value == sizeof cmd ? 0 : 1;
+    }
     if (match(p, "mouse")) {
         struct q9a_mouse_state state;
         if (call4(Q9A_I_GETSTT, path, Q9A_SS_MOUSE, (uintptr_t)&state, sizeof state).value < 0)
@@ -86,7 +97,11 @@ int q9a_program(const char *args)
     } else if (!match(p, "") && !match(p, "select")) {
         cmd[1] = 0x70;
         len = 3;
-        if (match(p, "grid"))
+        if (match(p, "cascade"))
+            cmd[2] = 8;
+        else if (match(p, "mosaic"))
+            cmd[2] = 7;
+        else if (match(p, "grid"))
             cmd[2] = 0;
         else if (match(p, "horizontal"))
             cmd[2] = 1;
@@ -105,6 +120,6 @@ int q9a_program(const char *args)
     }
     return call3(Q9A_I_WRITE, path, (uintptr_t)cmd, len).value == len ? 0 : 1;
 usage:
-    put("window [/w1..4] [select|size|mouse|text|g1|g2|grid|horizontal|vertical|dev|128|80|40|x y w h]\r\n");
+    put("window [/w1..20] [select|size|title name|mouse|text|g1|g2|cascade|mosaic|grid|horizontal|vertical|dev|128|80|40|x y w h]\r\n");
     return 1;
 }

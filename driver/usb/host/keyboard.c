@@ -56,6 +56,8 @@ static unsigned shortcut(unsigned keycode,unsigned modifiers)
  case 43:return modifiers&0x22?WM_PREVIOUS:WM_NEXT;
  case 40:return WM_MAX;
  case 23:return WM_TEXT;
+ case 22:return WM_CASCADE;
+ case 16:return WM_MOSAIC;
  case 10:return WM_GRID;
  case 11:return WM_HORIZONTAL;
  case 25:return WM_VERTICAL;

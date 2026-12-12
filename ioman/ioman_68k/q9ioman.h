@@ -53,7 +53,12 @@ typedef enum {
 #define Q9_ERR_DEVBSY  0xFAU   // device busy
 #endif
 
-#define Q9IOMAN_BACKEND_CAPACITY 8      // registered backends per manager
+// The larger registry is for LP64 builds. Preserve the small-target ABI.
+#if defined(__LP64__)
+#define Q9IOMAN_BACKEND_CAPACITY 32
+#else
+#define Q9IOMAN_BACKEND_CAPACITY 8
+#endif
 #define Q9IOMAN_ACCESS_READ      0x01   // open mode bit: read
 #define Q9IOMAN_ACCESS_WRITE     0x02   // open mode bit: write
 #define Q9IOMAN_ACCESS_MASK      0x03

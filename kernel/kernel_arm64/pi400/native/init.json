@@ -3,7 +3,7 @@
   "parameters": "",
   "system_device": "/dd",
   "console": "/term",
-  "processes": 16,
+  "processes": 32,
   "paths": 64,
   "tick_rate": 100,
   "time_slice": 1,

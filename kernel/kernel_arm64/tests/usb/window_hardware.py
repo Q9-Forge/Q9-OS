@@ -36,14 +36,14 @@ def usage(port):
 
 def test(port, repeats, pause):
     initial = usage(port)
-    command(port, 'wgrid')
-    for unit in (2, 3, 4):
+    command(port, 'window /w1 mosaic')
+    for unit in range(2,21):
         command(port, f'echo Testing window {unit} >/w')
-        command(port, 'sleep -s 5 <>>>/w &', r'\+\d+')
+        command(port, 'sleep -s 10 <>>>/w &', r'\+\d+')
     command(port, 'echo Unexpected free device >/w', exhaustion=True)
-    time.sleep(6)
+    time.sleep(11)
     command(port, 'echo Available again >/w')
-    print('PASS three concurrent opens, exhaustion and reuse')
+    print('PASS 19 concurrent opens, exhaustion and reuse')
     for run in range(repeats):
         for script in ('wwild', 'wdefault', 'wover', 'wdraw', 'wgrid', 'wprotect',
                        'wplot', 'w80', 'wstack', 'wscroll', 'wcheck'):

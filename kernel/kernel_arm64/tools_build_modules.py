@@ -82,6 +82,8 @@ for name, command in programs:
         extra = ['-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/lib'), '-DQ9SH_FILE_ATTR=0x333', '-DQ9SH_Q9_RUNTIME', '-DQ9SH_NO_NATIVE_MAIN', '-DQ9SH_PLATFORM_NAME="ARM64"']
     if name == 'sysgo':
         extra = ['-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/common'), '-DQ9_SYSTEM_BANNER="Q9 Operating System\\r\\nARM64"']
+        if pi400:
+            extra.append('-DQ9_STARTUP_PATH="/dd/startup"')
     subprocess.run([cc, *[f for f in flags if name!='debugfp' or f!='-mgeneral-regs-only'], *extra, *(['-Wno-deprecated-non-prototype'] if name=='iso2kr' else []), '-DQ9A_COMMAND='+str(command), '-c', str(source), '-o', str(obj)], check=True)
     system_entry = folder/'system_start.o'
     if name in ('pipeman', 'platform', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','dhfmgr','dhfdrv', 'ioman', 'dwio'):
@@ -184,6 +186,11 @@ serial_descriptor = None
 if pi400:
     if descriptor['port']==1:
         defaults=json.loads((here/'pi400/native/windows.json').read_text())
+        # Extra numbered descriptors default to cells of the 5 by 4 overview.
+        for unit in range(5,21):
+            x,y=(unit-1)%5,(unit-1)//5
+            defaults[f'w{unit}']=dict(defaults['w2'],x=x*128//5,y=y*12,
+                                      width=(x+1)*128//5-x*128//5,height=12)
         for device,geometry in dict(defaults,w=None).items():
             unit=255 if device=='w' else int(device[1:])
             window=dict(descriptor,name=device,port=unit,
@@ -265,16 +272,19 @@ if pi400:
             raise SystemExit('truncated font or trailing display commands in '+font.name)
         procedures['f'+font.stem] = (f'merge /dd/SYS/FONTS/{font.name}\r'
                                      f'display 1b 3a {group:02x} 00\r').encode('ascii')
+    procedures['gamestack'] = (here/'pi400/native/windows/gamestack').read_text(encoding='ascii').replace('\n','\r').encode('ascii')
     for script in sorted((here/'pi400/native/windows').glob('w*')):
         if not re.fullmatch(r'w[a-z0-9]{1,23}',script.name) or script.name in built_names:
             raise SystemExit('invalid or duplicate procedure: '+script.name)
         procedures[script.name] = script.read_text(encoding='ascii').replace('\n','\r').encode('ascii')
 stage(out, disk_commands, procedures)
 if pi400:
-    startup = out/'rootfs/DD/SYS/startup'
-    startup.parent.mkdir(parents=True, exist_ok=True)
+    startup = out/'rootfs/DD/startup'
+    system_dir = startup.parent/'SYS'
+    system_dir.mkdir(parents=True, exist_ok=True)
+    (system_dir/'startup').unlink(missing_ok=True)
     shutil.copyfile(here/'pi400/native/startup', startup)
-    cursors = startup.parent/'CURSORS'
+    cursors = system_dir/'CURSORS'
     cursors.mkdir(exist_ok=True)
     # Q9 two-bit cursor stream. No GCSet in the file.
     arrow = (here.parents[1]/'driver/video/winman/cursors/arrow.txt').read_text().splitlines()
@@ -284,7 +294,7 @@ if pi400:
     image = bytes(sum('.#o+'.index(pixels[i+j]) << (2*j) for j in range(4))
                   for i in range(0,len(pixels),4))
     (cursors/'arrow.cur').write_bytes(struct.pack('>5B3H',27,0x2b,0xcc,1,0x86,16,24,len(image))+image)
-    fonts = startup.parent/'FONTS'
+    fonts = system_dir/'FONTS'
     fonts.mkdir(exist_ok=True)
     for font in font_files:
         shutil.copyfile(font, fonts/font.name)

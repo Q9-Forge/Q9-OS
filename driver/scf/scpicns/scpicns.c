@@ -2,6 +2,7 @@
 #include "io.h"
 #include "abi.h"
 #include "descriptor.h"
+#include "../../video/winman/window.h"
 struct state {
     struct q9a_console_devices devices;
     struct q9a_driver_instance control,winman,physical;
@@ -101,7 +102,7 @@ int q9a_picns_start(void *ctx,size_t size,const struct q9a_device_config *config
     s->devices.magic=Q9A_CONSOLE_DEVICES_MAGIC;
     /* Port zero is an ordinary byte console (including /t0). Only the
        primary window starts physical hardware and maintenance services. */
-    if(config->port>4) return -225;
+    if(config->port>WM_COUNT) return -225;
     s->window=(unsigned)config->port;
     if(s->window) {
         const char *manager=s->window==1?"winman":descriptor.bindings[Q9_BIND_OUTPUT].module;

@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 /* Character spans are consumed synchronously. No pointers survive a blit. */
-enum { WM_COLS = 128, WM_ROWS = 48, WM_COUNT = 4 };
+enum { WM_COLS = 128, WM_ROWS = 48, WM_COUNT = 20, WM_ACROSS = 5, WM_DOWN_COUNT = 4 };
 enum { WM_WIDTH = 320, WM_HEIGHT = 200 };
 /* Destination and clip in grid cells. Dirty source bounds are half-open. */
 struct wm_raster {
@@ -38,7 +38,7 @@ enum { WM_LINE_N = 8, WM_LINE_S = 16, WM_LINE_W = 32, WM_LINE_E = 64 };
 /* Keyboard events above the byte range cannot collide with SCF input. */
 enum {
     WM_FIRST = 256,
-    WM_NEXT = WM_FIRST + WM_COUNT,
+    WM_NEXT = WM_FIRST + 4,
     WM_PREVIOUS,
     WM_MAX,
     WM_GRID,
@@ -53,6 +53,8 @@ enum {
     WM_80,
     WM_NATIVE,
     WM_TEXT,
+    WM_MOSAIC,
+    WM_CASCADE,
     WM_F1
 };
 #endif

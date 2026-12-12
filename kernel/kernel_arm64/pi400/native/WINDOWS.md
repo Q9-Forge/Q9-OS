@@ -1,7 +1,7 @@
 # Pi 400 text and graphics windows
 
 The Pi boots to a single full-screen **80×24** HDMI shell on `/term`.
-`/w1` is an alias for that terminal. The CR-terminated `/dd/SYS/startup`
+`/w1` is an alias for that terminal. The CR-terminated `/dd/startup`
 starts only the independent USB serial shell on `/t0` for updates.
 
 To open a four-pane layout with interactive shells, run these commands
@@ -20,7 +20,7 @@ shells. Press Alt-F1 to return to `/term` and Alt-8 for full-screen 80×24.
 ## Selecting a free window
 
 `/w` selects the first installed, unused device in its descriptor's candidate
-list. The Pi build lists `/w2`, `/w3` and `/w4` in order. The primary shell
+list. The Pi build lists `/w2` through `/w20` in numeric order. The primary shell
 keeps `/term` and its alias `/w1`. To start a shell on the next free device,
 run `q9sh <>>>/w &`. Each separate open selects again. A duplicate or an
 inherited path keeps its device busy until the last reference closes.
@@ -39,6 +39,23 @@ The Pi defaults use 80×24 on the primary and bordered grid positions on
 the other devices. Type 255 means a rectangle on the native grid. Font
 zero follows the default family. Pointer 52225 selects CC/01.
 
+## Game overview
+
+Run `allgames` once from a fresh Q9-Games distribution. The procedure
+starts each packaged game in its own numbered window. The full collection
+uses /w2 through /w19. /w1 stays available as the HDMI shell and /w20
+shows navigation keys. Type `gamestack` or press Alt-S for a cascade.
+Use `window /w1 mosaic` or Alt-M to return to the
+overview without starting duplicate processes. Select a game by clicking
+its pane or using Ctrl-Left and Ctrl-Right. Alt-Enter toggles full screen.
+Use Alt-F1 to select the shell. From serial, `window /w15 select` focuses
+a specific game and `window /w15 title NAME` sets its title.
+
+The 20 panes occupy five columns by four rows. WINMAN reserves about
+3.13 MiB of private state. Each attached SCF console also gets its own
+path table. The Pi process limit is 32. Four-pane demos still use /w1
+through /w4. Changing layouts does not stop games.
+
 ## Try the procedures
 
 After [installing the complete SD build](INSTALL.md), run the following
@@ -56,6 +73,7 @@ more shells.
 | `wdefault` | A temporary red window disappears and all three secondary windows return to their descriptor positions. |
 | `wover` | Two nested overlays disappear. A magenta working area remains on blue. |
 | `wdraw` | Three copies of a green square with a white X and a yellow circle on the fourth pane. |
+| `wlayer` | Nested pixel overlays. Close the remaining overlay with `display 1b 23 <>/w1` to reveal the ellipse. |
 | `wplot` | Full-screen graphics with bold and proportional text. Use `w80` to return to text. |
 | `wprotect` | The second pane stays at upper right when asked to overlap the protected first pane. |
 | `wgrid` | Four labeled panes with navy, dark green, burgundy and purple backgrounds. Use Alt-F1 through Alt-F4 to select a pane. |
@@ -118,7 +136,7 @@ sequence in one write when multiple processes share a window.
 | 1B 20 00 x y w h fg bg | Define a bordered rectangle in the native grid |
 | 1B 20 type 00 00 w 18 fg bg border | Full screen for type 01 with width 28 hex or type 02 with width 50 hex |
 | 1B 21, 1B 24 | Select or end the display on the target device. |
-| 1B 22 save x y w h fg bg, 1B 23 | Push or pop a text overlay. Save 01 clears and restores the region. Save 00 writes through. |
+| 1B 22 save x y w h fg bg, 1B 23 | Push or pop a text or graphics overlay. Save 01 clears and restores the region. Save 00 writes through. |
 | 1B 25 x y w h | Set a text working area relative to the current overlay or pane. |
 | 1B 2C g b X Y W H, 1B 2D g b X Y | Capture or restore a rectangle. Capitals denote unsigned big-endian words. Text uses cells including attributes. Graphics uses indexed pixels. |
 | 1B 2E g b, 1B 2F n | Select a captured pixel tile or logic operation (00 store, 01 AND, 02 OR, 03 XOR). |
@@ -127,7 +145,8 @@ sequence in one write when multiple processes share a window.
 | 1B 30, 1B 31 slot color | Reset palette or set a six-bit RGB palette value |
 | 1B 32 n, 1B 33 n, 1B 34 n | Foreground, background or active border slot |
 | 1F 20/21, 1F 22/23, 1F 24/25 | Reverse, underline or blink on/off |
-| 1B 70 n | Q9 extension. Values 0–6 select grid, horizontal, vertical, development, 128, 80 or 40 columns. |
+| 1B 6F text | Set a 12-byte ASCII pane title padded with NULs. |
+| 1B 70 n | Q9 extension. Values 0–6 select grid, horizontal, vertical, development, 128, 80 or 40 columns. Value 7 selects the mosaic and 8 selects the cascade. |
 
 ### Level 2 drawing
 
@@ -149,10 +168,11 @@ Q9 uses its own indexed 320×200 renderer. Types 05 and 07 share pairs of
 logical horizontal pixels. Type 08 is the closest fit for 16-color drawing.
 Full-screen graphics text uses the built-in bitmap or a selected Level 2
 font. Native Q9 graphics commands still use explicit presentation.
-Text overlays nest up to eight levels and use group FF for saved cells.
+Overlays nest up to eight levels and use group FF for saved cells.
 Blocks must fit the destination and use the same representation. Q9 does
-not reproduce GIME memory layouts, all packed GPLoad formats, text block
-wrapping, or graphics overlays.
+not reproduce GIME memory layouts, all packed GPLoad formats or text block
+wrapping. Graphics overlays use character coordinates. Saved regions cost
+one byte per indexed pixel. Nested coordinates are relative to the parent.
 
 ## Console font buffers
 
@@ -361,8 +381,8 @@ Use the procedures above to check actual HDMI, keyboard and Q9 shell behavior.
 
 For a live test, start with the USB serial prompt idle and no extra
 shells or jobs holding the secondary windows. Close other serial clients.
-This replaces HDMI contents, starts three five-second jobs, checks that
-a fourth wildcard open returns 221, runs the procedures, checks buffer
+This replaces HDMI contents, starts 19 ten-second jobs, checks that
+a twentieth wildcard open returns 221, runs the procedures, checks buffer
 usage and leaves the primary display at 80×24. Watch HDMI during the
 pauses to compare each scene with the table above.
 

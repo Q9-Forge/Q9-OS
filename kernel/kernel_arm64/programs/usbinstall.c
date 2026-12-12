@@ -70,9 +70,13 @@ static int install_file(const char *header)
     int file=-1,dir=-1,result=-1;unsigned char *data=0;uint32_t allocated=0;
     if(length(header)<24 || header[0]!='F'||header[1]!='I'||header[2]!='L'||header[3]!='E'||header[4]!=' ' ||
        header[13]!=' ' || header[22]!=' ' || hex32(header+5,&size) || hex32(header+14,&crc) ||
-       !size || size>0x100000) return -1;
+       !size || size>0x200000) return -1;
     const char *target=header+23;
     size_t len=length(target);
+    /* Expanded AGI volumes can exceed one MiB. Other file limits stay unchanged. */
+    if(size>0x100000 && !(len>10 && equal(target+len-4,".agi") &&
+                          target[0]=='G' && target[1]=='A' && target[2]=='M' &&
+                          target[3]=='E' && target[4]=='S' && target[5]=='/')) return -1;
     if(equal(target,"q9boot") || equal(target,"q9pi400.img")) { copy(parent,"/dd");copy(name,target); }
     else if(target[0]=='C'&&target[1]=='M'&&target[2]=='D'&&target[3]=='S'&&target[4]=='/'&&component(target+5,len-5)) {
         copy(parent,"/dd/CMDS");copy(name,target+5);
@@ -92,8 +96,8 @@ static int install_file(const char *header)
         int sys=(int)call(Q9A_I_OPEN,(uintptr_t)"/dd/SYS",1|Q9A_MODE_DIR).value;
         if(sys>=0) call(Q9A_I_CLOSE,sys,0);
         else if(sys!=-216 || call4(Q9A_I_MAKDIR,(uintptr_t)"/dd/SYS",2,0x333,0).value) return -1;
-    } else if(equal(target,"SYS/startup")) {
-        copy(parent,"/dd/SYS");copy(name,"startup");
+    } else if(equal(target,"startup")) {
+        copy(parent,"/dd");copy(name,"startup");
     } else return -1;
     copy(dest,parent);append(dest,"/");append(dest,name);
     copy(leaf_temp,name);append(leaf_temp,".new");copy(leaf_old,name);append(leaf_old,".old");

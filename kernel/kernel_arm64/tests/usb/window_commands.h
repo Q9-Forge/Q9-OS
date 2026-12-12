@@ -17,21 +17,22 @@ static struct result call(unsigned op, uintptr_t a, uintptr_t b)
 {
     if (op == Q9A_I_OPEN) {
         const char *name = (void *)a;
-        assert(!strncmp(name, "/w", 2) && name[2] >= '1' && name[2] <= '4');
-        return (struct result){3 + name[2] - '1'};
+        unsigned unit;
+        assert(sscanf(name, "/w%u", &unit)==1 && unit && unit <= WM_COUNT);
+        return (struct result){2 + unit};
     }
-    assert(op == Q9A_I_GETSTT && b == Q9A_SS_WSIZE && a >= 3 && a <= 6);
+    assert(op == Q9A_I_GETSTT && b == Q9A_SS_WSIZE && a >= 3 && a <= 2 + WM_COUNT);
     return (struct result){q9a_driver_dispatch(0, Q9D_GRID, 0, a - 3)};
 }
 static struct result call3(unsigned op, unsigned path, uintptr_t data, unsigned length)
 {
-    assert(op == Q9A_I_WRITE && (path == 1 || (path >= 3 && path <= 6)));
+    assert(op == Q9A_I_WRITE && (path == 1 || (path >= 3 && path <= 2 + WM_COUNT)));
     send(path == 1 ? target : path - 3, (void *)data, length);
     return (struct result){length};
 }
 static struct result call4(unsigned op, unsigned path, unsigned code, uintptr_t data, unsigned length)
 {
-    assert(op == Q9A_I_GETSTT && path >= 3 && path <= 6 && code == Q9A_SS_MOUSE);
+    assert(op == Q9A_I_GETSTT && path >= 3 && path <= 2 + WM_COUNT && code == Q9A_SS_MOUSE);
     return (struct result){q9a_driver_dispatch(0, Q9D_MOUSE, data, length)};
 }
 #define q9a_program window_command
@@ -77,6 +78,11 @@ static void procedure(const char *name)
     for (unsigned i = 0; i < 4; i++)
         assert(!windows[i].prefix);
     const char *base = strrchr(name, '/') + 1;
+    if (!strcmp(base, "wlayer")) {
+        assert(windows[0].depth == 1 && surfaces[0].front[96*WM_WIDTH+160] == 5);
+        SEND(0, "\033\043");
+        assert(!windows[0].depth && surfaces[0].front[96*WM_WIDTH+160] == 11);
+    }
     if (!strcmp(base, "wplot")) {
         assert(windows[0].screen == 8 && surfaces[0].front[8*WM_WIDTH+8] == 11);
         assert(surfaces[0].front[112*WM_WIDTH+160] == (14 ^ 15));

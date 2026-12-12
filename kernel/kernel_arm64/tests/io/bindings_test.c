@@ -7,7 +7,7 @@
 extern unsigned char descriptor_module[],descriptor_end[],scf_module[],scf_end[],mux_module[],mux_end[],control_module[],control_end[];
 extern int q9a_ioman_start(void *,size_t,const struct q9a_io_dependencies *,struct q9a_io_ops *);
 static unsigned char io_state[Q9A_IO_STATE_SIZE] __attribute__((aligned(16)));
-static unsigned char heap[524288] __attribute__((aligned(4096)));
+static unsigned char heap[2*1024*1024] __attribute__((aligned(4096)));
 static unsigned char control_data[4096] __attribute__((aligned(4096)));
 static size_t used;
 static unsigned starts[3],reads[3],writes[3],statuses,instances;
@@ -16,7 +16,12 @@ static Q9X_ModuleInfo desc_info,scf_info,mux_info,control_info;
 #include "../../../../driver/video/winman/window.h"
 #define MODULE(name) extern unsigned char name##_module[],name##_end[]
 MODULE(winman); MODULE(term); MODULE(t0); MODULE(w); MODULE(w2); MODULE(w3); MODULE(w4);
-static unsigned char wm_data[1024*1024] __attribute__((aligned(4096)));
+#define EXTRA_DEVICES(X) X(w5) X(w6) X(w7) X(w8) X(w9) X(w10) X(w11) X(w12) \
+                         X(w13) X(w14) X(w15) X(w16) X(w17) X(w18) X(w19) X(w20)
+#define DECLARE(n) MODULE(n);
+EXTRA_DEVICES(DECLARE)
+static int extras;
+static unsigned char wm_data[4*1024*1024] __attribute__((aligned(4096)));
 static Q9X_ModuleInfo wm_info;
 static unsigned frames, raster_color;
 static int event=-1;
@@ -56,8 +61,12 @@ static int link(void *ctx,const char *name,unsigned type,struct q9a_module_view 
     if(type==15) {
         struct {const char *name;unsigned char *start,*end;} descriptors[]={
             {"term",term_module,term_end},{"t0",t0_module,t0_end},{"w",w_module,w_end},{"w2",w2_module,w2_end},
-            {"w3",w3_module,w3_end},{"w4",w4_module,w4_end}};
+            {"w3",w3_module,w3_end},{"w4",w4_module,w4_end},
+#define ENTRY(n) {#n,n##_module,n##_end},
+            EXTRA_DEVICES(ENTRY)
+        };
         for(unsigned i=0;i<sizeof(descriptors)/sizeof(descriptors[0]);i++) if(equal(name,descriptors[i].name)) {
+            if(i>=6 && !extras) return -221;
             Q9X_ModuleInfo info;
             unsigned char *start=descriptors[i].start,*end=descriptors[i].end;
             if(Q9X_ValidateModule(start,end-start,&info)) return -205;
@@ -221,5 +230,17 @@ int test(void)
     event='K';io.poll(io_state);
     if(dispatch(Q9A_I_READ,3,&c,1,0)!=1 || c!='K' ||
        dispatch(Q9A_I_GETSTT,4,0,0,Q9A_SS_READY)!=-246) return 51;
+    extras=1;
+    unsigned char mosaic[]={27,0x70,7};
+    if(dispatch(Q9A_I_WRITE,0,mosaic,sizeof mosaic,0)!=sizeof mosaic) return 52;
+    for(unsigned fd=6;fd<=21;fd++) {
+        if(dispatch(Q9A_I_OPEN,0,"/w",0,3)!=fd) return 53;
+        if(dispatch(Q9A_I_WRITE,fd,"hi",2,0)!=2) return 54;
+    }
+    if(dispatch(Q9A_I_OPEN,0,"/w",0,3)!=-221) return 55;
+    unsigned char select[]={27,0x21};
+    if(dispatch(Q9A_I_WRITE,21,select,sizeof select,0)!=sizeof select) return 56;
+    event='Z';io.poll(io_state);
+    if(dispatch(Q9A_I_READ,21,&c,1,0)!=1 || c!='Z') return 57;
     io.exit(io_state,1);return 0;
 }

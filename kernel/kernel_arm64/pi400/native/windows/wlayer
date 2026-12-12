@@ -1,0 +1,11 @@
+display 1b 20 08 00 00 28 18 0f 01 00 1b 35 00 <>/w1
+display 1b 40 00 a0 00 60 1b 32 0b 1b 54 00 80 00 50 <>/w1
+display 1b 22 01 06 06 1c 0c 0f 05 1b 40 00 04 00 04 1b 48 00 db 00 5b <>/w1
+display 02 22 22 <>/w1
+echo Graphics overlay <>/w1
+display 1b 22 01 04 04 14 06 0e 04 1b 32 0a 1b 4a 01 3f 00 c7 1b 23 <>/w1
+display 02 22 25 1b 32 0e <>/w1
+echo Inner layer restored <>/w1
+display 02 22 28 1b 32 0f <>/w1
+echo Close with display 1b 23 <>/w1
+display 02 20 29 <>/w1
