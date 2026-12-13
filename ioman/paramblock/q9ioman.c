@@ -42,6 +42,7 @@
 #include "q9endian.h"
 #include "q9iosvc_32.h"
 #include "q9device_info.h"
+#include "q9path_info.h"
 #include "q9_port_frame.h"
 #include "q9k_osglob.h"
 #include "q9k_svcnum.h"
@@ -283,13 +284,14 @@ void q9iox_dellk(Q9_Lock *lock)
 //-------------------------------------------------------------------------------------------------
 // Function:     fill_records
 // Description:  Service records for a list of service numbers: every record points to the common
-//               entry and accepts block edition 1; Q$Dup also accepts edition 2.
+//               entry. Only system callers may use the original Q$GetPD pointer form.
 // Parameter:    uint8_t *records                 first record
 //               const uint16_t *codes            service numbers
 //               uint32_t n                       number of records
+//               int user                         registering user-state calls
 // Return:       Nothing.
 //-------------------------------------------------------------------------------------------------
-static void fill_records(uint8_t *records, const uint16_t *codes, uint32_t n)
+static void fill_records(uint8_t *records, const uint16_t *codes, uint32_t n, int user)
 {
     uint32_t i;
 
@@ -299,8 +301,10 @@ static void fill_records(uint8_t *records, const uint16_t *codes, uint32_t n)
         q9_putle16(r, Q9X_SVCREC_CODE, codes[i]);
         q9_putle32(r, Q9X_SVCREC_ROUTINE, (uint32_t)(uintptr_t)&q9iox_service_entry);
         q9_putle32(r, Q9X_SVCREC_RESERVED, 0U);
-        q9_putle16(r, Q9X_SVCREC_EMIN, Q9IOX_EDITION_MIN);
+        q9_putle16(r, Q9X_SVCREC_EMIN,
+              user && codes[i] == Q9_IO_GETPD ? Q9_IO_GETPD_REPORT : Q9IOX_EDITION_MIN);
         q9_putle16(r, Q9X_SVCREC_EMAX,
+              codes[i] == Q9_IO_GETPD ? Q9_IO_GETPD_REPORT :
               codes[i] == Q9_IO_GETDL ? Q9_IO_GETDL_REPORT :
               codes[i] == Q9_IO_DUP ? Q9_IO_DUP_EDITION_DUP2 : Q9IOX_EDITION_MIN);
     }
@@ -573,6 +577,86 @@ static Q9_PathCom *path_of(Q9IOX_State *st, uint8_t *proc, uint32_t number, int 
 }
 
 //-------------------------------------------------------------------------------------------------
+// Enumerate existing process records only. Inspecting a process must not
+// allocate its I/O descriptor or change the reference count of any path.
+static void report_owner(Q9IOX_State *st, struct q9a_path_info *out, uint32_t after)
+{
+    const uint8_t *table = (const void *)(uintptr_t)q9_getle32(st->globals, Q9X_OG_PROC_TABLE);
+    uint32_t count = table ? q9_getle32(table, 0) : 0;
+    for (uint32_t pid = after; pid < count;) {
+        ++pid;
+        uint8_t *proc = (void *)(uintptr_t)q9_getle32(table, pid * 4);
+        Q9_IoProc **slot = iop_slot(proc);
+        if (!slot || !*slot) continue;
+        const uint8_t *data = (const void *)(uintptr_t)q9_getle32(proc, OD_DATA);
+        if (q9_getle32(data, Q9X_PDA_MAIN_ID) != pid) continue; // threads share local slots
+        Q9_IoProc *io = *slot;
+        for (unsigned j = 0; j < Q9_NUM_PATHS; ++j)
+            if (io->paths[j] == out->system) out->locals |= UINT32_C(1) << j;
+        out->data_dir = io->data_dir == out->system;
+        out->exec_dir = io->exec_dir == out->system;
+        if (!out->locals && !out->data_dir && !out->exec_dir) continue;
+        out->pid = pid;
+        if ((uintptr_t)proc == q9_getle32(st->globals, Q9X_OG_SYS_PROC))
+            memcpy(out->program, "kernel", 7);
+        else
+            report_name(out->program, (const void *)(uintptr_t)q9_getle32(data, Q9X_PDA_MODULE));
+        break;
+    }
+}
+
+static uint32_t path_report(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int sys)
+{
+    if (q9_getle32(block, Q9_PB_PARAM_SIZE) < Q9_IO_GETPD_REPORT_SIZE) return Q9_ERR_PARAM;
+    uint32_t number = q9_getle32(block, Q9_IO_GETPD_PATH);
+    uint32_t addr = q9_getle32(block, Q9_IO_GETPD_BUFFER);
+    unsigned kind = q9_getle32(block, Q9_IO_GETPD_KIND);
+    uint32_t after = q9_getle32(block, Q9_IO_GETPD_AFTER);
+    if (!addr || kind > Q9A_PATH_LOCAL || (kind != Q9A_PATH_DETAIL && after)) return Q9_ERR_PARAM;
+    struct q9a_path_info info = {0};
+    if (!sys) {
+        uint32_t error = check_memory(proc, addr, sizeof(info), CHK_UPDATE);
+        if (error) return error;
+    }
+    if (kind == Q9A_PATH_NEXT) {
+        if (number >= Q9IOX_MAX_PATHS) return Q9_ERR_PARAM;
+        do {
+            if (++number == Q9IOX_MAX_PATHS) {
+                q9_putle32(block, Q9_IO_GETPD_PATH, 0);
+                return Q9_ERR_OK;
+            }
+        } while (!st->paths[number]);
+    }
+    Q9_PathCom *pd = path_of(st, proc, number, kind != Q9A_PATH_LOCAL);
+    if (!pd) return Q9_ERR_BPNUM;
+    info.system = pd->id;
+    info.mode = pd->mode & (7U | Q9A_MODE_DIR);
+    info.references = pd->open_count;
+    info.device[0] = '/';
+    report_name(info.device + 1, pd->dev->desc_module);
+    if (kind == Q9A_PATH_DETAIL) {
+        report_owner(st, &info, after);
+        if (!info.pid && after) {
+            q9_putle32(block, Q9_IO_GETPD_PATH, 0);
+            return Q9_ERR_OK;
+        }
+        if (pd->type == Q9_DT_SCF && !after) {
+            // A reader may be asleep holding the path lock. This internal
+            // query copies options without touching its caller state or driver.
+            uint8_t query[Q9_IO_GETPD_REPORT_SIZE] = {0};
+            q9_putle16(query, Q9_PB_CODE, Q9_IO_GETPD);
+            q9_putle16(query, Q9_PB_EDITION, Q9_IO_GETPD_REPORT);
+            q9_putle32(query, Q9_PB_PARAM_SIZE, sizeof(query));
+            q9_putle32(query, Q9_IO_GETPD_BUFFER, (uintptr_t)&info);
+            uint32_t error = q9iox_fm_call(pd->dev, Q9_FM_GETSTAT, query, pd);
+            if (error && error != Q9_ERR_UNKSVC) return error;
+        }
+    }
+    memcpy((void *)(uintptr_t)addr, &info, sizeof(info));
+    q9_putle32(block, Q9_IO_GETPD_PATH, info.system);
+    return Q9_ERR_OK;
+}
+
 // Function:     caller_state
 // Description:  Record the caller of a file manager call in the path descriptor: its process ID
 //               in cur_process and its state in the Q9_PD_SYSTATE bit.
@@ -1594,10 +1678,13 @@ uint32_t q9iox_service(Q9IOX_State *st, uint8_t *block, uint8_t *proc, void *fra
         q9_putle32(block, Q9_IO_GETDL_DEV, (uint32_t)(uintptr_t)st->devices);
         return Q9_ERR_OK;
     case Q9_IO_GETPD: {
-        uint32_t sys = q9_getle32(block, Q9_IO_GETPD_PATH);
-        if (sys == 0U || sys >= Q9IOX_MAX_PATHS || st->paths[sys] == 0)
+        if (q9_getle16(block, Q9_PB_EDITION) == Q9_IO_GETPD_REPORT)
+            return path_report(st, block, proc, sys);
+        if (!sys) return Q9_ERR_PERMIT;
+        uint32_t number = q9_getle32(block, Q9_IO_GETPD_PATH);
+        if (number == 0U || number >= Q9IOX_MAX_PATHS || st->paths[number] == 0)
             return Q9_ERR_BPNUM;
-        q9_putle32(block, Q9_IO_GETPD_PD, (uint32_t)(uintptr_t)st->paths[sys]);
+        q9_putle32(block, Q9_IO_GETPD_PD, (uint32_t)(uintptr_t)st->paths[number]);
         return Q9_ERR_OK;
     }
     default:
@@ -1681,7 +1768,7 @@ static void startup_paths(Q9IOX_State *st, uint8_t *globals)
 // Function:     q9iox_init
 // Description:  Start of the I/O manager: clear the state and register the I/O services with
 //               Q$SSvc in two tables, as the existing I/O manager does: the path services in both,
-//               Q$CIOProc only for user state, Q$GetPD, Q$IOFork, Q$IOExit, Q$GIOProc, Q$TranPN
+//               Q$GetPD reports in both, Q$CIOProc only for user state, Q$IOFork, Q$IOExit, Q$GIOProc, Q$TranPN
 //               and Q$IODel only for system state, Q$SGetSt, Q$GetDL, Q$Alias, Q$RdAlst and Q$Config
 //               in both. Then the console and the system device of the init module are opened for
 //               the system process (startup_paths).
@@ -1699,6 +1786,7 @@ uint32_t q9iox_init(Q9IOX_State *st, uint8_t *globals)
     };
     // Further services, as the existing I/O manager registers them.
     static const uint16_t user_codes[] = {
+        Q9_IO_GETPD,
         Q9_IO_CIOPROC, Q9_IO_SGETSTAT, Q9_IO_GETDL, Q9_IO_ALIAS, Q9_IO_RDALST, Q9_IO_CONFIG
     };
     static const uint16_t system_codes[] = {
@@ -1721,10 +1809,10 @@ uint32_t q9iox_init(Q9IOX_State *st, uint8_t *globals)
     st->globals = globals;
     user_table = st->records;
     system_table = st->records + n_user * Q9IOX_SVC_RECORD;
-    fill_records(user_table, path_codes, n_path);
-    fill_records(user_table + n_path * Q9IOX_SVC_RECORD, user_codes, n_user - n_path);
-    fill_records(system_table, path_codes, n_path);
-    fill_records(system_table + n_path * Q9IOX_SVC_RECORD, system_codes, n_system - n_path);
+    fill_records(user_table, path_codes, n_path, 1);
+    fill_records(user_table + n_path * Q9IOX_SVC_RECORD, user_codes, n_user - n_path, 1);
+    fill_records(system_table, path_codes, n_path, 0);
+    fill_records(system_table + n_path * Q9IOX_SVC_RECORD, system_codes, n_system - n_path, 0);
     error = register_services(st, user_table, n_user, Q9X_SSVC_FLAG_USER);
     if (error == Q9_ERR_OK)
         error = register_services(st, system_table, n_system, Q9X_SSVC_FLAG_SYSTEM);

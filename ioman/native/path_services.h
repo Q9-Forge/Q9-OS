@@ -83,12 +83,7 @@ static int report_path(struct state *s,struct process_paths *caller,const struct
         int rc=console->binding->ops.getstat(console->manager_state,path->backend_path,
                                              Q9A_SS_PATHOPT,&options,sizeof options);
         if (rc<0) return rc;
-        out->scf=1;
-        out->echo=options.pd_echo; out->auto_lf=options.pd_alf;
-        out->backspace=options.pd_backsp; out->delete_line=options.pd_delete;
-        out->uppercase=options.pd_case; out->page=options.pd_page;
-        out->eor=options.pd_eorch; out->eof=options.pd_eofch;
-        out->column=options.pd_col;
+        q9_path_scf(out, &options);
     }
     return system;
 }

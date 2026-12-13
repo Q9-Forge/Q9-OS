@@ -22,6 +22,7 @@
 #include "terminal.h"
 #include "q9endian.h"
 #include "q9iosvc_32.h"
+#include "q9path_info.h"
 #include "q9k_svcnum.h"
 
 
@@ -349,6 +350,12 @@ uint32_t q9scfx_dispatch(Q9SCFX_State *st, uint32_t index, uint8_t *block, void 
         return scf_write(block, (Q9SCFX_PathDesc *)arg, 0);
     if (index == Q9_FM_WRITLN)
         return scf_write(block, (Q9SCFX_PathDesc *)arg, 1);
+    if (index == Q9_FM_GETSTAT && q9_getle16(block, Q9_PB_CODE) == Q9_IO_GETPD) {
+        // IOMan supplies a private record, never an application buffer.
+        struct q9a_path_info *out = (void *)(uintptr_t)q9_getle32(block, Q9_IO_GETPD_BUFFER);
+        q9_path_scf(out, &((Q9SCFX_PathDesc *)arg)->options);
+        return Q9_ERR_OK;
+    }
     if ((index == Q9_FM_GETSTAT || index == Q9_FM_SETSTAT) &&
         !(((Q9SCFX_PathDesc *)arg)->com.state & Q9_PD_SYSTATE)) {
         /* The current process owns the request. Validate the entire option

@@ -12,6 +12,8 @@ import zlib
 import time
 
 from serial_install import Link, reboot
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'common'))
+from path_checks import check_paths
 
 
 def exchange(process, command=None):
@@ -150,6 +152,13 @@ def local_console(vm, work, graphics):
                 for unit in (2, 3, 4):
                     assert b'+' in exchange(vm, f'q9sh <>>>/w{unit} &')
                 time.sleep(0.4)
+                # Inspect a shell blocked in an SCF read without waking it.
+                listing = exchange(vm, 'paths')
+                w2 = re.search(rb'(?m)^\s*(\d+) +/w2 +rw +3\s*$', listing)
+                assert w2, listing
+                report = exchange(vm, 'pd ' + w2[1].decode())
+                assert b'SCF  Echo ' in report and re.search(rb'q9sh +0 1 2', report), report
+
                 def overlap():
                     offset = 3 * (400 * 1024 + 600)
                     return capture()[offset:offset+3]
@@ -174,6 +183,7 @@ def local_console(vm, work, graphics):
                     time.sleep(0.1)
                     jobs = exchange(vm, 'procs')
                 assert jobs.count(b'q9sh') == 2, jobs
+                assert b'/w2 ' not in exchange(vm, 'paths')
 
 
 def serial_console(vm):
@@ -223,6 +233,7 @@ def test(image, memory, work, graphics=True):
             limit = min(memory, 3072) * 1024
             assert limit - 8192 < kib < limit, (memory, kib)
             local_console(vm, work, graphics)
+            check_paths(lambda cmd, success=True: exchange(vm, cmd).decode(), '/t0', '/r0')
             devices = exchange(vm, 'devs')
             assert b'/t0' in devices and b'/term' in devices and b'/w2 ' not in devices, devices
             if graphics:

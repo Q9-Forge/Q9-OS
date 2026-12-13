@@ -3,6 +3,8 @@ import sys,os,re,socket,subprocess,tempfile,time
 from pathlib import Path
 from boot_inventory import check_boot_inventory
 ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT.parents[2]/'tools/image/common'))
+from path_checks import check_paths
 # q9sh has a built-in echo without options that ends lines with CR only; the checks of options,
 # stdin, file contents and module reuse name the Q9-Tools command (CR LF) explicitly.
 ECHO='/dd/CMDS/echo'
@@ -40,6 +42,7 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
     assert 'RUNTIME_OK 4294967298 7' in prompt('runtimecheck')
     prompt('del /dd/runtime-check')
     prompt('porttest dirs')
+    check_paths(prompt, '/term', '/f0')
     prompt('copy -?')
     crowded=prompt('mdir -u')
     assert '\nmdir\r' in crowded
