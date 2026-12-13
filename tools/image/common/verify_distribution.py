@@ -4,7 +4,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import struct
 import sys
 from zipfile import ZipFile
 
@@ -12,7 +11,7 @@ from distribution import ROOT, PC_ONLY, PC_STARTUP, PC_FILES, commands, desktop,
 
 sys.path.insert(0, str(ROOT/'tools'))
 from q9_commands import commands as catalog, programs
-from q9build.module_format import CRC_RESIDUE, FORMAT_REVISION, HEADER_SIZE, MODULE_SYNC, crc24
+from q9build.module_format import FORMAT_REVISION, MODULE_SYNC, check_command as validate_command
 from sync_protocol import check_path
 
 # Exceptions to the shared catalog. ABI-only commands come from Q9-Tools.
@@ -34,14 +33,7 @@ def read_archive(path):
 
 
 def check_command(target, name, data):
-    if len(data) < HEADER_SIZE+4:
-        raise ValueError(f'{target} truncated CMDS/{name}')
-    sync, rev, size, offset, kind = struct.unpack_from('<HHI4xI2xH', data)
-    if (sync!=SYNC[target] or rev!=FORMAT_REVISION or size!=len(data) or kind!=0x101
-            or not HEADER_SIZE<=offset<size-4
-            or not data.startswith(name.encode('ascii')+b'\0', offset)
-            or crc24(data)!=CRC_RESIDUE):
-        raise ValueError(f'{target} invalid module header, name or CRC in CMDS/{name}')
+    validate_command(target, name, data, SYNC[target])
 
 
 def check_names(label, actual, expected):
@@ -66,11 +58,11 @@ def verify(target, entries, *, collection=False, options=(), selected=None):
         expected.update(PC_FILES)
     if collection:
         # Standalone SD builds have no dependency on Q9-Games.
-        from game_package import INTERPRETERS, validate_agi
+        from game_package import GAME_COMMANDS, validate_agi
         from stories import validate as validate_story
         from game_scripts import allgames, gamestack, menu
         from wildbits import themes
-        names.update(INTERPRETERS)
+        names.update(GAME_COMMANDS)
         if pi:
             if set(options)-PI_OPTIONS:
                 raise ValueError('Unknown Pi game option')

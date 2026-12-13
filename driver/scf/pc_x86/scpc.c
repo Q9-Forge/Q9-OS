@@ -2,6 +2,7 @@
 #include "q9scfdrv.h"
 #include "q9io_abi.h"
 #include "q9x86_svcnum.h"
+#include "q9k_osglob.h"
 #include "pc_video.h"
 #include "q9driver.h"
 #include "../../video/winman/defaults.h"
@@ -259,9 +260,29 @@ fail:
     return -1;
 }
 
+/* Legacy keyboard systems have no USB host clock. Use scheduler ticks. */
+static uint32_t system_clock_field(unsigned offset, unsigned size)
+{
+    uint32_t block[Q9X_SYSVAR_BLOCK / 4] = {0};
+    block[0] = Q9_SVC_GETSYS | (Q9X_SVC_EDITION << 16);
+    block[Q9X_PB_PARAMSIZE / 4] = sizeof(block);
+    block[Q9X_SYSVAR_OFFSET / 4] = offset;
+    block[Q9X_SYSVAR_SIZE / 4] = size;
+    return pc_kcall(block) ? 0 : block[Q9X_SYSVAR_VALUE / 4];
+}
+
+static uint32_t scheduler_ms(void)
+{
+    static uint32_t hz;
+    if (!hz) hz = system_clock_field(Q9X_OG_TICKS_SEC, 2);
+    if (!hz) return 0;
+    uint32_t ticks = system_clock_field(Q9X_OG_UPTIME_TICKS, 4);
+    return (ticks / hz) * 1000 + (ticks % hz) * 1000 / hz;
+}
+
 static void poll_console(void)
 {
-    uint32_t now = usb.entry ? (uint32_t)q9a_driver_call(&usb, Q9D_POLL, 0, 0) : 0;
+    uint32_t now = usb.entry ? (uint32_t)q9a_driver_call(&usb, Q9D_POLL, 0, 0) : scheduler_ms();
     wm(Q9D_POLL, 0, now);
 }
 

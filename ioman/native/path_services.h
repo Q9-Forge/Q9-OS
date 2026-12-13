@@ -83,12 +83,7 @@ static int report_path(struct state *s,struct process_paths *caller,const struct
         int rc=console->binding->ops.getstat(console->manager_state,path->backend_path,
                                              Q9A_SS_PATHOPT,&options,sizeof options);
         if (rc<0) return rc;
-        out->scf=1;
-        out->echo=options.pd_echo; out->auto_lf=options.pd_alf;
-        out->backspace=options.pd_backsp; out->delete_line=options.pd_delete;
-        out->uppercase=options.pd_case; out->page=options.pd_page;
-        out->eor=options.pd_eorch; out->eof=options.pd_eofch;
-        out->column=options.pd_col;
+        q9_path_scf(out, &options);
     }
     return system;
 }
@@ -102,6 +97,10 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
     if(r->service==Q9A_I_ATTACH || r->service==Q9A_I_DETACH) return device_reference(s,r);
     if(r->service==Q9A_PATH_REPORT) return report_path(s,p,r);
     if(r->service==Q9A_DEVICE) return report_device(s,r);
+    if(r->service==Q9A_ALIAS)
+        return -(int)alias_define(&s->path_aliases,s->buffer,(const char *)(uintptr_t)r->argument,
+                                  s->deps.allocate,s->deps.release);
+    if(r->service==Q9A_RDALST) return alias_read(s->path_aliases,s->buffer,r->count);
     if(r->service==Q9A_DIRECTORIES) {
         if(!s->buffer || r->count!=sizeof(struct q9a_directories)) return -225;
         struct q9a_directories *out=s->buffer;memset(out,0,sizeof(*out));
@@ -111,7 +110,7 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
     if (r->service==Q9A_I_MAKDIR) {
         if ((r->argument&~UINT64_C(7)) || (r->count&~UINT64_C(0x8777))) return -Q9_ERR_BMODE;
         char name[256];
-        int error=q9_resolve_disk(name,s->deps.system_device,r->argument&Q9A_MODE_EXEC?p->directories[1]->text:p->directories[0]->text,
+        int error=resolve_path(s,name,r->argument&Q9A_MODE_EXEC?p->directories[1]->text:p->directories[0]->text,
                           (const char *)(uintptr_t)r->buffer);
         if (error) return error;
         if ((error=attach_device(s,name))) return error;
@@ -122,7 +121,7 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
     if (r->service == Q9A_I_DELETE) {
         if (r->argument & ~(uint64_t)(7U|Q9A_MODE_DIR)) return -Q9_ERR_BMODE;
         char name[256];
-        int error = q9_resolve_disk(name,s->deps.system_device, r->argument & Q9A_MODE_EXEC ? p->directories[1]->text : p->directories[0]->text,
+        int error = resolve_path(s,name, r->argument & Q9A_MODE_EXEC ? p->directories[1]->text : p->directories[0]->text,
                             (const char *)(uintptr_t)r->buffer);
         if (error) return error;
         if ((error = attach_device(s, name))) return error;
@@ -141,7 +140,7 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
         if(p->chdir_name && p->chdir_token!=r->token) return -250;
         if(!p->chdir_name) {
             char name[256];
-            int error=q9_resolve_disk(name,s->deps.system_device,p->directories[which]->text,(const char *)(uintptr_t)r->buffer);
+            int error=resolve_path(s,name,p->directories[which]->text,(const char *)(uintptr_t)r->buffer);
             if(error) return error;
             if((error=attach_device(s,name))) return error;
             p->chdir_name=new_path_name(s,name);
@@ -187,7 +186,7 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
             if (r->argument & ~allowed) return -Q9_ERR_BMODE;
             if (r->service==Q9A_I_CREATE && (r->count&~UINT64_C(0x777))) return -Q9_ERR_BMODE;
             char name[256];
-            int error=q9_resolve_disk(name,s->deps.system_device,r->argument & Q9A_MODE_EXEC ? p->directories[1]->text : p->directories[0]->text,
+            int error=resolve_path(s,name,r->argument & Q9A_MODE_EXEC ? p->directories[1]->text : p->directories[0]->text,
                               (const char *)(uintptr_t)r->buffer);
             if(error) return error;
             /* Resolve driver aliases before opening so all paths share the

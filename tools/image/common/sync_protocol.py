@@ -47,7 +47,7 @@ def checked_files(files):
     return files
 
 
-def send_files(link, files, report, progress=None):
+def send_files(link, files, report, progress=None, *, block_size=4096):
     """Start at the first header request. Return payload bytes and writes."""
     total = changed = 0
     for name, data in files:
@@ -74,7 +74,7 @@ def send_files(link, files, report, progress=None):
                 raise ValueError(f'{name}: receiver replied {state!r} at {pos}')
             if progress and not pos:
                 progress(f'Uploading {name}: 0%')
-            block = raw[pos:pos+4096]
+            block = raw[pos:pos+block_size]
             last = frame(block)
             link.send(last)
             pos += len(block)

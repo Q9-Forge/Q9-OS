@@ -3,6 +3,8 @@ import sys,os,re,socket,subprocess,tempfile,time
 from pathlib import Path
 from boot_inventory import check_boot_inventory
 ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT.parents[2]/'tools/image/common'))
+from path_checks import check_paths
 # q9sh has a built-in echo without options that ends lines with CR only; the checks of options,
 # stdin, file contents and module reuse name the Q9-Tools command (CR LF) explicitly.
 ECHO='/dd/CMDS/echo'
@@ -33,11 +35,14 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
      if success and command != 'porttest': assert 'ended with status' not in text,text
      return text
     boot=prompt();assert 'Q9-OS/ESP32' in boot
+    uart.sendall(b'partial\x03')
+    assert 'partial' in prompt()
     assert '\nESP32_OK\n' in prompt('echo ESP32_OK').replace('\r','')
     assert 'Q9X:' not in boot and 'platform module bound' not in boot
     assert 'RUNTIME_OK 4294967298 7' in prompt('runtimecheck')
     prompt('del /dd/runtime-check')
     prompt('porttest dirs')
+    check_paths(prompt, '/term', '/f0')
     prompt('copy -?')
     crowded=prompt('mdir -u')
     assert '\nmdir\r' in crowded
@@ -65,7 +70,11 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
     prompt('date');prompt('sleep 2');prompt('tmode')
     prompt('tmode noecho');prompt('tmode echo')
     settings=prompt('tmode')
-    for option in ['page=7','bsl']:
+    assert 'intr=0x03 quit=0x05' in settings,settings
+    prompt('tmode intr=0 quit=0')
+    assert 'intr=0x00 quit=0x00' in prompt('tmode')
+    prompt('tmode intr=3 quit=5')
+    for option in ['pause','intr=5']:
      rejected=prompt('tmode '+option,success=False)
      assert 'options unchanged (error 000:225)' in rejected, rejected
      assert prompt('tmode')==settings

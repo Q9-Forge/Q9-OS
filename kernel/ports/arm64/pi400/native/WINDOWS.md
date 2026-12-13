@@ -175,7 +175,7 @@ sequence in one write when multiple processes share a window.
 | --- | --- |
 | 01, 02 x y | Home, or move to column and row encoded with a 0x20 bias |
 | 03, 04, 0B, 0C | Erase line, to end of line, to end of screen, clear and home |
-| 05 20, 05 21 | Hide or show cursor |
+| 05 20, 05 21 | Hide or show the cursor. Both preserve its glyph and blink interval. |
 | 05 22 ch | Select a text cursor glyph in the active font. The byte is a direct glyph index. Missing glyphs in older fonts use an underline. |
 | 1B 60 i r g b a, 1B 61 i r g b a | Set foreground or background text color i (0–15) independently. The display is opaque. |
 | 06, 08, 09, 0A, 0D | Right, left, up, down, carriage return |
@@ -190,6 +190,7 @@ sequence in one write when multiple processes share a window.
 | 1B 3C n, 1B 3D n, 1B 3F n | Transparent graphics text, bold or proportional graphics text. |
 | 1B 30, 1B 31 slot color | Reset palette or set a six-bit RGB palette value |
 | 1B 32 n, 1B 33 n, 1B 34 n | Foreground, background or active border slot |
+| 05 23 n | Q9 extension. Set the current window’s cursor interval in 10 ms units per change. Zero keeps the cursor steady. Keyboard input restarts the visible phase. Use `display 05 23 19` for 250 ms or `display 05 23 32` for the 500 ms default. |
 | 1F 20/21, 1F 22/23, 1F 24/25 | Reverse, underline or blink on/off |
 | 1B 6F text | Set a 12-byte ASCII pane title padded with NULs. |
 | 1B 70 n | Q9 extension. Values 0–6 select grid, horizontal, vertical, development, 128, 80 or 40 columns. Value 7 selects the mosaic and 8 selects the cascade. |

@@ -39,6 +39,7 @@ static void send(uint8_t c)
         }
 }
 
+#ifndef Q9_INTERNAL
 static int receive(uint8_t *p, unsigned count, unsigned ticks)
 {
     uint16_t start = TICKS;
@@ -53,6 +54,7 @@ static int receive(uint8_t *p, unsigned count, unsigned ticks)
     return 1;
 }
 
+#endif
 static uint32_t checksum(const void *p, unsigned length)
 {
     const uint8_t *data = p;
@@ -73,7 +75,9 @@ static int valid(const Manifest *m)
            m->crc == checksum(m, sizeof(*m) - 4);
 }
 
+#ifndef Q9_INTERNAL
 static unsigned header(unsigned slot) { return 32 + 8 * slot; }
+#endif
 static unsigned block(unsigned slot, unsigned i) { return (slot ? 8192 : 64) + i * 32; }
 static unsigned blocks(const Manifest *m) { return (m->size + BLOCK - 1) / BLOCK; }
 
@@ -100,6 +104,26 @@ static void copy(void *dest, const void *src)
         ((uint8_t *)dest)[i] = ((const uint8_t *)src)[i];
 }
 
+#ifdef Q9_INTERNAL
+/* The MBR run list supplies exactly one manifest and its blocks in order.
+ * There is no COM1 update or BIOS write path on an internal disk. */
+int serial_boot(void)
+{
+    Manifest m;
+    out(COM + 1, 0);
+    out(COM + 3, 0x80);
+    out(COM, 1);
+    out(COM + 1, 0);
+    out(COM + 3, 3);
+    out(COM + 2, 7);
+    out(COM + 4, 3);
+    const char *hello = "Q9BIOS: internal disk\r\n";
+    while (*hello) send(*hello++);
+    if (!sectors(32, 2, 0)) return 0;
+    copy(&m, BUFFER);
+    return load(0, &m);
+}
+#else
 static int install(unsigned active, const Manifest *current)
 {
     unsigned target = active ^ 1;
@@ -180,3 +204,5 @@ int serial_boot(void)
     }
     return 1;
 }
+
+#endif

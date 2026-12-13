@@ -1,6 +1,4 @@
-/* Portable OS-9 SCF field organization, native Q9 LP64 layout.
- * This defines our LP64 ABI, not an official Microware ARM64 ABI.
- * Mapping type numbers below are Q9 profile assignments pending SDK verification. */
+/* SCF option layout and validation shared across all four targets. */
 #ifndef Q9A_SCF_OPTIONS_H
 #define Q9A_SCF_OPTIONS_H
 #include "q9scf_fields.h"
@@ -12,7 +10,7 @@ static inline int q9a_scf_options_valid(const struct q9a_scf_path_options *p, co
 {
     if (p->pd_optsize != sizeof(*p) || p->pd_extra || p->pd_time || p->pd_deventry ||
         p->pd_pause || p->pd_insm || p->pd_tabch || p->pd_tabsiz || p->pd_err || p->pd_col ||
-        p->pd_rsvd[0] || p->pd_rsvd[1] || !p->pd_eorch || p->pd_eorch > 31 ||
+        p->pd_intr > 31 || p->pd_quit > 31 || (p->pd_intr && p->pd_intr == p->pd_quit) || !p->pd_eorch || p->pd_eorch > 31 ||
         p->pd_eofch > 31 || u->v_optsize != sizeof(*u) || u->v_class || u->v_err ||
         u->v_pause || u->v_line || u->v_intr > 31 || u->v_quit > 31 ||
         (u->v_intr && u->v_intr == u->v_quit) || u->v_psch || u->v_xon ||

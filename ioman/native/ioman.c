@@ -3,6 +3,7 @@
  * Native pointers stay in adapter context or copied pending requests. */
 #include "abi.h"
 #include "../core/paths.h"
+#include "../core/aliases.h"
 #include "io.h"
 #include "descriptor.h"
 #include "module_native.h"
@@ -87,6 +88,7 @@ struct state {
     uint32_t create_permissions, create_size;
     struct console_device consoles[CONSOLES];
     unsigned int console_count,next_handle;
+    Q9_AliasList *path_aliases;
     unsigned int remote_count;
     struct remote_device remotes[Q9A_REMOTE_DEVICES];
     /* Further device names of an attached drive: a descriptor with the same manager, driver
@@ -113,6 +115,15 @@ static struct remote_device *remote_named(struct state *,const char *);
 
 #include "pipe_paths.h"
 
+static int resolve_path(struct state *s,char out[256],const char *base,const char *input)
+{
+    if(!input) return -215;
+    while(input[0]=='/' && input[1]=='/') ++input;
+    if(!alias_lookup(s->path_aliases,input)) return q9_resolve(out,base,input);
+    char expanded[256];
+    int error=alias_expand(s->path_aliases,input,expanded);
+    return error ? -error : q9_resolve(out,base,expanded);
+}
 #include "process_paths.h"
 
 static int attach_for_open(struct state *,const char *,char *,int scf_only);
@@ -140,6 +151,8 @@ int q9a_ioman_start(void *ctx, size_t size, const struct q9a_io_dependencies *de
         r->backend.open = remote_open; r->backend.operate = remote_operate; r->backend.close = remote_close;
     }
     if (deps->path_limit<3 || deps->path_limit>PATHS || q9ioman_init(&s->manager, s->paths, (uint16_t)deps->path_limit)) return -1;
+    if(deps->system_device && !same_text(deps->system_device,"/dd") &&
+       alias_define(&s->path_aliases,"dd",deps->system_device,deps->allocate,deps->release)) return -1;
     ops->abi = Q9A_IO_ABI; ops->fork = fork_process; ops->exit = exit_process; ops->cancel = cancel_reads; ops->dispatch = dispatch;ops->ready=remote_ready;ops->poll=remote_poll;ops->interrupt=remote_interrupt;ops->abandon=abandon_path;ops->diagnostic=diagnostic;ops->control=control;
     return 0;
 }

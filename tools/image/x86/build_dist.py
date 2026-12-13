@@ -10,12 +10,12 @@ sys.path[:0] = [str(root/'tools/image/common'), str(tools/'common'), str(games)]
 from q9_commands import commands as catalog, programs as sources
 from distribution import APPLICATIONS, PC_FILES, PC_STARTUP, PC_ONLY, commands, desktop, manifest, stage as publish
 from verify_distribution import read_stage, verify_collection
-from game_package import INTERPRETERS, package
+from game_package import GAME_COMMANDS, package
 
 
 def stage(out):
     dist = out/'dist'
-    names = (*commands(catalog(native=False), extra=PC_ONLY), *INTERPRETERS)
+    names = (*commands(catalog(native=False), extra=PC_ONLY), *GAME_COMMANDS)
     collection = list(package(names))
     programs = out/'dist-commands'
     for name, source in sources('graphical').items():
@@ -23,7 +23,7 @@ def stage(out):
     subprocess.run([sys.executable, games/'x86.py', out, programs], check=True)
 
     def binary(name):
-        if name in APPLICATIONS or name in INTERPRETERS:
+        if name in APPLICATIONS or name in GAME_COMMANDS:
             return programs/name
         return out/'cmds'/name
 

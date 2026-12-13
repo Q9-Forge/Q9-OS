@@ -7,7 +7,7 @@ struct state {
     struct q9a_console_devices devices;
     struct q9a_driver_instance control,winman,physical;
     unsigned window;
-    uint64_t blink_period, cycles_per_ms;
+    uint64_t cycles_per_ms;
     void *context;
     int (*quiesce)(void *,const struct q9a_driver_instance *,size_t);
     unsigned attempted;
@@ -42,7 +42,7 @@ static int control(void *ctx,uint32_t operation)
         if(s->window!=1) return 0;
         uint64_t now;
         __asm__ volatile("mrs %0,cntpct_el0":"=r"(now));
-        return (int)q9a_driver_call(&s->winman,Q9D_POLL,(now/s->blink_period)&1,now/s->cycles_per_ms);
+        return (int)q9a_driver_call(&s->winman,Q9D_POLL,0,now/s->cycles_per_ms);
     }
     if(operation==Q9A_SS_READY) {
         if(!s->window) return -208;
@@ -167,7 +167,6 @@ int q9a_picns_start(void *ctx,size_t size,const struct q9a_device_config *config
                 s->physical=s->devices.output;s->devices.output=s->winman;
                 uint64_t hz;
                 __asm__ volatile("mrs %0,cntfrq_el0":"=r"(hz));
-                s->blink_period=hz/2+1;
                 s->cycles_per_ms=hz>=1000?hz/1000:1;
                 if(environment->alias) memcpy(environment->alias,"/w1",4);
             }

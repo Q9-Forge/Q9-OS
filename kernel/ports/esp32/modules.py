@@ -2,6 +2,7 @@
 import sys,os,subprocess,struct,json
 from relocations import relocation_table
 from pathlib import Path
+from sync_config import COMMAND_ORIGIN, COMMAND_LIMIT, BLOCK_SIZE
 from build import ROOT,HERE,OUT,CC,FLAGS,run
 TOOLS=Path(os.environ.get('Q9_TOOLS_ROOT', ROOT.parent/'Q9-Tools')).resolve()
 if not (TOOLS/'ports/esp32/runtime.c').is_file():
@@ -18,12 +19,14 @@ kernel_size=int(next(line.split()[0] for line in symbols.splitlines() if line.en
 next_offset=0x10000+kernel_size
 disk_commands=False
 
+run([sys.executable,ROOT/'tools/image/common/scf_options.py',OUT/'scf_options.inc'])
+
 def build(name,sources,kind=1,data=256,stack=4096,extra=(),config=False,platform=False,module=None):
  # name: build directory and image file; module: name in the module header (default: name)
  global next_offset
  offset=next_offset;base=0x400d0000+offset;dbase=0x3f400000+offset
  work=OUT/name;work.mkdir(exist_ok=True)
- flags=FLAGS+['-fno-jump-tables',*extra]
+ flags=FLAGS+['-I'+str(OUT),'-fno-jump-tables',*extra]
  canonical='-D__Q9_XTENSA__' in extra
  objects=[]
  if not config:
@@ -124,7 +127,7 @@ build('pipe',[ROOT/'tools/image/common/desc_pipe.S'],config=True)
 session_flags=['-I'+str(ROOT/'lib/q9rt'),'-DQ9_PLATFORM_NAME="ESP32"','-DQ9_SYSTEM_BANNER=""']
 build('sysgo',[ROOT/'lib/q9rt/esp32/entry.S',SYSCALL,ROOT/'lib/q9rt/q9rt.c',ROOT/'cmds/sysgo/sysgo.c'],data=256,stack=8192,extra=session_flags+[f'-DQ9_DEFAULT_DISK="/{flash_name}"'])
 # Command link addresses are ELF origins only; QXR1 carries their relocations.
-next_offset=0x230000
+next_offset=COMMAND_ORIGIN
 disk_commands=True
 for name,data in [('q9sh',8192),('login',256),('tsmon',256)]:
  if name=='q9sh':
@@ -135,10 +138,18 @@ for name,data in [('q9sh',8192),('login',256),('tsmon',256)]:
   extra=session_flags
  build(name,sources,data=data,stack=8192,extra=extra)
 sys.path.insert(0, str(TOOLS/'ports/common'))
-from q9_commands import commands, data_size
+from q9_commands import commands, data_size, esp32_programs, power_operations
 tool_manifest = commands(native=False)
 for name,item in tool_manifest.items():
  build(name,[ROOT/'lib/q9rt/esp32/tools_entry.S',SYSCALL,ROOT/'lib/q9rt/q9rt.c',TOOLS/'ports/common/paramblock/start.c',TOOLS/'ports/esp32/runtime.c',TOOLS/'ports/common/paramblock/arithmetic.c',TOOLS/item['source']],data=data_size(item),stack=8192 if name in ('echo','mdir','mfree','procs','date','tmode','dir','list','copy','del','makdir','ident','sleep') else min(item.get('stack',16384),16384),extra=['-D__Q9_XTENSA__','-ffixed-a12','-I'+str(TOOLS/'ports/common/paramblock'),'-I'+str(TOOLS/'ports/common/include'),'-I'+str(ROOT/'kernel/native'),'-I'+str(ROOT/'lib/q9rt'),f'-DQ9_TOOLS_NAME="{name}"'])
 build('porttest',[ROOT/'lib/q9rt/esp32/entry.S',SYSCALL,ROOT/'lib/q9rt/q9rt.c',HERE/'tests/porttest.c'],extra=['-I'+str(ROOT/'lib/q9rt')])
 
 build('runtimecheck',[ROOT/'lib/q9rt/esp32/tools_entry.S',SYSCALL,ROOT/'lib/q9rt/q9rt.c',TOOLS/'ports/common/paramblock/start.c',TOOLS/'ports/esp32/runtime.c',TOOLS/'ports/common/paramblock/arithmetic.c',TOOLS/'ports/common/tests/runtime_check.c'],data=256,stack=8192,extra=['-D__Q9_XTENSA__','-ffixed-a12','-I'+str(TOOLS/'ports/common/paramblock'),'-I'+str(TOOLS/'ports/common/include'),'-I'+str(ROOT/'kernel/native'),'-I'+str(ROOT/'lib/q9rt'),'-DQ9_TOOLS_NAME="runtimecheck"'])
+
+shared = esp32_programs()
+for name,data,flags in [
+ ('reboot',256,['-DQ9_PARAMBLOCK',f"-DQ9_POWER_OPERATION={power_operations()['reboot']}"]),
+ ('ddsync',2*COMMAND_LIMIT+4100,['-DQ9_SYNC_FIXED_BOOT',f'-DQ9_SYNC_LIMIT={COMMAND_LIMIT}',f'-DQ9_SYNC_BLOCK={BLOCK_SIZE}']),
+]:
+ build(name,[ROOT/'lib/q9rt/esp32/entry.S',SYSCALL,ROOT/'lib/q9rt/q9rt.c',TOOLS/shared[name]],
+       data=data,stack=8192,extra=['-I'+str(ROOT/'lib/q9rt'),*flags])

@@ -35,7 +35,7 @@
 mod_entry:
     .long Q9_TERM_PORT                    /* 0x00 port: COM1 */
     .short Q9_TERM_UNIT                  /* 0x04 unit */
-    .short 256                           /* 0x06 pd_size (>= sizeof(Q9SCFX_PathDesc)) */
+    .short 704                           /* 0x06 pd_size (>= sizeof(Q9SCFX_PathDesc)) */
     .short 0                             /* 0x08 type: Q9_DT_SCF */
     .short 3                             /* 0x0A mode: read + write */
     .long str_fm - mod_start            /* 0x0C fm_name */
@@ -47,6 +47,7 @@ mod_entry:
     .short 0                             /* 0x16 reserved */
 #endif
 
+#include "scf_options.inc"
 mod_name:
     .asciz Q9_TERM_NAME
 #ifdef Q9_TERM_SELECTOR

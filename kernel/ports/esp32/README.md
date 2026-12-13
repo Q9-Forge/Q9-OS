@@ -48,6 +48,36 @@ process tests. QEMU additionally covers malformed relocation tables and
 rejection of missing/corrupt Q9Boot or platform modules. `porttest` checks that a
 CPU-bound child can be preempted, killed, and reaped, plus child exit status.
 
+## Update installed commands
+
+Install a full image containing the reset-capable platform module, `reboot`
+and `ddsync` once. For later command updates, rebuild, close the serial
+terminal and run the sender from the Q9-OS root with the shell idle.
+
+```sh
+kernel/ports/esp32/build/venv/bin/python kernel/ports/esp32/build_all.py
+python3 tools/image/ddsync.py esp32 --port /dev/cu.usbserial-0001 --reboot
+```
+
+The sender checks each disk command's module type, name, length and CRC,
+then sends only changed content. `S` means unchanged and `W` means installed
+after readback. The receiver only accepts direct children of `/dd/CMDS`
+up to 24 KiB each. It never prunes other files. If a previous update left
+a matching `.new` or `.old` sibling, inspect it before retrying. Publication
+uses two renames, so avoid disconnecting power while a write is in progress.
+
+Omit `--reboot` to skip the final software reset. Some serial adapters
+reset the board when a connection opens. A running program such as `q9sh`
+continues using its loaded code until restarted.
+
+The loader finds `/f0/Q9Boot` through the RBF root and requires its first
+sector to be 128 (flash offset `0x20000`). Check it with `ident /dd/Q9Boot`.
+Changes to resident modules or the loader require a separate full flash,
+which replaces the volume. Save any files you want to retain first.
+
+With `Q9E_QEMU` set, run `python3 kernel/ports/esp32/tests/sync_test.py`
+to exercise the protocol, failed transfers, reset and persistence on a snapshot.
+
 ## Command sources
 
 The parameter-block profile selects the shared commands from

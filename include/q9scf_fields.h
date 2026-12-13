@@ -1,5 +1,4 @@
-/* SCF fields shared by the native ABI and the tool-side parameter block
- * adapters. Only the native ABI passes this layout directly to the kernel. */
+/* Fixed-width SCF path and logical unit option records for both request ABIs. */
 #ifndef Q9_SCF_FIELDS_H
 #define Q9_SCF_FIELDS_H
 #include <stdint.h>
@@ -14,12 +13,12 @@
 struct q9a_inmap { uint16_t type, func_code; uint32_t size; uint64_t string; };
 struct q9a_scf_path_options {
     uint16_t pd_optsize, pd_extra;
-    struct q9a_inmap pd_inmap[32];
+    _Alignas(8) struct q9a_inmap pd_inmap[32];
     uint8_t pd_eorch, pd_eofch, pd_tabch, pd_bellch, pd_bspch;
     uint8_t pd_case, pd_backsp, pd_delete, pd_echo, pd_alf, pd_pause, pd_insm;
-    uint8_t pd_nulls, pd_page, pd_tabsiz, pd_err, pd_rsvd[2];
+    uint8_t pd_nulls, pd_page, pd_tabsiz, pd_err, pd_intr, pd_quit;
     uint32_t pd_col, pd_time;
-    uint64_t pd_deventry;
+    _Alignas(8) uint64_t pd_deventry;
 };
 struct q9a_scf_lu_options {
     uint16_t v_optsize;

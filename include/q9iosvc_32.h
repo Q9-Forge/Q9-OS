@@ -123,6 +123,11 @@
 // Q9_IO_GETDL
 #define Q9_IO_GETDL_DEV              12    // u32 out: first device table entry
 #define Q9_IO_GETDL_SIZE             16
+// Edition 2 returns a snapshot of one initialized device, without exposing pointers.
+#define Q9_IO_GETDL_REPORT           2
+#define Q9_IO_GETDL_CURSOR           12    // u32 in/out: start at zero, returns zero at end
+#define Q9_IO_GETDL_BUFFER           16    // out: address of struct q9a_device_info
+#define Q9_IO_GETDL_REPORT_SIZE      20
 
 // Q9_IO_GETSTAT
 #define Q9_IO_GETSTAT_PATH           12    // u32 path number
@@ -198,6 +203,13 @@
 #define Q9_IO_GETPD_PATH             12    // u32 system path number
 #define Q9_IO_GETPD_PD               16    // u32 out: path descriptor
 #define Q9_IO_GETPD_SIZE             20
+// Edition 2: caller supplies a writable snapshot. PATH returns the system
+// number or zero at end. Edition 1 remains privileged and returns a pointer.
+#define Q9_IO_GETPD_REPORT           2
+#define Q9_IO_GETPD_BUFFER           16
+#define Q9_IO_GETPD_KIND             20
+#define Q9_IO_GETPD_AFTER            24
+#define Q9_IO_GETPD_REPORT_SIZE      28
 
 // Q9_IO_GIOPROC
 #define Q9_IO_GIOPROC_PROC           12    // u32 process ID

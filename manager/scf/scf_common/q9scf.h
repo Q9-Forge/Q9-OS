@@ -20,12 +20,13 @@
 #define Q9SCF_H
 
 #define Q9SCFX_STATE_SIZE   128U        // static storage size of module "scf" (header data field)
-#define Q9SCFX_PD_SIZE      256U        // minimum path descriptor size (Q9_PathCom + SCF options)
+#define Q9SCFX_PD_SIZE      704U        // minimum path descriptor size (Q9_PathCom + SCF options)
 
 #ifndef __ASSEMBLER__
 #include <stddef.h>
 #include <stdint.h>
 #include "q9io_32.h"
+#include "q9scf_options.h"
 #include "q9fman_32.h"
 #include "q9scfdrv.h"
 
@@ -40,17 +41,11 @@ typedef struct {
 // SCF-specific fields appended directly after Q9_PathCom in each open path descriptor.
 typedef struct {
     Q9_PathCom com;                     // common path descriptor header (88 bytes)
-    uint8_t opt_echo;                   // 1 = echo input characters during ReadLn
-    uint8_t opt_alf;                    // 1 = append LF after CR on output
-    uint8_t opt_bs_erase;               // 1 = backspace erases on screen (BS SP BS)
-    uint8_t opt_case;                   // 1 = convert lowercase to uppercase
-    uint8_t opt_eor;                    // end-of-record character (default CR = 0x0D)
-    uint8_t opt_bsp;                    // backspace character (default 0x08)
-    uint8_t opt_del;                    // line-delete character (default 0x18 / Ctrl-X)
-    uint8_t opt_eof;                    // end-of-file character (default 0x04 / Ctrl-D)
-    uint8_t skip_lf;                    // 1 = swallow LF immediately following CR
-    uint8_t pad[3];
+    struct q9a_scf_path_options options;
+    struct q9a_scf_lu_options unit;
+    uint8_t skip_lf;
 } Q9SCFX_PathDesc;
+_Static_assert(sizeof(Q9SCFX_PathDesc) <= Q9SCFX_PD_SIZE, "SCF descriptor too small");
 
 // ---- assembler helpers (port entry code) ----
 uint32_t q9scfx_kcall(void *block);

@@ -2,6 +2,9 @@
 
 German version: [README_de.md](README_de.md)
 
+See the [public release proposal](RELEASE.md) for first-install media and release checks.
+
+
 ## Default disk
 
 Use `/dd` in portable commands and procedures. On the standard images below,
@@ -18,6 +21,10 @@ report the physical directory.
 
 SYSGo installs the alias on the parameter-block ports. Native image builders
 take the physical name from the storage descriptor and write it into Init.
+Both bindings use the same IOMan alias table. Run `alias` to list it.
+A privileged shell can run `alias /play /dd/GAMES`, then `dir /play` and
+`alias -d play`. Definitions last until reboot. The table is separate from
+the initialized devices shown by `devs`.
 A custom Init with an explicit device other than `/dd` keeps that selection.
 The DriveWire server continues to export the host directory `DD`.
 

@@ -1,34 +1,39 @@
 # Shared SCF
 
-Both bindings use `stream.h` for raw and cooked output, CR/LF handling,
-case mapping, echo and line editing. `q9scf.c` handles service blocks
-on x86 and ESP32. `native.c` handles resumable requests on ARM64 and RV64.
-Each translates its path options and supplies the driver output callback.
+The console descriptors on ARM64, RV64, x86 and ESP32 use
+[console.json](console.json). The descriptor builder embeds the path and
+unit records in each module. No JSON parser or external configuration file
+is needed at boot. Custom native descriptors can still supply their own map.
 
-## Native requests
+[terminal.h](terminal.h) initializes each open path, validates option changes,
+recognizes keyboard signals and maps editing keys. [stream.h](stream.h)
+handles byte and record transfers, echo, editing and output formatting.
+The adapters handle device dispatch, storage and waiting.
 
-Kernel-supplied state holds open-path modes and edited input lines.
-IOMan owns process-local descriptors and references. The driver owns UART
-register access; SCF owns character and line behavior.
+| Binding | Requests |
+|---|---|
+| native.c | ARM64 and RV64 retain partial lines across scheduler calls and return keyboard events to the kernel. |
+| q9scf.c | x86 and ESP32 wait inside the request and use Q$Send to signal the reader. |
 
-Raw Read/Write preserve bytes except configured keyboard interrupt/quit input. Read returns available bytes and asks the
-scheduler to wait if none are available. ReadLn retains its line across
-waits, echoes input, handles BS/DEL erase, Ctrl-U erase line, initial Ctrl-D
-EOF, and CR/LF line completion. WritLn consumes through CR and appends LF.
-The shell now uses ReadLn. Reads across paths on the same unit are serialized
-until the pending request completes or is canceled. Configured v_intr/v_quit
-characters end a read with EOS_BSIG and signal its reader through the kernel.
-An intercept can print while SCF retains and redraws the pending line.
-Full OS-9 terminal options and flow control remain future work. Path-option GetStt/SetStt are supported; other status calls remain unsupported. Driver input is polled during scheduling; output is polled synchronously.
+## Path options
 
-The `term` Desc module now supplies path and logical-unit option defaults.
-Their organization follows portable OS-9 SCF rather than the older 68k option
-byte table. `q9scf_options.h` defines Q9's LP64 representation and supported
-subset; this does not claim identical Microware ARM binary structures or full
-SCF behavior. See [descriptor details](../../../driver/scf/scpl011/desc/README.md).
+Each new open takes its defaults from the descriptor. Duplicate and
+inherited paths refer to the same options. A SetStat changes that open
+only. SCF checks a candidate before replacing any settings. The end of
+record is read-only and the current column and error state are maintained
+by SCF. The supported subset excludes flow control and mapped strings.
 
-`tmode` uses the public native path-option services. A set validates a temporary
-copy before replacing the selected path's options. Fresh opens retain descriptor
-defaults and inherited/duplicate references share updates. EOR is read-only;
-runtime column/error values cannot be overwritten. Unsupported fields and
-mapped pointers are rejected. A pending reader prevents option changes.
+Q9-Tools exposes the same 560-byte SCF options on all four targets.
+The parameter-block binding also accepts the previous 32-byte SS.Opt
+record. Its interrupt and quit fields are at offsets 16 and 17.
+
+By default Ctrl-C sends interrupt (3) and Ctrl-E sends quit (2) to the
+process reading the path. These are input events. A program doing
+computation without reading will see the key on its next read. The
+interactive shell intercepts signals while waiting for a command.
+
+Read and Write bypass record editing and formatting. For binary input,
+save the options, set pd_intr and pd_quit to zero with SetStat, use Read,
+and restore the saved options on every return path. ReadLn and WritLn
+remain record operations. Ctrl-D at the start of a line returns EOF.
+Ctrl-U and Ctrl-X erase a line. BS and DEL erase one character.

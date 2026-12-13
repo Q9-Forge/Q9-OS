@@ -2,6 +2,8 @@
 #ifndef Q9_IO_ABI_H
 #define Q9_IO_ABI_H
 #include <stdint.h>
+#define Q9A_S_INT 3U
+#define Q9A_SS_SCFOPT 0x534fU /* Full SCF options on the parameter-block ABI. */
 #define Q9A_S_QUIT 2U
 #define Q9A_MODE_SIZE 0x2000U
 #define Q9A_PERM_DEFAULT 0x113U /* owner rw, group/public read */
@@ -28,6 +30,8 @@ struct q9a_rename { char old_name[64], new_name[64]; };
 #define Q9A_I_GETSTT 0x8d
 #define Q9A_I_SETSTT 0x8e
 #define Q9A_I_CLOSE 0x8f
+#define Q9A_ALIAS 0x90
+#define Q9A_RDALST 0x92
 #define Q9A_MODE_DIR 0x80U
 #define Q9A_SS_FD 0x0fU
 #define Q9A_SS_FDINFO 0x20U

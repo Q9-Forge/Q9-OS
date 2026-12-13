@@ -33,7 +33,7 @@ void Q9E_BootKernel(uint32_t signature,const struct q9e_boot_handoff *handoff)
        !callback((uintptr_t)ops.put) || !callback((uintptr_t)ops.timer_init) ||
        !callback((uintptr_t)ops.timer_ack) || !callback((uintptr_t)ops.timer_enable) ||
        !callback((uintptr_t)ops.idle) || !callback((uintptr_t)ops.halt) ||
-       !callback((uintptr_t)ops.write_sector))goto fail;
+       !callback((uintptr_t)ops.reset) || !callback((uintptr_t)ops.write_sector))goto fail;
     Q9X_KernelMain(signature,(uintptr_t)&handoff->common);
 fail:
     Q9X_IrqDisable();for(;;){}
@@ -59,8 +59,7 @@ void Q9X_KPrintf(const char *fmt,...)
 void Q9X_Shutdown(int failed)
 { Q9X_IrqDisable();Q9X_KPrintf("Q9 ESP32 stopped (%u)\n",failed);ops.halt();for(;;){} }
 void Q9X_PicInit(void) {}
-/* This platform module has no reset operation. */
-uint32_t Q9X_PlatformReset(void) { return Q9_ERR_UNKSVC; }
+uint32_t Q9X_PlatformReset(void) { Q9X_IrqDisable();ops.reset();for(;;){} }
 void Q9X_PitInit(uint32_t hz) {ops.timer_init(ops.context,hz);}
 void Q9X_PicEoi(uint8_t irq) {(void)irq;ops.timer_ack(ops.context);}
 void Q9X_PicUnmask(uint8_t irq)

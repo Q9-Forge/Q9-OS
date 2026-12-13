@@ -4,7 +4,7 @@
 #define Q9E_PLATFORM_H
 #include <stdint.h>
 #include "../../paramblock/q9k_boot.h"
-#define Q9E_PLATFORM_ABI 1U
+#define Q9E_PLATFORM_ABI 2U
 struct q9e_platform_ops {
     uint32_t abi,size;
     void *context;
@@ -14,6 +14,7 @@ struct q9e_platform_ops {
     void (*timer_enable)(void *);
     void (*idle)(void);
     void (*halt)(void);
+    void (*reset)(void);
     uint32_t (*write_sector)(void *,uint32_t,const uint8_t *);
 };
 typedef uint32_t (*q9e_platform_init)(struct q9e_platform_ops *);

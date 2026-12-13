@@ -12,6 +12,8 @@ import zlib
 import time
 
 from serial_install import Link, reboot
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'common'))
+from path_checks import check_paths
 
 
 def exchange(process, command=None):
@@ -106,9 +108,30 @@ def local_console(vm, work, graphics):
             execute('qmp_capabilities')
             initial = expect(b'q9$ ', complete=True)
             assert b'Welcome to Q9-OS/x86 pure Q9 system!' in initial
+            assert b'/t0 COM1' not in initial
             assert b'Q9-OS/x86 startup complete' in initial
             assert 0 not in initial
-            type_keys('m f r x backspace e e ret')
+            if graphics:
+                # The idle prompt must alternate in just its cursor cell,
+                # including on a legacy keyboard PC with no xHCI clock.
+                offset = initial.index(b'q9$ ') + 4
+                x, y = 32 + 12 * (offset % 80), 32 * (offset // 80)
+                def without_cursor(frame):
+                    masked = bytearray(frame)
+                    for row in range(y, y + 32):
+                        i = 3 * (row * 1024 + x)
+                        masked[i:i+36] = bytes(36)
+                    return masked
+                first = capture()
+                deadline = time.monotonic() + 3
+                while True:
+                    time.sleep(0.075)
+                    other = capture()
+                    if other != first:
+                        assert without_cursor(other) == without_cursor(first)
+                        break
+                    assert time.monotonic() < deadline, 'stationary text cursor'
+            type_keys('b a d ctrl+c m f r x backspace e e ret')
             expect(b'Current total free RAM:')
             type_keys('e c h o spc shift+q 9 shift+2 ret')
             expect(b'Q9@' + b' ' * 77 + b'q9$ ')
@@ -121,12 +144,21 @@ def local_console(vm, work, graphics):
             assert 0 not in expect(b'q9$ ', complete=True)
             assert b'Q9-OS q9sh (shared shell)' in exchange(vm, 'ver')
             if graphics:
-                before = capture()
+                offset = screen().rindex(b'q9$ ') + 4
+                x, y = 32 + 12 * (offset % 80), 32 * (offset // 80)
+                before = without_cursor(capture())
                 exchange(vm, 'mdir -u >/w2')
-                assert capture() == before, 'last close must restore full screen'
+                assert without_cursor(capture()) == before, 'last close must restore full screen'
                 for unit in (2, 3, 4):
                     assert b'+' in exchange(vm, f'q9sh <>>>/w{unit} &')
                 time.sleep(0.4)
+                # Inspect a shell blocked in an SCF read without waking it.
+                listing = exchange(vm, 'paths')
+                w2 = re.search(rb'(?m)^\s*(\d+) +/w2 +rw +3\s*$', listing)
+                assert w2, listing
+                report = exchange(vm, 'pd ' + w2[1].decode())
+                assert b'SCF  Echo ' in report and re.search(rb'q9sh +0 1 2', report), report
+
                 def overlap():
                     offset = 3 * (400 * 1024 + 600)
                     return capture()[offset:offset+3]
@@ -143,7 +175,7 @@ def local_console(vm, work, graphics):
                 for key in ('f2', 'f3', 'f4'):
                     type_keys('alt+' + key + ' e x i t ret')
                     time.sleep(0.2)
-                assert capture() == before, 'closing the last shell must restore /term'
+                assert without_cursor(capture()) == before, 'closing the last shell must restore /term'
                 # Paths close before the parent shell reaps a background job.
                 deadline = time.monotonic() + 3
                 jobs = exchange(vm, 'procs')
@@ -151,6 +183,7 @@ def local_console(vm, work, graphics):
                     time.sleep(0.1)
                     jobs = exchange(vm, 'procs')
                 assert jobs.count(b'q9sh') == 2, jobs
+                assert b'/w2 ' not in exchange(vm, 'paths')
 
 
 def serial_console(vm):
@@ -165,6 +198,10 @@ def serial_console(vm):
     link.send(b'guest\r')
     link.wait(b'Password: ', 5)
     assert b'Logged in as guest' in exchange(vm, 'q9')
+    assert b'/dd  /r0' in exchange(vm, 'alias')
+    assert b'164' in exchange(vm, 'alias /dd /h0')
+    assert b'164' in exchange(vm, 'alias -d dd')
+    assert b'/dd  /r0' in exchange(vm, 'alias')
     assert b"can't set system time" in exchange(vm, 'setime 25 01 01 01 02 03')
     assert b'status 164' in exchange(vm, 'reboot')
     exchange(vm, 'exit')
@@ -196,6 +233,14 @@ def test(image, memory, work, graphics=True):
             limit = min(memory, 3072) * 1024
             assert limit - 8192 < kib < limit, (memory, kib)
             local_console(vm, work, graphics)
+            check_paths(lambda cmd, success=True: exchange(vm, cmd).decode(), '/t0', '/r0')
+            devices = exchange(vm, 'devs')
+            assert b'/t0' in devices and b'/term' in devices and b'/w2 ' not in devices, devices
+            if graphics:
+                exchange(vm, 'iniz w2')
+                assert re.search(rb'/w2 +scpc +scf +0 +0 +1 +Active', exchange(vm, 'devs'))
+                exchange(vm, 'deiniz w2')
+                assert b'/w2 ' not in exchange(vm, 'devs')
             modules = exchange(vm, 'mdir -u')
             assert b'rbram' in modules and b'rbata' not in modules, modules
             assert b'confont' not in modules

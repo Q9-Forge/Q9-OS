@@ -25,6 +25,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'common'))
 from cursors import cursor_files
+from distribution import PC_FILES, PC_STARTUP
 from procedures import startup
 from rbf_image import RbfImage, SEC_SIZE
 
@@ -65,16 +66,13 @@ def main() -> int:
             cursors = rbf.mkdir(sys_fd, "CURSORS")
             for name, content in cursor_files().items():
                 rbf.add_file(cursors, name, content)
-    motd = b"Welcome to Q9-OS/x86 pure Q9 system!\r"
-    if args.serial_shell:
-        motd += b"USB boot   /term PC    /t0 COM1 115200   /dd RAM disk\r"
-    rbf.add_file(sys_fd, "motd", motd)
+    rbf.add_file(sys_fd, "motd", PC_FILES["SYS/motd"])
     rbf.add_file(
         rbf.root_fd if args.serial_shell else sys_fd,
         "startup",
         startup(font=bool(args.console_font), cursors=bool(args.console_font and args.usb_layout),
                 serial=args.serial_shell, before=b"* Q9-OS/x86 startup procedure\r",
-                after=b"list /dd/SYS/motd\rdate\recho Q9-OS/x86 startup complete\r"),
+                after=b"list /dd/SYS/motd\r" + PC_STARTUP + b"echo Q9-OS/x86 startup complete\r"),
     )
     rbf.add_file(
         sys_fd,

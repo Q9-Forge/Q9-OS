@@ -59,7 +59,6 @@ _Static_assert(offsetof(struct q9a_fork_params,params)==24, "fork entry register
 #define Q9A_SEND 48
 #define Q9A_SIGMASK 53
 #define Q9A_S_WAKE 1U
-#define Q9A_S_INT 3U
 #define Q9A_S_KILL 4U
 #define Q9A_S_HANGUP 5U
 #define Q9A_APROC 4
@@ -98,27 +97,11 @@ _Static_assert(offsetof(struct q9a_fork_params,params)==24, "fork entry register
 #define Q9A_MODULE_READ 0xF5
 #define Q9A_DIRECTORIES 0xF7
 #define Q9A_PATH_REPORT 0xFA
-#define Q9A_PATH_NEXT 0U
-#define Q9A_PATH_DETAIL 1U
-#define Q9A_PATH_LOCAL 2U
-/* One record per system path. DETAIL pages through its owners by PID. */
-struct q9a_path_info {
-    uint32_t system, mode, references, pid, locals;
-    char device[33], program[32];
-    uint8_t scf, echo, auto_lf, backspace, delete_line, uppercase, page, eor, eof;
-    uint8_t reserved[2];
-    uint32_t column;
-};
-_Static_assert(sizeof(struct q9a_path_info)==100, "path report ABI");
+#include "../../include/q9path_info.h"
 #define Q9A_DEVICE 0xF9
 /* x0 directory cursor (initially zero), x1 writable record.
  * Return the next cursor, zero at end or a negative OS error. */
-struct q9a_device_info {
-    char name[33], driver[32], manager[32];
-    uint8_t active, selector, reserved;
-    uint32_t paths, references, attachments;
-};
-_Static_assert(sizeof(struct q9a_device_info)==112, "device report ABI");
+#include "../../include/q9device_info.h"
 struct q9a_directories { char data[256], execution[256]; };
 #define Q9A_FREE 0
 #define Q9A_READY 1

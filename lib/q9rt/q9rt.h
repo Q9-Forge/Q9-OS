@@ -75,6 +75,7 @@ int32_t q9_create(const char *name, uint16_t mode, uint32_t perm);
 int32_t q9_close(uint32_t path);
 int32_t q9_dup(uint32_t path);
 int32_t q9_read(uint32_t path, void *buf, uint32_t count);
+int32_t q9_readprompt(uint32_t path, void *buf, uint32_t count);
 int32_t q9_readln(uint32_t path, void *buf, uint32_t count);
 int32_t q9_write(uint32_t path, const void *buf, uint32_t count);
 int32_t q9_writln(uint32_t path, const void *buf, uint32_t count);

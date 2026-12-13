@@ -23,7 +23,7 @@
 mod_entry:
     .long 0                             /* 0x00 port */
     .short 0                             /* 0x04 unit */
-    .short 256                           /* 0x06 pd_size (>= sizeof(Q9SCFX_PathDesc)) */
+    .short 704                           /* 0x06 pd_size (>= sizeof(Q9SCFX_PathDesc)) */
     .short 0                             /* 0x08 type: Q9_DT_SCF */
     .short 3                             /* 0x0A mode: read + write */
     .long str_fm - mod_start            /* 0x0C fm_name */
@@ -31,6 +31,7 @@ mod_entry:
     .short 1                             /* 0x14 dev_class: Q9_DC_SEQ */
     .short 0                             /* 0x16 reserved */
 
+#include "scf_options.inc"
 mod_name:
     .asciz "null"
 str_fm:
