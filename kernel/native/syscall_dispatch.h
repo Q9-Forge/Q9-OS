@@ -98,6 +98,24 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
 #include "syscalls/modules.inc"
 #include "syscalls/signals.inc"
 #include "syscalls/reports.inc"
+    case Q9A_ALIAS: {
+        char name[33],target[256];
+        if(!superuser(current->owner)) { f->x[0]=(uint64_t)-(int)Q9_ERR_PERMIT; break; }
+        if(!user_string(name,(const char *)a,sizeof name) ||
+           (b && !user_string(target,(const char *)b,sizeof target))) {
+            f->x[0]=(uint64_t)-225; break;
+        }
+        struct q9a_io_request request={.service=Q9A_ALIAS,.pid=current->pid,
+            .buffer=(uintptr_t)name,.argument=b?(uintptr_t)target:0};
+        f->x[0]=(uint64_t)io_service(&request);
+        break;
+    }
+    case Q9A_RDALST: {
+        if(!a || b>UINT32_MAX || !user_range((void *)a,b,1)) { f->x[0]=(uint64_t)-225; break; }
+        struct q9a_io_request request={.service=Q9A_RDALST,.pid=current->pid,.buffer=a,.count=b};
+        f->x[0]=(uint64_t)io_service(&request);
+        break;
+    }
     case Q9A_DIRECTORIES: {
         if(!b && user_range((void *)a,sizeof(struct q9a_directories),1)) {
             struct q9a_io_request r={.service=Q9A_DIRECTORIES,.pid=current->pid,.buffer=a,.count=sizeof(struct q9a_directories)};

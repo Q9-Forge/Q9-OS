@@ -108,7 +108,7 @@ def local_console(vm, work, graphics):
             assert b'Welcome to Q9-OS/x86 pure Q9 system!' in initial
             assert b'Q9-OS/x86 startup complete' in initial
             assert 0 not in initial
-            type_keys('m f r x backspace e e ret')
+            type_keys('b a d ctrl+c m f r x backspace e e ret')
             expect(b'Current total free RAM:')
             type_keys('e c h o spc shift+q 9 shift+2 ret')
             expect(b'Q9@' + b' ' * 77 + b'q9$ ')
@@ -165,6 +165,10 @@ def serial_console(vm):
     link.send(b'guest\r')
     link.wait(b'Password: ', 5)
     assert b'Logged in as guest' in exchange(vm, 'q9')
+    assert b'/dd  /r0' in exchange(vm, 'alias')
+    assert b'164' in exchange(vm, 'alias /dd /h0')
+    assert b'164' in exchange(vm, 'alias -d dd')
+    assert b'/dd  /r0' in exchange(vm, 'alias')
     assert b"can't set system time" in exchange(vm, 'setime 25 01 01 01 02 03')
     assert b'status 164' in exchange(vm, 'reboot')
     exchange(vm, 'exit')

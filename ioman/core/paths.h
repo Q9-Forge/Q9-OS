@@ -60,8 +60,7 @@ static inline void q9_inherit_paths(struct q9_paths child, struct q9_paths paren
 
 /* Resolve lexically without consulting init or host state. Multi-dot parent
    components clamp at the selected device root; filename case is preserved. */
-static inline int q9_resolve_disk(char out[256], const char *default_device,
-                                  const char *base, const char *input)
+static inline int q9_resolve(char out[256], const char *base, const char *input)
 {
     unsigned int used=0;
     if(!input || !*input) return -215;
@@ -89,15 +88,6 @@ static inline int q9_resolve_disk(char out[256], const char *default_device,
             }
             continue;
         }
-        /* Substitute only the first component. Store the physical path so
-           relative operations and inherited directories keep the same disk. */
-        if(!used && default_device && size==2 &&
-           (part[0]=='d'||part[0]=='D') && (part[1]=='d'||part[1]=='D')) {
-            if(default_device[0]!='/' || !default_device[1]) return -215;
-            part=default_device+1;
-            size=0;
-            while(part[size]) if(++size>31) return -215;
-        }
         if(used+size+1>=256) return -215;
         int device=!used;
         out[used++]='/';
@@ -112,10 +102,5 @@ static inline int q9_resolve_disk(char out[256], const char *default_device,
     }
     if(!used) return -215;
     out[used]=0; return 0;
-}
-
-static inline int q9_resolve(char out[256], const char *base, const char *input)
-{
-    return q9_resolve_disk(out,0,base,input);
 }
 #endif

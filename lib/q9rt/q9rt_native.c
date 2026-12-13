@@ -16,6 +16,20 @@ int32_t q9_dup(uint32_t path)
 { return (int32_t)call(Q9A_I_DUP,path,0).value; }
 int32_t q9_read(uint32_t path, void *buffer, uint32_t count)
 { return (int32_t)call3(Q9A_I_READ,path,(uintptr_t)buffer,count).value; }
+static void prompt_intercept(uint32_t code, uint32_t pending)
+{ (void)code; (void)pending; }
+
+static void prompt_handler(int enable)
+{ intercept(enable ? prompt_intercept : 0); }
+
+int32_t q9_readprompt(uint32_t path, void *buf, uint32_t count)
+{
+    prompt_handler(1);
+    int32_t n = q9_readln(path,buf,count);
+    prompt_handler(0);
+    return n;
+}
+
 int32_t q9_readln(uint32_t path, void *buffer, uint32_t count)
 { return (int32_t)call3(Q9A_I_READLN,path,(uintptr_t)buffer,count).value; }
 int32_t q9_write(uint32_t path, const void *buffer, uint32_t count)

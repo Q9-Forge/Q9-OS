@@ -84,12 +84,14 @@ CC="$cc" LD="$ld" OUT="$outdir/cmds" sh "$here/build_commands.sh"
 echo "=== [7/8] init + device descriptors (term, n0, pipe, disk) ==="
 asflags="--target=i386-unknown-none-elf -march=i386 -I$kernel -I$repo/kernel/core -I$repo/kernel/paramblock"
 
+python3 "$here/../common/scf_options.py" "$outdir/cfg/scf_options.inc"
+
 build_asm_mod() {
     name=$1
     src=$2
     extra=${3:-}
     # shellcheck disable=SC2086
-    "$cc" $asflags $extra -include "$here/image_defaults.h" -c "$src" -o "$outdir/cfg/$name.o"
+    "$cc" $asflags -I"$outdir/cfg" $extra -include "$here/image_defaults.h" -c "$src" -o "$outdir/cfg/$name.o"
     "$ld" -m elf_i386 --oformat=binary --image-base=0 -Ttext=0 -e mod_start \
         -o "$outdir/cfg/$name" "$outdir/cfg/$name.o"
     "$modfix" "$outdir/cfg/$name"

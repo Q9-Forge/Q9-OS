@@ -355,6 +355,15 @@ static int64_t device_reference(struct state *s,const struct q9a_io_request *r)
         name[n++]=ch;
     }
     if(n==1) return -215;
+    if(alias_lookup(s->path_aliases,name)) {
+        char expanded[256];
+        int error=resolve_path(s,expanded,0,name);
+        if(error) return error;
+        unsigned i=1;
+        while(expanded[i] && expanded[i]!='/') ++i;
+        if(expanded[i] || i>=sizeof(name)) return -215;
+        memcpy(name,expanded,i+1);
+    }
     struct console_device *c=console_named(s,name);
     for(unsigned i=0;!c && i<s->console_count;i++)
         if(s->consoles[i].attached && same_text(s->consoles[i].alias,name)) c=&s->consoles[i];

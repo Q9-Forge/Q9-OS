@@ -1,7 +1,7 @@
 /* Native SCF: descriptor-provided path/LU options, raw I/O and cooked subset. */
 #include "../../../include/q9errno.h"
 #include "../../../include/q9scf_native.h"
-#include "stream.h"
+#include "terminal.h"
 #include "../../../include/q9io_abi.h"
 struct path { unsigned int open, length, mode; unsigned char line[256]; struct q9a_scf_path_options options; };
 struct state {
@@ -16,8 +16,6 @@ struct state {
 };
 _Static_assert(sizeof(struct path) == 832, "descriptor path allocation size");
 _Static_assert(sizeof(struct state) <= Q9A_SCF_STATE_SIZE, "SCF state capacity");
-static void copy(void *destination, const void *source, size_t count)
-{ unsigned char *d = destination; const unsigned char *s = source; while (count--) *d++ = *s++; }
 static void byte(struct state *s, unsigned char c) { s->driver.write(s->driver.state, c); }
 /* Only WritLn uses staging. Echo and byte-only devices remain immediate. */
 struct output { struct state *state; unsigned used; int batch; };
@@ -35,32 +33,13 @@ static unsigned emit_byte(void *ctx, uint8_t c)
     }
     return 0;
 }
-static struct scf_stream stream_for(struct output *out, struct q9a_scf_path_options *o)
-{
-    return (struct scf_stream){
-        .eor = o->pd_eorch, .upper = o->pd_case, .auto_lf = o->pd_alf, .nulls = o->pd_nulls,
-        .echo = o->pd_echo, .backspace = o->pd_bspch, .erase = o->pd_backsp,
-        .erase_line = o->pd_delete, .bell = o->pd_bellch, .column = &o->pd_col,
-        .context = out, .emit = emit_byte
-    };
-}
-static enum scf_action mapped(const struct q9a_scf_path_options *o, unsigned c)
-{
-    if ((!c || c >= 32) && c != 127) return SCF_DATA;
-    const struct q9a_inmap *map = &o->pd_inmap[c == 127 ? 31 : c - 1];
-    if (map->type == Q9A_MAP_IGNORE) return SCF_IGNORE;
-    if (map->type != Q9A_MAP_EDIT) return SCF_DATA;
-    if (map->func_code == Q9A_EDIT_ENDOFILE) return o->pd_eofch ? SCF_EOF : SCF_IGNORE;
-    if (map->func_code == Q9A_EDIT_ENDOREC) return SCF_END;
-    return map->func_code == Q9A_EDIT_DELINE ? SCF_DELETE : SCF_BACK;
-}
 static int open_path(void *ctx, unsigned int path, unsigned int mode)
 {
     struct state *s = ctx;
     if (path >= 64 || s->paths[path].open || mode < 1 || mode > 3) return -Q9_ERR_BMODE;
     struct path *p = &s->paths[path];
     p->open = 1; p->mode = mode; p->length = 0;
-    copy(&p->options, &s->defaults, sizeof(p->options)); return 0;
+    scf_open_options(&p->options, &s->defaults, &s->unit); return 0;
 }
 static int deliver(struct path *p, unsigned char *out, unsigned int count)
 {
@@ -78,12 +57,11 @@ static int input_byte(void *ctx, enum scf_action *action)
     int c = s->driver.read(s->driver.state);
     if (c == Q9A_IO_EOF) return c;
     if (c < 0) return Q9A_IO_AGAIN;
-    if ((s->unit.v_intr && c == s->unit.v_intr) || (s->unit.v_quit && c == s->unit.v_quit)) {
+    c = scf_character(&source->path->options, c, action);
+    if (scf_signal(c)) {
         source->path->length = 0;
-        s->reader = 0;
-        return c == s->unit.v_intr ? Q9A_IO_INTR : Q9A_IO_QUIT;
+        s->reader = s->skip_lf = 0;
     }
-    if (action) *action = mapped(&source->path->options,c);
     return c;
 }
 static int read_path(void *ctx, unsigned int path, void *buffer, unsigned int count, int line)
@@ -108,7 +86,7 @@ static int read_path(void *ctx, unsigned int path, void *buffer, unsigned int co
     }
     if (p->length >= count || (p->length && p->line[p->length-1] == o->pd_eorch)) { s->reader=0; return deliver(p, out, count); }
     struct output sink = {s,0,0};
-    struct scf_stream stream = stream_for(&sink,o);
+    struct scf_stream stream = scf_stream_for(o,&sink,emit_byte);
     s->reader=path+1;
     int result = scf_input(&source,input_byte,&stream,&s->skip_lf,p->line,
                            &p->length,sizeof(p->line),count,1);
@@ -135,7 +113,7 @@ static int write_path(void *ctx, unsigned int path, const void *buffer, unsigned
         return (int)count;
     }
     struct output sink = {s,0,line && s->driver.write_span};
-    struct scf_stream stream = stream_for(&sink,&p->options);
+    struct scf_stream stream = scf_stream_for(&p->options,&sink,emit_byte);
     unsigned consumed;
     scf_output(&stream,bytes,count,line,&consumed);
     if (sink.used) s->driver.write_span(s->driver.state,s->output,sink.used);
@@ -174,18 +152,7 @@ static int set_status(void *ctx, unsigned int path, unsigned int code, const voi
     struct path *p = &s->paths[path];
     /* Do not change editing rules halfway through a pending line. */
     if (p->length) return -250;
-    struct q9a_scf_path_options candidate;
-    copy(&candidate, buffer, sizeof(candidate));
-    if (candidate.pd_eorch != p->options.pd_eorch) return -225; /* read-only EOR */
-    /* Column/error fields are runtime state; caller snapshots cannot overwrite them. */
-    candidate.pd_col = 0; candidate.pd_err = 0;
-    if (!q9a_scf_options_valid(&candidate, &s->unit)) return -225;
-    if (candidate.pd_eofch) {
-        const struct q9a_inmap *map = &candidate.pd_inmap[candidate.pd_eofch-1];
-        if (map->type != Q9A_MAP_EDIT || map->func_code != Q9A_EDIT_ENDOFILE) return -225;
-    }
-    candidate.pd_col = p->options.pd_col; candidate.pd_err = p->options.pd_err;
-    copy(&p->options, &candidate, sizeof(candidate)); return 0;
+    return scf_set_options(&p->options, &s->unit, buffer);
 }
 int q9a_scf_start(void *ctx, size_t size, const struct q9a_char_ops *driver,
     const struct q9a_scf_path_options *options, const struct q9a_scf_lu_options *unit, struct q9a_file_ops *ops)

@@ -18,7 +18,7 @@ out = root/'build/rfm-test'; out.mkdir(parents=True, exist_ok=True)
 # Test device attachment from a direct shell before sysgo opens /dd/CMDS.
 config=json.loads((root/'init/default.json').read_text());config['initial_program']='q9sh'
 config_path=out/'direct-shell.json';config_path.write_text(json.dumps(config))
-subprocess.run(['sh', str(root/'build.sh'), str(out)], check=True, env={**os.environ, 'Q9A_INIT_CONFIG':str(config_path),'Q9A_RFM_TEST': '1', 'Q9A_RESIDENT_COMMANDS': 'q9sh,dir,del,dump,echo,tmode,mdir,help,pwd,ident,probe,sleep,halt,version,spin'})
+subprocess.run(['sh', str(root/'build.sh'), str(out)], check=True, env={**os.environ, 'Q9A_INIT_CONFIG':str(config_path),'Q9A_RFM_TEST': '1', 'Q9A_RESIDENT_COMMANDS': 'q9sh,alias,dir,del,dump,echo,tmode,mdir,help,pwd,ident,probe,sleep,halt,version,spin'})
 with tempfile.TemporaryDirectory() as tmp:
     share = Path(tmp); (share/'DD').mkdir()
     payload = ''.join(f'RFM line {n:04d}: Q9 reads a real Mac file.\r\n' for n in range(180)).encode()
@@ -91,6 +91,12 @@ with tempfile.TemporaryDirectory() as tmp:
         expect(b'q9$ ', start)
         assert b'SCF line\r\n' in log[start:] and b'ignored' not in log[start:]
         assert b'SCF options: independent opens, inherited refs, dup, bounds and atomic rejection passed' in command('optcheck')
+        start = len(log)
+        qemu.stdin.write(b'bad\x03'); qemu.stdin.flush()
+        expect(b'q9$ ', start)
+        assert command('tmode intr=0 quit=0') == b''
+        assert b'intr=0x00 quit=0x00' in command('tmode')
+        assert command('tmode intr=3 quit=5') == b''
         initial = command('tmode')
         assert b'noupc bsb bsl echo lf' in initial and b'0x08=DELCHRL' in initial
         assert command('tmode noecho upc') == b''
@@ -131,6 +137,14 @@ with tempfile.TemporaryDirectory() as tmp:
             assert row[-2] == b'1', (component,row)
         assert b'rfmcat' not in attached
         assert b'Data/exec directory inheritance, independence, rollback and traversal passed' in command('optcheck directories')
+        assert b'/dd  /dw0' in command('alias')
+        assert command('alias /games /dd/subdir') == b''
+        assert command('alias /short /games') == b''
+        assert b'215' in command('alias /games /short')
+        assert command('chd /SHORT') == b'' and command('pwd') == b'/dw0/subdir\r\n'
+        assert command('chd /dd') == b''
+        assert command('alias -d short') == command('alias -d games') == b''
+        assert b'/games ' not in command('alias')
         assert command('pwd') == b'/dw0\r\n' and command('pwd -x') == b'/dw0\r\n'
         assert command('chd /dd/subdir') == b''
         assert command('pwd') == b'/dw0/subdir\r\n' and command('pwd -x') == b'/dw0\r\n'

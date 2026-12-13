@@ -38,6 +38,7 @@
 #include "q9ioman.h"
 #include "../core/paths.h"
 #include "q9io_abi.h"
+#include "q9k_osproc.h"
 #include "q9endian.h"
 #include "q9iosvc_32.h"
 #include "q9_port_frame.h"
@@ -1495,9 +1496,26 @@ uint32_t q9iox_service(Q9IOX_State *st, uint8_t *block, uint8_t *proc, void *fra
         return svc_cioproc(block, proc);
     case Q9_IO_IODEL:
         return svc_iodel(st, block);
-    case Q9_IO_ALIAS:
-        return q9iox_alias_define(st, (const char *)(uintptr_t)q9_getle32(block, Q9_IO_ALIAS_ALIAS_NAME),
-                                  (const char *)(uintptr_t)q9_getle32(block, Q9_IO_ALIAS_REAL_NAME));
+    case Q9_IO_ALIAS: {
+        const char *source=(const char *)(uintptr_t)q9_getle32(block,Q9_IO_ALIAS_ALIAS_NAME);
+        const char *target=(const char *)(uintptr_t)q9_getle32(block,Q9_IO_ALIAS_REAL_NAME);
+        if(!sys) {
+            const uint8_t *data=(const uint8_t *)(uintptr_t)q9_getle32(proc,OD_DATA);
+            if(!data || q9_getle32(data,Q9X_PDA_USER)) return Q9_ERR_PERMIT;
+            for(unsigned i=0;i<2;++i) {
+                const char *p=i?target:source;
+                if(!p) continue;
+                unsigned limit=i?256:33;
+                for(unsigned j=0;;++j) {
+                    if(j==limit) return Q9_ERR_BPNAM;
+                    unsigned rc=check_memory(proc,(uintptr_t)p+j,1,CHK_READ);
+                    if(rc) return rc;
+                    if(!p[j]) break;
+                }
+            }
+        }
+        return q9iox_alias_define(st,source,target);
+    }
     case Q9_IO_RDALST:
         return svc_rdalst(st, block, proc, sys);
     case Q9_IO_CONFIG:

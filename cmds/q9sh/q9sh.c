@@ -1333,7 +1333,16 @@ static void run_input(Q9SH_State *st, long path)
         if (st->tty != 0 && path == PATH_STDIN && st->prompt[0] != 0) {
             put(PATH_STDOUT, st->prompt);
         }
-        n = q9_readln(path, line, LINE_MAX - 1);
+#ifdef Q9SH_Q9_RUNTIME
+        if (st->tty && path == PATH_STDIN) {
+            n = q9_readprompt(path, line, LINE_MAX - 1);
+            if (n == -Q9_ERR_USIGP) {
+                put(PATH_STDOUT, "\r\n");
+                continue;
+            }
+        } else
+#endif
+            n = q9_readln(path, line, LINE_MAX - 1);
         if (n <= 0) {
             break;
         }

@@ -57,9 +57,20 @@ def test(out, path):
     guard = outside(path)
     with boot(path,image) as vm:
         check(vm,'pwd',b'/r0')
+        check(vm,'alias',b'/dd  /r0')
+        check(vm,'alias /app /dd/CMDS')
+        check(vm,'alias /more /app')
+        check(vm,'dir /MORE',b'mdir')
+        assert b'215' in exchange(vm,'alias /app /more')
+        check(vm,'dir /more',b'mdir')
+        check(vm,'alias -d more')
+        assert b'/more ' not in check(vm,'alias',b'/app  /dd/CMDS')
+        check(vm,'alias -d app')
         check(vm,'q9format '+str(GUID),b'FAT32 mounted')
         link = Link(vm.stdout.fileno(),vm.stdin.fileno())
+        before = check(vm,'tmode',b'intr=0x03 quit=0x05')
         sync(link,files[:-1]+[('SYS/q9ready',b'Q9')])
+        assert check(vm,'tmode') == before
     with boot(path,image) as vm:
         check(vm,'pwd',b'/r0')
         check(vm,'dir /h0',b'GAMES')
@@ -78,7 +89,9 @@ def test(out, path):
         for name, data in expected.items():
             encoded = bytes(int(field, 16) for field in data.split()[1:])
             check(vm, Path(name).name, encoded.replace(b'\r', b'\n'))
-        check(vm,'games',b'bayou')
+        assert b'kalah' in check(vm,'games',b'bayou')
+        for choice in ('k','p'):
+            check(vm, 'kalah\r'+choice+'\r2\r1\r1\r-1\r-1\rq', b'My Move')
         check(vm,'wwild')
         assert b'221' in exchange(vm,'echo missing >/w8')
         check(vm,'iniz w2 w3 w4 w5 w6 w7')

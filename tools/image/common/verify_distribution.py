@@ -66,11 +66,11 @@ def verify(target, entries, *, collection=False, options=(), selected=None):
         expected.update(PC_FILES)
     if collection:
         # Standalone SD builds have no dependency on Q9-Games.
-        from game_package import INTERPRETERS, validate_agi
+        from game_package import GAME_COMMANDS, validate_agi
         from stories import validate as validate_story
         from game_scripts import allgames, gamestack, menu
         from wildbits import themes
-        names.update(INTERPRETERS)
+        names.update(GAME_COMMANDS)
         if pi:
             if set(options)-PI_OPTIONS:
                 raise ValueError('Unknown Pi game option')

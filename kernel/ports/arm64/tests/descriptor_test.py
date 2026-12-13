@@ -138,6 +138,18 @@ int main(int argc, char **argv) {
         ops.read(state,0,bytes,sizeof(bytes),1)!=5 || memcmp(bytes,"next\r",5)) return 26;
     stream.offset=0; stream.input=(const unsigned char *)"\005"; stream.length=1;
     if (ops.read(state,0,bytes,sizeof(bytes),1)!=Q9A_IO_QUIT) return 27;
+    /* Save, raw, transfer every possible byte, then restore this open only. */
+    unsigned char binary[256], received[256];
+    for (unsigned i=0;i<256;++i) binary[i]=i;
+    if (ops.getstat(state,0,0,&before,sizeof before) || before.pd_intr!=3 || before.pd_quit!=5) return 38;
+    edit=before; edit.pd_intr=edit.pd_quit=edit.pd_echo=edit.pd_case=edit.pd_alf=0;
+    if (ops.setstat(state,0,0,&edit,sizeof edit)) return 39;
+    stream=(struct stream){.input=binary,.length=256};
+    if (ops.read(state,0,received,256,0)!=256 || memcmp(received,binary,256) || stream.used) return 40;
+    if (ops.getstat(state,2,0,&after,sizeof after) || after.pd_intr!=3 || after.pd_quit!=5) return 41;
+    if (ops.setstat(state,0,0,&before,sizeof before)) return 42;
+    stream=(struct stream){.input=binary+3,.length=1};
+    if (ops.read(state,0,received,1,0)!=Q9A_IO_INTR) return 43;
     /* Echo must still be immediate on a span-capable terminal. */
     stream=(struct stream){.input=(const unsigned char *)"a",.length=1};
     d.path.pd_echo=255; d.path.pd_alf=255; d.path.pd_nulls=2;

@@ -18,12 +18,14 @@ kernel_size=int(next(line.split()[0] for line in symbols.splitlines() if line.en
 next_offset=0x10000+kernel_size
 disk_commands=False
 
+run([sys.executable,ROOT/'tools/image/common/scf_options.py',OUT/'scf_options.inc'])
+
 def build(name,sources,kind=1,data=256,stack=4096,extra=(),config=False,platform=False,module=None):
  # name: build directory and image file; module: name in the module header (default: name)
  global next_offset
  offset=next_offset;base=0x400d0000+offset;dbase=0x3f400000+offset
  work=OUT/name;work.mkdir(exist_ok=True)
- flags=FLAGS+['-fno-jump-tables',*extra]
+ flags=FLAGS+['-I'+str(OUT),'-fno-jump-tables',*extra]
  canonical='-D__Q9_XTENSA__' in extra
  objects=[]
  if not config:

@@ -152,6 +152,31 @@ int32_t q9_read(uint32_t path, void *buf, uint32_t count)
     return err != 0U ? -(int32_t)err : (int32_t)q9_getle32(b, Q9_IO_READ_COUNT);
 }
 
+/* An intercept enters with a saved frame and returns via Q$RTE. */
+static void prompt_intercept(void)
+{
+    uint8_t block[Q9X_PB_MAXSIZE];
+    pb_init(block,sizeof(block),Q9_SVC_RTE,1,sizeof(block));
+    q9rt_syscall(block);
+    for (;;) {}
+}
+
+static void prompt_handler(int enable)
+{
+    uint8_t block[Q9X_PB_MAXSIZE];
+    pb_init(block,sizeof(block),Q9_SVC_ICPT,1,sizeof(block));
+    if (enable) q9_putle32(block,Q9X_ICPT_FUNCTION,(uintptr_t)prompt_intercept);
+    q9rt_syscall(block);
+}
+
+int32_t q9_readprompt(uint32_t path, void *buf, uint32_t count)
+{
+    prompt_handler(1);
+    int32_t n = q9_readln(path,buf,count);
+    prompt_handler(0);
+    return n;
+}
+
 int32_t q9_readln(uint32_t path, void *buf, uint32_t count)
 {
     uint8_t b[32];

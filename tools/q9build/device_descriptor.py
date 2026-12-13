@@ -25,15 +25,12 @@ def build_block_descriptor(config, module_sync=MODULE_SYNC):
     return seal(image)
 
 
-def build_descriptor(config, module_sync=MODULE_SYNC):
-    keys = {'name', 'manager', 'driver', 'port', 'irq', 'mode', 'baud', 'clock', 'path_options'}
-    if set(config) - {'logical_unit_options','bindings','window','candidates'} != keys: raise ValueError('invalid descriptor keys')
-    for field in ('name', 'manager', 'driver'):
-        if not isinstance(config[field], str) or not re.fullmatch('[a-z][a-z0-9]{0,30}', config[field]):
-            raise ValueError('descriptor module names must be lowercase')
-    for field, maximum in [('port', 2**64-1), ('irq', 1023), ('mode', 3), ('baud', 4_000_000), ('clock', 2**32-1)]:
-        minimum=0 if field!='mode' and config.get('bindings') else 1
-        if type(config[field]) is not int or not minimum <= config[field] <= maximum: raise ValueError('invalid '+field)
+def scf_options(config):
+    if config['path_options'] == 'console':
+        from pathlib import Path
+        import json
+        defaults = Path(__file__).resolve().parents[2]/'manager/scf/scf_common/console.json'
+        config = {**json.loads(defaults.read_text()), **{k:v for k,v in config.items() if k!='path_options'}}
     opts = config['path_options']
     fields = ['pd_eorch', 'pd_eofch', 'pd_tabch', 'pd_bellch', 'pd_bspch', 'pd_case', 'pd_backsp',
               'pd_delete', 'pd_echo', 'pd_alf', 'pd_pause', 'pd_insm', 'pd_nulls', 'pd_page', 'pd_tabsiz']
@@ -65,6 +62,19 @@ def build_descriptor(config, module_sync=MODULE_SYNC):
         if type(value) is not int or not 0 <= value <= 31: raise ValueError('invalid '+key)
         unit[offset] = value
     if unit[6] and unit[6] == unit[7]: raise ValueError('conflicting keyboard signals')
+    return path, unit
+
+
+def build_descriptor(config, module_sync=MODULE_SYNC):
+    keys = {'name', 'manager', 'driver', 'port', 'irq', 'mode', 'baud', 'clock', 'path_options'}
+    if set(config) - {'logical_unit_options','bindings','window','candidates'} != keys: raise ValueError('invalid descriptor keys')
+    for field in ('name', 'manager', 'driver'):
+        if not isinstance(config[field], str) or not re.fullmatch('[a-z][a-z0-9]{0,30}', config[field]):
+            raise ValueError('descriptor module names must be lowercase')
+    for field, maximum in [('port', 2**64-1), ('irq', 1023), ('mode', 3), ('baud', 4_000_000), ('clock', 2**32-1)]:
+        minimum=0 if field!='mode' and config.get('bindings') else 1
+        if type(config[field]) is not int or not minimum <= config[field] <= maximum: raise ValueError('invalid '+field)
+    path, unit = scf_options(config)
     # dd_com LP64 (32), scf_desc tail (8), native configuration extension (32).
     entry = 88; path_offset = entry+72; unit_offset = path_offset+len(path)
     image = bytearray(entry+72) + path + unit
