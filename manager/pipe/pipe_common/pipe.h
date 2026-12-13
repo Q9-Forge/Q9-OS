@@ -34,6 +34,9 @@ struct q9_pipe_ops {
 typedef int (*q9_pipe_init_fn)(void *,size_t,uint32_t,const struct q9_pipe_services *,struct q9_pipe_ops *);
 int q9_pipe_init(void *,size_t,uint32_t,const struct q9_pipe_services *,struct q9_pipe_ops *);
 /* Synchronous callers may sleep only after the job has been unlinked. */
+/* A binding whose I/O manager counts the images of a path itself (Q9_PD_LAST_CLOSE: no dup and
+ * no close callback until the last image goes) sets that count before every request. */
+int q9_pipe_users(void *, uint32_t path, uint32_t count);
 int q9_pipe_try(void *, struct q9_pipe_job *);
 void q9_pipe_discard_unused(void *);
 #endif

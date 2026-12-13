@@ -76,6 +76,16 @@ static const char *pipe_name(const char *path)
     return *path ? path + 1 : path;
 }
 
+/* The I/O manager counts the images of a pipe path itself (Q9_PD_LAST_CLOSE, set on open): a
+ * process that closes its copy of a path while another one waits in a read on it must not wait
+ * for the path lock, or the reader never sees end of file (a shell closing its end of a pipeline
+ * after the fork). The manager takes that count before every request instead of its own
+ * dup/close bookkeeping. */
+static void take_users(Q9PIPEX_State *st, Q9PIPEX_PathDesc *pd)
+{
+    (void)q9_pipe_users(st->manager, pd->endpoint, pd->com.open_count ? pd->com.open_count : 1U);
+}
+
 static unsigned transfer(Q9PIPEX_State *st, Q9PIPEX_PathDesc *pd, uint8_t *block, unsigned op)
 {
     int reading = op == Q9P_READ || op == Q9P_READLN;
@@ -90,6 +100,7 @@ static unsigned transfer(Q9PIPEX_State *st, Q9PIPEX_PathDesc *pd, uint8_t *block
         job.operation = op;
         job.count = size - progress;
         job.data = progress ? bytes + progress : bytes;
+        take_users(st, pd);
         int result = q9_pipe_try(st->manager, &job);
         progress += job.progress;
         if (result != Q9_PIPE_AGAIN) {
@@ -121,6 +132,7 @@ static unsigned pipe_getstat(Q9PIPEX_State *st, uint8_t *block, Q9PIPEX_PathDesc
         param[i] = 0U;
         return Q9_ERR_OK;
     }
+    take_users(st, pd);
     int result = st->ops.status(st->manager,pd->endpoint,code,0,0,0);
     if (result < 0) return (unsigned)-result;
     if (param && code != SS_EOF) q9_putle32(param,0,(uint32_t)result);
@@ -142,12 +154,17 @@ uint32_t q9pipex_dispatch(Q9PIPEX_State *st, uint32_t index, uint8_t *block, voi
         if (dev->intended_users == 1) q9_pipe_discard_unused(st->manager);
         return 0;
     }
-    if (index == Q9_FM_OPEN || index == Q9_FM_CREATE)
-        return -st->ops.open(st->manager,pipe_name((const char *)pd->com.name),pd->com.mode & 0x83U,&pd->endpoint);
+    if (index == Q9_FM_OPEN || index == Q9_FM_CREATE) {
+        int error = st->ops.open(st->manager,pipe_name((const char *)pd->com.name),pd->com.mode & 0x83U,&pd->endpoint);
+        if (!error) pd->com.state |= Q9_PD_LAST_CLOSE;
+        return -error;
+    }
     if (index == Q9_FM_DUP) return -st->ops.reference(st->manager,pd->endpoint,1);
-    if (index == Q9_FM_CLOSE)
-        return pd->com.open_count ? -st->ops.reference(st->manager,pd->endpoint,-1)
-                                  : -st->ops.close(st->manager,pd->endpoint);
+    if (index == Q9_FM_CLOSE) {
+        if (pd->com.open_count) return -st->ops.reference(st->manager,pd->endpoint,-1);
+        (void)q9_pipe_users(st->manager, pd->endpoint, 1U);   // the last image goes now
+        return -st->ops.close(st->manager,pd->endpoint);
+    }
     if (index == Q9_FM_READ) return transfer(st,pd,block,Q9P_READ);
     if (index == Q9_FM_READLN) return transfer(st,pd,block,Q9P_READLN);
     if (index == Q9_FM_WRITE) return transfer(st,pd,block,Q9P_WRITE);
