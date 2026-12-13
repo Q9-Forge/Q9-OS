@@ -1,19 +1,75 @@
 # Shared kernel code
 
-Portable kernel implementations live here. Each kernel build compiles the
-pieces that match its ABI and process model. The x86 directory keeps thin
-forwarding files for old build and test paths; those files contain no
-independent implementation.
+Make changes to portable behavior here. Some old ARM64 and x86 include
+paths still forward to these files for existing consumers.
 
-| Implementation | Ports using the same source |
-|---|---|
-| loader RAM handoff, CRC-24 update, error/configuration records, Q9 process/global layouts, arena, module validation/directory, strings, init reader | x86, ARM64, ESP32 |
-| formatter, 32-bit coldstart, process table/scheduler/task lifecycle, trap dispatch, debugger services, module loading, service dispatch, system-module startup, IRQ lists, events, locks, semaphores, alarms, information services and module-directory nodes | x86, ESP32 |
+| Shared source | Consumers | Responsibility |
+|---|---|---|
+| `module_bytes.h`, `module_format.h`, `crc24.h`, `module_format.py` | x86, ESP32, ARM64, RV64 | Little-endian header fields, parity and CRC-24. The port selects the sync word and loader checks. |
+| `q9k_module.c`, `q9k_moddir.c`, `q9k_arena.c`, `q9k_string.c`, `scheduler.h` | x86, ESP32, ARM64, RV64 | Module metadata, directory, memory arena, strings and bounded priority aging. |
+| `sources.txt` and `q9k_services.c` | x86, ESP32, ARM64, RV64 | Common kernel build list and typed services. |
+| `sources32.txt` and the listed C files | x86, ESP32 | Parameter-block kernel, including process lifecycle, traps, scheduler and system services. |
+| `modfix.c`, `module_header.inc`, `../../tools/image/common/` | x86, ESP32 | Host module finalization, assembly header and startup descriptors. |
+| `native/` | ARM64, RV64 | Native 64-bit kernel entry, process runtime, syscall dispatch, services, command runtime and execution ABI. |
+| `fdt/`, `init_module.py`, `device_descriptor.py` | ARM64, RV64 | Firmware memory discovery and native module builders. |
 
-The common 32-bit sources include `q9_port.h`, selected from the target include path.
-The shared trap-frame and port API live in `q9k_port_api.h`; x86 instructions and
-register operations remain in the x86 adapter. The `q9k_` prefix identifies shared Q9 kernel code; these modules contain no x86 instructions. ARM64 keeps its own process and scheduler model for its native
-64-bit ABI. Aligning that model with the shared implementation remains work.
+The parameter-block and native register interfaces have separate dispatch
+and process state. Put shared policy below those interfaces. Keep hardware
+access, context switches, trap instructions and register assignments in the
+ports. The 32-bit port supplies `q9_port.h` and implements `q9k_port_api.h`.
+The native ports supply `native_cpu.h`, `native_call.h` and architecture hooks.
+The legacy Q9X and Q9A prefixes remain in public types and functions.
+
+Shared IOMan path assignment and inheritance live in
+`ioman/ioman_common/paths.h`. Both SCF bindings use
+`manager/scf/scf_common/stream.h` for byte transfer, editing and output.
+Waiting, interrupts and partial record storage stay with each binding.
+Shared window commands live in `cmds/common/programs/`. The Pi and PC
+builders select demos from `tools/image/common/windows/`. The packaging
+helpers in `tools/image/common/procedures.py` write CR-terminated records.
+
+## Internal service interface
+
+All four kernel builds compile the files in `sources.txt`. Add portable
+implementations there. The parameter-block kernels also compile the files in
+`sources32.txt`. The public service numbers and binary layouts remain local
+to each ABI.
+
+The entry points in `q9k_services.h` take decoded values and kernel-owned
+objects. They return positive OS-9 error codes. The register binding negates
+errors on return. Each binding handles its own user address checks, translates owner
+credentials and updates its scheduler or descriptor state afterward.
+
+- Memory requests, whole-block returns and process cleanup share one block
+  representation. The caller chooses whether to clear a grant, request the
+  largest block or retry after reclaiming modules. A failed return preserves
+  the ownership record. The native binding cancels pending reads after a
+  successful return.
+- Module linking checks the requested type and optional language before
+  running the binding's access check and acquiring a directory reference.
+- Changing priority also resets age. Signal masking supports both the
+  saturating 16-bit level and the checked 32-bit level.
+- `q9k_sleep.h` converts fractional requests with 64-bit intermediates.
+  Parameter-block callers round up. Native callers round down and exclude
+  the current tick. The zero fractional request remains a one-tick request
+  for parameter blocks and indefinite for the native ABI.
+
+Process creation, waiting, signal delivery, module loading and unloading
+still depend on each runtime's process and module state.
+
+Run the cross-port checks from the repository root. The ARM64 integration
+tests also exercise the native bindings in QEMU. The module loading test
+needs a DriveWire server with typed RFM delete support (DriveWire
+`96757f5` or equivalent). Set `Q9A_DRIVEWIRE_SERVER` to its executable.
+
+```sh
+sh kernel/kernel_common/tests/run_services.sh
+python3 kernel/kernel_common/tests/module_format_test.py
+sh manager/tests/run_shared_io_tests.sh
+sh kernel/kernel_x86/tests/build_host_tests.sh
+```
+
+## Boot memory
 
 `boot_memory.h` defines the loader RAM handoff used by x86, ARM64, 68k and ESP32.
 It is byte encoded, big endian, and does not require stdint.h or 64-bit C arithmetic.

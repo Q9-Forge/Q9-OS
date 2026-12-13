@@ -45,7 +45,9 @@ m[96:104]=b'fixture\0';struct.pack_into('<II',m,128,0,32)
 struct.pack_into('<QQ',m,136,88,16);struct.pack_into('<I',m,160,0x12345678)
 # One code pointer at offset 0; one data pointer at offset 8; both lists terminate.
 struct.pack_into('<HHHHHHHHHH',m,168,0,1,0,0,0,0,1,8,0,0)
-fixtures={'good':(m,True)}
+biased=bytearray(m)
+struct.pack_into('<I',biased,0x44,16)
+fixtures={'good':(m,True),'data-bias':(biased,True)}
 for name,offset,fmt,value in [
     ('idata-header',0x34,'I',80),('idref-bounds',0x38,'I',400),
     ('init-overflow',132,'I',65),('init-offset-overflow',128,'I',65),
@@ -53,7 +55,7 @@ for name,offset,fmt,value in [
     ('duplicate-code-data',182,'H',0),('code-target',136,'Q',129),
     ('data-target',144,'Q',65),('oversized-group',170,'H',65535),
     ('missing-terminator',186,'H',1),('duplicate-within-list',170,'H',2),
-    ('data-bias',0x44,'I',1),('code-bias',0x48,'I',1),
+    ('data-bias-overflow',0x44,'I',65),('code-bias',0x48,'I',1),
     ('data-too-large',0x2c,'I',0x1000001)]:
     bad=bytearray(m);struct.pack_into('<'+fmt,bad,offset,value);fixtures[name]=(bad,False)
 for name,(data,valid) in fixtures.items():

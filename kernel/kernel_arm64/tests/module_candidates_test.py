@@ -43,5 +43,5 @@ int main(void) {
 }
 ''')
 subprocess.run([os.environ.get('Q9A_HOST_CC','cc'),'-std=c11','-Wall','-Wextra','-Werror',
- '-fsanitize=address,undefined','-g','-I'+str(root),'-I'+str(root.parent/'kernel_x86'),str(source),'-o',str(out/'check')],check=True)
+ '-fsanitize=address,undefined','-g','-I'+str(root),'-I'+str(root.parent/'kernel_common'),str(source),'-o',str(out/'check')],check=True)
 subprocess.run([str(out/'check')],check=True)

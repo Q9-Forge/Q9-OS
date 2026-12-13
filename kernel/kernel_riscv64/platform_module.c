@@ -1,5 +1,5 @@
 /* QEMU virt M-mode platform services exposed to the shared 64-bit kernel. */
-#include "../kernel_arm64/boot_environment.h"
+#include "../kernel_common/native/boot_environment.h"
 
 static void idle(void)
 {

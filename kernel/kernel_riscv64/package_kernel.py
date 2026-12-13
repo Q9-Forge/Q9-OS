@@ -8,7 +8,7 @@ import sys
 
 here = Path(__file__).resolve().parent
 repo = here.parents[1]
-sys.path.insert(0, str(repo / "kernel/kernel_arm64"))
+sys.path.insert(0, str(repo / "kernel/kernel_common"))
 from module_format import FORMAT_REVISION, RISCV_MODULE_SYNC, seal
 
 out = Path(sys.argv[1]).resolve()

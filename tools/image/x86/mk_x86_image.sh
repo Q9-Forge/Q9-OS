@@ -87,45 +87,45 @@ build_asm_mod() {
     src=$2
     extra=${3:-}
     # shellcheck disable=SC2086
-    "$cc" $asflags $extra -c "$src" -o "$outdir/cfg/$name.o"
+    "$cc" $asflags $extra -include "$here/image_defaults.h" -c "$src" -o "$outdir/cfg/$name.o"
     "$ld" -m elf_i386 --oformat=binary --image-base=0 -Ttext=0 -e mod_start \
         -o "$outdir/cfg/$name" "$outdir/cfg/$name.o"
     "$modfix" "$outdir/cfg/$name"
 }
 
 build_asm_mod reboot "$repo/cmds/x86/reboot.S"
-build_asm_mod init "$here/init.S" "-DQ9_INIT_RTC=\"rtcpc\" -DQ9X_SYSGO_PARAMS=\"$sysgo_params\""
+build_asm_mod init "$here/../common/init.S" "-DQ9_INIT_RTC=\"rtcpc\" -DQ9X_SYSGO_PARAMS=\"$sysgo_params\""
 build_asm_mod platform "$kernel/platform.S"
 CC="$cc" LD="$ld" sh "$here/build_module.sh" "$repo/driver/rtc/pc_x86" rtcpc "$outdir/rtcpc" "$modfix"
 if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
-    build_asm_mod term "$here/desc_term.S" '-DQ9_TERM_PORT=0xb8000 -DQ9_TERM_DRIVER="scpc"'
+    build_asm_mod term "$here/../common/desc_term.S" '-DQ9_TERM_PORT=0xb8000 -DQ9_TERM_DRIVER="scpc"'
     for n in 2 3 4; do
-        build_asm_mod "w$n" "$here/desc_term.S" "-DQ9_TERM_NAME=\"w$n\" -DQ9_TERM_PORT=0xb8000 -DQ9_TERM_DRIVER=\"scpc\" -DQ9_TERM_UNIT=$((n-1))"
+        build_asm_mod "w$n" "$here/../common/desc_term.S" "-DQ9_TERM_NAME=\"w$n\" -DQ9_TERM_PORT=0xb8000 -DQ9_TERM_DRIVER=\"scpc\" -DQ9_TERM_UNIT=$((n-1))"
     done
-    build_asm_mod t0 "$here/desc_term.S" '-DQ9_TERM_NAME="t0"'
+    build_asm_mod t0 "$here/../common/desc_term.S" '-DQ9_TERM_NAME="t0"'
     CC="$cc" LD="$ld" Q9X_PIC_ENTRY="$here/winman.S" sh "$here/build_module.sh" \
         "$repo/driver/video/winman" winman "$outdir/winman" "$modfix"
     CC="$cc" LD="$ld" sh "$repo/driver/scf/pc_x86/build.sh" "$outdir/scpc" "$modfix"
 else
-    build_asm_mod term "$here/desc_term.S"
+    build_asm_mod term "$here/../common/desc_term.S"
 fi
-build_asm_mod null "$here/desc_n0.S"
-build_asm_mod pipe "$here/desc_pipe.S"
+build_asm_mod null "$here/../common/desc_n0.S"
+build_asm_mod pipe "$here/../common/desc_pipe.S"
 if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
     # The BIOS loader places /dd between its own image and the boot stream.
-    build_asm_mod dd "$here/desc_dd.S" '-DQ9_DD_PORT=0x210000 -DQ9_DD_DRIVER="rbram"'
+    build_asm_mod dd "$here/../common/desc_dd.S" '-DQ9_DD_PORT=0x210000 -DQ9_DD_DRIVER="rbram"'
     CC="$cc" LD="$ld" sh "$here/build_module.sh" "$repo/driver/rbf/mapped" mapped "$outdir/ram" "$modfix" \
         -DQ9_MAPPED_SECTORS=4096 -DQ9_MAPPED_BASE=0x210000
     CC="$cc" LD="$ld" sh "$here/build_module.sh" "$repo/driver/rbf/ahci_pc" rbahci "$outdir/ahci" "$modfix"
     for n in 0 1 2 3 4 5; do
-        build_asm_mod "hd$n" "$here/desc_dd.S" "-DQ9_DD_NAME=\"hd$n\" -DQ9_DD_UNIT=$n -DQ9_DD_PORT=$((n+1)) -DQ9_DD_DRIVER=\"rbahci\" -DQ9_DD_MODE=1"
+        build_asm_mod "hd$n" "$here/../common/desc_dd.S" "-DQ9_DD_NAME=\"hd$n\" -DQ9_DD_UNIT=$n -DQ9_DD_PORT=$((n+1)) -DQ9_DD_DRIVER=\"rbahci\" -DQ9_DD_MODE=1"
     done
     CC="$cc" LD="$ld" sh "$repo/fileman/fatfm/service/build.sh" "$outdir/fatfm" "$modfix"
-    build_asm_mod ram "$here/desc_dd.S" '-DQ9_DD_NAME="ram" -DQ9_DD_PORT=0x210000 -DQ9_DD_UNIT=0 -DQ9_DD_DRIVER="rbram" -DQ9_DD_MODE=0x87'
-    build_asm_mod q9 "$here/desc_dd.S" '-DQ9_DD_NAME="q9" -DQ9_DD_FM="fatfm" -DQ9_DD_PORT=1 -DQ9_DD_UNIT=32 -DQ9_DD_DRIVER="rbahci" -DQ9_DD_MODE=0x87'
+    build_asm_mod ram "$here/../common/desc_dd.S" '-DQ9_DD_NAME="ram" -DQ9_DD_PORT=0x210000 -DQ9_DD_UNIT=0 -DQ9_DD_DRIVER="rbram" -DQ9_DD_MODE=0x87'
+    build_asm_mod q9 "$here/../common/desc_dd.S" '-DQ9_DD_NAME="q9" -DQ9_DD_FM="fatfm" -DQ9_DD_PORT=1 -DQ9_DD_UNIT=32 -DQ9_DD_DRIVER="rbahci" -DQ9_DD_MODE=0x87'
     cp "$outdir/ram/mapped" "$outdir/cfg/rbram"
 else
-    build_asm_mod dd "$here/desc_dd.S"
+    build_asm_mod dd "$here/../common/desc_dd.S"
 fi
 
 bootfile="$outdir/bootfile"
@@ -143,7 +143,7 @@ append_mod() {
 
 append_mod "$outdir/cfg/platform"    "kernel/kernel_x86/platform.S"
 append_mod "$outdir/rtcpc/rtcpc"    "driver/rtc/pc_x86"
-append_mod "$outdir/cfg/init"        "tools/image/x86/init.S"
+append_mod "$outdir/cfg/init"        "tools/image/common/init.S"
 append_mod "$outdir/ioman/ioman"     "ioman/ioman_x86"
 append_mod "$outdir/scf/scf"         "manager/scf/scf_x86"
 append_mod "$outdir/sc16550/sc16550" "driver/scf/sc16550_x86"
@@ -154,24 +154,24 @@ if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
     append_mod "$outdir/winman/winman" "driver/video/winman"
     append_mod "$outdir/scpc/scpc" "driver/scf/pc_x86"
     for n in 2 3 4; do
-        append_mod "$outdir/cfg/w$n" "tools/image/x86/desc_term.S"
+        append_mod "$outdir/cfg/w$n" "tools/image/common/desc_term.S"
     done
-    append_mod "$outdir/cfg/t0" "tools/image/x86/desc_term.S"
+    append_mod "$outdir/cfg/t0" "tools/image/common/desc_term.S"
     append_mod "$outdir/fatfm/fatfm" "fileman/fatfm"
-    append_mod "$outdir/cfg/ram" "tools/image/x86/desc_dd.S"
-    append_mod "$outdir/cfg/q9" "tools/image/x86/desc_dd.S"
+    append_mod "$outdir/cfg/ram" "tools/image/common/desc_dd.S"
+    append_mod "$outdir/cfg/q9" "tools/image/common/desc_dd.S"
     append_mod "$outdir/ahci/rbahci" "driver/block/ahci"
     for n in 0 1 2 3 4 5; do
-        append_mod "$outdir/cfg/hd$n" "tools/image/x86/desc_dd.S"
+        append_mod "$outdir/cfg/hd$n" "tools/image/common/desc_dd.S"
     done
     append_mod "$outdir/cfg/rbram" "driver/rbf/mapped"
 else
     append_mod "$outdir/rbata/rbata" "driver/rbf/ata_x86"
 fi
-append_mod "$outdir/cfg/term"        "tools/image/x86/desc_term.S"
-append_mod "$outdir/cfg/null"          "tools/image/x86/desc_n0.S"
-append_mod "$outdir/cfg/pipe"        "tools/image/x86/desc_pipe.S"
-append_mod "$outdir/cfg/dd"          "tools/image/x86/desc_dd.S"
+append_mod "$outdir/cfg/term"        "tools/image/common/desc_term.S"
+append_mod "$outdir/cfg/null"          "tools/image/common/desc_n0.S"
+append_mod "$outdir/cfg/pipe"        "tools/image/common/desc_pipe.S"
+append_mod "$outdir/cfg/dd"          "tools/image/common/desc_dd.S"
 append_mod "$outdir/cmds/sysgo"      "cmds/common/sysgo.c"
 cat "$outdir/kernel/kernel.mod" "$bootfile" > "$outdir/q9boot"
 CC="$cc" LD="$ld" sh "$kernel/q9boot/build.sh" "$outdir"

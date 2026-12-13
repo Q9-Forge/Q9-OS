@@ -34,9 +34,6 @@
 #include "q9k_sysglob.h"
 
 #define EXC_FRAME_SIZE 0x14U    /* bytes an exception routine finds on its stack */
-#define SIGMASK_UP     1U       /* Q$Sigmask: one level more */
-#define SIGMASK_DOWN   0xFFFFFFFFU /* Q$Sigmask: one level less (-1) */
-#define SIGMASK_MAX    0xFFFFU  /* highest Q$Sigmask level */
 
 /* Ring 0 stack of a user-state process (16 KiB); file managers such as
  * SPF nest deeply and need that much. */
@@ -669,12 +666,7 @@ uint32_t Q9X_TaskChain(Q9X_ModDirEntry *entry, uint16_t priority,
     for (i = 0U; i < Q9X_PROC_TRAPS; ++i)
         Q9X_SvcTrapRelease(p, i, 0);
     (void)Q9X_ArenaFree(&Q9X_g.arena, p->memory, p->memory_size);
-    for (i = 0U; i < Q9X_PROC_MEMBLOCKS; ++i) {
-        if (p->blocks[i].address != NULL)
-            (void)Q9X_ArenaFree(&Q9X_g.arena, p->blocks[i].address,
-                                p->blocks[i].size);
-        p->blocks[i].address = NULL;
-    }
+    q9_release_memory((Q9_Memory){&Q9X_g.arena,p->blocks,Q9X_PROC_MEMBLOCKS,NULL});
     if (p->module_entry != NULL)
         (void)Q9X_ModDirUnlink(&Q9X_g.moddir,
                                (Q9X_ModDirEntry *)p->module_entry);
@@ -972,13 +964,7 @@ void Q9X_TaskReap(void)
         (void)Q9X_ArenaFree(&Q9X_g.arena, dead->memory, dead->memory_size);
     if (dead->kstack != NULL)
         (void)Q9X_ArenaFree(&Q9X_g.arena, dead->kstack, dead->kstack_size);
-    for (i = 0U; i < Q9X_PROC_MEMBLOCKS; ++i) {
-        /* System memory the process requested and never returned. */
-        if (dead->blocks[i].address != NULL)
-            (void)Q9X_ArenaFree(&Q9X_g.arena, dead->blocks[i].address,
-                                dead->blocks[i].size);
-        dead->blocks[i].address = NULL;
-    }
+    q9_release_memory((Q9_Memory){&Q9X_g.arena,dead->blocks,Q9X_PROC_MEMBLOCKS,NULL});
     if (dead->module_entry != NULL)
         (void)Q9X_ModDirUnlink(&Q9X_g.moddir,
                                (Q9X_ModDirEntry *)dead->module_entry);
@@ -1549,14 +1535,10 @@ uint32_t Q9X_TaskSignalMask(uint32_t mode)
 {
     Q9X_Process *current = Q9X_g.sched.current;
 
-    if (mode == 0U)
-        current->sig_mask = 0U;
-    else if (mode == SIGMASK_UP && current->sig_mask != SIGMASK_MAX)
-        ++current->sig_mask;
-    else if (mode == SIGMASK_DOWN && current->sig_mask != 0U)
-        --current->sig_mask;
-    else if (mode != SIGMASK_UP && mode != SIGMASK_DOWN)
-        return Q9_ERR_PARAM;
+    uint32_t level = current->sig_mask;
+    uint32_t error = q9_signal_mask(&level, mode, UINT16_MAX, 1);
+    if (error) return error;
+    current->sig_mask = (uint16_t)level;
     if (current->os_desc != NULL)
         Q9X_PbPut16(current->os_desc, Q9X_OD_SIG_MASK, current->sig_mask);
     return Q9_ERR_OK;

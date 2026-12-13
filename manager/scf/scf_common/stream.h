@@ -79,4 +79,23 @@ static inline enum scf_result scf_edit(const struct scf_stream *s, uint8_t c,
     if (s->echo) scf_cooked(s,c);
     return c == s->eor || *length >= requested ? SCF_RECORD : SCF_MORE;
 }
+
+/* Negative input results belong to the binding (wait, EOF or signal).
+ * A null stream means binary input. Never map or echo raw bytes. */
+static inline int scf_input(void *ctx, int (*next)(void *, enum scf_action *),
+    const struct scf_stream *stream, uint8_t *skip_lf, uint8_t *buf,
+    unsigned *length, unsigned capacity, unsigned requested, int reserve_eor)
+{
+    while (*length < requested) {
+        enum scf_action action = SCF_DATA;
+        int c = next(ctx,stream ? &action : 0);
+        if (c < 0) return c;
+        if (!stream) {
+            if (*length >= capacity) break;
+            buf[(*length)++] = (uint8_t)c;
+        } else if (scf_edit(stream,c,action,skip_lf,buf,length,capacity,
+                            requested,reserve_eor) != SCF_MORE) break;
+    }
+    return 0;
+}
 #endif

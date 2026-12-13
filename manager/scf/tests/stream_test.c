@@ -9,6 +9,14 @@ static unsigned emit(void *ctx, uint8_t byte)
     out->bytes[out->count++]=byte;
     return 0;
 }
+static int next(void *ctx, enum scf_action *action)
+{
+    const int **cursor = ctx;
+    int c = *(*cursor)++;
+    if (action && (c == 13 || c == 10)) *action = SCF_END;
+    return c;
+}
+
 int main(void)
 {
     struct sink out={0};
@@ -40,5 +48,18 @@ int main(void)
     assert(edit(10,SCF_END)==SCF_MORE && len==0);
     assert(edit('e',SCF_DATA)==SCF_MORE);
     assert(edit(21,SCF_DELETE)==SCF_MORE && len==0);
+    const int events[] = {'a',-256,13,10,'b',13,0,255,-1,-257};
+    const int *cursor = events;
+    assert(scf_input(&cursor,next,&s,&skip,line,&len,3,3,1)==-256);
+    assert(len==1 && line[0]=='A');
+    assert(!scf_input(&cursor,next,&s,&skip,line,&len,3,3,1));
+    assert(len==2 && line[1]==13);
+    len=0;
+    assert(!scf_input(&cursor,next,&s,&skip,line,&len,3,3,1));
+    assert(len==2 && !memcmp(line,"B\r",2));
+    len=0;
+    assert(scf_input(&cursor,next,0,0,line,&len,3,3,0)==-1);
+    assert(len==2 && line[0]==0 && line[1]==255);
+    assert(scf_input(&cursor,next,0,0,line,&len,3,3,0)==-257);
     return 0;
 }

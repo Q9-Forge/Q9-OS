@@ -183,6 +183,17 @@ static uint32_t scf_open(Q9SCFX_PathDesc *pd)
 }
 
 //-------------------------------------------------------------------------------------------------
+struct scf_source { Q9SCFX_PathDesc *pd; Q9_ScfDrvDispatch *drv; };
+
+static int input_byte(void *ctx, enum scf_action *action)
+{
+    struct scf_source *source = ctx;
+    Q9_DevList *dev = source->pd->com.dev;
+    int c = source->drv->read_byte((void *)(uintptr_t)dev->drv_globals, dev);
+    if (c >= 0 && action) *action = mapped(source->pd,c);
+    return c;
+}
+
 // Function:     scf_read
 // Description:  Binary read (Q$Read): read up to count bytes without line editing.
 // Parameter:    uint8_t *block                   Q9_IO_READ parameter block
@@ -201,22 +212,13 @@ static uint32_t scf_read(uint8_t *block, Q9SCFX_PathDesc *pd)
         return ERR_BMODE;
     if (drv == 0 || drv->read_byte == 0)
         return ERR_UNKSVC;
-    while (got < want) {
-        int32_t c = drv->read_byte((void *)(uintptr_t)dev->drv_globals, dev);
-        if (c == Q9_SCFDRV_EOF) {
-            q9_putle32(block, Q9_IO_READ_COUNT, got);
-            return got == 0U ? ERR_EOF : ERR_OK;
-        }
-        if (c == Q9_SCFDRV_AGAIN) {
-            if (got > 0U)
-                break;
-            (void)sleep_tick();
-            continue;
-        }
-        buf[got++] = (uint8_t)c;
-    }
+    struct scf_source source = {pd,drv};
+    int result;
+    while ((result = scf_input(&source,input_byte,0,0,buf,&got,want,want,0))
+           == Q9_SCFDRV_AGAIN && !got)
+        (void)sleep_tick();
     q9_putle32(block, Q9_IO_READ_COUNT, got);
-    return ERR_OK;
+    return !got && result == Q9_SCFDRV_EOF ? ERR_EOF : ERR_OK;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -245,16 +247,10 @@ static uint32_t scf_readln(uint8_t *block, Q9SCFX_PathDesc *pd)
     }
 
     struct scf_stream stream = stream_for(pd, drv);
-    for (;;) {
-        int32_t c = drv->read_byte((void *)(uintptr_t)dev->drv_globals, dev);
-        if (c == Q9_SCFDRV_AGAIN) {
-            (void)sleep_tick();
-            continue;
-        }
-        if (c == Q9_SCFDRV_EOF) break;
-        if (scf_edit(&stream, c, mapped(pd,c), &pd->skip_lf, buf, &got, want, want, 0) != SCF_MORE)
-            break;
-    }
+    struct scf_source source = {pd,drv};
+    while (scf_input(&source,input_byte,&stream,&pd->skip_lf,buf,&got,want,want,0)
+           == Q9_SCFDRV_AGAIN)
+        (void)sleep_tick();
     q9_putle32(block, Q9_IO_READLN_COUNT, got);
     return got ? ERR_OK : ERR_EOF;
 }

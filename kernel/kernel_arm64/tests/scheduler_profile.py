@@ -9,7 +9,7 @@ import os,subprocess
 root=Path(__file__).resolve().parents[1]
 out=root/'build/scheduler-profile';out.mkdir(parents=True,exist_ok=True)
 baseline=subprocess.check_output(['git','show','0a9d505:kernel/kernel_arm64/process_queue.h'],cwd=root,text=True)
-current=(root/'process_queue.h').read_text()
+current=(root.parent/'kernel_common/native/process_queue.h').read_text()
 program=r'''
 #include <assert.h>
 #include <stdio.h>
@@ -64,7 +64,7 @@ def run(name,code):
     code=code.replace('if(may_run(other) &&', 'if((priority_visits++,may_run(other)) &&')
     (folder/'queue.h').write_text(code);(folder/'check.c').write_text(program)
     subprocess.run([os.environ.get('Q9A_HOST_CC','cc'),'-std=c11','-Wall','-Wextra','-Werror','-O2',
-     '-fsanitize=address,undefined','-g','-I'+str(root),'-I'+str(root.parent/'kernel_x86'),
+     '-fsanitize=address,undefined','-g','-I'+str(root),'-I'+str(root.parent/'kernel_common'),
      str(folder/'check.c'),'-o',str(folder/'check')],check=True)
     return [list(map(int,line.split())) for line in subprocess.check_output([str(folder/'check')],text=True).splitlines()]
 before=run('baseline',baseline);after=run('current',current)

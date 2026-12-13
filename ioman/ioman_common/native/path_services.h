@@ -177,8 +177,9 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
         uint16_t system;
         if (r->service == Q9A_I_DUP) {
             if(p->pending && p->pending->operation==Q9R_CLOSE) return -250;
-            if (!q9_system_path(process_table(p),r->path)) return -201;
-            system = p->paths[r->path];pipe_reference(s,system,1);
+            uint32_t id = q9_system_path(process_table(p),r->path);
+            int error = q9_retain_slot(process_table(p),local,id,s,retain_path);
+            return error ? -error : (int)local;
         } else {
             uint64_t allowed = 3 | Q9A_MODE_EXEC | Q9A_MODE_SHARE | (r->service == Q9A_I_CREATE ?
                 Q9A_MODE_EXCL | Q9A_MODE_APPEND | Q9A_MODE_SIZE : Q9A_MODE_DIR);

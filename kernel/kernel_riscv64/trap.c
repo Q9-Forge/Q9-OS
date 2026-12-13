@@ -1,5 +1,5 @@
 /* Translate the RV64 machine trap CSRs into the shared 64-bit runtime path. */
-#include "../kernel_arm64/process.h"
+#include "../kernel_common/native/process.h"
 
 extern struct frame *q9a_exception(struct frame *,uint64_t);
 extern struct frame *q9a_interrupt(struct frame *);

@@ -9,7 +9,7 @@ with tempfile.TemporaryDirectory() as tmp:
         '-fsanitize=address,undefined','-I'+str(here),here/'tests/usb/windows_test.c',
         drivers/'video/pi400/framebuffer.c',drivers/'usb/host/keyboard.c',drivers/'usb/host/bus.c',
         '-o',exe],check=True)
-    scripts=here/'pi400/native/windows'
+    scripts=here.parents[1]/'tools/image/common/windows'
     staged=Path(sys.argv[1])/'rootfs/DD/SCRIPTS' if len(sys.argv)>1 else scripts
     names=sorted(p.name for p in scripts.glob('w*'))
     names.remove('wreset')

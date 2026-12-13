@@ -1098,6 +1098,15 @@ static uint32_t svc_path_op(Q9IOX_State *st, uint8_t *block, uint8_t *proc, uint
 }
 
 //-------------------------------------------------------------------------------------------------
+struct retain_context { Q9IOX_State *state; uint32_t caller; int privileged; };
+
+static int retain_path(void *context, uint32_t sys)
+{
+    struct retain_context *ctx = context;
+    if (sys >= Q9IOX_MAX_PATHS || !ctx->state->paths[sys]) return ERR_BPNUM;
+    return dup_image(ctx->state->paths[sys],ctx->caller,ctx->privileged);
+}
+
 // Function:     svc_dup
 // Description:  Q$Dup: a second local path number for an open path. Edition 1 takes the lowest
 //               free number, edition 2 the wanted one (a path open there is closed first). A
@@ -1142,13 +1151,9 @@ static uint32_t svc_dup(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int sys)
         if (local >= local_count(iop))
             return ERR_PTHFUL;
     }
-    {
-        uint32_t error = dup_image(pd, q9_getle32(proc, OD_ID), 0);
-
-        if (error != ERR_OK)
-            return error;
-    }
-    *local_slot(iop, local) = pd->id;
+    struct retain_context ctx = {st,q9_getle32(proc, OD_ID),0};
+    int error = q9_retain_slot(process_table(iop),local,pd->id,&ctx,retain_path);
+    if (error) return error;
     q9_putle32(block, Q9_IO_DUP_NEW_PATH, local);
     return ERR_OK;
 }
@@ -1353,15 +1358,6 @@ static uint32_t svc_config(uint8_t *block, uint8_t *proc)
 }
 
 //-------------------------------------------------------------------------------------------------
-struct fork_context { Q9IOX_State *state; uint32_t caller; };
-
-static int retain_path(void *context, uint32_t sys)
-{
-    struct fork_context *fork = context;
-    if (sys >= Q9IOX_MAX_PATHS || !fork->state->paths[sys]) return ERR_BPNUM;
-    return dup_image(fork->state->paths[sys],fork->caller,1);
-}
-
 // Function:     svc_iofork
 // Description:  Q$IOFork: give a new process its I/O process descriptor and let it inherit the
 //               first paths of its parent and its default directories (each a further image,
@@ -1378,7 +1374,7 @@ static uint32_t svc_iofork(Q9IOX_State *st, uint8_t *block, uint8_t *proc)
     uint32_t count = q9_getle32(block, Q9_IO_IOFORK_PATHS);
     uint32_t me = q9_getle32(proc, OD_ID);
     Q9_IoProc *iop, *piop;
-    struct fork_context fork = {st,me};
+    struct retain_context fork = {st,me,1};
 
 
     if (child == 0)

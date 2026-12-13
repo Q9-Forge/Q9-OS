@@ -1,5 +1,4 @@
 import os,subprocess,sys
-from seal import seal_crc
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent
 OUT=ROOT/'build'
@@ -12,7 +11,6 @@ kernel=OUT/'kernel.bin'
 run(prefix+'objcopy','-O','binary','--only-section=.kernel_iram',OUT/'kernel.elf',OUT/'kernel-iram.bin')
 kernel.write_bytes(kernel.read_bytes()+(OUT/'kernel-iram.bin').read_bytes())
 run(OUT/'modfix',kernel)
-seal_crc(kernel)
 flash=bytearray(b'\xff'*(4*1024*1024))
 loader=(OUT/'loader.bin').read_bytes()
 if 0x1000+len(loader)>0x10000:raise ValueError('loader exceeds reserved flash')

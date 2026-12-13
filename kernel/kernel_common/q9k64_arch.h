@@ -16,5 +16,8 @@ void q9k64_publish_code(const void *address, size_t size);
 void q9k64_set_exception_vector(uintptr_t address);
 void q9k64_fault_read(struct q9k64_fault_state *state);
 void q9k64_idle(void);
+#ifdef Q9A_TEST
+void q9k64_test_finish(unsigned int result) __attribute__((noreturn));
+#endif
 void q9k64_halt(void) __attribute__((noreturn));
 #endif

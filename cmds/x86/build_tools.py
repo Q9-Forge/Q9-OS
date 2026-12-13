@@ -7,7 +7,7 @@ out=Path(sys.argv[1]).resolve();out.mkdir(parents=True,exist_ok=True)
 tools=Path(os.environ.get('Q9_TOOLS_ROOT',root.parent/'Q9-Tools')).resolve()
 cc=os.environ.get('CC','clang');ld=os.environ.get('LD','ld.lld')
 manifest=json.loads((tools/'ports/common/commands.json').read_text())
-flags=['--target=i386-unknown-none-elf','-march=i386','-std=c11','-Os','-ffreestanding','-fno-builtin','-fpie','-fvisibility=hidden','-fno-jump-tables','-fno-stack-protector','-fno-asynchronous-unwind-tables','-ffunction-sections','-fdata-sections','-mgeneral-regs-only','-Wall','-Wextra','-Werror','-D__Q9_X86__',*[f'-I{p}' for p in [tools/'ports/x86/include',tools/'ports/common/include',tools/'ports/arm64/include',root/'kernel/kernel_arm64',root/'kernel/kernel_x86',root/'kernel/kernel_common',root/'include',root/'cmds/x86',root/'cmds/common']]]
+flags=['--target=i386-unknown-none-elf','-march=i386','-std=c11','-Os','-ffreestanding','-fno-builtin','-fpie','-fvisibility=hidden','-fno-jump-tables','-fno-stack-protector','-fno-asynchronous-unwind-tables','-ffunction-sections','-fdata-sections','-mgeneral-regs-only','-Wall','-Wextra','-Werror','-D__Q9_X86__',*[f'-I{p}' for p in [tools/'ports/x86/include',tools/'ports/common/include',tools/'ports/arm64/include',root/'kernel/kernel_common/native',root/'kernel/kernel_x86',root/'kernel/kernel_common',root/'include',root/'cmds/x86',root/'cmds/common']]]
 def run(args):subprocess.run([str(a) for a in args],check=True)
 def compile(source,name,extra=()):
  obj=out/(name+'.o');run([cc,*flags,*extra,'-c',source,'-o',obj]);return obj
@@ -26,6 +26,3 @@ for name,item in manifest.items():
  if re.search(r'R_386_(32|RELATIVE|GLOB_DAT|JUMP_SLOT|GOT32|GOT32X)\s',relocs):raise SystemExit(name+': unsupported absolute/GOT relocation')
  run(['llvm-objcopy','-O','binary','--only-section=.text',elf,out/name])
  run([out/'q9x86_modfix',out/name])
- sys.path.insert(0,str(root/'kernel/kernel_esp32'))
- from seal import seal_crc
- seal_crc(out/name)

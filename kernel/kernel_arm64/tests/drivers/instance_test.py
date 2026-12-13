@@ -7,7 +7,7 @@ from shared_module import build_shared
 from module_format import seal
 cc=os.environ.get('Q9A_CC') or subprocess.check_output(['xcrun','--find','clang'],text=True).strip()
 flags=['--target=aarch64-none-elf','-mcpu=cortex-a72','-O2','-ffreestanding','-fno-builtin','-fno-stack-protector',
-       '-DQ9X_MODULE_SYNC=0xff79U','-mgeneral-regs-only','-mstrict-align','-ffixed-x28','-I'+str(here),'-I'+str(here.parent/'kernel_x86')]
+       '-DQ9X_MODULE_SYNC=0xff79U','-mgeneral-regs-only','-mstrict-align','-ffixed-x28','-I'+str(here),'-I'+str(here.parent/'kernel_common')]
 with tempfile.TemporaryDirectory(prefix='q9-driver-') as temp:
     out=Path(temp)
     def compile(source,name,extra=()):

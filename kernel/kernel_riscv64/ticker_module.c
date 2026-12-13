@@ -1,5 +1,5 @@
 /* QEMU virt CLINT machine timer. The shared kernel owns interrupt dispatch. */
-#include "../kernel_arm64/system.h"
+#include "../kernel_common/native/system.h"
 
 #define Q9R_MTIMECMP ((volatile uint64_t *)(uintptr_t)UINT64_C(0x02004000))
 

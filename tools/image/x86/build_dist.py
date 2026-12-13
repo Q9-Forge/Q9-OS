@@ -8,11 +8,12 @@ import sys
 root = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(root/'cmds/x86'))
 from private import build, tools
+sys.path.insert(0, str(root/'tools/image/common'))
+from procedures import WINDOW_SCRIPTS, procedure, select_font
 
 def stage(out):
     dist = out/'dist'
     games = Path(os.getenv('Q9_GAMES_ROOT', root.parent/'Q9-Games')).resolve()
-    native = root/'kernel/kernel_arm64/pi400/native/windows'
     fonts = root/'driver/video/winman/fonts'
     for name in ('CMDS','GAMES','SCRIPTS','SYS/FONTS'):
         (dist/name).mkdir(parents=True, exist_ok=True)
@@ -31,8 +32,7 @@ def stage(out):
     link(out/'cfg/reboot','CMDS/reboot')
     link(out/'q9boot','q9boot')
     for name in ('window','display','gplist'):
-        build(name,[root/f'kernel/kernel_arm64/programs/{name}.c'],out,dist/'CMDS',
-              ['-include','programs/user.h'],native=True)
+        build(name,[root/f'cmds/common/programs/{name}.c'],out,dist/'CMDS',native=True)
     for name in ('iniz','deiniz'):
         build(name,[root/'cmds/common/devinit.c'],out,dist/'CMDS',
               ['-DDEINIT='+str(int(name=='deiniz'))],native=True)
@@ -56,11 +56,10 @@ def stage(out):
         target = dist/'SCRIPTS'/name
         if target.is_symlink():
             target.unlink()
-        target.write_bytes(('\r'.join((native/name).read_text().splitlines())+'\r').encode())
+        target.write_bytes(procedure(WINDOW_SCRIPTS/name))
     for group,name in enumerate(('console','jet','plex','vt323'),200):
         link(fonts/(name+'.fnt'),'SYS/FONTS/'+name+'.fnt')
-        (dist/'SCRIPTS'/('f'+name)).write_bytes(
-            f'merge /dd/SYS/FONTS/{name}.fnt\rdisplay 1b 3a {group:02x} 00\r'.encode())
+        (dist/'SCRIPTS'/('f'+name)).write_bytes(select_font(name,group))
     (dist/'startup').write_bytes(b'merge /dd/SYS/FONTS/console.fnt >/term\rlist /dd/SYS/motd\rdate\rq9sh <>>>/t0 &\r')
     (dist/'SYS/motd').write_bytes(b'Q9-OS/x86   /dd SATA    /ram recovery    /term PC    /t0 COM1\r')
     (dist/'SYS/q9ready').write_bytes(b'Q9ROOT1\r')

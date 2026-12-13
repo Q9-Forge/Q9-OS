@@ -68,6 +68,22 @@ static int deliver(struct path *p, unsigned char *out, unsigned int count)
     for (unsigned int i = n; i < p->length; i++) p->line[i-n] = p->line[i];
     p->length -= n; return (int)n;
 }
+struct scf_source { struct state *state; struct path *path; };
+
+static int input_byte(void *ctx, enum scf_action *action)
+{
+    struct scf_source *source = ctx;
+    struct state *s = source->state;
+    int c = s->driver.read(s->driver.state);
+    if (c < 0) return Q9A_IO_AGAIN;
+    if ((s->unit.v_intr && c == s->unit.v_intr) || (s->unit.v_quit && c == s->unit.v_quit)) {
+        source->path->length = 0;
+        s->reader = 0;
+        return c == s->unit.v_intr ? Q9A_IO_INTR : Q9A_IO_QUIT;
+    }
+    if (action) *action = mapped(&source->path->options,c);
+    return c;
+}
 static int read_path(void *ctx, unsigned int path, void *buffer, unsigned int count, int line)
 {
     struct state *s = ctx;
@@ -82,33 +98,21 @@ static int read_path(void *ctx, unsigned int path, void *buffer, unsigned int co
         s->redraw[path] = 0;
         if (line && o->pd_echo) for (unsigned int i=0;i<p->length;i++) byte(s,p->line[i]);
     }
+    struct scf_source source = {s,p};
     if (!line) {
-        unsigned int n = 0;
-        while (n < count) {
-            int c = s->driver.read(s->driver.state); if (c < 0) break;
-            if ((s->unit.v_intr && c == s->unit.v_intr) || (s->unit.v_quit && c == s->unit.v_quit)) {
-                p->length=0; s->reader=0; return c == s->unit.v_intr ? Q9A_IO_INTR : Q9A_IO_QUIT;
-            }
-            out[n++] = (unsigned char)c;
-        }
-        return n ? (int)n : Q9A_IO_AGAIN;
+        unsigned n = 0;
+        int result = scf_input(&source,input_byte,0,0,out,&n,count,count,0);
+        return result == Q9A_IO_AGAIN && n ? (int)n : result ? result : (int)n;
     }
     if (p->length >= count || (p->length && p->line[p->length-1] == o->pd_eorch)) { s->reader=0; return deliver(p, out, count); }
     struct output sink = {s,0,0};
     struct scf_stream stream = stream_for(&sink,o);
     s->reader=path+1;
-    for (;;) {
-        int c = s->driver.read(s->driver.state);
-        if (c < 0) return Q9A_IO_AGAIN;
-        if ((s->unit.v_intr && c == s->unit.v_intr) || (s->unit.v_quit && c == s->unit.v_quit)) {
-            p->length=0; s->reader=0; return c == s->unit.v_intr ? Q9A_IO_INTR : Q9A_IO_QUIT;
-        }
-        if (scf_edit(&stream,c,mapped(o,c),&s->skip_lf,p->line,&p->length,
-                     sizeof(p->line),count,1) != SCF_MORE) {
-            s->reader = 0;
-            return deliver(p,out,count);
-        }
-    }
+    int result = scf_input(&source,input_byte,&stream,&s->skip_lf,p->line,
+                           &p->length,sizeof(p->line),count,1);
+    if (result) return result;
+    s->reader = 0;
+    return deliver(p,out,count);
 }
 static int write_path(void *ctx, unsigned int path, const void *buffer, unsigned int count, int line)
 {

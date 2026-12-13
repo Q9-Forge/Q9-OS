@@ -53,7 +53,7 @@ groups={
  'sndmix':[repo/'manager/sound/sndmix.c',common],
  'sndnull':[repo/'driver/sound/null/sndnull.c',common],
  'sndpi':[repo/'driver/sound/pi400/sndpi.c',common],
- 'maintpi':[maintenance/'maintenance.c',maintenance/'update.c',native/'update_format.c',native/'update_jump.S',native/'memory.c',native/'firmware.c',common],
+ 'maintpi':[maintenance/'maintenance.c',maintenance/'update.c',native/'update_format.c',native/'update_jump.S',repo/'kernel/kernel_common/fdt/memory.c',native/'firmware.c',common],
  'fatfm':[fat/'fatfm.c',fat/'string.c',fat/'vendor/ff.c',fat/'vendor/ffunicode.c',common],
  'sdpi':[repo/'driver/block/pi400/device.c',repo/'driver/block/pi400/sdhost.c',common],
  'winman':[video.parent/'winman/winman.c',common],

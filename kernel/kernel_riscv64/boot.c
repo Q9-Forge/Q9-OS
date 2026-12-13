@@ -1,5 +1,5 @@
 #include <stdint.h>
-#include "../kernel_arm64/boot_info.h"
+#include "../kernel_common/native/boot_info.h"
 #include "memory.h"
 
 #define Q9R_RESERVED_END UINT64_C(0x81000000)

@@ -5,8 +5,6 @@ root = Path(__file__).resolve().parents[2]
 here = root/'cmds/x86'
 tools = Path(os.getenv('Q9_TOOLS_ROOT',root.parent/'Q9-Tools')).resolve()/'ports'
 kernel = root/'kernel'
-sys.path.insert(0,str(kernel/'kernel_esp32'))
-from seal import seal_crc
 
 def build(name, sources, out, dest, extra=(), native=False):
     work=out/('private-'+name)
@@ -18,7 +16,7 @@ def build(name, sources, out, dest, extra=(), native=False):
            '-fno-asynchronous-unwind-tables','-ffunction-sections','-fdata-sections',
            '-mgeneral-regs-only','-D__Q9_X86__','-fvisibility=hidden',
            *['-I'+str(p) for p in (tools/'x86/include',tools/'common/include',tools/'arm64/include',
-             here.parent/'common',kernel/'kernel_arm64',kernel/'kernel_x86',kernel/'kernel_common',root/'include',here)]]
+             here.parent/'common',kernel/'kernel_common/native',kernel/'kernel_x86',kernel/'kernel_common',root/'include',here)]]
     objs=[]
     def compile(src,*args):
         obj=work/f'{len(objs)}.o'
@@ -56,4 +54,3 @@ def build(name, sources, out, dest, extra=(), native=False):
     dest=dest/name
     dest.write_bytes(data)
     subprocess.run([out/'cmds/q9x86_modfix',dest],check=True)
-    seal_crc(dest)

@@ -1,7 +1,7 @@
 /* Normalize firmware information before entering the board-independent kernel. */
 #include "../boot_info.h"
 #include "../platform.h"
-#include "../pi400/native/memory.h"
+#include "../../kernel_common/fdt/memory.h"
 #ifdef Q9A_BOARD_PI400
 #include "../pi400/native/boot_memory.h"
 #endif

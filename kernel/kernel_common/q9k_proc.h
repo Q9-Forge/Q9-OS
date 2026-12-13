@@ -60,11 +60,8 @@
 #define Q9X_DBG_BREAKPOINTS 16U /* hard breakpoints per Q$Dexec */
 #define Q9X_DBG_BLOCK     0x38U /* size of a Q$Dexec block */
 
-/* One block of system memory owned by a process (Q$SRqMem). */
-typedef struct {
-    void *address;              /* NULL = unused entry */
-    size_t size;
-} Q9X_MemBlock;
+#include "q9k_services.h"
+typedef Q9_MemoryBlock Q9X_MemBlock;
 
 /* Circular doubly linked queue link; an unqueued link points to itself. */
 typedef struct Q9X_QLink {

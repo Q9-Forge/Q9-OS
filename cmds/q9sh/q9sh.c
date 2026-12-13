@@ -48,6 +48,7 @@
 
 #ifdef Q9SH_Q9_RUNTIME
 #include "../common/q9rt.h"
+#include "../../kernel/kernel_common/module_format.h"
 extern long q9_mkparam(char *buf, long size, char *prog, char *args, char **env, long envc);
 typedef uint32_t q9sh_status_t;
 #else
@@ -682,6 +683,22 @@ static long run_proc(Q9SH_State *st, long path)
     long saved;
     long pid;
 
+#ifdef Q9SH_Q9_RUNTIME
+    /* A rejected binary must never be fed back to the shell as a script.
+       Inspect only seekable files. All Q9 revision 2 headers have the
+       little-endian revision immediately after the CPU sync word. */
+    if (q9_seek(path, 0) == 0) {
+        uint8_t prefix[4];
+        int32_t n = q9_read(path, prefix, sizeof(prefix));
+        int32_t error = q9_seek(path, 0);
+        if (n > 0 && q9_module_revision_valid(prefix, (size_t)n))
+            error = -Q9_ERR_BMID;
+        if (error < 0) {
+            q9_close(path);
+            return error;
+        }
+    }
+#endif
     take_path(PATH_STDIN, path, &saved);
     q9_close(path);
     pid = fork_it(st, "q9sh", "");

@@ -56,7 +56,9 @@ with tempfile.TemporaryDirectory(prefix='q9-storage-') as folder:
  original=image.read_bytes()
  guest=Guest(image,folder)
  try:
-  boot=guest.read();assert '15 module(s)' in boot and 'runtimecheck' not in boot
+  boot=guest.read();assert 'Q9-OS/ESP32 q9sh ready' in boot and 'runtimecheck' not in boot,boot
+  guest.command('echo echo SCRIPT_OK >/dd/check-script')
+  assert 'SCRIPT_OK' in guest.command('/dd/check-script')
   before=guest.command('mdir -u');assert '\nident\r' not in before
   assert 'Q9Boot' in guest.command('dir /dd')
   assert 'Good CRC' in guest.command('ident /dd/CMDS/ident')
@@ -77,7 +79,7 @@ with tempfile.TemporaryDirectory(prefix='q9-storage-') as folder:
  assert after[0x20000:0x20000+len(bootfile)]==bootfile,'Q9Boot changed'
  guest=Guest(image,folder)
  try:
-  assert 'Q9_STARTUP_OK' in guest.read()
+  assert 'Q9-OS/ESP32 q9sh ready' in guest.read()
   assert 'MOVED_AFTER_RESET' in guest.command('/dd/moved-echo MOVED_AFTER_RESET')
   boot_ident=guest.command('ident /dd/Q9Boot')
   assert boot_ident.count('Good CRC')==15 and boot_ident.count('Good parity')==15
@@ -88,8 +90,8 @@ with tempfile.TemporaryDirectory(prefix='q9-storage-') as folder:
  finally:guest.close()
  # Invalid command CRC/relocation metadata must fail without leaking memory.
  import sys
- sys.path.insert(0,str(ROOT))
- from seal import crc24
+ sys.path.insert(0,str(ROOT.parent))
+ from kernel_common.module_format import seal
  blocks,length=file_sectors(original,'CMDS/runtimecheck')
  command=bytearray(b''.join(original[0x10000+b*512:0x10200+b*512] for b in blocks)[:length])
  table=int.from_bytes(command[80:84],'little')
@@ -101,10 +103,7 @@ with tempfile.TemporaryDirectory(prefix='q9-storage-') as folder:
   elif kind=='table-bound':broken[80:84]=(len(broken)+4).to_bytes(4,'little')
   else:broken[36:40]=broken[76:80]
   if kind!='crc':
-   parity=65535
-   for at in range(0,86,2):parity^=int.from_bytes(broken[at:at+2],'little')
-   broken[86:88]=parity.to_bytes(2,'little')
-   broken[-3:]=crc24(broken[:-3]).to_bytes(3,'big')
+   broken=seal(broken)
   bad=bytearray(original)
   for i,b in enumerate(blocks):
    chunk=broken[i*512:(i+1)*512];bad[0x10000+b*512:0x10000+b*512+len(chunk)]=chunk
@@ -113,7 +112,7 @@ with tempfile.TemporaryDirectory(prefix='q9-storage-') as folder:
    guest.read();before=guest.command('mfree')
    for repeat in range(3):
     rejected=guest.command('runtimecheck')
-    assert ': error ' in rejected and 'RUNTIME_OK' not in rejected,(kind,rejected)
+    assert "can't execute runtimecheck - error 000:205" in rejected and 'RUNTIME_OK' not in rejected,(kind,rejected)
    assert guest.command('mfree')==before,(kind,'memory leaked')
    assert 'RECOVERY_OK' in guest.command('echo RECOVERY_OK')
   finally:guest.close()

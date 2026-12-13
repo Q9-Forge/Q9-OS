@@ -2,7 +2,7 @@
  * modules are call0. ROM vectors remain active until the final handoff. */
 #include <stdint.h>
 #include "platform.h"
-#include "../kernel_common/crc24.h"
+#include "../kernel_common/module_format.h"
 #define REG(a) (*(volatile uint32_t *)(a))
 extern void Cache_Read_Disable_rom(unsigned),Cache_Read_Enable_rom(unsigned),Cache_Flush_rom(unsigned);
 extern int cache_flash_mmu_set_rom(unsigned,unsigned,unsigned,unsigned,unsigned,unsigned);
@@ -21,11 +21,6 @@ static const uint8_t *sector(uint32_t lba)
 { if(lba>=8064)failed();return (const uint8_t *)(0x3f400000U+lba*512); }
 static uint32_t le32(const volatile uint8_t *p)
 { return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
-static int crc_valid(const uint8_t *module,uint32_t size)
-{
-    uint32_t crc=q9_crc24_update(module,size-3,Q9_CRC24_START);
-    return ((~crc)&Q9_CRC24_MASK)==be(module+size-3,3);
-}
 static uint32_t q9e_prepare(void)
 {
     const uint8_t *id=sector(0);
@@ -61,7 +56,7 @@ static uint32_t q9e_prepare(void)
     uint32_t kernel_size=le32(kernel+4),entry=le32(kernel+36),data_size=le32(kernel+44);
     if(kernel_size<96 || kernel_size>size || entry<96 || entry>=kernel_size ||
        data_size>0x2c000 || (data_size&15) || le32(kernel+72)!=(uintptr_t)kernel)failed();
-    if(!crc_valid(kernel,kernel_size))failed();
+    if(!q9_module_crc_valid(kernel,kernel_size))failed();
     for(uint32_t offset=kernel_size;offset<size;) {
         const uint8_t *module=kernel+offset;
         if(size-offset<96 || module[0]!=0x54 || module[1]!=0x58)failed();
@@ -70,7 +65,7 @@ static uint32_t q9e_prepare(void)
         if(length-name>=12 && module[name]=='p' && module[name+1]=='l' &&
            module[name+2]=='a' && module[name+3]=='t' && module[name+4]=='f' &&
            module[name+5]=='o' && module[name+6]=='r' && module[name+7]=='m' && !module[name+8]) {
-            if(handoff->platform || !crc_valid(module,length))failed();
+            if(handoff->platform || !q9_module_crc_valid(module,length))failed();
             handoff->platform=(uintptr_t)module;
         }
         offset+=length;

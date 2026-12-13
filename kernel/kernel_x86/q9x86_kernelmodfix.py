@@ -4,6 +4,9 @@ from pathlib import Path
 import struct
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from kernel_common.module_format import CRC_RESIDUE, crc24, seal_header, trailer
+
 
 def symbols(elf):
     import subprocess
@@ -11,15 +14,6 @@ def symbols(elf):
     return {row.split()[-1]: int(row.split()[0], 16)
             for row in nm.splitlines()
             if len(row.split()) == 3 and row.split()[0].isalnum()}
-
-
-def crc24(data):
-    crc = 0xFFFFFF
-    for value in data:
-        crc ^= value << 16
-        for _ in range(8):
-            crc = ((crc << 1) ^ (0x800063 if crc & 0x800000 else 0)) & 0xFFFFFF
-    return crc
 
 
 def load_span(image, segments, start, size):
@@ -64,12 +58,7 @@ def main(path, flat_path=None, memory_path=None):
     file_offset = file_offset_for(segments, start, 0x58)
 
     header = bytearray(image[file_offset:file_offset + 0x58])
-    struct.pack_into("<I", header, 4, size)
-    struct.pack_into("<H", header, 0x56, 0)
-    parity = 0
-    for (word,) in struct.iter_unpack("<H", header):
-        parity ^= word
-    struct.pack_into("<H", header, 0x56, parity ^ 0xFFFF)
+    seal_header(header, size)
     entry = syms["Q9X_Q9BootEntry"] - start
     if (struct.unpack_from("<HHI", header, 0) != (0x4AFC, 2, size) or
             struct.unpack_from("<I", header, 0x0C)[0] != 0x58 or
@@ -87,9 +76,8 @@ def main(path, flat_path=None, memory_path=None):
     module = load_span(image, segments, start, size)
     if module[-4] != 0:
         raise SystemExit("kernel module CRC trailer must start with zero")
-    crc = crc24(module[:-4] + b"\x00") ^ 0xFFFFFF
-    module[-3:] = bytes((crc >> 16, (crc >> 8) & 0xFF, crc & 0xFF))
-    if crc24(module) != 0x800FE3:
+    module[-3:] = trailer(module[:-3])
+    if crc24(module) != CRC_RESIDUE:
         raise SystemExit("kernel module CRC failed validation")
     crc_offset = file_offset_for(segments, end - 4, 4)
     image[crc_offset:crc_offset + 4] = module[-4:]

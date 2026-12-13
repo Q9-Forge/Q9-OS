@@ -32,6 +32,18 @@ static inline unsigned q9_free_path(struct q9_paths t)
     return local;
 }
 
+/* Dup and fork publish a slot only after the backend accepts the reference.
+ * Backend errors use positive OS-9 codes, converted at the ABI boundary. */
+static inline int q9_retain_slot(struct q9_paths t, unsigned local, uint32_t id,
+                                 void *context, int (*retain)(void *, uint32_t))
+{
+    uint32_t *slot = q9_path_slot(t,local);
+    if (!slot || *slot || !id) return 201;
+    int error = retain(context,id);
+    if (!error) *slot = id;
+    return error;
+}
+
 /* Preserve holes and descriptor numbers. A failed reference must never
  * publish a path in the child. The caller supplies a fresh child table. */
 static inline void q9_inherit_paths(struct q9_paths child, struct q9_paths parent,
@@ -42,7 +54,7 @@ static inline void q9_inherit_paths(struct q9_paths child, struct q9_paths paren
     if (count > q9_path_count(parent)) count = q9_path_count(parent);
     for (unsigned i = 0; i < count; ++i) {
         uint32_t id = q9_system_path(parent,i);
-        if (id && !retain(context,id)) *q9_path_slot(child,i) = id;
+        if (id) (void)q9_retain_slot(child,i,id,context,retain);
     }
 }
 

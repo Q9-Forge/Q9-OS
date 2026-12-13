@@ -4,7 +4,7 @@
 #include "q9errno.h"
 #include "q9k_string.h"
 #include "../kernel_common/boot_arena.h"
-#include "../kernel_common/crc24.h"
+#include "../kernel_common/module_format.h"
 #define QXR1 0x31525851U
 static Q9X_Arena code_arena;
 static struct loaded {
@@ -47,7 +47,7 @@ void Q9E_ReleaseNative(uint8_t *module)
 uint32_t Q9E_LoadNative(uint8_t *memory,uint32_t size,size_t granted,Q9X_ModDirEntry **first)
 {
     Q9X_ModuleInfo info;
-    uint32_t text,table,count,crc,error=Q9_ERR_BMID;
+    uint32_t text,table,count,error=Q9_ERR_BMID;
     struct loaded *allocation=0;
     *first=0;
     if(Q9X_ValidateModule(memory,size,&info)!=Q9X_MODULE_OK || info.size!=size ||
@@ -57,8 +57,7 @@ uint32_t Q9E_LoadNative(uint8_t *memory,uint32_t size,size_t granted,Q9X_ModDirE
        info.exec_offset<88 || info.exec_offset>=text)goto fail;
     count=word(memory+table);
     if(count>(size-table-8)/8 || table+4+count*8!=size-4)goto fail;
-    crc=q9_crc24_update(memory,size-3,Q9_CRC24_START);
-    if(((~crc)&Q9_CRC24_MASK)!=((uint32_t)memory[size-3]<<16 | (uint32_t)memory[size-2]<<8 | memory[size-1]))goto fail;
+    if(!q9_module_crc_valid(memory,size))goto fail;
     /* Check every fixup before allocation or writes, including duplicates. */
     uint32_t previous=0;
     for(uint32_t i=0;i<count;i++) {

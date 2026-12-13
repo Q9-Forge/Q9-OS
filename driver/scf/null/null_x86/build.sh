@@ -52,7 +52,7 @@ fi
 llvm-objcopy -O binary --only-section=.text "$OUT/nuldrv.elf" "$OUT/nuldrv"
 
 if [ ! -x "$OUT/q9x86_modfix" ]; then
-    "$HOSTCC" -std=c11 -DQ9X_HOSTED -I"$kernel" -I"$kernel/../kernel_common" "$kernel/q9x86_modfix.c" "$kernel/../kernel_common/q9k_module.c" \
+    "$HOSTCC" -std=c11 -DQ9X_HOSTED -I"$kernel" -I"$kernel/../kernel_common" "$kernel/../kernel_common/modfix.c" "$kernel/../kernel_common/q9k_module.c" \
         -o "$OUT/q9x86_modfix"
 fi
 "$OUT/q9x86_modfix" "$OUT/nuldrv"

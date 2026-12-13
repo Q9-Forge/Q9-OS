@@ -20,6 +20,11 @@ int main(void)
     q9_inherit_paths(copy,parent,4,&calls,retain);
     assert(calls == 3 && child[0] == 7 && !child[1] && !child[2]);
     assert(child[3] == 9 && !child[4]);
+    assert(q9_retain_slot(copy,0,9,&calls,retain)==201 && child[0]==7);
+    assert(q9_retain_slot(copy,5,9,&calls,retain)==201);
+    assert(q9_retain_slot(copy,1,0,&calls,retain)==201 && calls==3);
+    assert(q9_retain_slot(copy,1,11,&calls,retain)==1 && !child[1] && calls==4);
+    assert(!q9_retain_slot(copy,1,7,&calls,retain) && child[1]==7 && calls==5);
     slots[1] = 5;
     assert(q9_free_path(parent) == 5);
     extended[1] = 0;

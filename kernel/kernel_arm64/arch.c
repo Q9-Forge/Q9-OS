@@ -52,3 +52,16 @@ void q9k64_fault_read(struct q9k64_fault_state *state)
 
 void q9k64_idle(void) { __asm__ volatile("wfe"); }
 void q9k64_halt(void) { for (;;) __asm__ volatile("wfe"); }
+
+#ifdef Q9A_TEST
+void q9k64_test_finish(unsigned int result)
+{
+    /* AArch64 semihosting SYS_EXIT_EXTENDED, enabled explicitly by the runner. */
+    uint64_t block[2] = {0x20026, result};
+    register uint64_t operation __asm__("x0") = 0x20;
+    register uint64_t argument __asm__("x1") = (uintptr_t)block;
+    __asm__ volatile("hlt #0xf000" : "+r"(operation), "+r"(argument) : : "memory");
+    for (;;) __asm__ volatile("wfe");
+}
+
+#endif

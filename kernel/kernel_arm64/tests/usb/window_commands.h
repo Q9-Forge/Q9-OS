@@ -36,10 +36,10 @@ static struct result call4(unsigned op, unsigned path, unsigned code, uintptr_t 
     return (struct result){q9a_driver_dispatch(0, Q9D_MOUSE, data, length)};
 }
 #define q9a_program window_command
-#include "../../programs/window.c"
+#include "../../../../cmds/common/programs/window.c"
 #undef q9a_program
 #define q9a_program display_command
-#include "../../programs/display.c"
+#include "../../../../cmds/common/programs/display.c"
 #undef q9a_program
 static void procedure(const char *name)
 {

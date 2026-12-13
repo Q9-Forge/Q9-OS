@@ -4,7 +4,7 @@ set -eu
 here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 out=$1
 cc=$2
-for source in "$here/memory.c" "$here/firmware.c"; do
+for source in "$here/../../../kernel_common/fdt/memory.c" "$here/firmware.c"; do
     name=$(basename "$source" .c)
     "$cc" --target=aarch64-none-elf -mcpu=cortex-a72 -std=c11 -O2 -g \
         -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -mgeneral-regs-only \

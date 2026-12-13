@@ -25,7 +25,7 @@ source.write_text(r'''
 #include "q9_module_file.h"
 int main(int argc, char **argv) {
     const unsigned char vector[] = "123456789";
-    if ((q9a_crc24(vector, 9) ^ 0xffffff) != 0x200fa5) return 1;
+    if ((q9_crc24_update(vector, 9, Q9_CRC24_START) ^ 0xffffff) != 0x200fa5) return 1;
     for (int i = 1; i < argc; i++) {
         FILE *file = fopen(argv[i], "rb");
         if (!file || fseek(file, 0, SEEK_END)) return 2;

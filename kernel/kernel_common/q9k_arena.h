@@ -24,6 +24,8 @@
 /* Allocation granularity: 16 bytes (Q9 interface). */
 #define Q9X_ARENA_GRANULE 16U
 
+size_t Q9X_ArenaRound(size_t size);
+
 /* Header stored inside every free block. */
 typedef struct Q9X_ArenaBlock {
     struct Q9X_ArenaBlock *next;   /* next free block (higher address) */

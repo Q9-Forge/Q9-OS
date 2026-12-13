@@ -1,4 +1,4 @@
-#include "../kernel_arm64/execution_profile.h"
+#include "../kernel_common/native/execution_profile.h"
 
 .section .text.start,"ax"
 .balign 4

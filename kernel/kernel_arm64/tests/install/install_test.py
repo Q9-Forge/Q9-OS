@@ -147,7 +147,7 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
                 assert len(actual['sys/cursors/edges.cur'])==225
                 assert 'sys/startup' not in actual
                 assert actual['startup']==b'merge /dd/SYS/FONTS/console.fnt >/term\rmerge /dd/SYS/CURSORS/arrow.cur >/term\rmerge /dd/SYS/CURSORS/resize.cur >/term\rmerge /dd/SYS/CURSORS/edges.cur >/term\rq9sh <>>>/t0 &\r'
-                for script in (here/'pi400/native/windows').glob('w*'):
+                for script in (here.parents[1]/'tools/image/common/windows').glob('w*'):
                     data=actual['scripts/'+script.name]
                     assert data==script.read_bytes().replace(b'\n',b'\r') and data.endswith(b'\r')
             for name,data in items:assert actual[name.lower()]==data,name

@@ -13,6 +13,9 @@ import subprocess
 import sys
 
 here = Path(__file__).resolve().parent
+sys.path.insert(0, str(here.parents[1]/'tools/image/common'))
+from procedures import WINDOW_SCRIPTS, procedure, select_font
+
 out = Path(sys.argv[1]).resolve()
 cc, ld = sys.argv[2:4]
 tools_root = Path(os.environ.get('Q9_TOOLS_ROOT', here.parents[2] / 'Q9-Tools')).resolve()
@@ -42,7 +45,7 @@ disk_commands=tuple(dict.fromkeys((PI_DISK_COMMANDS if pi400 else DISK_COMMANDS)
 flags = (['-DQ9A_SD_BOOT=1'] if os.environ.get('Q9A_BOOT_SOURCE')=='sd' else []) + (['-DQ9A_BOARD_PI400=1'] if pi400 else []) + ['--target=aarch64-none-elf', '-mcpu=cortex-a72', '-std=c11', '-O2', '-g',
          '-ffreestanding', '-fno-builtin', '-fno-stack-protector', '-fpie',
          '-fvisibility=hidden', '-fno-jump-tables', '-mgeneral-regs-only', '-mstrict-align',
-         '-Wall', '-Wextra', '-Werror', '-ffixed-x28']
+         '-Wall', '-Wextra', '-Werror', '-ffixed-x28', '-idirafter', str(here)]
 objcopy = shutil.which('llvm-objcopy')
 readelf = shutil.which('llvm-readelf')
 if not objcopy or not readelf:
@@ -70,7 +73,8 @@ for name, command in programs:
     if name == 'q9sh': source = here.parents[1]/'cmds/q9sh/q9sh.c'
     if name == 'optcheck': source = here/'tests/modules/optcheck.c'
     if name == 'scfcheck': source = here/'tests/modules/scfcheck.c'
-    if name in ('usbinstall','display','window','wgfx','gfxbench','play','gplist'): source = here/'programs'/(name+'.c')
+    if name in ('display','window','gplist'): source = here.parents[1]/'cmds/common/programs'/(name+'.c')
+    if name in ('usbinstall','wgfx','gfxbench','play'): source = here/'programs'/(name+'.c')
     if name == 'rfmcheck': source = here/'tests/modules/rfmcheck.c'
     if name in ('diskhello','diskother'): source = here/'tests/modules/diskhello.c'
     if name=='pipecheck': source=here/'tests/modules/pipecheck.c'
@@ -80,6 +84,7 @@ for name, command in programs:
     if name == 'q9sh':
         # Native I$Create uses separate owner, group and public permission nibbles.
         extra = ['-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/lib'), '-DQ9SH_FILE_ATTR=0x333', '-DQ9SH_Q9_RUNTIME', '-DQ9SH_NO_NATIVE_MAIN', '-DQ9SH_PLATFORM_NAME="ARM64"']
+    if name in ('display','window','gplist'): extra = ['-I'+str(here.parent/'kernel_common/native')]
     if name == 'merge': extra = ['-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/common')]
     if name == 'sysgo':
         extra = ['-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/common'), '-DQ9_SYSTEM_BANNER="Q9 Operating System\\r\\nARM64"']
@@ -109,21 +114,21 @@ for name, command in programs:
         runtime = folder/'q9rt_native.o'
         params = folder/'q9param.o'
         subprocess.run([cc, *flags, '-I'+str(here), '-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/lib'), '-c',
-                        str(here/'programs/q9sh_entry.c'), '-o', str(native)], check=True)
+                        str(here.parent/'kernel_common/native/programs/q9sh_entry.c'), '-o', str(native)], check=True)
         subprocess.run([cc, *flags, '-I'+str(here), '-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/common'), '-c',
-                        str(here/'programs/q9rt_native.c'), '-o', str(runtime)], check=True)
+                        str(here.parent/'kernel_common/native/programs/q9rt_native.c'), '-o', str(runtime)], check=True)
         subprocess.run([cc, *flags, '-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/lib'), '-c',
                         str(here.parents[1]/'cmds/lib/q9param.c'), '-o', str(params)], check=True)
         linked += [native, runtime, params]
     if name in ('sysgo','merge'):
         runtime = folder/'q9rt_native.o'
         subprocess.run([cc, *flags, '-I'+str(here), '-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/common'), '-c',
-                        str(here/'programs/q9rt_native.c'), '-o', str(runtime)], check=True)
+                        str(here.parent/'kernel_common/native/programs/q9rt_native.c'), '-o', str(runtime)], check=True)
         linked.append(runtime)
     if name == 'sysgo':
         entry = folder/'sysgo_entry.o'
         subprocess.run([cc, *flags, '-I'+str(here), '-I'+str(here.parents[1]/'include'), '-c',
-                        str(here/'programs/sysgo_entry.c'), '-o', str(entry)], check=True)
+                        str(here.parent/'kernel_common/native/programs/sysgo_entry.c'), '-o', str(entry)], check=True)
         linked.append(entry)
     name_asm = folder/(name+'_name.S')
     name_obj = folder/(name+'_name.o')
@@ -251,10 +256,13 @@ by_name = dict(programs)
 programs = [(name, by_name[name]) for name in core_order] + [item for item in programs if item[0] not in core_order]
 built_names={name for name, _ in programs}
 resident_profile=os.environ.get('Q9A_RESIDENT_COMMANDS','core')
-if resident_profile not in ('core','all'): raise SystemExit('Q9A_RESIDENT_COMMANDS must be core or all')
+# Focused QEMU tests can boot without the entire disk tool collection.
+resident_names=set() if resident_profile in ('core','all') else set(resident_profile.split(','))
+unknown=resident_names-built_names
+if unknown: raise SystemExit('Unknown resident commands: '+', '.join(sorted(unknown)))
 resident_shell=os.environ.get('Q9A_RESIDENT_SHELL')=='1'
 programs=[item for item in programs if (not pi400 or item[0] not in ('rfm','dwio','rtvirt')) and item not in disk_programs and
-          (resident_profile=='all' or item[0] not in disk_commands or (resident_shell and item[0]=='q9sh'))]
+          (resident_profile=='all' or item[0] in resident_names or item[0] not in disk_commands or (resident_shell and item[0]=='q9sh'))]
 procedures = {}
 if pi400:
     font_files = sorted((here.parents[1]/'driver/video/winman/fonts').glob('*.fnt'))
@@ -273,13 +281,12 @@ if pi400:
             pos += len(header) + size
         if pos != len(data):
             raise SystemExit('truncated font or trailing display commands in '+font.name)
-        procedures['f'+font.stem] = (f'merge /dd/SYS/FONTS/{font.name}\r'
-                                     f'display 1b 3a {group:02x} 00\r').encode('ascii')
-    procedures['gamestack'] = (here/'pi400/native/windows/gamestack').read_text(encoding='ascii').replace('\n','\r').encode('ascii')
-    for script in sorted((here/'pi400/native/windows').glob('w*')):
+        procedures['f'+font.stem] = select_font(font.stem,group)
+    procedures['gamestack'] = procedure(WINDOW_SCRIPTS/'gamestack')
+    for script in sorted(WINDOW_SCRIPTS.glob('w*')):
         if not re.fullmatch(r'w[a-z0-9]{1,23}',script.name) or script.name in built_names:
             raise SystemExit('invalid or duplicate procedure: '+script.name)
-        procedures[script.name] = script.read_text(encoding='ascii').replace('\n','\r').encode('ascii')
+        procedures[script.name] = procedure(script)
 stage(out, disk_commands, procedures)
 if pi400:
     startup = out/'rootfs/DD/startup'

@@ -2,7 +2,7 @@
 import struct
 import sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kernel_arm64"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kernel_common"))
 from module_format import FORMAT_REVISION, MODULE_SYNC, seal
 
 SHT_RELA = 4

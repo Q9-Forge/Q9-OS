@@ -70,7 +70,7 @@ def host_tests(temp):
         flags = ['-DQ9A_IDENTITY_MMU=1'] if mode == 'identity' else []
         subprocess.run([cc, '-std=c11', '-O1', '-g', '-fsanitize=address,undefined', '-Wall', '-Wextra', '-Werror',
                         *flags, '-I' + str(arm), str(arm / 'tests/boot/environment_host.c'),
-                        str(arm / 'boot/environment.c'), str(arm / 'pi400/native/memory.c'), '-o', str(harness)],
+                        str(arm / 'boot/environment.c'), str(arm.parent / 'kernel_common/fdt/memory.c'), '-o', str(harness)],
                        check=True, env=env)
 
         def down(value):

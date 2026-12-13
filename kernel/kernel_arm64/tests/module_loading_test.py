@@ -140,6 +140,10 @@ with tempfile.TemporaryDirectory() as tmp:
             pos = log.index(text.encode()+b'\r\n',start)+len(text)+2
             expect(b'q9$ ',pos)
             return bytes(log[pos:log.index(b'q9$ ',pos)])
+        def background_pid(output):
+            match=re.search(rb'(?m)^\+(\d+)\r?$',output)
+            assert match,output
+            return int(match[1])
         def confirm(text, answers):
             start=len(log); qemu.stdin.write(text.encode()+b'\r'); qemu.stdin.flush()
             echoed=text.encode()+b'\r\n'; expect(echoed,start)
@@ -241,15 +245,16 @@ with tempfile.TemporaryDirectory() as tmp:
 
         initial=command('mdir -e')
         names={row.split()[-1].decode() for row in initial.splitlines() if len(row.split())==9}
-        assert not (names-{'mdir'}).intersection(DISK_COMMANDS),initial
+        # Both the reporting command and its parent shell hold live references.
+        assert names.intersection(DISK_COMMANDS)=={'mdir','q9sh'},initial
         assert re.fullmatch(rb'[A-Z][a-z]+ [0-9]{1,2}, [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}\r\n',command('date'))
         (commands/'load').rename(commands/'load-hidden')
-        assert b'Cannot fork command:' in command('load diskhello')
+        assert b"can't execute" in command('load diskhello')
         assert b'diskhello' not in command('mdir -e')
         (commands/'load-hidden').rename(commands/'load')
         for utility in ('link','unlink'):
             (commands/utility).rename(commands/(utility+'-hidden'))
-            assert b'Cannot fork command:' in command(utility+' diskhello')
+            assert b"can't execute" in command(utility+' diskhello')
             (commands/(utility+'-hidden')).rename(commands/utility)
             assert b'Usage:' in command(utility+' -?')
             assert utility.encode() not in module_links()
@@ -268,7 +273,7 @@ with tempfile.TemporaryDirectory() as tmp:
         command('exit')
         assert command('pwd -x')==b'/dd/CMDS\r\n'
         launched=command('sleep -s 20 &')
-        sleeper=int(re.search(rb'\[(\d+)\]',launched)[1])
+        sleeper=background_pid(launched)
         assert b'sleep' in {row.split()[-1] for row in command('mdir -e').splitlines() if len(row.split())==9}
         command(f'kill {sleeper}');command('wait')
         assert b'sleep' not in {row.split()[-1] for row in command('mdir -e').splitlines() if len(row.split())==9}
@@ -300,8 +305,8 @@ with tempfile.TemporaryDirectory() as tmp:
         assert (commands/'utility-exec').is_dir()
         (share/'DD/mkdir-list').write_bytes(b'list-one\rlist-two\r')
         assert command('makdir -z=/dd/mkdir-list')==b''
-        assert command('echo -n stdin-dir > /dd/mkdir-stdin')==b''
-        assert command('makdir -z < /dd/mkdir-stdin')==b''
+        assert command('/dd/CMDS/echo -n stdin-dir >/dd/mkdir-stdin')==b''
+        assert command('makdir -z </dd/mkdir-stdin')==b''
         assert (share/'DD/stdin-dir').is_dir()
         assert b'Usage:' in command('makdir -?')
         assert b'makdir' not in module_links()
@@ -342,9 +347,9 @@ with tempfile.TemporaryDirectory() as tmp:
         (share/'DD/directory-list').write_bytes(b'list-dir\r')
         assert b'Removed directory: list-dir' in confirm('deldir -z=/dd/directory-list',['d'])
         (share/'DD/directory-input').write_bytes(b'stdin-dir\rd\r')
-        assert b'Removed directory: stdin-dir' in command('deldir -z < /dd/directory-input')
+        assert b'Removed directory: stdin-dir' in command('deldir -z </dd/directory-input')
         (share/'DD/no-answers').write_bytes(b'')
-        assert b'Removed directory' not in command('deldir eof-dir < /dd/no-answers')
+        assert b'Removed directory' not in command('deldir eof-dir </dd/no-answers')
         assert (share/'DD/eof-dir').is_dir()
         (commands/'exec-delete').mkdir()
         assert b'Removed directory: exec-delete' in confirm('deldir -x exec-delete',['d'])
@@ -364,7 +369,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert (leaf/'keep').read_bytes()==b'deep'
         opened=share/'DD/open-tree';opened.mkdir();(opened/'protected').write_bytes(b'open')
         start=len(log);launched=command('probe deldir-open &')
-        child=int(re.search(rb'\[(\d+)\]',launched)[1]);expect(b'deldir open ready',start)
+        child=background_pid(launched);expect(b'deldir open ready',start)
         assert b'Error #000:253' in confirm('deldir open-tree',['d'])
         assert (opened/'protected').read_bytes()==b'open'
         command(f'kill {child}');command('wait')
@@ -402,7 +407,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'probe' not in module_links()
         start=len(log)
         launched=command('probe links-kill &')
-        child=int(re.search(rb'\[(\d+)\]',launched)[1]);expect(b'explicit link ready',start)
+        child=background_pid(launched);expect(b'explicit link ready',start)
         assert module_links()[b'diskhello']==1
         command(f'kill {child}');command('wait')
         assert b'probe' not in module_links() and module_links()[b'diskhello']==1
@@ -412,7 +417,7 @@ with tempfile.TemporaryDirectory() as tmp:
         # Its subsequent death must not consume a reference to the new module.
         start=len(log)
         launched=command('probe links-kill &')
-        child=int(re.search(rb'\[(\d+)\]',launched)[1]);expect(b'explicit link ready',start)
+        child=background_pid(launched);expect(b'explicit link ready',start)
         assert command('unlink diskhello')==b''
         assert b'diskhello' not in module_links()
         assert command('load diskother')==b''
@@ -432,7 +437,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'diskhello' not in command('mdir -e')
         assert b'diskhello: alias' in command('renamed alias')
         assert b'diskhello: explicit' in command('/dd/CMDS/renamed explicit')
-        assert b'Cannot fork command' in command('not-executable')
+        assert b"can't execute" in command('not-executable')
         assert command('load diskhello')==b''
         assert module_links()[b'diskhello']==1
         assert command('link diskhello')==b''
@@ -456,7 +461,7 @@ with tempfile.TemporaryDirectory() as tmp:
         # A child's primary link keeps the code alive when the shell unlinks it.
         assert command('load diskhello')==b''
         launched=command('diskhello sleep &')
-        child=int(re.search(rb'\[(\d+)\]',launched)[1])
+        child=background_pid(launched)
         assert command('unlink diskhello')==b''
         assert b'diskhello' in command('mdir -e')
         command(f'kill {child}'); command('wait')
@@ -558,7 +563,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'version' not in module_links()
         # An active disk program cannot lose its primary reference.
         launched=command('spin &')
-        spinner=int(re.search(rb'\[(\d+)\]',launched)[1])
+        spinner=background_pid(launched)
         assert b'Error #000:209' in command('unlink spin')
         assert module_links()[b'spin']==1
         command(f'kill {spinner}');command('wait')
@@ -567,7 +572,7 @@ with tempfile.TemporaryDirectory() as tmp:
         # Reload halt from the fixture disk so shutdown remains available offline.
         assert command('load -l halt')==b'halt\r\n'
         server.terminate(); server.wait(timeout=5)
-        assert b'Cannot fork command' in command('diskhello offline')
+        assert b"can't execute" in command('diskhello offline')
         assert b'shell:' in command('help')
         qemu.stdin.write(b'halt\r'); qemu.stdin.flush(); qemu.wait(timeout=5)
         print('PASS expandable module tables (>400 entries), sticky references/reclaim, typed directory deletion/deldir, file creation/makdir, user memory and process services, disk lookup, native ABI validation, global explicit links across exit/Chain/fault/kill and slot reuse, links/groups, private data, rollback, cleanup and offline recovery')

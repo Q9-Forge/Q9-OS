@@ -9,7 +9,7 @@ import time
 
 root = Path(__file__).resolve().parents[1]
 out = root / 'build/signal-test'
-env = {**os.environ, 'Q9A_VARIANT': 'console', 'Q9A_RESIDENT_COMMANDS': 'all'}
+env = {**os.environ, 'Q9A_VARIANT': 'console', 'Q9A_RESIDENT_COMMANDS': 'q9sh,probe,halt,sleep,spin,echo'}
 env.pop('Q9A_INIT_CONFIG', None)
 subprocess.run(['sh', str(root / 'build.sh'), str(out)], env=env, check=True)
 qemu = shutil.which('qemu-system-aarch64') or '/opt/homebrew/bin/qemu-system-aarch64'

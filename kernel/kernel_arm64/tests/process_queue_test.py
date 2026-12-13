@@ -72,6 +72,6 @@ int main(void) {
 }
 ''')
 subprocess.run([os.environ.get('Q9A_HOST_CC','cc'),'-std=c11','-Wall','-Wextra','-Werror',
- '-fsanitize=address,undefined','-g','-I'+str(root.parent/'kernel_x86'),'-I'+str(root),str(source),'-o',str(out/'check')],check=True)
+ '-fsanitize=address,undefined','-g','-I'+str(root.parent/'kernel_common'),'-I'+str(root),str(source),'-o',str(out/'check')],check=True)
 subprocess.run([str(out/'check')],check=True)
 print('PASS 20,000 queue transitions: membership, ordering, deadlines and eligibility; ASan/UBSan')

@@ -61,18 +61,19 @@ kernel_defs=
 if [ "${Q9A_VARIANT:-console}" = test ]; then kernel_defs=-DQ9A_TEST; fi
 python3 "$here/tools_build_modules.py" "$out" "$cc" "$ld"
 # Reuse Q9's existing arena, module validation and directory implementations.
-for source in "$here/main.c" "$here/runtime.c" "$here/arch.c" "$here/context.S" "$here/entry.S" "$here/kernel_header.S" \
-    "$common/q9k_arena.c" "$common/q9k_module.c" "$common/q9k_moddir.c" \
-    "$common/q9k_string.c" "$common/q9k_initmod.c"; do
+shared=$(cat "$common/sources.txt")
+set -- "$common/native/main.c" "$common/native/runtime.c" "$here/arch.c" "$here/context.S" "$here/entry.S" "$common/native/kernel_header.S"
+for name in $shared; do set -- "$@" "$common/$name.c"; done
+for source do
     name=$(basename "$source"); name=${name%.*}
     "$cc" --target=aarch64-none-elf -mcpu=cortex-a72 -std=c11 -O2 -g \
         -ffreestanding -fno-builtin -fno-stack-protector -fpie -fvisibility=hidden -fno-jump-tables \
-        $kernel_defs -DQ9X_MODULE_SYNC=0xFF79U -mgeneral-regs-only -mstrict-align -Wall -Wextra -Werror -I"$common" -I"$here/../../include" \
+        $kernel_defs -DQ9X_MODULE_SYNC=0xFF79U -mgeneral-regs-only -mstrict-align -Wall -Wextra -Werror -I"$common" -I"$common/native" -I"$here" -I"$here/../../include" \
         -c "$source" -o "$out/$name.o"
 done
 # Paths are passed as distinct arguments, including workspaces with spaces.
 set --
-for name in main runtime arch context entry kernel_header q9k_arena q9k_module q9k_moddir q9k_string q9k_initmod; do
+for name in main runtime arch context entry kernel_header $shared; do
     set -- "$@" "$out/$name.o"
 done
 "$ld" -m aarch64elf --emit-relocs --no-relax -T "$kernel_script" --build-id=none \
@@ -125,7 +126,7 @@ else
     # virt reads QEMU's device tree with the same FDT memory parser as Pi.
     "$cc" --target=aarch64-none-elf -mcpu=cortex-a72 -std=c11 -O2 -ffreestanding -fno-builtin \
         -fno-stack-protector -mgeneral-regs-only -mstrict-align -Wall -Wextra -Werror -I"$here/boot" \
-        -c "$here/pi400/native/memory.c" -o "$out/boot_fdt_memory.o"
+        -c "$common/fdt/memory.c" -o "$out/boot_fdt_memory.o"
     set -- "$@" "$out/boot_fdt_memory.o"
 fi
 if [ "${Q9A_BOOT_SOURCE:-embedded}" = embedded ]; then

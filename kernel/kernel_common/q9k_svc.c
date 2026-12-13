@@ -21,6 +21,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9k_alarm.h"
+#include "q9k_sleep.h"
 #include "q9k_console.h"
 #include "q9_port.h"
 #include "q9k_debug.h"
@@ -41,9 +42,6 @@
 
 #define CONWRITE_MAX     1024U          /* longest text of one console write */
 #define KERNEL_SERVICE_TAG 0x51395356U  /* "VS9Q": slot holds a C handler */
-#define SLEEP_FRACTION   0x80000000U    /* Q$Sleep: time is in 1/256 seconds */
-#define SLEEP_FRAC_BITS  8U             /* Q$Sleep: bits of the 1/256 s fraction */
-#define SLEEP_FRAC_ONE   256U           /* Q$Sleep: fractions per second */
 #define IO_SERVICE_FIRST 0x80U          /* lowest I/O service number (counted separately) */
 #define NAME_BUFFER      64U            /* longest module name + 1 */
 #define CHKMEM_WRITE     0x02U          /* Q$Chkmem mode bit: write access */
@@ -221,7 +219,7 @@ static uint32_t svc_link(uint8_t *block, void *context)
     const char *path = (const char *)Q9X_PbGet32(block, Q9X_LINK_NAME);
     uint16_t type = (uint16_t)(Q9X_PbGet16(block, Q9X_LINK_TYLAN) >> 8);
     char name[NAME_BUFFER];
-    Q9X_ModDirEntry *entry = NULL;
+    Q9_Link link;
     uint32_t error;
 
     (void)context;
@@ -230,16 +228,12 @@ static uint32_t svc_link(uint8_t *block, void *context)
     error = parse_name(path, name, sizeof(name));
     if (error != Q9_ERR_OK)
         return error;
-    error = Q9X_ModDirLink(&Q9X_g.moddir, name, type, &entry);
-    if (error != Q9_ERR_OK)
-        return error;
-    Q9X_PbPut32(block, Q9X_LINK_HEAD, (uint32_t)entry->module);
-    Q9X_PbPut32(block, Q9X_LINK_EXEC,
-                (uint32_t)entry->module + entry->info.exec_offset);
-    Q9X_PbPut16(block, Q9X_LINK_TYLAN,
-                (uint16_t)((entry->info.type << 8) | entry->info.language));
-    Q9X_PbPut16(block, Q9X_LINK_ATTREV,
-                (uint16_t)((entry->info.attributes << 8) | entry->info.revision));
+    error = q9_link(&Q9X_g.moddir, name, type, 0, NULL, &link);
+    if (error) return error;
+    Q9X_PbPut32(block, Q9X_LINK_HEAD, (uint32_t)link.header);
+    Q9X_PbPut32(block, Q9X_LINK_EXEC, (uint32_t)link.execution);
+    Q9X_PbPut16(block, Q9X_LINK_TYLAN, link.type_language);
+    Q9X_PbPut16(block, Q9X_LINK_ATTREV, link.attributes_revision);
     return Q9_ERR_OK;
 }
 
@@ -1399,18 +1393,8 @@ static uint32_t svc_sleep(uint8_t *block, void *context)
     Q9X_PbPut32(block, Q9X_SLEEP_SIGNAL, 0U);
     if (cur == Q9X_g.sched.idle)
         return Q9_ERR_OK;                /* the system process does not sleep */
-    if ((ticks & SLEEP_FRACTION) != 0U) {
-        /* 1/256 s -> ticks, rounded up; at least one tick. */
-        uint32_t fraction = ticks & ~SLEEP_FRACTION;
-        uint32_t seconds = fraction >> SLEEP_FRAC_BITS;
-        uint32_t hz = Q9X_g.init.ticks_per_second;
-
-        ticks = seconds * hz
-                + ((fraction & (SLEEP_FRAC_ONE - 1U)) * hz + SLEEP_FRAC_ONE - 1U) / SLEEP_FRAC_ONE;
-        if (ticks == 0U)
-            ticks = 1U;
-        Q9X_PbPut32(block, Q9X_SLEEP_TICKS, ticks);
-    }
+    ticks = q9_sleep_ticks(ticks, Q9X_g.init.ticks_per_second, Q9_SLEEP_CEILING);
+    Q9X_PbPut32(block, Q9X_SLEEP_TICKS, ticks);
     if (from_user_state(context)) {
         /* Sleeping unmasks signals, and a signal
          * that is already waiting, or a wake-up signal that came while
@@ -1475,6 +1459,13 @@ static int from_user_state(const void *context)
 }
 
 //-------------------------------------------------------------------------------------------------
+static Q9_Memory caller_memory(void *context)
+{
+    if (!from_user_state(context)) return (Q9_Memory){.arena = &Q9X_g.arena};
+    Q9X_Process *owner = Q9X_TaskOwner(Q9X_g.sched.current);
+    return (Q9_Memory){&Q9X_g.arena, owner->blocks, Q9X_PROC_MEMBLOCKS, NULL};
+}
+
 // Function:     svc_srqmem
 // Description:  Q$Srqmem: allocate system memory; the memory type ("color") is ignored because
 //               there is only one kind of memory so far. Blocks of a user-state caller are
@@ -1486,11 +1477,9 @@ static int from_user_state(const void *context)
 //-------------------------------------------------------------------------------------------------
 static uint32_t svc_srqmem(uint8_t *block, void *context)
 {
-    size_t size = Q9X_PbGet32(block, Q9X_MEM_SIZE);
-    void *memory = NULL;
-    uint32_t error;
-
-    error = Q9X_ArenaAlloc(&Q9X_g.arena, &size, &memory);
+    Q9_MemoryBlock grant;
+    uint32_t error = q9_request_memory(caller_memory(context),
+        Q9X_PbGet32(block, Q9X_MEM_SIZE), 0, 0, &grant);
     if (error != Q9_ERR_OK) {
 #ifdef Q9X_TRACE
         Q9X_KPrintf("Q9X: trace: Q$Srqmem of %u bytes (type %x) failed\n",
@@ -1499,16 +1488,8 @@ static uint32_t svc_srqmem(uint8_t *block, void *context)
 #endif
         return error;
     }
-    if (from_user_state(context)) {
-        /* Memory of a thread belongs to its process. */
-        error = Q9X_ProcMemAdd(Q9X_TaskOwner(Q9X_g.sched.current), memory, size);
-        if (error != Q9_ERR_OK) {
-            (void)Q9X_ArenaFree(&Q9X_g.arena, memory, size);
-            return error;
-        }
-    }
-    Q9X_PbPut32(block, Q9X_MEM_PTR, (uint32_t)memory);
-    Q9X_PbPut32(block, Q9X_MEM_SIZE, (uint32_t)size);
+    Q9X_PbPut32(block, Q9X_MEM_PTR, (uint32_t)grant.address);
+    Q9X_PbPut32(block, Q9X_MEM_SIZE, (uint32_t)grant.size);
     return Q9_ERR_OK;
 }
 
@@ -1525,18 +1506,7 @@ static uint32_t svc_srtmem(uint8_t *block, void *context)
 {
     void *memory = (void *)Q9X_PbGet32(block, Q9X_MEM_PTR);
     size_t size = Q9X_PbGet32(block, Q9X_MEM_SIZE);
-    uint32_t error;
-
-    if (size == 0U)
-        return Q9_ERR_OK;
-    size = (size + (Q9X_ARENA_GRANULE - 1U)) & ~(size_t)(Q9X_ARENA_GRANULE - 1U);
-    if (from_user_state(context)) {
-        error = Q9X_ProcMemRemove(Q9X_TaskOwner(Q9X_g.sched.current), memory,
-                                  size);
-        if (error != Q9_ERR_OK)
-            return error;
-    }
-    return Q9X_ArenaFree(&Q9X_g.arena, memory, size);
+    return q9_return_memory(caller_memory(context), memory, size, NULL);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1900,11 +1870,10 @@ static uint32_t svc_sprior(uint8_t *block, void *context)
         return Q9_ERR_IPRCID;
     user = current->os_data != NULL
         ? Q9X_PbGet32(current->os_data, Q9X_PDA_USER) : 0U;
-    if ((user & Q9X_OWNER_USER_MASK) != 0U &&
-        user != Q9X_PbGet32(target->os_data, Q9X_PDA_USER))
-        return Q9_ERR_IPRCID;
-    target->priority = Q9X_PbGet16(block, Q9X_SPRIOR_PRIORITY);
-    target->age = target->priority;
+    uint32_t error = q9_set_priority(user, !(user & Q9X_OWNER_USER_MASK),
+        Q9X_PbGet32(target->os_data, Q9X_PDA_USER),
+        Q9X_PbGet16(block, Q9X_SPRIOR_PRIORITY), &target->priority, &target->age);
+    if (error) return error;
     if (target->os_desc != NULL) {
         Q9X_PbPut16(target->os_desc, Q9X_OD_PRIORITY, target->priority);
         Q9X_PbPut16(target->os_desc, Q9X_OD_AGE, target->age);

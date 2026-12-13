@@ -19,12 +19,12 @@
 #include "q9errno.h"
 
 //-------------------------------------------------------------------------------------------------
-// Function:     round_up
+// Function:     Q9X_ArenaRound
 // Description:  Round a size up to the arena granule; returns 0 on overflow.
 // Parameter:    size_t size                      size in bytes
 // Return:       size_t                           rounded size, 0 on overflow
 //-------------------------------------------------------------------------------------------------
-static size_t round_up(size_t size)
+size_t Q9X_ArenaRound(size_t size)
 {
     size_t rounded = (size + (Q9X_ARENA_GRANULE - 1U))
         & ~(size_t)(Q9X_ARENA_GRANULE - 1U);
@@ -143,7 +143,7 @@ uint32_t Q9X_ArenaAlloc(Q9X_Arena *arena, size_t *size, void **block)
 
     if (arena == NULL || size == NULL || block == NULL)
         return Q9_ERR_PARAM;
-    need = round_up(*size);
+    need = Q9X_ArenaRound(*size);
     if (need == 0U)
         return Q9_ERR_PARAM;
 
@@ -192,7 +192,7 @@ uint32_t Q9X_ArenaFree(Q9X_Arena *arena, void *block, size_t size)
 
     if (arena == NULL || block == NULL)
         return Q9_ERR_PARAM;
-    need = round_up(size);
+    need = Q9X_ArenaRound(size);
     if (need == 0U)
         return Q9_ERR_PARAM;
     if (((uintptr_t)block & (Q9X_ARENA_GRANULE - 1U)) != 0U)

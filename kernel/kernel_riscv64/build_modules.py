@@ -10,10 +10,10 @@ import sys
 here = Path(__file__).resolve().parent
 repo = here.parents[1]
 out = Path(sys.argv[1]).resolve()
-sys.path.insert(0, str(repo / "kernel/kernel_arm64"))
-from module_format import FORMAT_REVISION, RISCV_MODULE_SYNC, seal
-from device_descriptor import build_descriptor, build_remote_descriptor
-from init_module import build_init
+sys.path.insert(0, str(repo / "kernel"))
+from kernel_common.module_format import FORMAT_REVISION, RISCV_MODULE_SYNC, seal
+from kernel_common.device_descriptor import build_descriptor, build_remote_descriptor
+from kernel_common.init_module import build_init
 from shared_program import build_program
 
 cc = os.environ.get("Q9R_CC", "riscv64-unknown-elf-gcc")
@@ -27,7 +27,7 @@ flags = ["-march=rv64ima_zicsr_zifencei", "-mabi=lp64", "-mcmodel=medany",
          "-fno-jump-tables", "-Wall", "-Wextra", "-Werror",
          "-Wno-misleading-indentation", f"-DQ9X_MODULE_SYNC={RISCV_MODULE_SYNC:#x}U",
          "-I"+str(repo/"include"), "-I"+str(repo/"kernel/kernel_common"),
-         "-I"+str(repo/"kernel/kernel_arm64")]
+         "-I"+str(here), "-I"+str(repo/"kernel/kernel_common/native")]
 program_flags = [*flags, "-fpie", "-ffixed-s11", "-DQ9A_RISCV64"]
 modules = out / "modules"
 modules.mkdir(parents=True, exist_ok=True)
@@ -128,11 +128,11 @@ def build_native_shared_program(name, source, entry_source, banner=None, defines
     sources=[("start.o",here/"program_start.S",[]),
              (name+".o",source,list(defines)),
              ("entry.o",entry_source,[]),
-             ("runtime.o",repo/"kernel/kernel_arm64/programs/q9rt_native.c",[])]
+             ("runtime.o",repo/"kernel/kernel_common/native/programs/q9rt_native.c",[])]
     objects=[]
     for obj_name,src,extra in sources:
         obj=folder/obj_name
-        command=[cc,*program_flags,*extra,"-I"+str(here.parents[0]/"kernel_arm64"),
+        command=[cc,*program_flags,*extra,"-I"+str(here.parents[0]/"kernel_common/native"),
                  "-I"+str(repo/"include"),"-I"+str(repo/"cmds/common"),"-c",str(src),"-o",str(obj)]
         if src == source and banner:
             command.insert(len(command)-4, '-DQ9_SYSTEM_BANNER="Q9 Operating System\\r\\nRV64"')
@@ -152,7 +152,7 @@ def build_native_shared_program(name, source, entry_source, banner=None, defines
     print(f"Built {name}.mod (shared command): {len(module)} bytes")
 
 build_native_shared_program("sysgo",repo/"cmds/common/sysgo.c",
-                            repo/"kernel/kernel_arm64/programs/sysgo_entry.c",
+                            repo/"kernel/kernel_common/native/programs/sysgo_entry.c",
                             banner=True)
 
 def build_shared_shell():
@@ -162,8 +162,8 @@ def build_shared_shell():
     sources=[("start.o",here/"program_start.S",[]),
              ("q9sh.o",repo/"cmds/q9sh/q9sh.c",
               ["-DQ9SH_Q9_RUNTIME","-DQ9SH_NO_NATIVE_MAIN",'-DQ9SH_PLATFORM_NAME="RV64"']),
-             ("entry.o",repo/"kernel/kernel_arm64/programs/q9sh_entry.c",[]),
-             ("runtime.o",repo/"kernel/kernel_arm64/programs/q9rt_native.c",[]),
+             ("entry.o",repo/"kernel/kernel_common/native/programs/q9sh_entry.c",[]),
+             ("runtime.o",repo/"kernel/kernel_common/native/programs/q9rt_native.c",[]),
              ("param.o",repo/"cmds/lib/q9param.c",[])]
     objects=[]
     for obj_name,source,defines in sources:
@@ -194,7 +194,7 @@ tool_manifest = json.loads((tools_root/"ports/arm64/commands.json").read_text())
 tool_include = ["-I"+str(tools_root/"ports/riscv64"),
                 "-I"+str(tools_root/"ports/common/include"),
                 "-I"+str(tools_root/"ports/arm64/include"),
-                "-I"+str(repo/"include"), "-I"+str(repo/"kernel/kernel_arm64")]
+                "-I"+str(repo/"include"), "-I"+str(here), "-I"+str(repo/"kernel/kernel_common/native")]
 tool_runtime_source = tools_root/"ports/riscv64/runtime.c"
 tool_start_source = tools_root/"ports/riscv64/start.c"
 tool_names = []

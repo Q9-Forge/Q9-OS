@@ -21,7 +21,7 @@ int main(int argc,char **argv) {
 }
 ''')
     subprocess.run(['cc','-std=c11','-O2','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',
-        '-I'+str(root),'-I'+str(root.parent/'kernel_x86'),str(source),'-o',str(out/'test')],check=True)
+        '-I'+str(root),'-I'+str(root.parent/'kernel_common'),str(source),'-o',str(out/'test')],check=True)
     original=build_pipe_descriptor({'name':'pipe','manager':'pipeman','capacity':1024})
     fixtures=[('valid',original,1)]
     for offset,fmt,value in [(0,'Q',1),(8,'H',1),(10,'H',1),(12,'H',0),(14,'H',1),

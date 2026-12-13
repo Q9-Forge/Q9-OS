@@ -7,8 +7,8 @@ from sync_dd import Link, sync
 from test_q9_volume import machine, outside, prepare, GUID
 from test_usb import exchange
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]/'kernel/kernel_esp32'))
-from seal import crc24
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]/'kernel'))
+from kernel_common.module_format import trailer
 
 
 def test(out, path):
@@ -18,7 +18,7 @@ def test(out, path):
     length = int.from_bytes(usb[4:8], 'little')
     kernel = usb[:length].replace(b'Q9X: starting', b'HDD: starting')
     assert kernel != usb[:length]
-    kernel = kernel[:-3] + crc24(kernel[:-3]).to_bytes(3,'big')
+    kernel = kernel[:-3] + trailer(kernel[:-3])
     stream = kernel + usb[length:]
     broken = stream[:-1] + bytes([stream[-1] ^ 1])
     for case, update in [('blank', [('SYS/q9ready', b'Q9ROOT1\r')]),

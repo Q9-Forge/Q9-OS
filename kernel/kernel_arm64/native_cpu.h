@@ -1,0 +1,5 @@
+/* Native program entry and saved register conventions for ARM64. */
+#pragma once
+#define Q9A_RUNTIME_ARCH "ARM64"
+#define Q9_NATIVE_BRANCH 0x14000006U
+#define Q9_NATIVE_SECONDARY_BIAS 0

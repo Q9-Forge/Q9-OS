@@ -15,6 +15,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9k_module.h"
+#include "module_format.h"
 #include "q9k_config.h"
 #include "q9k_string.h"
 
@@ -25,31 +26,6 @@ int Q9X_NativeModuleAddressValid(const uint8_t *module, uint32_t entry_address);
 #endif
 
 /* ---- little-endian byte access helpers -------------------------------- */
-
-//-------------------------------------------------------------------------------------------------
-// Function:     read_u16_le
-// Description:  Read an unaligned little-endian 16-bit value.
-// Parameter:    const uint8_t *p                 process
-// Return:       uint16_t                         value
-//-------------------------------------------------------------------------------------------------
-static uint16_t read_u16_le(const uint8_t *p)
-{
-    return (uint16_t)(p[0] | ((uint16_t)p[1] << 8));
-}
-
-//-------------------------------------------------------------------------------------------------
-// Function:     read_u32_le
-// Description:  Read an unaligned little-endian 32-bit value.
-// Parameter:    const uint8_t *p                 process
-// Return:       uint32_t                         value
-//-------------------------------------------------------------------------------------------------
-static uint32_t read_u32_le(const uint8_t *p)
-{
-    return (uint32_t)p[0]
-        | ((uint32_t)p[1] << 8)
-        | ((uint32_t)p[2] << 16)
-        | ((uint32_t)p[3] << 24);
-}
 
 //-------------------------------------------------------------------------------------------------
 // Function:     write_u32_le
@@ -107,8 +83,8 @@ static int apply_relocation_list(const uint8_t *module,
 
         if (!range_is_inside(*cursor, 4U, module_size))
             return 0;
-        high = read_u16_le(module + *cursor);
-        count = read_u16_le(module + *cursor + 2U);
+        high = q9a_read16(module + *cursor);
+        count = q9a_read16(module + *cursor + 2U);
         *cursor += 4U;
         if (count == 0U)
             return 1;                      /* terminator block */
@@ -116,13 +92,13 @@ static int apply_relocation_list(const uint8_t *module,
             return 0;
         for (i = 0U; i < count; ++i) {
             uint32_t offset = ((uint32_t)high << 16)
-                + read_u16_le(module + *cursor);
+                + q9a_read16(module + *cursor);
             uint32_t old_value;
 
             *cursor += 2U;
             if (!range_is_inside(offset, 4U, data_size))
                 return 0;
-            old_value = read_u32_le(data + offset);
+            old_value = q9a_read32(data + offset);
             write_u32_le(data + offset, old_value + base);
         }
     }
@@ -155,24 +131,24 @@ enum Q9X_ModuleError Q9X_ValidateModule(const uint8_t *module,
         return Q9X_MODULE_BAD_ARGUMENT;
     if (available_size < Q9X_MODULE_HEADER_SIZE)
         return Q9X_MODULE_TOO_SMALL;
-    if (read_u16_le(module + Q9X_MH_SYNC) != Q9X_MODULE_SYNC)
+    if (q9a_read16(module + Q9X_MH_SYNC) != Q9X_MODULE_SYNC)
         return Q9X_MODULE_BAD_SYNC;
 
 #if Q9X_CFG_VALIDATE_NATIVE_ADDRESS
     /* Native boot modules must satisfy the target's linked-address policy.
      * Relocatable QXR1 command images are validated by the target loader. */
-    if ((read_u16_le(module + Q9X_MH_TYLAN) & 255U) == 1U &&
-        read_u32_le(module + 0x48U) != 0x31525851U &&
-        !Q9X_NativeModuleAddressValid(module, read_u32_le(module + 0x48U)))
+    if ((q9a_read16(module + Q9X_MH_TYLAN) & 255U) == 1U &&
+        q9a_read32(module + 0x48U) != 0x31525851U &&
+        !Q9X_NativeModuleAddressValid(module, q9a_read32(module + 0x48U)))
         return Q9X_MODULE_BAD_RELOCATION;
 #endif
-    module_size = read_u32_le(module + Q9X_MH_SIZE);
-    name_offset = read_u32_le(module + Q9X_MH_NAME);
-    exec_offset = read_u32_le(module + Q9X_MH_EXEC);
-    data_size = read_u32_le(module + Q9X_MH_DATA);
-    stack_size = read_u32_le(module + Q9X_MH_STACK);
-    idata_offset = read_u32_le(module + Q9X_MH_IDATA);
-    idref_offset = read_u32_le(module + Q9X_MH_IDREF);
+    module_size = q9a_read32(module + Q9X_MH_SIZE);
+    name_offset = q9a_read32(module + Q9X_MH_NAME);
+    exec_offset = q9a_read32(module + Q9X_MH_EXEC);
+    data_size = q9a_read32(module + Q9X_MH_DATA);
+    stack_size = q9a_read32(module + Q9X_MH_STACK);
+    idata_offset = q9a_read32(module + Q9X_MH_IDATA);
+    idref_offset = q9a_read32(module + Q9X_MH_IDREF);
 
     if (module_size < Q9X_MODULE_HEADER_SIZE || module_size > available_size)
         return Q9X_MODULE_BAD_SIZE;
@@ -201,9 +177,7 @@ enum Q9X_ModuleError Q9X_ValidateModule(const uint8_t *module,
     /* Header parity: the parity word is the one's complement of the XOR
      * of the 43 words before it, so the XOR over all 44 words is $FFFF
      * (checked with existing x86 modules). */
-    checksum = 0;
-    for (i = 0; i < Q9X_MODULE_HEADER_SIZE; i += 2U)
-        checksum ^= read_u16_le(module + i);
+    checksum = q9_module_parity(module);
     if (checksum != Q9X_MODULE_PARITY_OK)
         return Q9X_MODULE_BAD_PARITY;
 
@@ -214,12 +188,12 @@ enum Q9X_ModuleError Q9X_ValidateModule(const uint8_t *module,
     info->stack_size = stack_size;
     info->idata_offset = idata_offset;
     info->idref_offset = idref_offset;
-    info->data_bias = read_u32_le(module + Q9X_MH_DBIAS);
-    info->type = (uint16_t)(read_u16_le(module + Q9X_MH_TYLAN) >> 8);
-    info->language = (uint16_t)(read_u16_le(module + Q9X_MH_TYLAN) & 0xFFU);
-    info->attributes = (uint16_t)(read_u16_le(module + Q9X_MH_ATTREV) >> 8);
-    info->revision = (uint16_t)(read_u16_le(module + Q9X_MH_ATTREV) & 0xFFU);
-    info->edition = read_u16_le(module + Q9X_MH_EDIT);
+    info->data_bias = q9a_read32(module + Q9X_MH_DBIAS);
+    info->type = (uint16_t)(q9a_read16(module + Q9X_MH_TYLAN) >> 8);
+    info->language = (uint16_t)(q9a_read16(module + Q9X_MH_TYLAN) & 0xFFU);
+    info->attributes = (uint16_t)(q9a_read16(module + Q9X_MH_ATTREV) >> 8);
+    info->revision = (uint16_t)(q9a_read16(module + Q9X_MH_ATTREV) & 0xFFU);
+    info->edition = q9a_read16(module + Q9X_MH_EDIT);
     return Q9X_MODULE_OK;
 }
 
@@ -235,7 +209,7 @@ uint32_t Q9X_ModuleEntry(const uint8_t *module, uint32_t load_address)
 {
     if (module == NULL)
         return 0;
-    return load_address + read_u32_le(module + Q9X_MH_EXEC);
+    return load_address + q9a_read32(module + Q9X_MH_EXEC);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -299,7 +273,7 @@ enum Q9X_ModuleError Q9X_ApplyRelocations(const uint8_t *module,
     data_cursor = 0U;
 
     /* Step 1: leading zero-filled part of the data area. */
-    zero_size = read_u32_le(module + cursor);
+    zero_size = q9a_read32(module + cursor);
     cursor += 4U;
     if ((zero_size & 1U) != 0U)
         return Q9X_MODULE_BAD_RELOCATION;
@@ -316,7 +290,7 @@ enum Q9X_ModuleError Q9X_ApplyRelocations(const uint8_t *module,
     data_cursor += (zero_size >> 2) << 2;
 
     /* Step 2: contiguous initialized-data payload. */
-    init_size = read_u32_le(module + cursor);
+    init_size = q9a_read32(module + cursor);
     cursor += 4U;
     if ((init_size & 1U) != 0U)
         return Q9X_MODULE_BAD_RELOCATION;

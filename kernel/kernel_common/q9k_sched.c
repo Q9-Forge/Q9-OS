@@ -18,6 +18,7 @@
 
 #include "q9k_proc.h"
 #include "q9errno.h"
+#include "scheduler.h"
 
 /* Interrupt nesting of a process inside a service (system state). */
 #define IN_SERVICE_DEPTH 1U
@@ -148,10 +149,7 @@ void Q9X_SchedActivate(Q9X_Sched *sched, Q9X_Process *process)
     /* Age everybody who is already waiting (anti-starvation). */
     for (link = sched->active.next; link != &sched->active; link = link->next) {
         Q9X_Process *waiting = (Q9X_Process *)link;
-        uint16_t limit = sched->max_age != 0U ? sched->max_age : UINT16_MAX;
-
-        if (waiting->age < limit)
-            ++waiting->age;
+        waiting->age = q9_sched_increment(waiting->age, sched->max_age);
     }
 
     process->age = process->priority;
