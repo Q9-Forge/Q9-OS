@@ -5,6 +5,8 @@
  * parity are fixed up after linking by modfix.
  *
  * Parameters:
+ *   flat       - use the linked header section and let modfix supply size
+ *                without a mod_end label
  *   type, lang - module type and language
  *   attr, rev  - attributes and revision
  *   edition    - edition number
@@ -14,16 +16,26 @@
  *   init, term - optional: offsets of the init and term routines of a
  *                trap handler
  */
-.macro Q9X_MODHDR type, lang, attr, rev, edition, data, stack, excpt=0, init=0, term=0
+.macro Q9X_MODHDR type, lang, attr, rev, edition, data, stack, excpt=0, init=0, term=0, flat=0
+    .if \flat
+    .section .text.q9head, "ax"
+    .globl mod_start
+    .hidden mod_start
+    .else
     .text
     .global mod_start, mod_entry
+    .endif
 mod_start:
 #ifndef Q9X_MODULE_SYNC
 #define Q9X_MODULE_SYNC 0x4AFC
 #endif
     .short Q9X_MODULE_SYNC                        /* 0x00 header field sync */
     .short 0x0002                        /* 0x02 header field sysrev */
-    .long mod_end - mod_start           /* 0x04 header field size */
+    .if \flat
+    .long 0 /* linked size supplied by modfix */
+    .else
+    .long mod_end - mod_start
+    .endif
     .long 0                             /* 0x08 header field owner */
     .long mod_name - mod_start          /* 0x0C header field name */
     .short 0x0555                        /* 0x10 header field access */

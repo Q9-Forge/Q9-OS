@@ -2,11 +2,11 @@
 """Run the actual USB/xHCI implementation against an emulated PCI host controller."""
 from pathlib import Path
 import os,shutil,socket,subprocess,tempfile,time
-root=Path(__file__).resolve().parents[1];repo=root.parents[2]
+root=Path(__file__).resolve().parents[1];repo=root.parents[1]
 out=root/'build/usb-xhci-test';out.mkdir(parents=True,exist_ok=True)
 binary=out/'check'
 subprocess.run([os.environ.get('Q9A_HOST_CC','cc'),'-std=c11','-Wall','-Wextra','-Werror','-fsanitize=address,undefined','-g',
- '-I'+str(repo),str(root/'tests/usb/xhci_qtest.c'),str(repo/'driver/usb/xhci/xhci.c'),str(repo/'driver/usb/host/bus.c'),
+ '-I'+str(repo),str(root/'tests/xhci_qtest.c'),str(repo/'driver/usb/xhci/xhci.c'),str(repo/'driver/usb/host/bus.c'),
  str(repo/'driver/usb/host/keyboard.c'),'-o',str(binary)],check=True)
 for hub in [False,True]:
  with tempfile.TemporaryDirectory(prefix='q9usb-') as tmp:

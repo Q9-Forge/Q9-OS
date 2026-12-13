@@ -1,3 +1,4 @@
+#include "../../include/q9errno.h"
 /* Descriptor/module validation and lazy backend attachment. Included by ioman.c. */
 /* Keep the repeated callback checks in one copy within this module. */
 static __attribute__((noinline)) int callable(const struct q9a_module_view *v, uintptr_t address)
@@ -49,12 +50,68 @@ static void local_submit(void *ctx,struct q9a_rfm_job *job)
 static void local_cancel(void *ctx,struct q9a_rfm_job *job) { (void)ctx;(void)job; }
 static void local_poll(void *ctx) { (void)ctx; }
 static int local_interrupt(void *ctx,uint32_t id) { (void)ctx;(void)id;return 0; }
+static int register_alias(struct state *s,struct remote_device *r,const char *name)
+{
+    unsigned a=0;
+    while(a<Q9A_REMOTE_DEVICES && s->aliases[a].device) ++a;
+    if(a==Q9A_REMOTE_DEVICES) return -1;
+    unsigned i=0;
+    do { s->aliases[a].name[i]=name[i]; } while(name[i++]);
+    if(q9ioman_register_backend(&s->manager,s->aliases[a].name,&r->backend,r)) return -1;
+    s->aliases[a].device=r;
+    return 0;
+}
+
+/* The descriptor selects the manager. Keep a single writable view of any
+ * partition and reject aliases that would change access rights or format. */
+static int attach_volume(struct state *s,const char *name,
+                         const struct q9a_block_descriptor *config,
+                         struct q9a_module_view *manager)
+{
+    struct q9a_io_dependencies *deps=&s->deps;
+    struct remote_device *r=0;
+    for(unsigned d=0;d<s->remote_count;++d) {
+        struct remote_device *other=&s->remotes[d];
+        if(!other->attached) { if(!r) r=other; continue; }
+        if(other->partition!=config->partition || !same_text(other->driver,config->driver)) continue;
+        if(other->mode!=config->mode || !same_text(other->manager,config->manager)) return -1;
+        return register_alias(s,other,name);
+    }
+    if(!r || !deps->instantiate ||
+       deps->link_module(deps->module_context,config->manager,13,manager)) return -1;
+    struct q9_block_manager_config start={.abi=Q9_BLOCK_MANAGER_ABI,
+        .partition=config->partition,.mode=config->mode};
+    unsigned i=0;
+    do { start.device[i]=name[i]; } while(name[i++]);
+    if(native_module(s,config->driver,14,0,1,&start.block)) return -1;
+    /* Reserve the name before START so success needs no fallible operations. */
+    memcpy(r->name,start.device,sizeof(r->name));
+    if(q9ioman_register_backend(&s->manager,r->name,&r->backend,r)) return -1;
+    struct q9a_native_allocation storage={0};
+    if(deps->instantiate(deps->module_context,manager,0,&storage) ||
+       q9a_driver_call(&storage.instance,Q9D_START,(uintptr_t)&start,sizeof(start))) {
+        q9ioman_unregister_backend(&s->manager,r->name);
+        if(storage.allocation) deps->release(storage.allocation,storage.size);
+        return -1;
+    }
+    r->block=start.block;
+    r->fileman=storage;
+    r->manager_state=&r->fileman.instance;
+    r->ops=(struct q9a_rfm_ops){.abi=Q9A_RFM_ABI,.submit=local_submit,
+        .cancel=local_cancel,.poll=local_poll,.interrupt=local_interrupt};
+    memcpy(r->manager,config->manager,sizeof(r->manager));
+    memcpy(r->driver,config->driver,sizeof(r->driver));
+    r->partition=config->partition;
+    r->mode=config->mode;
+    r->attached=1;
+    return 0;
+}
 static int attach_device(struct state *s, const char *pathname)
 {
     int rc=attach_for_open(s,pathname,0,0);
     if(!rc) {
         struct console_device *c=console_named(s,pathname);
-        if(c) { detach_idle(s,c); return -203; }
+        if(c) { detach_idle(s,c); return -Q9_ERR_BMODE; }
     }
     return rc;
 }
@@ -90,9 +147,12 @@ static int attach_for_open(struct state *s,const char *pathname,char *resolved,i
         struct q9a_descriptor config;
         if(!q9a_descriptor_parse(&descriptor,&config) || config.device.mode!=3) goto invalid;
         if(config.count) {
-            if(!resolved || pathname[i] ||
-               deps->link_module(deps->module_context,config.driver,14,&driver) ||
-               !callable(&driver,(uintptr_t)driver.image+driver.entry)) goto invalid;
+            if(!resolved || pathname[i]) goto invalid;
+            if(deps->link_module(deps->module_context,config.driver,14,&driver)) {
+                deps->unlink_module(deps->module_context,&descriptor);
+                return -Q9_ERR_MNF;
+            }
+            if(!callable(&driver,(uintptr_t)driver.image+driver.entry)) goto invalid;
             unsigned index=config.count;
             struct q9a_instance_request instance={0};
             struct q9a_device_environment env={.descriptor=&descriptor,.context=s,
@@ -207,26 +267,9 @@ static int attach_for_open(struct state *s,const char *pathname,char *resolved,i
         }
         s->pipe_state=state;s->pipe=ops;s->pipe_attached=1;
     } else if(kind==1) {
-        struct q9a_block_descriptor config;
+        struct q9a_block_descriptor config={0};
         if(!q9a_block_descriptor_parse(&descriptor,&config)) goto invalid;
-        unsigned int slot;
-        for(slot=0;slot<s->remote_count && s->remotes[slot].attached;slot++) { }
-        if(slot==s->remote_count) goto invalid;
-        struct remote_device *r=&s->remotes[slot];
-        if(deps->link_module(deps->module_context,config.manager,13,&manager) ||
-           deps->link_module(deps->module_context,config.driver,14,&driver)) goto invalid;
-        if(native_module(s,config.driver,14,0,1,&s->block) ||
-           native_module(s,config.manager,13,0,0,&s->local_fileman)) goto invalid;
-        struct q9a_fatfm_config fat={.abi=Q9A_FATFM_ABI,.partition=config.partition,
-            .mode=config.mode,.block=s->block};
-        memcpy(fat.device,name,i+1);
-        if(q9a_driver_call(&s->local_fileman,Q9D_START,(uintptr_t)&fat,sizeof(fat))) goto invalid;
-        r->ops=(struct q9a_rfm_ops){.abi=Q9A_RFM_ABI,.submit=local_submit,
-            .cancel=local_cancel,.poll=local_poll,.interrupt=local_interrupt};
-        r->manager_state=&s->local_fileman;
-        memcpy(r->name,name,i+1);
-        if(q9ioman_register_backend(&s->manager,r->name,&r->backend,r)) goto invalid;
-        r->mode=config.mode;r->attached=1;
+        if(attach_volume(s,name,&config,&manager)) goto invalid;
     } else if(kind==0x8000) {
         if(!deps->switch_fiber || !deps->counter) goto invalid;
         struct q9a_remote_descriptor config;
@@ -234,14 +277,10 @@ static int attach_for_open(struct state *s,const char *pathname,char *resolved,i
         /* The same manager, driver and port: another name for an attached drive. */
         for(unsigned int d=0;d<s->remote_count;d++) {
             struct remote_device *r=&s->remotes[d];
-            if(!r->attached || r->port!=config.device.port || !same_text(r->manager,config.manager) ||
+            if(!r->attached || r->partition || r->port!=config.device.port || !same_text(r->manager,config.manager) ||
                !same_text(r->driver,config.driver)) continue;
-            unsigned int a;
-            for(a=0;a<Q9A_REMOTE_DEVICES && s->aliases[a].device;a++) { }
-            if(a==Q9A_REMOTE_DEVICES) goto invalid;
-            for(i=0;name[i];i++) s->aliases[a].name[i]=name[i]; s->aliases[a].name[i]=0;
-            if(q9ioman_register_backend(&s->manager,s->aliases[a].name,&r->backend,r)) goto invalid;
-            s->aliases[a].device=r;return 0;
+            if(register_alias(s,r,name)) goto invalid;
+            return 0;
         }
         unsigned int slot;
         for(slot=0;slot<s->remote_count && s->remotes[slot].attached;slot++) { }

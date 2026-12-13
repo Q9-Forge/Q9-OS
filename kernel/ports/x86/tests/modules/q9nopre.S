@@ -34,7 +34,7 @@
 #define OP_WAKE_MARK 11         /* wake the process in word 1, then set the end mark */
 #define OP_MARK      12         /* word 0: end mark */
 #define OP_SET_MARK  13         /* end mark = word 1 */
-#define OG_SYSCALL   0xA8C      /* service entry in the system globals */
+#include "q9k_osglob.h"
 #define PRIO_STEP    50         /* the child runs this much above the parent */
 #define CHILD_BASE   0x10       /* exit status of a waking child: 0x10 + end mark */
 #define KILL_LOST    0x20       /* exit status of the kill child when the kill got lost */
@@ -98,7 +98,7 @@ cb_loop:
 entry_call:
     pushl %ebx
     movl %fs:0, %ebx                    /* system globals */
-    movl OG_SYSCALL(%ebx), %ecx
+    movl Q9X_OG_SYSCALL(%ebx), %ecx
     movl %edi, %eax
     call *%ecx
     popl %ebx

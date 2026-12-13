@@ -12,7 +12,7 @@ repo = here.parents[2]
 out = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
 from q9build.module_format import FORMAT_REVISION, RISCV_MODULE_SYNC, seal
-from q9build.device_descriptor import build_descriptor, build_remote_descriptor
+from q9build.device_descriptor import window_selector, build_descriptor, build_remote_descriptor
 from q9build.init_module import build_init
 from shared_program import build_program
 
@@ -86,7 +86,8 @@ for name, language, kind, entry, sources, _ in groups:
 
 descriptor = json.loads((repo/"driver/scf/sc16550/desc/term.json").read_text())
 (modules/"term.mod").write_bytes(build_descriptor(descriptor, RISCV_MODULE_SYNC))
-print(f"Built term.mod")
+(modules/"w.mod").write_bytes(build_descriptor(window_selector(descriptor), RISCV_MODULE_SYNC))
+print("Built term.mod and w.mod")
 
 remote_config_path = Path(os.environ.get("Q9R_DD_CONFIG", repo/"driver/remote/dwio/desc/dd-riscv64.json"))
 remote_config = json.loads(remote_config_path.read_text())
@@ -200,7 +201,7 @@ for name, metadata in tool_manifest.items():
 from system_image import stage
 stage(out,["q9sh",*tool_names])
 
-boot_order = ["platform", "tkvirt", "init", "ioman", "scf", "sc16550", "term",
+boot_order = ["platform", "tkvirt", "init", "ioman", "scf", "sc16550", "term", "w",
               "rfm", "dwio", remote_config["name"], "sysgo"]
 assembly = ['.section .rodata.bootmodules,"a"']
 for name in boot_order:

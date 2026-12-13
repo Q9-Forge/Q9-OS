@@ -20,11 +20,9 @@
 // 26-11-26| 0.10| Initial version                                                          | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
+#include "../../include/q9errno.h"
 #include "q9ioman.h"
 
-#define ERR_OK      0U
-#define ERR_MEMFUL  0xCFU       // no memory
-#define ERR_BPNAM   0xD7U       // bad path name (also: no such alias)
 #define MAX_DEPTH   8U          // aliases resolved for one name at most (guards against loops)
 
 //-------------------------------------------------------------------------------------------------
@@ -107,7 +105,7 @@ static const char *element(const char *name, uint32_t *len)
 // Parameter:    Q9IOX_State *st                  state
 //               const char *alias                alias name ("/xx" or "xx")
 //               const char *real                 path list it stands for, 0 = delete
-// Return:       uint32_t                         error number (ERR_BPNAM: empty name, or no such
+// Return:       uint32_t                         error number (Q9_ERR_BPNAM: empty name, or no such
 //                                                alias to delete)
 //-------------------------------------------------------------------------------------------------
 uint32_t q9iox_alias_define(Q9IOX_State *st, const char *alias, const char *real)
@@ -117,21 +115,21 @@ uint32_t q9iox_alias_define(Q9IOX_State *st, const char *alias, const char *real
     uint32_t len, tlen, size;
 
     if (alias == 0)
-        return ERR_BPNAM;
+        return Q9_ERR_BPNAM;
     name = element(alias, &len);
     if (len == 0U)
-        return ERR_BPNAM;
+        return Q9_ERR_BPNAM;
     old = find(st, name, len);
     if (real == 0) {
         if (old == 0)
-            return ERR_BPNAM;
+            return Q9_ERR_BPNAM;
         e = 0;
     } else {
         tlen = q9iox_strlen(real);
         size = (uint32_t)sizeof(Q9_AliasList) + len + 1U + tlen + 1U;
         e = q9iox_alloc(size);
         if (e == 0)
-            return ERR_MEMFUL;
+            return Q9_ERR_MEMFUL;
         e->size = size;
         e->source_count = 1U;
         e->source_size = (uint16_t)(len + 1U);
@@ -153,7 +151,7 @@ uint32_t q9iox_alias_define(Q9IOX_State *st, const char *alias, const char *real
         if (old->next != 0)
             old->next->prev = e != 0 ? e : old->prev;
         q9iox_free(old, old->size);
-        return ERR_OK;
+        return Q9_ERR_OK;
     }
     // append a new element
     if (st->aliases == 0) {
@@ -166,7 +164,7 @@ uint32_t q9iox_alias_define(Q9IOX_State *st, const char *alias, const char *real
         last->next = e;
         e->prev = last;
     }
-    return ERR_OK;
+    return Q9_ERR_OK;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -210,7 +208,7 @@ void q9iox_alias_read(Q9IOX_State *st, uint8_t *buffer, uint32_t *count)
 //               char **resolved                  receives the new name in system memory (free it
 //                                                with q9iox_free, size = length + 1), or 0 when
 //                                                no alias applies
-// Return:       uint32_t                         error number (ERR_BPNAM: too many aliases)
+// Return:       uint32_t                         error number (Q9_ERR_BPNAM: too many aliases)
 //-------------------------------------------------------------------------------------------------
 uint32_t q9iox_alias_resolve(Q9IOX_State *st, const char *name, char **resolved)
 {
@@ -233,7 +231,7 @@ uint32_t q9iox_alias_resolve(Q9IOX_State *st, const char *name, char **resolved)
             break;
         if (depth == MAX_DEPTH) {
             q9iox_free(buf, buf != 0 ? q9iox_strlen(buf) + 1U : 0U);
-            return ERR_BPNAM;
+            return Q9_ERR_BPNAM;
         }
         rest = el + len;
         tlen = e->target_size - 1U;
@@ -241,7 +239,7 @@ uint32_t q9iox_alias_resolve(Q9IOX_State *st, const char *name, char **resolved)
         next = q9iox_alloc(tlen + rlen + 1U);
         if (next == 0) {
             q9iox_free(buf, buf != 0 ? q9iox_strlen(buf) + 1U : 0U);
-            return ERR_MEMFUL;
+            return Q9_ERR_MEMFUL;
         }
         memcpy(next, target_of(e), tlen);
         memcpy(next + tlen, rest, rlen + 1U);
@@ -251,5 +249,5 @@ uint32_t q9iox_alias_resolve(Q9IOX_State *st, const char *name, char **resolved)
         cur = buf;
     }
     *resolved = buf;
-    return ERR_OK;
+    return Q9_ERR_OK;
 }

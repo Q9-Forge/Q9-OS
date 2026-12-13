@@ -15,6 +15,12 @@
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "../../../kernel/core/module_header.inc"
+#ifdef Q9_TERM_SELECTOR
+#include "../../../include/q9selector.h"
+#include "../../../driver/video/winman/limits.inc"
+#define Q9_TERM_NAME "w"
+#define Q9_TERM_UNIT 1
+#endif
 #ifndef Q9_TERM_NAME
 #define Q9_TERM_NAME "term"
 #endif
@@ -35,10 +41,17 @@ mod_entry:
     .long str_fm - mod_start            /* 0x0C fm_name */
     .long str_drv - mod_start           /* 0x10 drv_name */
     .short 1                             /* 0x14 dev_class: Q9_DC_SEQ */
+#ifdef Q9_TERM_SELECTOR
+    .short Q9_SELECTOR_TAG | Q9_WINDOW_COUNT
+#else
     .short 0                             /* 0x16 reserved */
+#endif
 
 mod_name:
     .asciz Q9_TERM_NAME
+#ifdef Q9_TERM_SELECTOR
+    .space 2
+#endif
 str_fm:
     .asciz "scf"
 str_drv:

@@ -1,16 +1,17 @@
 """Run the compositor and Pi renderer against an instrumented host framebuffer."""
 from pathlib import Path
 import os, subprocess, sys, tempfile
-here=Path(__file__).resolve().parents[1]
-tools=Path(os.environ.get('Q9_TOOLS_ROOT',here.parents[3]/'Q9-Tools')).resolve()
-drivers=here.parents[2]/'driver'
+tests=Path(__file__).resolve().parent
+repo=tests.parents[3]
+tools=Path(os.environ.get('Q9_TOOLS_ROOT',repo.parent/'Q9-Tools')).resolve()
+drivers=repo/'driver'
 with tempfile.TemporaryDirectory() as tmp:
     exe=Path(tmp)/'windows'
     subprocess.run([os.getenv('Q9A_HOST_CC','cc'),'-std=c11','-O2','-Wall','-Wextra','-Werror',
-        '-fsanitize=address,undefined','-I'+str(here),'-I'+str(here.parents[1]/'native'),'-I'+str(here.parents[1]/'core'),'-I'+str(here.parents[2]/'lib/q9rt/native'),'-I'+str(tools/'SYSTEM'),here/'tests/usb/windows_test.c',
+        '-fsanitize=address,undefined','-I'+str(repo/'kernel/ports/arm64'),'-I'+str(repo/'kernel'/'native'),'-I'+str(repo/'kernel'/'core'),'-I'+str(repo/'lib/q9rt/native'),'-I'+str(tools/'SYSTEM'),tests/'windows_test.c',
         drivers/'video/pi400/framebuffer.c',drivers/'usb/host/keyboard.c',drivers/'usb/host/bus.c',
         '-o',exe],check=True)
-    scripts=here.parents[2]/'tools/image/common/windows'
+    scripts=repo/'tools/image/common/windows'
     staged=Path(sys.argv[1])/'rootfs/DD/SCRIPTS' if len(sys.argv)>1 else scripts
     names=sorted(p.name for p in scripts.glob('w*'))
     names.remove('wreset')

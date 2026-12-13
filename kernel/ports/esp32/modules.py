@@ -106,6 +106,7 @@ def char_driver(name, source, start):
 
 char_driver('scesp32','driver/scf/scesp32/scesp32.c','q9_esp_uart_start')
 build('term',[ROOT/'tools/image/common/desc_term.S'],config=True,extra=['-DQ9_TERM_PORT=0x3ff40000','-DQ9_TERM_DRIVER="scesp32"'])
+build('w',[ROOT/'tools/image/common/desc_term.S'],config=True,extra=['-DQ9_TERM_SELECTOR','-DQ9_TERM_PORT=0','-DQ9_TERM_DRIVER="scwin"'])
 char_driver('nuldrv','driver/scf/null/q9null.c','q9_null_start')
 build('null',[ROOT/'tools/image/common/desc_n0.S'],config=True)
 build('rbf',[ROOT/'manager/rbf/rbf_esp32/entry.c',ROOT/'manager/rbf/rbf_common/q9rbf.c'],kind=13,data=128,extra=['-I'+str(ROOT/'manager/rbf/rbf_common')])

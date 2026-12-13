@@ -1,4 +1,5 @@
 /* Parameter-block binding. Only the service gate and tick stub are assembly. */
+#include "../../../include/q9errno.h"
 #include "q9io_32.h"
 #include "q9fman_32.h"
 #include "q9iosvc_32.h"
@@ -119,7 +120,7 @@ static int request(unsigned op, uint8_t *pb, struct sound_path *path)
     switch (op) {
     case Q9_FM_OPEN:
     case Q9_FM_CREATE: {
-        if (!(path->com.mode & 2)) return -203;
+        if (!(path->com.mode & 2)) return -Q9_ERR_BMODE;
         int rc = q9a_driver_dispatch(0,AUDIO_OPEN,0,100);
         if (rc < 0) return rc;
         path->stream = rc;

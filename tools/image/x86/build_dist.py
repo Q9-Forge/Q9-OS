@@ -8,8 +8,8 @@ import sys
 root = Path(__file__).resolve().parents[3]
 from private_program import build, tools
 sys.path.insert(0, str(root/'tools/image/common'))
-from cursors import install_cursors, cursor_startup
-from procedures import WINDOW_SCRIPTS, procedure, select_font
+from cursors import install_cursors
+from procedures import window_package, startup
 
 def stage(out):
     dist = out/'dist'
@@ -54,10 +54,8 @@ def stage(out):
         if game.suffix in ('.agi','.z3'):
             link(game,'GAMES/'+game.name)
             entries.append(('GAMES/'+game.name, None))
-    script = allgames(entries, wildcard=False)
-    if len(entries) + 2 > 4:
-        (dist/'SYS/gamewins').write_bytes(b''.join(
-            (out/'cfg'/f'w{unit}').read_bytes() for unit in range(5, len(entries)+3)))
+    script = allgames(entries)
+    (dist/'SYS/gamewins').unlink(missing_ok=True)
     (dist/'SCRIPTS/allgames').write_bytes(script)
     (dist/'SCRIPTS/gamestack').write_bytes(
         f'window /w1 cascade\rwindow /w{len(entries)+1} select\r'.encode('ascii'))
@@ -68,21 +66,21 @@ def stage(out):
             menu.append('echo ' + interpreter.ljust(11) + ' '.join(titles[pos:pos+6]))
     menu += ['echo Window demos   wgrid wstack wdraw', 'echo Press Ctrl-Q to leave AGI']
     (dist/'SCRIPTS/games').write_bytes(('\r'.join(menu)+'\r').encode('ascii'))
-    for name in 'wgrid wstack w40 w80 w128 whoriz wvert wcolors wreset wdraw wscroll wplot wover'.split():
+    font_files, scripts = window_package(fonts, (p.name for p in (dist/'CMDS').iterdir()))
+    for name,data in scripts.items():
         target = dist/'SCRIPTS'/name
         if target.is_symlink():
             target.unlink()
-        target.write_bytes(procedure(WINDOW_SCRIPTS/name))
+        target.write_bytes(data)
     for relative, data in theme_files:
         target = dist/relative
         if target.is_symlink():
             target.unlink()
         target.write_bytes(data)
-    for group,name in enumerate(('console','jet','plex','vt323'),200):
-        link(fonts/(name+'.fnt'),'SYS/FONTS/'+name+'.fnt')
-        (dist/'SCRIPTS'/('f'+name)).write_bytes(select_font(name,group))
+    for font in font_files:
+        link(font,'SYS/FONTS/'+font.name)
     install_cursors(dist/'SYS')
-    (dist/'startup').write_bytes(b'merge /dd/SYS/FONTS/console.fnt >/term\r' + cursor_startup() + b'list /dd/SYS/motd\rdate\rq9sh <>>>/t0 &\r')
+    (dist/'startup').write_bytes(startup(after=b'list /dd/SYS/motd\rdate\r'))
     (dist/'SYS/motd').write_bytes(b'Q9-OS/x86   /dd SATA    /ram recovery    /term PC    /t0 COM1\r')
     (dist/'SYS/q9ready').write_bytes(b'Q9ROOT1\r')
 

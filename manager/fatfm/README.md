@@ -27,7 +27,7 @@ sectors to FatFs. FAT32 with disabled FAT mirroring is currently rejected.
 The Pi build excludes formatting. This MBR path does not accept GPT, extended partitions, FAT12/16 or exFAT. `sdinfo` still performs only identification and reads.
 
 The service-block adapter in `service/` translates file manager calls into
-the same jobs. Its `Q9A_FATFM_VOLUME` configuration accepts an already bounded
+the same jobs. Its `Q9_BLOCK_MANAGER_VOLUME` configuration accepts an already bounded
 block device with its FAT32 boot sector at relative sector zero. Only the
 service build enables FatFs mkfs. Its control path requires a unique partition
 ID, owner zero and exclusive use, and refuses an existing boot signature or

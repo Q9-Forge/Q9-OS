@@ -25,10 +25,9 @@
 #include "../core/q9k_moddir.h"
 #include "q9k_osproc.h"
 #include "../core/q9k_string.h"
-#include "../core/q9k_svcnum.h"
+#include "q9k_svcnum.h"
 #include "q9k_sysglob.h"
 
-#define KERNEL_SERVICE_TAG 0x51395356U  /* same tag as in q9k_svc.c */
 #define ORDER_SIZE (Q9X_CFG_NMODULES + Q9X_MODDIR_DIRS)
 
 /* Link fields of one tree in the node. */
@@ -701,7 +700,7 @@ static uint32_t svc_cmdperm(uint8_t *block, void *context)
 static void install(uint32_t code, Q9X_SvcHandler handler)
 {
     (void)Q9X_SvcSet(&Q9X_g.svc, Q9X_SVC_USER | Q9X_SVC_SYSTEM, code,
-                     (uint32_t)handler, 0U, KERNEL_SERVICE_TAG,
+                     (uint32_t)handler, 0U, Q9X_KERNEL_SERVICE_TAG,
                      Q9X_SVC_EDITION, Q9X_SVC_EDITION);
 }
 
@@ -716,7 +715,7 @@ void Q9X_MdNodeInstall(void)
     install(Q9_SVC_GETMDP, svc_getmdp);
     (void)Q9X_SvcSet(&Q9X_g.svc, Q9X_SVC_USER | Q9X_SVC_SYSTEM,
                     Q9_SVC_GMODDR, (uint32_t)svc_gmoddr, 0U,
-                    KERNEL_SERVICE_TAG, 1U, 3U);
+                    Q9X_KERNEL_SERVICE_TAG, 1U, 3U);
     install(Q9_SVC_MKMDIR, svc_mkmdir);
     install(Q9_SVC_CHMDIR, svc_chmdir);
     install(Q9_SVC_DELMDIR, svc_delmdir);

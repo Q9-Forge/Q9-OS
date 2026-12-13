@@ -5,7 +5,7 @@
 # Description:  Builds a pure Q9 x86 image (Q9Boot module stream + Multiboot loader + disk.img +
 #               bootfile.manifest) exclusively from Q9-OS components (zero third-party/reference
 #               binaries): kernel and platform system modules, init, term, null, pipe, dd,
-#               ioman, scf_x86, sc16550, nuldrv, pipe_x86, rbf_x86, rbata, sysgo, q9sh,
+#               ioman, scf, sc16550, nuldrv, pipeman, rbf, rbata, sysgo, q9sh,
 #               echo, mdir,
 #               mfree, procs, dir, list, copy, del, makdir, and disk-resident /dd/CMDS/hello.
 # Owner:        gud / afoe
@@ -64,23 +64,23 @@ done
 echo "=== [2/8] ioman ==="
 CC="$cc" LD="$ld" OUT="$outdir/ioman" sh "$here/build_ioman.sh"
 
-echo "=== [3/8] scf_x86 + sc16550 + nuldrv ==="
-CC="$cc" LD="$ld" OUT="$outdir/scf" sh "$repo/manager/scf/scf_x86/build.sh"
+echo "=== [3/8] scf + sc16550 + nuldrv ==="
+CC="$cc" LD="$ld" OUT="$outdir/scf" sh "$here/build_manager.sh" scf
 CC="$cc" LD="$ld" OUT="$outdir/sc16550" sh "$here/build_char.sh" sc16550
 CC="$cc" LD="$ld" OUT="$outdir/nuldrv" sh "$here/build_char.sh" nuldrv
 
-echo "=== [4/8] pipe_x86 ==="
-CC="$cc" LD="$ld" OUT="$outdir/pipe" sh "$repo/manager/pipe/pipe_x86/build.sh"
+echo "=== [4/8] pipeman ==="
+CC="$cc" LD="$ld" OUT="$outdir/pipe" sh "$here/build_manager.sh" pipe
 
-echo "=== [5/8] rbf_x86 + rbata ==="
-CC="$cc" LD="$ld" OUT="$outdir/rbf" sh "$repo/manager/rbf/rbf_x86/build.sh"
+echo "=== [5/8] rbf + rbata ==="
+CC="$cc" LD="$ld" OUT="$outdir/rbf" sh "$here/build_manager.sh" rbf
 CC="$cc" LD="$ld" OUT="$outdir/rbata" sh "$here/build_block.sh" rbata
 
 echo "=== [6/8] session programs + canonical Q9-Tools ==="
 CC="$cc" LD="$ld" OUT="$outdir/cmds" sh "$here/build_commands.sh"
 
 echo "=== [7/8] init + device descriptors (term, n0, pipe, dd) ==="
-asflags="--target=i386-unknown-none-elf -march=i386 -I$kernel -I$kernel/tests/modules"
+asflags="--target=i386-unknown-none-elf -march=i386 -I$kernel -I$repo/kernel/core -I$repo/kernel/paramblock"
 
 build_asm_mod() {
     name=$1
@@ -99,9 +99,8 @@ build_asm_mod platform "$kernel/platform.S"
 CC="$cc" LD="$ld" sh "$here/build_module.sh" "$repo/driver/rtc/pc_x86" rtcpc "$outdir/rtcpc" "$modfix"
 if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
     build_asm_mod term "$here/../common/desc_term.S" '-DQ9_TERM_PORT=0xb8000 -DQ9_TERM_DRIVER="scpc"'
-    # Only w2..w4 enter the boot stream. The game distribution loads
-    # the remaining descriptors as a group from disk on demand.
-    for n in $(seq 2 20); do
+    window_units=$(PYTHONPATH="$repo/tools" python3 -c 'from q9build.device_descriptor import BOOT_WINDOW_UNITS; print(*BOOT_WINDOW_UNITS)')
+    for n in $window_units; do
         build_asm_mod "w$n" "$here/../common/desc_term.S" "-DQ9_TERM_NAME=\"w$n\" -DQ9_TERM_PORT=0xb8000 -DQ9_TERM_DRIVER=\"scpc\" -DQ9_TERM_UNIT=$((n-1))"
     done
     build_asm_mod snd "$here/../common/desc_snd.S" '-DQ9_SOUND_DRIVER="sndhda"'
@@ -123,6 +122,7 @@ if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
 else
     build_asm_mod term "$here/../common/desc_term.S"
 fi
+build_asm_mod w "$here/../common/desc_term.S" '-DQ9_TERM_SELECTOR -DQ9_TERM_PORT=0xb8000 -DQ9_TERM_DRIVER="scpc"'
 build_asm_mod null "$here/../common/desc_n0.S"
 build_asm_mod pipe "$here/../common/desc_pipe.S"
 if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
@@ -158,11 +158,11 @@ append_mod "$outdir/cfg/platform"    "kernel/ports/x86/platform.S"
 append_mod "$outdir/rtcpc/rtcpc"    "driver/rtc/pc_x86"
 append_mod "$outdir/cfg/init"        "tools/image/common/init.S"
 append_mod "$outdir/ioman/ioman"     "ioman/paramblock"
-append_mod "$outdir/scf/scf"         "manager/scf/scf_x86"
+append_mod "$outdir/scf/scf"         "manager/scf/scf_common"
 append_mod "$outdir/sc16550/sc16550" "driver/scf/sc16550"
 append_mod "$outdir/nuldrv/nuldrv"       "driver/scf/null"
-append_mod "$outdir/pipe/pipeman"    "manager/pipe/pipe_x86"
-append_mod "$outdir/rbf/rbf"         "manager/rbf/rbf_x86"
+append_mod "$outdir/pipe/pipeman"    "manager/pipe/pipe_common"
+append_mod "$outdir/rbf/rbf"         "manager/rbf/rbf_common"
 if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
     append_mod "$outdir/winman/winman" "driver/video/winman"
     append_mod "$outdir/sndfm/sndfm" "manager/sound/service"
@@ -171,7 +171,7 @@ if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
     append_mod "$outdir/cfg/snd" "tools/image/common/desc_snd.S"
     append_mod "$outdir/usbpc/usbpc" "driver/usb/pc_x86"
     append_mod "$outdir/scpc/scpc" "driver/scf/pc_x86"
-    for n in 2 3 4; do
+    for n in $window_units; do
         append_mod "$outdir/cfg/w$n" "tools/image/common/desc_term.S"
     done
     append_mod "$outdir/cfg/t0" "tools/image/common/desc_term.S"
@@ -187,6 +187,7 @@ else
     append_mod "$outdir/rbata/rbata" "driver/block/ata"
 fi
 append_mod "$outdir/cfg/term"        "tools/image/common/desc_term.S"
+append_mod "$outdir/cfg/w"           "tools/image/common/desc_term.S"
 append_mod "$outdir/cfg/null"          "tools/image/common/desc_n0.S"
 append_mod "$outdir/cfg/pipe"        "tools/image/common/desc_pipe.S"
 append_mod "$outdir/cfg/dd"          "tools/image/common/desc_dd.S"

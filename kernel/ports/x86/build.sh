@@ -86,7 +86,7 @@ if [ "$q9boot_only" != 1 ]; then
     port_c_sources="$port_c_sources boot/multiboot"
 fi
 s_sources="q9x86_entry q9x86_isr q9x86_native"
-modules="init q9sysmod sysgo q9child q9crash q9priv q9super q9nopre q9sig q9lock
+modules="platform init q9sysmod sysgo q9child q9crash q9priv q9super q9nopre q9sig q9lock
 q9klock q9ilock q9event q9io q9iot q9iod q9iol q9iosv q9iothr q9ioal q9iocf q9iogs q9iopp q9iodl q9iomp q9sub q9chain q9trap q9thread q9dbgt"
 
 mkdir -p "$outdir/obj/boot" "$outdir/obj" "$outdir/mod"
@@ -123,8 +123,10 @@ python3 "$srcdir/q9x86_kernelmodfix.py" "$outdir/q9kernel.elf" \
     -o "$outdir/q9x86_modfix"
 : > "$outdir/bootfile"
 for name in $modules; do
+    source="tests/modules/$name.S"
+    if [ "$name" = platform ]; then source=platform.S; fi
     # shellcheck disable=SC2086
-    "$cc" $asflags -I"$srcdir/tests/modules" -c "tests/modules/$name.S" \
+    "$cc" $asflags -c "$source" \
         -o "$outdir/mod/$name.o"
     # Flat binary at offset 0: the module is position independent.
     "$ld" -m elf_i386 --oformat=binary --image-base=0 -Ttext=0 -e mod_start \

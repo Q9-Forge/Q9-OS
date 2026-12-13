@@ -585,6 +585,8 @@ info_checks:
     jnz ic_fail
     cmpl $0x4F2D3951, (%edi)            /* "Q9-O" */
     jne ic_fail
+    cmpl $0x3638782F, 5(%edi)          /* "/x86" */
+    jne ic_fail
     cmpl $80386, Q9X_SYSID_MPU(%ebx)
     jne ic_fail
 

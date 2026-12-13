@@ -25,7 +25,7 @@ int main(void)
     uint8_t *header = disk.sectors[0];
     uint32_t total, map, root, id, length;
     const char *leaf;
-    assert(read_vol_info(&disk,&total,&map,&root)==ERR_PNNF);
+    assert(read_vol_info(&disk,&total,&map,&root)==Q9_ERR_PNNF);
     put_be24(header,0,16);
     put_be16(header,4,2);
     put_be24(header,8,2);
@@ -41,8 +41,8 @@ int main(void)
     assert(!rbf_walk(&disk,root,"item16",0,&id,0,0) && id==116);
     assert(!rbf_walk(&disk,root,"Item1/leaf",1,&id,&leaf,&length));
     assert(id==101 && length==4 && !strcmp(leaf,"leaf"));
-    assert(rbf_walk(&disk,root,"Item",0,&id,0,0)==ERR_PNNF);
-    assert(rbf_walk(&disk,root,"abcdefghijklmnopqrstuvwxyz123",1,&id,&leaf,&length)==ERR_BPNAM);
+    assert(rbf_walk(&disk,root,"Item",0,&id,0,0)==Q9_ERR_PNNF);
+    assert(rbf_walk(&disk,root,"abcdefghijklmnopqrstuvwxyz123",1,&id,&leaf,&length)==Q9_ERR_BPNAM);
     assert(!bitmap_alloc(&disk,total,map,&id) && id==5);
     assert(!bitmap_free(&disk,total,id));
     assert(!bitmap_alloc(&disk,total,map,&id) && id==5);

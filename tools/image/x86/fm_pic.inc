@@ -1,4 +1,4 @@
-#include "modmac.inc"
+#include "module_header.inc"
     Q9X_MODHDR 0x0d, 1, 0xa0, 0, 1, static_size, 16384
 mod_name:
     .asciz FM_NAME
@@ -26,62 +26,4 @@ mod_entry:
     xorl %eax,%eax
     ret
 length: .long initialized_end-1b
-fm_common:
-    pushl %ebp
-    movl %esp, %ebp
-    pushl %ebx
-    pushl %esi
-    pushl %edi
-    pushl 8(%ebp)                       /* arg 4: Q9_PathCom * or Q9_DevList * */
-    pushl %eax                          /* arg 3: parameter block */
-    pushl %ecx                          /* arg 2: Q9_FM_* index */
-    pushl %ebx                          /* arg 1: manager state */
-    call FM_DISPATCH
-    addl $16, %esp
-    popl %edi
-    popl %esi
-    popl %ebx
-    popl %ebp
-    ret
-
-.macro FM_STUB idx
-fm_stub_\idx:
-    movl $\idx, %ecx
-    jmp fm_common
-.endm
-
-    FM_STUB 0
-    FM_STUB 1
-    FM_STUB 2
-    FM_STUB 3
-    FM_STUB 4
-    FM_STUB 5
-    FM_STUB 6
-    FM_STUB 7
-    FM_STUB 8
-    FM_STUB 9
-    FM_STUB 10
-    FM_STUB 11
-    FM_STUB 12
-    FM_STUB 13
-    FM_STUB 14
-    FM_STUB 15
-
-    .balign 4
-stub_offsets:
-    .long fm_stub_0  - mod_start
-    .long fm_stub_1  - mod_start
-    .long fm_stub_2  - mod_start
-    .long fm_stub_3  - mod_start
-    .long fm_stub_4  - mod_start
-    .long fm_stub_5  - mod_start
-    .long fm_stub_6  - mod_start
-    .long fm_stub_7  - mod_start
-    .long fm_stub_8  - mod_start
-    .long fm_stub_9  - mod_start
-    .long fm_stub_10 - mod_start
-    .long fm_stub_11 - mod_start
-    .long fm_stub_12 - mod_start
-    .long fm_stub_13 - mod_start
-    .long fm_stub_14 - mod_start
-    .long fm_stub_15 - mod_start
+#include "fm_dispatch.inc"

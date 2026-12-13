@@ -1,17 +1,11 @@
 /* Service-block binding for PIPEMAN. The common manager owns all FIFO
  * state. Never retain a process stack address over Q$Sleep. */
+#include "../../../include/q9errno.h"
 #include "q9pipe.h"
 #include "q9endian.h"
 #include "q9iosvc_32.h"
 #include "q9k_svcnum.h"
 
-#define ERR_OK          0U
-#define ERR_BMODE       0xCBU
-#define ERR_MEMFUL      0xCFU
-#define ERR_UNKSVC      0xD0U
-#define ERR_EOF         0xD3U
-#define ERR_PARAM       0xE1U
-#define ERR_NOTRDY      0xF6U
 
 #define MODE_READ       0x01U
 #define MODE_WRITE      0x02U
@@ -41,7 +35,7 @@ static void *kalloc(size_t size)
     q9_putle16(b, Q9_PB_EDITION, 1U);
     q9_putle32(b, Q9_PB_PARAM_SIZE, Q9X_PB_MAXSIZE);
     q9_putle32(b, Q9X_MEM_SIZE, size);
-    if (q9pipex_kcall(b) != ERR_OK)
+    if (q9pipex_kcall(b) != Q9_ERR_OK)
         return 0;
     return (void *)(uintptr_t)q9_getle32(b, Q9X_MEM_PTR);
 }
@@ -112,7 +106,7 @@ static unsigned pipe_getstat(Q9PIPEX_State *st, uint8_t *block, Q9PIPEX_PathDesc
     uint8_t *param = (uint8_t *)(uintptr_t)q9_getle32(block, Q9_IO_GETSTAT_PARAM);
     uint32_t i;
     if (code == SS_OPT) {
-        if (!param) return ERR_PARAM;
+        if (!param) return Q9_ERR_PARAM;
         zero_mem(param,32);
         param[0] = Q9_DT_PIPE;
         return 0;
@@ -120,12 +114,12 @@ static unsigned pipe_getstat(Q9PIPEX_State *st, uint8_t *block, Q9PIPEX_PathDesc
     if (code == SS_DEVNM) {
         const char *name;
         if (param == 0 || pd->com.dev == 0 || pd->com.dev->desc_module == 0)
-            return ERR_PARAM;
+            return Q9_ERR_PARAM;
         name = (const char *)pd->com.dev->desc_module + pd->com.dev->desc_module->name;
         for (i = 0U; i < 31U && name[i] != '\0'; ++i)
             param[i] = (uint8_t)name[i];
         param[i] = 0U;
-        return ERR_OK;
+        return Q9_ERR_OK;
     }
     int result = st->ops.status(st->manager,pd->endpoint,code,0,0,0);
     if (result < 0) return (unsigned)-result;
@@ -159,6 +153,6 @@ uint32_t q9pipex_dispatch(Q9PIPEX_State *st, uint32_t index, uint8_t *block, voi
     if (index == Q9_FM_WRITE) return transfer(st,pd,block,Q9P_WRITE);
     if (index == Q9_FM_WRITLN) return transfer(st,pd,block,Q9P_WRITLN);
     if (index == Q9_FM_GETSTAT) return pipe_getstat(st,block,pd);
-    return ERR_UNKSVC;
+    return Q9_ERR_UNKSVC;
 }
 #pragma GCC visibility pop

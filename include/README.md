@@ -8,6 +8,10 @@ the fixed layouts at compile time. The module sync word differs by target.
 
 | Header | Interface |
 | --- | --- |
+| [q9errno.h](q9errno.h) | Shared error numbers |
+| [q9block_manager.h](q9block_manager.h) | Startup record for native block managers |
+| [q9sound.h](q9sound.h) | Sound format, output selection and volume status codes |
+| [q9selector.h](q9selector.h) | Numbered descriptor template tag for the parameter-block ABI |
 | [q9module_32.h](q9module_32.h) | Module header, type, attributes, access and integrity fields |
 | [q9io_32.h](q9io_32.h) | Device descriptors, device table, paths and process I/O |
 | [q9fman_32.h](q9fman_32.h) | File manager dispatch entries and their order |

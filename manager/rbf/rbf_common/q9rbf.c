@@ -20,6 +20,7 @@
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image (step 2)                           | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
+#include "../../../include/q9errno.h"
 #include "q9rbf.h"
 #include "q9endian.h"
 #include "q9iosvc_32.h"
@@ -63,7 +64,7 @@ static uint32_t sec_read(Q9_DevList *dev, uint32_t lba, uint8_t *buf)
     Q9_RbfDrvDispatch *d = drv_dispatch(dev);
 
     if (d == 0 || d->read_sec == 0)
-        return ERR_UNKSVC;
+        return Q9_ERR_UNKSVC;
     return d->read_sec((void *)(uintptr_t)dev->drv_globals, dev, lba, buf);
 }
 
@@ -72,7 +73,7 @@ static uint32_t sec_write(Q9_DevList *dev, uint32_t lba, const uint8_t *buf)
     Q9_RbfDrvDispatch *d = drv_dispatch(dev);
 
     if (d == 0 || d->write_sec == 0)
-        return ERR_UNKSVC;
+        return Q9_ERR_UNKSVC;
     return d->write_sec((void *)(uintptr_t)dev->drv_globals, dev, lba, buf);
 }
 
@@ -85,7 +86,7 @@ static uint32_t resolve_path(Q9RBFX_PathDesc *pd, int want_parent,
     uint32_t cur_fd;
 
     if (p == 0 || p[0] == '\0')
-        return ERR_BPNAM;
+        return Q9_ERR_BPNAM;
 
     if (p[0] == '/') {
         // Absolute path: skip "/<devname>" and optional '/'.
@@ -110,14 +111,14 @@ static uint32_t load_fd_into_pd(Q9RBFX_PathDesc *pd, uint32_t fd_lsn)
     uint8_t fd[Q9RBF_SEC_SIZE];
     uint32_t err = sec_read(pd->com.dev, fd_lsn, fd);
 
-    if (err != ERR_OK)
+    if (err != Q9_ERR_OK)
         return err;
     pd->fd_lsn = fd_lsn;
     pd->fd_att = fd[0];
     pd->is_dir = ((fd[0] & Q9RBF_ATT_DIR) != 0U) ? 1U : 0U;
     pd->file_size = be32(fd, 0x09U);
     pd->file_pos = 0U;
-    return ERR_OK;
+    return Q9_ERR_OK;
 }
 
 static uint32_t rbf_attach(Q9_DevList *dev)
@@ -126,20 +127,20 @@ static uint32_t rbf_attach(Q9_DevList *dev)
     uint32_t err;
 
     if (dev == 0 || dev->drv_module == 0 || dev->drv_static == 0)
-        return ERR_UNKSVC;
+        return Q9_ERR_UNKSVC;
     drv = (Q9_RbfDrvDispatch *)dev->drv_static;
     if (!drv_dispatch(dev)) {
         err = q9rbfx_drv_initcall((uint8_t *)dev->drv_module + dev->drv_module->exec,
                                   (void *)(uintptr_t)dev->drv_globals);
-        if (err != ERR_OK)
+        if (err != Q9_ERR_OK)
             return err;
     }
     drv = drv_dispatch(dev);
     if (drv == 0)
-        return ERR_UNKSVC;
+        return Q9_ERR_UNKSVC;
     if (dev->intended_users == 1U && drv->init != 0)
         return drv->init((void *)(uintptr_t)dev->drv_globals, dev);
-    return ERR_OK;
+    return Q9_ERR_OK;
 }
 
 static uint32_t rbf_detach(Q9_DevList *dev)
@@ -148,7 +149,7 @@ static uint32_t rbf_detach(Q9_DevList *dev)
 
     if (drv != 0 && dev->intended_users <= 1U && drv->term != 0)
         return drv->term((void *)(uintptr_t)dev->drv_globals, dev);
-    return ERR_OK;
+    return Q9_ERR_OK;
 }
 
 static uint32_t rbf_open(Q9RBFX_PathDesc *pd, int require_dir)
@@ -156,17 +157,17 @@ static uint32_t rbf_open(Q9RBFX_PathDesc *pd, int require_dir)
     uint32_t fd_lsn = 0U;
     uint32_t err = read_vol_info(pd->com.dev, &pd->dd_tot, &pd->dd_map, &pd->dd_dir);
 
-    if (err != ERR_OK)
+    if (err != Q9_ERR_OK)
         return err;
     err = resolve_path(pd, 0, &fd_lsn, 0, 0);
-    if (err != ERR_OK)
+    if (err != Q9_ERR_OK)
         return err;
     err = load_fd_into_pd(pd, fd_lsn);
-    if (err != ERR_OK)
+    if (err != Q9_ERR_OK)
         return err;
     if (require_dir && !pd->is_dir)
-        return ERR_DIR;
-    return ERR_OK;
+        return Q9_ERR_DIR;
+    return Q9_ERR_OK;
 }
 
 static uint32_t rbf_create(Q9RBFX_PathDesc *pd, int is_dir)
@@ -178,16 +179,16 @@ static uint32_t rbf_create(Q9RBFX_PathDesc *pd, int is_dir)
     uint8_t fd[Q9RBF_SEC_SIZE];
     uint32_t err = read_vol_info(pd->com.dev, &pd->dd_tot, &pd->dd_map, &pd->dd_dir);
 
-    if (err != ERR_OK)
+    if (err != Q9_ERR_OK)
         return err;
     err = resolve_path(pd, 1, &parent_fd, &leaf, &leaf_len);
-    if (err != ERR_OK)
+    if (err != Q9_ERR_OK)
         return err;
-    if (dir_find(pd->com.dev, parent_fd, leaf, leaf_len, 0, 0, 0) == ERR_OK)
-        return ERR_CEF;
+    if (dir_find(pd->com.dev, parent_fd, leaf, leaf_len, 0, 0, 0) == Q9_ERR_OK)
+        return Q9_ERR_CEF;
 
     err = bitmap_alloc(pd->com.dev, pd->dd_tot, pd->dd_map, &new_fd_lsn);
-    if (err != ERR_OK)
+    if (err != Q9_ERR_OK)
         return err;
 
     zero_mem(fd, sizeof(fd));
@@ -197,7 +198,7 @@ static uint32_t rbf_create(Q9RBFX_PathDesc *pd, int is_dir)
         uint32_t data_lsn = 0U;
         uint8_t dsec[Q9RBF_SEC_SIZE];
         err = bitmap_alloc(pd->com.dev, pd->dd_tot, pd->dd_map, &data_lsn);
-        if (err != ERR_OK) {
+        if (err != Q9_ERR_OK) {
             (void)bitmap_free(pd->com.dev, pd->dd_tot, new_fd_lsn);
             return err;
         }
@@ -205,17 +206,17 @@ static uint32_t rbf_create(Q9RBFX_PathDesc *pd, int is_dir)
         q9_directory_record(dsec + 0U, "..", 2U, parent_fd);
         q9_directory_record(dsec + 32U, ".", 1U, new_fd_lsn);
         err = sec_write(pd->com.dev, data_lsn, dsec);
-        if (err != ERR_OK)
+        if (err != Q9_ERR_OK)
             return err;
         put_be32(fd, 0x09U, 64U);       // 2 entries: ".." and "."
         put_be24(fd, Q9RBF_FD_SEG_OFF, data_lsn);
         put_be16(fd, Q9RBF_FD_SEG_OFF + 3U, 1U);
     }
     err = sec_write(pd->com.dev, new_fd_lsn, fd);
-    if (err != ERR_OK)
+    if (err != Q9_ERR_OK)
         return err;
     err = dir_add(pd->com.dev, pd->dd_tot, pd->dd_map, parent_fd, leaf, leaf_len, new_fd_lsn);
-    if (err != ERR_OK)
+    if (err != Q9_ERR_OK)
         return err;
     return load_fd_into_pd(pd, new_fd_lsn);
 }
@@ -233,17 +234,17 @@ static uint32_t rbf_delete(Q9RBFX_PathDesc *pd)
     uint32_t i;
     uint32_t err = read_vol_info(pd->com.dev, &pd->dd_tot, &pd->dd_map, &pd->dd_dir);
 
-    if (err != ERR_OK)
+    if (err != Q9_ERR_OK)
         return err;
     err = resolve_path(pd, 1, &parent_fd, &leaf, &leaf_len);
-    if (err != ERR_OK)
+    if (err != Q9_ERR_OK)
         return err;
     err = dir_find(pd->com.dev, parent_fd, leaf, leaf_len, &child_fd, &ent_sec, &ent_off);
-    if (err != ERR_OK)
+    if (err != Q9_ERR_OK)
         return err;
 
     err = sec_read(pd->com.dev, child_fd, fd);
-    if (err != ERR_OK)
+    if (err != Q9_ERR_OK)
         return err;
 
     // Free all data segments and the FD sector itself.
@@ -260,7 +261,7 @@ static uint32_t rbf_delete(Q9RBFX_PathDesc *pd)
     (void)bitmap_free(pd->com.dev, pd->dd_tot, child_fd);
 
     err = sec_read(pd->com.dev, ent_sec, sec);
-    if (err != ERR_OK)
+    if (err != Q9_ERR_OK)
         return err;
     zero_mem(sec + ent_off, Q9RBF_DIR_ENT_SIZE);
     return sec_write(pd->com.dev, ent_sec, sec);
@@ -277,13 +278,13 @@ static uint32_t rbf_read(uint8_t *block, Q9RBFX_PathDesc *pd, int line_mode)
     uint32_t err;
 
     if ((pd->com.mode & (MODE_READ | MODE_EXEC)) == 0U)
-        return ERR_BMODE;
+        return Q9_ERR_BMODE;
     if (pd->file_pos >= pd->file_size) {
         q9_putle32(block, Q9_IO_READ_COUNT, 0U);
-        return ERR_EOF;
+        return Q9_ERR_EOF;
     }
     err = sec_read(pd->com.dev, pd->fd_lsn, fd);
-    if (err != ERR_OK)
+    if (err != Q9_ERR_OK)
         return err;
     pd->file_size = be32(fd, 0x09U);
 
@@ -295,10 +296,10 @@ static uint32_t rbf_read(uint8_t *block, Q9RBFX_PathDesc *pd, int line_mode)
         if (lsec != cached_lsec) {
             uint32_t plsn = 0U;
             err = fd_map_sector(fd, lsec, &plsn);
-            if (err != ERR_OK)
+            if (err != Q9_ERR_OK)
                 break;
             err = sec_read(pd->com.dev, plsn, sec);
-            if (err != ERR_OK)
+            if (err != Q9_ERR_OK)
                 return err;
             cached_lsec = lsec;
         }
@@ -309,7 +310,7 @@ static uint32_t rbf_read(uint8_t *block, Q9RBFX_PathDesc *pd, int line_mode)
             break;
     }
     q9_putle32(block, Q9_IO_READ_COUNT, got);
-    return (got == 0U && want > 0U) ? ERR_EOF : ERR_OK;
+    return (got == 0U && want > 0U) ? Q9_ERR_EOF : Q9_ERR_OK;
 }
 
 static uint32_t rbf_write(uint8_t *block, Q9RBFX_PathDesc *pd, int line_mode)
@@ -322,9 +323,9 @@ static uint32_t rbf_write(uint8_t *block, Q9RBFX_PathDesc *pd, int line_mode)
     uint32_t err;
 
     if ((pd->com.mode & MODE_WRITE) == 0U || pd->is_dir)
-        return ERR_BMODE;
+        return Q9_ERR_BMODE;
     err = sec_read(pd->com.dev, pd->fd_lsn, fd);
-    if (err != ERR_OK)
+    if (err != Q9_ERR_OK)
         return err;
     pd->file_size = be32(fd, 0x09U);
 
@@ -334,15 +335,15 @@ static uint32_t rbf_write(uint8_t *block, Q9RBFX_PathDesc *pd, int line_mode)
         uint32_t plsn = 0U;
         int stop = 0;
 
-        while (fd_map_sector(fd, lsec, &plsn) != ERR_OK) {
+        while (fd_map_sector(fd, lsec, &plsn) != Q9_ERR_OK) {
             err = fd_append_sector(pd->com.dev, pd->dd_tot, pd->dd_map, pd->fd_lsn, fd, &plsn);
-            if (err != ERR_OK) {
+            if (err != Q9_ERR_OK) {
                 q9_putle32(block, Q9_IO_WRITE_COUNT, sent);
                 return err;
             }
         }
         err = sec_read(pd->com.dev, plsn, sec);
-        if (err != ERR_OK)
+        if (err != Q9_ERR_OK)
             return err;
         while (sent < want && off < Q9RBF_SEC_SIZE) {
             uint8_t ch = buf[sent++];
@@ -354,7 +355,7 @@ static uint32_t rbf_write(uint8_t *block, Q9RBFX_PathDesc *pd, int line_mode)
             }
         }
         err = sec_write(pd->com.dev, plsn, sec);
-        if (err != ERR_OK)
+        if (err != Q9_ERR_OK)
             return err;
         if (pd->file_pos > pd->file_size)
             pd->file_size = pd->file_pos;
@@ -371,7 +372,7 @@ static uint32_t rbf_write(uint8_t *block, Q9RBFX_PathDesc *pd, int line_mode)
 static uint32_t rbf_seek(uint8_t *block, Q9RBFX_PathDesc *pd)
 {
     pd->file_pos = q9_getle32(block, Q9_IO_SEEK_OFFSET);
-    return ERR_OK;
+    return Q9_ERR_OK;
 }
 
 static uint32_t rbf_getstat(uint8_t *block, Q9RBFX_PathDesc *pd)
@@ -382,47 +383,47 @@ static uint32_t rbf_getstat(uint8_t *block, Q9RBFX_PathDesc *pd)
 
     if (code == SS_OPT) {
         if (param == 0)
-            return ERR_PARAM;
+            return Q9_ERR_PARAM;
         zero_mem(param, 32U);
         param[0] = (uint8_t)Q9_DT_RBF;
-        return ERR_OK;
+        return Q9_ERR_OK;
     }
     if (code == SS_FD || code == SS_FDINF) {
         uint8_t fd[Q9RBF_SEC_SIZE];
         uint32_t lsn, err;
-        if (param == 0) return ERR_PARAM;
+        if (param == 0) return Q9_ERR_PARAM;
         lsn = code == SS_FD ? pd->fd_lsn : q9_getle32(param, 0U);
-        if (lsn == 0U || lsn >= pd->dd_tot) return ERR_PARAM;
+        if (lsn == 0U || lsn >= pd->dd_tot) return Q9_ERR_PARAM;
         err = sec_read(pd->com.dev, lsn, fd);
-        if (err != ERR_OK) return err;
+        if (err != Q9_ERR_OK) return err;
         for (i = 0U; i < 256U; ++i) param[i + (code == SS_FDINF ? 4U : 0U)] = fd[i];
-        return ERR_OK;
+        return Q9_ERR_OK;
     }
     if (code == SS_SIZE) {
         if (param == 0)
-            return ERR_PARAM;
+            return Q9_ERR_PARAM;
         q9_putle32(param, 0U, pd->file_size);
-        return ERR_OK;
+        return Q9_ERR_OK;
     }
     if (code == SS_POS) {
         if (param == 0)
-            return ERR_PARAM;
+            return Q9_ERR_PARAM;
         q9_putle32(param, 0U, pd->file_pos);
-        return ERR_OK;
+        return Q9_ERR_OK;
     }
     if (code == SS_EOF)
-        return (pd->file_pos >= pd->file_size) ? ERR_EOF : ERR_OK;
+        return (pd->file_pos >= pd->file_size) ? Q9_ERR_EOF : Q9_ERR_OK;
     if (code == SS_DEVNM) {
         const char *name;
         if (param == 0 || pd->com.dev == 0 || pd->com.dev->desc_module == 0)
-            return ERR_PARAM;
+            return Q9_ERR_PARAM;
         name = (const char *)pd->com.dev->desc_module + pd->com.dev->desc_module->name;
         for (i = 0U; i < 31U && name[i] != '\0'; ++i)
             param[i] = (uint8_t)name[i];
         param[i] = 0U;
-        return ERR_OK;
+        return Q9_ERR_OK;
     }
-    return ERR_UNKSVC;
+    return Q9_ERR_UNKSVC;
 }
 
 static uint32_t rbf_setstat(uint8_t *block, Q9RBFX_PathDesc *pd)
@@ -434,22 +435,22 @@ static uint32_t rbf_setstat(uint8_t *block, Q9RBFX_PathDesc *pd)
         uint32_t lengths[2], which, i, child, sector, offset, other, error;
         uint8_t data[Q9RBF_SEC_SIZE];
         if (param == 0 || !pd->is_dir || !(pd->com.mode & MODE_WRITE))
-            return ERR_BMODE;
+            return Q9_ERR_BMODE;
         for (which = 0U; which < 2U; ++which) {
             const uint8_t *name = param + which * 64U;
             for (i = 0U; i <= Q9RBF_DIR_NAME_MAX && name[i] != 0U; ++i)
-                if (name[i] < 33U || name[i] >= 127U || name[i] == '/') return ERR_BPNAM;
+                if (name[i] < 33U || name[i] >= 127U || name[i] == '/') return Q9_ERR_BPNAM;
             if (i == 0U || i > Q9RBF_DIR_NAME_MAX ||
-                (name[0] == '.' && (i == 1U || (i == 2U && name[1] == '.')))) return ERR_BPNAM;
+                (name[0] == '.' && (i == 1U || (i == 2U && name[1] == '.')))) return Q9_ERR_BPNAM;
             lengths[which] = i;
         }
         error = dir_find(pd->com.dev, pd->fd_lsn, (const char *)param, lengths[0], &child, &sector, &offset);
-        if (error != ERR_OK) return error;
+        if (error != Q9_ERR_OK) return error;
         error = dir_find(pd->com.dev, pd->fd_lsn, (const char *)param + 64U, lengths[1], &other, 0, 0);
-        if (error == ERR_OK && other != child) return ERR_CEF;
-        if (error != ERR_OK && error != ERR_PNNF) return error;
+        if (error == Q9_ERR_OK && other != child) return Q9_ERR_CEF;
+        if (error != Q9_ERR_OK && error != Q9_ERR_PNNF) return error;
         error = sec_read(pd->com.dev, sector, data);
-        if (error != ERR_OK) return error;
+        if (error != Q9_ERR_OK) return error;
         q9_directory_record(data + offset, (const char *)param + 64U, lengths[1], child);
         return sec_write(pd->com.dev, sector, data);
     }
@@ -458,16 +459,16 @@ static uint32_t rbf_setstat(uint8_t *block, Q9RBFX_PathDesc *pd)
         uint32_t new_sz;
         uint32_t err;
         if (param == 0 || pd->is_dir)
-            return ERR_PARAM;
+            return Q9_ERR_PARAM;
         new_sz = q9_getle32(param, 0U);
         err = sec_read(pd->com.dev, pd->fd_lsn, fd);
-        if (err != ERR_OK)
+        if (err != Q9_ERR_OK)
             return err;
         pd->file_size = new_sz;
         put_be32(fd, 0x09U, new_sz);
         return sec_write(pd->com.dev, pd->fd_lsn, fd);
     }
-    return ERR_UNKSVC;
+    return Q9_ERR_UNKSVC;
 }
 
 uint32_t q9rbfx_dispatch(Q9RBFX_State *st, uint32_t index, uint8_t *block, void *arg)
@@ -480,21 +481,21 @@ uint32_t q9rbfx_dispatch(Q9RBFX_State *st, uint32_t index, uint8_t *block, void 
     Q9RBFX_PathDesc *pd = arg;
     Q9_RbfDrvDispatch *drv = pd ? drv_dispatch(pd->com.dev) : 0;
     if (drv && drv->magic == Q9_RAWDRV_MAGIC) {
-        if (index == Q9_FM_CLOSE || index == Q9_FM_DUP) return ERR_OK;
+        if (index == Q9_FM_CLOSE || index == Q9_FM_DUP) return Q9_ERR_OK;
         if (index == Q9_FM_OPEN) {
             const char *name = (const char *)pd->com.name;
-            if (pd->com.mode != MODE_READ) return ERR_BMODE;
-            if (!name || *name++ != '/') return ERR_BPNAM;
+            if (pd->com.mode != MODE_READ) return Q9_ERR_BMODE;
+            if (!name || *name++ != '/') return Q9_ERR_BPNAM;
             while (*name && *name != '/' && *name != '@') ++name;
-            return !*name || (*name == '@' && !name[1]) ? ERR_OK : ERR_BPNAM;
+            return !*name || (*name == '@' && !name[1]) ? Q9_ERR_OK : Q9_ERR_BPNAM;
         }
         if (index == Q9_FM_GETSTAT) {
             void *param = (void *)(uintptr_t)q9_getle32(block, Q9_IO_GETSTAT_PARAM);
-            if (!param) return ERR_PARAM;
+            if (!param) return Q9_ERR_PARAM;
             return ((Q9_RawDispatch *)drv)->status((void *)(uintptr_t)pd->com.dev->drv_globals,
                                                    q9_getle16(block, Q9_IO_GETSTAT_CODE), param);
         }
-        return ERR_BMODE;
+        return Q9_ERR_BMODE;
     }
     if (index == Q9_FM_OPEN)
         return rbf_open((Q9RBFX_PathDesc *)arg, 0);
@@ -507,7 +508,7 @@ uint32_t q9rbfx_dispatch(Q9RBFX_State *st, uint32_t index, uint8_t *block, void 
     if (index == Q9_FM_DELETE)
         return rbf_delete((Q9RBFX_PathDesc *)arg);
     if (index == Q9_FM_CLOSE || index == Q9_FM_DUP)
-        return ERR_OK;
+        return Q9_ERR_OK;
     if (index == Q9_FM_READ)
         return rbf_read(block, (Q9RBFX_PathDesc *)arg, 0);
     if (index == Q9_FM_READLN)
@@ -522,7 +523,7 @@ uint32_t q9rbfx_dispatch(Q9RBFX_State *st, uint32_t index, uint8_t *block, void 
         return rbf_getstat(block, (Q9RBFX_PathDesc *)arg);
     if (index == Q9_FM_SETSTAT)
         return rbf_setstat(block, (Q9RBFX_PathDesc *)arg);
-    return ERR_UNKSVC;
+    return Q9_ERR_UNKSVC;
 }
 
 #pragma GCC visibility pop

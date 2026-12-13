@@ -1,6 +1,7 @@
 """Boot the Q9 kernel, then exercise real command modules through q9sh/UART0."""
 import sys,os,re,socket,subprocess,tempfile,time
 from pathlib import Path
+from boot_inventory import check_boot_inventory
 ROOT=Path(__file__).resolve().parents[1]
 # q9sh has a built-in echo without options that ends lines with CR only; the checks of options,
 # stdin, file contents and module reuse name the Q9-Tools command (CR LF) explicitly.
@@ -74,9 +75,8 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
     assert 'Good CRC' in prompt('ident /dd/CMDS/echo')
     for i in range(5):assert f'\nREUSE_{i}\n' in prompt(f'{ECHO} REUSE_{i}').replace('\r','')
     boot_ident=prompt('ident /dd/Q9Boot')
-    assert boot_ident.count('Good CRC')==15 and boot_ident.count('Good parity')==15,boot_ident
-    for name in ['kernel','platform','init','ioman','rbf','sysgo']:
-     assert 'Header for:      '+name in boot_ident
+    check_boot_inventory(boot_ident)
+    assert '221' in prompt('echo unavailable >/w',success=False)
     assert 'Q9_STARTUP_OK' not in boot
     assert 'module(s) in directory' not in boot
     assert 'runtimecheck' not in boot
@@ -94,6 +94,7 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
     assert 'testdir' in prompt('dir /dd')
     assert '\nPIPE_OK\n' in prompt('echo PIPE_OK | '+ECHO+' -z').replace('\r','')
     porttest=prompt('porttest').replace('\r','')
+    assert '\nSYSID_OK\n' in porttest
     assert '\nRAM_BANKS_OK\n' in porttest and '\nPREEMPT_WAIT_OK\n' in porttest
     assert '\nDIRECTORY_ORDER_OK\n' in porttest
     assert '\nACCOUNTING_SERVICES_OK\n' in porttest

@@ -15,7 +15,7 @@
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "../../../../core/module_header.inc"
+#include "../../core/module_header.inc"
 
 /*
  * Q9X_SVCE

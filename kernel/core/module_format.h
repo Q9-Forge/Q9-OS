@@ -7,7 +7,6 @@
 #include "crc24.h"
 #define Q9A_MODULE_HEADER 88U
 #define Q9A_MODULE_REVISION 2U
-#define Q9A_CRC_RESIDUE 0x800fe3U
 #ifndef Q9A_MODULE_SYNC
 #ifdef Q9X_MODULE_SYNC
 #define Q9A_MODULE_SYNC Q9X_MODULE_SYNC
@@ -32,7 +31,7 @@ static inline uint16_t q9_module_parity(const uint8_t *header)
 static inline int q9_module_crc_valid(const uint8_t *m, size_t size)
 {
     return size >= 4 && !m[size - 4] &&
-           q9_crc24_update(m, size, Q9_CRC24_START) == Q9A_CRC_RESIDUE;
+           q9_crc24_update(m, size, Q9_CRC24_START) == Q9_CRC24_RESIDUE;
 }
 
 /* Generic integrity only. Alignment and relocation belong to the target. */

@@ -22,17 +22,15 @@
 
 #include "q9k_info.h"
 #include "../core/q9k_config.h"
+#include "q9_port.h"
 #include "q9errno.h"
 #include "../core/crc24.h"
 #include "../core/q9k_moddir.h"
 #include "../core/q9k_module.h"
 #include "q9k_osproc.h"
 #include "../core/q9k_string.h"
-#include "../core/q9k_svcnum.h"
+#include "q9k_svcnum.h"
 #include "q9k_sysglob.h"
-
-#define KERNEL_SERVICE_TAG 0x51395356U  /* same tag as in q9k_svc.c */
-#define MODULE_CRC_CONSTANT 0x00800FE3U /* CRC over a whole valid module */
 
 /* Q$Strap table: pairs of u32 (vector, routine), ended by STRAP_END. */
 #define STRAP_VECTOR      0U
@@ -48,9 +46,6 @@
 #define GPRDSC_EDITION_MAX 2U       /* newest block edition */
 
 #define GPRDSC_OLD_MAX    0x452EU   /* edition 1 record */
-
-/* Q$Sysid processor type: the kernel is built for the 80386. */
-#define SYSID_MPU_386     80386U
 
 /* Q$Cctl from user state: flags a non-superuser may use. */
 #define CCTL_USER_FLAGS   0x00000144U
@@ -361,13 +356,13 @@ static uint32_t svc_sysid(uint8_t *block, void *context)
         return Q9_ERR_BPADDR;
     Q9X_PbPut32(block, Q9X_SYSID_OEM, 0U);
     Q9X_PbPut32(block, Q9X_SYSID_SERIAL, 0U);
-    Q9X_PbPut32(block, Q9X_SYSID_MPU, SYSID_MPU_386);
+    Q9X_PbPut32(block, Q9X_SYSID_MPU, Q9_PORT_MPU);
     Q9X_PbPut32(block, Q9X_SYSID_OSTYPE, 0U);
     Q9X_PbPut32(block, Q9X_SYSID_FPU, 0U);
     Q9X_PbPut32(block, Q9X_SYSID_ZONE, 0U);
     Q9X_PbPut32(block, Q9X_SYSID_RESV1, 0U);
     Q9X_PbPut32(block, Q9X_SYSID_RESV2, 0U);
-    copy_text(ident, "Q9-OS/x86 kernel " Q9X_KERNEL_VERSION);
+    copy_text(ident, "Q9-OS/" Q9_PORT_NAME " kernel " Q9X_KERNEL_VERSION);
     copy_text(copyright, "Copyright (c) the Q9-OS project");
     if (extra != NULL)
         copy_text(extra, "");
@@ -456,7 +451,7 @@ static uint32_t svc_vmodul(uint8_t *block, void *context)
     size = Q9X_PbGet32(mod, Q9X_MH_SIZE);
     if (size > room || size < Q9X_MH_PARITY + 6U)
         return Q9_ERR_BMID;
-    if (q9_crc24_update(mod, size, Q9_CRC24_START) != MODULE_CRC_CONSTANT)
+    if (q9_crc24_update(mod, size, Q9_CRC24_START) != Q9_CRC24_RESIDUE)
         return Q9_ERR_BMCRC;
     return Q9X_ModDirInsert(&Q9X_g.moddir, mod, size, NULL);
 }
@@ -558,7 +553,7 @@ static uint32_t svc_cctl_system(uint8_t *block, void *context)
 static void install(uint32_t tables, uint32_t code, Q9X_SvcHandler handler)
 {
     (void)Q9X_SvcSet(&Q9X_g.svc, tables, code, (uint32_t)handler, 0U,
-                     KERNEL_SERVICE_TAG, Q9X_SVC_EDITION, Q9X_SVC_EDITION);
+                     Q9X_KERNEL_SERVICE_TAG, Q9X_SVC_EDITION, Q9X_SVC_EDITION);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -572,7 +567,7 @@ void Q9X_InfoInstall(void)
     install(Q9X_SVC_USER | Q9X_SVC_SYSTEM, Q9_SVC_GPRDBT, svc_gprdbt);
     /* Q$Gprdsc accepts block editions 1 and 2. */
     (void)Q9X_SvcSet(&Q9X_g.svc, Q9X_SVC_USER | Q9X_SVC_SYSTEM, Q9_SVC_GPRDSC,
-                     (uint32_t)svc_gprdsc, 0U, KERNEL_SERVICE_TAG,
+                     (uint32_t)svc_gprdsc, 0U, Q9X_KERNEL_SERVICE_TAG,
                      Q9X_SVC_EDITION, GPRDSC_EDITION_MAX);
     install(Q9X_SVC_USER | Q9X_SVC_SYSTEM, Q9_SVC_GBLKMP, svc_gblkmp);
     install(Q9X_SVC_USER | Q9X_SVC_SYSTEM, Q9_SVC_MODADDR, svc_modaddr);

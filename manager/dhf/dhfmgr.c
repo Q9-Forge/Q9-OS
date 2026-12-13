@@ -1,4 +1,5 @@
 /* ARM64 file-manager port of dhfmgr_68k: Q9 calls become DHF commands. */
+#include "../../include/q9errno.h"
 #include "rfm.h"
 
 #define CMD_CREATE 1
@@ -70,7 +71,7 @@ static int manager_open(void *context, unsigned int path, const char *name,
                         uint32_t initial_size) {
     struct state *s = context;
     if (path >= 32 || s->open[path] || !name)
-        return -203;
+        return -Q9_ERR_BMODE;
     int create = (mode & 0x100U) != 0;
     unsigned int flags = mode & (0x80U | 0x40U | 7U);
     if (create && (mode & 0x20U))
@@ -137,7 +138,7 @@ static int transfer(void *context, unsigned int path, void *buffer,
     unsigned int needed =
         (command == CMD_READ || command == CMD_READLN) ? 5U : 2U;
     if (!(s->open[path] & needed))
-        return -203;
+        return -Q9_ERR_BMODE;
     if (!count)
         return 0;
     uint32_t actual = 0;
@@ -219,7 +220,7 @@ static int manager_setstat(void *context, unsigned int path, unsigned int code,
     if (path >= 32 || !s->open[path])
         return -201;
     if (code == 2 && !(s->open[path] & 2U))
-        return -203;
+        return -Q9_ERR_BMODE;
     if (code == 2)
         return execute(s, CMD_SETSTT, path, 0, 0, 0, value, 0, 0);
     if (code == 0x1c)

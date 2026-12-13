@@ -24,7 +24,7 @@
 #include "q9_port.h"
 #include "q9k_osproc.h"
 #include "../core/q9k_string.h"
-#include "../core/q9k_svcnum.h"
+#include "q9k_svcnum.h"
 #include "q9k_sysglob.h"
 
 #define EVENT_SLOTS   64U       /* event table size without an init module */

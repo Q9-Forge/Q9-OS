@@ -22,7 +22,7 @@
 #include "q9k_sema.h"
 #include "q9errno.h"
 #include "q9k_osproc.h"
-#include "../core/q9k_svcnum.h"
+#include "q9k_svcnum.h"
 #include "q9k_sysglob.h"
 
 /*
@@ -60,7 +60,6 @@
 #define SEM_E_BUSY     0x00070001U  /* SEM_OP_TRY on a taken semaphore */
 
 #define QUEUE_CHAR     0x70U        /* 'p': waiting in a semaphore queue */
-#define KERNEL_SERVICE_TAG 0x51395356U  /* same tag as in q9k_svc.c */
 
 //-------------------------------------------------------------------------------------------------
 // Function:     ring_head
@@ -263,6 +262,6 @@ void Q9X_SemaAbort(Q9X_Process *process)
 void Q9X_SemaInstall(void)
 {
     (void)Q9X_SvcSet(&Q9X_g.svc, Q9X_SVC_USER | Q9X_SVC_SYSTEM, Q9_SVC_SEMA,
-                     (uint32_t)svc_sema, 0U, KERNEL_SERVICE_TAG,
+                     (uint32_t)svc_sema, 0U, Q9X_KERNEL_SERVICE_TAG,
                      Q9X_SVC_EDITION, Q9X_SVC_EDITION);
 }

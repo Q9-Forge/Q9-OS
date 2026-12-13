@@ -80,7 +80,7 @@ expect() {
 }
 
 expect 1 "Q9X: selftest passed"
-expect 1 "Q9X: 30 module(s) in directory"
+expect 1 "Q9X: 32 module(s) in directory"
 expect 1 "q9sysmod: services registered"
 expect 1 "Q9X: system module 'q9sysmod' started"
 expect 1 "Q9X: system module 'nosuchmod' not found, skipped"

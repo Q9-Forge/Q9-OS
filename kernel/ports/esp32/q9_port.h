@@ -6,8 +6,10 @@
 #include "cpu.h"
 #include "q9k_console.h"
 #include "q9errno.h"
+#define Q9_PORT_MPU 0x4C5836U /* Q9 identifier for the Xtensa LX6 ("LX6"). */
+#define Q9_PORT_NAME "ESP32"
 static inline void Q9X_PlatformBanner(void)
-{ Q9X_KPrintf("\nQ9-OS/ESP32\n"); }
+{ Q9X_KPrintf("\nQ9-OS/" Q9_PORT_NAME "\n"); }
 /* Before Q9X_PicInit: the platform module supplies the hardware operations. */
 static inline uint32_t Q9X_PlatformBindModules(void)
 { return Q9E_BindPlatform(); }

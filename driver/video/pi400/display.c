@@ -5,7 +5,7 @@
 static struct q9_framebuffer screen;
 static unsigned char cells[(1024/8)*(768/16)];
 #ifdef Q9A_DRIVER_MODULE
-#include "drivers/native.h"
+#include "../../../include/q9driver.h"
 static struct q9a_driver_services services;
 #define display_mailbox services.mailbox
 #else

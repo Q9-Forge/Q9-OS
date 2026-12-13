@@ -59,7 +59,7 @@
 #define Q9X_OG_HOOK_MMU_REL  0x0A34U    /* release address space: no-op */
 #define Q9X_OG_HOOK_ACCESS   0x0A38U    /* check user buffer access: QErr$UnkSvc */
 #define Q9X_OG_HOOK_FLUSH    0x0A50U    /* flush caches: no-op */
-#define Q9X_OG_SYSCALL       0x0A8CU    /* service entry for system state */
+#define Q9X_OG_SYSCALL       0x0A8C    /* service entry for system state */
 #define Q9X_OG_HOOK_A98      0x0A98U    /* hook: no operation */
 #define Q9X_OG_IRQ_TABLE_PTR 0x0A90U    /* u32 address of the IRQ table below */
 #define Q9X_OG_SYSVAR_LIMIT  0x0B10U    /* Q$Getsys/Q$Setsys: highest offset */

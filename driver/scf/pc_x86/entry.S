@@ -1,5 +1,5 @@
 #include "q9x86_svcnum.h"
-#include "modmac.inc"
+#include "module_header.inc"
 #include "q9k_osglob.h"
     Q9X_MODHDR 0x0e, 1, 0xa0, 0, 2, static_size, 8192
 mod_name:

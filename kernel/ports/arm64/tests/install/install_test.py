@@ -65,7 +65,7 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
     env=dict(os.environ)
     if sys.platform=='darwin':env['SDKROOT']=subprocess.check_output(['xcrun','--show-sdk-path'],text=True).strip()
     subprocess.run([shutil.which('clang') or 'cc','-std=c11','-O1','-g','-Wall','-Wextra','-Werror',
-        '-fsanitize=address,undefined','-DQ9_INSTALL_TEST','-I'+str(here),'-I'+str(here.parents[1]/'native'),'-I'+str(here.parents[1]/'core'),'-I'+str(here/'tests/install'),
+        '-fsanitize=address,undefined','-DQ9_INSTALL_TEST','-I'+str(here),'-I'+str(here.parents[1]/'native'),'-I'+str(here.parents[1]/'core'),'-I'+str(root/'include'),'-I'+str(here/'tests/install'),
         str(here/'tests/install/install_test.c'),'-DQ9_INSTALL_IMAGE="q9pi400.img"',str(tools/'SYSTEM/usbinstall/usbinstall.c'),
         str(root/'manager/fatfm/fatfm.c'),str(root/'manager/fatfm/vendor/ff.c'),
         str(root/'manager/fatfm/vendor/ffunicode.c'),'-o',str(exe)],check=True,env=env)

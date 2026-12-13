@@ -53,7 +53,7 @@
 #define E_NOTOWNER  0xC6        /* lock is not held by the caller */
 #define E_LOCKLOST  0xE9        /* woken without getting the lock */
 
-#define OG_SYSCALL   0xA8C      /* service entry in the system globals */
+#include "q9k_osglob.h"
 #define OG_PROCTABLE 0x7C       /* process table in the system globals */
 #define OD_ID        0x04       /* descriptor: process ID */
 #define OD_DATA      0x14       /* descriptor: process data */
@@ -87,7 +87,7 @@ kcall:
     movl %edx, %esi
     movl %edx, %ecx
     xchgl %ebx, %esi                    /* EBX = globals, ESI = statics */
-    movl OG_SYSCALL(%ecx), %ecx
+    movl Q9X_OG_SYSCALL(%ecx), %ecx
     movl %esi, %edx                     /* statics survive in EDX */
     call *%ecx
     movl %edx, %ebx                     /* back to our static storage */

@@ -1,4 +1,5 @@
 /* DriveWire RFM file protocol only. Byte transport is a separate Drvr module. */
+#include "../../include/q9errno.h"
 #include "rfm.h"
 struct state {
     struct q9a_dwio_ops driver;struct q9a_rfm_config config;uint16_t open[32];unsigned int broken;
@@ -59,8 +60,8 @@ static int rfm_setstat(void *ctx, unsigned int path, unsigned int code, uint32_t
     struct state *s=ctx;
     if (path>=32 || !s->open[path]) return -201;
     if (code!=2 && code!=0x1c) return -208;
-    if (code==2 && !(s->open[path]&2)) return -203;
-    if (code==0x1c && (value&~0x8777U)) return -203;
+    if (code==2 && !(s->open[path]&2)) return -Q9_ERR_BMODE;
+    if (code==0x1c && (value&~0x8777U)) return -Q9_ERR_BMODE;
     return wire_setstat(s,path,code,value);
 }
 static int rfm_open(void *ctx, unsigned int path, const char *name, unsigned int mode, uint32_t permissions, uint32_t initial_size)
@@ -70,7 +71,7 @@ static int rfm_open(void *ctx, unsigned int path, const char *name, unsigned int
     unsigned int n = 0;
     unsigned int allowed = mode & 0x100 ? (0x2100U | 0x10U | 0x20U | 0x40U | 7U) : (0x80U | 0x40U | 7U);
     if ((mode & ~allowed) ||
-        path >= 32 || s->open[path] || !name || name[0] != '/') return -203;
+        path >= 32 || s->open[path] || !name || name[0] != '/') return -Q9_ERR_BMODE;
     char wire_name[256];
     int mapped = wire_path(s, name, wire_name);
     if (mapped < 0) return mapped;
@@ -112,7 +113,7 @@ static int read_data(void *ctx, unsigned int path, void *buffer, unsigned int co
     struct state *s = ctx;
     unsigned char request[5] = {0xd6, operation, (unsigned char)path, (unsigned char)(count >> 8), (unsigned char)count}, size[3];
     if (path >= 32 || !s->open[path] || s->broken || count > 4096) return -1;
-    if (!(s->open[path] & 5)) return -203;
+    if (!(s->open[path] & 5)) return -Q9_ERR_BMODE;
     if (!count) return 0;
     if (s->driver.begin(s->driver.state)) return failed(s);
     if (transmit(s, request, sizeof(request)) || receive(s, size, 3)) return -1;
@@ -129,7 +130,7 @@ static int rfm_readln(void *ctx, unsigned int path, void *buffer, unsigned int c
 static int rfm_write(void *ctx, unsigned int path, const void *buffer, unsigned int count, int line)
 {
     struct state *s = ctx;
-    if (path >= 32 || !(s->open[path] & 2) || (s->open[path]&0x80) || s->broken || count > 4096) return -203;
+    if (path >= 32 || !(s->open[path] & 2) || (s->open[path]&0x80) || s->broken || count > 4096) return -Q9_ERR_BMODE;
     if (!count) return 0;
     unsigned char status, request[5] = {0xd6, line ? 10 : 8, (unsigned char)path, count >> 8, count};
     if (s->driver.begin(s->driver.state)) return failed(s);
@@ -172,7 +173,7 @@ static int rfm_info(void *ctx, unsigned int path, uint32_t id, void *buffer)
 {
     struct state *s = ctx;
     if (path >= 32 || !s->open[path] || s->broken) return -201;
-    if (!(s->open[path] & 0x80)) return -203;
+    if (!(s->open[path] & 0x80)) return -Q9_ERR_BMODE;
     if (!id || id > 0xffffffU || !buffer) return -225;
     unsigned char request[8] = {0xd6, 11, (unsigned char)path, 0x20,
         (unsigned char)(id >> 16), 0, (unsigned char)(id >> 8), (unsigned char)id};
@@ -195,7 +196,7 @@ static int rfm_close(void *ctx, unsigned int path)
 static int rfm_rename(struct state *s,const struct q9a_rfm_job *j)
 {
     if(j->path>=32 || !s->open[j->path]) return -201;
-    if((s->open[j->path]&0x82)!=0x82) return -203;
+    if((s->open[j->path]&0x82)!=0x82) return -Q9_ERR_BMODE;
     if(j->data_size!=128 || !j->data) return -225;
     unsigned char request[64],reply;
     for(unsigned i=0;i<sizeof(request);i++) ((volatile unsigned char *)request)[i]=0;

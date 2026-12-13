@@ -4,7 +4,7 @@
 #include "dispatch_entry.inc"
 
 #ifdef Q9_CHAR_IRQ
-#define OG_SYSCALL 0xA8C
+#include "q9k_osglob.h"
 // Function:     char_irq_stub
 // Description:  Hardware IRQ entry invoked by kernel Q9X_NativeIrq with EAX = EBX = statics.
 // Parameter:    EAX, EBX                         driver context
@@ -38,7 +38,7 @@ char_kcall:
     pushl %ebx
     movl 8(%esp), %eax
     movl %fs:0, %ebx
-    call *OG_SYSCALL(%ebx)
+    call *Q9X_OG_SYSCALL(%ebx)
     popl %ebx
     ret
 

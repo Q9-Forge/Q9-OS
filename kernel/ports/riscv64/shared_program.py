@@ -24,19 +24,6 @@ def _write_u32(data, offset, value):
     struct.pack_into("<I", data, offset, value & 0xffffffff)
 
 
-def reference_list(offsets):
-    groups = {}
-    for offset in sorted(set(offsets)):
-        groups.setdefault(offset >> 16, []).append(offset & 0xffff)
-    out = bytearray()
-    for high, lows in sorted(groups.items()):
-        for first in range(0, len(lows), 65535):
-            part = lows[first:first+65535]
-            out += struct.pack("<HH", high, len(part))
-            out += struct.pack("<"+"H"*len(part), *part)
-    return out + bytes(4)
-
-
 def build_program(raw, module_name, stack_size=32768, data_bias=None, module_sync=RISCV_MODULE_SYNC):
     elf = ELF64(raw, 243)
     image_section = elf.by_name[".image"]

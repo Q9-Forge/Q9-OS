@@ -20,6 +20,8 @@
 #ifndef Q9X86_SVCNUM_H
 #define Q9X86_SVCNUM_H
 
+#define Q9X_KERNEL_SERVICE_TAG 0x51395356U /* Reserved slot marks a C service handler. */
+
 /* Common block header. */
 #define Q9X_PB_CODE       0         /* u16 function code */
 #define Q9X_PB_EDITION    2         /* u16 edition of the call interface */

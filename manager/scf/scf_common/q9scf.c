@@ -17,18 +17,13 @@
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image                                    | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
+#include "../../../include/q9errno.h"
 #include "q9scf.h"
 #include "stream.h"
 #include "q9endian.h"
 #include "q9iosvc_32.h"
 #include "q9k_svcnum.h"
 
-#define ERR_OK          0U
-#define ERR_BMODE       0xCBU       // bad mode
-#define ERR_UNKSVC      0xD0U       // unknown service
-#define ERR_EOF         0xD3U       // end of file
-#define ERR_NOTRDY      0xF6U       // device not ready
-#define ERR_PARAM       0xE1U       // bad parameter
 
 #define MODE_READ       0x01U
 #define MODE_WRITE      0x02U
@@ -130,20 +125,20 @@ static uint32_t scf_attach(Q9_DevList *dev)
     uint32_t err;
 
     if (dev == 0 || dev->drv_module == 0 || dev->drv_static == 0)
-        return ERR_UNKSVC;
+        return Q9_ERR_UNKSVC;
     drv = (Q9_ScfDrvDispatch *)dev->drv_static;
     if (drv->magic != Q9_SCFDRV_MAGIC && drv->magic != Q9_SCFDRV_STATUS_MAGIC) {
         err = q9scfx_drv_initcall((uint8_t *)dev->drv_module + dev->drv_module->exec,
                                   (void *)(uintptr_t)dev->drv_globals);
-        if (err != ERR_OK)
+        if (err != Q9_ERR_OK)
             return err;
     }
     drv = drv_dispatch(dev);
     if (drv == 0)
-        return ERR_UNKSVC;
+        return Q9_ERR_UNKSVC;
     if (dev->intended_users == 1U && drv->init != 0)
         return drv->init((void *)(uintptr_t)dev->drv_globals, dev);
-    return ERR_OK;
+    return Q9_ERR_OK;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -158,14 +153,14 @@ static uint32_t scf_detach(Q9_DevList *dev)
 
     if (drv != 0 && dev->intended_users <= 1U && drv->term != 0)
         return drv->term((void *)(uintptr_t)dev->drv_globals, dev);
-    return ERR_OK;
+    return Q9_ERR_OK;
 }
 
 //-------------------------------------------------------------------------------------------------
 // Function:     scf_open
 // Description:  Initialize SCF path options for a newly opened path descriptor.
 // Parameter:    Q9SCFX_PathDesc *pd              path descriptor
-// Return:       uint32_t                         ERR_OK
+// Return:       uint32_t                         Q9_ERR_OK
 //-------------------------------------------------------------------------------------------------
 static uint32_t scf_open(Q9SCFX_PathDesc *pd)
 {
@@ -179,7 +174,7 @@ static uint32_t scf_open(Q9SCFX_PathDesc *pd)
     pd->opt_del = CHAR_CTRL_X;
     pd->opt_eof = CHAR_CTRL_D;
     pd->skip_lf = 0U;
-    return ERR_OK;
+    return Q9_ERR_OK;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -209,16 +204,16 @@ static uint32_t scf_read(uint8_t *block, Q9SCFX_PathDesc *pd)
     unsigned got = 0U;
 
     if ((pd->com.mode & MODE_READ) == 0U)
-        return ERR_BMODE;
+        return Q9_ERR_BMODE;
     if (drv == 0 || drv->read_byte == 0)
-        return ERR_UNKSVC;
+        return Q9_ERR_UNKSVC;
     struct scf_source source = {pd,drv};
     int result;
     while ((result = scf_input(&source,input_byte,0,0,buf,&got,want,want,0))
            == Q9_SCFDRV_AGAIN && !got)
         (void)sleep_tick();
     q9_putle32(block, Q9_IO_READ_COUNT, got);
-    return !got && result == Q9_SCFDRV_EOF ? ERR_EOF : ERR_OK;
+    return !got && result == Q9_SCFDRV_EOF ? Q9_ERR_EOF : Q9_ERR_OK;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -238,12 +233,12 @@ static uint32_t scf_readln(uint8_t *block, Q9SCFX_PathDesc *pd)
     unsigned got = 0U;
 
     if ((pd->com.mode & MODE_READ) == 0U)
-        return ERR_BMODE;
+        return Q9_ERR_BMODE;
     if (drv == 0 || drv->read_byte == 0)
-        return ERR_UNKSVC;
+        return Q9_ERR_UNKSVC;
     if (want == 0U) {
         q9_putle32(block, Q9_IO_READLN_COUNT, 0U);
-        return ERR_OK;
+        return Q9_ERR_OK;
     }
 
     struct scf_stream stream = stream_for(pd, drv);
@@ -252,7 +247,7 @@ static uint32_t scf_readln(uint8_t *block, Q9SCFX_PathDesc *pd)
            == Q9_SCFDRV_AGAIN)
         (void)sleep_tick();
     q9_putle32(block, Q9_IO_READLN_COUNT, got);
-    return got ? ERR_OK : ERR_EOF;
+    return got ? Q9_ERR_OK : Q9_ERR_EOF;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -272,9 +267,9 @@ static uint32_t scf_write(uint8_t *block, Q9SCFX_PathDesc *pd, int line_mode)
     unsigned sent = 0U;
 
     if ((pd->com.mode & MODE_WRITE) == 0U)
-        return ERR_BMODE;
+        return Q9_ERR_BMODE;
     if (drv == 0 || drv->write_byte == 0)
-        return ERR_UNKSVC;
+        return Q9_ERR_UNKSVC;
     struct scf_stream stream = stream_for(pd, drv);
     unsigned error = scf_output(&stream, buf, want, line_mode, &sent);
     q9_putle32(block, Q9_IO_WRITE_COUNT, sent);
@@ -298,7 +293,7 @@ static uint32_t scf_getstat(uint8_t *block, Q9SCFX_PathDesc *pd)
 
     if (code == SS_OPT) {
         if (param == 0)
-            return ERR_PARAM;
+            return Q9_ERR_PARAM;
         for (i = 0U; i < OPT_BLOCK_LEN; ++i)
             param[i] = 0U;
         param[0] = (uint8_t)Q9_DT_SCF;
@@ -310,36 +305,36 @@ static uint32_t scf_getstat(uint8_t *block, Q9SCFX_PathDesc *pd)
         param[13] = pd->opt_del;
         param[14] = pd->opt_eor;
         param[15] = pd->opt_eof;
-        return ERR_OK;
+        return Q9_ERR_OK;
     }
     if (code == SS_READY) {
         int32_t n = (drv != 0 && drv->ready_count != 0)
             ? drv->ready_count((void *)(uintptr_t)dev->drv_globals, dev) : 0;
         if (n <= 0)
-            return ERR_NOTRDY;
+            return Q9_ERR_NOTRDY;
         if (param != 0)
             q9_putle32(param, 0U, (uint32_t)n);
-        return ERR_OK;
+        return Q9_ERR_OK;
     }
     if (code == SS_EOF) {
         int32_t n = (drv != 0 && drv->ready_count != 0)
             ? drv->ready_count((void *)(uintptr_t)dev->drv_globals, dev) : 0;
-        return (n == Q9_SCFDRV_EOF) ? ERR_EOF : ERR_OK;
+        return (n == Q9_SCFDRV_EOF) ? Q9_ERR_EOF : Q9_ERR_OK;
     }
     if (code == SS_DEVNM) {
         const char *name;
         if (param == 0 || dev == 0 || dev->desc_module == 0)
-            return ERR_PARAM;
+            return Q9_ERR_PARAM;
         name = (const char *)dev->desc_module + dev->desc_module->name;
         for (i = 0U; i < 31U && name[i] != '\0'; ++i)
             param[i] = (uint8_t)name[i];
         param[i] = 0U;
-        return ERR_OK;
+        return Q9_ERR_OK;
     }
     if (drv && drv->magic == Q9_SCFDRV_STATUS_MAGIC)
         return ((Q9_ScfDrvStatus *)drv)->getstat((void *)(uintptr_t)dev->drv_globals,
                                                  dev, code, param);
-    return ERR_UNKSVC;
+    return Q9_ERR_UNKSVC;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -356,7 +351,7 @@ static uint32_t scf_setstat(uint8_t *block, Q9SCFX_PathDesc *pd)
 
     if (code == SS_OPT) {
         if (param == 0)
-            return ERR_PARAM;
+            return Q9_ERR_PARAM;
         pd->opt_case = param[1] ? 1U : 0U;
         pd->opt_bs_erase = param[2] ? 1U : 0U;
         pd->opt_echo = param[4] ? 1U : 0U;
@@ -367,9 +362,9 @@ static uint32_t scf_setstat(uint8_t *block, Q9SCFX_PathDesc *pd)
         if (param[14] != 0U)
             pd->opt_eor = param[14];
         pd->opt_eof = param[15];
-        return ERR_OK;
+        return Q9_ERR_OK;
     }
-    return ERR_UNKSVC;
+    return Q9_ERR_UNKSVC;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -391,7 +386,7 @@ uint32_t q9scfx_dispatch(Q9SCFX_State *st, uint32_t index, uint8_t *block, void 
     if (index == Q9_FM_OPEN || index == Q9_FM_CREATE)
         return scf_open((Q9SCFX_PathDesc *)arg);
     if (index == Q9_FM_CLOSE || index == Q9_FM_DUP)
-        return ERR_OK;
+        return Q9_ERR_OK;
     if (index == Q9_FM_READ)
         return scf_read(block, (Q9SCFX_PathDesc *)arg);
     if (index == Q9_FM_READLN)
@@ -404,5 +399,5 @@ uint32_t q9scfx_dispatch(Q9SCFX_State *st, uint32_t index, uint8_t *block, void 
         return scf_getstat(block, (Q9SCFX_PathDesc *)arg);
     if (index == Q9_FM_SETSTAT)
         return scf_setstat(block, (Q9SCFX_PathDesc *)arg);
-    return ERR_UNKSVC;
+    return Q9_ERR_UNKSVC;
 }

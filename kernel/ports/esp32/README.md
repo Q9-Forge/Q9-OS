@@ -42,7 +42,7 @@ screen /dev/cu.BOARD 115200
 ```
 
 Validated on an ESP32-D0WDQ6 revision 1 with 4 MiB flash: the separate platform
-module, all 15 Q9Boot module CRCs, relocatable commands copied to another file,
+module, all 16 Q9Boot module CRCs, relocatable commands copied to another file,
 more than 32 KiB of writes surviving a hardware reset, runtime, memory and
 process tests. QEMU additionally covers malformed relocation tables and
 rejection of missing/corrupt Q9Boot or platform modules. `porttest` checks that a
@@ -147,7 +147,7 @@ power-failure transaction journal.
 The root contains `Q9Boot`, `CMDS` and `SYS`. The ROM-loaded bootstrap locates
 `Q9Boot` through the RBF root directory, validates the kernel CRC and enters the
 kernel entry recorded in its module header. The kernel copies its IRAM code from
-the bootfile before enabling its vectors. All 15 bootstrap modules come from that
+the bootfile before enabling its vectors. All 16 bootstrap modules come from that
 file; utilities in `/dd/CMDS` are absent from the initial module scan and load on
 demand through Q$Load. The loader passes the common versioned RAM block list;
 the kernel no longer supplies a board RAM map.
@@ -207,3 +207,10 @@ regression exercises fragmented banks, instruction-only/reclaimable exclusions,
 reserved gaps, malformed maps, allocation exhaustion and complete recovery at
 16-byte and 4096-byte alignment. Run it with the x86 host test suite; x86,
 ARM64 and ESP32 use this importer. The 68k path is unchanged.
+
+## Identity and console
+
+`Q$Sysid` returns `Q9-OS/ESP32` in the identification string. The Q9
+processor identifier `0x4C5836` encodes LX6 in ASCII. The module sync
+word remains `0x5854`. The bootfile includes the `w` selector. Until a
+window driver is loaded, `/w` returns error 221 and `/term` remains the UART.

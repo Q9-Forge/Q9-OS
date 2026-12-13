@@ -38,10 +38,9 @@
 #include "../core/q9k_string.h"
 #include "q9k_sysglob.h"
 #include "q9k_task.h"
-#include "../core/q9k_svcnum.h"
+#include "q9k_svcnum.h"
 
 #define CONWRITE_MAX     1024U          /* longest text of one console write */
-#define KERNEL_SERVICE_TAG 0x51395356U  /* "VS9Q": slot holds a C handler */
 #define IO_SERVICE_FIRST 0x80U          /* lowest I/O service number (counted separately) */
 #define NAME_BUFFER      64U            /* longest module name + 1 */
 #define CHKMEM_WRITE     0x02U          /* Q$Chkmem mode bit: write access */
@@ -2102,7 +2101,7 @@ static uint32_t svc_ssvc(uint8_t *block, void *context)
 //-------------------------------------------------------------------------------------------------
 // Function:     svc_invoke
 // Description:  Run the routine of a dispatch slot. Services of the kernel itself are C functions
-//               (marked by KERNEL_SERVICE_TAG in the reserved field); everything else was
+//               (marked by Q9X_KERNEL_SERVICE_TAG in the reserved field); everything else was
 //               registered by a system module and is called in the Q9 register convention.
 // Parameter:    const Q9X_SvcSlot *slot          dispatch slot
 //               uint8_t *block                   caller's parameter block
@@ -2114,7 +2113,7 @@ static uint32_t svc_invoke(const Q9X_SvcSlot *slot, uint8_t *block,
 {
     uint32_t error;
 
-    if (slot->reserved == KERNEL_SERVICE_TAG)
+    if (slot->reserved == Q9X_KERNEL_SERVICE_TAG)
         error = ((Q9X_SvcHandler)slot->routine)(block, context);
     else
         error = Q9X_NativeService(slot->routine, slot->data, block,
@@ -2295,7 +2294,7 @@ uint32_t Q9X_SvcFromSystem(uint8_t *block)
 static void install_for(uint32_t flags, uint32_t code, Q9X_SvcHandler handler)
 {
     (void)Q9X_SvcSet(&Q9X_g.svc, flags, code, (uint32_t)handler, 0U,
-                     KERNEL_SERVICE_TAG, Q9X_SVC_EDITION, Q9X_SVC_EDITION);
+                     Q9X_KERNEL_SERVICE_TAG, Q9X_SVC_EDITION, Q9X_SVC_EDITION);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2388,7 +2387,7 @@ uint32_t Q9X_SvcInstall(void)
     install(Q9_SVC_EXIT, svc_exit);
     // Q$ThCreate accepts parameter blocks of edition 1 and 2.
     (void)Q9X_SvcSet(&Q9X_g.svc, Q9X_SVC_USER | Q9X_SVC_SYSTEM, Q9_SVC_THCREATE,
-                     (uint32_t)svc_thcreate, 0U, KERNEL_SERVICE_TAG, 1U, 2U);
+                     (uint32_t)svc_thcreate, 0U, Q9X_KERNEL_SERVICE_TAG, 1U, 2U);
     install(Q9_SVC_THEXIT, svc_thexit);
     install(Q9_SVC_THCTL, svc_thctl);
     install(Q9_SVC_SEND, svc_send);

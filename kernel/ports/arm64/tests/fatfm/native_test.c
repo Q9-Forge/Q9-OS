@@ -5,12 +5,13 @@
 #include "module_format.h"
 #include "descriptor.h"
 extern unsigned char disk_image[],disk_end[],fat_module[],fat_end[],dd_module[],dd_end[];
+extern unsigned char alias[],alias_end[],second[],second_end[];
 extern int q9a_ioman_start(void *,size_t,const struct q9a_io_dependencies *,struct q9a_io_ops *);
-static unsigned char fm_data[32768] __attribute__((aligned(4096)));
+static unsigned char fm_data[2][32768] __attribute__((aligned(4096)));
 static unsigned char io_data[Q9A_IO_STATE_SIZE] __attribute__((aligned(16)));
 static unsigned char heap[65536] __attribute__((aligned(16)));
 static size_t heap_used;
-static struct q9a_driver_instance fm;
+static unsigned managers,driver_starts,rejected,released;
 static struct q9a_io_ops io;
 static Q9X_ModuleInfo fat_info,dd_info;
 static void *allocate(size_t size)
@@ -19,11 +20,12 @@ static void *allocate(size_t size)
     if(size>sizeof(heap)-heap_used) return 0;
     void *p=heap+heap_used;heap_used+=size;return p;
 }
-static void release(void *p,size_t size) { (void)p;(void)size; }
+static void release(void *p,size_t size) { if(p==&rejected && size==sizeof(rejected)) ++released; }
 static int equal(const char *a,const char *b) { while(*a && *a==*b) { a++;b++; }return *a==*b; }
 static int64_t block(void *ctx,uint64_t op,uintptr_t a,uintptr_t b)
 {
     (void)ctx;(void)b;
+    if(op==Q9D_START) ++driver_starts;
     if(op==Q9D_START || op==Q9D_STOP) return 0;
     if(op==Q9D_BLOCK_INFO) { *(struct q9a_block_info *)a=(struct q9a_block_info){(disk_end-disk_image)/512,512,0};return 0; }
     if(op==Q9D_BLOCK_SYNC) return 0;
@@ -31,7 +33,7 @@ static int64_t block(void *ctx,uint64_t op,uintptr_t a,uintptr_t b)
     if(r->sector>=(uint64_t)(disk_end-disk_image)/512) return -1;
     unsigned char *sector=disk_image+r->sector*512,*buffer=r->buffer;
     if(op==Q9D_BLOCK_READ) { for(unsigned i=0;i<512;i++) buffer[i]=sector[i];return 0; }
-    if(op==Q9D_BLOCK_WRITE && r->sector>=2048 && r->sector<2048+131072) {
+    if(op==Q9D_BLOCK_WRITE && r->sector>=2048 && r->sector<2048+2*131072) {
         for(unsigned i=0;i<512;i++) sector[i]=buffer[i];return 0;
     }
     return -1;
@@ -40,15 +42,38 @@ static int link_module(void *ctx,const char *name,unsigned type,struct q9a_modul
 {
     (void)ctx;
     if(type==15 && equal(name,"dd")) *v=(struct q9a_module_view){dd_module,(size_t)(dd_end-dd_module),dd_info.exec_offset,dd_info.name_offset};
+    else if(type==15 && (equal(name,"alias") || equal(name,"second"))) {
+        unsigned char *p=equal(name,"alias")?alias:second;
+        size_t size=(size_t)((p==alias?alias_end:second_end)-p);
+        Q9X_ModuleInfo info;
+        if(Q9X_ValidateModule(p,size,&info)) return -1;
+        *v=(struct q9a_module_view){p,size,info.exec_offset,info.name_offset};
+    }
     else if(type==13 && equal(name,"fatfm")) *v=(struct q9a_module_view){fat_module,(size_t)(fat_end-fat_module),fat_info.exec_offset,fat_info.name_offset};
     else if(type==14 && equal(name,"sdpi")) *v=(struct q9a_module_view){(const uint8_t *)(uintptr_t)block-88,128,88,0};
     else return -1;
     return 0;
 }
+static int64_t reject_start(void *ctx,uint64_t op,uintptr_t a,uintptr_t b)
+{
+    (void)ctx;(void)op;(void)a;(void)b;
+    ++rejected;
+    return -1;
+}
 static int instantiate(void *ctx,const struct q9a_module_view *view,uint64_t ceiling,struct q9a_native_allocation *out)
 {
     (void)ctx;(void)ceiling;
-    if(view->image==fat_module) *out=(struct q9a_native_allocation){.instance=fm};
+    if(view->image==fat_module) {
+        if(managers==1 && !rejected) {
+            *out=(struct q9a_native_allocation){.instance={0,reject_start},.allocation=&rejected,.size=sizeof(rejected)};
+            return 0;
+        }
+        if(managers>=2) return -1;
+        unsigned char *data=fm_data[managers++];
+        if(!q9a_data_initialize(fat_module,&fat_info,data,sizeof(fm_data[0]),
+                                (uintptr_t)fat_module,(uintptr_t)data)) return -1;
+        *out=(struct q9a_native_allocation){.instance={data,(q9a_driver_entry)(uintptr_t)(fat_module+fat_info.exec_offset)}};
+    }
     else *out=(struct q9a_native_allocation){.instance={disk_image,block}};
     return 0;
 }
@@ -73,9 +98,7 @@ int test(void)
         *byte=255;int valid=q9a_block_descriptor_parse(&view,&descriptor);*byte=saved;
         if(valid) return 26;
     }
-    if(!q9a_data_initialize(fat_module,&fat_info,fm_data,sizeof(fm_data),(uintptr_t)fat_module,(uintptr_t)fm_data)) return 3;
-    fm=(struct q9a_driver_instance){fm_data,(q9a_driver_entry)(uintptr_t)(fat_module+fat_info.exec_offset)};
-    struct q9a_io_dependencies deps={.allocate=allocate,.release=release,.path_limit=64,
+    struct q9a_io_dependencies deps={.allocate=allocate,.release=release,.path_limit=64,.remote_count=2,
         .link_module=link_module,.unlink_module=unlink_module,.instantiate=instantiate};
     if(q9a_ioman_start(io_data,sizeof(io_data),&deps,&io) || io.abi!=Q9A_IO_ABI) return 4;
     if(io.fork(io_data,1,0,"/dd",0)) return 5;
@@ -97,6 +120,18 @@ int test(void)
     if(dispatch(Q9A_I_GETSTT,(uint64_t)path,data,sizeof(data),Q9A_SS_FD) || data[12]!=12) return 16;
     int64_t dupe=dispatch(Q9A_I_DUP,(uint64_t)path,0,0,0);if(dupe<0) return 17;
     if(dispatch(Q9A_I_CLOSE,(uint64_t)path,0,0,0) || dispatch(Q9A_I_CLOSE,(uint64_t)dupe,0,0,0)) return 18;
+    if(dispatch(Q9A_I_OPEN,0,"/second",0,0x81)>=0 || released!=1) return 37;
+    path=dispatch(Q9A_I_OPEN,0,"/alias/q9test/file.txt",0,1);
+    if(path<0 || managers!=1 || dispatch(Q9A_I_CLOSE,path,0,0,0)) return 38;
+    path=dispatch(Q9A_I_OPEN,0,"/second",0,0x81);
+    if(path<0 || managers!=2 || driver_starts!=1 || dispatch(Q9A_I_CLOSE,path,0,0,0)) return 39;
+    if(dispatch(Q9A_I_MAKDIR,0,"/second/q9test",0x333,0)) return 40;
+    path=dispatch(Q9A_I_CREATE,0,"/second/q9test/file.txt",0x333,3);
+    if(path<0 || dispatch(Q9A_I_WRITE,path,"two",3,0)!=3 || dispatch(Q9A_I_CLOSE,path,0,0,0)) return 41;
+    path=dispatch(Q9A_I_OPEN,0,"/dd/q9test/file.txt",0,1);
+    if(path<0 || dispatch(Q9A_I_GETSTT,path,0,0,Q9A_SS_SIZE)!=12 || dispatch(Q9A_I_CLOSE,path,0,0,0)) return 42;
+    path=dispatch(Q9A_I_OPEN,0,"/second/q9test/file.txt",0,1);
+    if(path<0 || dispatch(Q9A_I_GETSTT,path,0,0,Q9A_SS_SIZE)!=3 || dispatch(Q9A_I_CLOSE,path,0,0,0)) return 43;
     path=dispatch(Q9A_I_OPEN,0,".",0,0x81);if(path<0) return 19;
     if(dispatch(Q9A_I_READ,(uint64_t)path,data,32,0)!=32) return 20;
     struct q9a_fd_info fd={.id=(uint32_t)data[29]<<16|(uint32_t)data[30]<<8|data[31]};

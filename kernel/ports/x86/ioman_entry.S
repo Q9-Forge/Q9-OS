@@ -20,35 +20,9 @@
 
 #include "q9ioman.h"
 
-#define OG_SYSCALL   0xA8C          /* service entry for system state in the system globals */
-#define MOD_TYPE     0x0C           /* system module */
-#define MOD_LANG     0x01           /* machine code */
-#define MOD_ATTR     0xA0           /* re-entrant, system state */
-#define MOD_EDITION  1
-
-    .section .text.q9head, "ax"
-    .globl mod_start
-    .hidden mod_start
-mod_start:
-    .word 0x4AFC                        /* 0x00 sync */
-    .word 0x0002                        /* 0x02 sysrev */
-    .long 0                             /* 0x04 size (set by q9x86_modfix) */
-    .long 0                             /* 0x08 owner */
-    .long mod_name - mod_start          /* 0x0C name */
-    .word 0x0555                        /* 0x10 access */
-    .word (MOD_TYPE << 8) | MOD_LANG    /* 0x12 type/language */
-    .word (MOD_ATTR << 8) | 0           /* 0x14 attributes/revision */
-    .word MOD_EDITION                   /* 0x16 edition */
-    .long 0, 0, 0                       /* 0x18 needs, share, symbol */
-    .long mod_entry - mod_start         /* 0x24 exec */
-    .long 0                             /* 0x28 excpt */
-    .long Q9IOX_STATE_SIZE              /* 0x2C data */
-    .long 4096                          /* 0x30 stack */
-    .long 0, 0, 0, 0                    /* 0x34 idata, idref, init, term */
-    .long 0, 0                          /* 0x44 dbias, cbias */
-    .word 0                             /* 0x4C ident */
-    .long 0, 0                          /* 0x4E spare */
-    .word 0                             /* 0x56 parity (set by q9x86_modfix) */
+#include "q9k_osglob.h"
+#include "module_header.inc"
+    Q9X_MODHDR 0x0c, 1, 0xa0, 0, 1, Q9IOX_STATE_SIZE, 4096, flat=1
 mod_name:
     .asciz "ioman"
     .balign 4
@@ -117,7 +91,7 @@ q9iox_kcall:
     pushl %ebx
     movl 8(%esp), %eax                  /* parameter block */
     movl %fs:0, %ebx                    /* system globals */
-    call *OG_SYSCALL(%ebx)
+    call *Q9X_OG_SYSCALL(%ebx)
     popl %ebx
     ret
 

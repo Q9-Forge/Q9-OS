@@ -1,6 +1,6 @@
 /* x86 PC platform operations, loaded and bound as the Q9 system module
  * "platform". Its code has no external references or platform shims. */
-#include "tests/modules/modmac.inc"
+#include "module_header.inc"
 #include "../../paramblock/q9k_port_api.h"
 
     Q9X_MODHDR 0x0C, 1, 0xA0, 0, 1, 0, 0

@@ -21,7 +21,7 @@
 
 #include <stdint.h>
 
-#include "../core/q9k_svcnum.h"
+#include "q9k_svcnum.h"
 
 /*
  * Kernel service handler (C calling convention).

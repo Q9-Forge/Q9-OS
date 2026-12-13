@@ -3,7 +3,7 @@
 #include "pi400/native/memory_layout.h"
 #include "../xhci/xhci.h"
 #include "../xhci/dma_pool.h"
-#include "drivers/native.h"
+#include "../../../include/q9driver.h"
 static struct q9a_driver_services services;
 static void q9_pi_video_put(unsigned char c) { if(services.diagnostic) services.diagnostic(c); }
 static int q9_pi_vl805_reset(void)

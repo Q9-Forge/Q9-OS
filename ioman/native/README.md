@@ -25,8 +25,17 @@ Legacy console calls are compatibility wrappers around the same IOMan paths;
 bootstrap and fault diagnostics still have direct UART output.
 
 See [ABI](../../kernel/ports/arm64/ABI.md) for registers, errors and limits.
-This is not the 68k binary IOMan ABI. Dynamic descriptor attachment, general
-mounting are not implemented. q9sh supports standard-path redirection; RFM supports file creation and writes; unsupported services return errors.
+Each local volume gets a private manager instance. Aliases with the same
+driver, manager, partition and access mode share that instance. A conflicting
+binding fails without changing the first mount. A rejected startup releases
+the tentative manager allocation. Successful mounts and their hardware
+remain available across last close and reopen until shutdown.
+
+A selector can ask the kernel to register a numbered descriptor. The
+driver selects a free unit. Closing the final path releases the device
+unless an explicit attachment remains. The descriptor stays registered.
+Serial-only images include the selector but need a window driver to open it.
+
 The process report does not yet expose its I/O pathlist.
 
 Remote requests use copied, per-process jobs. Each job allocates only its header

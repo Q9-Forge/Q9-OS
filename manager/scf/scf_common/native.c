@@ -1,4 +1,5 @@
 /* Native SCF: descriptor-provided path/LU options, raw I/O and cooked subset. */
+#include "../../../include/q9errno.h"
 #include "../../../include/q9scf_native.h"
 #include "stream.h"
 #include "../../../include/q9io_abi.h"
@@ -56,7 +57,7 @@ static enum scf_action mapped(const struct q9a_scf_path_options *o, unsigned c)
 static int open_path(void *ctx, unsigned int path, unsigned int mode)
 {
     struct state *s = ctx;
-    if (path >= 64 || s->paths[path].open || mode < 1 || mode > 3) return -203;
+    if (path >= 64 || s->paths[path].open || mode < 1 || mode > 3) return -Q9_ERR_BMODE;
     struct path *p = &s->paths[path];
     p->open = 1; p->mode = mode; p->length = 0;
     copy(&p->options, &s->defaults, sizeof(p->options)); return 0;
@@ -91,7 +92,7 @@ static int read_path(void *ctx, unsigned int path, void *buffer, unsigned int co
     if (path >= 64 || !s->paths[path].open) return -201;
     struct path *p = &s->paths[path];
     struct q9a_scf_path_options *o = &p->options;
-    if (!(p->mode & 1)) return -203;
+    if (!(p->mode & 1)) return -Q9_ERR_BMODE;
     if (!count) return 0;
     if (s->reader && s->reader != path+1) return Q9A_IO_AGAIN;
     unsigned char *out = buffer;
@@ -124,7 +125,7 @@ static int write_path(void *ctx, unsigned int path, const void *buffer, unsigned
     struct state *s = ctx;
     if (path >= 64 || !s->paths[path].open) return -201;
     struct path *p = &s->paths[path];
-    if (!(p->mode & 2)) return -203;
+    if (!(p->mode & 2)) return -Q9_ERR_BMODE;
     /* An intercept may print while ReadLn retains a partially edited line. */
     if (count) for (unsigned int i=0;i<64;i++)
         if (s->paths[i].open && s->paths[i].length) s->redraw[i]=1;

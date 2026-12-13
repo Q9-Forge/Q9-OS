@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "execution_profile.h"
-#include "sound.h"
+#include "../../include/q9sound.h"
 #define Q9A_ABI_REV Q9A_EXECUTION_ABI
 #define Q9A_EXIT 17
 #define Q9A_MEMORY 20

@@ -1,6 +1,7 @@
 """Real flash persistence, on-demand commands and Q9Boot failure tests in QEMU."""
 import os,shutil,socket,subprocess,tempfile,time
 from pathlib import Path
+from boot_inventory import check_boot_inventory
 ROOT=Path(__file__).resolve().parents[1]
 QEMU=os.environ.get('Q9E_QEMU','qemu-system-xtensa')
 class Guest:
@@ -82,7 +83,7 @@ with tempfile.TemporaryDirectory(prefix='q9-storage-') as folder:
   assert 'Q9-OS/ESP32 q9sh ready' in guest.read()
   assert 'MOVED_AFTER_RESET' in guest.command('/dd/moved-echo MOVED_AFTER_RESET')
   boot_ident=guest.command('ident /dd/Q9Boot')
-  assert boot_ident.count('Good CRC')==15 and boot_ident.count('Good parity')==15
+  check_boot_inventory(boot_ident)
   assert 'PERSIST_AFTER_RESET' in guest.command('list /dd/persistent')
   for name in ['one','two','three']:assert 'Good CRC' in guest.command('ident /dd/'+name)
   assert 'RUNTIME_OK' in guest.command('runtimecheck')

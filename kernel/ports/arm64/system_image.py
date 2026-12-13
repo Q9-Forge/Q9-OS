@@ -6,9 +6,56 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]/'tools/image/common'))
 import rootfs
 
-DISK_COMMANDS = ('q9sh', 'version', 'uptime', 'echo', 'sleep', 'dir', 'pwd', 'dump', 'ident', 'tmode', 'del', 'load', 'link', 'unlink', 'makdir', 'deldir', 'date', 'mfree', 'mdir', 'procs', 'fault', 'reboot', 'halt', 'probe', 'spin')
+# Command ID and disk installation order. Dictionary order preserves the
+# resident module layout. Extra Q9-Tools commands come from its manifest.
+BASE_PROGRAMS = {
+    'q9sh': (0, 0),
+    'version': (2, 1),
+    'mfree': (3, 17),
+    'mdir': (4, 18),
+    'procs': (5, 19),
+    'uptime': (6, 2),
+    'echo': (7, 3),
+    'sleep': (8, 4),
+    'fault': (9, 20),
+    'reboot': (10, 21),
+    'halt': (11, 22),
+    'probe': (12, 23),
+    'spin': (13, 24),
+    'dump': (14, 7),
+    'ident': (15, 8),
+    'tmode': (19, 9),
+    'dir': (21, 5),
+    'pwd': (22, 6),
+    'del': (23, 10),
+    'load': (27, 11),
+    'link': (28, 12),
+    'unlink': (29, 13),
+    'makdir': (30, 14),
+    'deldir': (31, 15),
+    'date': (32, 16),
+}
+PI_PROGRAMS = {
+    'update': (33, 0),
+    'usbstat': (34, 1),
+    'sdinfo': (35, 2),
+    'usbinstall': (36, 3),
+    'display': (37, 4),
+    'window': (38, 5),
+    'wgfx': (39, 6),
+    'gfxbench': (40, 7),
+    'play': (41, 8),
+    'merge': (42, 10),
+    'gplist': (43, 11),
+    'volume': (44, 9),
+}
 
-PI_DISK_COMMANDS = DISK_COMMANDS + ('update', 'usbstat', 'sdinfo', 'usbinstall', 'display', 'window', 'wgfx', 'gfxbench', 'play','volume','merge','gplist')
+def disk_order(profile):
+    return tuple(sorted(profile, key=lambda name: profile[name][1]))
+
+
+DISK_COMMANDS = disk_order(BASE_PROGRAMS)
+PI_DISK_COMMANDS = DISK_COMMANDS + disk_order(PI_PROGRAMS)
 
 
 def stage(build, names=DISK_COMMANDS, procedures=None):

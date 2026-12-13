@@ -79,7 +79,9 @@ typedef long q9sh_status_t;
 #define REDIR_ERR       4           // stderr
 #define REDIR_OUTERR    6           // stdout and stderr
 
-#ifndef Q9SH_FILE_ATTR
+#if defined(Q9SH_Q9_RUNTIME) && defined(__LP64__)
+#define Q9SH_FILE_ATTR  0x333       // native owner, group and public read/write
+#else
 #define Q9SH_FILE_ATTR  0x1b        // legacy owner and public read/write
 #endif
 #define PARAM_MARK      0xFC        // first byte of the argument block marker

@@ -452,7 +452,7 @@ From `kernel/ports/arm64` with the Pi build dependencies on PATH and
 ```sh
 Q9A_BOARD=pi400 Q9A_BOOT_SOURCE=sd sh build.sh build/pi400-graphics
 python3 tests/descriptor_test.py
-python3 tests/windows_test.py build/pi400-graphics
+python3 ../../../driver/video/winman/tests/windows_test.py build/pi400-graphics
 python3 tests/io/bindings_test.py build/pi400-graphics
 python3 tests/boot/boot_test.py build/pi400-graphics/q9boot
 python3 tests/install/install_test.py build/pi400-graphics

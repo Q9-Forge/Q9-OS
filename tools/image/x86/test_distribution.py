@@ -34,14 +34,15 @@ def test(out, path):
              if not name.startswith('GAMES/') or name in games]
     staged = dict(files)
     assert games <= staged.keys()
+    assert 'SCRIPTS/wwild' in staged and 'SYS/gamewins' not in staged
     root = Path(__file__).resolve().parents[3]
     sys.path.insert(0, str(Path(os.getenv('Q9_GAMES_ROOT', root.parent/'Q9-Games')).resolve()))
     from game_scripts import allgames
     # Validate the full launcher, then run only the games in the test image.
     collection = [('GAMES/'+p.name, None) for p in sorted((out/'dist/GAMES').iterdir())
                   if p.suffix in ('.agi', '.z3')]
-    assert staged['SCRIPTS/allgames'] == allgames(collection, wildcard=False)
-    demo = allgames(files, wildcard=False)
+    assert staged['SCRIPTS/allgames'] == allgames(collection)
+    demo = allgames(files)
     files = [(name, demo if name == 'SCRIPTS/allgames' else data) for name, data in files]
     from wildbits import themes
     expected = dict(themes())
@@ -78,6 +79,22 @@ def test(out, path):
             encoded = bytes(int(field, 16) for field in data.split()[1:])
             check(vm, Path(name).name, encoded.replace(b'\r', b'\n'))
         check(vm,'games',b'bayou')
+        check(vm,'wwild')
+        assert b'221' in exchange(vm,'echo missing >/w8')
+        check(vm,'iniz w2 w3 w4 w5 w6 w7')
+        check(vm,'iniz w')
+        check(vm,'deiniz w8')
+        check(vm,'echo resident >/w8')
+        for unit in range(8, 25):
+            check(vm,'iniz w')
+        assert b'221' in exchange(vm,'echo exhausted >/w')
+        check(vm,'deiniz w12')
+        check(vm,'iniz w')
+        check(vm,'ident -m w12',b'Good CRC')
+        for unit in range(2, 25):
+            check(vm,f'deiniz w{unit}')
+        for script in ('wcheck', 'wdefault', 'wdev', 'wlayer', 'wprotect', 'wreset'):
+            check(vm,script)
         check(vm,'wgrid')
         check(vm,'window /w2 size',b'62 x 22')
         check(vm,'wstack')

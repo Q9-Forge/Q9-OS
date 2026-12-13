@@ -3,7 +3,7 @@
 #include "device/dcd.h"
 #include <stdint.h>
 #define REG32(a) (*(volatile uint32_t *)(uintptr_t)(a))
-#include "drivers/native.h"
+#include "../../../include/q9driver.h"
 #include "dwc2_compat.h"
 static struct q9a_driver_services services;
 static void q9_pi_video_put(unsigned char c) { if(services.diagnostic) services.diagnostic(c); }

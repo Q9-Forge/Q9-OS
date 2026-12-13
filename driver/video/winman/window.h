@@ -1,9 +1,10 @@
 #ifndef Q9_WINDOW_H
 #define Q9_WINDOW_H
 #include <stdint.h>
+#include "limits.inc"
 
 /* Character spans are consumed synchronously. No pointers survive a blit. */
-enum { WM_COLS = 128, WM_ROWS = 48, WM_BASE = 20, WM_COUNT = 24, WM_ACROSS = 5, WM_DOWN_COUNT = 4 };
+enum { WM_COLS = 128, WM_ROWS = 48, WM_BASE = 20, WM_COUNT = Q9_WINDOW_COUNT, WM_ACROSS = 5, WM_DOWN_COUNT = 4 };
 enum { WM_WIDTH = 320, WM_HEIGHT = 200 };
 /* Share the exact integer letterboxing rules between input and rendering. */
 static inline void wm_fit_canvas(unsigned width, unsigned height, unsigned *vw, unsigned *vh)

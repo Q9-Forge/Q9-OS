@@ -1,4 +1,5 @@
 /* PIPEMAN FIFO and lifetime logic, independent of CPU, kernel and IOMan layouts. */
+#include "../../../include/q9errno.h"
 #include "pipe.h"
 #include "../../../include/q9directory.h"
 #include "ring.h"
@@ -69,7 +70,7 @@ static int process(struct manager *m,struct q9_pipe_job *j)
     struct endpoint *e=endpoint(m,j->path);
     if(!e) { complete(j,-201);return 1; }
     if(e->mode&0x80U) {
-        if(j->operation>Q9P_READLN) { complete(j,-203);return 1; }
+        if(j->operation>Q9P_READLN) { complete(j,-Q9_ERR_BMODE);return 1; }
         uint32_t n=e->directory_size-e->directory_offset;
         if(n>j->count) n=j->count;
         for(uint32_t i=0;i<n;i++) j->data[i]=e->directory[e->directory_offset+i];
@@ -77,7 +78,7 @@ static int process(struct manager *m,struct q9_pipe_job *j)
     }
     struct fifo *p=e->pipe;
     int reading=j->operation<=Q9P_READLN,line=j->operation==Q9P_READLN || j->operation==Q9P_WRITLN;
-    if(!(e->mode&(reading?1U:2U))) { complete(j,-203);return 1; }
+    if(!(e->mode&(reading?1U:2U))) { complete(j,-Q9_ERR_BMODE);return 1; }
     uint32_t before=j->progress;
     j->waiting=0;
     while(j->progress<j->count && (reading?p->count!=0:p->count<m->capacity)) {
@@ -116,7 +117,7 @@ static int open_pipe(void *ctx,const char *text,uint32_t mode,uint32_t *path)
 {
     struct manager *m=ctx;char name[Q9_PIPE_NAME+1]={0};
     int error=name_copy(name,text);if(error) return error;
-    if(!mode || (mode&~3U && (mode!=0x81U || name[0]))) return -203;
+    if(!mode || (mode&~3U && (mode!=0x81U || name[0]))) return -Q9_ERR_BMODE;
     unsigned i;for(i=0;i<Q9_PIPE_PATHS && m->paths[i].references;i++) { }
     if(i==Q9_PIPE_PATHS) return -200;
     if(mode==0x81U) {
@@ -173,7 +174,7 @@ static int close_pipe(void *ctx,uint32_t path)
 static int remove_pipe(void *ctx,const char *text)
 {
     struct manager *m=ctx;char name[Q9_PIPE_NAME+1]={0};int error=name_copy(name,text);
-    if(error || !name[0]) return error?error:-203;
+    if(error || !name[0]) return error?error:-Q9_ERR_BMODE;
     struct fifo *p;for(p=m->pipes;p && !same(p->name,name);p=p->next) { }
     if(!p) return -216;
     if(users(m,p,3)) return -250;

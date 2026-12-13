@@ -22,11 +22,10 @@
 #include "q9k_alarm.h"
 #include "q9errno.h"
 #include "../core/q9k_string.h"
-#include "../core/q9k_svcnum.h"
+#include "q9k_svcnum.h"
 #include "q9k_sysglob.h"
 #include "q9k_task.h"
 
-#define KERNEL_SERVICE_TAG 0x51395356U  /* same tag as in q9k_svc.c */
 
 /* Alarm record (layout fixed by the Q9 interface). */
 #define AL_CHECK       0x00U    /* u32 check word while the alarm exists */
@@ -389,9 +388,9 @@ static uint32_t svc_alarm_system(uint8_t *block, void *context)
 void Q9X_AlarmInstall(void)
 {
     (void)Q9X_SvcSet(&Q9X_g.svc, Q9X_SVC_USER, Q9_SVC_ALARM,
-                     (uint32_t)svc_alarm_user, 0U, KERNEL_SERVICE_TAG,
+                     (uint32_t)svc_alarm_user, 0U, Q9X_KERNEL_SERVICE_TAG,
                      Q9X_SVC_EDITION, Q9X_SVC_EDITION);
     (void)Q9X_SvcSet(&Q9X_g.svc, Q9X_SVC_SYSTEM, Q9_SVC_ALARM,
-                     (uint32_t)svc_alarm_system, 0U, KERNEL_SERVICE_TAG,
+                     (uint32_t)svc_alarm_system, 0U, Q9X_KERNEL_SERVICE_TAG,
                      Q9X_SVC_EDITION, Q9X_SVC_EDITION);
 }

@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "abi.h"
-#include "fatfm.h"
+#include "../../../../../include/q9block_manager.h"
 extern int64_t q9a_driver_dispatch(void *,uint64_t,uintptr_t,uintptr_t);
 static unsigned char *image;static size_t length;
 static unsigned writes,fail_write;static uint32_t first=2048,total=131072;
@@ -45,7 +45,7 @@ int main(int argc,char **argv)
     if(!strcmp(scenario,"bad-bpb")) image[first*512+13]=3;
     if(!strcmp(scenario,"oversize")) memset(image+first*512+32,255,4);
     if(!strcmp(scenario,"bad-fat")) memset(image+first*512+36,255,4);
-    struct q9a_fatfm_config config={.abi=1,.partition=1,.mode=3,.device="/dd",.block={0,disk}};
+    struct q9_block_manager_config config={.abi=1,.partition=1,.mode=3,.device="/dd",.block={0,disk}};
     if(!strcmp(scenario,"readonly")) config.mode=1;
     assert(!q9a_driver_dispatch(0,Q9D_START,(uintptr_t)&config,sizeof(config)));
     int r=openfile(0,"/dd",0x81);

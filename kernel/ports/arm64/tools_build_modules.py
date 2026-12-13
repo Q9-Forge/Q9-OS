@@ -9,13 +9,14 @@ import struct
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
 from q9build.module_format import seal, FORMAT_REVISION, MODULE_SYNC
-from q9build.device_descriptor import build_descriptor, build_remote_descriptor, build_block_descriptor
-from system_image import DISK_COMMANDS, PI_DISK_COMMANDS, stage
+from q9build.device_descriptor import (BOOT_WINDOW_UNITS, window_selector, build_descriptor,
+                                       build_remote_descriptor, build_block_descriptor)
+from system_image import BASE_PROGRAMS, PI_PROGRAMS, DISK_COMMANDS, PI_DISK_COMMANDS, stage
 import subprocess
 
 here = Path(__file__).resolve().parent
 sys.path.insert(0, str(here.parents[2]/'tools/image/common'))
-from procedures import WINDOW_SCRIPTS, procedure, select_font
+from procedures import WINDOW_SCRIPTS, procedure, window_package, startup as boot_procedure
 
 out = Path(sys.argv[1]).resolve()
 cc, ld = sys.argv[2:4]
@@ -29,16 +30,15 @@ if not (port/'native_runtime.c').is_file():
     raise SystemExit('Q9-Tools native runtime missing; set Q9_TOOLS_ROOT to its checkout')
 folder = out / 'modules'
 folder.mkdir(exist_ok=True)
-programs = [('pipeman',-23), ('platform', -17), ('tkvirt', -1), ('rtvirt', -10), ('scpl011', -4), ('scf', -5), ('ioman', -6), ('rfm', -3), ('dwio', -8), ('sysgo', 24), ('q9sh', 0), ('version', 2), ('mfree', 3), ('mdir', 4),
-            ('procs', 5), ('uptime', 6), ('echo', 7), ('sleep', 8), ('fault', 9),
-            ('reboot', 10), ('halt', 11), ('probe', 12), ('spin', 13), ('dump', 14), ('ident', 15), ('tmode', 19), ('dir', 21), ('pwd', 22), ('del', 23), ('load', 27), ('link', 28), ('unlink', 29), ('makdir', 30), ('deldir', 31), ('date', 32)]
+programs = [('pipeman', -23), ('platform', -17), ('tkvirt', -1), ('rtvirt', -10), ('scpl011', -4), ('scf', -5), ('ioman', -6), ('rfm', -3), ('dwio', -8), ('sysgo', 24)]
+programs += [(name, item[0]) for name,item in BASE_PROGRAMS.items()]
 known={name for name,_ in programs}
 programs += [(name,-18) for name in tool_manifest if name not in known]
 disk_programs = [('diskhello', 25), ('diskother', 26)] if os.environ.get('Q9A_LOAD_TEST') == '1' else []
 if os.environ.get('Q9A_PIPE_TEST')=='1': disk_programs += [('pipecheck',-25)]
 if os.environ.get('Q9A_DEBUG_TEST')=='1': disk_programs += [('debugloop',-19),('debugguard',-20),('debugsleep',-21),('debugfp',-22)]
 if os.environ.get('Q9A_BOARD')=='pi400':
-    programs += [('update', 33),('usbstat',34),('sdinfo',35),('usbinstall',36),('display',37),('window',38),('wgfx',39),('gfxbench',40),('play',41),('merge',42),('gplist',43),('volume',44)]
+    programs += [(name, item[0]) for name,item in PI_PROGRAMS.items()]
     programs=[('tkbcm' if name=='tkvirt' else 'scpicns' if name=='scpl011' else name,command) for name,command in programs]
 programs += disk_programs
 if os.environ.get('Q9A_DHF') == '1': programs += [('dhfmgr', -3), ('dhfdrv', -8)]
@@ -49,7 +49,7 @@ flags = (['-DQ9A_SD_BOOT=1'] if os.environ.get('Q9A_BOOT_SOURCE')=='sd' else [])
          '-ffreestanding', '-fno-builtin', '-fno-stack-protector', '-fpie',
          '-fvisibility=hidden', '-fno-jump-tables', '-mgeneral-regs-only', '-mstrict-align',
          '-Wall', '-Wextra', '-Werror', '-ffixed-x28', '-idirafter', str(here)]
-for directory in (here.parents[1]/'native', here.parents[1]/'core', here.parents[2]/'lib/q9rt/native'):
+for directory in (here.parents[2]/'include', here.parents[1]/'native', here.parents[1]/'core', here.parents[2]/'lib/q9rt/native'):
     flags.extend(['-idirafter', str(directory)])
 objcopy = shutil.which('llvm-objcopy')
 readelf = shutil.which('llvm-readelf')
@@ -104,7 +104,7 @@ for name, command in programs:
     extra = port_flags if name in canonical else ['-I'+str(here)] if name in ('pipeman', 'platform', 'tkvirt', 'tkbcm', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','dhfmgr','dhfdrv', 'ioman', 'dwio') else []
     if name == 'q9sh':
         # Native I$Create uses separate owner, group and public permission nibbles.
-        extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt), '-DQ9SH_FILE_ATTR=0x333', '-DQ9SH_Q9_RUNTIME', '-DQ9SH_NO_NATIVE_MAIN', '-DQ9SH_PLATFORM_NAME="ARM64"']
+        extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt), '-DQ9SH_Q9_RUNTIME', '-DQ9SH_NO_NATIVE_MAIN', '-DQ9SH_PLATFORM_NAME="ARM64"']
     if source is None: raise SystemExit('Missing command source for '+name)
     if source == diagnostics or name in native_sources:
         extra = ['-I'+str(here.parents[1]/'native')]
@@ -205,24 +205,24 @@ module = folder/(name+'.mod')
 module.write_bytes(build_descriptor(descriptor))
 programs.append((name, -7))
 serial_descriptor = None
+graphical = pi400 and descriptor['port'] == 1
+selector = window_selector(descriptor, descriptor['driver'] if graphical else 'scwin')
+if graphical:
+    defaults = json.loads((here/'pi400/native/windows.json').read_text())
+    for unit in BOOT_WINDOW_UNITS:
+        device = f'w{unit}'
+        if device not in defaults:
+            # Extra numbered descriptors default to cells of the 5 by 4 overview.
+            x, y = (unit-1) % 5, (unit-1) // 5
+            defaults[device] = dict(defaults['w2'], x=x*128//5, y=y*12,
+                                    width=(x+1)*128//5-x*128//5, height=12)
+        window = dict(descriptor, name=device, port=unit, window=defaults[device],
+                      bindings=selector['bindings'])
+        (folder/(device+'.mod')).write_bytes(build_descriptor(window))
+        programs.append((device, -7))
+(folder/'w.mod').write_bytes(build_descriptor(selector))
+programs.append(('w', -7))
 if pi400:
-    if descriptor['port']==1:
-        defaults=json.loads((here/'pi400/native/windows.json').read_text())
-        # Extra numbered descriptors default to cells of the 5 by 4 overview.
-        for unit in range(5,8):
-            x,y=(unit-1)%5,(unit-1)//5
-            defaults[f'w{unit}']=dict(defaults['w2'],x=x*128//5,y=y*12,
-                                      width=(x+1)*128//5-x*128//5,height=12)
-        for device,geometry in dict(defaults,w=None).items():
-            unit=255 if device=='w' else int(device[1:])
-            window=dict(descriptor,name=device,port=unit,
-                        bindings={'input':{'module':'winman'},'output':{'module':'winman'}})
-            if geometry: window['window']=geometry
-            else:
-                window.pop('window',None)
-                window['candidates']=sorted(defaults,key=lambda n:int(n[1:]))
-            (folder/(window['name']+'.mod')).write_bytes(build_descriptor(window))
-            programs.append((window['name'],-7))
     serial_path = Path(os.environ.get('Q9A_T0_CONFIG', here/'pi400/native/t0.json'))
     serial_descriptor = json.loads(serial_path.read_text())
     serial_name = serial_descriptor['name']
@@ -279,35 +279,16 @@ programs=[item for item in programs if (not pi400 or item[0] not in ('rfm','dwio
           (resident_profile=='all' or item[0] in resident_names or item[0] not in disk_commands or (resident_shell and item[0]=='q9sh'))]
 procedures = {}
 if pi400:
-    font_files = sorted((here.parents[2]/'driver/video/winman/fonts').glob('*.fnt'))
-    for font in font_files:
-        if not re.fullmatch(r'[a-z][a-z0-9]{0,22}', font.stem) or 'f'+font.stem in built_names:
-            raise SystemExit('invalid or duplicate font procedure: '+font.stem)
-        # A family file contains only GPLoad records. Selection belongs to the procedure.
-        data = font.read_bytes()
-        pos = 0
-        group = data[2] if len(data) >= 3 else 0
-        for slot, (width, height) in enumerate(((8, 16), (12, 32), (24, 32)), 1):
-            size = 256 * height * (width // 4)
-            header = struct.pack('>5B3H', 27, 0x2b, group, slot, 0x85, width, height, size)
-            if not group or not data.startswith(header, pos):
-                raise SystemExit('invalid GPLoad header in '+font.name)
-            pos += len(header) + size
-        if pos != len(data):
-            raise SystemExit('truncated font or trailing display commands in '+font.name)
-        procedures['f'+font.stem] = select_font(font.stem,group)
+    font_files, procedures = window_package(here.parents[2]/'driver/video/winman/fonts',
+                                            built_names)
     procedures['gamestack'] = procedure(WINDOW_SCRIPTS/'gamestack')
-    for script in sorted(WINDOW_SCRIPTS.glob('w*')):
-        if not re.fullmatch(r'w[a-z0-9]{1,23}',script.name) or script.name in built_names:
-            raise SystemExit('invalid or duplicate procedure: '+script.name)
-        procedures[script.name] = procedure(script)
 stage(out, disk_commands, procedures)
 if pi400:
     startup = out/'rootfs/DD/startup'
     system_dir = startup.parent/'SYS'
     system_dir.mkdir(parents=True, exist_ok=True)
     (system_dir/'startup').unlink(missing_ok=True)
-    shutil.copyfile(here/'pi400/native/startup', startup)
+    startup.write_bytes(boot_procedure())
     from cursors import install_cursors
     install_cursors(system_dir)
     fonts = system_dir/'FONTS'

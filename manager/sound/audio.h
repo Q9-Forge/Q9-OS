@@ -1,7 +1,7 @@
 #ifndef Q9_AUDIO_H
 #define Q9_AUDIO_H
-#include "drivers/native.h"
-#include "sound.h"
+#include "../../include/q9driver.h"
+#include "../../include/q9sound.h"
 #define AUDIO_FRAMES 480u
 #define AUDIO_PATHS 32
 #define AUDIO_CAPACITY 4096u

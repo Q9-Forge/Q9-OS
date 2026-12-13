@@ -370,6 +370,9 @@ void Q9X_KernelMain(uint32_t signature, uint32_t info_address)
         Q9X_Panic("cannot allocate globals or module directory", 0);
     if (Q9X_PlatformBindModules() != Q9_ERR_OK)
         Q9X_Panic("required platform module missing or invalid", 0);
+#ifdef Q9X_TEST_EXIT
+    Q9X_KPrintf("Q9X: %u module(s) in directory\n", Q9X_g.moddir.count);
+#endif
     Q9X_PicInit();
     load_configuration();
     init_rtc(config->rtclock);

@@ -3,7 +3,7 @@
 # File:         test_x86_image.sh
 #
 # Description:  Automated QEMU smoke test for the pure Q9 x86 image (steps 1 + 2 + 3): builds the
-#               release kernel, 14 bootfile Q9 modules and RBF IDE disk.img (with /dd/CMDS/{hello,
+#               release kernel, 16 bootfile Q9 modules and RBF IDE disk.img (with /dd/CMDS/{hello,
 #               ident,date,tmode,login,tsmon} and /dd/SYS/{motd,startup,password}), boots in
 #               qemu-system-i386, drives q9sh over COM1 and verifies startup script execution,
 #               console, fork/wait, /null, /pipe pipelines, /dd RBF ops, dynamic Q$Load, ident,

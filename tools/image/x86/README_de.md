@@ -8,15 +8,15 @@ Baut und bootet ein vollständig aus Q9-Komponenten bestehendes 32-Bit-x86-Syste
 |---|---|---|
 | `kernel` | `kernel/ports/x86/kernel.mod`, zuerst in `q9boot` | Dateiabbild wird bei 1 MiB geprüft und geladen; BSS wird separat reserviert und beim Einstieg gelöscht |
 | `platform` | `kernel/ports/x86/platform.S` | x86-PIC/PIT-Plattformfunktionen als Q9-Systemmodul |
-| `/dd/q9boot` | `kernel.mod` + 14 Boot-Module | Ungepaddete, kernel-zuerst-Verkettung von Q9-Modulen wie bei den anderen Ports |
+| `/dd/q9boot` | `kernel.mod` + 16 IDE-Boot-Module | Ungepaddete, kernel-zuerst-Verkettung von Q9-Modulen wie bei den anderen Ports |
 | `q9boot.elf` | `kernel/ports/x86/q9boot/` | QEMU-Multiboot-Lader; erhält den Modulstrom `/dd/q9boot` vom Startskript, prüft die Module, erstellt die freie RAM-Karte und startet den Kernel |
 | `q9kernel.elf` | `kernel/ports/x86/` (`release`) | Link-Abbild zur Erzeugung des flachen Q9-`kernel`-Moduls |
 | `init` | `tools/image/common/init.S` | Systemkonfiguration (`ioman`, `/term`, `/dd`, `sysgo`) |
 | `ioman` | `ioman/paramblock/` + `kernel/ports/x86/ioman_entry.S` | Gemeinsamer IOMan-Kern mit x86-Einstiegscode |
-| `scf`, `sc16550`, `nuldrv` | `manager/scf/scf_common/` + `manager/scf/scf_x86/`, `driver/scf/` | SCF-Dateimanager + COM1-16550-UART + Null-Treiber |
-| `pipeman` | `manager/pipe/pipe_common/` + `manager/pipe/pipe_x86/` | Pipe-Dateimanager (`/pipe` anonyme & benannte FIFOs) |
-| `rbf`, `rbata` | `manager/rbf/rbf_common/` + `manager/rbf/rbf_x86/`, `driver/block/ata/` | RBF-Dateimanager + IDE/ATA-PIO-LBA28-Blocktreiber |
-| `term`, `null`, `pipe`, `dd` | `tools/image/common/desc_*.S` | Gerätedeskriptoren (`/term`, `/null`, `/pipe`, `/dd`) |
+| `scf`, `sc16550`, `nuldrv` | `manager/scf/scf_common/` + `tools/image/x86/build_manager.sh`, `driver/scf/` | SCF-Dateimanager + COM1-16550-UART + Null-Treiber |
+| `pipeman` | `manager/pipe/pipe_common/` + `tools/image/x86/build_manager.sh` | Pipe-Dateimanager (`/pipe` anonyme & benannte FIFOs) |
+| `rbf`, `rbata` | `manager/rbf/rbf_common/` + `tools/image/x86/build_manager.sh`, `driver/block/ata/` | RBF-Dateimanager + IDE/ATA-PIO-LBA28-Blocktreiber |
+| `term`, `w`, `null`, `pipe`, `dd` | `tools/image/common/desc_*.S` | Gerätedeskriptoren (`/term`, `/w`, `/null`, `/pipe`, `/dd`) |
 | `sysgo`, `login`, `tsmon`, `q9sh` | [cmds/](../../../cmds/README_de.md) + `lib/q9rt/x86/` | Gemeinsame Start-/Sitzungsprogramme und interaktive Shell |
 | `echo`, `mdir`, `mfree`, `procs` | `Q9-Tools/SYSTEM/` | Systemkommandos mit gemeinsamer Q9-Laufzeit |
 | `dir`, `list`, `copy`, `del`, `makdir` | `Q9-Tools/SYSTEM/` | RBF-Datei- und Verzeichniskommandos mit gemeinsamer Q9-Laufzeit |
@@ -36,3 +36,11 @@ sh tools/image/x86/run_x86_qemu.sh /tmp/q9x86-image
 # Automatisierten QEMU-Smoke-Test ausführen (42 Prüfungen, mit Timeout)
 sh tools/image/x86/test_x86_image.sh
 ```
+
+## Fenster
+
+Im grafischen System wählt `/w` das erste freie Fenster von `w2` bis
+`w24`. Die Deskriptoren `w2` bis `w7` sind im Bootfile enthalten.
+Weitere Deskriptoren entstehen beim Öffnen von `/w` und bleiben nach
+`deiniz` bis zum Neustart erhalten. Ohne Fenstertreiber liefert `/w`
+Fehler 221. Das Skript `wwild` demonstriert die Auswahl.

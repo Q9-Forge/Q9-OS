@@ -79,7 +79,7 @@ The current Pi 400 build in `kernel/ports/arm64/tools_build_drivers.py` compiles
 The Pi 400's `/term` descriptor binds `usbhost` as console input, `vidpi` as output, `usbdev` as the maintenance transport, and `maintpi` as control. The separate `/t0` descriptor binds USB CDC for serial input and output; `/dd/startup` starts a second `q9sh` there, independently of the HDMI/keyboard shell. Its `/dd` descriptor binds `fatfm` to the SD-card driver `sdpi`. There is no USB disk descriptor or USB MSC driver yet.
 
 The PC builds the same bus, HID and xHCI sources with [its PCI binding](pc_x86/usbpc.c) as `usbpc`.
-The [host test](../../kernel/ports/arm64/tests/usb/host_test.c) exercises the
+The [host test](tests/host_test.c) exercises the
 [console adapter](host/console.c). Neither production image links that adapter.
 
 

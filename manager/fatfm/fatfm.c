@@ -1,13 +1,14 @@
 /* Q9 FAT32 file manager. FatFs owns disk layout; this adapter owns Q9 path,
  * mode, directory-record and error semantics. Mutable state is per instance.
  * IOMan serializes calls to each instance. The block driver is always called through its own context gate. */
+#include "../../include/q9errno.h"
 #include <string.h>
 #include "../../include/q9io_abi.h"
-#include "fatfm.h"
+#include "../../include/q9block_manager.h"
 #include "../../include/q9directory.h"
 #include "vendor/ff.h"
 #include "vendor/diskio.h"
-static struct q9a_fatfm_config config;
+static struct q9_block_manager_config config;
 static FATFS volume;
 static uint64_t partition_start;
 static uint32_t partition_sectors;
@@ -90,7 +91,7 @@ static int mount_volume(void)
     if(block(Q9D_BLOCK_READ,0,boot)) return -244;
     if(boot[510]!=0x55 || boot[511]!=0xaa) return -249;
     uint32_t start=0,count;
-    if(config.partition==Q9A_FATFM_VOLUME) {
+    if(config.partition==Q9_BLOCK_MANAGER_VOLUME) {
         if(info.sectors>UINT32_MAX) return -249;
         count=(uint32_t)info.sectors;
     } else {
@@ -155,7 +156,7 @@ static int open_path(unsigned id,const char *name,unsigned mode,uint32_t permiss
 {
     if(id>=32 || paths[id].used) return -201;
     unsigned allowed=mode&0x100?(0x2100U|0x10U|0x20U|0x40U|7U):(0x80U|0x40U|7U);
-    if(mode&~allowed || ((mode&Q9A_MODE_DIR)&&(mode&2))) return -203;
+    if(mode&~allowed || ((mode&Q9A_MODE_DIR)&&(mode&2))) return -Q9_ERR_BMODE;
     if((mode&2) && !(config.mode&2)) return -214;
     struct path *p=&paths[id];memset(p,0,sizeof(*p));
     int n=pathname(name,p->name);if(n) return n;
@@ -167,7 +168,7 @@ static int open_path(unsigned id,const char *name,unsigned mode,uint32_t permiss
         BYTE access=(mode&2)?FA_WRITE:0;
         if((mode&5) || !access) access|=FA_READ;
         if(mode&0x100) {
-            if(!(mode&2)) return -203;
+            if(!(mode&2)) return -Q9_ERR_BMODE;
             access|=(mode&Q9A_MODE_EXCL)?FA_CREATE_NEW:(mode&Q9A_MODE_APPEND)?FA_OPEN_ALWAYS:FA_CREATE_ALWAYS;
         }
         r=f_open(&p->object.file,p->name,access);
@@ -204,11 +205,11 @@ static int rename_leaf(const char *parent,const char *leaf,char out[256])
 static int rename_file(struct path *p,const struct q9a_rename *r)
 {
     char old[256],next[256];FILINFO info;
-    if(!(p->mode&Q9A_MODE_DIR)) return -203;
+    if(!(p->mode&Q9A_MODE_DIR)) return -Q9_ERR_BMODE;
     int n=rename_leaf(p->name,r->old_name,old);if(n) return n;
     n=rename_leaf(p->name,r->new_name,next);if(n) return n;
     FRESULT f=f_stat(old,&info);if(f) return error(f);
-    if(info.fattrib&AM_DIR) return -203;
+    if(info.fattrib&AM_DIR) return -Q9_ERR_BMODE;
     /* FatFs refuses overwrite and refuses renaming an open file. */
     return error(f_rename(old,next));
 }
@@ -235,10 +236,10 @@ static int next_record(struct path *p)
 }
 static int read_path(struct path *p,void *data,unsigned count,int line)
 {
-    if(!(p->mode&5)) return -203;
+    if(!(p->mode&5)) return -Q9_ERR_BMODE;
     unsigned char *out=data;unsigned used=0;
     if(p->mode&Q9A_MODE_DIR) {
-        if(line) return -203;
+        if(line) return -Q9_ERR_BMODE;
         while(used<count) {
             if(!(p->position%32)) { int n=next_record(p);if(n<=0) return used?(int)used:n; }
             out[used++]=p->record[p->position++%32];
@@ -288,7 +289,7 @@ static int run(struct q9a_rfm_job *j)
         if(!name[1]) return -214;
         if(j->operation==Q9R_MKDIR) return error(f_mkdir(name));
         FILINFO info;FRESULT r=f_stat(name,&info);if(r) return error(r);
-        if(!!(info.fattrib&AM_DIR)!=!!(j->mode&Q9A_MODE_DIR)) return -203;
+        if(!!(info.fattrib&AM_DIR)!=!!(j->mode&Q9A_MODE_DIR)) return -Q9_ERR_BMODE;
         return error(f_unlink(name));
     }
     if(j->path>=32 || !paths[j->path].used) return -201;
@@ -301,7 +302,7 @@ static int run(struct q9a_rfm_job *j)
         if(!(p->mode&Q9A_MODE_DIR) && n>=0) p->position=(uint32_t)f_tell(&p->object.file);
         return n;
     case Q9R_WRITE:case Q9R_WRITLN: {
-        if(!(p->mode&2) || (p->mode&Q9A_MODE_DIR) || !(config.mode&2)) return -203;
+        if(!(p->mode&2) || (p->mode&Q9A_MODE_DIR) || !(config.mode&2)) return -Q9_ERR_BMODE;
         if(!j->count) return 0;
         unsigned count=j->count;
         if(j->operation==Q9R_WRITLN) for(unsigned i=0;i<count;i++) if(j->data[i]==13) { count=i+1;break; }
@@ -334,11 +335,11 @@ static int run(struct q9a_rfm_job *j)
             return rename_file(p,(const struct q9a_rename *)j->data);
         }
         if(j->argument==Q9A_SS_ATTR) {
-            if(j->value&~0x8777U) return -203;
+            if(j->value&~0x8777U) return -Q9_ERR_BMODE;
             return error(f_chmod(p->name,j->value&0x222?0:AM_RDO,AM_RDO));
         }
         if(j->argument!=Q9A_SS_SIZE) return -208;
-        if(!(p->mode&2) || (p->mode&Q9A_MODE_DIR)) return -203;
+        if(!(p->mode&2) || (p->mode&Q9A_MODE_DIR)) return -Q9_ERR_BMODE;
         { FRESULT r=f_lseek(&p->object.file,j->value);
           if(!r && f_tell(&p->object.file)!=j->value) return -248;
           if(!r) r=f_truncate(&p->object.file);
@@ -353,8 +354,8 @@ int64_t q9a_driver_dispatch(void *data,uint64_t operation,uintptr_t a,uintptr_t 
     (void)data;
     if(operation==Q9D_START) {
         if(configured || !a || b!=sizeof(config)) return -1;
-        const struct q9a_fatfm_config *c=(const struct q9a_fatfm_config *)a;
-        if(c->abi!=Q9A_FATFM_ABI || c->partition<1 || (c->partition>4 && c->partition!=Q9A_FATFM_VOLUME) || !c->mode || c->mode>3 ||
+        const struct q9_block_manager_config *c=(const struct q9_block_manager_config *)a;
+        if(c->abi!=Q9_BLOCK_MANAGER_ABI || c->partition<1 || (c->partition>4 && c->partition!=Q9_BLOCK_MANAGER_VOLUME) || !c->mode || c->mode>3 ||
            c->device[0]!='/' || !c->block.entry) return -1;
         unsigned i;for(i=1;i<33 && c->device[i];i++)
             if((c->device[i]<'a'||c->device[i]>'z') && (i==1 || c->device[i]<'0' || c->device[i]>'9')) return -1;

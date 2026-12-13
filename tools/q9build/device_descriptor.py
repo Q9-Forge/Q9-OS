@@ -190,3 +190,15 @@ def build_sound_descriptor(driver):
     struct.pack_into('<I', image, 36, entry)
     image += bytes((-(len(image)+4)) % 16 + 4)
     return seal(image)
+
+
+BOOT_WINDOW_UNITS = range(2, 8)
+
+
+def window_selector(console, driver='scwin'):
+    """Bind the selector to a window driver, never to the serial UART."""
+    selector = dict(console, name='w', driver=driver, port=255, irq=0, baud=0, clock=0,
+                    bindings={'input': {'module': 'winman'}, 'output': {'module': 'winman'}},
+                    candidates=[f'w{n}' for n in BOOT_WINDOW_UNITS])
+    selector.pop('window', None)
+    return selector

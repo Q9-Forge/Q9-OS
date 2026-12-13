@@ -8,6 +8,7 @@
 
 #define Q9_CRC24_MASK  0x00FFFFFFU
 #define Q9_CRC24_POLY  0x00800063U
+#define Q9_CRC24_RESIDUE 0x00800FE3U /* Valid module including its trailer. */
 #define Q9_CRC24_START 0x00FFFFFFU
 
 static inline uint32_t q9_crc24_update(const uint8_t *data, size_t size,

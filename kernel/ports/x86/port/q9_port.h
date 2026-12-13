@@ -9,8 +9,10 @@
 #include "boot_memory.h"
 static inline uint32_t Q9X_PortMemoryInit(const struct q9_boot_memory *memory)
 { (void)memory; return Q9_ERR_OK; }
+#define Q9_PORT_MPU 80386U
+#define Q9_PORT_NAME "x86"
 static inline void Q9X_PlatformBanner(void)
-{ Q9X_KPrintf("\nQ9-OS x86 kernel %s (edition %u)\n",
+{ Q9X_KPrintf("\nQ9-OS " Q9_PORT_NAME " kernel %s (edition %u)\n",
               Q9X_KERNEL_VERSION, Q9X_KERNEL_EDITION); }
 static inline uint32_t Q9X_PlatformBindModules(void)
 { return Q9X86_PlatformBindModules(); }

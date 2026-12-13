@@ -50,10 +50,13 @@ static int control(void *ctx,uint32_t operation)
     /* Compatibility control requests are handled by device services, not the
      * kernel's platform code. No module names are selected here. */
     if(operation==4) {
-        if(!s->block.entry) {
-            int error=attach_device(s,s->deps.system_device);if(error) return error;
-        }
-        return (int)q9a_driver_call(&s->block,Q9D_PROBE,0,0);
+        const char *name=s->deps.system_device;
+        if(!name) return -Q9_ERR_MNF;
+        int error=attach_device(s,name);
+        if(error) return error;
+        struct remote_device *volume=remote_named(s,name);
+        if(!volume || !volume->block.entry) return -Q9_ERR_UNKSVC;
+        return (int)q9a_driver_call(&volume->block,Q9D_PROBE,0,0);
     }
     return s->console_count && s->consoles[0].chars.control?
         s->consoles[0].chars.control(s->consoles[0].chars.state,operation):-208;

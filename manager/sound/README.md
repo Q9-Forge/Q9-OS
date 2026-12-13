@@ -48,7 +48,7 @@ Each channel occupies two bytes, left first. A full queue returns -246
 without consuming bytes. Sleep for a tick (F$Sleep argument 2) before retrying.
 Close releases the path and lets buffered data play out.
 
-The following scalar status codes are in `kernel/native/sound.h`.
+The following scalar status codes are in `include/q9sound.h`.
 Pass the code in x1 and the set value in x2. I$GetStt returns the value in x0.
 
 | Code | Access | Meaning |

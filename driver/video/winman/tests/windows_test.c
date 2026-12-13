@@ -12,11 +12,11 @@ static void *gp_alloc(size_t size) {
 static void gp_free(void *ptr, size_t size) { gp_live -= size; free(ptr); }
 #include <stdio.h>
 #include <string.h>
-#include "../../../../../driver/usb/host/usb.h"
-#include "../../../../../driver/video/pi400/framebuffer.h"
-#include "../../../../../driver/video/winman/winman.c"
+#include "../../../usb/host/usb.h"
+#include "../../../video/pi400/framebuffer.h"
+#include "../../../video/winman/winman.c"
 static struct q9_framebuffer screen;
-#include "../../../../../driver/video/common/window_display.h"
+#include "../../../video/common/window_display.h"
 
 static struct q9_usb_bus keyboard;
 static struct q9_usb_keyboard keys;

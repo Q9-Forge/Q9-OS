@@ -24,7 +24,7 @@
 #include "q9errno.h"
 #include "q9_port.h"
 #include "q9k_osproc.h"
-#include "../core/q9k_svcnum.h"
+#include "q9k_svcnum.h"
 #include "q9k_sysglob.h"
 
 /*
@@ -50,7 +50,6 @@
 
 #define OD_WAITS_FOR   0x48U    /* descriptor: process this one waits for */
 
-#define KERNEL_SERVICE_TAG 0x51395356U  /* same tag as in q9k_svc.c */
 
 //-------------------------------------------------------------------------------------------------
 // Function:     lock_record
@@ -377,7 +376,7 @@ static uint32_t svc_ddlk(uint8_t *block, void *context)
 static void install(uint32_t code, Q9X_SvcHandler handler)
 {
     (void)Q9X_SvcSet(&Q9X_g.svc, Q9X_SVC_SYSTEM, code, (uint32_t)handler,
-                     0U, KERNEL_SERVICE_TAG, Q9X_SVC_EDITION,
+                     0U, Q9X_KERNEL_SERVICE_TAG, Q9X_SVC_EDITION,
                      Q9X_SVC_EDITION);
 }
 

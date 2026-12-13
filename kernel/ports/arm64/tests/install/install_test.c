@@ -5,8 +5,8 @@
 #include <string.h>
 #include <assert.h>
 #include "install_test_api.h"
-#include "fatfm.h"
-#include "scf_options.h"
+#include "../../../../../include/q9block_manager.h"
+#include "../../../../../include/q9scf_options.h"
 extern int64_t q9a_driver_dispatch(void *,uint64_t,uintptr_t,uintptr_t);
 extern int q9a_program(const char *);
 static unsigned char *image;static size_t image_size;
@@ -75,7 +75,7 @@ int main(int argc,char **argv)
     assert(argc==3);scenario=argv[2];FILE *f=fopen(argv[1],"rb");assert(f);
     fseek(f,0,SEEK_END);image_size=ftell(f);rewind(f);image=malloc(image_size);
     assert(fread(image,1,image_size,f)==image_size);fclose(f);
-    struct q9a_fatfm_config config={.abi=1,.partition=1,.mode=3,.device="/dd",.block={0,disk}};
+    struct q9_block_manager_config config={.abi=1,.partition=1,.mode=3,.device="/dd",.block={0,disk}};
     assert(!q9a_driver_dispatch(0,Q9D_START,(uintptr_t)&config,sizeof(config)));
     int code=q9a_program("");
     f=fopen(argv[1],"wb");assert(f && fwrite(image,1,image_size,f)==image_size);fclose(f);free(image);

@@ -1,3 +1,4 @@
+#include "../../include/q9errno.h"
 /* Pathname resolution, directory snapshots and native path services. */
 static int attach_device(struct state *, const char *);
 static int same_device(const char *, const char *);
@@ -108,18 +109,18 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
         memcpy(out->execution,p->directories[1]->text,p->directories[1]->length+1);return 0;
     }
     if (r->service==Q9A_I_MAKDIR) {
-        if ((r->argument&~UINT64_C(7)) || (r->count&~UINT64_C(0x8777))) return -203;
+        if ((r->argument&~UINT64_C(7)) || (r->count&~UINT64_C(0x8777))) return -Q9_ERR_BMODE;
         char name[256];
         int error=q9_resolve(name,r->argument&Q9A_MODE_EXEC?p->directories[1]->text:p->directories[0]->text,
                           (const char *)(uintptr_t)r->buffer);
         if (error) return error;
         if ((error=attach_device(s,name))) return error;
         struct remote_device *drive=remote_named(s,name);
-        if (!drive || !(drive->mode&2)) return -203;
+        if (!drive || !(drive->mode&2)) return -Q9_ERR_BMODE;
         return remote_path_job(drive,Q9R_MKDIR,name,0,(uint32_t)r->count);
     }
     if (r->service == Q9A_I_DELETE) {
-        if (r->argument & ~(uint64_t)(7U|Q9A_MODE_DIR)) return -203;
+        if (r->argument & ~(uint64_t)(7U|Q9A_MODE_DIR)) return -Q9_ERR_BMODE;
         char name[256];
         int error = q9_resolve(name, r->argument & Q9A_MODE_EXEC ? p->directories[1]->text : p->directories[0]->text,
                             (const char *)(uintptr_t)r->buffer);
@@ -130,12 +131,12 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
             return s->pipe.remove(s->pipe_state,name[i]=='/'?name+i+1:"");
         }
         struct remote_device *drive = remote_named(s, name);
-        if (!drive || !(drive->mode & 2)) return -203;
+        if (!drive || !(drive->mode & 2)) return -Q9_ERR_BMODE;
         return remote_path_job(drive,Q9R_REMOVE,name,(unsigned int)r->argument,0);
     }
     if(r->service==Q9A_I_CHDIR) {
         /* Accept read/write access bits from chd. Only EXEC selects the directory. */
-        if(r->argument & ~UINT64_C(7)) return -203;
+        if(r->argument & ~UINT64_C(7)) return -Q9_ERR_BMODE;
         unsigned int which=(r->argument&Q9A_MODE_EXEC)?1:0;
         if(p->chdir_name && p->chdir_token!=r->token) return -250;
         if(!p->chdir_name) {
@@ -183,8 +184,8 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
         } else {
             uint64_t allowed = 3 | Q9A_MODE_EXEC | Q9A_MODE_SHARE | (r->service == Q9A_I_CREATE ?
                 Q9A_MODE_EXCL | Q9A_MODE_APPEND | Q9A_MODE_SIZE : Q9A_MODE_DIR);
-            if (r->argument & ~allowed) return -203;
-            if (r->service==Q9A_I_CREATE && (r->count&~UINT64_C(0x777))) return -203;
+            if (r->argument & ~allowed) return -Q9_ERR_BMODE;
+            if (r->service==Q9A_I_CREATE && (r->count&~UINT64_C(0x777))) return -Q9_ERR_BMODE;
             char name[256];
             int error=q9_resolve(name,r->argument & Q9A_MODE_EXEC ? p->directories[1]->text : p->directories[0]->text,
                               (const char *)(uintptr_t)r->buffer);

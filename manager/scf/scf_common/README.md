@@ -23,7 +23,7 @@ Full OS-9 terminal options and flow control remain future work. Path-option GetS
 
 The `term` Desc module now supplies path and logical-unit option defaults.
 Their organization follows portable OS-9 SCF rather than the older 68k option
-byte table. `scf_options.h` defines Q9's LP64 representation and supported
+byte table. `q9scf_options.h` defines Q9's LP64 representation and supported
 subset; this does not claim identical Microware ARM binary structures or full
 SCF behavior. See [descriptor details](../../../driver/scf/scpl011/desc/README.md).
 

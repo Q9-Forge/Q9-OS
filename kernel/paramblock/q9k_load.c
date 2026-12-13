@@ -26,10 +26,9 @@
 #include "q9errno.h"
 #include "q9k_osproc.h"
 #include "../core/q9k_string.h"
-#include "../core/q9k_svcnum.h"
+#include "q9k_svcnum.h"
 #include "q9k_sysglob.h"
 
-#define KERNEL_SERVICE_TAG 0x51395356U  /* same tag as in q9k_svc.c */
 
 /* I/O calls and their packed blocks (Q9/x86). */
 #define Q$Close        152
@@ -394,10 +393,10 @@ void Q9X_LoadInstall(void)
 {
     Q9X_g.moddir.release = release_group;
     (void)Q9X_SvcSet(&Q9X_g.svc, Q9X_SVC_USER | Q9X_SVC_SYSTEM, Q9_SVC_LOAD,
-                     (uint32_t)svc_load, 0U, KERNEL_SERVICE_TAG,
+                     (uint32_t)svc_load, 0U, Q9X_KERNEL_SERVICE_TAG,
                      Q9X_SVC_EDITION, Q9X_SVC_EDITION);
     /* Q$Datmod accepts block editions 1 and 2 (2 adds the memory type). */
     (void)Q9X_SvcSet(&Q9X_g.svc, Q9X_SVC_USER | Q9X_SVC_SYSTEM, Q9_SVC_DATMOD,
-                     (uint32_t)svc_datmod, 0U, KERNEL_SERVICE_TAG,
+                     (uint32_t)svc_datmod, 0U, Q9X_KERNEL_SERVICE_TAG,
                      Q9X_SVC_EDITION, 2U);
 }

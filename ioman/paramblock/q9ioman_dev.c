@@ -25,16 +25,12 @@
 //         |     | logical unit storage shared by devices with the same unit as well       |
 //---------+-----+--------------------------------------------------------------------------+------
 
+#include "../../include/q9errno.h"
 #include "q9ioman.h"
 #include "q9iosvc_32.h"
+#include "q9selector.h"
 #include "q9k_svcnum.h"
 
-#define ERR_OK      0U
-#define ERR_MEMFUL  0xCFU       // no memory
-#define ERR_UNKSVC  0xD0U       // unknown service (file manager has no such entry)
-#define ERR_MNF     0xDDU       // module not found
-#define ERR_BMID    0xCDU       // bad module
-#define ERR_DEVBSY  0xFAU       // device busy
 #define NAME_MAX    32U         // longest device name
 
 #define LOCK_RING   0x4CU       // kernel lock record: an empty waiter ring points to record - 0x4C
@@ -103,10 +99,10 @@ static uint32_t alloc_static(Q9_ModuleHeader *m, void **data)
 {
     *data = 0;
     if (m->data == 0U)
-        return ERR_OK;
+        return Q9_ERR_OK;
     *data = q9iox_alloc(m->data);
     if (*data == 0)
-        return ERR_MEMFUL;
+        return Q9_ERR_MEMFUL;
     return q9iox_initdata(m, *data);
 }
 
@@ -213,10 +209,10 @@ uint32_t q9iox_fm_call(Q9_DevList *dev, uint32_t index, void *block, void *arg)
     Q9_FmDispatch *table;
 
     if (dev->fm_static == 0)
-        return ERR_UNKSVC;
+        return Q9_ERR_UNKSVC;
     table = (Q9_FmDispatch *)dev->fm_static;
     if (index >= table->count || table->entry[index] == 0)
-        return ERR_UNKSVC;
+        return Q9_ERR_UNKSVC;
     return q9iox_fmcall(table->entry[index], (void *)(uintptr_t)dev->fm_globals, block, arg);
 }
 
@@ -261,6 +257,68 @@ static Q9_DevList *find_device(Q9IOX_State *st, const char *name, uint32_t len)
     return 0;
 }
 
+// Only a linked selector can instantiate descriptors. Ordinary named opens
+// still require a registered module. Never reserve a unit on a missing driver.
+static uint32_t select_unit(Q9IOX_State *st, const Q9_ModuleHeader *source,
+                            const Q9_DevDesc *dd, Q9_ModuleHeader **result)
+{
+    const unsigned limit = dd->reserved & 255U;
+    char name[NAME_MAX + 1U];
+    if (!limit || limit > 99 || dd->unit >= limit || !dd->drv_name ||
+        source->size < 8 || source->name > source->size - 8)
+        return Q9_ERR_BMID;
+    const char *base = module_name(source);
+    const unsigned room = source->size - 4 - source->name;
+    unsigned prefix = 0;
+    while (prefix < NAME_MAX - 2 && prefix + 3 < room && base[prefix])
+        ++prefix;
+    if (!prefix || base[prefix] || base[prefix+1] || base[prefix+2])
+        return Q9_ERR_BMID;
+    memcpy(name, base, prefix);
+    Q9_ModuleHeader *driver = q9iox_link((const char *)source + dd->drv_name,
+                                         Q9_MT_DEVDRVR << 8);
+    if (!driver) return Q9_ERR_MNF;
+    q9iox_unlink(driver);
+    for (unsigned unit = dd->unit; unit < limit; ++unit) {
+        unsigned n = prefix, number = unit + 1;
+        if (number >= 10) name[n++] = '0' + number / 10;
+        name[n++] = '0' + number % 10;
+        name[n] = 0;
+        if (find_device(st, name, n)) continue;
+        Q9_ModuleHeader *selected = q9iox_link(name, Q9_MT_DEVDESC << 8);
+        if (!selected) {
+            Q9_ModuleHeader *copy = q9iox_alloc(source->size);
+            if (!copy) return Q9_ERR_MEMFUL;
+            memcpy(copy, source, source->size);
+            memcpy((char *)copy + copy->name, name, n + 1);
+            Q9_DevDesc *instance = (void *)((char *)copy + copy->exec);
+            instance->unit = unit;
+            instance->reserved = 0;
+            uint32_t error = q9iox_publish(copy);
+            if (error) {
+                q9iox_free(copy, source->size);
+                if (error != Q9_ERR_KWNMOD) return error;
+            }
+            selected = q9iox_link(name, Q9_MT_DEVDESC << 8);
+            if (!selected) return Q9_ERR_MNF;
+        }
+        const Q9_DevDesc *entry = (const void *)((const char *)selected + selected->exec);
+        if (entry->unit == unit && entry->port == dd->port && !entry->reserved &&
+            entry->type == dd->type &&
+            name_equal((const char *)source + dd->fm_name,
+                       q9iox_strlen((const char *)source + dd->fm_name),
+                       (const char *)selected + entry->fm_name) &&
+            entry->drv_name && name_equal((const char *)source + dd->drv_name,
+                q9iox_strlen((const char *)source + dd->drv_name),
+                (const char *)selected + entry->drv_name)) {
+            *result = selected;
+            return Q9_ERR_OK;
+        }
+        q9iox_unlink(selected);
+    }
+    return Q9_ERR_MNF;
+}
+
 // A reference beyond the open paths is an explicit device hold. Resolve
 // lookup and ensure here so applications never inspect device table memory.
 uint32_t q9iox_hold(Q9IOX_State *st, const char *name, uint32_t len, uint16_t mode,
@@ -270,10 +328,10 @@ uint32_t q9iox_hold(Q9IOX_State *st, const char *name, uint32_t len, uint16_t mo
         Q9_DevList *d = find_device(st, name, len);
         if (d && d->intended_users > d->use_count) {
             *dev = d;
-            return ERR_OK;
+            return Q9_ERR_OK;
         }
         if (mode == Q9_IO_ATTACH_LOOKUP)
-            return ERR_MNF;
+            return Q9_ERR_MNF;
         mode = 3U;  // read/write
     }
     return q9iox_attach(st, name, len, mode, me, dev);
@@ -310,26 +368,34 @@ uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t 
         ++d->intended_users;
         d->cur_process = me;
         error = fm_attach(d, mode);
-        if (error != ERR_OK) {
+        if (error != Q9_ERR_OK) {
             --d->intended_users;
             return error;
         }
         *dev = d;
-        return ERR_OK;
+        return Q9_ERR_OK;
     }
     if (len == 0U || len > NAME_MAX)
-        return ERR_MNF;
+        return Q9_ERR_MNF;
     memcpy(buf, name, len);
     buf[len] = '\0';
 
     desc = q9iox_link(buf, (uint16_t)(Q9_MT_DEVDESC << 8));
     if (desc == 0)
-        return ERR_MNF;
+        return Q9_ERR_MNF;
     dd = (const Q9_DevDesc *)(const void *)((const uint8_t *)desc + desc->exec);
+    if ((dd->reserved & 0xff00U) == Q9_SELECTOR_TAG) {
+        Q9_ModuleHeader *selected = 0;
+        error = select_unit(st, desc, dd, &selected);
+        q9iox_unlink(desc);
+        if (error) return error;
+        desc = selected;
+        dd = (const void *)((const char *)desc + desc->exec);
+    }
     d = q9iox_alloc(sizeof(Q9_DevList));
     if (d == 0) {
         q9iox_unlink(desc);
-        return ERR_MEMFUL;
+        return Q9_ERR_MEMFUL;
     }
     d->desc_module = desc;
     d->fm_module = q9iox_link((const char *)desc + dd->fm_name, (uint16_t)(Q9_MT_FILEMAN << 8));
@@ -338,7 +404,7 @@ uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t 
         ? q9iox_link((const char *)desc + dd->drv_name, (uint16_t)(Q9_MT_DEVDRVR << 8)) : 0;
     if (d->fm_module == 0 || (dd->drv_name != 0U && d->drv_module == 0)) {
         release(st, d);
-        return ERR_MNF;
+        return Q9_ERR_MNF;
     }
     // Static storage: the globals pointer is the start of the block, the static pointer the
     // start plus the share offset of the module (for the file manager its dispatch table). The
@@ -346,7 +412,7 @@ uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t 
     // first one (as with the existing I/O manager; SPF keeps its global state there). Devices of
     // one driver at one port share the static storage of the driver; the logical unit has its
     // own per device.
-    error = ERR_OK;
+    error = Q9_ERR_OK;
     if (fm_user(st, d) != 0) {
         d->fm_globals = fm_user(st, d)->fm_globals;
         d->fm_static = fm_user(st, d)->fm_static;
@@ -354,28 +420,28 @@ uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t 
         error = alloc_static(d->fm_module, &block_start);
         d->fm_globals = (uint32_t)(uintptr_t)block_start;
         d->fm_static = block_start != 0 ? (uint8_t *)block_start + d->fm_module->share : 0;
-        if (error == ERR_OK && block_start != 0)
+        if (error == Q9_ERR_OK && block_start != 0)
             error = q9iox_initcall((uint8_t *)d->fm_module + d->fm_module->exec, block_start);
     }
     d->port = dd->port;                 // needed to find a driver static storage to share
-    if (error == ERR_OK && d->drv_module != 0 && drv_user(st, d) != 0) {
+    if (error == Q9_ERR_OK && d->drv_module != 0 && drv_user(st, d) != 0) {
         d->drv_globals = drv_user(st, d)->drv_globals;
         d->drv_static = drv_user(st, d)->drv_static;
-    } else if (error == ERR_OK && d->drv_module != 0) {
+    } else if (error == Q9_ERR_OK && d->drv_module != 0) {
         error = alloc_static(d->drv_module, &block_start);
         d->drv_globals = (uint32_t)(uintptr_t)block_start;
         d->drv_static = block_start != 0 ? (uint8_t *)block_start + d->drv_module->share : 0;
     }
     d->unit = dd->unit;                 // needed to find a logical unit to share
-    if (error == ERR_OK && lu_user(st, d) != 0) {
+    if (error == Q9_ERR_OK && lu_user(st, d) != 0) {
         d->unit_static_size = lu_user(st, d)->unit_static_size;
         d->unit_static = lu_user(st, d)->unit_static;
-    } else if (error == ERR_OK) {
+    } else if (error == Q9_ERR_OK) {
         d->unit_static_size = desc->data;
         error = alloc_static(desc, &block_start);
         d->unit_static = block_start != 0 ? (uint8_t *)block_start + desc->share : 0;
     }
-    if (error != ERR_OK) {
+    if (error != Q9_ERR_OK) {
         release(st, d);
         return error;
     }
@@ -390,14 +456,14 @@ uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t 
     d->lock_id = q9iox_crlk();
     if (d->lock_id == 0) {
         release(st, d);
-        return ERR_MEMFUL;
+        return Q9_ERR_MEMFUL;
     }
     d->intended_users = 1U;
     d->cur_process = me;
 
     // attach through the file manager with an attach block of our own
     error = fm_attach(d, mode);
-    if (error != ERR_OK) {
+    if (error != Q9_ERR_OK) {
         release(st, d);
         return error;
     }
@@ -406,7 +472,7 @@ uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t 
         st->devices->prev = d;
     st->devices = d;
     *dev = d;
-    return ERR_OK;
+    return Q9_ERR_OK;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -438,7 +504,7 @@ uint32_t q9iox_detach(Q9IOX_State *st, Q9_DevList *dev)
         return error;
     if (dev->paths != 0) {
         dev->intended_users = 1U;
-        return ERR_DEVBSY;
+        return Q9_ERR_DEVBSY;
     }
     if (dev->prev != 0)
         dev->prev->next = dev->next;

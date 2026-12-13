@@ -15,13 +15,13 @@ if [ -n "${Q9X_PIC_ENTRY:-}" ]; then
     entry=$Q9X_PIC_ENTRY
     layout="$here/driver_pic.ld"
 fi
-"$CC" --target=i386-unknown-none-elf -march=i386 -DQ9X_MODULE_NAME=\"$name\" -I"$repo/include" -I"$here" -I"$kernel" -I"$src" -I"$kernel/tests/modules" -I"$repo/kernel/core" -I"$repo/kernel/paramblock" \
+"$CC" --target=i386-unknown-none-elf -march=i386 -DQ9X_MODULE_NAME=\"$name\" -I"$repo/include" -I"$here" -I"$kernel" -I"$src" -I"$repo/kernel/core" -I"$repo/kernel/paramblock" \
     "$@" \
     -c "$entry" -o "$out/entry.o"
 compile() {
 "$CC" --target=i386-unknown-none-elf -march=i386 -std=c11 -O2 -ffreestanding -fpie \
     -fvisibility=hidden -fno-jump-tables -fno-stack-protector -mgeneral-regs-only \
-    -Wall -Wextra -Werror -I"$repo/include" -I"$kernel" -I"$repo/kernel/core" -I"$repo/kernel/paramblock" \
+    -Wall -Wextra -Werror -I"$repo/include" -I"$kernel" -I"$kernel/port" -I"$repo/kernel/core" -I"$repo/kernel/paramblock" \
     "$@" -c "$source_file" -o "$object"
  }
 source_file=${Q9X_MODULE_SOURCE:-"$src/$name.c"}

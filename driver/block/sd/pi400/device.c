@@ -1,6 +1,6 @@
 /* Pi 400 EMMC2 module. Initialization is explicit through sdinfo so absent
  * or unsupported media never prevents the console or USB updater starting. */
-#include "drivers/native.h"
+#include "../../../../include/q9driver.h"
 #include "../common/sdhost.h"
 #include "firmware.h"
 static struct q9a_driver_services services;

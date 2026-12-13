@@ -100,6 +100,18 @@ static int directories(int remove)
     }
     return 0;
 }
+static int check_sysid(void)
+{
+    char ident[Q9X_SYSID_TEXT_MAX], copyright[Q9X_SYSID_TEXT_MAX];
+    uint32_t b[14]={Q9_SVC_SYSID | 0x10000U, 0, sizeof(b)};
+    b[Q9X_SYSID_IDENT/4]=(uintptr_t)ident;
+    b[Q9X_SYSID_COPYRIGHT/4]=(uintptr_t)copyright;
+    if(q9rt_syscall(b) || b[Q9X_SYSID_MPU/4]!=0x4C5836U) return 1;
+    const char *prefix="Q9-OS/ESP32 kernel ";
+    for(unsigned i=0;prefix[i];++i) if(ident[i]!=prefix[i])return 1;
+    q9_putln(Q9_PATH_STDOUT,"SYSID_OK");
+    return 0;
+}
 int32_t q9_main(void *state, const Q9X_ForkParam *fp)
 {
     uint32_t status;
@@ -110,6 +122,7 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
     if (fp->param_size && fp->params[0] == 'e') return 42;
     if(fp->param_size && fp->params[0]=='d')return directories(0);
     if(fp->param_size && fp->params[0]=='c')return directories(1);
+    if(check_sysid())return 8;
     if(check_accounting(fp->proc_id))return 5;
     if(check_memory())return 3;
     if(check_directory())return 4;

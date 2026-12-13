@@ -18,7 +18,7 @@ Englische Fassung: [README.md](README.md)
 | Datei | Inhalt |
 |---|---|
 | `pipe_common/q9pipe.c` | gemeinsamer 32-Bit-Dateimanager für x86 und ESP32 |
-| `pipe_x86/`, `pipe_esp32/` | plattformspezifische Moduleinstiege und Kernel-Aufrufe |
+| `tools/image/x86/build_manager.sh`, `pipe_esp32/` | plattformspezifische Moduleinstiege und Kernel-Aufrufe |
 | `pipe_68k/q9pipe.c` | der 68k-Dateimanager in C |
 | `pipe_68k/q9pipe_68k_entry.a` | Modulkopf, Einsprungtabelle, Kernel-Adapter |
 | `build.sh` | Bau mit der QCC-Kette (Modul `build/pipeman`, Besitzer 0.0) |

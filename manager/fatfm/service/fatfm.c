@@ -1,4 +1,5 @@
 /* Service-block translation. The filesystem and file jobs are shared with native Q9. */
+#include "../../../include/q9errno.h"
 #include "q9rbfdrv.h"
 #include "q9fman_32.h"
 #include "q9iosvc_32.h"
@@ -18,7 +19,7 @@ struct fat_path {
 static unsigned attach_volume(Q9_DevList *dev)
 {
     if (dev->intended_users>1) return 0;
-    if (device || !dev->drv_module || !dev->drv_static || dev->pd_size<sizeof(struct fat_path)) return 203;
+    if (device || !dev->drv_module || !dev->drv_static || dev->pd_size<sizeof(struct fat_path)) return Q9_ERR_BMODE;
     Q9_RawDispatch *ops=dev->drv_static;
     void *state=(void *)dev->drv_globals;
     if (!ops->base.magic) {
@@ -28,7 +29,7 @@ static unsigned attach_volume(Q9_DevList *dev)
     if (ops->base.magic!=Q9_RAWDRV_MAGIC || !ops->volume) return 208;
     unsigned err=ops->base.init(state,dev);
     if (err) return err;
-    struct q9a_fatfm_config c={.abi=Q9A_FATFM_ABI,.partition=Q9A_FATFM_VOLUME,.mode=3};
+    struct q9_block_manager_config c={.abi=Q9_BLOCK_MANAGER_ABI,.partition=Q9_BLOCK_MANAGER_VOLUME,.mode=3};
     const char *name=(const char *)dev->desc_module+dev->desc_module->name;
     c.device[0]='/';
     for (unsigned i=0;i<31 && name[i];i++) c.device[i+1]=name[i];
@@ -50,7 +51,7 @@ static unsigned control(struct fat_path *pd, unsigned op, uint8_t *b)
     }
     if (op!=Q9_FM_SETSTAT || q9_getle16(b,Q9_IO_SETSTAT_CODE)!=Q9_SS_FORMAT_Q9 ||
         pd->com.owner.value || pd->com.mode!=2 || device->use_count!=1 ||
-        pd->com.open_count!=1 || mounted || broken) return 203;
+        pd->com.open_count!=1 || mounted || broken) return Q9_ERR_BMODE;
     const void *arg=(void *)q9_getle32(b,Q9_IO_SETSTAT_PARAM);
     if (!arg || memcmp(arg,&identity,sizeof(identity))) return 225;
     struct q9a_block_info info;
@@ -123,7 +124,7 @@ uint32_t fat_dispatch(void *state, unsigned op, uint8_t *b, void *arg)
         unsigned len=strlen(config.device);
         if (op==Q9_FM_OPEN && strlen(name)==len+1 && name[len]=='@' &&
             !memcmp(name,config.device,len)) {
-            if (com->mode!=1 && (com->mode!=2 || com->owner.value)) return 203;
+            if (com->mode!=1 && (com->mode!=2 || com->owner.value)) return Q9_ERR_BMODE;
             pd->control=1;
             return 0;
         }

@@ -6,7 +6,7 @@
 #include "io.h"
 #include "descriptor.h"
 #include "module_native.h"
-#include "fatfm.h"
+#include "../../include/q9block_manager.h"
 #include "../../manager/sound/audio.h"
 #include "../../manager/pipe/pipe_common/pipe.h"
 #include "../core/q9ioman.h"
@@ -53,6 +53,10 @@ struct remote_device {
     struct state *owner;
     Q9IOMAN_BackendOps backend;
     struct q9a_rfm_ops ops;
+    /* Local volumes share the hardware instance, never the manager data. */
+    struct q9a_driver_instance block;
+    struct q9a_native_allocation fileman;
+    uint32_t partition;
     void *manager_state;
     unsigned int attached, mode;
     char name[33];
@@ -88,7 +92,6 @@ struct state {
     /* Further device names of an attached drive: a descriptor with the same manager, driver
        and port names the same hardware, so it shares the drive instead of a second attachment. */
     struct { char name[33]; struct remote_device *device; } aliases[Q9A_REMOTE_DEVICES];
-    struct q9a_driver_instance block,local_fileman;
     struct {struct q9a_module_view module;struct q9a_native_allocation storage;unsigned failed,type;} native[12];
     unsigned native_count;
 };
@@ -101,6 +104,7 @@ static Q9IOMAN_Status status(struct state *s, int n)
 static int attach_device(struct state *,const char *);
 static int same_text(const char *,const char *);
 static struct console_device *console_named(struct state *,const char *);
+static struct remote_device *remote_named(struct state *,const char *);
 #include "native_devices.h"
 #include "sound_paths.h"
 #include "console_paths.h"

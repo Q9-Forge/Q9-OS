@@ -8,15 +8,15 @@ Builds and boots a 100% Q9-native 32-bit x86 system image with a Q9Boot module s
 |---|---|---|
 | `kernel` | `kernel/ports/x86/kernel.mod`, first in `q9boot` | File-backed image validated and loaded at 1 MiB; BSS is reserved separately and zeroed at entry |
 | `platform` | `kernel/ports/x86/platform.S` | x86 PIC/PIT platform operations, loaded and bound as a Q9 system module |
-| `/dd/q9boot` | `kernel.mod` + the 14 boot modules | Unpadded, kernel-first concatenation of Q9 modules, matching the other ports' bootfile format |
+| `/dd/q9boot` | `kernel.mod` + the 16 IDE boot modules | Unpadded, kernel-first concatenation of Q9 modules, matching the other ports' bootfile format |
 | `q9boot.elf` | `kernel/ports/x86/q9boot/` | QEMU Multiboot loader; receives the `/dd/q9boot` stream from the launcher, validates its modules, prepares free RAM ranges, and enters the kernel |
 | `q9kernel.elf` | `kernel/ports/x86/` (`release`) | Linked kernel image used to produce the flat `kernel` Q9 module |
 | `init` | `tools/image/common/init.S` | System configuration (`ioman`, `/term`, `/dd`, `sysgo`) |
 | `ioman` | `ioman/paramblock/` + `kernel/ports/x86/ioman_entry.S` | Shared I/O manager core with x86 entry code |
-| `scf`, `sc16550`, `nuldrv` | `manager/scf/scf_common/` + `manager/scf/scf_x86/`, `driver/scf/` | SCF file manager + COM1 16550 UART + null driver |
-| `pipeman` | `manager/pipe/pipe_common/` + `manager/pipe/pipe_x86/` | Pipe file manager (`/pipe` anonymous & named FIFOs) |
-| `rbf`, `rbata` | `manager/rbf/rbf_common/` + `manager/rbf/rbf_x86/`, `driver/block/ata/` | RBF file manager + IDE/ATA PIO LBA28 block driver |
-| `term`, `null`, `pipe`, `dd` | `tools/image/common/desc_*.S` | Device descriptors (`/term`, `/null`, `/pipe`, `/dd`) |
+| `scf`, `sc16550`, `nuldrv` | `manager/scf/scf_common/` + `tools/image/x86/build_manager.sh`, `driver/scf/` | SCF file manager + COM1 16550 UART + null driver |
+| `pipeman` | `manager/pipe/pipe_common/` + `tools/image/x86/build_manager.sh` | Pipe file manager (`/pipe` anonymous & named FIFOs) |
+| `rbf`, `rbata` | `manager/rbf/rbf_common/` + `tools/image/x86/build_manager.sh`, `driver/block/ata/` | RBF file manager + IDE/ATA PIO LBA28 block driver |
+| `term`, `w`, `null`, `pipe`, `dd` | `tools/image/common/desc_*.S` | Device descriptors (`/term`, `/w`, `/null`, `/pipe`, `/dd`) |
 | `sysgo`, `login`, `tsmon`, `q9sh` | [cmds/](../../../cmds/README.md) + `lib/q9rt/x86/` | Shared startup/session programs and interactive shell |
 | `echo`, `mdir`, `mfree`, `procs` | `Q9-Tools/SYSTEM/` | Core system utilities, linked with the shared Q9 runtime |
 | `dir`, `list`, `copy`, `del`, `makdir` | `Q9-Tools/SYSTEM/` | RBF file & directory utilities, linked with the shared Q9 runtime |
@@ -320,8 +320,15 @@ outside the default location. Run `countchocula` in a graphical window, then
 `display 0c` to clear the window with the new background. The scripts live in
 `/dd/SCRIPTS`.
 
-Run `allgames` once from a fresh graphical session. The launcher loads extra
-window descriptors from `/dd/SYS/gamewins` as needed and starts each staged
+The graphical boot set includes `w` and `w2` through `w7`. Opening `/w`
+selects the first free numbered device up to `w24`. Try `wwild`, or hold
+`w2` through `w7` with `iniz w2 w3 w4 w5 w6 w7`, then run `iniz w`.
+The resulting `w8` descriptor remains in `mdir` after `deiniz w8`.
+Direct access to `/w8` before allocation returns error 221. The serial IDE
+image contains the selector and returns 221 when its driver is absent.
+
+Run `allgames` once from a fresh graphical session. The launcher uses
+`/w` for additional windows and starts each staged
 AGI or Z-machine game in its own window. The 5 by 4 overview holds up to
 18 games, the shell and a controls window. Click a game and press Alt-Enter
 to zoom. Use Ctrl-Left or Ctrl-Right to switch games, Alt-S to overlap

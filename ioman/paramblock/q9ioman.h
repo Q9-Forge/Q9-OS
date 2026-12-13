@@ -76,6 +76,7 @@ uint32_t q9iox_alias_resolve(Q9IOX_State *st, const char *name, char **resolved)
 // devices (q9ioman_dev.c)
 uint32_t q9iox_hold(Q9IOX_State *st, const char *name, uint32_t len, uint16_t mode,
                     uint32_t me, Q9_DevList **dev);
+uint32_t q9iox_publish(Q9_ModuleHeader *module);
 uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t mode,
                       uint32_t me, Q9_DevList **dev);
 uint32_t q9iox_detach(Q9IOX_State *st, Q9_DevList *dev);

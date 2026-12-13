@@ -37,21 +37,7 @@ typedef enum {
     Q9IOMAN_E_BAD_MODULE = 9    // module with wrong sync/type or fields outside the module
 } Q9IOMAN_Status;
 
-// Q9 error numbers returned to the caller of an I/O service. They are part of the Q9
-// interface (existing programs test them) and are the same on every CPU.
-#ifndef Q9_ERR_PTHFUL
-#define Q9_ERR_PERMIT  0xA4U   // only the owner or the super user may do this
-#define Q9_ERR_PTHFUL  0xC8U   // path table full
-#define Q9_ERR_BPNUM   0xC9U   // bad path number
-#define Q9_ERR_BMODE   0xCBU   // bad I/O mode
-#define Q9_ERR_DEVOVF  0xCCU   // device table full
-#define Q9_ERR_BMID    0xCDU   // bad module (sync, type or layout)
-#define Q9_ERR_MEMFUL  0xCFU   // no memory
-#define Q9_ERR_UNKSVC  0xD0U   // unknown service request
-#define Q9_ERR_MNF     0xDDU   // module (device) not found
-#define Q9_ERR_PARAM   0xE1U   // bad parameter
-#define Q9_ERR_DEVBSY  0xFAU   // device busy
-#endif
+#include "../../include/q9errno.h"
 
 // The larger registry is for LP64 builds. Preserve the small-target ABI.
 #if defined(__LP64__)

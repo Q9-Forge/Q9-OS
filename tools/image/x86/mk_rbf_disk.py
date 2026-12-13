@@ -24,7 +24,8 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'common'))
-from cursors import cursor_files, cursor_startup
+from cursors import cursor_files
+from procedures import startup
 from rbf_image import RbfImage, SEC_SIZE
 
 
@@ -55,18 +56,15 @@ def main() -> int:
     cmds_fd = rbf.mkdir(rbf.root_fd, "CMDS")
     sys_fd = rbf.mkdir(rbf.root_fd, "SYS")
 
-    font_command = b""
     if args.console_font:
         fonts = rbf.mkdir(sys_fd, "FONTS")
         with open(args.console_font, "rb") as stream:
             data = stream.read()
             rbf.add_file(fonts, "console.fnt", data, data_lsn=location(4, 12, len(data)))
-        font_command = b"merge /dd/SYS/FONTS/console.fnt >/term\r"
         if args.usb_layout:
             cursors = rbf.mkdir(sys_fd, "CURSORS")
             for name, content in cursor_files().items():
                 rbf.add_file(cursors, name, content)
-            font_command += cursor_startup()
     motd = b"Welcome to Q9-OS/x86 pure Q9 system!\r"
     if args.serial_shell:
         motd += b"USB boot   /term PC    /t0 COM1 115200   /dd RAM disk\r"
@@ -74,11 +72,9 @@ def main() -> int:
     rbf.add_file(
         rbf.root_fd if args.serial_shell else sys_fd,
         "startup",
-        b"* Q9-OS/x86 startup procedure\r"
-        + font_command + b"list /dd/SYS/motd\r"
-        b"date\r"
-        b"echo Q9-OS/x86 startup complete\r"
-        + (b"q9sh <>>>/t0 &\r" if args.serial_shell else b""),
+        startup(font=bool(args.console_font), cursors=bool(args.console_font and args.usb_layout),
+                serial=args.serial_shell, before=b"* Q9-OS/x86 startup procedure\r",
+                after=b"list /dd/SYS/motd\rdate\recho Q9-OS/x86 startup complete\r"),
     )
     rbf.add_file(
         sys_fd,
