@@ -16,20 +16,18 @@ typedef struct __attribute__((packed)) { uint32_t size; uint64_t base,length; ui
 static struct q9x_boot_handoff handoff;
 static void bytes_copy(uint8_t *d,const uint8_t*s,uint32_t n){while(n--)*d++=*s++;}
 static uint32_t string_size(const char *s){uint32_t n=0;if(!s)return 0;do{++n;}while(*s++);return n;}
-#include "module_format.h"
+#include "../../../../include/q9boot_slots.h"
 static int seal_check(const uint8_t *p, uint32_t remain, uint32_t *size, uint32_t *entry)
 {
-    if (remain < Q9A_MODULE_HEADER) return 0;
-    uint32_t n = q9a_read32(p + 4);
-    if (n > remain || !q9_module_integrity(p, n, 0x4afc)) return 0;
+    *size = q9_boot_module(p, remain, 0x4afc);
+    if (!*size) return 0;
     *entry = q9a_read32(p + 36);
-    *size = n;
-    return q9a_read16(p + 18) && (!*entry || (*entry >= Q9A_MODULE_HEADER && *entry < n - 4));
+    return 1;
 }
 static int load_ranges(const uint8_t *p, uint32_t end, uint32_t *size, uint32_t *start)
 {
  uint32_t ks,entry,off;
- if(!seal_check(p,end,&ks,&entry)||p[0x12]!=1||p[0x13]!=0x0c||p[0x58]!='k'||p[0x59]!='e'||p[0x5a]!='r'||p[0x5b]!='n'||p[0x5c]!='e'||p[0x5d]!='l'||Q9X_KERNEL_RAM_SIZE<ks||Q9X_KERNEL_RAM_SIZE>HI-LO-12U)return 0;
+ if(!seal_check(p,end,&ks,&entry)||!q9_boot_kernel(p)||Q9X_KERNEL_RAM_SIZE<ks||Q9X_KERNEL_RAM_SIZE>HI-LO-12U)return 0;
  if((uint32_t)(uintptr_t)p<LO+12U+ks && LO+12U<(uint32_t)(uintptr_t)p+end)return 0;
  q9_boot_memory_init(&handoff.memory);handoff.range_count=0;
  handoff.ranges[handoff.range_count].base=LO+12;handoff.ranges[handoff.range_count++].size=ks;
@@ -44,7 +42,7 @@ static int load_ranges(const uint8_t *p, uint32_t end, uint32_t *size, uint32_t 
 }
 
 #ifdef Q9_SATA_BOOT
-extern unsigned sata_boot_read(void *, unsigned);
+extern unsigned sata_boot_read(void *, unsigned, int (*)(const uint8_t *,unsigned,void *), void *, int *);
 extern void boot_report(const char *);
 
 /* A truncated stream can end exactly at a valid module boundary. Check
@@ -56,22 +54,30 @@ static int compatible(const uint8_t *usb, unsigned left, const uint8_t *kernel)
         if (!seal_check(usb, left, &n, &e)) return 0;
         const uint8_t *candidate = i ? (const uint8_t *)handoff.ranges[i].base :
             kernel;
-        if (candidate[18] != usb[18] || candidate[19] != usb[19]) return 0;
-        const uint8_t *a = candidate + q9a_read32(candidate + 12);
-        const uint8_t *b = usb + q9a_read32(usb + 12);
-        while (*a && *a == *b) { ++a; ++b; }
-        if (*a != *b) return 0;
+        if (!q9_boot_same_module(candidate, usb)) return 0;
         usb += n;
         left -= n;
     }
     return !left;
 }
 
+struct recovery_stream { const uint8_t *data; unsigned size; };
+
+static int accept_sata(const uint8_t *candidate, unsigned n, void *ctx)
+{
+    const struct recovery_stream *usb = ctx;
+    unsigned ks, entry;
+    if (load_ranges(candidate, n, &ks, &entry) && compatible(usb->data, usb->size, candidate))
+        return 1;
+    boot_report("Q9Boot: invalid SATA stream\r\n");
+    return 0;
+}
+
 static void choose_stream(const MbInfo *mi, const uint8_t **stream, uint32_t *size)
 {
     /* Keep USB intact until the entire candidate passes validation. */
     unsigned base = ((uintptr_t)*stream + *size + PAGE - 1) & ~(PAGE - 1);
-    unsigned limit = 1024 * 1024;
+    unsigned limit = Q9_BOOT_LIMIT;
     for (unsigned pos = 0; pos < mi->mmap_len;) {
         const MbMap *m = (const MbMap *)(mi->mmap_addr + pos);
         if (mi->mmap_len - pos < sizeof(*m) || m->size < 20 ||
@@ -79,14 +85,15 @@ static void choose_stream(const MbInfo *mi, const uint8_t **stream, uint32_t *si
         pos += m->size + 4;
         if (m->type != 1 || m->base > base || m->base + m->length < base + limit) continue;
         const uint8_t *candidate = (const uint8_t *)base;
-        unsigned n = sata_boot_read((void *)base, limit), ks, entry;
-        if (n && load_ranges(candidate, n, &ks, &entry) && compatible(*stream, *size, candidate)) {
+        struct recovery_stream usb = {*stream, *size};
+        int backup = 0;
+        unsigned n = sata_boot_read((void *)base, limit, accept_sata, &usb, &backup);
+        if (n) {
             *stream = candidate;
             *size = n;
-            boot_report("Q9Boot: SATA /q9/q9boot\r\n");
+            boot_report(backup ? "Q9Boot: SATA /q9/q9boot.old\r\n" : "Q9Boot: SATA /q9/q9boot\r\n");
             return;
         }
-        if (n) boot_report("Q9Boot: invalid SATA stream\r\n");
         break;
     }
     boot_report("Q9Boot: USB recovery stream\r\n");

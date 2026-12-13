@@ -6,24 +6,43 @@ here=Path(__file__).resolve().parents[2];root=here.parents[2]
 sys.path.insert(0,str(here/'pi400/native'))
 tools=Path(os.environ.get('Q9_TOOLS_ROOT',root.parent/'Q9-Tools')).resolve()
 import install_tool
-from install_tool import InstallSerial, install, plan
+from install_tool import InstallSerial, plan
+from common.sync_protocol import frame
+from functools import partial
+install=partial(install_tool.install,start=False)
 from update_tool import package
 spec=importlib.util.spec_from_file_location('fixture',here/'tests/fatfm/manager_test.py')
 fixture=importlib.util.module_from_spec(spec);spec.loader.exec_module(fixture)
 first,total,fatsz=fixture.first,fixture.total,fixture.fatsz
 base=(first+32+2*fatsz)*512
-old=b'previous bootfile'
-def seed():
+sys.path.insert(0,str(root/'tools'))
+from q9build.module_format import seal
+new=(Path(sys.argv[1])/'q9boot').read_bytes()
+kernel_size=int.from_bytes(new[4:8],'little')
+previous=bytearray(new[:kernel_size])
+previous[22]^=1
+old=bytes(seal(previous))+new[kernel_size:]
+def seed(mode=None):
     image=fixture.disk_image()
     def entry(at,name,cluster,size,attr):
         image[at:at+11]=name;image[at+11]=attr
         struct.pack_into('<H',image,at+26,cluster);struct.pack_into('<I',image,at+28,size)
-    entry(base,b'Q9BOOT     ',3,len(old),32)
+    entry(base,b'Q9BOOT     ',5,len(old),32)
     entry(base+32,b'CMDS       ',4,0,16)
     entry(base+1024,b'.          ',4,0,16);entry(base+1056,b'..         ',0,0,16)
-    image[base+512:base+512+len(old)]=old
+    image[base+1536:base+1536+len(old)]=old
+    end=5+(len(old)+511)//512
     for fat in range(2):
-        for c in (3,4):struct.pack_into('<I',image,(first+32+fat*fatsz)*512+c*4,0xfffffff)
+        for c in range(4,end):
+            struct.pack_into('<I',image,(first+32+fat*fatsz)*512+c*4,
+                             0xfffffff if c in (4,end-1) else c+1)
+    if mode in ('repair-gap','repair-corrupt'):
+        entry(base,b'Q9BOOT  OLD',5,len(old),32)
+        if mode=='repair-corrupt':
+            entry(base+64,b'Q9BOOT     ',3,8,32)
+            image[base+512:base+520]=b'bad-data'
+            for fat in range(2):
+                struct.pack_into('<I',image,(first+32+fat*fatsz)*512+3*4,0xfffffff)
     return image
 
 def files(image):
@@ -66,7 +85,8 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
     if sys.platform=='darwin':env['SDKROOT']=subprocess.check_output(['xcrun','--show-sdk-path'],text=True).strip()
     subprocess.run([shutil.which('clang') or 'cc','-std=c11','-O1','-g','-Wall','-Wextra','-Werror',
         '-fsanitize=address,undefined','-DQ9_INSTALL_TEST','-I'+str(here),'-I'+str(here.parents[1]/'native'),'-I'+str(here.parents[1]/'core'),'-I'+str(root/'include'),'-I'+str(here/'tests/install'),
-        str(here/'tests/install/install_test.c'),'-DQ9_INSTALL_IMAGE="q9pi400.img"',str(tools/'SYSTEM/usbinstall/usbinstall.c'),
+        str(here/'tests/install/install_test.c'),'-DQ9_INSTALL_IMAGE="q9pi400.img"',str(tools/'SYSTEM/ddsync/ddsync.c'),
+        '-I'+str(root/'lib/q9rt'),str(root/'lib/q9rt/q9rt_native.c'),
         str(root/'manager/fatfm/fatfm.c'),str(root/'manager/fatfm/vendor/ff.c'),
         str(root/'manager/fatfm/vendor/ffunicode.c'),'-o',str(exe)],check=True,env=env)
     bad_names = {'bad-name':'CMDS/../bad', 'bad-subdir':'GAMES/sub/file.z3',
@@ -78,11 +98,14 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
                       'agi-long':'GAMES/'+'a'*25+'.agi'})
     bad_names.update({'script-subdir':'SCRIPTS/sub/file','script-traversal':'SCRIPTS/../bad',
                       'script-empty':'SCRIPTS/','script-long':'SCRIPTS/'+'a'*25})
-    oversize={'large-agi':'00200001 00000000 GAMES/test.agi',
-              'large-z3':'00100001 00000000 GAMES/test.z3',
-              'large-cmd':'00100001 00000000 CMDS/test'}
-    for mode in ('normal','games','unchanged','same-size-changed','boot-handoff','crc-error','disk-error','commit-error','truncated',*bad_names,*oversize):
-        disk.write_bytes(seed())
+    oversize={'large-agi':(0x200001,'GAMES/test.agi'),
+              'large-z3':(0x100001,'GAMES/test.z3'),
+              'large-cmd':(0x100001,'CMDS/test')}
+    bad_names.update({'backup':'q9boot.old','stage':'q9boot.new'})
+    replacements=('same-size-changed','repair-gap','repair-corrupt')
+    success=('normal','retry','games','unchanged','boot-handoff',*replacements)
+    for mode in (*success,'crc-error','disk-error','commit-error','bad-module','bad-lz4','truncated',*bad_names,*oversize):
+        disk.write_bytes(seed(mode))
         p=subprocess.Popen([str(exe),str(disk),mode],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
         link=Pipe(p)
         try:
@@ -92,6 +115,18 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
                     assert f'Uploading {name}: 0%' in messages
                     assert f'Uploading {name}: 100%' in messages
                     assert messages.index(f'Uploading {name}: 100%')<messages.index(f'Installed {name}')
+            elif mode=='retry':
+                link.write(b'HELLO\r')
+                link.wait_for(b'Q9SLOTS Q9SYNC1H')
+                header=frame(struct.pack('<III96s',len(old),zlib.crc32(old),len(old),b'q9boot'))
+                link.send(header[:-1]+bytes([header[-1]^1]))
+                assert link.byte()==ord('R')
+                link.send(header)
+                assert link.read_exact(2)==b'SH'
+                link.send(frame(bytes(108)))
+                assert link.byte()==ord('K')
+                link.write(b'DONE\r')
+                assert link.byte()==ord('K')
             elif mode=='games':
                 items=[('GAMES/raakatu.z3',b'\x03'+bytes(22527)),('GAMES/beacon.z3',b'\x03'+bytes(2559))]
                 items.append(('GAMES/bayou.agi',b'Q9AGI'+bytes(0x1b0000)))
@@ -101,39 +136,40 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
                 messages=[]
                 assert install(link,[('q9boot',old)],package(bytes.fromhex('df4f03d5')+bytes(60)),progress=messages.append)==0
                 assert 'Unchanged: q9boot' in messages and not any(m.startswith('Uploading ') for m in messages)
-            elif mode=='same-size-changed':
-                items=[('q9boot',b'X'*len(old))]
+            elif mode in replacements:
+                items=[('q9boot',new)]
                 assert install(link,items,progress=lambda s:None)==1
             elif mode=='boot-handoff':
                 packet=package(bytes.fromhex('df4f03d5')+bytes(60))
                 calls=[];original=install_tool.transfer
                 install_tool.transfer=lambda connection,payload:calls.append((connection,payload))
-                try:install(link,[('q9boot',b'new boot bytes')],packet,progress=lambda s:None)
+                try:install(link,[('q9boot',new)],packet,progress=lambda s:None)
                 finally:install_tool.transfer=original
                 assert calls==[(link,packet)]
-            elif mode in ('disk-error','commit-error'):
-                try:install(link,[('q9boot',b'new boot bytes')],progress=lambda s:None)
+            elif mode in ('disk-error','commit-error','bad-module'):
+                payload=new if mode!='bad-module' else new[:-1]+bytes([new[-1]^1])
+                try:install(link,[('q9boot',payload)],progress=lambda s:None)
                 except ValueError:pass
                 else:raise AssertionError('failure not reported')
             else:
-                link.write(b'HELLO\r');link.expect(b'Q9INSTALL READY 4')
-                if mode in oversize:
-                    link.write(f'FILE {oversize[mode]}\r'.encode())
-                elif mode in bad_names:
-                    link.write(f'FILE 00000001 00000000 {bad_names[mode]}\r'.encode())
-                else:
-                    link.write(b'FILE 00000004 00000000 q9boot\r');link.expect(b'Q9INSTALL SEND')
+                link.write(b'HELLO\r')
+                link.wait_for(b'Q9SLOTS Q9SYNC1H')
+                size,name=oversize.get(mode,(4,bad_names.get(mode,'q9boot')))
+                packed=3 if mode=='bad-lz4' else size
+                link.send(frame(struct.pack('<III96s',size,0,packed,name.encode())))
+                if mode in ('crc-error','truncated','bad-lz4'):
+                    assert link.byte()==ord('B')
                     if mode=='crc-error':
-                        link.write(b'00000000\r');link.acknowledge('q9boot',100)
+                        link.send(frame(bytes(4)))
+                    elif mode=='bad-lz4':
+                        link.send(frame(bytes(3)))  # zero back-reference
                 if mode!='truncated':
-                    try:link.expect(b'Q9INSTALL INSTALLED')
-                    except ValueError:pass
-                    else:raise AssertionError('invalid input accepted')
+                    assert link.byte()==ord('E'),mode
         finally:
             p.stdin.close();code=p.wait(timeout=20);errors=p.stderr.read().decode()
-        assert code==(0 if mode in ('games','normal','unchanged','same-size-changed','boot-handoff') else 1),(mode,code,errors)
+        assert code==(0 if mode in success else 1),(mode,code,errors)
         after=disk.read_bytes();fixture.check_fats(after);actual=files(after)
-        if mode in ('normal','same-size-changed'):
+        if mode=='normal' or mode in replacements:
             if mode=='normal':
                 for font in (root/'driver/video/winman/fonts').glob('*.fnt'):
                     assert actual['sys/fonts/'+font.name]==font.read_bytes()
@@ -156,9 +192,9 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
         elif mode=='games':
             assert actual=={'q9boot':old, **{name.lower():data for name,data in items}}
         elif mode=='boot-handoff':
-            assert actual['q9boot']==b'new boot bytes'
+            assert actual['q9boot']==new
         else:
             assert actual['q9boot']==old,(mode,actual.keys())
-            if mode in ('unchanged','crc-error','truncated',*bad_names):assert after==seed()
+            if mode in ('unchanged','retry','crc-error','bad-lz4','truncated',*bad_names):assert after==seed()
         print('PASS',mode)
 print('USB SD installer protocol, FAT writes/readback, backups and failure handling passed')

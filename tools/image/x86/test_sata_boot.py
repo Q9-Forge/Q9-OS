@@ -22,18 +22,27 @@ def test(out, path):
     kernel = kernel[:-3] + trailer(kernel[:-3])
     stream = kernel + usb[length:]
     broken = stream[:-1] + bytes([stream[-1] ^ 1])
-    for case, update in [('blank', [('SYS/q9ready', b'Q9ROOT1\r')]),
-                         ('missing', [('q9boot', stream)]),
-                         ('valid', [('q9boot', broken)]),
-                         ('bad CRC', [('q9boot', kernel)]),
-                         ('truncated', [])]:
+    def fault(vm, command):
+        result = exchange(vm, command)
+        assert b'error ' not in result and b'ended with status' not in result, result
+
+    # Only inject faults on the disposable guest disk. The receiver refuses
+    # invalid bootfiles, so put bad bytes in ordinary files before copying.
+    recovery = b'USB recovery stream'
+    primary = b'SATA /q9/q9boot'
+    backup = primary+b'.old'
+    for case, source, marked in [
+            ('blank', recovery, False), ('missing', recovery, False),
+            ('valid', primary, True), ('rotated', primary, False),
+            ('bad CRC', backup, True), ('repaired', primary, False),
+            ('rename gap', backup, True), ('truncated', backup, True),
+            ('both invalid', recovery, False)]:
         with machine(path, out/'q9-usb.img') as vm:
             try:
                 log = exchange(vm)
-                source = b'SATA /q9/q9boot' if case == 'valid' else b'USB recovery stream'
-                assert b'Q9Boot: '+source in log, log
-                assert (b'HDD: starting' in log) == (case == 'valid'), log
-                assert (b'invalid SATA stream' in log) == (case in ('bad CRC','truncated')), log
+                assert b'Q9Boot: '+source in log.splitlines(), log
+                assert (b'HDD: starting' in log) == marked, log
+                assert (b'invalid SATA stream' in log) == (case in ('bad CRC','truncated','both invalid')), log
                 if case == 'blank':
                     assert b'FAT32 mounted' in exchange(vm, 'q9format '+str(GUID))
                 print('PASS',case,source.decode())
@@ -48,10 +57,26 @@ def test(out, path):
                         else:
                             raise AssertionError('Accepted invalid SATA candidate')
                     print('PASS preflight accepts revised kernel and rejects missing modules and bad CRC')
-                if case == 'valid':
+                    sync(link,[('q9boot',stream)])
+                elif case == 'blank':
+                    sync(link,[('SYS/q9ready',b'Q9ROOT1\r')])
+                elif case == 'valid':
                     assert check_boot(link) == len(local_modules(usb))
-                if update:
-                    sync(link,update)
+                    sync(link,[('q9boot',usb), ('bad',broken), ('short',kernel)])
+                elif case == 'rotated':
+                    assert sync(link,[('q9boot',usb)]) == 0
+                    fault(vm,'del /q9/q9boot')
+                    fault(vm,'copy /q9/bad /q9/q9boot')
+                elif case == 'bad CRC':
+                    sync(link,[('q9boot',usb)])
+                elif case == 'repaired':
+                    fault(vm,'del /q9/q9boot')
+                    fault(vm,'copy /ram/q9boot /q9/q9boot.new')
+                elif case == 'rename gap':
+                    fault(vm,'copy /q9/short /q9/q9boot')
+                elif case == 'truncated':
+                    fault(vm,'del /q9/q9boot.old')
+                    fault(vm,'copy /q9/bad /q9/q9boot.old')
             finally:
                 vm.kill()
         assert guard == outside(path)

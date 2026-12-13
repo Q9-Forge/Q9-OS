@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Install Q9 files through a running usbinstall command; Linux is not required."""
-import argparse
+"""Install Q9 files through the Pi SCF console; Linux is not required."""
 import json
 import os
 from pathlib import Path
@@ -9,6 +8,10 @@ import sys
 import time
 import zlib
 from update_tool import Serial, usb_port, transfer, validate
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[5]/'tools/image'))
+from common.sync_protocol import checked_files, send_files
 
 
 class InstallSerial(Serial):
@@ -27,6 +30,26 @@ class InstallSerial(Serial):
             self.buffer.extend(data)
         result=bytes(self.buffer[:count]);del self.buffer[:count]
         return result
+
+    def wait_for(self, marker, timeout=30):
+        deadline = time.monotonic()+timeout
+        seen = bytearray()
+        while not seen.endswith(marker):
+            seen.extend(self.read_exact(1, max(0, deadline-time.monotonic())))
+            if len(seen)>16384:
+                raise ValueError('Unexpected Q9 console data')
+
+    def byte(self, timeout=30):
+        return self.read_exact(1, timeout)[0]
+
+    def send(self, frame):
+        for at in range(0, len(frame), 120):
+            self.write(frame[at:at+120].hex().encode('ascii')+b'\r')
+            if self.byte()!=ord('A'):
+                raise ValueError('Q9 rejected a transfer block')
+
+    def commit(self):
+        self.write(b'COMMIT\r')
 
     def acknowledge(self, name, percent, timeout=30):
         wanted=f'Receiving {name}: {percent:3d}%'.encode('ascii')
@@ -85,37 +108,44 @@ def plan(build):
     return files
 
 
-def install(link, files, boot_packet=None, progress=print, hello_sent=False):
-    if boot_packet is not None:validate(boot_packet)
-    if not hello_sent:link.write(b'HELLO\r')
+def bootstrap(link, receiver):
+    """One-time v4 bridge, restricted to the new receiver itself."""
+    name = 'CMDS/ddsync'
+    if not 0 < len(receiver) <= 0x100000 or b'Q9SLOTS Q9SYNC1' not in receiver:
+        raise ValueError('Missing ddsync receiver in the Pi build')
+    link.write(b'usbinstall\rHELLO\r')
     link.expect(b'Q9INSTALL READY 4')
-    changed=0
-    for name,data in files:
-        progress(f'Checking {name} ({len(data):,} bytes)...')
-        link.write(f'FILE {len(data):08x} {zlib.crc32(data):08x} {name}\r'.encode('ascii'))
-        response=link.expect((b'Q9INSTALL SEND',b'Q9INSTALL SAME'))
-        if response==b'Q9INSTALL SAME':
-            progress(f'Unchanged: {name}')
-            continue
-        changed+=1
-        progress(f'Uploading {name}: 0%')
-        last_percent=0
-        for at in range(0,len(data),120):
-            link.write(data[at:at+120].hex().encode('ascii')+b'\r')
-            percent=min(at+120,len(data))*100//len(data)
-            link.acknowledge(name,percent)
-            if percent!=last_percent:
-                progress(f'Uploading {name}: {percent}%')
-                last_percent=percent
+    link.write(f'FILE {len(receiver):08x} {zlib.crc32(receiver):08x} {name}\r'.encode())
+    if link.expect((b'Q9INSTALL SEND',b'Q9INSTALL SAME')) == b'Q9INSTALL SEND':
+        for at in range(0,len(receiver),120):
+            block = receiver[at:at+120]
+            link.write(block.hex().encode()+b'\r')
+            link.acknowledge(name,(at+len(block))*100//len(receiver))
         link.expect(b'Q9INSTALL VERIFIED',120)
-        link.write(b'COMMIT\r');link.expect(b'Q9INSTALL INSTALLED',60)
-        progress(f'Installed {name}')
-    if not changed:boot_packet=None
-    link.write(b'BOOT\r' if boot_packet is not None else b'DONE\r')
+        link.commit()
+        link.expect(b'Q9INSTALL INSTALLED',60)
+    link.write(b'DONE\r')
     link.expect(b'Q9INSTALL DONE')
+    link.wait_for(b'q9$ ')
+
+
+def install(link, files, boot_packet=None, progress=print, *, start=True):
     if boot_packet is not None:
+        validate(boot_packet)
+    files = checked_files(files)
+    # Queue HELLO with the command for the polled USB console.
+    link.write(b'ddsync\rHELLO\r' if start else b'HELLO\r')
+    link.wait_for(b'Q9SLOTS Q9SYNC1H')
+    def report(state, name, sent):
+        progress(f'Installed {name}' if state=='W' else f'Unchanged: {name}')
+    _, changed = send_files(link, files, report, progress)
+    boot = changed and boot_packet is not None
+    link.write(b'BOOT\r' if boot else b'DONE\r')
+    if link.byte()!=ord('K'):
+        raise ValueError('Missing SD completion')
+    if boot:
         link.write(b'GO\r')
-        transfer(link,boot_packet)
+        transfer(link, boot_packet)
     return changed
 
 
@@ -126,26 +156,30 @@ def console_progress(message):
     else:print(message,flush=True)
 
 
-def main():
-    parser=argparse.ArgumentParser(description=__doc__)
+def configure(parser):
+    parser.add_argument('--bootstrap', action='store_true',
+                        help='upgrade a Pi running usbinstall v4 before synchronization')
     parser.add_argument('build',type=Path)
     parser.add_argument('--port')
     parser.add_argument('--no-boot',action='store_true',help='install files and return to the current Q9 shell')
-    args=parser.parse_args()
+
+
+def run(args):
     files=plan(args.build)
     packet=None if args.no_boot else (args.build/'q9pi400.q9u').read_bytes()
     if packet is not None:validate(packet)
     port=args.port or usb_port()
-    print(f'Using {port}. Starting usbinstall on the Q9 serial shell.',flush=True)
+    print(f'Using {port}. Starting ddsync on the Q9 serial shell.',flush=True)
     link=InstallSerial(port)
     try:
-        # Queue the receiver's first line with the command: Q9's serial driver
-        # is polled, so usbinstall must not wait for HELLO before the host sends it.
-        link.write(b'usbinstall\rHELLO\r')
-        changed=install(link,files,packet,console_progress,hello_sent=True)
+        if args.bootstrap:
+            bootstrap(link, dict(files)['CMDS/ddsync'])
+        changed=install(link,files,packet,console_progress)
     finally:link.close()
     print(f'{changed} file(s) installed; remaining files unchanged.'+(' Q9 is restarting from SD.' if packet and changed else ''))
 
-if __name__=='__main__':
-    try:main()
-    except (OSError,ValueError,TimeoutError) as exc:sys.exit(f'SD install failed: {exc}')
+# Older launchers use this path directly. Keep argument handling in ddsync.
+if __name__ == '__main__':
+    from ddsync import main
+    sys.argv.insert(1, 'pi400')
+    main()

@@ -4,12 +4,17 @@
 #include "../../../../manager/fatfm/vendor/ff.h"
 #include "../../../../manager/fatfm/vendor/diskio.h"
 #include "../../../native/boot_info.h"
-#include "../../../core/module_bytes.h"
+#include "../../../native/boot_modules.h"
+#include "../../../core/boot_fat.h"
 extern int q9_pi_mailbox(volatile uint32_t *);
 extern void q9_pi_video_put(unsigned char);
 extern int64_t q9a_driver_dispatch(void *,uint64_t,uintptr_t,uintptr_t);
 static FATFS volume;
-static FIL file;
+static int accept_sd(const unsigned char *data, unsigned size, void *context)
+{
+    (void)context;
+    return q9_native_boot_valid(data,size);
+}
 static uint64_t start;
 static uint32_t sectors;
 static int sector_read(uint64_t sector,void *buffer)
@@ -51,21 +56,15 @@ const char *q9_boot_sd(struct q9a_boot_info *info,void *buffer,size_t capacity)
        q9a_read32(boot+44)<2 || (q9a_read16(boot+40)&0x80)) return "invalid FAT32 volume";
     sectors=total;
     if(f_mount(&volume,"",1)!=FR_OK || volume.fs_type!=FS_FAT32) return "cannot mount FAT32";
-    FRESULT opened=f_open(&file,"/q9boot",FA_READ);
-    /* A reset between the installer's two renames can leave only the backup.
-     * This is a filename fallback, not module validation. */
-    if(opened==FR_NO_FILE) opened=f_open(&file,"/q9boot.old",FA_READ);
-    if(opened!=FR_OK) return "cannot open /q9boot or its backup";
-    /* Fixed boot contract, not RAM discovery or module interpretation. */
-    size_t size=f_size(&file);
-    if(size<Q9A_BOOT_ENTRY_OFFSET+4 || size>Q9A_BOOT_FILE_LIMIT || size>capacity) {
-        (void)f_close(&file);return "q9boot exceeds staging limits";
-    }
-    UINT got=0;
-    FRESULT result=f_read(&file,buffer,(UINT)size,&got);
-    FRESULT closed=f_close(&file);
+    int backup=0;
+    unsigned size=q9_boot_select(buffer,capacity<Q9A_BOOT_FILE_LIMIT?capacity:Q9A_BOOT_FILE_LIMIT,
+                                 accept_sd,0,&backup);
     (void)f_mount(0,"",0);
-    if(result!=FR_OK || closed!=FR_OK || got!=size) return "cannot read complete q9boot";
+    if(!size) return "no valid q9boot or q9boot.old";
+    if(backup) {
+        const char *msg="Q9 boot: SD /q9boot.old\r\n";
+        while(*msg) q9_pi_video_put(*msg++);
+    }
     *info=(struct q9a_boot_info){Q9A_BOOT_FILE_MAGIC,size,buffer,q9_pi_video_put};
     return 0;
 }

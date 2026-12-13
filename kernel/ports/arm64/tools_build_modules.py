@@ -70,7 +70,7 @@ subprocess.run([cc, *flags, '-I'+str(here), '-I'+str(here.parents[2]/'include'),
                 '-c', str(q9rt/'q9rt_native.c'), '-o', str(runtime)], check=True)
 power_operations = {'halt':0, 'reboot':1, 'update':2, 'usbstat':3, 'sdinfo':4}
 native_sources = {name: tools_root/'SYSTEM'/name/(name+'.c')
-                  for name in ('display','window','gplist','usbinstall','wgfx','gfxbench','play','volume')}
+                  for name in ('display','window','gplist','ddsync','wgfx','gfxbench','play','volume')}
 native_sources.update({name: tools_root/'UNIX'/name/(name+'.c') for name in ('version','uptime')})
 native_sources.update(dict.fromkeys(power_operations, tools_root/'SYSTEM/power/power.c'))
 diagnostics = here.parents[2]/'kernel/tests/programs/diagnostics.c'
@@ -110,7 +110,7 @@ for name, command in programs:
         extra = ['-I'+str(here.parents[1]/'native')]
     if name in power_operations: extra.append('-DQ9_POWER_OPERATION='+str(power_operations[name]))
     if name in ('version','uptime'): extra.append('-DQ9_NATIVE_PROGRAM')
-    if name == 'usbinstall': extra += ['-DQ9_INSTALL_IMAGE="q9pi400.img"']
+    if name == 'ddsync': extra += ['-I'+str(q9rt), '-DQ9_INSTALL_IMAGE="q9pi400.img"']
     if name == 'merge': extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt)]
     if name == 'sysgo':
         extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt), '-DQ9_SYSTEM_BANNER="Q9 Operating System\\r\\nARM64"']
@@ -140,7 +140,7 @@ for name, command in programs:
         subprocess.run([cc, *flags, '-I'+str(here.parents[2]/'include'), '-I'+str(q9rt), '-c',
                         str(q9rt/'q9param.c'), '-o', str(params)], check=True)
         linked += [native_entry, runtime, params]
-    if name in ('sysgo','merge'):
+    if name in ('sysgo','merge','ddsync'):
         linked.append(runtime)
     if name == 'sysgo':
         linked.append(native_entry)

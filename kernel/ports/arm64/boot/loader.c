@@ -95,7 +95,7 @@ void q9boot_main(const void *firmware_dtb)
 #endif
     const uint8_t *source=(const void *)handoff.modules;
     uint8_t *destination=(void *)(uintptr_t)KERNEL_ADDRESS;
-    /* Copy the uninterpreted stream. Kernel entry clears its own BSS; the
+    /* Copy the selected stream without modifying it. Kernel entry clears its own BSS; the
      * untouched staging copy remains available for kernel module validation. */
     for(size_t i=0;i<handoff.count;i++) destination[i]=source[i];
     uint64_t ctr;

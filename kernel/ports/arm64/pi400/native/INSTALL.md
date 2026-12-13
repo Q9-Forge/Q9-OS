@@ -1,20 +1,18 @@
 # Updating SD files from running Q9
 
 Leave the USB serial shell at its prompt and disconnect the Mac terminal
-application to release the port. The Mac sender starts `usbinstall` on `/t0`
+application to release the port. The Mac sender starts `ddsync` on `/t0`
 and sends the handshake. Run this from the repository root.
 
 ```sh
-python3 kernel/ports/arm64/pi400/native/install_tool.py kernel/ports/arm64/build/sdboot
+python3 tools/image/ddsync.py pi400 kernel/ports/arm64/build/sdboot
 ```
 
-Protocol version 4 compares each destination on the Pi by size and CRC32 before
-requesting its contents. Unchanged files are skipped without writes or backup
-rotation. Both the Mac and Q9 show the file/module name and upload percentage. Q9
-refreshes one line using carriage returns; each block acknowledgement carries
-that progress text, so it cannot interfere with the transfer framing. Installation
-is confirmed after readback and commit. If all files match, the installer returns
-without rebooting. See below for older receivers.
+The Pi and PC share the Q9SYNC1 sender and receiver. Each header carries the
+relative path, original size, CRC32 and transmitted size. Matching files skip
+both transfer and backup rotation. The sender uses LZ4 when available and
+beneficial. Each frame has its own CRC32 and can be retried. The Mac reports
+progress. If all files match, the command finishes without rebooting.
 
 The sender installs compiled commands into `/dd/CMDS`, shell procedures into `/dd/SCRIPTS`, the console fonts under
 `/dd/SYS/FONTS`, cursor files under `/dd/SYS/CURSORS`, the Pi startup script
@@ -37,16 +35,20 @@ No Linux session is needed. `--no-boot` installs files and returns to the curren
 shell instead. A firmware power-cycle still follows the existing Pi boot config;
 this tool does not change config.txt or make Q9 the normal boot target.
 
-## Updating a receiver without font or resize cursor support
+## Migrating an existing SD installation
 
-If the receiver expects the old startup location or rejects a font or cursor path, first
-install only the new `CMDS/usbinstall` with the current receiver and no
-reboot. Start the updated receiver for the full install. The font must be
-on the SD card before the new startup script runs.
+If the Pi still runs `usbinstall` protocol 4, use the one-time upgrade option.
+
+```sh
+python3 tools/image/ddsync.py pi400 kernel/ports/arm64/build/sdboot --bootstrap
+```
+
+This uses the old receiver only to install `CMDS/ddsync`. Once the shell
+returns, the host starts `ddsync` for the full transfer. New builds omit
+`usbinstall`. A live upgrade leaves the old file on disk.
 
 ## Upgrading from a single console
 
-Older receivers may reject `startup` even if they speak protocol version 4.
 For a first installation, mount the SD card on the Mac and back up any custom
 startup script. Copy the staged `startup`, `CMDS`, `SCRIPTS`, `SYS`, `q9boot` and `q9pi400.img`
 from `build/sdboot/rootfs/DD` to the corresponding paths on the boot partition.
@@ -55,7 +57,7 @@ in `mdir` and press Return in the serial terminal to check the second shell.
 
 ## Boundaries and failures
 
-usbinstall is an ordinary user program using file and console paths; it does not
+`ddsync` is an ordinary user program using file and console paths; it does not
 access video, keyboard, USB registers or filesystem internals. Its private
 `/t0` path (with `/term` fallback) has echo and case conversion disabled. Printable hex avoids SCF's
 control characters; transfers acknowledge each 120-byte block. Ctrl-C cancels a
@@ -76,14 +78,28 @@ The installation is per file, not an atomic whole-system transaction. Earlier
 files may already be installed if a later transfer fails. Do not reboot after an
 error until the installation has been retried or the affected `.old` files
 restored. FAT32 is not journaled; power loss can interrupt metadata writes. The
-SD bootstrap tries q9boot.old only when q9boot is absent, covering the gap
-between the two renames. CRC/module validation remains the kernel's job.
+SD bootstrap checks the primary before entering the kernel. A missing,
+unreadable, truncated or corrupt primary makes it try `q9boot.old` under
+the same checks. It never executes `q9boot.new`. If both fail, boot stops.
+The kernel still validates the full directory and ABI during startup.
+
+New raw streams store their total byte length at offset `0x64` in the
+kernel relocation profile, covered by the kernel module CRC. This detects
+truncation exactly between modules. Legacy profiles with zero there still
+boot with per-module validation. The standalone `kernel.mod` stays unchanged.
+
+The installer preserves an existing backup if the primary is missing or
+invalid. After a backup boot, reinstall a verified primary. This recovery
+covers the bootfile up to kernel entry. It does not roll back commands,
+the Pi firmware image or failures after control reaches the kernel.
+Install the updated `ddsync` and SD bootstrap to get both protections.
 
 ## Tests
 
 ```sh
 python3 kernel/ports/arm64/tests/install/install_test.py kernel/ports/arm64/build/sdboot
 python3 kernel/ports/arm64/tests/fatfm/native_test.py kernel/ports/arm64/build/sdboot
+python3 kernel/ports/arm64/tests/boot/boot_test.py kernel/ports/arm64/build/sdboot/q9boot
 ```
 
 The first test connects the real sender, receiver and FAT manager through host

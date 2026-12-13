@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <assert.h>
-#include "install_test_api.h"
+#include <programs/user.h>
 #include "../../../../../include/q9block_manager.h"
 #include "../../../../../include/q9scf_options.h"
 extern int64_t q9a_driver_dispatch(void *,uint64_t,uintptr_t,uintptr_t);

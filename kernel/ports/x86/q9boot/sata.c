@@ -2,6 +2,7 @@
 #include "ahci_host.h"
 #include "ff.h"
 #include "diskio.h"
+#include "boot_fat.h"
 #include <string.h>
 
 static struct ahci disk;
@@ -43,7 +44,7 @@ static unsigned read_file(const char *name, void *data, unsigned limit)
     return f_close(&file) == FR_OK && ok ? size : 0;
 }
 
-unsigned sata_boot_read(void *data, unsigned limit)
+unsigned sata_boot_read(void *data, unsigned limit, q9_boot_accept accept, void *ctx, int *backup)
 {
     if (bind_ahci_host(&disk, 0, dma)) return 0;
     unsigned size = 0;
@@ -53,7 +54,7 @@ unsigned sata_boot_read(void *data, unsigned limit)
         if (f_mount(&fs, "", 1) == FR_OK && fs.fs_type == FS_FAT32 &&
             read_file("SYS/Q9READY", marker, sizeof(marker)) == sizeof(marker) &&
             !memcmp(marker, "Q9ROOT1\r", sizeof(marker)))
-            size = read_file("Q9BOOT", data, limit);
+            size = q9_boot_select(data, limit, accept, ctx, backup);
         f_mount(0, "", 0);
     }
     /* The DMA buffer is inside the permanently reserved loader area. */

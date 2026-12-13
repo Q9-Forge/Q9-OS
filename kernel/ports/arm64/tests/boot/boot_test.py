@@ -27,10 +27,32 @@ with tempfile.TemporaryDirectory(prefix='q9-boot-') as temp:
         '-fsanitize=address,undefined','-Wall','-Wextra','-Werror','-I'+str(here),'-I'+str(here.parents[1]/'native'),'-I'+str(here.parents[1]/'core'),'-idirafter',str(here/'boot'),
         '-DZEPHYR_CONFIG_OVERRIDE=fatfs_config.h',str(here/'tests/boot/boot_test.c'),str(here/'boot/sd.c'),
         str(root/'manager/fatfm/vendor/ff.c'),'-o',str(exe)],check=True,env=env)
-    for mode in ('normal','backup','corrupt-module','missing','bad-partition','oversize','truncated','read-error'):
+    for mode in ('normal','backup','recover-crc','recover-boundary','recover-gap','both-bad','stage-only','corrupt-module','missing','bad-partition','oversize','truncated','read-error'):
         variant=bytearray(image)
         if mode=='corrupt-module':variant[base+512+100]^=1
         if mode=='backup':variant[entry:entry+11]=b'Q9BOOT  OLD'
+        if mode.startswith('recover-') or mode in ('both-bad','stage-only'):
+            # Put a separate damaged primary starting in free cluster 4. Keep the
+            # fragmented chain as the verified backup (or uncommitted stage).
+            variant[entry+32:entry+64]=variant[entry:entry+32]
+            variant[entry+32:entry+43]=b'Q9BOOT  OLD' if mode!='stage-only' else b'Q9BOOT  NEW'
+            if mode in ('recover-gap','stage-only'):
+                variant[entry]=0xe5
+            else:
+                length=len(bootfile)
+                if mode=='recover-boundary':
+                    length=0
+                    while True:
+                        n=int.from_bytes(bootfile[length+4:length+8],'little')
+                        if length+n==len(bootfile):break
+                        length+=n
+                struct.pack_into('<H',variant,entry+26,4)
+                struct.pack_into('<I',variant,entry+28,length)
+                for fat in range(2):
+                    struct.pack_into('<I',variant,(first+32+fat*fatsz)*512+16,5)
+                variant[base+1024:base+1536]=bootfile[:512]
+                if mode!='recover-boundary':variant[base+1024+100]^=1
+                if mode=='both-bad':variant[base+512+100]^=1
         if mode=='missing':variant[entry]=0
         if mode=='bad-partition':variant[450]=0x83
         if mode=='oversize':struct.pack_into('<I',variant,entry+28,0x100001)

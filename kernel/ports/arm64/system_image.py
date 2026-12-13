@@ -39,7 +39,7 @@ PI_PROGRAMS = {
     'update': (33, 0),
     'usbstat': (34, 1),
     'sdinfo': (35, 2),
-    'usbinstall': (36, 3),
+    'ddsync': (36, 3),
     'display': (37, 4),
     'window': (38, 5),
     'wgfx': (39, 6),

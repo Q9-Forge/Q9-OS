@@ -299,8 +299,10 @@ the loader uses the same PC AHCI transport and GPT checks as rbahci and a
 read-only build of FatFs. On a marked Q9 volume it reads `/q9/q9boot`
 into separate RAM, checks module sizes, header parity and CRC24, and
 matches the module names, types and order against the USB boot set. A
-missing, incomplete or invalid stream leaves the USB fallback intact.
-COM1 reports `Q9Boot: SATA /q9/q9boot` or `Q9Boot: USB recovery stream`.
+missing, incomplete or invalid stream makes the loader try `/q9/q9boot.old`
+with the same checks. If both fail, it uses USB recovery. COM1 names the
+selected source as `Q9Boot: SATA /q9/q9boot`, `Q9Boot: SATA /q9/q9boot.old`
+or `Q9Boot: USB recovery stream`. The loader never boots `q9boot.new`.
 These integrity checks assume trusted boot media. The stream limit is
 1 MiB and the kernel must fit the linked memory span of the USB build.
 
@@ -356,8 +358,13 @@ packages. For hardware, install the matching USB image first. With an idle
 administrator shell on COM1, run the following from the host.
 
 ```sh
-python3 "$x/sync_dd.py" "$out/dist" --port /dev/cu.usbserial-12 --reboot
+python3 tools/image/ddsync.py pc "$out/dist" --port /dev/cu.usbserial-12 --reboot
 ```
+
+The same [host command](../ddsync.py) and Q9-Tools `ddsync` receiver also
+support [Pi 400 SD updates](../../../kernel/ports/arm64/pi400/native/INSTALL.md).
+COM1 carries raw Q9SYNC1 frames. The Pi wraps the frames in printable lines.
+The BIOS recovery installer runs before Q9 and uses its own block protocol.
 
 Before sending a distribution with `q9boot`, the host checks its module
 headers, parity and CRCs. It uses `ident -q /ram/q9boot` on the target to
@@ -371,9 +378,25 @@ the SATA loader message. The shell can report `/q9` even on USB recovery.
 The receiver compares length and CRC32, reuses matching bytes from `/ram`,
 and verifies changed files after closing them. The optional host LZ4 library
 compresses serial payloads. Each file must be at most 2 MiB. Keep backups
-of edits to managed files, including `startup`. Sync replaces changed files
-in place and leaves unrelated files alone. Rerun it after an interruption.
-The first install writes `SYS/q9ready` last. Subsequent updates are not atomic.
+of edits to managed files, including `startup`. Ordinary files are replaced
+in place. The first install writes `SYS/q9ready` last.
+
+### Bootfile recovery
+
+Updates containing `q9boot` use `/ram/CMDS/ddsync` from the USB bank.
+Install an updated USB bank first. If an old disk receiver answers, a
+full distribution upgrades just that command after matching it to the USB
+bank. The host then checks slot support again before sending the bootfile. The receiver validates the incoming
+kernel and modules against the USB inventory, writes `q9boot.new`, closes
+and verifies it, then moves a valid primary to `q9boot.old` before promoting
+the staged file. An unchanged primary leaves the backup alone. Repairs of a
+missing or invalid primary preserve the existing backup.
+
+If the loader reports `q9boot.old`, retry with a complete verified bootfile.
+The updater reports backup boot separately from a successful primary boot.
+FAT32 metadata writes and the whole distribution are not transactional.
+The fallback covers failures detected before kernel entry. A later kernel
+crash or missing command does not trigger an automatic retry.
 
 A missing volume, invalid marker, missing startup or receiver, or failure to
 load the shell leaves `/dd` on the recovery disk. To force recovery, build the

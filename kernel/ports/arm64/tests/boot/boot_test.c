@@ -49,20 +49,15 @@ int main(int argc,char **argv)
     struct q9a_boot_info info;
     if(!strcmp(argv[2],"read-error")) fault=1;
     const char *error=q9_boot_sd(&info,buffer,Q9A_BOOT_FILE_LIMIT);
-    if(!strcmp(argv[2],"normal") || !strcmp(argv[2],"backup") || !strcmp(argv[2],"corrupt-module")) {
+    if(!strcmp(argv[2],"normal") || !strcmp(argv[2],"backup") || !strncmp(argv[2],"recover-",8)) {
         assert(!error && info.magic==Q9A_BOOT_FILE_MAGIC && (const void *)info.modules==buffer);
-        if(!strcmp(argv[2],"corrupt-module")) {
-            /* Storage loader accepts the bytes; kernel module validation rejects them. */
-            assert(unpack(buffer,info.count,pool,Q9A_BOOT_FILE_LIMIT));
-        } else {
-            assert(!unpack(buffer,info.count,pool,Q9A_BOOT_FILE_LIMIT));
-            assert(unpack(buffer,info.count-1,pool,Q9A_BOOT_FILE_LIMIT));
-            assert(unpack(buffer,info.count,pool,4096));
-            assert(unpack(buffer,0,pool,Q9A_BOOT_FILE_LIMIT));
-            unsigned char saved=buffer[4];buffer[4]=1;
-            assert(unpack(buffer,info.count,pool,Q9A_BOOT_FILE_LIMIT));buffer[4]=saved;
-            buffer[100]^=1;assert(unpack(buffer,info.count,pool,Q9A_BOOT_FILE_LIMIT));
-        }
+        assert(!unpack(buffer,info.count,pool,Q9A_BOOT_FILE_LIMIT));
+        assert(unpack(buffer,info.count-1,pool,Q9A_BOOT_FILE_LIMIT));
+        assert(unpack(buffer,info.count,pool,4096));
+        assert(unpack(buffer,0,pool,Q9A_BOOT_FILE_LIMIT));
+        unsigned char saved=buffer[4];buffer[4]=1;
+        assert(unpack(buffer,info.count,pool,Q9A_BOOT_FILE_LIMIT));buffer[4]=saved;
+        buffer[100]^=1;assert(unpack(buffer,info.count,pool,Q9A_BOOT_FILE_LIMIT));
     } else assert(error);
     free(pool);free(buffer);fclose(disk);puts(argv[2]);return 0;
 }
