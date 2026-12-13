@@ -138,10 +138,10 @@ for name,data in [('q9sh',8192),('login',256),('tsmon',256)]:
   extra=session_flags
  build(name,sources,data=data,stack=8192,extra=extra)
 sys.path.insert(0, str(TOOLS/'ports/common'))
-from q9_commands import commands, data_size, esp32_programs, power_operations
+from q9_commands import commands, data_size, esp32_programs, power_operations, warnings
 tool_manifest = commands(native=False)
 for name,item in tool_manifest.items():
- build(name,[ROOT/'lib/q9rt/esp32/tools_entry.S',SYSCALL,ROOT/'lib/q9rt/q9rt.c',TOOLS/'ports/common/paramblock/start.c',TOOLS/'ports/esp32/runtime.c',TOOLS/'ports/common/paramblock/arithmetic.c',TOOLS/item['source']],data=data_size(item),stack=8192 if name in ('echo','mdir','mfree','procs','date','tmode','dir','list','copy','del','makdir','ident','sleep') else min(item.get('stack',16384),16384),extra=['-D__Q9_XTENSA__','-ffixed-a12','-I'+str(TOOLS/'ports/common/paramblock'),'-I'+str(TOOLS/'ports/common/include'),'-I'+str(ROOT/'kernel/native'),'-I'+str(ROOT/'lib/q9rt'),f'-DQ9_TOOLS_NAME="{name}"'])
+ build(name,[ROOT/'lib/q9rt/esp32/tools_entry.S',SYSCALL,ROOT/'lib/q9rt/q9rt.c',TOOLS/'ports/common/paramblock/start.c',TOOLS/'ports/esp32/runtime.c',TOOLS/'ports/common/paramblock/arithmetic.c',TOOLS/item['source']],data=data_size(item),stack=8192 if name in ('echo','mdir','mfree','procs','date','tmode','dir','list','copy','del','makdir','ident','sleep') else min(item.get('stack',16384),16384),extra=['-D__Q9_XTENSA__','-ffixed-a12','-I'+str(TOOLS/'ports/common/paramblock'),'-I'+str(TOOLS/'ports/common/include'),'-I'+str(ROOT/'kernel/native'),'-I'+str(ROOT/'lib/q9rt'),f'-DQ9_TOOLS_NAME="{name}"',*warnings(item,'gcc')])
 build('porttest',[ROOT/'lib/q9rt/esp32/entry.S',SYSCALL,ROOT/'lib/q9rt/q9rt.c',HERE/'tests/porttest.c'],extra=['-I'+str(ROOT/'lib/q9rt')])
 
 build('runtimecheck',[ROOT/'lib/q9rt/esp32/tools_entry.S',SYSCALL,ROOT/'lib/q9rt/q9rt.c',TOOLS/'ports/common/paramblock/start.c',TOOLS/'ports/esp32/runtime.c',TOOLS/'ports/common/paramblock/arithmetic.c',TOOLS/'ports/common/tests/runtime_check.c'],data=256,stack=8192,extra=['-D__Q9_XTENSA__','-ffixed-a12','-I'+str(TOOLS/'ports/common/paramblock'),'-I'+str(TOOLS/'ports/common/include'),'-I'+str(ROOT/'kernel/native'),'-I'+str(ROOT/'lib/q9rt'),'-DQ9_TOOLS_NAME="runtimecheck"'])
