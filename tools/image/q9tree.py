@@ -127,8 +127,30 @@ def errmsg(header: Path, out: Path) -> None:
     out.write_text('\n'.join(text) + '\n')
 
 
+def clean_manpage(text: str, name: str) -> str:
+    """Clean a README for man: drop '# Q<cmd>' prefix and language cross-links."""
+    lines = text.splitlines()
+    out = []
+    skip_blank = False
+    for i, line in enumerate(lines):
+        if i == 0:
+            m = re.match(r'^#\s+[Qq](' + re.escape(name) + r')(\b.*)$', line, re.I)
+            if m:
+                line = f'# {name}{m.group(2)}'
+        if re.match(r'^\s*(German|English|Deutsche|Englische)\s+version\s*:', line, re.I) or \
+           re.match(r'^\s*(Deutsche|Englische)\s+Version\s*:', line, re.I):
+            skip_blank = True
+            continue
+        if skip_blank and line.strip() == '':
+            skip_blank = False
+            continue
+        skip_blank = False
+        out.append(line)
+    return '\n'.join(out) + '\n'
+
+
 def manpages(tools: Path, built: set, work: Path, tree: Tree) -> int:
-    """SYS/MAN/<command>: the README.md of every command that is part of the image."""
+    """SYS/MAN/<LANG>/<command>.1: README.md -> EN, README_de.md -> DE."""
     count = 0
     for readme in sorted(tools.glob('*/*/README.md')):
         name = readme.parent.name
@@ -139,10 +161,16 @@ def manpages(tools: Path, built: set, work: Path, tree: Tree) -> int:
                 name = m.group(1)
         if name.lower() not in built:
             continue
-        page = work / f'man_{name}'
-        page.write_text(readme.read_text(errors='replace'))
-        tree.add(page, f'SYS/MAN/{name}', f'{readme.relative_to(tools.parent)}')
+        page = work / f'man_en_{name}'
+        page.write_text(clean_manpage(readme.read_text(errors='replace'), name))
+        tree.add(page, f'SYS/MAN/EN/{name}.1', f'{readme.relative_to(tools.parent)}')
         count += 1
+        readme_de = readme.parent / 'README_de.md'
+        if readme_de.exists():
+            page_de = work / f'man_de_{name}'
+            page_de.write_text(clean_manpage(readme_de.read_text(errors='replace'), name))
+            tree.add(page_de, f'SYS/MAN/DE/{name}.1', f'{readme_de.relative_to(tools.parent)}')
+            count += 1
     return count
 
 

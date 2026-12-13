@@ -72,6 +72,7 @@ typedef long q9sh_status_t;
 #define HIST_MAX        16          // command history entries
 #define TAB_NAME_MAX    32          // longest directory entry name for Tab completion
 #define TAB_MAX_MATCHES 48          // maximum Tab completion candidates listed
+#define GLOB_MAX_MATCHES 120        // maximum wildcard matches expanded in one word
 #define OPT_BUF         128         // size of the path options buffer
 #define NUM_BUF         12          // buffer of put_num
 #define NUM_LAST        11          // index of the terminating zero in NUM_BUF
@@ -107,6 +108,8 @@ typedef struct {
     char par[PAR_MAX];                   // argument block for children
     char prompt[PROMPT_MAX];
     char pname[LINE_MAX];                // path name buffer
+    char argout[1024];                   // expanded argument line for stage()
+    char glob_buf[GLOB_MAX_MATCHES][TAB_NAME_MAX]; // wildcard match buffer
     char cwd[LINE_MAX];                  // tracked current working directory
     char hist[HIST_MAX][LINE_MAX];       // interactive command history ring buffer
     long hist_count;                     // total stored history entries (<= HIST_MAX)
@@ -675,11 +678,12 @@ static long fork_it(Q9SH_State *st, char *mod, char *args)
         st->envp[i] = st->env[i];
     }
 #ifdef Q9SH_Q9_RUNTIME
-    if (q9_strieq(mod, "q9sh")) {
-        n = q9_mkparam(st->par, PAR_MAX, mod, args, st->envp, st->nenv);
-        if (n < 0)
-            return -(long)Q9_ERR_BNAM;
+    n = q9_mkparam(st->par, PAR_MAX, mod, args, st->envp, st->nenv);
+    if (n > 0 && (q9_strieq(mod, "q9sh") || n <= 1024 || sizeof(void *) > 4)) {
         return q9_fork(mod, st->par, (uint32_t)n, FORK_PATHS);
+    }
+    if (q9_strieq(mod, "q9sh")) {
+        return -(long)Q9_ERR_BNAM;
     }
     return q9_fork(mod, args, q9_strlen(args) + 1U, FORK_PATHS);
 #else
@@ -967,6 +971,8 @@ static void cwd_refresh(Q9SH_State *st);
 static void cwd_update(Q9SH_State *st, char *arg);
 static char *hist_get(Q9SH_State *st, long index);
 static int same_ieq(char *a, char *b);
+static char lower_ch(char c);
+static char *host_name(Q9SH_State *st);
 
 //-------------------------------------------------------------------------------------------------
 // Function:     builtin
@@ -1126,6 +1132,212 @@ static void separate_redirections(char *dst, char *text)
 }
 
 //-------------------------------------------------------------------------------------------------
+// Function:     glob_match
+// Description:  Case-insensitive wildcard match ('*' = 0..n chars, '?' = 1 char).
+//-------------------------------------------------------------------------------------------------
+static int glob_match(char *pat, char *str)
+{
+    char *star_p = 0;
+    char *star_s = 0;
+
+    while (*str != 0) {
+        if (*pat == '*') {
+            star_p = pat;
+            pat = pat + 1;
+            star_s = str;
+        } else if (*pat == '?' || lower_ch(*pat) == lower_ch(*str)) {
+            pat = pat + 1;
+            str = str + 1;
+        } else if (star_p != 0) {
+            pat = star_p + 1;
+            star_s = star_s + 1;
+            str = star_s;
+        } else {
+            return 0;
+        }
+    }
+    while (*pat == '*') {
+        pat = pat + 1;
+    }
+    return (*pat == 0) ? 1 : 0;
+}
+
+static int has_unquoted_glob(char *w)
+{
+    char q = 0;
+
+    if (w[0] == '-') {
+        return 0;                       // do not glob options such as "-?"
+    }
+    while (*w != 0) {
+        if (q != 0) {
+            if (*w == q) q = 0;
+        } else if (*w == '"' || *w == CHAR_QUOTE) {
+            q = *w;
+        } else if (*w == '*' || *w == '?') {
+            return 1;
+        }
+        w = w + 1;
+    }
+    return 0;
+}
+
+static void expand_vars_word(Q9SH_State *st, char *w, char *out, long max)
+{
+    long o = 0;
+    char q = 0;
+    char vname[32];
+    long k;
+    char *v;
+
+    while (*w != 0 && o < max - 1) {
+        if (q == CHAR_QUOTE) {
+            if (*w == CHAR_QUOTE) q = 0;
+            out[o] = *w;
+            o = o + 1;
+            w = w + 1;
+            continue;
+        }
+        if (*w == CHAR_QUOTE && q == 0) {
+            q = CHAR_QUOTE;
+            out[o] = *w;
+            o = o + 1;
+            w = w + 1;
+            continue;
+        }
+        if (*w == '"') {
+            q = (q == '"') ? 0 : '"';
+            out[o] = *w;
+            o = o + 1;
+            w = w + 1;
+            continue;
+        }
+        if (*w == '$' && ((w[1] >= 'A' && w[1] <= 'Z') ||
+                          (w[1] >= 'a' && w[1] <= 'z') || w[1] == '_')) {
+            w = w + 1;
+            k = 0;
+            while (((*w >= 'A' && *w <= 'Z') || (*w >= 'a' && *w <= 'z') ||
+                    (*w >= '0' && *w <= '9') || *w == '_') && k < 31) {
+                vname[k] = *w;
+                k = k + 1;
+                w = w + 1;
+            }
+            vname[k] = 0;
+            if (same(vname, "PWD")) {
+                cwd_refresh(st);
+                v = st->cwd;
+            } else if (same(vname, "HOSTNAME") || same(vname, "HOST")) {
+                v = host_name(st);
+            } else {
+                v = env_get(st, vname);
+            }
+            if (v != 0) {
+                while (*v != 0 && o < max - 1) {
+                    out[o] = *v;
+                    o = o + 1;
+                    v = v + 1;
+                }
+            }
+            continue;
+        }
+        out[o] = *w;
+        o = o + 1;
+        w = w + 1;
+    }
+    out[o] = 0;
+}
+
+static long expand_glob_word(Q9SH_State *st, char *w, char *out, long *pos, long max)
+{
+    char dir_part[LINE_MAX];
+    char open_dir[LINE_MAX];
+    char *pat;
+    long slash = -1;
+    long nmatch = 0;
+    long fd;
+    unsigned char raw[32];
+    char name[TAB_NAME_MAX];
+    long i;
+    long k;
+
+    for (i = 0; w[i] != 0; i = i + 1) {
+        if (w[i] == '/') slash = i;
+    }
+    if (slash >= 0) {
+        for (i = 0; i <= slash && i < LINE_MAX - 1; i = i + 1) {
+            dir_part[i] = w[i];
+        }
+        dir_part[i] = 0;
+        copy(open_dir, dir_part, LINE_MAX);
+        if (len(open_dir) > 1 && open_dir[len(open_dir) - 1] == '/') {
+            open_dir[len(open_dir) - 1] = 0;
+        }
+        pat = w + slash + 1;
+    } else {
+        dir_part[0] = 0;
+        copy(open_dir, ".", LINE_MAX);
+        pat = w;
+    }
+
+    fd = q9_open(open_dir, Q9_DIR | Q9_READ);
+    if (fd < 0) {
+        return 0;
+    }
+    while (q9_read(fd, (char *)raw, 32) == 32) {
+        if (raw[0] == 0) continue;
+        for (i = 0; i < 29; i = i + 1) {
+            unsigned char c = (unsigned char)(raw[i] & 0x7FU);
+            if (c < 32U || c == '/' || c == 127U) {
+                i = 29;
+                break;
+            }
+            name[i] = (char)c;
+            if ((raw[i] & 0x80U) != 0U) {
+                i = i + 1;
+                break;
+            }
+        }
+        if (i == 0 || i > 29) continue;
+        name[i] = 0;
+        if (name[0] == '.' && pat[0] != '.') continue;
+        if (same(name, ".") || same(name, "..")) continue;
+        if (glob_match(pat, name) && nmatch < GLOB_MAX_MATCHES) {
+            long at = nmatch;
+            while (at > 0) {
+                long m = 0;
+                while (st->glob_buf[at - 1][m] != 0 && name[m] != 0 &&
+                       lower_ch(st->glob_buf[at - 1][m]) == lower_ch(name[m])) {
+                    m = m + 1;
+                }
+                if (lower_ch(st->glob_buf[at - 1][m]) <= lower_ch(name[m])) break;
+                copy(st->glob_buf[at], st->glob_buf[at - 1], TAB_NAME_MAX);
+                at = at - 1;
+            }
+            copy(st->glob_buf[at], name, TAB_NAME_MAX);
+            nmatch = nmatch + 1;
+        }
+    }
+    q9_close(fd);
+
+    for (i = 0; i < nmatch; i = i + 1) {
+        if (*pos > 0 && *pos < max - 1) {
+            out[*pos] = ' ';
+            *pos = *pos + 1;
+        }
+        for (k = 0; dir_part[k] != 0 && *pos < max - 1; k = k + 1) {
+            out[*pos] = dir_part[k];
+            *pos = *pos + 1;
+        }
+        for (k = 0; st->glob_buf[i][k] != 0 && *pos < max - 1; k = k + 1) {
+            out[*pos] = st->glob_buf[i][k];
+            *pos = *pos + 1;
+        }
+    }
+    out[*pos] = 0;
+    return nmatch;
+}
+
+//-------------------------------------------------------------------------------------------------
 // Function:     stage
 // Description:  Runs one command of a pipeline with its redirections.
 // Parameter:    char *text                       command with arguments and redirections
@@ -1154,9 +1366,11 @@ static long stage(Q9SH_State *st, char *text, long in, long out)
     long f;
     long i;
     long k;
-    char *dst;
+    long argpos;
     int ex;
+    int raw_args;
     char words[LINE_MAX + MAX_REDIR];
+    char expanded[LINE_MAX];
 
     nred = 0;
     separate_redirections(words, text);
@@ -1167,15 +1381,18 @@ static long stage(Q9SH_State *st, char *text, long in, long out)
         return 0;
     }
     ex = 0;
-    if (same(name, "ex")) {
+    if (same_ieq(name, "ex")) {
         ex = 1;
         p = skip(p);
         name = p;
         p = word(p);
     }
-    // separate redirections and modifiers from the arguments
-    args = p;
-    dst = p;
+    raw_args = (same_ieq(name, "set") || same_ieq(name, "setenv") ||
+                same_ieq(name, "unset") || same_ieq(name, "unsetenv")) ? 1 : 0;
+    // separate redirections and modifiers from the arguments, expanding $VAR and wildcards
+    args = st->argout;
+    argpos = 0;
+    st->argout[0] = 0;
     while (*p != 0) {
         p = skip(p);
         w = p;
@@ -1187,19 +1404,27 @@ static long stage(Q9SH_State *st, char *text, long in, long out)
         } else if (w[0] == '#' || w[0] == '^') {
             // memory size / priority: ignored
         } else if (*w != 0) {
-            if (dst != args) {
-                *dst = ' ';
-                dst = dst + 1;
+            char *cur = w;
+            if (!raw_args) {
+                expand_vars_word(st, w, expanded, LINE_MAX);
+                cur = expanded;
             }
-            i = 0;
-            while (w[i] != 0) {
-                *dst = w[i];
-                dst = dst + 1;
-                i = i + 1;
+            if (!raw_args && has_unquoted_glob(cur) &&
+                expand_glob_word(st, cur, st->argout, &argpos, (long)sizeof(st->argout)) > 0) {
+                // expanded into st->argout
+            } else {
+                if (argpos > 0 && argpos < (long)sizeof(st->argout) - 1) {
+                    st->argout[argpos] = ' ';
+                    argpos = argpos + 1;
+                }
+                for (i = 0; cur[i] != 0 && argpos < (long)sizeof(st->argout) - 1; i = i + 1) {
+                    st->argout[argpos] = cur[i];
+                    argpos = argpos + 1;
+                }
+                st->argout[argpos] = 0;
             }
         }
     }
-    *dst = 0;
 
     s0 = -1;
     s1 = -1;
