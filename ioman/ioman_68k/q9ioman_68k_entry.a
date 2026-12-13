@@ -5,7 +5,7 @@
 *               manager, installs the I/O service entries with Q$SSvc and passes each call with
 *               its register frame to the C dispatcher; translates process path numbers.
 * Owner:        cla / afoe
-* Version:      0.15
+* Version:      0.18
 *
 * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 *
@@ -21,6 +21,7 @@
 * 26-11-26| 0.15| Q$IOQu through registers: file managers call it without a frame          | cla
 * 26-11-27| 0.16| Q$SGetSt (system path number, both tables)                               | cla
 * 26-11-27| 0.17| System-state entries $8082..$808F on system path numbers (reference)     | cla
+* 26-12-12| 0.18| Register convention of Q9-QCC #76: entries <name>, bodies <name>_stk     | afoe
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * Path numbers: a program sees process path numbers 0..31, the index into the path table of
@@ -86,7 +87,7 @@ Q9_PATH_NUMBER  equ     $7fff           path table word without the ownership ma
 *--------------------------------------------------------------------------------------------------
 Q9IOMAN_Entry:
         movem.l a4/a6,-(sp)
-        bsr     tc_q9ioman_68k_init
+        bsr     Q9IOMAN_InitFar         relay in q9ioman_68k_kernel.a
         tst.l   d0
         beq.s   Q9IOMAN_Install
         move.w  d0,d1
@@ -97,7 +98,7 @@ Q9IOMAN_Install:
         trap    #0
         dc.w    Q9_SVC_SSVC
         bcs.s   Q9IOMAN_EntryFail       D1.w holds the error of Q$SSvc
-        bsr     tc_q9ioman_68k_wants_start
+        bsr     Q9IOMAN_StartFar        relay in q9ioman_68k_kernel.a
         tst.l   d0
         beq.s   Q9IOMAN_NoStart         test build
         bsr     Q9IOMAN_StartSystem
@@ -392,10 +393,8 @@ Q9IOMAN_SysClose:
 *--------------------------------------------------------------------------------------------------
 Q9IOMAN_IOQu:
         movem.l d0-d7/a0-a6,-(sp)
-        andi.l  #$ffff,d0
-        move.l  d0,-(sp)
-        bsr     tc_q9ioman_68k_ioqu_entry
-        addq.l  #4,sp
+        andi.l  #$ffff,d0               owner (D0, register convention)
+        bsr     Q9IOMAN_IOQuFar         relay in q9ioman_68k_kernel.a (module > 32 KB)
         movem.l (sp)+,d0-d7/a0-a6
         andi    #$fe,ccr
         rts
@@ -563,11 +562,9 @@ Q9IOMAN_ExitFail:
 * Return:       D0 = 0 or a nonzero status
 *--------------------------------------------------------------------------------------------------
 Q9IOMAN_CallC:
-        andi.l  #$ffff,d0
-        move.l  d0,-(sp)
-        move.l  a5,-(sp)
-        bsr     tc_q9ioman_68k_call
-        addq.l  #8,sp
+        andi.l  #$ffff,d0               callcode (D0)
+        move.l  a5,d1                   frame (D1)
+        bsr     Q9IOMAN_CallFar         relay in q9ioman_68k_kernel.a (module > 32 KB)
         rts
 
 *--------------------------------------------------------------------------------------------------
@@ -588,7 +585,27 @@ Q9IOMAN_SlotDone:
         rts
 
 *--------------------------------------------------------------------------------------------------
-* Function:     tc_q9ioman_68k_resolve_path
+* Function:     q9ioman_68k_resolve_path
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 4 argument(s) on the stack in the order q9ioman_68k_resolve_path_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from q9ioman_68k_resolve_path_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+q9ioman_68k_resolve_path:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        move.l  d1,-(sp)
+        move.l  68(sp),-(sp)
+        move.l  76(sp),-(sp)
+        bsr     q9ioman_68k_resolve_path_stk
+        lea     16(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+*--------------------------------------------------------------------------------------------------
+* Function:     q9ioman_68k_resolve_path_stk
 * Description:  C callable: maps a name address to a string. The address space is flat, so the
 *               address is used directly; the name must end within 256 bytes. Unmapped memory
 *               cannot be detected here.
@@ -598,7 +615,7 @@ Q9IOMAN_SlotDone:
 *               u32 *bytes_including_nul         receives the name size   (8(a5))
 * Return:       D0 = 0 (Q9IOMAN_OK) or 1 (Q9IOMAN_E_INVALID_ARGUMENT)
 *--------------------------------------------------------------------------------------------------
-tc_q9ioman_68k_resolve_path:
+q9ioman_68k_resolve_path_stk:
         link    a5,#0
         moveq   #1,d0
         tst.l   20(a5)

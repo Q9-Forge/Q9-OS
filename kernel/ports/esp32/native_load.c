@@ -43,21 +43,26 @@ void Q9E_ReleaseNative(uint8_t *module)
         return;
     }
 }
-/* Owns memory on every return path. One native module per command file. */
+/* Owns memory on every return path. One native module per command file. Errors as on ARM64:
+ * no sync word Q9_ERR_BMID (no module), header Q9_ERR_BMHP, CRC Q9_ERR_BMCRC, layout and
+ * relocation table Q9_ERR_NEMOD (not executable). */
 uint32_t Q9E_LoadNative(uint8_t *memory,uint32_t size,size_t granted,Q9X_ModDirEntry **first)
 {
     Q9X_ModuleInfo info;
-    uint32_t text,table,count,error=Q9_ERR_BMID;
+    uint32_t text,table,count,error=Q9_ERR_BMHP;
     struct loaded *allocation=0;
+    enum Q9X_ModuleError valid=Q9X_ValidateModule(memory,size,&info);
     *first=0;
-    if(Q9X_ValidateModule(memory,size,&info)!=Q9X_MODULE_OK || info.size!=size ||
-       word(memory+72)!=QXR1 || size<100)goto fail;
+    if(valid==Q9X_MODULE_BAD_SYNC){error=Q9_ERR_BMID;goto fail;}
+    if(valid!=Q9X_MODULE_OK || info.size!=size)goto fail;
+    error=Q9_ERR_NEMOD;
+    if(word(memory+72)!=QXR1 || size<100)goto fail;
     text=word(memory+76);table=word(memory+80);
     if(text<96 || (text&3) || table<text || (table&3) || table>size-8 ||
        info.exec_offset<88 || info.exec_offset>=text)goto fail;
     count=word(memory+table);
     if(count>(size-table-8)/8 || table+4+count*8!=size-4)goto fail;
-    if(!q9_module_crc_valid(memory,size))goto fail;
+    if(!q9_module_crc_valid(memory,size)){error=Q9_ERR_BMCRC;goto fail;}
     /* Check every fixup before allocation or writes, including duplicates. */
     uint32_t previous=0;
     for(uint32_t i=0;i<count;i++) {

@@ -15,7 +15,7 @@ if [ -n "${Q9X_PIC_ENTRY:-}" ]; then
     entry=$Q9X_PIC_ENTRY
     layout="$here/driver_pic.ld"
 fi
-"$CC" --target=i386-unknown-none-elf -march=i386 -DQ9X_MODULE_NAME=\"$name\" -I"$repo/include" -I"$here" -I"$kernel" -I"$src" -I"$repo/kernel/core" -I"$repo/kernel/paramblock" \
+"$CC" --target=i386-unknown-none-elf -march=i386 -DQ9X_MODULE_NAME=\"${Q9X_MODULE:-$name}\" -I"$repo/include" -I"$here" -I"$kernel" -I"$src" -I"$repo/kernel/core" -I"$repo/kernel/paramblock" \
     "$@" \
     -c "$entry" -o "$out/entry.o"
 compile() {

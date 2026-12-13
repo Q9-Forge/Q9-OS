@@ -3,6 +3,11 @@ import os,shutil,socket,subprocess,tempfile,time
 from pathlib import Path
 from boot_inventory import check_boot_inventory
 ROOT=Path(__file__).resolve().parents[1]
+# The shared q9sh (since 2026-12-09) has a built-in echo that shadows the Q9-Tools command; the
+# checks of the moved and reinstalled command name /dd/CMDS/echo explicitly. Its boot shows the
+# "Q9-OS/ESP32" banner (no module count, no startup marker).
+ECHO='/dd/CMDS/echo'
+BANNER='Q9-OS/ESP32'
 QEMU=os.environ.get('Q9E_QEMU','qemu-system-xtensa')
 class Guest:
  def __init__(self,image,folder):
@@ -26,6 +31,11 @@ class Guest:
  def command(self,command):
   self.uart.sendall(command.encode()+b'\r');text=self.read()
   assert 'PANIC' not in text and 'ended with status' not in text,text
+  return text
+ def attempt(self,command):
+  """A command that is expected to fail: the result is checked by the caller."""
+  self.uart.sendall(command.encode()+b'\r');text=self.read()
+  assert 'PANIC' not in text,text
   return text
  def close(self):
   self.uart.close();self.process.terminate()
@@ -57,7 +67,7 @@ with tempfile.TemporaryDirectory(prefix='q9-storage-') as folder:
  original=image.read_bytes()
  guest=Guest(image,folder)
  try:
-  boot=guest.read();assert 'Q9-OS/ESP32 q9sh ready' in boot and 'runtimecheck' not in boot,boot
+  boot=guest.read();assert BANNER in boot and 'runtimecheck' not in boot,boot
   guest.command('echo echo SCRIPT_OK >/dd/check-script')
   assert 'SCRIPT_OK' in guest.command('/dd/check-script')
   before=guest.command('mdir -u');assert '\nident\r' not in before
@@ -68,7 +78,7 @@ with tempfile.TemporaryDirectory(prefix='q9-storage-') as folder:
   guest.command('del /dd/CMDS/echo')
   assert 'MOVED_COMMAND_OK' in guest.command('/dd/moved-echo MOVED_COMMAND_OK')
   guest.command('copy -v /dd/moved-echo /dd/CMDS/echo')
-  assert 'REINSTALLED_OK' in guest.command('echo REINSTALLED_OK')
+  assert 'REINSTALLED_OK' in guest.command(ECHO+' REINSTALLED_OK')
   guest.command('echo PERSIST_AFTER_RESET >/dd/persistent')
   for name in ['one','two','three']:
    guest.command('copy -v /dd/CMDS/ident /dd/'+name)
@@ -80,7 +90,7 @@ with tempfile.TemporaryDirectory(prefix='q9-storage-') as folder:
  assert after[0x20000:0x20000+len(bootfile)]==bootfile,'Q9Boot changed'
  guest=Guest(image,folder)
  try:
-  assert 'Q9-OS/ESP32 q9sh ready' in guest.read()
+  assert BANNER in guest.read()
   assert 'MOVED_AFTER_RESET' in guest.command('/dd/moved-echo MOVED_AFTER_RESET')
   boot_ident=guest.command('ident /dd/Q9Boot')
   check_boot_inventory(boot_ident)
@@ -112,10 +122,14 @@ with tempfile.TemporaryDirectory(prefix='q9-storage-') as folder:
   try:
    guest.read();before=guest.command('mfree')
    for repeat in range(3):
-    rejected=guest.command('runtimecheck')
-    assert "can't execute runtimecheck - error 000:205" in rejected and 'RUNTIME_OK' not in rejected,(kind,rejected)
+    rejected=guest.attempt('runtimecheck')
+    # the loader's error (bad CRC 232, bad relocation table: not executable 234), and no
+    # procedure file: the module bytes must not run as shell commands
+    expected="can't execute runtimecheck - error 000:"+('232' if kind=='crc' else '234')
+    assert expected in rejected and 'RUNTIME_OK' not in rejected,(kind,rejected)
+    assert 'ended with status' not in rejected,(kind,rejected)
    assert guest.command('mfree')==before,(kind,'memory leaked')
-   assert 'RECOVERY_OK' in guest.command('echo RECOVERY_OK')
+   assert 'RECOVERY_OK' in guest.command(ECHO+' RECOVERY_OK')
   finally:guest.close()
  # Required platform module: missing name and corrupted payload both stop boot.
  platform_offset=0x20000+int.from_bytes(original[0x20004:0x20008],'little')

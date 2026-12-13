@@ -17,6 +17,7 @@
 # 26-11-26| 0.12| q9ioman_68k_procio.c; link order for a module over 32 KB                 | cla
 # 26-11-29| 0.13| Test build: test services linked together after the target code         | cla
 # 26-12-06| 0.14| Update qir68k output flag from -os9 to -native                           | gud
+# 26-12-12| 0.15| Register convention of Q9-QCC #76; link with -a (far calls into C)      | afoe
 #---------+-----+--------------------------------------------------------------------------+------
 
 CC     ?= cc
@@ -55,18 +56,18 @@ TEST_ROF   := build/q9ioman_68k_testsvc.r build/q9ioman_68k_test.r
 endif
 
 # Branches between the files are 16 bit and the module is larger than 32 KB, so the order
-# matters: the device and process files first (the entry reaches them), then the kernel
-# adapters and runtime helpers they call, the target code in the middle (it calls both ends),
-# the CPU-neutral manager last. The test services (assembler part and C part call each other
-# and nothing else) sit together after the target code.
+# matters. Since the register convention (Q9-QCC #76) the code is larger; this order was found
+# by trying orders until every branch reached, for the module and for the test module.
+# The entry reaches its C functions through relays at the start of q9ioman_68k_kernel.a. The test
+# services (assembler part and C part call each other and nothing else) stay together.
+# If the linker reports "reference too far" after a change, the order has to be searched again.
 TARGET_SRC := $(FIRST_SRC) $(HOST_SRC) $(DEVICE_SRC)
 
-TARGET_ROF := $(TARGET_ASM) build/q9ioman_68k_procio.r build/q9ioman_68k_svc.r \
-              build/q9ioman_68k_pathdesc.r \
-              build/q9ioman_68k_devtab.r build/q9ioman_68k_bind.r build/q9ioman_68k_module.r \
-              build/q9ioman_68k_kernel.r build/q9ioman_68k_runtime.r \
-              $(patsubst %.c,build/%.r,$(notdir $(FIRST_SRC))) $(TEST_ROF) \
-              $(patsubst %.c,build/%.r,$(notdir $(HOST_SRC)))
+TARGET_ROF := $(TARGET_ASM) build/q9ioman_68k_module.r build/q9ioman_68k_kernel.r \
+              build/q9ioman_68k_pathdesc.r build/q9ioman_68k_procio.r build/q9ioman_68k_runtime.r \
+              build/q9ioman_68k_target.r build/q9ioman_system.r build/q9ioman_68k_bind.r \
+              build/q9ioman_68k_devtab.r build/q9ioman_68k_svc.r $(TEST_ROF) \
+              build/q9ioman.r build/q9ioman_68k.r
 
 vpath %.c ioman_68k core
 

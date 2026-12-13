@@ -15,7 +15,7 @@ Baut und bootet ein vollständig aus Q9-Komponenten bestehendes 32-Bit-x86-Syste
 | `ioman` | `ioman/paramblock/` + `kernel/ports/x86/ioman_entry.S` | Gemeinsamer IOMan-Kern mit x86-Einstiegscode |
 | `scf`, `sc16550`, `nuldrv` | `manager/scf/scf_common/` + `tools/image/x86/build_manager.sh`, `driver/scf/` | SCF-Dateimanager + COM1-16550-UART + Null-Treiber |
 | `pipeman` | `manager/pipe/pipe_common/` + `tools/image/x86/build_manager.sh` | Pipe-Dateimanager (`/pipe` anonyme & benannte FIFOs) |
-| `rbf`, `rbata` | `manager/rbf/rbf_common/` + `tools/image/x86/build_manager.sh`, `driver/block/ata/` | RBF-Dateimanager + IDE/ATA-PIO-LBA28-Blocktreiber |
+| `rbf32` (Modul `rbf`), `rbata` | `manager/rbf/rbf_common/` + `tools/image/x86/build_manager.sh`, `driver/block/ata/` | RBF-Dateimanager + IDE/ATA-PIO-LBA28-Blocktreiber |
 | `term`, `w`, `null`, `pipe`, `h0` | `tools/image/common/desc_*.S` | Gerätedeskriptoren (`/term`, `/w`, `/null`, `/pipe`, `/h0`) |
 | `sysgo`, `login`, `tsmon`, `q9sh` | [cmds/](../../../cmds/README_de.md) + `lib/q9rt/x86/` | Gemeinsame Start-/Sitzungsprogramme und interaktive Shell |
 | `echo`, `mdir`, `mfree`, `procs` | `Q9-Tools/SYSTEM/` | Systemkommandos mit gemeinsamer Q9-Laufzeit |

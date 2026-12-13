@@ -15,7 +15,7 @@ Builds and boots a 100% Q9-native 32-bit x86 system image with a Q9Boot module s
 | `ioman` | `ioman/paramblock/` + `kernel/ports/x86/ioman_entry.S` | Shared I/O manager core with x86 entry code |
 | `scf`, `sc16550`, `nuldrv` | `manager/scf/scf_common/` + `tools/image/x86/build_manager.sh`, `driver/scf/` | SCF file manager + COM1 16550 UART + null driver |
 | `pipeman` | `manager/pipe/pipe_common/` + `tools/image/x86/build_manager.sh` | Pipe file manager (`/pipe` anonymous & named FIFOs) |
-| `rbf`, `rbata` | `manager/rbf/rbf_common/` + `tools/image/x86/build_manager.sh`, `driver/block/ata/` | RBF file manager + IDE/ATA PIO LBA28 block driver |
+| `rbf32` (module `rbf`), `rbata` | `manager/rbf/rbf_common/` + `tools/image/x86/build_manager.sh`, `driver/block/ata/` | RBF file manager + IDE/ATA PIO LBA28 block driver |
 | `term`, `w`, `null`, `pipe`, `h0` | `tools/image/common/desc_*.S` | Device descriptors (`/term`, `/w`, `/null`, `/pipe`, `/h0`) |
 | `sysgo`, `login`, `tsmon`, `q9sh` | [cmds/](../../../cmds/README.md) + `lib/q9rt/x86/` | Shared startup/session programs and interactive shell |
 | `echo`, `mdir`, `mfree`, `procs` | `Q9-Tools/SYSTEM/` | Core system utilities, linked with the shared Q9 runtime |
