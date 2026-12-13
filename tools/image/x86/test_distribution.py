@@ -36,6 +36,13 @@ def test(out, path):
     assert games <= staged.keys()
     root = Path(__file__).resolve().parents[3]
     sys.path.insert(0, str(Path(os.getenv('Q9_GAMES_ROOT', root.parent/'Q9-Games')).resolve()))
+    from game_scripts import allgames
+    # Validate the full launcher, then run only the games in the test image.
+    collection = [('GAMES/'+p.name, None) for p in sorted((out/'dist/GAMES').iterdir())
+                  if p.suffix in ('.agi', '.z3')]
+    assert staged['SCRIPTS/allgames'] == allgames(collection, wildcard=False)
+    demo = allgames(files, wildcard=False)
+    files = [(name, demo if name == 'SCRIPTS/allgames' else data) for name, data in files]
     from wildbits import themes
     expected = dict(themes())
     assert 'SCRIPTS/countchocula' in expected
@@ -87,6 +94,10 @@ def test(out, path):
         assert sync(link, files) == 0
     with boot(path,image) as vm:
         check(vm,'list /dd/proof',b'PERSISTENT')
+        check(vm,'allgames')
+        check(vm,'window /w6 size',b'23 x 10')
+        running = check(vm,'procs')
+        assert running.count(b'agi') >= 2 and running.count(b'zmachine') >= 2, running
     assert guard == outside(path)
     print('PASS persistent root, recovery, changed files, windows, games and partition guards')
 

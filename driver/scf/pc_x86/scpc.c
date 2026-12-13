@@ -167,6 +167,7 @@ static unsigned decode(Console *s, uint8_t byte)
         case 0x1c: return WM_MAX;
         case 0x1f: return WM_CASCADE;
         case 0x22: return WM_GRID;
+        case 0x32: return WM_MOSAIC;
         case 0x23: return WM_HORIZONTAL;
         case 0x2f: return WM_VERTICAL;
         case 0x14: return WM_TEXT;
@@ -360,7 +361,7 @@ uint32_t pc_init(void *globals, Q9_DevList *dev)
     const struct pc_video *v = PC_VIDEO;
     if (v->magic != PC_VIDEO_MAGIC || !pc_video_valid(v))
         return dev->unit ? 221 : vga_init(&keyboard);
-    if (dev->unit >= 4) return 221;
+    if (dev->unit >= WM_COUNT) return 221;
     if (!attached) {
         screen.pixels = (volatile uint32_t *)v->base;
         screen.width = v->width;
@@ -376,7 +377,11 @@ uint32_t pc_init(void *globals, Q9_DevList *dev)
     }
     unsigned id = dev->unit;
     struct q9a_window_defaults defaults = {2, 0, 0, 80, 24, 15, 0, 11, 0, 0xcc01};
-    if (id) {
+    if (id >= 4) {
+        unsigned column = id % WM_ACROSS, row = id / WM_ACROSS;
+        defaults = (struct q9a_window_defaults){255, column * 16, row * 4,
+            60, 26, 15, id % 7 + 1, 11, 0, 0xcc01};
+    } else if (id) {
         static const uint8_t backgrounds[] = {0, 1, 5, 3};
         defaults = (struct q9a_window_defaults){255, 16 * id, 5 * id,
             76, 28, 15, backgrounds[id], 11, 0, 0xcc01};

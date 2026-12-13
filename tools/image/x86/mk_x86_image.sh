@@ -99,7 +99,9 @@ build_asm_mod platform "$kernel/platform.S"
 CC="$cc" LD="$ld" sh "$here/build_module.sh" "$repo/driver/rtc/pc_x86" rtcpc "$outdir/rtcpc" "$modfix"
 if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
     build_asm_mod term "$here/../common/desc_term.S" '-DQ9_TERM_PORT=0xb8000 -DQ9_TERM_DRIVER="scpc"'
-    for n in 2 3 4; do
+    # Only w2..w4 enter the boot stream. The game distribution loads
+    # the remaining descriptors as a group from disk on demand.
+    for n in $(seq 2 20); do
         build_asm_mod "w$n" "$here/../common/desc_term.S" "-DQ9_TERM_NAME=\"w$n\" -DQ9_TERM_PORT=0xb8000 -DQ9_TERM_DRIVER=\"scpc\" -DQ9_TERM_UNIT=$((n-1))"
     done
     build_asm_mod t0 "$here/../common/desc_term.S" '-DQ9_TERM_NAME="t0"'

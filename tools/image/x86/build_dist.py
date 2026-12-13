@@ -17,6 +17,7 @@ def stage(out):
     games = Path(os.getenv('Q9_GAMES_ROOT', root.parent/'Q9-Games')).resolve()
     sys.path.insert(0, str(games))
     from wildbits import themes
+    from game_scripts import allgames
     # Resolve the same pinned procedures as the Pi distributor before staging.
     theme_files = list(themes())
     fonts = root/'driver/video/winman/fonts'
@@ -48,10 +49,19 @@ def stage(out):
     for previous in (dist/'GAMES').iterdir():
         if previous.is_symlink():
             previous.unlink()
-    for game in (games/'build/DD/GAMES').iterdir():
+    entries = []
+    for game in sorted((games/'build/DD/GAMES').iterdir()):
         if game.suffix in ('.agi','.z3'):
             link(game,'GAMES/'+game.name)
-    menu = ['echo Q9 games', 'echo Type the interpreter followed by a game name']
+            entries.append(('GAMES/'+game.name, None))
+    script = allgames(entries, wildcard=False)
+    if len(entries) + 2 > 4:
+        (dist/'SYS/gamewins').write_bytes(b''.join(
+            (out/'cfg'/f'w{unit}').read_bytes() for unit in range(5, len(entries)+3)))
+    (dist/'SCRIPTS/allgames').write_bytes(script)
+    (dist/'SCRIPTS/gamestack').write_bytes(
+        f'window /w1 cascade\rwindow /w{len(entries)+1} select\r'.encode('ascii'))
+    menu = ['echo Q9 games', 'echo allgames   Launch every game in a window', 'echo Type the interpreter followed by a game name']
     for extension, interpreter in [('agi','agi'), ('z3','zmachine')]:
         titles = sorted(p.stem for p in (dist/'GAMES').glob('*.'+extension))
         for pos in range(0,len(titles),6):

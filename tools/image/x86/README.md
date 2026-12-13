@@ -295,6 +295,16 @@ outside the default location. Run `countchocula` in a graphical window, then
 `display 0c` to clear the window with the new background. The scripts live in
 `/dd/SCRIPTS`.
 
+Run `allgames` once from a fresh graphical session. The launcher loads extra
+window descriptors from `/dd/SYS/gamewins` as needed and starts each staged
+AGI or Z-machine game in its own window. The 5 by 4 overview holds up to
+18 games, the shell and a controls window. Click a game and press Alt-Enter
+to zoom. Use Ctrl-Left or Ctrl-Right to switch games, Alt-S to overlap
+windows, Alt-M to restore the overview and Alt-F1 to select the shell.
+The `gamestack` procedure cascades the windows and selects the last game.
+Mosaic locks the grid. In cascade mode, drag the title bar to move a window
+or drag an edge or corner to resize it.
+
 Start with the USB build above and a formatted Q9 volume. Use sibling Q9-Tools
 and Q9-Games checkouts. Stage game data with the existing Q9-Games packaging
 tools first. The PC build links to the selected `.agi` and `.z3` files under
