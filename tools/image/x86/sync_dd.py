@@ -1,15 +1,13 @@
 """Send only changed distribution files to the dedicated Q9 volume over COM1."""
 import json
-import os
 import re
 import sys
 from pathlib import Path
-import termios
-import tty
-from serial_install import Link, reboot
+from serial_install import reboot
 from boot_check import check_boot
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from common.serial_link import Link, serial_link
 from common.sync_protocol import check_path, checked_files, frame, send_files
 
 def begin_sync(link, boot):
@@ -79,15 +77,7 @@ def configure(ap):
 def run(args):
     if not args.root.is_dir():
         raise ValueError('missing distribution directory')
-    fd=os.open(args.port,os.O_RDWR|os.O_NONBLOCK|os.O_NOCTTY)
-    saved=termios.tcgetattr(fd)
-    try:
-        tty.setraw(fd)
-        attrs=termios.tcgetattr(fd)
-        attrs[2]=termios.CLOCAL|termios.CREAD|termios.CS8
-        attrs[4]=attrs[5]=termios.B115200
-        termios.tcsetattr(fd,termios.TCSAFLUSH,attrs)
-        link=Link(fd,fd)
+    with serial_link(args.port) as link:
         link.send(b'ver\r')
         if b'Q9-OS q9sh' not in link.wait(b'q9$ ',5):
             raise RuntimeError('Expected Q9 shell')
@@ -121,9 +111,6 @@ def run(args):
                 raise SystemExit('SATA boot unconfirmed. Check the recovery boot log above.')
             link.send(b'pwd\r')
             print(link.wait(b'q9$ ',10).decode(errors='replace'))
-    finally:
-        termios.tcsetattr(fd,termios.TCSANOW,saved)
-        os.close(fd)
 
 # Older launchers use this path directly. Keep argument handling in ddsync.
 if __name__ == '__main__':

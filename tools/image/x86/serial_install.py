@@ -3,11 +3,13 @@
 import argparse
 import os
 from pathlib import Path
-import select
+import sys
 import struct
 import termios
-import time
 import zlib
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from common.serial_link import Link
 
 BLOCK = 16384
 HELLO = b'Q9USB1?\r\n'
@@ -29,39 +31,6 @@ def validate(image):
             raise ValueError(f'bad source block {index}')
         blocks.append(block)
     return header, blocks
-
-
-class Link:
-    def __init__(self, reader, writer):
-        self.reader, self.writer = reader, writer
-        self.buffer = bytearray()
-
-    def send(self, data):
-        while data:
-            if not select.select([], [self.writer], [], 5)[1]:
-                raise TimeoutError('COM1 write stalled')
-            count = os.write(self.writer, data)
-            if not count:
-                raise EOFError('serial connection closed')
-            data = data[count:]
-
-    def byte(self, timeout=45):
-        if not self.buffer:
-            if timeout <= 0 or not select.select([self.reader], [], [], timeout)[0]:
-                raise TimeoutError('no response from Q9')
-            self.buffer.extend(os.read(self.reader, 4096))
-            if not self.buffer:
-                raise EOFError('serial connection closed')
-        return self.buffer.pop(0)
-
-    def wait(self, marker, timeout):
-        end = time.monotonic() + timeout
-        buf = bytearray()
-        while not buf.endswith(marker):
-            buf.append(self.byte(end - time.monotonic()))
-            if len(buf) > 4096:
-                del buf[:2048]
-        return bytes(buf)
 
 
 def install(link, image, timeout=180, progress=print):

@@ -1,5 +1,6 @@
 import os,subprocess,sys
 from pathlib import Path
+from sync_config import COMMAND_ORIGIN
 ROOT=Path(__file__).resolve().parent
 OUT=ROOT/'build'
 prefix=os.environ.get('Q9E_CC','xtensa-esp32-elf-gcc').removesuffix('gcc')
@@ -19,7 +20,7 @@ mods=OUT/'modules'
 boot=bytearray(kernel.read_bytes())
 for p in sorted(mods.glob('*.bin')):
  offset=int(p.stem.split('-')[0],16)+0x10000
- if offset>=0x230000:continue
+ if offset>=COMMAND_ORIGIN:continue
  relative=offset-0x20000
  if relative!=len(boot):raise ValueError('boot modules must be contiguous')
  boot.extend(p.read_bytes())
@@ -38,7 +39,7 @@ disk.add_file(system,'startup',b'')
 for p in sorted(mods.glob('*.bin')):
  name=p.stem.split('-',1)[1]
  offset=int(p.stem.split('-')[0],16)+0x10000
- if offset >= 0x230000:
+ if offset >= COMMAND_ORIGIN:
   disk.add_file(commands,name,p.read_bytes(),att=0x2d)
 flash[0x10000:0x400000]=disk.img
 (OUT/'disk.img').write_bytes(disk.img)

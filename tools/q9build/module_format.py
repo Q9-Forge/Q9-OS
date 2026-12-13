@@ -41,3 +41,14 @@ def seal(image):
     image[-3:] = trailer(image[:-3])
     assert crc24(image) == CRC_RESIDUE
     return image
+
+
+def check_command(target, name, data, expected_sync):
+    if len(data) < HEADER_SIZE+4:
+        raise ValueError(f'{target} truncated CMDS/{name}')
+    sync, rev, size, offset, kind = struct.unpack_from('<HHI4xI2xH', data)
+    if (sync!=expected_sync or rev!=FORMAT_REVISION or size!=len(data) or kind!=0x101
+            or not HEADER_SIZE<=offset<size-4
+            or not data.startswith(name.encode('ascii')+b'\0', offset)
+            or crc24(data)!=CRC_RESIDUE):
+        raise ValueError(f'{target} invalid module header, name or CRC in CMDS/{name}')

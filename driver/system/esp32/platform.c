@@ -21,6 +21,13 @@ static void timer_enable(void *context)
 { timer_ack(context);uint32_t v=64;__asm__ volatile("wsr %0, intenable; rsync"::"a"(v)); }
 static void idle(void) { __asm__ volatile("waiti 0" ::: "memory"); }
 static void halt(void) { for(;;)__asm__ volatile("waiti 15" ::: "memory"); }
+static void reset(void)
+{
+    /* Drain UART0 before asserting RTC_CNTL_SW_SYS_RST. */
+    while((REG(0x3ff4001c)>>16)&255){}
+    REG(0x3ff48000) |= 1U<<31;
+    halt();
+}
 static uint32_t write_sector(void *context,uint32_t lba,const uint8_t *data)
 {
     if(lba>=8064 || !data || !context)return 0xe1;
@@ -46,6 +53,6 @@ uint32_t mod_entry(struct q9e_platform_ops *ops)
     __asm__ volatile("memw; isync" ::: "memory");
     ops->abi=Q9E_PLATFORM_ABI;ops->size=sizeof(*ops);ops->context=0;
     ops->put=put;ops->timer_init=timer_init;ops->timer_ack=timer_ack;
-    ops->timer_enable=timer_enable;ops->idle=idle;ops->halt=halt;ops->write_sector=write_sector;
+    ops->timer_enable=timer_enable;ops->idle=idle;ops->halt=halt;ops->reset=reset;ops->write_sector=write_sector;
     return 0;
 }
