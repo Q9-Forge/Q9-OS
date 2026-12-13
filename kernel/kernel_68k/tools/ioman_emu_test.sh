@@ -11,7 +11,7 @@
 #               Throw-away image; master images and the ioman tree stay unchanged (the manager is
 #               built in a copy).
 # Owner:        cla / afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -20,6 +20,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+# 26-12-13| 0.11| Copy include/ next to the ioman copy (q9errno.h)                       | cla
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: tools/ioman_emu_test.sh [atomic|development]   (default: development)
@@ -58,6 +59,7 @@ Q9M_KERNEL_VARIANT=$VARIANT Q9M_BOOT=sysgo Q9M_TRACEBOOT=${Q9M_TRACEBOOT:-1} "$K
 
 # 2. Test build of the manager, in a copy.
 cp -R "$REPO/ioman" "$WORK/ioman-src"
+cp -R "$REPO/include" "$WORK/include"     # ioman includes ../../include/q9errno.h
 rm -rf "$WORK/ioman-src/build"
 ( cd "$WORK/ioman-src" && make module Q9_TEST_BACKEND=1 Q9_SDK="$Q9_SDK" ) > "$WORK/ioman.log" 2>&1 \
     || { tail -8 "$WORK/ioman.log"; die "manager build (test backend)"; }
