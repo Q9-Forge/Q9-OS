@@ -20,7 +20,8 @@ kernel_size=int(next(line.split()[0] for line in symbols.splitlines() if line.en
 next_offset=0x10000+kernel_size
 disk_commands=False
 
-def build(name,sources,kind=1,data=256,stack=4096,extra=(),config=False,platform=False):
+def build(name,sources,kind=1,data=256,stack=4096,extra=(),config=False,platform=False,module=None):
+ # name: build directory and image file; module: name in the module header (default: name)
  global next_offset
  offset=next_offset;base=0x400d0000+offset;dbase=0x3f400000+offset
  work=OUT/name;work.mkdir(exist_ok=True)
@@ -39,7 +40,7 @@ mod_start:
 .short 0
 .long 0,0
 .short 0
-.asciz "{name}"
+.asciz "{module or name}"
 .balign 4
 ''')
   sources=[h,*sources]
@@ -107,7 +108,7 @@ build('scesp32',[ROOT/'driver/scf/scesp32/scesp32.c'],kind=14,data=32)
 build('term',[ROOT/'tools/image/x86/desc_term.S'],config=True,extra=cfg+['-DQ9_TERM_PORT=0x3ff40000','-DQ9_TERM_DRIVER="scesp32"'])
 build('nuldrv',[ROOT/'driver/scf/null/null_esp32/entry.c',ROOT/'driver/scf/null/null_common/q9null.c'],kind=14,data=32)
 build('null',[ROOT/'tools/image/x86/desc_n0.S'],config=True,extra=cfg)
-build('rbf32',[ROOT/'manager/rbf/rbf_esp32/entry.c',ROOT/'manager/rbf/rbf_32/q9rbf.c',ROOT/'manager/rbf/common/rbf_format.c',ROOT/'manager/rbf/rbf_esp32/bswap.c'],kind=13,data=128,extra=['-I'+str(ROOT/'manager/rbf/rbf_32')])
+build('rbf32',[ROOT/'manager/rbf/rbf_esp32/entry.c',ROOT/'manager/rbf/rbf_32/q9rbf.c',ROOT/'manager/rbf/common/rbf_format.c',ROOT/'manager/rbf/rbf_esp32/bswap.c'],kind=13,data=128,extra=['-I'+str(ROOT/'manager/rbf/rbf_32')],module='rbf')
 build('rbesp32',[ROOT/'driver/rbf/ramflash_esp32/ramflash.c'],kind=14,data=32)
 build('dd',[ROOT/'tools/image/x86/desc_dd.S'],config=True,extra=cfg+['-DQ9_DD_PORT=0x3f400000','-DQ9_DD_DRIVER="rbesp32"'])
 build('pipeman',[ROOT/'manager/pipe/pipe_esp32/entry.c',ROOT/'manager/pipe/pipe_32/q9pipe.c'],kind=13,data=256,extra=['-I'+str(ROOT/'manager/pipe/pipe_32')])
