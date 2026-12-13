@@ -5,7 +5,7 @@
 //               redirection, pipes, background jobs, command lists, environment variables and
 //               procedure files.
 // Owner:        cla / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,7 +15,9 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-12-11| 0.11| q9sh_native only for 64-bit ports: no static state on x86 and ESP32      | cla
-// 26-12-12| 0.12| State of main at file scope (QCC: no static structure locals)           | afoe
+// 26-12-13| 0.12| Procedure file only for files that are no module (bad module ID); a     | cla
+//         |     | module that fails to load (CRC, header, fixups) reports its error        |
+// 26-12-13| 0.13| State of main at file scope (QCC: no static structure locals)           | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Syntax (one line):
@@ -36,7 +38,8 @@
 //
 // Design:
 //   - Command lookup: module directory, execution directory, PATH; a file there that is no
-//     module, or a file in the data directory, is a procedure file and runs in a child q9sh
+//     module (load error "bad module ID"), or a file in the data directory, is a procedure file
+//     and runs in a child q9sh; a damaged module (bad CRC, header parity, fixups) is reported
 //     (so chd and setenv in it do not reach the caller; profile does).
 //   - The environment comes from the parent's argument block (lib/q9param.c), found next to the
 //     stack: the start code puts argv[0] right below the parameter area. The kernel is flat, so
@@ -688,7 +691,9 @@ static long run_proc(Q9SH_State *st, long path)
 
 //-------------------------------------------------------------------------------------------------
 // Function:     try_load
-// Description:  Loads a module file; a file that is no module is opened as a procedure file.
+// Description:  Loads a module file; a file that is no module (Q9_ERR_BMID) is opened as a
+//               procedure file. Other load errors (a damaged module) are returned as they are, so
+//               that the shell reports them instead of running module bytes as commands.
 // Parameter:    char *file                       path name
 //               long mode                        Q9_EXEC (execution directory) or Q9_READ
 //               long *proc                       receives the open procedure file, or -1
@@ -709,7 +714,7 @@ static long try_load(char *file, long mode, long *proc)
 #else
     mod = q9_load(file, mode);
 #endif
-    if (mod >= 0 || mod == -(long)Q9_ERR_PNNF) {
+    if (mod != -(long)Q9_ERR_BMID) {          // a module, not found, or a damaged module
         return mod;
     }
     p = q9_open(file, mode | Q9_READ);
@@ -721,8 +726,9 @@ static long try_load(char *file, long mode, long *proc)
 
 //-------------------------------------------------------------------------------------------------
 // Function:     start
-// Description:  Runs a command: module in memory, execution directory, PATH, then a procedure
-//               file in the data directory.
+// Description:  Runs a command: module in memory, execution directory, PATH, then the data
+//               directory. A file that is no module is a procedure file; a damaged module is
+//               reported with the loader's error.
 // Parameter:    char *name                       command name or path
 //               char *args                       arguments
 // Return:       long                             process ID, or -(error number)
@@ -763,6 +769,11 @@ static long start(Q9SH_State *st, char *name, char *args)
         copy(st->pname + n + 1, name, LINE_MAX - n - 1);
         mod = try_load(st->pname, Q9_READ, &proc);
     }
+    // data directory: a file that is no module is a procedure file; a module there is treated
+    // like one given by path (a damaged module is reported, not run as a script)
+    if (mod == -(long)Q9_ERR_PNNF && proc < 0 && *name != '/') {
+        mod = try_load(name, Q9_READ, &proc);
+    }
     if (mod >= 0) {
         d = base_name(name);
         pid = fork_it(st, d, args);
@@ -773,10 +784,7 @@ static long start(Q9SH_State *st, char *name, char *args)
 #endif
         return pid;
     }
-    // procedure file: found as a file that is no module, or in the data directory
-    if (proc < 0) {
-        proc = q9_open(name, Q9_READ);
-    }
+    // procedure file: a file that is no module (try_load opened it)
     if (proc >= 0) {
         return run_proc(st, proc);
     }

@@ -1,11 +1,11 @@
 //-------------------------------------------------------------------------------------------------
 // File:         q9rbf_x86_entry.S
 //
-// Description:  Assembler part of the x86 RBF file manager (module "rbf"): Q9 module header,
+// Description:  Assembler part of the x86 RBF file manager (module "rbf32"): Q9 module header,
 //               position-independent Q9_FmDispatch setup, 16 file manager entry stubs and block
-//               driver initialization call helper.
+//               driver initialization call helper, kernel service call for the manager.
 // Owner:        gud / afoe
-// Version:      0.10
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,8 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image (step 2)                           | gud
+// 26-12-12| 0.11| q9rbfx_kcall: kernel services (Q$Time for OS-9000 time stamps)          | cla
+// 26-12-13| 0.12| Module name rbf32 (the 68k file manager keeps rbf)                       | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9rbf.h"
@@ -22,6 +24,7 @@
 #define MOD_LANG     0x01           /* machine code */
 #define MOD_ATTR     0xA0           /* re-entrant, system state */
 #define MOD_EDITION  1
+#define OG_SYSCALL   0xA8C          /* service entry for system state in the system globals */
 
     .section .text.q9head, "ax"
     .globl mod_start
@@ -47,7 +50,7 @@ mod_start:
     .long 0, 0                          /* 0x4E spare */
     .word 0                             /* 0x56 parity (set by q9x86_modfix) */
 mod_name:
-    .asciz "rbf"
+    .asciz "rbf32"
     .balign 4
 
 mod_entry:
@@ -157,4 +160,14 @@ q9rbfx_drv_initcall:
     popl %ecx
     popl %ebx
     popl %ebp
+    ret
+
+    .globl q9rbfx_kcall
+    .hidden q9rbfx_kcall
+q9rbfx_kcall:
+    pushl %ebx
+    movl 8(%esp), %eax
+    movl %fs:0, %ebx
+    call *OG_SYSCALL(%ebx)
+    popl %ebx
     ret

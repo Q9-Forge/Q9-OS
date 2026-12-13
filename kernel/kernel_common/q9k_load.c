@@ -8,7 +8,7 @@
 //               directory and links the first one. The block is returned when the last of its
 //               modules is unlinked.
 // Owner:        cla / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -18,6 +18,8 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-24| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-25| 0.11| Comments: error names instead of numbers, named offsets, wording         | cla
+// 26-12-13| 0.12| A file that starts with a module but has none valid reports the error  | cla
+//         |     | of that module (Q9_ERR_BMHP ...); Q9_ERR_BMID only for no module at all  |
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9k_load.h"
@@ -147,15 +149,18 @@ static uint32_t file_size(uint32_t path, uint8_t *header, uint32_t *size,
 //               uint32_t size                    size of the block in bytes
 //               Q9X_ModDirEntry **first          receives the entry of the first module (new or
 //                                                known)
+//               uint32_t *refused                receives the error of the first module when it
+//                                                could not be entered, else Q9_ERR_OK
 // Return:       uint32_t                         Number of modules entered, or 0.
 //-------------------------------------------------------------------------------------------------
 static uint32_t enter_modules(uint8_t *data, uint32_t size,
-                              Q9X_ModDirEntry **first)
+                              Q9X_ModDirEntry **first, uint32_t *refused)
 {
     uint32_t offset = 0U;
     uint32_t entered = 0U;
 
     *first = NULL;
+    *refused = Q9_ERR_OK;
     while (offset <= size && size - offset >= Q9X_MODULE_HEADER_SIZE &&
            Q9X_PbGet16(data + offset, Q9X_MH_SYNC) == Q9X_MODULE_SYNC) {
         const uint8_t *module = data + offset;
@@ -173,6 +178,8 @@ static uint32_t enter_modules(uint8_t *data, uint32_t size,
                                  (uint16_t)(module[Q9X_MH_TYLAN + 1U]),
                                  &entry);
         } else {
+            if (offset == 0U)
+                *refused = error;
             break;
         }
         if (*first == NULL)
@@ -200,6 +207,7 @@ uint32_t Q9X_LoadModuleFile(const char *path, uint16_t mode,
     uint8_t block[OPEN_SIZE];
     uint8_t header[Q9X_MODULE_HEADER_SIZE];
     uint8_t close_block[CLOSE_SIZE];
+    uint32_t refused = Q9_ERR_OK;
     uint32_t handle;
     uint32_t size = 0U;
     size_t granted;
@@ -248,12 +256,18 @@ uint32_t Q9X_LoadModuleFile(const char *path, uint16_t mode,
     if ((Q9X_PbGet16(memory, Q9X_MH_TYLAN) & 255U) == 1U &&
         Q9X_PortLoadNative(memory, size, (uint32_t)granted, first, &error))
         return error;
-    if (enter_modules((uint8_t *)memory, size, first) == 0U) {
+    if (enter_modules((uint8_t *)memory, size, first, &refused) == 0U) {
         (void)Q9X_ArenaFree(&Q9X_g.arena, memory, granted);
     } else {
         Q9X_ModDirSetGroup(&Q9X_g.moddir, (uint8_t *)memory,
                            (uint32_t)granted);
     }
+    // Q9_ERR_BMID means "no module" (a caller such as the shell may then take the file as a
+    // procedure file). A file that starts with a module sync word but whose first module is
+    // invalid reports that module's error; with an intact sync word a failed header check is a
+    // header error.
+    if (*first == NULL && refused != Q9_ERR_OK)
+        return refused == Q9_ERR_BMID ? Q9_ERR_BMHP : refused;
     if (*first == NULL)
         return Q9_ERR_BMID;
     return Q9X_ModDirLinkEntry(&Q9X_g.moddir, *first);

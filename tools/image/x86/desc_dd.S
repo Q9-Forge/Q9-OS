@@ -2,9 +2,9 @@
 // File:         desc_dd.S
 //
 // Description:  Pure Q9 x86 device descriptor module "dd": primary IDE/ATA PIO disk (0x1F0,
-//               drive 0) bound to file manager "rbf" and driver "rbata".
+//               drive 0) bound to file manager "rbf32" and driver "rbata".
 // Owner:        gud / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image (step 2)                           | gud
+// 26-12-13| 0.11| File manager rbf32 (32-bit RBF; also used by the ESP32 build)            | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9x86_svcnum.h"
@@ -40,7 +41,7 @@ mod_entry:
 mod_name:
     .asciz "dd"
 str_fm:
-    .asciz "rbf"
+    .asciz "rbf32"
 str_drv:
     .asciz Q9_DD_DRIVER
 

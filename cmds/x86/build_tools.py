@@ -15,7 +15,7 @@ runtime=compile(tools/'ports/x86/runtime.c','tools_runtime')
 low=compile(root/'cmds/common/q9rt.c','tools_low',('-Dq9_gblkmp=q9_native_gblkmp','-Dmemcpy=q9_low_memcpy','-Dmemset=q9_low_memset'))
 arithmetic=compile(tools/'ports/esp32/arithmetic.c','tools_arithmetic')
 for name,item in manifest.items():
- state=18700 if name=='dir' else 4096 if name=='debug' else 512
+ state=25000 if name=='dir' else 4096 if name=='debug' else 512
  entry=compile(root/'cmds/x86/q9rt_x86_entry.S',name+'_entry',(f'-DQ9X_MOD_NAME="{name}"',f'-DQ9X_MOD_DATA={state}',f'-DQ9X_MOD_STACK={item.get("stack",16384)}'))
  start=compile(tools/'ports/x86/start.c',name+'_crt',(f'-DQ9X_TOOL_NAME="{name}"',))
  program=compile(tools/item['source'],name+'_tool',('-Wno-deprecated-non-prototype',) if name=='iso2kr' else ())

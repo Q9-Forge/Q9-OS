@@ -9,7 +9,7 @@
 #               console, fork/wait, /null, /pipe pipelines, /dd RBF ops, dynamic Q$Load, ident,
 #               date, tmode, tsmon + login and clean shutdown with a strict timeout.
 # Owner:        gud / afoe
-# Version:      0.13
+# Version:      0.14
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -23,6 +23,7 @@
 # 26-12-11| 0.13| Expectations after the shared kernel, sysgo and q9sh (Q9-OS #86): kernel | cla
 #         |     | banner instead of the module count, no sysgo banner, shared q9sh "ver",  |
 #         |     | pipe test uses /dd/CMDS/echo -z, the shell's built-in echo has no -z     |
+# 26-12-13| 0.14| RBF file manager module is rbf32                                          | cla
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh tools/image/x86/test_x86_image.sh [work-directory]
@@ -186,7 +187,7 @@ fi
 
 # Step 2 checks (11)
 check "mdir lists pipeman"                      "pipeman"
-check "mdir lists rbf"                          "rbf"
+check "mdir lists rbf32"                        "rbf32"
 check "mdir lists rbata"                        "rbata"
 if grep -q '^pipe roundtrip ok$' "$log"; then
     echo "ok    pipeline echo | /dd/CMDS/echo -z over /pipe"
