@@ -1,7 +1,7 @@
 /* Included after the host substitutions for the window and display commands. */
 #include <stdlib.h>
 #define q9a_program graphics_demo
-#include "../../../../cmds/common/programs/wgfx.c"
+#include "wgfx/wgfx.c"
 #undef q9a_program
 
 /* Compare in-place copies to a snapshot, including clipped edges and overlap. */

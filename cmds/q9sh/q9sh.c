@@ -47,7 +47,7 @@
 //   - No wildcards and no variable substitution.
 
 #ifdef Q9SH_Q9_RUNTIME
-#include "../common/q9rt.h"
+#include "../../lib/q9rt/q9rt.h"
 #include "../../kernel/kernel_common/module_format.h"
 extern long q9_mkparam(char *buf, long size, char *prog, char *args, char **env, long envc);
 typedef uint32_t q9sh_status_t;

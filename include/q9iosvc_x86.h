@@ -75,6 +75,9 @@
 #define Q9_IO_ALIAS_SIZE             20
 
 // Q9_IO_ATTACH
+// Explicit Q$Attach modes. Ordinary opens keep their full access mode.
+#define Q9_IO_ATTACH_LOOKUP          0x100U
+#define Q9_IO_ATTACH_ENSURE          0x200U
 #define Q9_IO_ATTACH_NAME            12    // u32 device name
 #define Q9_IO_ATTACH_MODE            16    // u16 access mode
 #define Q9_IO_ATTACH_DEV             18    // u32 out: device table entry

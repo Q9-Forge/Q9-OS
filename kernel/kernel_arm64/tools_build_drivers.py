@@ -44,9 +44,9 @@ flags=['--target=aarch64-none-elf','-mcpu=cortex-a72','-std=c11','-O2','-g','-ff
        '-fno-stack-protector','-fpie','-fvisibility=hidden','-fno-jump-tables','-ffixed-x28','-mgeneral-regs-only',
        '-mstrict-align','-Wall','-Wextra','-Werror','-DQ9A_DRIVER_MODULE=1',
        '-DQ9A_PI_DEBUG='+os.environ.get('Q9A_PI_DEBUG','0'),'-DQ9A_PI_RECOVERY='+os.environ.get('Q9A_PI_RECOVERY','0'),
-       '-I'+str(repo/'fileman/fatfm/vendor'),'-I'+str(here),'-I'+str(native),'-I'+str(native/'include'),'-I'+str(tiny/'src'),
+       '-I'+str(repo/'manager/fatfm/vendor'),'-I'+str(here),'-I'+str(native),'-I'+str(native/'include'),'-I'+str(tiny/'src'),
        '-I'+str(Path(os.environ['Q9_TOOLS_ROOT'])/'ports/common/include')]
-fat=repo/'fileman/fatfm'
+fat=repo/'manager/fatfm'
 maintenance=repo/'driver/system/pi400'
 groups={
  'sndfm':[repo/'manager/sound/sndfm.c',common],
@@ -55,7 +55,7 @@ groups={
  'sndpi':[repo/'driver/sound/pi400/sndpi.c',common],
  'maintpi':[maintenance/'maintenance.c',maintenance/'update.c',native/'update_format.c',native/'update_jump.S',repo/'kernel/kernel_common/fdt/memory.c',native/'firmware.c',common],
  'fatfm':[fat/'fatfm.c',fat/'string.c',fat/'vendor/ff.c',fat/'vendor/ffunicode.c',common],
- 'sdpi':[repo/'driver/block/pi400/device.c',repo/'driver/block/pi400/sdhost.c',common],
+ 'sdpi':[repo/'driver/block/sd/pi400/device.c',repo/'driver/block/sd/common/sdhost.c',common],
  'winman':[video.parent/'winman/winman.c',common],
  'vidpi':[video/'display.c',video/'framebuffer.c',common],
  'usbhost':[usb/'pi400/keyboard.c',usb/'pi400/pcie.c',usb/'host/bus.c',usb/'host/keyboard.c',usb/'xhci/xhci.c',common],

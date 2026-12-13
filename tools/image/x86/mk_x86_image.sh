@@ -72,9 +72,9 @@ CC="$cc" LD="$ld" OUT="$outdir/nuldrv" sh "$repo/driver/scf/null/null_x86/build.
 echo "=== [4/8] pipe_x86 ==="
 CC="$cc" LD="$ld" OUT="$outdir/pipe" sh "$repo/manager/pipe/pipe_x86/build.sh"
 
-echo "=== [5/8] rbf_x86 + ata_x86 ==="
+echo "=== [5/8] rbf_x86 + rbata ==="
 CC="$cc" LD="$ld" OUT="$outdir/rbf" sh "$repo/manager/rbf/rbf_x86/build.sh"
-CC="$cc" LD="$ld" OUT="$outdir/rbata" sh "$repo/driver/rbf/ata_x86/build.sh"
+CC="$cc" LD="$ld" OUT="$outdir/rbata" sh "$repo/driver/block/ata/x86/build.sh"
 
 echo "=== [6/8] session programs + canonical Q9-Tools ==="
 CC="$cc" LD="$ld" OUT="$outdir/cmds" sh "$repo/cmds/x86/build.sh"
@@ -93,7 +93,7 @@ build_asm_mod() {
     "$modfix" "$outdir/cfg/$name"
 }
 
-build_asm_mod reboot "$repo/cmds/x86/reboot.S"
+build_asm_mod reboot "${Q9_TOOLS_ROOT:-$repo/../Q9-Tools}/SYSTEM/reboot/x86/reboot.S" "-I$repo/include"
 build_asm_mod init "$here/../common/init.S" "-DQ9_INIT_RTC=\"rtcpc\" -DQ9X_SYSGO_PARAMS=\"$sysgo_params\""
 build_asm_mod platform "$kernel/platform.S"
 CC="$cc" LD="$ld" sh "$here/build_module.sh" "$repo/driver/rtc/pc_x86" rtcpc "$outdir/rtcpc" "$modfix"
@@ -128,13 +128,13 @@ build_asm_mod pipe "$here/../common/desc_pipe.S"
 if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
     # The BIOS loader places /dd between its own image and the boot stream.
     build_asm_mod dd "$here/../common/desc_dd.S" '-DQ9_DD_PORT=0x210000 -DQ9_DD_DRIVER="rbram"'
-    CC="$cc" LD="$ld" sh "$here/build_module.sh" "$repo/driver/rbf/mapped" mapped "$outdir/ram" "$modfix" \
+    CC="$cc" LD="$ld" Q9X_MODULE_ENTRY="$repo/driver/block/mapped/x86/entry.S" sh "$here/build_module.sh" "$repo/driver/block/mapped/common" mapped "$outdir/ram" "$modfix" \
         -DQ9_MAPPED_SECTORS=4096 -DQ9_MAPPED_BASE=0x210000
-    CC="$cc" LD="$ld" sh "$here/build_module.sh" "$repo/driver/rbf/ahci_pc" rbahci "$outdir/ahci" "$modfix"
+    CC="$cc" LD="$ld" sh "$here/build_module.sh" "$repo/driver/block/ahci/pc" rbahci "$outdir/ahci" "$modfix"
     for n in 0 1 2 3 4 5; do
         build_asm_mod "hd$n" "$here/../common/desc_dd.S" "-DQ9_DD_NAME=\"hd$n\" -DQ9_DD_UNIT=$n -DQ9_DD_PORT=$((n+1)) -DQ9_DD_DRIVER=\"rbahci\" -DQ9_DD_MODE=1"
     done
-    CC="$cc" LD="$ld" sh "$repo/fileman/fatfm/service/build.sh" "$outdir/fatfm" "$modfix"
+    CC="$cc" LD="$ld" sh "$repo/manager/fatfm/service/build.sh" "$outdir/fatfm" "$modfix"
     build_asm_mod ram "$here/../common/desc_dd.S" '-DQ9_DD_NAME="ram" -DQ9_DD_PORT=0x210000 -DQ9_DD_UNIT=0 -DQ9_DD_DRIVER="rbram" -DQ9_DD_MODE=0x87'
     build_asm_mod q9 "$here/../common/desc_dd.S" '-DQ9_DD_NAME="q9" -DQ9_DD_FM="fatfm" -DQ9_DD_PORT=1 -DQ9_DD_UNIT=32 -DQ9_DD_DRIVER="rbahci" -DQ9_DD_MODE=0x87'
     cp "$outdir/ram/mapped" "$outdir/cfg/rbram"
@@ -176,16 +176,16 @@ if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
         append_mod "$outdir/cfg/w$n" "tools/image/common/desc_term.S"
     done
     append_mod "$outdir/cfg/t0" "tools/image/common/desc_term.S"
-    append_mod "$outdir/fatfm/fatfm" "fileman/fatfm"
+    append_mod "$outdir/fatfm/fatfm" "manager/fatfm"
     append_mod "$outdir/cfg/ram" "tools/image/common/desc_dd.S"
     append_mod "$outdir/cfg/q9" "tools/image/common/desc_dd.S"
     append_mod "$outdir/ahci/rbahci" "driver/block/ahci"
     for n in 0 1 2 3 4 5; do
         append_mod "$outdir/cfg/hd$n" "tools/image/common/desc_dd.S"
     done
-    append_mod "$outdir/cfg/rbram" "driver/rbf/mapped"
+    append_mod "$outdir/cfg/rbram" "driver/block/mapped"
 else
-    append_mod "$outdir/rbata/rbata" "driver/rbf/ata_x86"
+    append_mod "$outdir/rbata/rbata" "driver/block/ata/x86"
 fi
 append_mod "$outdir/cfg/term"        "tools/image/common/desc_term.S"
 append_mod "$outdir/cfg/null"          "tools/image/common/desc_n0.S"

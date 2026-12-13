@@ -19,11 +19,12 @@ English version: [README.md](README.md)
 - `ioman/` — I/O-Manager (Modul `ioman`), Prototyp
   - `ioman_common/` — CPU-unabhängiger Teil (vorerst leer)
   - `ioman_68k/` — 68k-Teil
-- `manager/` — Dateimanager (`pipe`: Pipe-Dateimanager)
-- `driver/` — Gerätetreiber, nach Dateimanager geordnet (`rbf/qata`: ATA/CF)
+- [`manager/`](manager/README_de.md) — Dateimanager für Datenträger, entfernte Dateien, Terminals, Pipes und Audio
+- `driver/` — Gerätetreiber, nach Geräteklasse geordnet (`block/qata` für ATA/CF)
 - `include/` — gemeinsame Schnittstellen-Definitionen (`q9io_x86.h`: I/O-Schnittstelle)
 - `tools/` — Hilfsprogramme (`mkdesc.py`: Gerätedeskriptoren)
-- `cmds/` — Programme im Benutzerzustand: sysgo, q9sh, tsmon, login, su, tmode, xmode, mkdatmod
+- [`cmds/`](cmds/README_de.md) — Systemstart, Shell, Sitzungen und Kerneltests
+- [`lib/q9rt/`](lib/q9rt/) — gemeinsame Laufzeitbibliothek für Q9-Systemaufrufe
 
 CPU-unabhängiger Code kommt nach `kernel_common/`, `ioman_common/` usw.;
 CPU-Abhängiges, in C oder Assembler, bleibt in den CPU-Verzeichnissen

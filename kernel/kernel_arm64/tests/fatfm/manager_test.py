@@ -55,8 +55,8 @@ if __name__=='__main__':
         env=dict(os.environ)
         if os.uname().sysname=='Darwin':env['SDKROOT']=subprocess.check_output(['xcrun','--sdk','macosx','--show-sdk-path'],text=True).strip()
         subprocess.run([cc,'-std=c11','-O2','-g','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',
-            '-I'+str(root/'kernel/kernel_arm64'),'-I'+str(root/'fileman/fatfm/vendor'),
-            *[str(root/p) for p in ['kernel/kernel_arm64/tests/fatfm/manager_test.c','fileman/fatfm/fatfm.c','fileman/fatfm/vendor/ff.c','fileman/fatfm/vendor/ffunicode.c']],'-o',str(exe)],check=True,env=env)
+            '-I'+str(root/'kernel/kernel_arm64'),'-I'+str(root/'manager/fatfm/vendor'),
+            *[str(root/p) for p in ['kernel/kernel_arm64/tests/fatfm/manager_test.c','manager/fatfm/fatfm.c','manager/fatfm/vendor/ff.c','manager/fatfm/vendor/ffunicode.c']],'-o',str(exe)],check=True,env=env)
         before=disk_image();disk.write_bytes(before)
         for mode in ['bad-partition','bad-bpb','oversize','bad-fat','readonly','write-error','normal','verify']:
             subprocess.run([str(exe),str(disk),mode],check=True)

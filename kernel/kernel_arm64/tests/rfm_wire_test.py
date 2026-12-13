@@ -52,6 +52,6 @@ int main(void) {
 }
 ''')
 subprocess.run([os.environ.get('Q9A_HOST_CC','cc'),'-std=c11','-Wall','-Wextra','-Werror',
- '-fsanitize=address,undefined','-g','-I'+str(root),str(source),str(root.parents[1]/'fileman/rfm/rfm.c'),'-o',str(out/'check')],check=True)
+ '-fsanitize=address,undefined','-g','-I'+str(root),str(source),str(root.parents[1]/'manager/rfm/rfm.c'),'-o',str(out/'check')],check=True)
 subprocess.run([str(out/'check')],check=True)
 print('PASS RFM WRITE/WRITLN framing, 4096-byte payloads, single status replies, errors and transport ABI rejection; ASan/UBSan')

@@ -16,7 +16,7 @@ def build(name, sources, out, dest, extra=(), native=False):
            '-fno-asynchronous-unwind-tables','-ffunction-sections','-fdata-sections',
            '-mgeneral-regs-only','-D__Q9_X86__','-fvisibility=hidden',
            *['-I'+str(p) for p in (tools/'common/paramblock',tools/'common/include',
-             here.parent/'common',kernel/'kernel_common/native',kernel/'kernel_x86',kernel/'kernel_common',root/'include',here)]]
+             root/'lib/q9rt',root/'lib/q9rt/paramblock',kernel/'kernel_common/native',kernel/'kernel_x86',kernel/'kernel_common',root/'include',here)]]
     objs=[]
     def compile(src,*args):
         obj=work/f'{len(objs)}.o'
@@ -24,7 +24,7 @@ def build(name, sources, out, dest, extra=(), native=False):
         objs.append(obj)
     compile(here/'q9rt_x86_entry.S','-DQ9_PRIVATE_IMAGE',f'-DQ9X_MOD_NAME="{name}"',
             '-DQ9X_MOD_DATA=process_bytes','-DQ9X_MOD_STACK=131072')
-    compile(here.parent/'common/q9rt.c','-Dq9_gblkmp=q9_native_gblkmp','-Dmemcpy=q9_low_memcpy','-Dmemset=q9_low_memset')
+    compile(root/'lib/q9rt/q9rt.c','-Dq9_gblkmp=q9_native_gblkmp','-Dmemcpy=q9_low_memcpy','-Dmemset=q9_low_memset')
     compile(tools/'x86/runtime.c')
     compile(tools/'common/paramblock/arithmetic.c')
     compile(here/'program_start.c' if native else tools/'common/paramblock/start.c',f'-DQ9_TOOLS_NAME="{name}"')

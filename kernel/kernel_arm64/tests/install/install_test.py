@@ -4,6 +4,7 @@ from pathlib import Path
 import importlib.util, os, shutil, struct, subprocess, sys, tempfile, zlib
 here=Path(__file__).resolve().parents[2];root=here.parents[1]
 sys.path.insert(0,str(here/'pi400/native'))
+tools=Path(os.environ.get('Q9_TOOLS_ROOT',root.parent/'Q9-Tools')).resolve()
 import install_tool
 from install_tool import InstallSerial, install, plan
 from update_tool import package
@@ -65,9 +66,9 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
     if sys.platform=='darwin':env['SDKROOT']=subprocess.check_output(['xcrun','--show-sdk-path'],text=True).strip()
     subprocess.run([shutil.which('clang') or 'cc','-std=c11','-O1','-g','-Wall','-Wextra','-Werror',
         '-fsanitize=address,undefined','-DQ9_INSTALL_TEST','-I'+str(here),'-I'+str(here/'tests/install'),
-        str(here/'tests/install/install_test.c'),'-DQ9_INSTALL_IMAGE="q9pi400.img"',str(root/'cmds/common/programs/usbinstall.c'),
-        str(root/'fileman/fatfm/fatfm.c'),str(root/'fileman/fatfm/vendor/ff.c'),
-        str(root/'fileman/fatfm/vendor/ffunicode.c'),'-o',str(exe)],check=True,env=env)
+        str(here/'tests/install/install_test.c'),'-DQ9_INSTALL_IMAGE="q9pi400.img"',str(tools/'SYSTEM/usbinstall/usbinstall.c'),
+        str(root/'manager/fatfm/fatfm.c'),str(root/'manager/fatfm/vendor/ff.c'),
+        str(root/'manager/fatfm/vendor/ffunicode.c'),'-o',str(exe)],check=True,env=env)
     bad_names = {'bad-name':'CMDS/../bad', 'bad-subdir':'GAMES/sub/file.z3',
                  'bad-type':'GAMES/test.cmd', 'bad-path':'GAMES/../test.z3',
                  'bad-empty':'GAMES/.z3', 'bad-long':'GAMES/'+'a'*25+'.z3'}

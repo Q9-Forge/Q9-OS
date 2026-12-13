@@ -9,12 +9,12 @@ cc=os.environ.get('CC','clang');ld=os.environ.get('LD','ld.lld')
 sys.path.insert(0, str(tools/'ports/common'))
 from q9_commands import commands
 manifest = commands(native=False)
-flags=['--target=i386-unknown-none-elf','-march=i386','-std=c11','-Os','-ffreestanding','-fno-builtin','-fpie','-fvisibility=hidden','-fno-jump-tables','-fno-stack-protector','-fno-asynchronous-unwind-tables','-ffunction-sections','-fdata-sections','-mgeneral-regs-only','-Wall','-Wextra','-Werror','-D__Q9_X86__',*[f'-I{p}' for p in [tools/'ports/common/paramblock',tools/'ports/common/include',root/'kernel/kernel_common/native',root/'kernel/kernel_x86',root/'kernel/kernel_common',root/'include',root/'cmds/x86',root/'cmds/common']]]
+flags=['--target=i386-unknown-none-elf','-march=i386','-std=c11','-Os','-ffreestanding','-fno-builtin','-fpie','-fvisibility=hidden','-fno-jump-tables','-fno-stack-protector','-fno-asynchronous-unwind-tables','-ffunction-sections','-fdata-sections','-mgeneral-regs-only','-Wall','-Wextra','-Werror','-D__Q9_X86__',*[f'-I{p}' for p in [tools/'ports/common/paramblock',tools/'ports/common/include',root/'kernel/kernel_common/native',root/'kernel/kernel_x86',root/'kernel/kernel_common',root/'include',root/'cmds/x86',root/'lib/q9rt']]]
 def run(args):subprocess.run([str(a) for a in args],check=True)
 def compile(source,name,extra=()):
  obj=out/(name+'.o');run([cc,*flags,*extra,'-c',source,'-o',obj]);return obj
 runtime=compile(tools/'ports/x86/runtime.c','tools_runtime')
-low=compile(root/'cmds/common/q9rt.c','tools_low',('-Dq9_gblkmp=q9_native_gblkmp','-Dmemcpy=q9_low_memcpy','-Dmemset=q9_low_memset'))
+low=compile(root/'lib/q9rt/q9rt.c','tools_low',('-Dq9_gblkmp=q9_native_gblkmp','-Dmemcpy=q9_low_memcpy','-Dmemset=q9_low_memset'))
 arithmetic=compile(tools/'ports/common/paramblock/arithmetic.c','tools_arithmetic')
 for name,item in manifest.items():
  state=18700 if name=='dir' else 4096 if name=='debug' else 512

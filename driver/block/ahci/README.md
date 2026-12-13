@@ -1,8 +1,8 @@
 # AHCI block driver
 
-The portable engine in `ahci.c` has no CPU, bus discovery or OS service
+The portable engine in `common/ahci.c` has no CPU, bus discovery or OS service
 dependencies. A board supplies a zero-initialized `struct ahci` per SATA port,
-sets its unit number, and fills in `host` as described in `ahci.h`. The memory
+sets its unit number, and fills in `host` as described in `common/ahci.h`. The memory
 and bus address describe the same 8 KiB contiguous, 1 KiB-aligned DMA mapping.
 Use coherent memory or uncached memory for the live command list and received
 FIS area. The MMIO callbacks must perform ordered little-endian accesses.
@@ -40,6 +40,6 @@ Run the simulated controller test from the repository root.
 
 ```sh
 cc -std=c11 -Iinclude -Wall -Wextra -Werror -fsanitize=address,undefined \
-    driver/block/ahci/ahci.c driver/block/ahci/test_ahci.c -o /tmp/q9-test-ahci
+    driver/block/ahci/common/ahci.c driver/block/ahci/tests/test_ahci.c -o /tmp/q9-test-ahci
 /tmp/q9-test-ahci
 ```

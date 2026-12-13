@@ -20,11 +20,12 @@ German version: [README_de.md](README_de.md)
 - `ioman/` — I/O manager (module `ioman`), prototype
   - `ioman_common/` — CPU-independent part (empty for now)
   - `ioman_68k/` — 68k part
-- `manager/` — file managers (`pipe`: pipe file manager)
-- `driver/` — device drivers, ordered by file manager (`rbf/qata`: ATA/CF)
+- [`manager/`](manager/README.md) — file managers for disks, remote files, terminals, pipes and audio
+- `driver/` — device drivers, grouped by device class (`block/qata` for ATA/CF)
 - `include/` — shared interface definitions (`q9io_x86.h`: I/O interface)
 - `tools/` — helper programs (`mkdesc.py`: device descriptors)
-- `cmds/` — user-state programs: sysgo, q9sh, tsmon, login, su, tmode, xmode, mkdatmod
+- [`cmds/`](cmds/README.md) — startup, shell, session programs and kernel diagnostics
+- [`lib/q9rt/`](lib/q9rt/) — shared Q9 user runtime
 - `docs/networking/` — proposed TCP/IP service architecture
 
 CPU-independent code goes to `kernel_common/`, `ioman_common/` and so on;

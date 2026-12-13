@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix='q9-boot-') as temp:
     subprocess.run([shutil.which('clang') or 'cc','-D_POSIX_C_SOURCE=200112L','-std=c11','-O1','-g',
         '-fsanitize=address,undefined','-Wall','-Wextra','-Werror','-I'+str(here),'-idirafter',str(here/'boot'),
         '-DZEPHYR_CONFIG_OVERRIDE=fatfs_config.h',str(here/'tests/boot/boot_test.c'),str(here/'boot/sd.c'),
-        str(root/'fileman/fatfm/vendor/ff.c'),'-o',str(exe)],check=True,env=env)
+        str(root/'manager/fatfm/vendor/ff.c'),'-o',str(exe)],check=True,env=env)
     for mode in ('normal','backup','corrupt-module','missing','bad-partition','oversize','truncated','read-error'):
         variant=bytearray(image)
         if mode=='corrupt-module':variant[base+512+100]^=1

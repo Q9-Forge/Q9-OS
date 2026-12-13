@@ -2,7 +2,10 @@
 
 German version: [README_de.md](README_de.md)
 
-Programs of the start chain and the system, built with the QCC chain and the Q9 C library only.
+This directory contains startup, session and shell code plus kernel diagnostics.
+The [shared programs](common/README.md) use [lib/q9rt/](../lib/q9rt/).
+The table below describes the 68K build. Its utility sources come from
+the sibling Q9-Tools checkout. Set `Q9_TOOLS_ROOT` to use another location.
 
 | Program | Source | Task |
 |---|---|---|
@@ -11,9 +14,9 @@ Programs of the start chain and the system, built with the QCC chain and the Q9 
 | `tsmon` | `tsmon/tsmon.c` | waits on a terminal for a carriage return and starts `login` |
 | `login` | `login/login.c` | checks name and password against `SYS/password`, sets user, priority and directories, starts the account shell |
 | `su` | `login/login.c` (`Q9_SU`) | starts a shell as another user |
-| `tmode` | `tmode/tmode.c` | shows or changes the options of a terminal path |
-| `xmode` | `tmode/tmode.c` (`Q9_XMODE`) | the same for the device descriptor |
-| `mkdatmod` | `mkdatmod/mkdatmod.c` | packs a file into a data module |
+| `tmode` | `Q9-Tools/SYSTEM/tmode/68k/tmode.c` | shows or changes the options of a terminal path |
+| `xmode` | `Q9-Tools/SYSTEM/tmode/68k/tmode.c` (`Q9_XMODE`) | the same for the device descriptor |
+| `mkdatmod` | `Q9-Tools/SYSTEM/mkdatmod/mkdatmod.c` | packs a file into a data module |
 
 `lib/` holds the service calls for C (`q9os.h`, `q9os_68k.a`) and the builder of the argv block
 (`q9param.c`). How the shells start and which parameters they get: [docs/shells.md](docs/shells.md).

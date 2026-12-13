@@ -1,15 +1,27 @@
-# manager
+# Q9 file managers
 
-German version: [README_de.md](README_de.md)
+[German version](README_de.md)
 
-File managers of the Q9-System, one directory per manager. CPU-specific parts follow the
-pattern of the other components (`<name>_68k/`, later `<name>_common/` for shared parts).
+Each directory contains one family of file managers. IOMan routes path
+operations to a manager, which implements them using the selected device
+driver. For example, FATFM interprets FAT32 directories and file data, while
+the [block driver](../driver/block/) reads and writes sectors.
 
-| Directory | Module | State |
-|---|---|---|
-| [`pipe/`](pipe/README.md) | `pipeman` | 68k, in C; emulator test green |
-| [`rbf/`](rbf/README.md) | `rbf` | 68k, in C; disk files |
-| [`scf/`](scf/README.md) | `scf` | 68k, in C; terminals |
-| [`tests/`](tests/run_io_chain_test.sh) | | emulator test of rbf, scf and the SCF drivers |
+| Directory | Module | Responsibility |
+| --- | --- | --- |
+| [dhf/](dhf/dhfmgr.c) | `dhfmgr` | Host files through the [DHF device](../driver/remote/dhf/) |
+| [fatfm/](fatfm/README.md) | `fatfm` | FAT32 volumes on SD and SATA |
+| [pipe/](pipe/README.md) | `pipeman` | Pipes between processes |
+| [rbf/](rbf/README.md) | `rbf` | Random Block File volumes |
+| [rfm/](rfm/README.md) | `rfm` | Remote files over DriveWire |
+| [scf/](scf/README.md) | `scf` | Character streams and terminal options |
+| [sound/](sound/README.md) | `sndfm` | Audio streams and mixer controls for `/snd` |
 
-The null driver of pipes and `/nil` is in [`../driver/scf/null`](../driver/scf/null/README.md).
+Keep shared code, target bindings and manager-specific tests together in
+the manager's directory. Device access belongs in [driver/](../driver/README.md).
+The [68K build](q9makefile) lists the managers built by QCC. The other ports
+select modules in their platform builds.
+
+Run `sh manager/tests/run_shared_io_tests.sh` from the repository root for
+shared host tests. The [68K integration test](tests/run_io_chain_test.sh)
+exercises RBF, SCF and the character drivers in an emulator.

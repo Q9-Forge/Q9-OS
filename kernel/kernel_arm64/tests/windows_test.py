@@ -2,11 +2,12 @@
 from pathlib import Path
 import os, subprocess, sys, tempfile
 here=Path(__file__).resolve().parents[1]
+tools=Path(os.environ.get('Q9_TOOLS_ROOT',here.parents[2]/'Q9-Tools')).resolve()
 drivers=here.parents[1]/'driver'
 with tempfile.TemporaryDirectory() as tmp:
     exe=Path(tmp)/'windows'
     subprocess.run([os.getenv('Q9A_HOST_CC','cc'),'-std=c11','-O2','-Wall','-Wextra','-Werror',
-        '-fsanitize=address,undefined','-I'+str(here),here/'tests/usb/windows_test.c',
+        '-fsanitize=address,undefined','-I'+str(here),'-I'+str(tools/'SYSTEM'),here/'tests/usb/windows_test.c',
         drivers/'video/pi400/framebuffer.c',drivers/'usb/host/keyboard.c',drivers/'usb/host/bus.c',
         '-o',exe],check=True)
     scripts=here.parents[1]/'tools/image/common/windows'

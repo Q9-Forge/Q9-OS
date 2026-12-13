@@ -9,7 +9,7 @@ out=$3
 modfix=$4
 shift 4
 mkdir -p "$out"
-entry="$src/entry.S"
+entry="${Q9X_MODULE_ENTRY:-$src/entry.S}"
 layout="$here/flat_module.ld"
 if [ -n "${Q9X_PIC_ENTRY:-}" ]; then
     entry=$Q9X_PIC_ENTRY

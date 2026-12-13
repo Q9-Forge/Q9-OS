@@ -228,7 +228,7 @@ Native reads distinguish EOF from read errors. Existing RFM read operations
 return status, count and payload; existing write operations return a completion
 status, and Q9 propagates host write errors. `del -f` and `del -e` are accepted
 by the shared command but do not implement forced deletion or secure erasure.
-See [RFM](../../fileman/rfm/README.md) and
+See [RFM](../../manager/rfm/README.md) and
 [IOMan](../../ioman/ioman_common/native/README.md) for details.
 
 ## Architecture and limits
@@ -677,7 +677,7 @@ boot stays quiet. The file manager verifies the partition and FAT32 volume, boun
 all filesystem I/O to that partition, and synchronizes file data and metadata after
 writes. The MBR and other partitions are never exposed to FatFs for writing.
 
-See [the file-manager notes](../../fileman/fatfm/README.md) for configuration,
+See [the file-manager notes](../../manager/fatfm/README.md) for configuration,
 filename/attribute limits and tests. The host image tests and packaged ARM64
 IOMan integration test pass. Native SD initialization has been confirmed on the
 Pi 400; FAT32 directory/file hardware verification is still pending.
@@ -700,7 +700,7 @@ Run the host model with sanitizers:
 ```sh
 SDKROOT=$(xcrun --sdk macosx --show-sdk-path) /usr/bin/clang \
   -std=c11 -Wall -Wextra -Werror -O2 -fsanitize=address,undefined \
-  kernel/kernel_arm64/tests/sd/sdhost_test.c driver/block/pi400/sdhost.c \
+  driver/block/sd/tests/sdhost_test.c driver/block/sd/common/sdhost.c \
   -o /private/tmp/q9-sdhost-test
 /private/tmp/q9-sdhost-test
 ```

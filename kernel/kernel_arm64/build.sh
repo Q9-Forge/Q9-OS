@@ -134,7 +134,7 @@ if [ "${Q9A_BOOT_SOURCE:-embedded}" = embedded ]; then
 elif [ "$Q9A_BOOT_SOURCE" = memory ]; then
     set -- "$@" "$out/boot_bootfile.o"
 else
-    for source in "$here/boot/sd.c" "$here/../../driver/block/pi400/device.c" "$here/../../driver/block/pi400/sdhost.c" "$here/../../fileman/fatfm/vendor/ff.c" "$here/../../fileman/fatfm/string.c"; do
+    for source in "$here/boot/sd.c" "$here/../../driver/block/sd/pi400/device.c" "$here/../../driver/block/sd/common/sdhost.c" "$here/../../manager/fatfm/vendor/ff.c" "$here/../../manager/fatfm/string.c"; do
         name=$(basename "$source" .c)
         "$cc" --target=aarch64-none-elf -mcpu=cortex-a72 -O2 -ffreestanding -fno-builtin \
             -fno-stack-protector -mgeneral-regs-only -mstrict-align -I"$here" -I"$here/boot" \

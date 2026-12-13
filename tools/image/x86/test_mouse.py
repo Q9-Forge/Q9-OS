@@ -54,7 +54,10 @@ def exercise(vm, work):
             # Grid centered on 1024x768. Check the actual sprite, away from text.
             start = (384*1024+512)*3
             assert before[start:start+24*3072] != after[start:start+24*3072]
-            assert b'error' not in exchange(vm, '/q9/CMDS/iniz -k w2')
+            # Both spellings must refer to one hold, released by one deiniz.
+            for name in ('w2', '/w2'):
+                reply = exchange(vm, '/q9/CMDS/iniz -k '+name)
+                assert b'error' not in reply and b'ended with status' not in reply, reply
             window('/w1 grid')
             window('/w2 40 16 32 16')
             window('/w2 select')
@@ -86,7 +89,10 @@ def exercise(vm, work):
             assert b'+' in reply, reply
             time.sleep(1)
             assert b' agi' in exchange(vm, 'procs')
-            assert b'error' not in exchange(vm, '/q9/CMDS/deiniz w2')
+            reply = exchange(vm, '/q9/CMDS/deiniz w2')
+            assert b'error' not in reply and b'ended with status' not in reply, reply
+            reply = exchange(vm, '/q9/CMDS/deiniz /w2')
+            assert b"can't access" in reply, reply
             move(104, 32, b'Mouse 520,296')
             move(100, 0, b'Mouse 620,296 buttons 0 wheel 0 /w2')
             button(True)

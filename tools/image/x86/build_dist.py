@@ -30,6 +30,10 @@ def stage(out):
         target = dist/dst
         if target.is_symlink() and target.readlink() == src:
             return
+        # Older builds generated iniz/deiniz directly in the staging tree.
+        # Replace those artifacts and stale links without following the link.
+        if target.is_symlink() or (dst in ('CMDS/iniz','CMDS/deiniz') and target.is_file()):
+            target.unlink()
         target.symlink_to(src)
 
     sys.path.insert(0, str(tools/'common'))
@@ -39,10 +43,7 @@ def stage(out):
     link(out/'cfg/reboot','CMDS/reboot')
     link(out/'q9boot','q9boot')
     for name in ('window','display','gplist','play','volume'):
-        build(name,[root/f'cmds/common/programs/{name}.c'],out,dist/'CMDS',native=True)
-    for name in ('iniz','deiniz'):
-        build(name,[root/'cmds/common/devinit.c'],out,dist/'CMDS',
-              ['-DDEINIT='+str(int(name=='deiniz'))],native=True)
+        build(name,[tools.parent/f'SYSTEM/{name}/{name}.c'],out,dist/'CMDS',native=True)
     subprocess.run([sys.executable,games/'x86.py',out,dist/'CMDS'],check=True)
     # Keep only links to the currently selected game package in the stage.
     # The serial updater never deletes files on the destination.

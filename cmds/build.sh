@@ -31,6 +31,7 @@ if [ -z "$Q9SDK" ]; then
     exit 1
 fi
 Q9CMDS=${Q9CMDS:-$Q9SDK/DEVTOOLS/MACOS_ARM64/BIN}
+tools=${Q9_TOOLS_ROOT:-${Q9_TOOLS:-"$here/../../Q9-Tools"}}
 LIBS=$Q9SDK/Q9/68k/LIBS
 DEFS=$Q9SDK/Q9/68k/DEFS/QCC
 OUT=${OUT:-$here/build}
@@ -67,9 +68,9 @@ for p in $progs; do
         tsmon)    program tsmon    "$here/tsmon/tsmon.c" ;;
         login)    program login    "$here/login/login.c"       ""       1 ;;
         su)       program su       "$here/login/login.c"       Q9_SU    1 ;;
-        tmode)    program tmode    "$here/tmode/tmode.c" ;;
-        xmode)    program xmode    "$here/tmode/tmode.c"       Q9_XMODE ;;
-        mkdatmod) program mkdatmod "$here/mkdatmod/mkdatmod.c" ;;
+        tmode)    program tmode    "$tools/SYSTEM/tmode/68k/tmode.c" ;;
+        xmode)    program xmode    "$tools/SYSTEM/tmode/68k/tmode.c"       Q9_XMODE ;;
+        mkdatmod) program mkdatmod "$tools/SYSTEM/mkdatmod/mkdatmod.c" ;;
         *)        echo "unknown program: $p" >&2; exit 1 ;;
     esac
 done

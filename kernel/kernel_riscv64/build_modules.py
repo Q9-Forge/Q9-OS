@@ -43,7 +43,7 @@ groups = [
     ("sc16550", "c", "driver", "q9a_16550_start",
      [repo/"driver/scf/sc16550/sc16550.c"], "sc16550"),
     ("rfm", "c", "fileman", "q9a_rfm_start",
-     [repo/"fileman/rfm/rfm.c"], "rfm"),
+     [repo/"manager/rfm/rfm.c"], "rfm"),
     ("dwio", "c", "driver", "q9a_dwio_start",
      [repo/"driver/remote/dwio/dwio.c"], "dwio"),
 ]
@@ -128,12 +128,12 @@ def build_native_shared_program(name, source, entry_source, banner=None, defines
     sources=[("start.o",here/"program_start.S",[]),
              (name+".o",source,list(defines)),
              ("entry.o",entry_source,[]),
-             ("runtime.o",repo/"kernel/kernel_common/native/programs/q9rt_native.c",[])]
+             ("runtime.o",repo/"lib/q9rt/q9rt_native.c",[])]
     objects=[]
     for obj_name,src,extra in sources:
         obj=folder/obj_name
         command=[cc,*program_flags,*extra,"-I"+str(here.parents[0]/"kernel_common/native"),
-                 "-I"+str(repo/"include"),"-I"+str(repo/"cmds/common"),"-c",str(src),"-o",str(obj)]
+                 "-I"+str(repo/"include"),"-I"+str(repo/"lib/q9rt"),"-c",str(src),"-o",str(obj)]
         if src == source and banner:
             command.insert(len(command)-4, '-DQ9_SYSTEM_BANNER="Q9 Operating System\\r\\nRV64"')
         subprocess.run(command,check=True)
@@ -163,7 +163,7 @@ def build_shared_shell():
              ("q9sh.o",repo/"cmds/q9sh/q9sh.c",
               ["-DQ9SH_Q9_RUNTIME","-DQ9SH_NO_NATIVE_MAIN",'-DQ9SH_PLATFORM_NAME="RV64"']),
              ("entry.o",repo/"kernel/kernel_common/native/programs/q9sh_entry.c",[]),
-             ("runtime.o",repo/"kernel/kernel_common/native/programs/q9rt_native.c",[]),
+             ("runtime.o",repo/"lib/q9rt/q9rt_native.c",[]),
              ("param.o",repo/"cmds/lib/q9param.c",[])]
     objects=[]
     for obj_name,source,defines in sources:

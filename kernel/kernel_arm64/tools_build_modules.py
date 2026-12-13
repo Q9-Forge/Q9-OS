@@ -57,10 +57,23 @@ subprocess.run([cc, *flags, '-c', str(here/'programs/system_start.S'), '-o', str
 runtime_obj = folder/'tools_runtime.o'
 port_flags = ['-D__Q9_NATIVE64__=1', '-I'+str(tools_root/'ports/common/include'), '-I'+str(here)]
 subprocess.run([cc, *flags, *port_flags, '-c', str(port/'native_runtime.c'), '-o', str(runtime_obj)], check=True)
-common_programs = here.parents[1]/'cmds/common/programs'
+# Link the same service wrappers into sysgo, q9sh and merge.
+q9rt = here.parents[1]/'lib/q9rt'
+runtime = folder/'q9rt_native.o'
+subprocess.run([cc, *flags, '-I'+str(here), '-I'+str(here.parents[1]/'include'),
+                '-c', str(q9rt/'q9rt_native.c'), '-o', str(runtime)], check=True)
+power_operations = {'halt':0, 'reboot':1, 'update':2, 'usbstat':3, 'sdinfo':4}
+native_sources = {name: tools_root/'SYSTEM'/name/(name+'.c')
+                  for name in ('display','window','gplist','usbinstall','wgfx','gfxbench','play','volume')}
+native_sources.update({name: tools_root/'UNIX'/name/(name+'.c') for name in ('version','uptime')})
+native_sources.update(dict.fromkeys(power_operations, tools_root/'SYSTEM/power/power.c'))
+diagnostics = here.parents[1]/'cmds/common/programs/commands.c'
 for name, command in programs:
     if not re.fullmatch('[a-z][a-z0-9]*', name): raise SystemExit('module names must be lowercase')
-    source = here.parents[1]/'driver/timer/tkvirt/tkvirt.c' if name in ('tkvirt','tkbcm') else tools_root/tool_manifest[name]['source'] if name in canonical else common_programs/'commands.c'
+    source = native_sources.get(name)
+    if name in ('probe','fault'): source = diagnostics
+    if name in canonical: source = tools_root/tool_manifest[name]['source']
+    if name in ('tkvirt','tkbcm'): source = here.parents[1]/'driver/timer/tkvirt/tkvirt.c'
     obj, elf, image, module = [folder / (name + ext) for ext in ['.o', '.elf', '.bin', '.mod']]
     if name == 'pipeman': source = here.parents[1]/'manager/pipe/pipe_common/pipe.c'
     if name == 'platform': source = here.parents[1]/'driver/system'/('pi400' if pi400 else 'virt')/'platform.c'
@@ -69,15 +82,14 @@ for name, command in programs:
     if name == 'scf': source = here.parents[1]/'manager/scf/scf_common/native.c'
     if name in ('scpl011','scpicns'): source = here.parents[1]/'driver/scf/scpicns/scpicns.c' if pi400 else here.parents[1]/'driver/scf/scpl011/scpl011.c'
     if name == 'dwio': source = here.parents[1]/'driver/remote/dwio/dwio.c'
-    if name == 'rfm': source = here.parents[1]/'fileman/rfm/rfm.c'
-    if name == 'dhfmgr': source = here.parents[1]/'fileman/dhf/dhfmgr.c'
+    if name == 'rfm': source = here.parents[1]/'manager/rfm/rfm.c'
+    if name == 'dhfmgr': source = here.parents[1]/'manager/dhf/dhfmgr.c'
     if name == 'dhfdrv': source = here.parents[1]/'driver/remote/dhf/dhfdrv.c'
-    if name in ('sysgo','merge'): source = here.parents[1]/'cmds/common'/(name+'.c')
+    if name == 'sysgo': source = here.parents[1]/'cmds/common/sysgo.c'
+    if name == 'merge': source = tools_root/'SYSTEM/merge/merge.c'
     if name == 'q9sh': source = here.parents[1]/'cmds/q9sh/q9sh.c'
     if name == 'optcheck': source = here/'tests/modules/optcheck.c'
     if name == 'scfcheck': source = here/'tests/modules/scfcheck.c'
-    if name in ('display','window','gplist','usbinstall','wgfx','gfxbench','play','volume'):
-        source = common_programs/(name+'.c')
     if name == 'rfmcheck': source = here/'tests/modules/rfmcheck.c'
     if name in ('diskhello','diskother'): source = here/'tests/modules/diskhello.c'
     if name=='pipecheck': source=here/'tests/modules/pipecheck.c'
@@ -87,12 +99,15 @@ for name, command in programs:
     if name == 'q9sh':
         # Native I$Create uses separate owner, group and public permission nibbles.
         extra = ['-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/lib'), '-DQ9SH_FILE_ATTR=0x333', '-DQ9SH_Q9_RUNTIME', '-DQ9SH_NO_NATIVE_MAIN', '-DQ9SH_PLATFORM_NAME="ARM64"']
-    if source.parent == common_programs:
+    if source is None: raise SystemExit('Missing command source for '+name)
+    if source == diagnostics or name in native_sources:
         extra = ['-I'+str(here.parent/'kernel_common/native')]
+    if name in power_operations: extra.append('-DQ9_POWER_OPERATION='+str(power_operations[name]))
+    if name in ('version','uptime'): extra.append('-DQ9_NATIVE_PROGRAM')
     if name == 'usbinstall': extra += ['-DQ9_INSTALL_IMAGE="q9pi400.img"']
-    if name == 'merge': extra = ['-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/common')]
+    if name == 'merge': extra = ['-I'+str(here.parents[1]/'include'), '-I'+str(q9rt)]
     if name == 'sysgo':
-        extra = ['-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/common'), '-DQ9_SYSTEM_BANNER="Q9 Operating System\\r\\nARM64"']
+        extra = ['-I'+str(here.parents[1]/'include'), '-I'+str(q9rt), '-DQ9_SYSTEM_BANNER="Q9 Operating System\\r\\nARM64"']
         if pi400:
             extra.append('-DQ9_STARTUP_PATH="/dd/startup"')
     subprocess.run([cc, *[f for f in flags if name!='debugfp' or f!='-mgeneral-regs-only'], *extra, *(['-Wno-deprecated-non-prototype'] if name=='iso2kr' else []), '-DQ9A_COMMAND='+str(command), '-c', str(source), '-o', str(obj)], check=True)
@@ -116,19 +131,13 @@ for name, command in programs:
         linked += [startup, runtime_obj]
     if name == 'q9sh':
         native = folder/'q9sh_entry.o'
-        runtime = folder/'q9rt_native.o'
         params = folder/'q9param.o'
         subprocess.run([cc, *flags, '-I'+str(here), '-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/lib'), '-c',
                         str(here.parent/'kernel_common/native/programs/q9sh_entry.c'), '-o', str(native)], check=True)
-        subprocess.run([cc, *flags, '-I'+str(here), '-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/common'), '-c',
-                        str(here.parent/'kernel_common/native/programs/q9rt_native.c'), '-o', str(runtime)], check=True)
         subprocess.run([cc, *flags, '-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/lib'), '-c',
                         str(here.parents[1]/'cmds/lib/q9param.c'), '-o', str(params)], check=True)
         linked += [native, runtime, params]
     if name in ('sysgo','merge'):
-        runtime = folder/'q9rt_native.o'
-        subprocess.run([cc, *flags, '-I'+str(here), '-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/common'), '-c',
-                        str(here.parent/'kernel_common/native/programs/q9rt_native.c'), '-o', str(runtime)], check=True)
         linked.append(runtime)
     if name == 'sysgo':
         entry = folder/'sysgo_entry.o'

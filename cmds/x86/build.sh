@@ -25,6 +25,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 kernel=$repo/kernel/kernel_x86
 common=$repo/cmds/common
+tools=${Q9_TOOLS_ROOT:-"$repo/../Q9-Tools"}
 OUT=${OUT:-$here/build}
 [ -d /opt/homebrew/bin ] && PATH="/opt/homebrew/bin:$PATH"
 [ -d /opt/homebrew/opt/llvm/bin ] && PATH="$PATH:/opt/homebrew/opt/llvm/bin"
@@ -42,14 +43,14 @@ mkdir -p "$OUT"
 target="--target=i386-unknown-none-elf -march=i386"
 cflags="$target -std=c11 -O2 -ffreestanding -fpie -fvisibility=hidden -fno-jump-tables \
 -fno-stack-protector -fno-asynchronous-unwind-tables -fno-strict-aliasing -mgeneral-regs-only \
--Wall -Wextra -Werror -DQ9_PLATFORM_NAME=\"x86\" -I$here -I$common -I$repo/include -I$kernel -I$kernel/../kernel_common"
+-Wall -Wextra -Werror -DQ9_PLATFORM_NAME=\"x86\" -I$here -I$repo/lib/q9rt -I$repo/include -I$kernel -I$kernel/../kernel_common"
 
 if [ ! -x "$OUT/q9x86_modfix" ]; then
     "$HOSTCC" -std=c11 -DQ9X_HOSTED -I"$kernel" -I"$kernel/../kernel_common" "$kernel/../kernel_common/modfix.c" "$kernel/../kernel_common/q9k_module.c" \
         -o "$OUT/q9x86_modfix"
 fi
 
-"$cc" $cflags -c "$common/q9rt.c" -o "$OUT/q9rt.o"
+"$cc" $cflags -c "$repo/lib/q9rt/q9rt.c" -o "$OUT/q9rt.o"
 
 build_prog() {
     name=$1
@@ -66,7 +67,7 @@ build_prog() {
             -DQ9SH_PLATFORM_NAME=\"x86\" -c "$repo/cmds/q9sh/q9sh.c" -o "$OUT/q9sh.o"
         "$cc" $cflags -c "$repo/cmds/lib/q9param.c" -o "$OUT/q9param.o"
     else
-        "$cc" $cflags -c "$here/$src" -o "$OUT/${name}.o"
+        "$cc" $cflags -c "$src" -o "$OUT/${name}.o"
     fi
     if [ "$name" = q9sh ]; then
         "$LD" -m elf_i386 -static -T "$here/q9prog_x86.ld" --emit-relocs \
@@ -89,14 +90,14 @@ if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
     if [ "${Q9X_RECOVERY_ONLY:-0}" = 1 ]; then
         cflags="$cflags -DQ9_RECOVERY_ONLY"
     fi
-    build_prog ddsync ../common/ddsync.c 4202496 16384
-    build_prog merge ../common/merge.c 256 8192
-    build_prog q9format ../common/q9format.c 256 8192
-    build_prog diskinfo ../common/diskinfo.c 256 16384
+    build_prog ddsync "$tools/SYSTEM/ddsync/ddsync.c" 4202496 16384
+    build_prog merge "$tools/SYSTEM/merge/merge.c" 256 8192
+    build_prog q9format "$tools/SYSTEM/q9format/q9format.c" 256 8192
+    build_prog diskinfo "$tools/SYSTEM/diskinfo/diskinfo.c" 256 16384
 fi
-build_prog sysgo  ../common/sysgo.c  256  8192
+build_prog sysgo  "$common/sysgo.c"  256  8192
 build_prog q9sh   shared       8192 8192
-build_prog login  ../common/login.c  256  4096
-build_prog tsmon  ../common/tsmon.c  256  4096
+build_prog login  "$common/login.c"  256  4096
+build_prog tsmon  "$common/tsmon.c"  256  4096
 
 CC="$cc" LD="$LD" python3 "$here/build_tools.py" "$OUT"

@@ -24,7 +24,7 @@ Shared IOMan path assignment and inheritance live in
 `ioman/ioman_common/paths.h`. Both SCF bindings use
 `manager/scf/scf_common/stream.h` for byte transfer, editing and output.
 Waiting, interrupts and partial record storage stay with each binding.
-Shared window commands live in `cmds/common/programs/`. The Pi and PC
+Shared window commands live in `Q9-Tools/SYSTEM/`. The Pi and PC
 builders select demos from `tools/image/common/windows/`. The packaging
 helpers in `tools/image/common/procedures.py` write CR-terminated records.
 

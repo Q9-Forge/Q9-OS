@@ -95,4 +95,4 @@ The Pi 400's `/term` descriptor binds `usbhost` as console input, `vidpi` as out
 - Pi 400 USB module build composition: `kernel/kernel_arm64/tools_build_drivers.py`
 - Native block operations and USB service ABI: `kernel/kernel_arm64/drivers/native.h`
 - ARM64 block descriptor format: `kernel/kernel_arm64/device_descriptor.py`
-- x86 RBF/ATA pairing: `driver/rbf/ata_x86/` and `manager/rbf/rbf_common/`
+- x86 RBF/ATA pairing: `driver/block/ata/x86/` and `manager/rbf/rbf_common/`

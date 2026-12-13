@@ -1,8 +1,8 @@
 /* Read-only SD boot adapter. Reuses the native Pi SD controller implementation;
  * it has its own bootstrap instance and requires no running kernel or IOMan. */
 #include "../drivers/native.h"
-#include "../../../fileman/fatfm/vendor/ff.h"
-#include "../../../fileman/fatfm/vendor/diskio.h"
+#include "../../../manager/fatfm/vendor/ff.h"
+#include "../../../manager/fatfm/vendor/diskio.h"
 #include "../boot_info.h"
 #include "../module_bytes.h"
 extern int q9_pi_mailbox(volatile uint32_t *);

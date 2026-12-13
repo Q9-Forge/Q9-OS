@@ -964,7 +964,7 @@ static uint32_t svc_attach(Q9IOX_State *st, uint8_t *block, uint8_t *proc)
     if (name[0] == Q9_PATH_DELIM)
         ++name;
     len = name_length(name);
-    error = q9iox_attach(st, name, len, q9_getle16(block, Q9_IO_ATTACH_MODE), q9_getle32(proc, OD_ID),
+    error = q9iox_hold(st, name, len, q9_getle16(block, Q9_IO_ATTACH_MODE), q9_getle32(proc, OD_ID),
                          &dev);
     if (resolved != 0)
         q9iox_free(resolved, q9iox_strlen(resolved) + 1U);

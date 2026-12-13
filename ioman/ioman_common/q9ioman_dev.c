@@ -253,6 +253,32 @@ static uint32_t fm_attach(Q9_DevList *dev, uint16_t mode)
     return q9iox_fm_call(dev, Q9_FM_ATTACH, block, dev);
 }
 
+static Q9_DevList *find_device(Q9IOX_State *st, const char *name, uint32_t len)
+{
+    for (Q9_DevList *d = st->devices; d != 0; d = d->next)
+        if (name_equal(name, len, module_name(d->desc_module)))
+            return d;
+    return 0;
+}
+
+// A reference beyond the open paths is an explicit device hold. Resolve
+// lookup and ensure here so applications never inspect device table memory.
+uint32_t q9iox_hold(Q9IOX_State *st, const char *name, uint32_t len, uint16_t mode,
+                    uint32_t me, Q9_DevList **dev)
+{
+    if (mode == Q9_IO_ATTACH_LOOKUP || mode == Q9_IO_ATTACH_ENSURE) {
+        Q9_DevList *d = find_device(st, name, len);
+        if (d && d->intended_users > d->use_count) {
+            *dev = d;
+            return ERR_OK;
+        }
+        if (mode == Q9_IO_ATTACH_LOOKUP)
+            return ERR_MNF;
+        mode = 3U;  // read/write
+    }
+    return q9iox_attach(st, name, len, mode, me, dev);
+}
+
 //-------------------------------------------------------------------------------------------------
 // Function:     q9iox_attach
 // Description:  Find an attached device by its descriptor name or attach it: link the device
@@ -279,19 +305,17 @@ uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t 
     void *block_start;
     uint32_t error;
 
-    for (d = st->devices; d != 0; d = d->next) {
-        if (name_equal(name, len, module_name(d->desc_module))) {
-            // Known device: one more user, and the file manager sees the attach again.
-            ++d->intended_users;
-            d->cur_process = me;
-            error = fm_attach(d, mode);
-            if (error != ERR_OK) {
-                --d->intended_users;
-                return error;
-            }
-            *dev = d;
-            return ERR_OK;
+    d = find_device(st, name, len);
+    if (d != 0) {
+        ++d->intended_users;
+        d->cur_process = me;
+        error = fm_attach(d, mode);
+        if (error != ERR_OK) {
+            --d->intended_users;
+            return error;
         }
+        *dev = d;
+        return ERR_OK;
     }
     if (len == 0U || len > NAME_MAX)
         return ERR_MNF;

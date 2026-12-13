@@ -71,12 +71,12 @@ Q9M_KERNEL_VARIANT=$VARIANT Q9M_BOOT=sysgo Q9M_TRACEBOOT=${Q9M_TRACEBOOT:-0} \
 echo "I/O modules"
 [ -f "$Q9_IOMAN" ] || die "I/O manager missing: $Q9_IOMAN (make -C ioman module Q9_SDK=...)"
 for m in manager/scf:scf manager/rbf:rbf manager/pipe:pipeman driver/scf/sc68681:sc68681 \
-         driver/scf/null:null driver/rbf/qata:qata; do
+         driver/scf/null:null driver/block/qata:qata; do
     d=${m%%:*}; n=${m#*:}
     OUT="$W/mod" sh "$ROOT/$d/build.sh" >> "$W/mod.log" 2>&1 || { tail -5 "$W/mod.log"; die "build $d"; }
     [ -f "$W/mod/$n" ] || die "module $n missing after $d/build.sh"
 done
-OUT="$W/cmds" sh "$ROOT/cmds/build.sh" > "$W/cmds.log" 2>&1 || { tail -5 "$W/cmds.log"; die "cmds"; }
+Q9_TOOLS_ROOT="${Q9_TOOLS_ROOT:-$Q9_TOOLS}" OUT="$W/cmds" sh "$ROOT/cmds/build.sh" > "$W/cmds.log" 2>&1 || { tail -5 "$W/cmds.log"; die "cmds"; }
 
 echo "configuration modules"
 MK="python3 $ROOT/tools/mkmod.py"
@@ -98,7 +98,7 @@ BOOT=(
   "$W/mod/rbf:manager/rbf"
   "$W/mod/pipeman:manager/pipe"
   "$W/mod/sc68681:driver/scf/sc68681"
-  "$W/mod/qata:driver/rbf/qata"
+  "$W/mod/qata:driver/block/qata"
   "$W/mod/null:driver/scf/null"
   "$W/term:tools/mkmod.py scf"
   "$W/pipe:tools/mkmod.py pipe"
