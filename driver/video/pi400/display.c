@@ -59,23 +59,18 @@ void q9_pi_video_put(unsigned char c)
 #include "../common/window_display.h"
 int64_t q9a_driver_dispatch(void *data,uint64_t operation,uintptr_t a,uintptr_t b)
 {
-    (void)data;(void)b;
+    (void)data;
     switch(operation) {
     case Q9D_START:
         if(!a || ((const struct q9a_driver_services *)a)->abi!=Q9A_DRIVER_ABI) return -1;
         services=*(const struct q9a_driver_services *)a;
         if(!services.mailbox) return -1;
         q9_pi_video_init();return screen.pixels?0:-1;
-    case Q9D_GRID:
-        if (!grid_cols && screen.pixels) q9_fb_cursor(&screen,0);
-        return grid(a);
-    case Q9D_VIEWPORT: return (cell_height << 16) | cell_width;
-    case Q9D_POINTER: return b==sizeof(struct wm_pointer)?set_pointer((void *)a):-1;
-    case Q9D_RASTER: return b==sizeof(struct wm_raster)?raster((void *)a):-1;
-    case Q9D_BLIT: return b==sizeof(struct wm_span)?blit((void *)a):-1;
     case Q9D_WRITE: q9_pi_video_put((unsigned char)a);return 0;
     case Q9D_STOP: erase_pointer();q9_fb_cursor(&screen,0);return 0;
-    default:return -1;
+    default:
+        if (operation == Q9D_GRID && !grid_cols && screen.pixels) q9_fb_cursor(&screen,0);
+        return wm_display_op(operation, a, b);
     }
 }
 #endif

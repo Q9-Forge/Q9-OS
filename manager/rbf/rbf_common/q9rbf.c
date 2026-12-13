@@ -22,7 +22,7 @@
 
 #include "q9rbf.h"
 #include "q9endian.h"
-#include "q9iosvc_x86.h"
+#include "q9iosvc_32.h"
 #include "q9k_svcnum.h"
 
 #define MODE_READ       0x01U

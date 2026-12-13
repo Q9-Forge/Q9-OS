@@ -159,7 +159,7 @@ check() {
 # Step 1 checks (21)
 check "kernel banner"                           "Q9-OS x86 kernel"
 check "init module loaded"                      "Q9X: init module: Q9-OS x86 pure Q9 system"
-check "ioman_x86 started"                       "Q9X: system module 'ioman' started"
+check "ioman started"                       "Q9X: system module 'ioman' started"
 check "sysgo started as process 2"              "Q9X: starting 'sysgo' as process 2"
 check "q9sh interactive banner"                 "Q9-OS/x86 q9sh ready"
 check "q9sh built-in ver"                       "Q9-OS q9sh (shared shell)"

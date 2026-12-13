@@ -4,7 +4,7 @@
 #include "q9x86_svcnum.h"
 #include "pc_video.h"
 #include "q9driver.h"
-#include "../../video/winman/window.h"
+#include "../../video/winman/defaults.h"
 
 extern unsigned pc_kcall(void *);
 static struct {
@@ -22,24 +22,14 @@ typedef struct {
 static Console keyboard;
 static struct q9a_driver_instance usb;
 
-static uint8_t input(uint16_t port)
-{
-    uint8_t value;
-    __asm__ volatile("inb %1,%0" : "=a"(value) : "Nd"(port));
-    return value;
-}
-
-static void output(uint16_t port, uint8_t value)
-{
-    __asm__ volatile("outb %0,%1" :: "a"(value), "Nd"(port));
-}
+#include "port_io.h"
 
 static void cursor(unsigned pos)
 {
-    output(0x3d4, 14);
-    output(0x3d5, pos >> 8);
-    output(0x3d4, 15);
-    output(0x3d5, pos);
+    outb(0x3d4, 14);
+    outb(0x3d5, pos >> 8);
+    outb(0x3d4, 15);
+    outb(0x3d5, pos);
 }
 
 static void clear_from(unsigned offset)
@@ -215,9 +205,9 @@ static int get_key(void)
         return ch;
     }
     for (unsigned n = 0; n < 16; ++n) {
-        uint8_t status = input(0x64);
+        uint8_t status = inb(0x64);
         if ((status & 0x21) != 1) break;
-        uint8_t byte = input(0x60);
+        uint8_t byte = inb(0x60);
         if (!(status & 0xc0)) {
             unsigned key = decode(&keyboard, byte);
             if (key) return key;
@@ -230,17 +220,12 @@ static int64_t physical(void *ctx, uint64_t op, uintptr_t a, uintptr_t b)
 {
     (void)ctx;
     switch (op) {
-    case Q9D_GRID: return grid(a);
-    case Q9D_VIEWPORT: return (cell_height << 16) | cell_width;
-    case Q9D_BLIT: return b == sizeof(struct wm_span) ? blit((void *)a) : -1;
-    case Q9D_RASTER: return b == sizeof(struct wm_raster) ? raster((void *)a) : -1;
-    case Q9D_POINTER: return b == sizeof(struct wm_pointer) ? set_pointer((void *)a) : -1;
     case Q9D_MOUSE: return q9a_driver_call(&usb, Q9D_MOUSE, 0, 0);
     case Q9D_READ: {
         int key = get_key();
         return key < 0 ? q9a_driver_call(&usb, Q9D_READ, 0, 0) : key;
     }
-    default: return -1;
+    default: return wm_display_op(op, a, b);
     }
 }
 
@@ -301,16 +286,7 @@ uint32_t pc_init(void *globals, Q9_DevList *dev)
         if (start_manager(&console)) return 221;
     }
     unsigned id = dev->unit;
-    struct q9a_window_defaults defaults = {2, 0, 0, 80, 24, 15, 0, 11, 0, 0xcc01};
-    if (id >= 4) {
-        unsigned column = id % WM_ACROSS, row = id / WM_ACROSS;
-        defaults = (struct q9a_window_defaults){255, column * 16, row * 4,
-            60, 26, 15, id % 7 + 1, 11, 0, 0xcc01};
-    } else if (id) {
-        static const uint8_t backgrounds[] = {0, 1, 5, 3};
-        defaults = (struct q9a_window_defaults){255, 16 * id, 5 * id,
-            76, 28, 15, backgrounds[id], 11, 0, 0xcc01};
-    }
+    struct q9a_window_defaults defaults = wm_overlapping(id);
     if (wm(Q9D_WINDOW_DEFAULTS, (uintptr_t)&defaults, id)) {
         if (!attached) stop_manager();
         return 225;

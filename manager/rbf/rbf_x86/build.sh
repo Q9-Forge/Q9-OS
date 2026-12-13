@@ -19,7 +19,7 @@
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
-kernel=$repo/kernel/kernel_x86
+kernel=$repo/kernel/ports/x86
 common=$repo/manager/rbf/rbf_common
 OUT=${OUT:-$here/build}
 [ -d /opt/homebrew/bin ] && PATH="/opt/homebrew/bin:$PATH"
@@ -38,7 +38,7 @@ mkdir -p "$OUT"
 target="--target=i386-unknown-none-elf -march=i386"
 cflags="$target -std=c11 -O2 -ffreestanding -fpie -fvisibility=hidden -fno-jump-tables \
 -fno-stack-protector -fno-asynchronous-unwind-tables -fno-strict-aliasing -mgeneral-regs-only \
--Wall -Wextra -Werror -I$here -I$common -I$repo/include -I$kernel -I$kernel/../kernel_common"
+-Wall -Wextra -Werror -I$here -I$common -I$repo/include -I$kernel -I$repo/kernel/core -I$repo/kernel/paramblock"
 
 "$cc" $target -I"$here" -I"$common" -I"$repo/include" -c "$here/q9rbf_x86_entry.S" -o "$OUT/entry.o"
 "$cc" $cflags -c "$common/q9rbf.c" -o "$OUT/q9rbf.o"
@@ -52,7 +52,7 @@ fi
 llvm-objcopy -O binary --only-section=.text "$OUT/rbf.elf" "$OUT/rbf"
 
 if [ ! -x "$OUT/q9x86_modfix" ]; then
-    "$HOSTCC" -std=c11 -DQ9X_HOSTED -I"$kernel" -I"$kernel/../kernel_common" "$kernel/../kernel_common/modfix.c" "$kernel/../kernel_common/q9k_module.c" \
+    "$HOSTCC" -std=c11 -DQ9X_HOSTED -I"$kernel" -I"$repo/kernel/core" -I"$repo/kernel/paramblock" "$repo/tools/q9build/modfix.c" "$repo/kernel/core/q9k_module.c" \
         -o "$OUT/q9x86_modfix"
 fi
 "$OUT/q9x86_modfix" "$OUT/rbf"

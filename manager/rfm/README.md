@@ -16,11 +16,11 @@ only a final close releases the corresponding wire handle.
 From Q9-OS:
 
 ```sh
-sh kernel/kernel_arm64/run_rfm.sh
+sh kernel/ports/arm64/run_rfm.sh
 ```
 
 The launcher starts the sibling Swift DriveWire release server and connects
-QEMU. Default host files are under `kernel/kernel_arm64/build/rfm-share/DD`.
+QEMU. Default host files are under `kernel/ports/arm64/build/rfm-share/DD`.
 Pass another share directory containing `DD`, or set `Q9A_DRIVEWIRE_SERVER`
 and `Q9A_DRIVEWIRE_PORT`. Rebuild the server from `DriveWire/swift` with
 `swift build -c release` when updating protocol support.
@@ -77,7 +77,7 @@ and additional file services remain future work.
 
 ## Verification
 
-`python3 kernel/kernel_arm64/tests/rfm_test.py` builds and exercises the actual
+`python3 kernel/ports/arm64/tests/rfm_test.py` builds and exercises the actual
 QEMU guest against the Swift server. It checks binary reads, EOF/errors,
 metadata, directories, path inheritance and duplication, exclusive access,
 execute permissions, creation, deletion, shell redirection, timeout recovery

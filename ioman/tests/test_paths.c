@@ -1,5 +1,5 @@
 /* Local path policy shared by the service block and native request bindings. */
-#include "../ioman_common/paths.h"
+#include "../core/paths.h"
 #include <assert.h>
 #include <string.h>
 

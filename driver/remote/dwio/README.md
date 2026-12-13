@@ -32,9 +32,9 @@ file name case when translating the guest prefix to that host prefix.
 From Q9-OS:
 
 ```sh
-sh kernel/kernel_arm64/run_rfm.sh
-python3 kernel/kernel_arm64/tests/rfm_test.py
-python3 kernel/kernel_arm64/tests/remote_attachment_test.py
+sh kernel/ports/arm64/run_rfm.sh
+python3 kernel/ports/arm64/tests/rfm_test.py
+python3 kernel/ports/arm64/tests/remote_attachment_test.py
 ```
 
 Use `mdir -e`, `ident -m dd` and `dump -m dd` to inspect the components.

@@ -48,7 +48,7 @@ Each channel occupies two bytes, left first. A full queue returns -246
 without consuming bytes. Sleep for a tick (F$Sleep argument 2) before retrying.
 Close releases the path and lets buffered data play out.
 
-The following scalar status codes are in `kernel/kernel_common/native/sound.h`.
+The following scalar status codes are in `kernel/native/sound.h`.
 Pass the code in x1 and the set value in x2. I$GetStt returns the value in x0.
 
 | Code | Access | Meaning |
@@ -93,7 +93,7 @@ It accepts blocks without real-time pacing. No USB audio driver is provided.
 
 ## Verification
 
-From kernel/kernel_arm64 run
+From kernel/ports/arm64 run
 
 ```sh
 Q9A_BOARD=pi400 Q9A_BOOT_SOURCE=sd sh build.sh "$PWD/build/pi400-sound"

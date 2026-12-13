@@ -1,7 +1,7 @@
 // Convert the firmware map to sorted, nonoverlapping Multiboot RAM ranges.
 // A reserved entry always overrides overlapping RAM, regardless of order.
 #include "e820.h"
-#include "../../../kernel/kernel_common/boot_memory.h"
+#include "../../../kernel/core/boot_memory.h"
 
 #define LOW 0x100000U
 #define HIGH 0xfffff000U  // exclusive end representable by the 32-bit loader

@@ -1,18 +1,23 @@
-# include
+# Gemeinsame Q9-Schnittstellen
 
-Schnittstellen-Definitionen des Q9-Systems, die Kernel, I/O-Manager,
-Dateimanager und Treiber gemeinsam benutzen. Eine Datei je CPU, wo Layouts
-oder Nummern abweichen; die Namen sind auf jeder CPU gleich.
+[English](README.md)
 
-English version: [README.md](README.md)
+Die Wahl der Header richtet sich nach der Schnittstelle des Moduls.
+Die Dateien mit der Endung `_32.h` beschreiben die gemeinsame 32-Bit-ABI
+mit Parameterblöcken für x86 und ESP32. Beide Plattformen prüfen die
+Feldpositionen beim Übersetzen. Das Synchronwort hängt von der Plattform ab.
 
-| Datei | Inhalt |
-|---|---|
-| `q9module_x86.h` | Modulkopf aller Module, Modultypen, Sprachen, Attribute, Zugriffsrechte, Konstanten der Kopfprüfung |
-| `q9io_x86.h` | I/O-Schnittstelle für 32-Bit-x86: Gerätetypen, Gerätedeskriptor-Teil, Geräteeintrag, Pfaddeskriptor-Kopf, I/O-Prozessdeskriptor, Alias-Liste, Interrupt-Polling-Eintrag |
-| `q9fman_x86.h` | Dispatch-Tabelle eines Dateimanagers (Reihenfolge der 16 Einstiege) |
-| `q9iosvc_x86.h` | Nummern der I/O-Dienste (128–167) und ihre Parameterblöcke, auf 2 Byte gepackt: Offsets und Strukturen |
+| Header | Schnittstelle |
+| --- | --- |
+| [q9module_32.h](q9module_32.h) | Modulkopf, Typ, Attribute, Zugriff und Prüffelder |
+| [q9io_32.h](q9io_32.h) | Gerätedeskriptoren, Gerätetabelle, Pfade und Prozess-I/O |
+| [q9fman_32.h](q9fman_32.h) | Reihenfolge der Einsprünge in den Dateimanager |
+| [q9iosvc_32.h](q9iosvc_32.h) | Dienstnummern und auf zwei Byte gepackte Parameterblöcke |
+| [q9io_abi.h](q9io_abi.h) | Gemeinsame Operationscodes und Ergebnisse mit fester Feldbreite |
+| [q9driver.h](q9driver.h) | Treiberinstanzen, Dienste und Operationen |
+| [q9char.h](q9char.h) | Start, Rückrufe und Lebensdauer der Zeichentreiber |
+| [q9block.h](q9block.h) | Anbindung eines Blockgeräts an eine Treiberinstanz |
+| [q9scf_native.h](q9scf_native.h) | Native SCF-Dateioperationen auf ARM64 und RV64 |
+| [q9scfdrv.h](q9scfdrv.h), [q9rbfdrv.h](q9rbfdrv.h) | 32-Bit-Sprungtabellen für Zeichen- und Blocktreiber |
 
-Layouts und Nummern gehören zur Q9-Schnittstelle: bestehende Programme und
-Module hängen davon ab, sie dürfen sich nicht ändern. `q9io_x86.h` prüft
-jeden Offset beim Übersetzen (C11, Ziel i386).
+[IOMan](../ioman/README_de.md) beschreibt die Zuordnung zu den Plattformen.

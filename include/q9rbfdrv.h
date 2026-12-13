@@ -21,7 +21,7 @@
 #define Q9RBFDRV_H
 
 #include <stdint.h>
-#include "q9io_x86.h"
+#include "q9io_32.h"
 #include "q9driver.h"
 #include "q9media.h"
 

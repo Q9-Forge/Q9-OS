@@ -1,9 +1,9 @@
 /* Service-block translation. The filesystem and file jobs are shared with native Q9. */
 #include "q9rbfdrv.h"
-#include "q9fman_x86.h"
-#include "q9iosvc_x86.h"
+#include "q9fman_32.h"
+#include "q9iosvc_32.h"
 #include "q9endian.h"
-#include "../../../ioman/ioman_common/paths.h"
+#include "../../../ioman/core/paths.h"
 #include "../fatfm.c"
 
 extern uint32_t fat_initcall(void *, void *);

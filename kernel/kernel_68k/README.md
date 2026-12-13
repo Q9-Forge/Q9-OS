@@ -77,7 +77,7 @@ that are byte identical, apart from equal-length text changes (English messages,
 - **Text changes:** some outputs of the kernel and the test programs are English now (e.g.
   "Hello from Q9-OS", the `trace` messages and names `Q$...`); scripts outside this folder that look
   for the old texts must be adapted.
-- **Candidates for `kernel_common/`** (parts with an x86 counterpart; decided together, until then
+- **Candidates for `core/`** (parts with an x86 counterpart; decided together, until then
   they stay here):
 
 | 68k part | Task | x86 counterpart |

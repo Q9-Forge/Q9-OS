@@ -39,7 +39,7 @@
 //   - Command lookup: module directory, execution directory, PATH; a file there that is no
 //     module, or a file in the data directory, is a procedure file and runs in a child q9sh
 //     (so chd and setenv in it do not reach the caller; profile does).
-//   - The environment comes from the parent's argument block (lib/q9param.c), found next to the
+//   - The environment comes from the parent's argument block (lib/q9rt/q9param.c), found next to the
 //     stack: the start code puts argv[0] right below the parameter area. The kernel is flat, so
 //     the search may read a little past the block without harm.
 //   - -x (abort on error) acts only when the input is not a terminal, i.e. in procedure files
@@ -48,11 +48,11 @@
 
 #ifdef Q9SH_Q9_RUNTIME
 #include "../../lib/q9rt/q9rt.h"
-#include "../../kernel/kernel_common/module_format.h"
+#include "../../kernel/core/module_format.h"
 extern long q9_mkparam(char *buf, long size, char *prog, char *args, char **env, long envc);
 typedef uint32_t q9sh_status_t;
 #else
-#include "../lib/q9os.h"
+#include "q9os.h"
 typedef long q9sh_status_t;
 #endif
 
@@ -1490,7 +1490,7 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
    there: its static state would put mutable data into the module, which the
    32-bit program format (x86, ESP32) does not allow. */
 #if UINTPTR_MAX > 0xFFFFFFFFu
-int32_t q9sh_native(const char *params, uint32_t size)
+int32_t q9_main_native(const char *params, uint32_t size)
 {
     static Q9SH_State state;
     return q9sh_start(&state, (const uint8_t *)params, size);

@@ -1,7 +1,7 @@
 /* Parameter-block binding. Only the service gate and tick stub are assembly. */
-#include "q9io_x86.h"
-#include "q9fman_x86.h"
-#include "q9iosvc_x86.h"
+#include "q9io_32.h"
+#include "q9fman_32.h"
+#include "q9iosvc_32.h"
 #include "q9endian.h"
 #include "q9errno.h"
 #include "q9k_port_api.h"

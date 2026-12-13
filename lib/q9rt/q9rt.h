@@ -63,7 +63,10 @@ typedef struct {
 // Low-level syscall entry (port syscall entry).
 uint32_t q9rt_syscall(void *block);
 
-// Entry point implemented by each Q9 user program.
+// Session entry points for native and parameter-block targets.
+#if UINTPTR_MAX > 0xFFFFFFFFu
+int32_t q9_main_native(const char *params, uint32_t size);
+#endif
 int32_t q9_main(void *state, const Q9X_ForkParam *fp);
 
 // ---- Q9 32-bit I/O and kernel service wrappers ----

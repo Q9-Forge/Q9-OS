@@ -6,7 +6,7 @@ creating processes. The scheduler keeps time between calls. An empty
 clock name leaves timekeeping entirely in software.
 
 The shared 32-bit RTC interface is defined in
-`kernel/kernel_common/q9k_rtc.h`. The four bytes before the entry point
+`kernel/paramblock/q9k_rtc.h`. The four bytes before the entry point
 identify the interface. The module returns a Q9 error or zero. Read
 returns seconds since 1970 through the supplied pointer. Write receives
 seconds from the privileged Q$Stime call. A failed write leaves the
@@ -22,7 +22,7 @@ operating systems see. Q9 does not change it just by booting.
 Run the simulated CMOS tests from the repository root.
 
 ```sh
-cc -std=c11 -O2 -Wall -Wextra -Werror -Iinclude -Ikernel/kernel_common \
+cc -std=c11 -O2 -Wall -Wextra -Werror -Iinclude -Ikernel/core \
     driver/rtc/pc_x86/test_rtcpc.c -o /tmp/test_rtcpc
 /tmp/test_rtcpc
 ```

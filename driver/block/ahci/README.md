@@ -1,8 +1,8 @@
 # AHCI block driver
 
-The portable engine in `common/ahci.c` has no CPU, bus discovery or OS service
+The portable engine in `ahci.c` has no CPU, bus discovery or OS service
 dependencies. A board supplies a zero-initialized `struct ahci` per SATA port,
-sets its unit number, and fills in `host` as described in `common/ahci.h`. The memory
+sets its unit number, and fills in `host` as described in `ahci.h`. The memory
 and bus address describe the same 8 KiB contiguous, 1 KiB-aligned DMA mapping.
 Use coherent memory or uncached memory for the live command list and received
 FIS area. The MMIO callbacks must perform ordered little-endian accesses.
@@ -14,7 +14,7 @@ Native Q9 targets can register `ahci_driver` with the instance as its state.
 Start or probe before requesting block info or reading a logical sector. Size
 the destination using the reported sector size. Stop before releasing memory.
 On a failed stop retain the mapping until the controller is quiescent.
-The service-block binding on PC uses the same engine and exposes geometry and
+The [service-block binding](rbahci.c) on PC uses the same engine and exposes geometry and
 64-bit sector reads through `Q9_SS_MEDIA` and `Q9_SS_SECTOR`. IOMan does
 not interpret partition tables. Raw-only devices reject normal file operations.
 
@@ -40,6 +40,6 @@ Run the simulated controller test from the repository root.
 
 ```sh
 cc -std=c11 -Iinclude -Wall -Wextra -Werror -fsanitize=address,undefined \
-    driver/block/ahci/common/ahci.c driver/block/ahci/tests/test_ahci.c -o /tmp/q9-test-ahci
+    driver/block/ahci/ahci.c driver/block/ahci/tests/test_ahci.c -o /tmp/q9-test-ahci
 /tmp/q9-test-ahci
 ```

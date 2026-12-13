@@ -1,5 +1,5 @@
 /* Independent text and graphics surfaces. Only the display backend touches pixels. */
-#include "window.h"
+#include "defaults.h"
 #include "../../../include/q9io_abi.h"
 #include "graphics.h"
 #include "../../../include/q9driver.h"
@@ -1115,9 +1115,8 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
             order[i] = i;
             w->ended = w->detached = i && config && config->attach_on_open;
             reset_palette(w);
-            w->initial = (struct q9a_window_defaults){
-                i ? 255 : 2, i & 1 ? cols / 2 : 0, i & 2 ? rows / 2 : 0,
-                i ? cols / 2 : 80, i ? rows / 2 : 24, 15, 0, 11, 0, 0xcc01};
+            w->initial = i ? wm_text_window(i & 1 ? cols / 2 : 0, i & 2 ? rows / 2 : 0,
+                                            cols / 2, rows / 2, 0) : wm_primary();
             w->scale = 1;
             w->gain=100;
             w->pointer = 0xcc01;

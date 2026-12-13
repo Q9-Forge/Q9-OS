@@ -105,7 +105,7 @@ BOOT=(
   "$W/nil:tools/mkmod.py scf (null driver)"
   "$W/dd:tools/mkdesc.py"
   "$W/c0:tools/mkdesc.py"
-  "$W/cmds/sysgo:cmds/sysgo"
+  "$W/cmds/sysgo:cmds/sysgo/68k"
 )
 : > "$W/boot"
 for e in "${BOOT[@]}"; do
@@ -211,7 +211,14 @@ put() {
     note "$2" "$1" "$3"
 }
 for p in q9sh tsmon login su tmode xmode mkdatmod; do
-    put "$W/cmds/$p" "CMDS/$p" "cmds/$p"
+    case "$p" in
+        q9sh)         source_dir=cmds/q9sh ;;
+        tsmon)        source_dir=cmds/tsmon/68k ;;
+        login|su)     source_dir=cmds/login/68k ;;
+        tmode|xmode)  source_dir=Q9-Tools/SYSTEM/tmode/68k ;;
+        mkdatmod)     source_dir=Q9-Tools/SYSTEM/mkdatmod ;;
+    esac
+    put "$W/cmds/$p" "CMDS/$p" "$source_dir"
 done
 for n in $TOOLS_OK; do
     put "$W/tools/$n" "CMDS/$n" "Q9-Tools/System/$n"

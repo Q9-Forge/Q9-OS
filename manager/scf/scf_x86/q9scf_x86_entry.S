@@ -3,7 +3,7 @@
 //
 // Description:  Assembler part of the x86 SCF file manager (module "scf"): Q9 module header,
 //               position-independent dispatch table setup in mod_entry, 16 file manager entry
-//               stubs following q9fman_x86.h calling convention, kernel call helper and driver
+//               stubs following q9fman_32.h calling convention, kernel call helper and driver
 //               initialization call helper.
 // Owner:        gud / afoe
 // Version:      0.10
@@ -54,7 +54,7 @@ mod_name:
 
 //-------------------------------------------------------------------------------------------------
 // Function:     mod_entry
-// Description:  File manager initialization called once by ioman_x86 (q9iox_initcall) with
+// Description:  File manager initialization called once by IOMan (q9iox_initcall) with
 //               EBX = fm_globals. Populates Q9_FmDispatch at offset 0 of fm_globals using
 //               position-independent runtime addresses of the 16 entry stubs.
 // Parameter:    EBX                              Q9SCFX_State *

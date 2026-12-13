@@ -1,20 +1,21 @@
-# Shells: q9sh, bash and the start parameters
+# Shells and startup parameters on 68K
 
-German version: [shells_de.md](shells_de.md)
+[Deutsch](shells_de.md)
 
-The Q9-System starts with two shells:
+All targets use [q9sh](../q9sh/q9sh.c). The argument block, Bash support and
+console selection described here apply to the [68K minimal image](../../tools/image/README.md).
 
-- **q9sh** (`cmds/q9sh/`): our shell for procedure files (`*` comments, `!` as pipe, built-in
-  `chd`/`chx`). Runs `SYS/startup` files in that syntax and every procedure file.
-- **bash 1.12**: the third-party 68k port of GNU bash 1.12 (N. Berzen, 1993, GPL), only as a
-  binary module in Q9-Tools (`System/bash_v1.12.10/bash`), unchanged. Account and console shell.
+- **q9sh** reads procedure files with `*` comments and `!` pipes.
+- **Bash 1.12** is an optional binary module (68K port by N. Berzen, 1993, GPL).
+  Set `Q9_BASH` to the module path when building the image.
+  Use `Q9_BASH=none` to keep q9sh as the console shell.
 
 ## Parameter block for programs (argv block)
 
 `Q$Fork` passes a parameter area. Plain programs (start code `q9_start` of qclib) read only the
 command line up to the first NUL or CR. bash starts correctly only with the **argv block**; the
 plain command-line form is broken in that port and ends at once with a stack overflow message
-(it is broken the same way on other kernels). `q9_mkparam()` in `cmds/lib/q9param.c` builds the
+(it is broken the same way on other kernels). `q9_mkparam()` in `lib/q9rt/q9param.c` builds the
 block; login, su, sysgo and q9sh start their children with it.
 
 The block has an even length and ends with a long zero. Offsets are relative to the start of
@@ -52,7 +53,7 @@ descriptor `nil` (SCF on the null driver).
 
 ## sysgo: which shell
 
-sysgo (`cmds/sysgo/`) checks whether the module `bash` is in memory or in the execution
+sysgo (`cmds/sysgo/68k/`) checks whether the module `bash` is in memory or in the execution
 directory:
 
 - `SYS/startup` runs through bash if its first character is `#`, otherwise through q9sh (as
@@ -91,7 +92,5 @@ Not done: wildcards (`*`, `?`); `#nK` and `^n` are accepted but not evaluated.
 
 ## Test scripts
 
-`cmds/q9sh/tests/scripts/` holds procedure files and a bash script that test redirection,
-abort behaviour (`-x`/`-nx`), environment inheritance, `profile` and a startup in
-procedure-file syntax. The runner that copies them into an image to `/dd/SCR` comes with the
-image tools.
+See the [shell test instructions](../q9sh/tests/scripts/README.md) for
+prerequisites and the command to run the 68K suite.

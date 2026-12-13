@@ -1,7 +1,7 @@
 # Contract kernel ↔ I/O manager ↔ file managers (x86) – draft
 
 This document defines how the x86 kernel, the I/O manager (IOMan) and the
-file managers work together. It is implemented in `ioman/ioman_common/`, with x86 entry code in `ioman/ioman_x86/`.
+file managers work together. It is implemented in `ioman/paramblock/`, with x86 entry code in `ioman/paramblock/`.
 **Status: draft for joint review.**
 
 German version: [contract_x86_de.md](contract_x86_de.md)
@@ -12,8 +12,8 @@ Every item has a status:
   the interface, with a reference
 - **open** – must be settled before the IOMan relies on it
 
-The data structures are in `include/q9io_x86.h`, `include/q9module_x86.h`
-and `include/q9fman_x86.h`.
+The data structures are in `include/q9io_32.h`, `include/q9module_32.h`
+and `include/q9fman_32.h`.
 
 ## 1. Starting the IOMan
 
@@ -38,7 +38,7 @@ and `include/q9fman_x86.h`.
 | `Q$Config` (166), extended path table | In both tables. Only code `IC_PATHSZ` (1): the parameter points to the number of local paths beyond the first 32. The IOMan sets up `Q9_IoProc.ext_path_table` for them (system memory, 4-byte entries; `ext_paths` = block size / 4 after the kernel's rounding, 33 → 36), copies the entries when it grows, and frees the table when the process ends. Same size: no change; smaller: `QErr$Param`; other code: `QErr$UnkSvc`. Local path numbers 32 … 31 + `ext_paths` are in the table; `Q$Open`/`Q$Dup` take the lowest free number, also there | fixed (`q9iocf`; given the value instead of a pointer, the existing IOMan reads a low address and reserves random sizes) |
 | `Q$TranPN`, `Q$CIOProc`, `Q$IODel` | `Q$TranPN`: the system path number of a local path of a process (`QErr$BPNum` when it is not open). `Q$CIOProc`: a copy of the I/O process descriptor of a process, at most the bytes wanted; process ID 0 is not the caller here (`QErr$IPrcID`, 0xE0). `Q$IODel`: `QErr$ModBsy` (0xD1) while a device uses the module as file manager, driver or descriptor. `Q$SGetSt` is `Q$GetStt` with a system path number | fixed (`q9iosv`, `q9iol t<n>`; the x86 kernel does not call `Q$IODel` so far) |
 | Path numbers in system state | callers in system state (privilege 0 in the code selector of the register frame; system modules, file managers, the kernel itself) use system path numbers: `Q$Open`/`Q$Create` return the number in the path table, read, write, status and `Q$Close` take it; `Q$Dup` returns the same number with one more image. User state: local numbers 0 … 31 from `Q9_IoProc.paths` | fixed (`q9iol` in system state: the existing IOMan returns path 1 there instead of 0, a child without inherited paths reaches it through that number) |
-| Parameter blocks | layout per service (`Q$Open`: name, mode, path returned …), packed to 2 bytes | fixed (`include/q9iosvc_x86.h` with field check; used by `ioman_x86`) |
+| Parameter blocks | layout per service (`Q$Open`: name, mode, path returned …), packed to 2 bytes | fixed (`include/q9iosvc_32.h` with field check; used by `ioman/paramblock/`) |
 
 ## 3. Processes
 
@@ -58,7 +58,7 @@ and `include/q9fman_x86.h`.
 | Path table | system-wide table of path descriptors, size from section 1 | fixed (principle), layout internal |
 | Sync words | `Q9_IoProc.sync` = `0x496F496F` ("IoIo", `Q9_IOPROC_SYNC`); the existing IOMan leaves `Q9_DevList.sync` at 0, so file managers do not rely on it | fixed (observed with `ioman`/`scf`) |
 | Locks | `Q9_DevList.lock` and `Q9_PathCom.lock` are 16-byte lock records like those of the kernel (`Q$CrLk` … `Q$RelLk`, 134–137); the owner at `+4` is a process ID (`Q9_Lock.owner` is `Q9_ProcessId`); the device uses the kernel lock in `lock_id`. The IOMan holds `Q9_PathCom.lock` during every file manager call on the path (open, create, `Q$ChgDir`, `Q$MakDir`, `Q$Delete`, read, write, status, close) with `Q$AcqLk`/`Q$RelLk`; a second process on the same path waits, also when the file manager sleeps inside the call. A lock the caller already holds (nested call) is neither taken again nor released. `Q9_PathCom.cur_process` names the caller and keeps that value afterwards. The IOMan does not take the device locks for path calls. The IOMan sets `Q9_PD_SYSTATE` in `Q9_PathCom.state` for every call by the state of the caller (SCF and rbf evaluate the bit). When a process ends while it sleeps inside a file manager call, `Q$IOExit` hands its path locks on first | fixed (`q9iol`: while the child waits in `ReadLn` the path lock belongs to the child, afterwards it is free; device locks free; both as with the existing IOMan, which also sleeps and wakes for it) |
-| Device descriptor | I/O part `Q9_DevDesc` at the `exec` offset of the descriptor; constants of file manager and driver follow | fixed (`q9io_x86.h`) |
+| Device descriptor | I/O part `Q9_DevDesc` at the `exec` offset of the descriptor; constants of file manager and driver follow | fixed (`q9io_32.h`) |
 | Static storage | the IOMan allocates the static storage of file manager, driver and logical unit (size `data` of the module) and fills it with `Q$InitData`; `fm_globals`/`drv_globals` = start of the block, `fm_static`/`drv_static`/`unit_static` = start + `share` of the module (for the file manager: its dispatch table); then the IOMan calls the `exec` entry of the file manager once (EBX = globals, no argument, EAX = 0 ready); the driver is initialised by the file manager in its attach entry. **Shared** are: the storage of the file manager by all devices of that file manager (set up and initialised with the first one), that of the driver by devices with the same driver at the same port, that of the logical unit by devices with the same driver, port and unit number; it is freed with the last of these devices. A descriptor without a driver name (`pipe`) has no driver | fixed (milestone 2 with `rbf`/`ram`; sharing observed with the existing IOMan: `spf` shared for `ip0`/`spne0`, `scf` for `t1`/`t2`, `sc16550` not for `t1`/`t2` (other ports), `pkdvr` and the unit of the pseudo terminals `pkm`/`pks` shared; without sharing SPF starts `spf_rx` twice and pkman reports `E_DEADLK`) |
 | Device users | `intended_users` counts users (every `Q$Attach`, every path); `use_count` counts open paths. Every attach of a known device calls the attach entry again, every release calls the detach entry; the device ends when `intended_users` reaches 0 without open paths. A RAM disk therefore keeps its files only while someone holds it (`Q$Attach`) | fixed (milestone 2) |
 | Device lock | `lock_id` points to a lock of its own (here from `Q$CrLk`); the embedded `lock` stays empty. The IOMan does not take the device lock around attach and detach. A new device is in the device list only after the attach entry; two first attaches of one device at the same time could not be brought about with the existing file managers: rbf does not sleep in its attach (only when opening), SPF less than one tick | fixed (as observed with the existing IOMan; `q9iodl` with `/h0` and with `/ip0`: parent and child attach at the same time and get the same device table entry with both IOMans) |
@@ -69,7 +69,7 @@ and `include/q9fman_x86.h`.
 
 | Item | Definition | Status |
 |---|---|---|
-| Dispatch table | in the static storage of the file manager (`fm_static`) at the `share` offset: count, then up to 16 **absolute** entry addresses in the order of `q9fman_x86.h` | fixed (manual; observed with `scf`: `share` = 0, count 16, addresses inside the module) |
+| Dispatch table | in the static storage of the file manager (`fm_static`) at the `share` offset: count, then up to 16 **absolute** entry addresses in the order of `q9fman_32.h` | fixed (manual; observed with `scf`: `share` = 0, count 16, addresses inside the module) |
 | Parameters | two: the caller's parameter block and the path descriptor; for Attach/Detach the device table entry | fixed |
 | Calling convention | 1st parameter (parameter block) in EAX, 2nd parameter (path descriptor or device table entry) on the stack; result (error number) in EAX; EBX = global static data of the file manager (`fm_globals`) | fixed (Ultra C Processor Guide, chapter "Pentium and 80x86": "Register Usage", "Passing Arguments to Functions") |
 | Preserved registers | not documented; the IOMan saves everything except EAX before the call and restores ESP itself afterwards | fixed (precaution as in `Q9X_NativeService`) |
@@ -92,9 +92,9 @@ and `include/q9fman_x86.h`.
 
 ## 6. File manager ↔ driver
 
-Different for every file manager (SCF, RBF …); not the IOMan's business.
-Follows with `include/q9scf_x86.h` and `include/q9rbf_x86.h` once we write
-our own file managers.
+The [SCF](../../include/q9scfdrv.h) and [RBF](../../include/q9rbfdrv.h)
+dispatch tables define the driver interfaces. IOMan passes requests to
+the file manager.
 
 ## 7. First milestone
 
@@ -105,7 +105,7 @@ ends without a memory leak and behaves like the existing IOMan.
 
 ## 8. Tests
 
-`kernel/kernel_x86/run_qemu_orig.sh` with `<ioman> scf picsub sc16550 t1`:
+`kernel/ports/x86/run_qemu_orig.sh` with `<ioman> scf picsub sc16550 t1`:
 
 - `q9io` – open, write, close
 - `q9io` with `Q9X_PARAMS="echo hello from echo"` and the modules `echo csl` – child program on three inherited paths
@@ -123,12 +123,12 @@ ends without a memory leak and behaves like the existing IOMan.
 - `q9iomp` – buffer checks: writing from the kernel, reading into module code, path options into the kernel, `Q$CIOProc` into module code
 - `q9iodl` – two attaches of one device at the same time: `/h0` (rbf on the disk, `Q9X_COMPARE_DISK`) and with `Q9X_PARAMS=s` `/ip0` (SPF after `mbinstall`)
 
-`ioman/ioman_x86/run_compare.sh` (with `Q9X_ORIG_DIR`) runs all tests with both IOMans and compares the step lines, the test result and a memory leak the kernel reports. All end with the same output as with the existing IOMan; only the lines of the deliberately not offered callback (item 8) and of the buffer check of `Q$CIOProc` (item 12) are left out.
+`ioman/paramblock/run_compare.sh` (with `Q9X_ORIG_DIR`) runs all tests with both IOMans and compares the step lines, the test result and a memory leak the kernel reports. All end with the same output as with the existing IOMan; only the lines of the deliberately not offered callback (item 8) and of the buffer check of `Q$CIOProc` (item 12) are left out.
 
 ## 9. Practical test with the original system
 
 With the existing OS-9000 disk image and the original `init` (`Q9X_BOOT=orig`, console on COM1 with
-`Q9X_CONSOLE=/t1`, see `kernel/kernel_x86/README.md`) the system runs with our IOMan as with the
+`Q9X_CONSOLE=/t1`, see `kernel/ports/x86/README.md`) the system runs with our IOMan as with the
 existing one:
 
 - start of the shell `mshell` with the alias `/dd`, `chd`/`chx`, directories of `/hc1` and

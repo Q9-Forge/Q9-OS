@@ -14,7 +14,7 @@ static void ata_put(const ata_bus *, unsigned, uint8_t);
 static uint8_t ata_alt_status(const ata_bus *);
 static uint16_t ata_input(const ata_bus *);
 static void ata_output(const ata_bus *, uint16_t);
-#include "../common/pio.h"
+#include "../pio.h"
 
 static uint8_t ata_get(const ata_bus *bus, unsigned reg)
 {

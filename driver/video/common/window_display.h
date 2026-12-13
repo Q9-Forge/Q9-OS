@@ -215,3 +215,16 @@ static int raster(const struct wm_raster *s)
     if (hit) pointer_pixels(1);
     return result;
 }
+
+/* Common framebuffer operations. Platform setup and input stay in the binding. */
+static inline int64_t wm_display_op(uint64_t op, uintptr_t a, uintptr_t b)
+{
+    switch (op) {
+    case Q9D_GRID: return grid(a);
+    case Q9D_VIEWPORT: return (cell_height << 16) | cell_width;
+    case Q9D_BLIT: return a && b == sizeof(struct wm_span) ? blit((void *)a) : -1;
+    case Q9D_RASTER: return a && b == sizeof(struct wm_raster) ? raster((void *)a) : -1;
+    case Q9D_POINTER: return a && b == sizeof(struct wm_pointer) ? set_pointer((void *)a) : -1;
+    default: return -1;
+    }
+}

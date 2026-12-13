@@ -1,4 +1,4 @@
-#include "../../../kernel/kernel_common/module_header.inc"
+#include "../../../kernel/core/module_header.inc"
     Q9X_MODHDR 0x0F, 0, 0x80, 0, 1, 0, 0
 mod_entry:
     .long 0

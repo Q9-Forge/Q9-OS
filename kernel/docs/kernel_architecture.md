@@ -7,7 +7,7 @@ Status: draft 0.1 for review. **MUST**, **MUST NOT**, **SHOULD** and **MAY** are
 
 ## 1. Purpose
 
-This document fixes the internal boundary between a shared C core (`kernel_common/`), the
+This document fixes the internal boundary between a shared C core (`core/`), the
 external interfaces of the Q9-System (ABI adapters) and the CPU and platform ports. It does not
 describe the external ABI itself: service numbers, registers, call blocks, error numbers and
 module formats stay in the ABI adapters.
@@ -21,7 +21,7 @@ hardware and diagnostics.
 | Target | Reference | State |
 |---|---|---|
 | 68k | behaviour of the 68k kernel (`kernel_68k/`) and the Q9 interface documents | main reference |
-| x86 | interface of `kernel_x86/` (call blocks, editions) | second reference |
+| x86 | interface of `ports/x86/` (call blocks, editions) | second reference |
 | 6809 | level and service set to be chosen | open |
 
 Every compatibility statement is marked **verified**, **documented**, **probable** or **open**.
@@ -230,7 +230,7 @@ for additional RAM or silently fall back to a board-specific fixed map. The comm
 and reservation rules SHOULD have one shared implementation; discovery remains loader-specific.
 
 The shared byte-encoded v1 format and validator are defined in
-`kernel_common/boot_memory.h`; see `kernel_common/README.md` for field offsets
+`core/boot_memory.h`; see `core/README.md` for field offsets
 and port adapters. x86 normalizes Multiboot before KernelMain; ARM64 uses boot
 environment ABI 2; ESP32 reads RBF Q9Boot and constructs the map before kernel
 entry. The 68k legacy-ROM compatibility stage runs before CInit and is still
@@ -281,10 +281,10 @@ Order:
 | P1 | SMP | not in version 1; contracts written so that a later SMP port stays possible |
 | P1 | 6809 | level, service set, superset check |
 
-The P0 items are settled before larger parts move into `kernel_common/`. P1 items may be refined
+The P0 items are settled before larger parts move into `core/`. P1 items may be refined
 while parts move, but no single CPU implementation decides them on its own.
 
-## 22. Candidates for kernel_common
+## 22. Candidates for core
 
 Parts that exist in both kernels. Which version is the base is decided per part, together;
 until then nothing is copied twice.

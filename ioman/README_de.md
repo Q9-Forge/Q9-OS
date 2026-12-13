@@ -10,8 +10,10 @@ English version: [README.md](README.md)
 
 | Ordner | Inhalt |
 |---|---|
-| `ioman_common/` | gemeinsamer Teil, vorerst leer (wird später entschieden) |
-| `ioman_68k/` | Kern (Pfadtabelle, Backend-Register, Weiterleitung, Abbildung auf die Fehlernummern `Q9_ERR_…`, residente Instanz) und 68k-Anbindung: Registerrahmen, Modul-Einstieg, Geräteschicht (siehe unten) |
+| [core/](core/) | Pfadtabelle und Backend-Verwaltung für ARM64, RV64 und 68K. Die Pfadhilfen in `paths.h` verwenden beide modernen Schnittstellen. |
+| [native/](native/README.md) | Gemeinsame Anbindung für ARM64 und RV64 |
+| [paramblock/](paramblock/README.md) | Parameterblöcke und Geräteverwaltung für x86 und ESP32 |
+| [ioman_68k/](ioman_68k/) | 68K-Registerrahmen, Moduleinstieg und Geräteschicht |
 | `tests/` | Hosttests: `test_q9ioman.c` (Kern und Rahmen), `test_q9ioman_68k_device.c` (Geräteschicht, 92 Prüfungen); Emulatortest `q9ioman_68k_emutest.a` mit Prüfliste `q9ioman_68k_emutest.py` (92 Prüfungen) |
 | `docs/` | [Kernel-Schnittstelle](docs/kernel_interface_de.md), [Geräteschicht](docs/device_layer_de.md), [Stand und offene Punkte](docs/status_de.md) |
 

@@ -1,18 +1,22 @@
-# include
+# Shared Q9 interfaces
 
-Interface definitions of the Q9 system that the kernel, the I/O manager,
-file managers and drivers share. One file per CPU where layouts or numbers
-differ; the names are the same on every CPU.
+[Deutsch](README_de.md)
 
-German version: [README_de.md](README_de.md)
+Choose headers by the interface a module uses. The `_32.h` files describe
+the 32-bit parameter-block ABI shared by x86 and ESP32. Both targets check
+the fixed layouts at compile time. The module sync word differs by target.
 
-| File | Content |
-|---|---|
-| `q9module_x86.h` | module header of every module, module types, languages, attributes, access permissions, header check constants |
-| `q9io_x86.h` | I/O interface for 32-bit x86: device types, device descriptor part, device table entry, path descriptor header, I/O process descriptor, alias list, interrupt polling entry |
-| `q9fman_x86.h` | dispatch table of a file manager (order of the 16 entries) |
-| `q9iosvc_x86.h` | I/O service numbers (128–167) and their parameter blocks, packed to 2 bytes: offsets and structures |
+| Header | Interface |
+| --- | --- |
+| [q9module_32.h](q9module_32.h) | Module header, type, attributes, access and integrity fields |
+| [q9io_32.h](q9io_32.h) | Device descriptors, device table, paths and process I/O |
+| [q9fman_32.h](q9fman_32.h) | File manager dispatch entries and their order |
+| [q9iosvc_32.h](q9iosvc_32.h) | Service numbers and two-byte-packed parameter blocks |
+| [q9io_abi.h](q9io_abi.h) | Shared operation codes and fixed-width results |
+| [q9driver.h](q9driver.h) | Driver instances, services and operations |
+| [q9char.h](q9char.h) | Character driver startup, callbacks and lifetime |
+| [q9block.h](q9block.h) | Binding a sector device to a driver instance |
+| [q9scf_native.h](q9scf_native.h) | Native SCF file operations on ARM64 and RV64 |
+| [q9scfdrv.h](q9scfdrv.h), [q9rbfdrv.h](q9rbfdrv.h) | 32-bit character and sector dispatch tables |
 
-Layouts and numbers are part of the Q9 interface: existing programs and
-modules depend on them, so they must not change. `q9io_x86.h` checks every
-offset at compile time (C11, i386 target).
+[IOMan](../ioman/README.md) describes which targets compile each implementation.

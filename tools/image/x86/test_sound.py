@@ -82,7 +82,7 @@ if __name__ == '__main__':
         tests = root/'driver/sound/hda/tests'
         binary = Path(tmp)/'test_poll'
         subprocess.run(['cc', '-I', tests, '-I', root/'include',
-                        '-I', root/'kernel/kernel_common/native',
+                        '-I', root/'kernel/native',
                         tests/'test_poll.c', '-o', binary], check=True)
         subprocess.run([binary], check=True)
         print('PASS delayed HDA polls, DMA wrap, stalled playback and hardware error')

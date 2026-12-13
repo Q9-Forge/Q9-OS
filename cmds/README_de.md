@@ -1,41 +1,54 @@
-# cmds – Programme des Q9-Systems im Benutzerzustand
+# Systemstart, Shell und Sitzungsprogramme von Q9
 
-Englische Fassung: [README.md](README.md)
+[English](README.md)
 
-Dieser Ordner enthält Startprogramme, Shell und Kerneltests. Die
-[gemeinsamen Programme](common/README.md) verwenden die Laufzeitbibliothek
-in `lib/q9rt/`. Die folgende Tabelle beschreibt den 68K-Build. Dieser
-bezieht die Dienstprogramme aus Q9-Tools. Die Vorgabe ist ein benachbarter
-Ordner `Q9-Tools`. Mit `Q9_TOOLS_ROOT` lässt sich ein anderer Pfad wählen.
+Jedes Programm hat ein eigenes Verzeichnis mit einer gleichnamigen C-Datei.
+Wo die 68K-ABI eine eigene Implementierung erfordert, liegt diese im
+Unterverzeichnis `68k/`. Alle Plattformen verwenden denselben Shell-Quelltext.
 
-| Programm | Quelle | Aufgabe |
+| Programm | Quelltext | Aufgabe |
 |---|---|---|
-| `sysgo` | `sysgo/sysgo.c` | erster Benutzerprozess: führt `SYS/startup` aus (bash oder q9sh nach dem ersten Zeichen), dann die Konsolen-Shell, die bei Ende neu startet |
-| `q9sh` | `q9sh/q9sh.c` | gemeinsame Shell für Prozedurdateien: Umleitungen, Pipes, Umgebung, Optionen, eingebaute Befehle |
-| `tsmon` | `tsmon/tsmon.c` | wartet an einem Terminal auf Return und startet `login` |
-| `login` | `login/login.c` | prüft Name und Passwort gegen `SYS/password`, setzt Benutzer, Priorität und Verzeichnisse, startet die Shell des Kontos |
-| `su` | `login/login.c` (`Q9_SU`) | startet eine Shell als anderer Benutzer |
-| `tmode` | `Q9-Tools/SYSTEM/tmode/68k/tmode.c` | zeigt oder ändert die Optionen eines Terminalpfades |
-| `xmode` | `Q9-Tools/SYSTEM/tmode/68k/tmode.c` (`Q9_XMODE`) | dasselbe für den Gerätedeskriptor |
-| `mkdatmod` | `Q9-Tools/SYSTEM/mkdatmod/mkdatmod.c` | packt eine Datei in ein Datenmodul |
+| `sysgo` | [gemeinsam](sysgo/sysgo.c) · [68K](sysgo/68k/sysgo.c) | Führt die Startdatei aus und startet die Konsolen-Shell. |
+| `q9sh` | [alle Plattformen](q9sh/q9sh.c) | Führt interaktive Befehle und Prozedurdateien aus und unterstützt Umleitungen, Pipes und Hintergrundprozesse. |
+| `tsmon` | [gemeinsam](tsmon/tsmon.c) · [68K](tsmon/68k/tsmon.c) | Wartet auf eine Eingabe am Terminal und startet `login`. |
+| `login` | [gemeinsam](login/login.c) · [68K](login/68k/login.c) | Prüft die Anmeldedaten anhand von `/dd/SYS/password`, richtet die Sitzung ein und startet die Shell des Benutzers. |
+| `su` | [68K-Login](login/68k/login.c) mit `Q9_SU` | Startet eine Shell unter einer anderen Benutzerkennung. |
 
-`lib/` enthält die Dienstaufrufe für C (`q9os.h`, `q9os_68k.a`) und den Erzeuger des
-argv-Blocks (`q9param.c`). Wie die Shells starten und welche Parameter sie bekommen:
-[docs/shells_de.md](docs/shells_de.md).
+ARM64 und RV64 bauen `sysgo` und `q9sh`, x86 und ESP32 zusätzlich `login`
+und `tsmon`. Der Pi 400 mit SD-Karte und x86 mit SATA verwenden `/dd/startup`.
+Die Vorgabe im gemeinsamen [sysgo](sysgo/sysgo.c) ist `/dd/SYS/startup`.
+Der [Shell-Start auf dem 68K](docs/shells_de.md) beschreibt die Auswahl von
+Bash und den 68K-Parameterblock.
 
-## Bauen
+[Laufzeitbibliothek und Einstiegscode](../lib/q9rt/README.md) liegen in
+`lib/q9rt/`. Zu den [Kerneltests](../kernel/tests/programs/) gehören `fault`
+und `probe`. Die Dienstprogramme stammen aus dem benachbarten Repository
+Q9-Tools. Mit `Q9_TOOLS_ROOT` lässt sich ein anderer Pfad wählen.
+
+## Bauen im Stammverzeichnis von Q9-OS
+
+Das Skript der jeweiligen Plattform übersetzt die Programme und erstellt
+die Module. Für jede Plattform genügt die entsprechende Zeile.
+
+```sh
+Q9A_BOARD=pi400 Q9A_BOOT_SOURCE=sd sh kernel/ports/arm64/build.sh
+sh kernel/ports/riscv64/build.sh
+python3 kernel/ports/esp32/build_all.py
+sh tools/image/x86/mk_x86_image.sh
+```
+
+Das [68K-Skript](build.sh) schreibt die Programme nach `cmds/build/`.
+Ohne Programmnamen baut es zusätzlich `tmode`, `xmode` und `mkdatmod` aus
+Q9-Tools. Mit `OUT` lässt sich das Ausgabeverzeichnis ändern.
 
 ```sh
 export Q9SDK=/pfad/zum/Q9SDK
-sh build.sh                 # alle Programme nach build/
-sh build.sh login su        # einzelne Programme
+sh cmds/build.sh
+sh cmds/build.sh login su
 ```
 
-Startcode `q9_start.r` und `qclib.l` kommen aus `$Q9SDK/Q9/68k/LIBS`; globale C-Daten gibt es
-je Prozess (`-remotedata`). Die Programme bekommen den Besitzer 0.0 und 8 KB Stack.
+## Tests
 
-## Prüfungen
-
-- Alle Programme sind bytegleich zum Bau des vorigen Repositorys.
-- Die Image-Werkzeuge mit den Emulatortests für login, su, tsmon, die Shells und die Skripte in
-  `q9sh/tests/scripts/` folgen.
+`sh tools/image/x86/test_x86_image.sh` prüft das x86-Abbild einschließlich
+Shell und Anmeldung. Die [68K-Shelltests](q9sh/tests/scripts/README_de.md)
+laufen auf einer temporären Kopie eines Minimalabbilds.

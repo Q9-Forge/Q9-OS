@@ -75,6 +75,7 @@ static int input_byte(void *ctx, enum scf_action *action)
     struct scf_source *source = ctx;
     struct state *s = source->state;
     int c = s->driver.read(s->driver.state);
+    if (c == Q9A_IO_EOF) return c;
     if (c < 0) return Q9A_IO_AGAIN;
     if ((s->unit.v_intr && c == s->unit.v_intr) || (s->unit.v_quit && c == s->unit.v_quit)) {
         source->path->length = 0;
@@ -102,7 +103,7 @@ static int read_path(void *ctx, unsigned int path, void *buffer, unsigned int co
     if (!line) {
         unsigned n = 0;
         int result = scf_input(&source,input_byte,0,0,out,&n,count,count,0);
-        return result == Q9A_IO_AGAIN && n ? (int)n : result ? result : (int)n;
+        return (result == Q9A_IO_AGAIN || result == Q9A_IO_EOF) && n ? (int)n : result ? result : (int)n;
     }
     if (p->length >= count || (p->length && p->line[p->length-1] == o->pd_eorch)) { s->reader=0; return deliver(p, out, count); }
     struct output sink = {s,0,0};
@@ -110,6 +111,10 @@ static int read_path(void *ctx, unsigned int path, void *buffer, unsigned int co
     s->reader=path+1;
     int result = scf_input(&source,input_byte,&stream,&s->skip_lf,p->line,
                            &p->length,sizeof(p->line),count,1);
+    if (result == Q9A_IO_EOF) {
+        s->reader = 0;
+        return p->length ? deliver(p, out, count) : result;
+    }
     if (result) return result;
     s->reader = 0;
     return deliver(p,out,count);

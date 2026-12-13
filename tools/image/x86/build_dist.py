@@ -6,8 +6,7 @@ import subprocess
 import sys
 
 root = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(root/'cmds/x86'))
-from private import build, tools
+from private_program import build, tools
 sys.path.insert(0, str(root/'tools/image/common'))
 from cursors import install_cursors, cursor_startup
 from procedures import WINDOW_SCRIPTS, procedure, select_font

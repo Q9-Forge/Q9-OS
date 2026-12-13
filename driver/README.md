@@ -21,16 +21,31 @@ drivers in [block/](block/) even when only one file manager currently uses them.
 
 | Family | Shared code | Target code |
 | --- | --- | --- |
-| [AHCI](block/ahci/README.md) | SATA controller operations in `ahci/common/` | `ahci/pc/` supplies PCI discovery, DMA and the Q9 module |
-| ATA | Task-file protocol in `ata/common/` | `ata/x86/` supplies port I/O and the Q9 module |
+| [AHCI](block/ahci/README.md) | [SATA](block/ahci/ahci.c), [Q9](block/ahci/rbahci.c) | [PCI, DMA](../kernel/ports/x86/port/ahci_host.h) |
+| ATA | [PIO](block/ata/pio.h), [Q9](block/ata/ata.c) | [Port I/O](../kernel/ports/x86/port/ata_bus.h) |
 | SD | SDHCI transfers in `sd/common/` | `sd/pi400/` supplies register access and firmware calls |
-| Memory-backed | Sector access in `mapped/common/` | `mapped/x86/` supplies the module entry and `mapped/esp32/` commits flash writes |
+| RAM, Flash | [mapped.c](block/mapped/mapped.c) | [ESP32 Flash](../kernel/ports/esp32/ramflash.c) |
 | [QATA](block/qata/README.md) | Separate 68K implementation | `qata/` retains the QCC module and its tests |
 
 Paths in the table are relative to `driver/block/`. Put helpers shared by
 multiple families, such as GPT validation, in `block/common/`. Keep tests in
 each family's `tests/` directory. Run the shared host tests from the repository
 root with `sh manager/tests/run_shared_io_tests.sh`.
+
+## Shared driver code
+
+- [SC16550](scf/sc16550/README.md) uses one C source on RV64 and x86.
+  The [PC binding](../kernel/ports/x86/port/uart_bus.h) handles port access
+  and interrupt routing. The [SCF adapter](../manager/scf/scf_common/char_adapter.c)
+  bridges the [character interface](../include/q9char.h) to the 32-bit ABI
+  for SC16550, the ESP32 UART and the null driver.
+- ATA and memory-backed disks share [sector operations](block/common/sector.h).
+  The [32-bit adapter](block/common/block_adapter.c) tracks users separately
+  for each unit. The [x86 build](../tools/image/x86/build_block.sh) uses one
+  module entry for ATA, RAM and AHCI.
+- [WINMAN](video/winman/defaults.h) defines overlapping and grid layouts.
+  The [framebuffer renderer](video/common/window_display.h) handles the
+  shared display operations.
 
 ## Adding a driver
 

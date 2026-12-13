@@ -1,7 +1,7 @@
 /* Host simulation with independent CPU and bus addresses. */
 #include <assert.h>
 #include <string.h>
-#include "../common/ahci.h"
+#include "../ahci.h"
 #include "q9driver.h"
 
 struct mock {

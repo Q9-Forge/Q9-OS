@@ -1,7 +1,7 @@
 /* Explicit, polled CDC RAM update. No SD writes and no background activation. */
 #include "maintenance.h"
 #include "pi400/native/update_format.h"
-#include "pi400/native/memory.h"
+#include "fdt/memory.h"
 extern int q9_pi_memory_reservations(struct q9_memory_map *);
 #include <stdint.h>
 #include <string.h>

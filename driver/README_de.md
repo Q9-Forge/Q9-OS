@@ -21,16 +21,31 @@ daher auch dann nach [block/](block/), wenn derzeit nur ein Dateimanager sie nut
 
 | Familie | Gemeinsamer Code | Plattformspezifischer Code |
 | --- | --- | --- |
-| [AHCI](block/ahci/README.md) | SATA-Steuerung in `ahci/common/` | `ahci/pc/` für PCI-Erkennung, DMA und Q9-Modul |
-| ATA | Registerprotokoll in `ata/common/` | `ata/x86/` für Portzugriff und Q9-Modul |
+| [AHCI](block/ahci/README.md) | [SATA](block/ahci/ahci.c), [Q9](block/ahci/rbahci.c) | [PCI, DMA](../kernel/ports/x86/port/ahci_host.h) |
+| ATA | [PIO](block/ata/pio.h), [Q9](block/ata/ata.c) | [Port I/O](../kernel/ports/x86/port/ata_bus.h) |
 | SD | SDHCI-Übertragung in `sd/common/` | `sd/pi400/` für Registerzugriff und Firmware-Aufrufe |
-| Speicher | Sektorzugriff in `mapped/common/` | `mapped/x86/` für den Moduleinstieg und `mapped/esp32/` für Flash-Schreibzugriffe |
+| RAM, Flash | [mapped.c](block/mapped/mapped.c) | [ESP32 Flash](../kernel/ports/esp32/ramflash.c) |
 | [QATA](block/qata/README_de.md) | Eigene 68K-Implementierung | `qata/` enthält das QCC-Modul und seine Tests |
 
 Die Pfade beziehen sich auf `driver/block/`. Familienübergreifende Funktionen
 wie die GPT-Prüfung gehören nach `block/common/`. Tests liegen jeweils im
 Unterordner `tests/` der Familie. Die gemeinsamen Hosttests im Stammverzeichnis
 mit `sh manager/tests/run_shared_io_tests.sh` ausführen.
+
+## Gemeinsame Treiberbausteine
+
+- [SC16550](scf/sc16550/README.md) verwendet für RV64 und x86 denselben
+  C-Quelltext. Der [x86-Portzugriff](../kernel/ports/x86/port/uart_bus.h)
+  kapselt die Interruptsteuerung. Der [SCF-Adapter](../manager/scf/scf_common/char_adapter.c)
+  verbindet die [Zeichentreiberschnittstelle](../include/q9char.h) mit der
+  32-Bit-ABI für SC16550, den ESP32-UART und den Nulltreiber.
+- ATA und Speicherlaufwerke verwenden dieselben [Sektoroperationen](block/common/sector.h).
+  Der [32-Bit-Adapter](block/common/block_adapter.c) verwaltet die Benutzer
+  jeder Einheit getrennt. Der [x86-Bau](../tools/image/x86/build_block.sh)
+  verwendet einen gemeinsamen Einstieg für ATA, RAM und AHCI.
+- [WINMAN](video/winman/defaults.h) definiert die Vorgaben für überlappende
+  Fenster und Raster. Der [Renderer](video/common/window_display.h) führt die
+  gemeinsamen Bildschirmoperationen aus.
 
 ## Einen Treiber hinzufügen
 

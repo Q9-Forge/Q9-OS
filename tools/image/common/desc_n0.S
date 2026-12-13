@@ -14,12 +14,12 @@
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image                                    | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "../../../kernel/kernel_common/module_header.inc"
+#include "../../../kernel/core/module_header.inc"
 
     /* Type 0x0F (Q9_MT_DEVDESC), language 0, attributes 0x80. */
     Q9X_MODHDR 0x0F, 0, 0x80, 0, 1, 0, 0
 
-/* Q9_DevDesc layout (include/q9io_x86.h): 24 bytes */
+/* Q9_DevDesc layout (include/q9io_32.h): 24 bytes */
 mod_entry:
     .long 0                             /* 0x00 port */
     .short 0                             /* 0x04 unit */

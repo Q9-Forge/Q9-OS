@@ -23,7 +23,7 @@
 #define Q9SCFDRV_H
 
 #include <stdint.h>
-#include "q9io_x86.h"
+#include "q9io_32.h"
 
 #define Q9_SCFDRV_MAGIC     0x51395344U     // "Q9SD"
 #define Q9_SCFDRV_AGAIN     (-1)            // no input byte available yet

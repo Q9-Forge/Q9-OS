@@ -12,16 +12,8 @@ static unsigned ready;
 static uint32_t cycles_ms;
 static uint64_t epoch;
 
-static uint8_t in8(uint16_t port)
-{
-    uint8_t value;
-    __asm__ volatile("inb %1,%0" : "=a"(value) : "d"(port));
-    return value;
-}
-static void out8(uint16_t port, uint8_t value)
-{
-    __asm__ volatile("outb %0,%1" :: "a"(value), "d"(port));
-}
+#include "port_io.h"
+
 static uint64_t cycles(void)
 {
     uint32_t hi, lo;
@@ -33,17 +25,17 @@ static uint64_t cycles(void)
  * Controller reset runs with interrupts masked, so ticks cannot drive waits. */
 static int clock_start(void)
 {
-    uint8_t saved = in8(0x61);
+    uint8_t saved = inb(0x61);
     if (saved & 3) return -1;
-    out8(0x43, 0xb0);
-    out8(0x42, 11932 & 255);
-    out8(0x42, 11932 >> 8);
+    outb(0x43, 0xb0);
+    outb(0x42, 11932 & 255);
+    outb(0x42, 11932 >> 8);
     uint64_t start = cycles();
-    out8(0x61, saved | 1);
+    outb(0x61, saved | 1);
     unsigned retries = 1000000;
-    while (!(in8(0x61) & 32) && retries) --retries;
+    while (!(inb(0x61) & 32) && retries) --retries;
     epoch = cycles();
-    out8(0x61, saved);
+    outb(0x61, saved);
     if (!retries || epoch - start > UINT32_MAX) return -1;
     cycles_ms = (uint32_t)(epoch - start) / 10;
     return cycles_ms >= 1000 ? 0 : -1;

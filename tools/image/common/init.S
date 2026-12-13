@@ -15,7 +15,7 @@
 // 26-12-07| 0.11| Set system device to /dd (step 2)                                        | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
-#include "../../../kernel/kernel_common/module_header.inc"
+#include "../../../kernel/core/module_header.inc"
 
 #ifndef Q9_INIT_RTC
 #define Q9_INIT_RTC ""

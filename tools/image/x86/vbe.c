@@ -1,6 +1,6 @@
 // The BIOS owns mode selection. Only pass a verified XRGB8888 linear
 // framebuffer to scpc. The VBE scratch area is reused after serial_boot.
-#include "../../../kernel/kernel_x86/pc_video.h"
+#include "../../../kernel/ports/x86/pc_video.h"
 #include "e820.h"
 
 extern int vbe_list(void);

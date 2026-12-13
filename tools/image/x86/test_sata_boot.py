@@ -7,8 +7,8 @@ from sync_dd import Link, sync
 from test_q9_volume import machine, outside, prepare, GUID
 from test_usb import exchange
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]/'kernel'))
-from kernel_common.module_format import trailer
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
+from q9build.module_format import trailer
 
 
 def test(out, path):

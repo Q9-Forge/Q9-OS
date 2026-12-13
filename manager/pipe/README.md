@@ -101,10 +101,10 @@ Validation:
 
 ```sh
 python3 manager/pipe/tests/run_common_test.py
-python3 kernel/kernel_arm64/tests/pipe_descriptor_test.py
-python3 kernel/kernel_arm64/tests/pipe_test.py
-Q9A_MMU=identity Q9A_TEST_BUILD_DIR=kernel/kernel_arm64/build/pipe-identity \
-  python3 kernel/kernel_arm64/tests/pipe_test.py
+python3 kernel/ports/arm64/tests/pipe_descriptor_test.py
+python3 kernel/ports/arm64/tests/pipe_test.py
+Q9A_MMU=identity Q9A_TEST_BUILD_DIR=kernel/ports/arm64/build/pipe-identity \
+  python3 kernel/ports/arm64/tests/pipe_test.py
 ```
 
 The host tests use ASan/UBSan. QEMU tests exercise the real manager module,

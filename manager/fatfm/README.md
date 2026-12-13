@@ -15,7 +15,7 @@ callbacks never escape their instance context. The file job and block driver con
 
 ## Device and mount
 
-`kernel/kernel_arm64/pi400/native/dd.json` binds `/dd` to `fatfm`, `sdpi`, primary
+`kernel/ports/arm64/pi400/native/dd.json` binds `/dd` to `fatfm`, `sdpi`, primary
 MBR partition 1, read/write. Partition numbers 1–4 and read-only mode 1 are
 supported. `Q9A_DD_CONFIG` can select an alternative descriptor JSON at build
 time. Only one disk file-manager attachment is supported by current IOMan.
@@ -64,9 +64,9 @@ access to the existing boot partition so that can be implemented separately.
 From the repository root:
 
 ```sh
-python3 kernel/kernel_arm64/tests/fatfm/manager_test.py
+python3 kernel/ports/arm64/tests/fatfm/manager_test.py
 PATH=/Volumes/Lagniappe/Projects/llvm/llvm-mc6809/llvm/build/bin:$PATH \
-  python3 kernel/kernel_arm64/tests/fatfm/native_test.py
+  python3 kernel/ports/arm64/tests/fatfm/native_test.py
 ```
 
 The host test uses sanitizers and a disposable MBR/FAT32 image, verifies data after
