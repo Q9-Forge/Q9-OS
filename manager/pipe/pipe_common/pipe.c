@@ -194,6 +194,13 @@ static void cancel(void *ctx,struct q9_pipe_job *job)
     if(*previous) *previous=job->next;
     poll(ctx);
 }
+int q9_pipe_users(void *ctx, uint32_t path, uint32_t count)
+{
+    struct manager *m=ctx;struct endpoint *e=endpoint(m,path);
+    if(!e || !count) return -201;
+    e->references=count;
+    return 0;
+}
 int q9_pipe_try(void *ctx, struct q9_pipe_job *job)
 {
     submit(ctx,job);
