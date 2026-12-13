@@ -1,6 +1,33 @@
-# image – minimal image of the Q9-System
+# Q9 system images
 
 German version: [README_de.md](README_de.md)
+
+## Pi 400 and PC distributions
+
+[The graphical distribution manifest](common/distribution.py) combines the
+Q9-Tools command catalog for the target ABI, shared applications, window
+procedures, fonts, cursors and root `startup`. The Pi build supplies its SD
+bootstrap. The PC build adds storage utilities, the boot message and the
+readiness marker. Both keep boot files last in the transfer.
+
+| To add | Edit |
+|---|---|
+| Portable utility | `Q9-Tools/ports/common/commands.json` |
+| Shared graphical program with a native entry point | `APPLICATIONS` in `common/distribution.py` and its source in `Q9-Tools/SYSTEM` |
+| Window procedure | `common/windows/w*` |
+| WINMAN font | `driver/video/winman/fonts` with a unique GP group |
+| Games and theme selection | `Q9-Games/game_package.py` and the catalogs in Q9-Games |
+
+Build the [PC distribution](x86/README.md) or run `pi400.py` from Q9-Games
+for the complete Pi archive. The [Pi SD updater](../../kernel/ports/arm64/pi400/native/INSTALL.md)
+also supports a standalone OS build without games. The complete distributions
+generate `games`, `allgames` and `gamestack` from the selected packages.
+Command and procedure names must be distinct, including case variants.
+
+Run `python3 -m unittest discover -s tools/image/tests` from the OS repository
+to check the shared packaging rules.
+
+## Minimal 68k image
 
 `mk_minimal_image.sh` builds a CF image that boots from own parts only: 68k kernel, init and
 device descriptors (`tools/mkmod.py`, `tools/mkdesc.py`), the I/O chain (I/O manager, `rbf`,

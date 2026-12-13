@@ -1,88 +1,45 @@
-"""Stage a PC distribution from the USB build and existing game packages."""
-import json
+"""Stage the shared graphical distribution with PC binaries and SATA boot files."""
 import os
 from pathlib import Path
 import subprocess
 import sys
 
-root = Path(__file__).resolve().parents[3]
-from private_program import build, tools
-sys.path.insert(0, str(root/'tools/image/common'))
-from cursors import install_cursors
-from procedures import window_package, startup
+from private_program import build, root, tools
+games = Path(os.getenv('Q9_GAMES_ROOT', root.parent/'Q9-Games')).resolve()
+sys.path[:0] = [str(root/'tools/image/common'), str(tools/'common'), str(games)]
+from q9_commands import commands as catalog
+from distribution import APPLICATIONS, PC_ONLY, commands, desktop, manifest, stage as publish
+from game_package import INTERPRETERS, package
+
 
 def stage(out):
     dist = out/'dist'
-    games = Path(os.getenv('Q9_GAMES_ROOT', root.parent/'Q9-Games')).resolve()
-    sys.path.insert(0, str(games))
-    from wildbits import themes
-    from game_scripts import allgames
-    # Resolve the same pinned procedures as the Pi distributor before staging.
-    theme_files = list(themes())
-    fonts = root/'driver/video/winman/fonts'
-    for name in ('CMDS','GAMES','SCRIPTS','SYS/FONTS'):
-        (dist/name).mkdir(parents=True, exist_ok=True)
+    names = (*commands(catalog(native=False), extra=PC_ONLY), *INTERPRETERS)
+    collection = list(package(names))
+    programs = out/'dist-commands'
+    for name in APPLICATIONS:
+        build(name, [tools.parent/f'SYSTEM/{name}/{name}.c'], out, programs, native=True)
+    subprocess.run([sys.executable, games/'x86.py', out, programs], check=True)
 
-    def link(src, dst):
-        if not src.is_file():
-            raise FileNotFoundError(src)
-        target = dist/dst
-        if target.is_symlink() and target.readlink() == src:
-            return
-        # Older builds generated iniz/deiniz directly in the staging tree.
-        # Replace those artifacts and stale links without following the link.
-        if target.is_symlink() or (dst in ('CMDS/iniz','CMDS/deiniz') and target.is_file()):
-            target.unlink()
-        target.symlink_to(src)
+    def binary(name):
+        if name in APPLICATIONS or name in INTERPRETERS:
+            return programs/name
+        return out/('cfg' if name=='reboot' else 'cmds')/name
 
-    sys.path.insert(0, str(tools/'common'))
-    from q9_commands import commands
-    for name in [*commands(native=False),'q9sh','login','tsmon','merge','diskinfo','q9format','ddsync']:
-        link(out/'cmds'/name,'CMDS/'+name)
-    link(out/'cfg/reboot','CMDS/reboot')
-    link(out/'q9boot','q9boot')
-    for name in ('window','display','gplist','play','volume'):
-        build(name,[tools.parent/f'SYSTEM/{name}/{name}.c'],out,dist/'CMDS',native=True)
-    subprocess.run([sys.executable,games/'x86.py',out,dist/'CMDS'],check=True)
-    # Keep only links to the currently selected game package in the stage.
-    # The serial updater never deletes files on the destination.
-    for previous in (dist/'GAMES').iterdir():
-        if previous.is_symlink():
-            previous.unlink()
-    entries = []
-    for game in sorted((games/'build/DD/GAMES').iterdir()):
-        if game.suffix in ('.agi','.z3'):
-            link(game,'GAMES/'+game.name)
-            entries.append(('GAMES/'+game.name, None))
-    script = allgames(entries)
-    (dist/'SYS/gamewins').unlink(missing_ok=True)
-    (dist/'SCRIPTS/allgames').write_bytes(script)
-    (dist/'SCRIPTS/gamestack').write_bytes(
-        f'window /w1 cascade\rwindow /w{len(entries)+1} select\r'.encode('ascii'))
-    menu = ['echo Q9 games', 'echo allgames   Launch every game in a window', 'echo Type the interpreter followed by a game name']
-    for extension, interpreter in [('agi','agi'), ('z3','zmachine')]:
-        titles = sorted(p.stem for p in (dist/'GAMES').glob('*.'+extension))
-        for pos in range(0,len(titles),6):
-            menu.append('echo ' + interpreter.ljust(11) + ' '.join(titles[pos:pos+6]))
-    menu += ['echo Window demos   wgrid wstack wdraw', 'echo Press Ctrl-Q to leave AGI']
-    (dist/'SCRIPTS/games').write_bytes(('\r'.join(menu)+'\r').encode('ascii'))
-    font_files, scripts = window_package(fonts, (p.name for p in (dist/'CMDS').iterdir()))
-    for name,data in scripts.items():
-        target = dist/'SCRIPTS'/name
-        if target.is_symlink():
-            target.unlink()
-        target.write_bytes(data)
-    for relative, data in theme_files:
-        target = dist/relative
-        if target.is_symlink():
-            target.unlink()
-        target.write_bytes(data)
-    for font in font_files:
-        link(font,'SYS/FONTS/'+font.name)
-    install_cursors(dist/'SYS')
-    (dist/'startup').write_bytes(startup(after=b'list /dd/SYS/motd\rdate\r'))
-    (dist/'SYS/motd').write_bytes(b'Q9-OS/x86   /dd SATA    /ram recovery    /term PC    /t0 COM1\r')
-    (dist/'SYS/q9ready').write_bytes(b'Q9ROOT1\r')
+    files = manifest(
+        (('CMDS/'+name, binary(name)) for name in names),
+        desktop(names, after=b'list /dd/SYS/motd\rdate\r').items(),
+        collection,
+        [('SYS/motd', b'Q9-OS/x86   /dd SATA    /ram recovery    /term PC    /t0 COM1\r')],
+        boot=[('q9boot', out/'q9boot'), ('SYS/q9ready', b'Q9ROOT1\r')])
+    # Migrate staging trees created before the managed file index.
+    if not (out/'distribution.json').exists():
+        (dist/'SYS/gamewins').unlink(missing_ok=True)
+        for game in (dist/'GAMES').glob('*'):
+            if game.is_symlink():
+                game.unlink()
+    publish(dist, files, link=True)
+
 
 if __name__ == '__main__':
     stage(Path(sys.argv[1]).resolve())

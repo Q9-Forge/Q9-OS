@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import select
 import sys
 import time
@@ -12,6 +13,9 @@ from update_tool import Serial, usb_port, transfer, validate
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[5]/'tools/image'))
 from common.sync_protocol import checked_files, send_files
+sys.path.insert(0, str(Path(__file__).resolve().parents[5]/'tools/image/common'))
+from distribution import manifest
+from cursors import cursor_files
 
 
 class InstallSerial(Serial):
@@ -84,25 +88,27 @@ class InstallSerial(Serial):
 def plan(build):
     build=Path(build)
     files=[]
-    for folder,manifest in [('CMDS','commands.json'),('SCRIPTS','scripts.json')]:
-        names=json.loads((build/'rootfs'/manifest).read_text())
-        if len(names)!=len(set(names)) or not names:raise ValueError('invalid '+manifest)
+    for folder,index in [('CMDS','commands.json'),('SCRIPTS','scripts.json')]:
+        names=json.loads((build/'rootfs'/index).read_text())
+        if len(names)!=len(set(names)) or not names:raise ValueError('invalid '+index)
         for name in names:
             if not isinstance(name,str) or not 1<=len(name)<=24 or not all(c.isascii() and (c.isalnum() or c in '_-') for c in name):
-                raise ValueError('invalid name in '+manifest)
+                raise ValueError('invalid name in '+index)
             files.append((folder+'/'+name,(build/'rootfs/DD'/folder/name).read_bytes()))
-    for name in json.loads((build/'rootfs/fonts.json').read_text()):
-        if not (isinstance(name,str) and name.endswith('.fnt') and 1<=len(name[:-4])<=23
-                and name[:-4].isascii() and name[:-4].isalnum()):
-            raise ValueError('invalid font name in manifest')
-        files.append(('SYS/FONTS/'+name,(build/'rootfs/DD/SYS/FONTS'/name).read_bytes()))
-    files.append(('SYS/CURSORS/arrow.cur',(build/'rootfs/DD/SYS/CURSORS/arrow.cur').read_bytes()))
-    files.append(('SYS/CURSORS/resize.cur',(build/'rootfs/DD/SYS/CURSORS/resize.cur').read_bytes()))
-    files.append(('SYS/CURSORS/edges.cur',(build/'rootfs/DD/SYS/CURSORS/edges.cur').read_bytes()))
-    files.append(('startup',(build/'rootfs/DD/startup').read_bytes()))
-    # Keep the currently bootable kernel until all commands are installed.
-    files.append(('q9boot',(build/'q9boot').read_bytes()))
-    files.append(('q9pi400.img',(build/'q9pi400.img').read_bytes()))
+    image = build/'rootfs'
+    index = image/'assets.json'
+    if index.exists():
+        assets = json.loads(index.read_text())
+    else:
+        # SD builds from before the shared asset index.
+        assets = ['SYS/FONTS/'+name for name in json.loads((image/'fonts.json').read_text())]
+        assets += ['SYS/CURSORS/'+name for name in cursor_files()] + ['startup']
+    for path in assets:
+        if path!='startup' and not re.fullmatch(r'SYS/(FONTS/[a-z0-9]{1,23}\.fnt|CURSORS/[a-z0-9]{1,24}\.cur)',path):
+            raise ValueError('Invalid asset path '+path)
+        files.append((path,(image/'DD'/path).read_bytes()))
+    boot = [(name,(build/name).read_bytes()) for name in ('q9boot','q9pi400.img')]
+    files = list(manifest(files, boot=boot).items())
     for name,data in files:
         if not 0<len(data)<=0x100000:raise ValueError('invalid file size: '+name)
     return files

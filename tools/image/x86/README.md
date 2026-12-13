@@ -341,7 +341,12 @@ or drag an edge or corner to resize it.
 
 Start with the USB build above and a formatted Q9 volume. Use sibling Q9-Tools
 and Q9-Games checkouts. Stage game data with the existing Q9-Games packaging
-tools first. The PC build links to the selected `.agi` and `.z3` files under
+tools first. The [shared distribution manifest](../common/distribution.py)
+uses the game selection in `Q9-Games/build/stories.json` and `agi.json`.
+For an older build without `agi.json`, it selects recognized AGI packages
+already present. Rebuild the stage after changing the selection. The host
+uses `distribution.json` beside `dist` to skip unrelated staging files.
+The PC build links to the selected `.agi` and `.z3` files under
 `Q9-Games/build/DD/GAMES` and builds both interpreters for i386. No game
 resources belong in the OS source tree. Keep private packages local.
 

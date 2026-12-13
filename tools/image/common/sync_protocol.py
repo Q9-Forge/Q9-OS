@@ -25,19 +25,25 @@ def compress(data):
 def frame(data):
     return data + struct.pack('<I', zlib.crc32(data))
 
+def check_path(name):
+    if not isinstance(name, str) or not 0 < len(name) <= 95:
+        raise ValueError(f'Invalid distribution path {name!r}')
+    parts = name.split('/')
+    if any(not re.fullmatch(r'[a-zA-Z0-9_-][a-zA-Z0-9_.-]*', part)
+           or part.endswith('.') for part in parts):
+        raise ValueError(f'Invalid distribution path {name!r}')
+    root = parts[0].lower()
+    if root in ('q9boot.old', 'q9boot.new') or (root=='q9boot' and len(parts)>1):
+        raise ValueError('The boot receiver owns q9boot.old and q9boot.new')
+
+
 def checked_files(files):
     """Reject unsupported paths and sizes before starting a serial session."""
     files = list(files)
     for name, data in files:
-        if not 0 < len(data) <= 2**21 or not 0 < len(name) <= 95:
-            raise ValueError(f'Invalid path length or size for {name!r}')
-        parts = name.split('/')
-        if any(not re.fullmatch(r'[a-zA-Z0-9_-][a-zA-Z0-9_.-]*', part)
-               or part.endswith('.') for part in parts):
-            raise ValueError(f'Invalid distribution path {name!r}')
-        root = parts[0].lower()
-        if root in ('q9boot.old', 'q9boot.new') or (root=='q9boot' and len(parts)>1):
-            raise ValueError('The boot receiver owns q9boot.old and q9boot.new')
+        check_path(name)
+        if not 0 < len(data) <= 2**21:
+            raise ValueError(f'Invalid file size for {name!r}')
     return files
 
 

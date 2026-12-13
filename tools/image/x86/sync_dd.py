@@ -1,4 +1,5 @@
 """Send only changed distribution files to the dedicated Q9 volume over COM1."""
+import json
 import os
 import re
 import sys
@@ -9,7 +10,7 @@ from serial_install import Link, reboot
 from boot_check import check_boot
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from common.sync_protocol import checked_files, frame, send_files
+from common.sync_protocol import check_path, checked_files, frame, send_files
 
 def begin_sync(link, boot):
     link.send(b'/ram/CMDS/ddsync\r' if boot else b'ddsync\r')
@@ -54,7 +55,15 @@ def sync(link, files, report=print):
     return total
 
 def tree(root):
-    paths = sorted(p for p in root.rglob('*') if p.is_file())
+    index = root.parent/'distribution.json'
+    if root.name=='dist' and index.is_file():
+        # The build owns these paths. Ignore unrelated files left in the stage.
+        names = json.loads(index.read_text())
+        for name in names:
+            check_path(name)
+        paths = sorted(root/name for name in names)
+    else:
+        paths = sorted(p for p in root.rglob('*') if p.is_file())
     # Commit the bootfile after the programs it needs, then publish readiness.
     order = {'q9boot': 1, 'sys/q9ready': 2}
     paths.sort(key=lambda p:order.get(p.relative_to(root).as_posix().lower(), 0))

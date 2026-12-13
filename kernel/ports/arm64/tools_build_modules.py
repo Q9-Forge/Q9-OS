@@ -16,7 +16,7 @@ import subprocess
 
 here = Path(__file__).resolve().parent
 sys.path.insert(0, str(here.parents[2]/'tools/image/common'))
-from procedures import WINDOW_SCRIPTS, procedure, window_package, startup as boot_procedure
+import distribution
 
 out = Path(sys.argv[1]).resolve()
 cc, ld = sys.argv[2:4]
@@ -44,7 +44,8 @@ programs += disk_programs
 if os.environ.get('Q9A_DHF') == '1': programs += [('dhfmgr', -3), ('dhfdrv', -8)]
 if os.environ.get('Q9A_RFM_TEST') == '1': programs += [('rfmcheck', 17), ('scfcheck', 18), ('optcheck', 20)]
 pi400=os.environ.get('Q9A_BOARD')=='pi400'
-disk_commands=tuple(dict.fromkeys((PI_DISK_COMMANDS if pi400 else DISK_COMMANDS)+tuple(tool_manifest)))
+disk_commands = (distribution.commands(tool_manifest, extra=PI_DISK_COMMANDS) if pi400
+                 else tuple(dict.fromkeys((*DISK_COMMANDS, *tool_manifest))))
 flags = (['-DQ9A_SD_BOOT=1'] if os.environ.get('Q9A_BOOT_SOURCE')=='sd' else []) + (['-DQ9A_BOARD_PI400=1'] if pi400 else []) + ['--target=aarch64-none-elf', '-mcpu=cortex-a72', '-std=c11', '-O2', '-g',
          '-ffreestanding', '-fno-builtin', '-fno-stack-protector', '-fpie',
          '-fvisibility=hidden', '-fno-jump-tables', '-mgeneral-regs-only', '-mstrict-align',
@@ -70,7 +71,7 @@ subprocess.run([cc, *flags, '-I'+str(here), '-I'+str(here.parents[2]/'include'),
                 '-c', str(q9rt/'q9rt_native.c'), '-o', str(runtime)], check=True)
 power_operations = {'halt':0, 'reboot':1, 'update':2, 'usbstat':3, 'sdinfo':4}
 native_sources = {name: tools_root/'SYSTEM'/name/(name+'.c')
-                  for name in ('display','window','gplist','ddsync','wgfx','gfxbench','play','volume')}
+                  for name in (*distribution.APPLICATIONS,'ddsync','wgfx','gfxbench')}
 native_sources.update({name: tools_root/'UNIX'/name/(name+'.c') for name in ('version','uptime')})
 native_sources.update(dict.fromkeys(power_operations, tools_root/'SYSTEM/power/power.c'))
 diagnostics = here.parents[2]/'kernel/tests/programs/diagnostics.c'
@@ -277,25 +278,16 @@ if unknown: raise SystemExit('Unknown resident commands: '+', '.join(sorted(unkn
 resident_shell=os.environ.get('Q9A_RESIDENT_SHELL')=='1'
 programs=[item for item in programs if (not pi400 or item[0] not in ('rfm','dwio','rtvirt')) and item not in disk_programs and
           (resident_profile=='all' or item[0] in resident_names or item[0] not in disk_commands or (resident_shell and item[0]=='q9sh'))]
-procedures = {}
-if pi400:
-    font_files, procedures = window_package(here.parents[2]/'driver/video/winman/fonts',
-                                            built_names)
-    procedures['gamestack'] = procedure(WINDOW_SCRIPTS/'gamestack')
+assets = distribution.desktop(built_names) if pi400 else {}
+procedures = {Path(path).name:data for path,data in assets.items() if path.startswith('SCRIPTS/')}
 stage(out, disk_commands, procedures)
 if pi400:
-    startup = out/'rootfs/DD/startup'
-    system_dir = startup.parent/'SYS'
-    system_dir.mkdir(parents=True, exist_ok=True)
-    (system_dir/'startup').unlink(missing_ok=True)
-    startup.write_bytes(boot_procedure())
-    from cursors import install_cursors
-    install_cursors(system_dir)
-    fonts = system_dir/'FONTS'
-    fonts.mkdir(exist_ok=True)
-    for font in font_files:
-        shutil.copyfile(font, fonts/font.name)
-    (out/'rootfs/fonts.json').write_text(json.dumps([font.name for font in font_files]) + '\n')
+    image = out/'rootfs'
+    (image/'DD/SYS/startup').unlink(missing_ok=True)
+    distribution.stage(image/'DD', {path:data for path,data in assets.items()
+                                    if not path.startswith('SCRIPTS/')}, index_name='assets.json')
+    fonts = [Path(path).name for path in assets if path.startswith('SYS/FONTS/')]
+    (image/'fonts.json').write_text(json.dumps(fonts) + '\n')
 (out/'rootfs/arm64-tools.json').write_text(json.dumps({
     'installed':{name:tool_manifest[name]['source'] for name in tool_manifest},
     'unavailable':json.loads((port/'unported.json').read_text())},indent=2)+'\n')

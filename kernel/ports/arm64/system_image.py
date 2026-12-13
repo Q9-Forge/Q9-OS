@@ -5,6 +5,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]/'tools/image/common'))
 import rootfs
+from distribution import APPLICATIONS
 
 # Command ID and disk installation order. Dictionary order preserves the
 # resident module layout. Extra Q9-Tools commands come from its manifest.
@@ -40,15 +41,18 @@ PI_PROGRAMS = {
     'usbstat': (34, 1),
     'sdinfo': (35, 2),
     'ddsync': (36, 3),
-    'display': (37, 4),
-    'window': (38, 5),
     'wgfx': (39, 6),
     'gfxbench': (40, 7),
-    'play': (41, 8),
     'merge': (42, 10),
-    'gplist': (43, 11),
-    'volume': (44, 9),
 }
+
+# Preserve existing ARM command IDs and disk order independently of the
+# shared application selection. New applications need no port registration.
+_application_ids = {'display': (37,4), 'window': (38,5), 'play': (41,8),
+                    'volume': (44,9), 'gplist': (43,11)}
+for index, name in enumerate(APPLICATIONS):
+    PI_PROGRAMS[name] = _application_ids.get(name, (45+index,12+index))
+
 
 def disk_order(profile):
     return tuple(sorted(profile, key=lambda name: profile[name][1]))
