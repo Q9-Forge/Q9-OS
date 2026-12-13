@@ -22,22 +22,6 @@
 #include "q9k_svcnum.h"
 #include "q9k_port_api.h"
 
-#define UART_DATA       0U              // RBR / THR / DLL
-#define UART_IER        1U              // interrupt enable / DLM
-#define UART_IIR        2U              // interrupt identification (read)
-#define UART_FCR        2U              // FIFO control (write)
-#define UART_LCR        3U              // line control
-#define UART_MCR        4U              // modem control
-#define UART_LSR        5U              // line status
-
-#define LSR_DR          0x01U           // data ready
-#define LSR_THRE        0x20U           // transmitter holding register empty
-#define IER_RX_AVAIL    0x01U           // enable received data available interrupt
-#define LCR_DLAB        0x80U
-#define LCR_8N1         0x03U
-#define FCR_ENABLE_CLR  0x07U           // clear both FIFOs, interrupt on first RX byte
-#define MCR_DTR_RTS_OUT2 0x0BU          // DTR + RTS + OUT2 (routes IRQ on PC UART)
-
 #define PIC1_DATA       0x21U
 #define ERR_NOTME       0xB0U
 
@@ -54,6 +38,18 @@ static void outb(uint16_t port, uint8_t value)
 {
     __asm__ volatile("outb %0, %1" : : "a"(value), "Nd"(port));
 }
+
+typedef uint16_t uart_bus;
+static uint8_t reg_read(uart_bus bus, unsigned reg)
+{
+    return inb((uint16_t)(bus + reg));
+}
+
+static void reg_write(uart_bus bus, unsigned reg, uint8_t value)
+{
+    outb((uint16_t)(bus + reg), value);
+}
+#include "../sc16550/uart.h"
 
 static uint32_t irq_save(void)
 {
@@ -91,8 +87,8 @@ static uint32_t drain_rx(Q9U16550_State *st)
 {
     uint32_t count = 0U;
 
-    while ((inb((uint16_t)(st->port + UART_LSR)) & LSR_DR) != 0U) {
-        uint8_t ch = inb((uint16_t)(st->port + UART_DATA));
+    int ch;
+    while ((ch = uart_receive(st->port)) >= 0) {
         uint32_t next = (st->rx_head + 1U) & Q9U16550_RX_MASK;
         if (next != st->rx_tail) {
             st->rx_buf[st->rx_head] = ch;
@@ -169,13 +165,7 @@ uint32_t q9u16550_init(void *drv_globals, Q9_DevList *dev)
     st->irq_installed = 0U;
 
     flags = irq_save();
-    outb((uint16_t)(port + UART_IER), 0x00U);
-    outb((uint16_t)(port + UART_LCR), LCR_DLAB);
-    outb((uint16_t)(port + UART_DATA), 0x01U);      // 115200 baud
-    outb((uint16_t)(port + UART_IER), 0x00U);
-    outb((uint16_t)(port + UART_LCR), LCR_8N1);
-    outb((uint16_t)(port + UART_FCR), FCR_ENABLE_CLR);
-    outb((uint16_t)(port + UART_MCR), MCR_DTR_RTS_OUT2);
+    uart_init(port, 1, MCR_OUT2); /* 115200 baud, route IRQ */
     irq_restore(flags);
 
     if (st->isr_entry != 0 && register_irq(st, st->isr_entry) == 0U) {
@@ -247,14 +237,9 @@ int32_t q9u16550_read(void *drv_globals, Q9_DevList *dev)
 uint32_t q9u16550_write(void *drv_globals, Q9_DevList *dev, uint8_t ch)
 {
     Q9U16550_State *st = (Q9U16550_State *)drv_globals;
-    uint32_t spin;
 
     (void)dev;
-    for (spin = 0U; spin < 100000U; ++spin) {
-        if ((inb((uint16_t)(st->port + UART_LSR)) & LSR_THRE) != 0U)
-            break;
-    }
-    outb((uint16_t)(st->port + UART_DATA), ch);
+    uart_transmit(st->port, ch, 100000U);
     return 0U;
 }
 

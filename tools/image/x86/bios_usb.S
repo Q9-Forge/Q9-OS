@@ -159,6 +159,7 @@ load:
 1:
     movw $ready, %si
     call print
+    calll video_init
     cli
     inb $0x92, %al
     orb $2, %al
@@ -169,6 +170,61 @@ load:
     orl $1, %eax
     movl %eax, %cr0
     ljmpl $8, $protected
+// Copy the far mode list before another BIOS call can overwrite it.
+.globl vbe_list, vbe_query, vbe_set, map_length, video_request
+vbe_list:
+    pushal
+    movw $0x1000, %di
+    movl $0x32454256, (%di) // VBE2
+    movw $0x4f00, %ax
+    int $0x10
+    cmpw $0x004f, %ax
+    jne video_fail
+    cmpl $0x41534556, 0x1000
+    jne video_fail
+    cmpw $0x0200, 0x1004
+    jb video_fail
+    pushw %ds
+    ldsw 0x100e, %si
+    movw $0x5200, %di
+    movw $256, %cx
+    cld
+1:  lodsw
+    stosw
+    cmpw $0xffff, %ax
+    loopne 1b
+    popw %ds
+    jmp video_ok
+vbe_query:
+    pushal
+    movw 36(%esp), %cx
+    movw $0x5400, %di
+    movw $0x4f01, %ax
+    int $0x10
+    cmpw $0x004f, %ax
+    je video_ok
+    jmp video_fail
+vbe_set:
+    pushal
+    movw 36(%esp), %bx
+    orw $0x4000, %bx
+    movw $0x4f02, %ax
+    int $0x10
+    cmpw $0x004f, %ax
+    je video_ok
+    movw $3, %ax
+    int $0x10
+video_fail:
+    popal
+    cld
+    xorl %eax, %eax
+    retl
+video_ok:
+    popal
+    cld
+    movl $1, %eax
+    retl
+video_request: .long 0
 .code32
 protected:
     movw $16, %ax

@@ -164,8 +164,8 @@ int main(int argc, char **argv) {
 }
 ''')
 subprocess.run([cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I'+str(root), str(source),
-                str(root.parents[1]/'manager/scf/scf_arm64/scf.c'),
-                str(root.parents[1]/'ioman/ioman_arm64/ioman.c'),
+                str(root.parents[1]/'manager/scf/scf_common/native.c'),
+                str(root.parents[1]/'ioman/ioman_common/native/ioman.c'),
                 str(root.parents[1]/'ioman/ioman_68k/q9ioman.c'), '-o', str(out/'check')], check=True)
 config = json.loads((root.parents[1]/'driver/scf/scpl011/desc/term.json').read_text())
 base = build_descriptor(config)

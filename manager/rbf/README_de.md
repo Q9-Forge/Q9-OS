@@ -9,7 +9,7 @@ und Datenträgeraufbau stehen in [docs/abi_de.md](docs/abi_de.md).
 
 | Datei | Inhalt |
 |---|---|
-| `rbf_32/q9rbf.c` | gemeinsamer 32-Bit-Dateimanager für x86 und ESP32 |
+| `rbf_common/q9rbf.c` | gemeinsamer 32-Bit-Dateimanager für x86 und ESP32 |
 | `rbf_x86/`, `rbf_esp32/` | plattformspezifische Moduleinstiege und Treiberaufrufe |
 | `rbf_68k/q9rbf.c` | der 68k-Dateimanager in C |
 | `rbf_68k/q9rbf_68k_entry.a` | Modulkopf, Einsprungtabelle, Treiber- und Kernel-Adapter |

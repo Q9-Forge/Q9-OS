@@ -3,8 +3,36 @@
 #include "q9k_moddir.h"
 #include "q9k_sysglob.h"
 #include "q9errno.h"
+#include "q9k_console.h"
 
 static Q9X86_PlatformOps operations;
+
+/* PC PCI configuration mechanism 1, used before interrupts are enabled.
+ * Read class codes on the host bus without enabling any device or issuing
+ * commands to a drive. Restore the address latch for the next caller. */
+#include "pci_config.h"
+
+static void report_storage(void)
+{
+    uint32_t saved = pci_port_read(0xcf8);
+    for (unsigned device = 0; device < 32; ++device) {
+        uint32_t base = device << 11;
+        if ((pci_config(base) & 0xffff) == 0xffff) continue;
+        unsigned functions = (pci_config(base + 12) & 0x800000) ? 8 : 1;
+        for (unsigned fn = 0; fn < functions; ++fn) {
+            uint32_t addr = base + (fn << 8);
+            uint32_t id = pci_config(addr);
+            if ((id & 0xffff) == 0xffff) continue;
+            uint32_t code = pci_config(addr + 8) >> 8;
+            if (code >> 16 != 1) continue;
+            Q9X_KPrintf("Q9X: storage PCI 00:%02x.%u %04x:%04x class %06x %s\n",
+                        device, fn, id & 0xffff, id >> 16, code,
+                        code == 0x010601 ? "AHCI" : code >> 8 == 0x0101 ? "IDE" :
+                        code >> 8 == 0x0104 ? "RAID" : "other");
+        }
+    }
+    pci_select(saved);
+}
 
 static int callback_in_module(uintptr_t address, const Q9X_ModDirEntry *module)
 {
@@ -41,6 +69,7 @@ uint32_t Q9X86_PlatformBindModules(void)
         !callback_in_module((uintptr_t)operations.pic_eoi, module) ||
         !callback_in_module((uintptr_t)operations.pit_init, module))
         return Q9_ERR_BMID;
+    report_storage();
     return Q9_ERR_OK;
 }
 

@@ -24,9 +24,9 @@ root = Path(__file__).resolve().parents[1]
 tools = Path(os.environ.get('Q9_TOOLS_ROOT', root.parents[2]/'Q9-Tools'))
 out = root/'build/report-format-test'
 out.mkdir(parents=True, exist_ok=True)
-for name in ('process.h', 'types.h'):
-    shutil.copyfile(tools/'ports/arm64/include'/name, out/name)
-shutil.copyfile(root/'abi.h', out/'abi.h')
+shutil.copyfile(tools/'ports/common/include/process.h', out/'process.h')
+shutil.copyfile(tools/'ports/arm64/include/types.h', out/'types.h')
+(out/'abi.h').write_text(f'#include "{root / "abi.h"}"\n')
 shutil.copyfile(root/'execution_profile.h', out/'execution_profile.h')
 (out/'snapshots.c').write_text(r'''
 #include <string.h>
@@ -37,7 +37,7 @@ error_code _os_get_prtbl(void *buffer, u_int32 *size) {
     if (*size < sizeof(ids)) return 1;
     memcpy(buffer, ids, sizeof(ids)); *size = sizeof(ids); return 0;
 }
-error_code _os_gprdsc(process_id id, struct q9_arm64_process *p, u_int32 *size) {
+error_code _os_gprdsc(process_id id, struct q9_process_snapshot *p, u_int32 *size) {
     if (id < 1 || id > 6 || *size < sizeof(*p)) return 1;
     memset(p, 0, sizeof(*p)); p->p_prior=128; p->p_id=id; p->p_pid=1; p->p_state=id;
     p->p_status=130; p->p_datasz=2304; p->p_uticks=6006; p->p_sticks=0;

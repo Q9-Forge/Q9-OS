@@ -8,6 +8,8 @@ for interrupt and quit keys and one user per device at a time. Interface: [docs/
 
 | File | Content |
 |---|---|
+| `scf_common/stream.h` | shared editing, case mapping, echo and record output |
+| `scf_common/native.c` | native request binding for ARM64 and RV64 |
 | `scf_common/q9scf.c` | shared 32-bit file manager, built for x86 and ESP32 |
 | `scf_x86/` and `scf_esp32/` | port entry tables and kernel-call adapters |
 | `scf_68k/q9scf.c` | the 68k file manager in C |

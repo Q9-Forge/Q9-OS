@@ -59,18 +59,18 @@ for name, command in programs:
     if name == 'pipeman': source = here.parents[1]/'manager/pipe/pipe_common/pipe.c'
     if name == 'platform': source = here.parents[1]/'driver/system'/('pi400' if pi400 else 'virt')/'platform.c'
     if name == 'rtvirt': source = here.parents[1]/'driver/rtc/rtvirt/rtvirt.c'
-    if name == 'ioman': source = here.parents[1]/'ioman/ioman_arm64/ioman.c'
-    if name == 'scf': source = here.parents[1]/'manager/scf/scf_arm64/scf.c'
+    if name == 'ioman': source = here.parents[1]/'ioman/ioman_common/native/ioman.c'
+    if name == 'scf': source = here.parents[1]/'manager/scf/scf_common/native.c'
     if name in ('scpl011','scpicns'): source = here.parents[1]/'driver/scf/scpicns/scpicns.c' if pi400 else here.parents[1]/'driver/scf/scpl011/scpl011.c'
     if name == 'dwio': source = here.parents[1]/'driver/remote/dwio/dwio.c'
     if name == 'rfm': source = here.parents[1]/'fileman/rfm/rfm.c'
     if name == 'dhfmgr': source = here.parents[1]/'fileman/dhf/dhfmgr.c'
     if name == 'dhfdrv': source = here.parents[1]/'driver/remote/dhf/dhfdrv.c'
-    if name == 'sysgo': source = here.parents[1]/'cmds/common/sysgo.c'
+    if name in ('sysgo','merge'): source = here.parents[1]/'cmds/common'/(name+'.c')
     if name == 'q9sh': source = here.parents[1]/'cmds/q9sh/q9sh.c'
     if name == 'optcheck': source = here/'tests/modules/optcheck.c'
     if name == 'scfcheck': source = here/'tests/modules/scfcheck.c'
-    if name in ('usbinstall','display','window','wgfx','gfxbench','play','merge','gplist'): source = here/'programs'/(name+'.c')
+    if name in ('usbinstall','display','window','wgfx','gfxbench','play','gplist'): source = here/'programs'/(name+'.c')
     if name == 'rfmcheck': source = here/'tests/modules/rfmcheck.c'
     if name in ('diskhello','diskother'): source = here/'tests/modules/diskhello.c'
     if name=='pipecheck': source=here/'tests/modules/pipecheck.c'
@@ -80,6 +80,7 @@ for name, command in programs:
     if name == 'q9sh':
         # Native I$Create uses separate owner, group and public permission nibbles.
         extra = ['-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/lib'), '-DQ9SH_FILE_ATTR=0x333', '-DQ9SH_Q9_RUNTIME', '-DQ9SH_NO_NATIVE_MAIN', '-DQ9SH_PLATFORM_NAME="ARM64"']
+    if name == 'merge': extra = ['-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/common')]
     if name == 'sysgo':
         extra = ['-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/common'), '-DQ9_SYSTEM_BANNER="Q9 Operating System\\r\\nARM64"']
         if pi400:
@@ -114,14 +115,16 @@ for name, command in programs:
         subprocess.run([cc, *flags, '-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/lib'), '-c',
                         str(here.parents[1]/'cmds/lib/q9param.c'), '-o', str(params)], check=True)
         linked += [native, runtime, params]
-    if name == 'sysgo':
-        entry = folder/'sysgo_entry.o'
+    if name in ('sysgo','merge'):
         runtime = folder/'q9rt_native.o'
-        subprocess.run([cc, *flags, '-I'+str(here), '-I'+str(here.parents[1]/'include'), '-c',
-                        str(here/'programs/sysgo_entry.c'), '-o', str(entry)], check=True)
         subprocess.run([cc, *flags, '-I'+str(here), '-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/common'), '-c',
                         str(here/'programs/q9rt_native.c'), '-o', str(runtime)], check=True)
-        linked += [entry, runtime]
+        linked.append(runtime)
+    if name == 'sysgo':
+        entry = folder/'sysgo_entry.o'
+        subprocess.run([cc, *flags, '-I'+str(here), '-I'+str(here.parents[1]/'include'), '-c',
+                        str(here/'programs/sysgo_entry.c'), '-o', str(entry)], check=True)
+        linked.append(entry)
     name_asm = folder/(name+'_name.S')
     name_obj = folder/(name+'_name.o')
     name_asm.write_text('.section .rodata.module_name, "a"\n.global q9a_module_name\nq9a_module_name:\n.asciz "'+name+'"\n')

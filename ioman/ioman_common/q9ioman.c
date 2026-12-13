@@ -35,6 +35,8 @@
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9ioman.h"
+#include "paths.h"
+#include "q9io_abi.h"
 #include "q9endian.h"
 #include "q9iosvc_x86.h"
 #include "q9_port_frame.h"
@@ -481,45 +483,21 @@ static uint32_t name_length(const char *name)
 }
 
 //-------------------------------------------------------------------------------------------------
-// Function:     local_count / local_slot
-// Description:  Local path numbers of a process: 0..31 in Q9_IoProc.paths, then the entries of
-//               the extended path table (Q$Config IC_PATHSZ).
-// Parameter:    Q9_IoProc *iop                   I/O process descriptor
-//               uint32_t local                   local path number
-// Return:       uint32_t                         number of local paths
-//               Q9_PathId *                      entry of the local path, or 0 for a bad number
-//-------------------------------------------------------------------------------------------------
-static uint32_t local_count(const Q9_IoProc *iop)
+static struct q9_paths process_table(Q9_IoProc *iop)
 {
-    return Q9_NUM_PATHS + (iop->ext_path_table != 0 ? iop->ext_paths : 0U);
+    return (struct q9_paths){iop->paths,iop->ext_path_table,Q9_NUM_PATHS,iop->ext_paths};
+}
+
+static unsigned local_count(Q9_IoProc *iop)
+{
+    return q9_path_count(process_table(iop));
 }
 
 static Q9_PathId *local_slot(Q9_IoProc *iop, uint32_t local)
 {
-    if (local < Q9_NUM_PATHS)
-        return &iop->paths[local];
-    local -= Q9_NUM_PATHS;
-    if (iop->ext_path_table == 0 || local >= iop->ext_paths)
-        return 0;
-    return &iop->ext_path_table[local];
+    return q9_path_slot(process_table(iop),local);
 }
 
-//-------------------------------------------------------------------------------------------------
-// Function:     free_local
-// Description:  Lowest free local path number of a process.
-// Parameter:    Q9_IoProc *iop                   I/O process descriptor
-// Return:       uint32_t                         local path number, local_count() when all are used
-//-------------------------------------------------------------------------------------------------
-static uint32_t free_local(Q9_IoProc *iop)
-{
-    uint32_t local;
-
-    for (local = 0U; local < local_count(iop) && *local_slot(iop, local) != 0U; ++local)
-        ;
-    return local;
-}
-
-//-------------------------------------------------------------------------------------------------
 // Function:     path_of
 // Description:  Path descriptor for a path number of the caller.
 // Parameter:    Q9IOX_State *st                  state
@@ -533,11 +511,8 @@ static Q9_PathCom *path_of(Q9IOX_State *st, uint8_t *proc, uint32_t number, int 
 {
     if (!sys) {
         Q9_IoProc *iop = iop_get(proc);
-        Q9_PathId *slot = iop != 0 ? local_slot(iop, number) : 0;
-
-        if (slot == 0)
-            return 0;
-        number = *slot;
+        if (!iop) return 0;
+        number = q9_system_path(process_table(iop),number);
     }
     if (number == 0U || number >= Q9IOX_MAX_PATHS)
         return 0;
@@ -630,8 +605,8 @@ static void path_release(Q9IOX_State *st, Q9_PathCom *pd)
 //               with the caller's block. An absolute name ("/dev/...") attaches the device "dev";
 //               a relative name uses the device of the default directory of the caller (execution
 //               directory with the execution bit in the mode, else data directory) and points
-//               Q9_PathCom.dir_path at that directory. The name is handed over unchanged; the file
-//               manager resolves it.
+//               Q9_PathCom.dir_path at that directory. Directory changes and ordinary opens
+//               use the shared resolver. Special names are parsed by the file manager.
 // Parameter:    Q9IOX_State *st                  state
 //               uint8_t *proc                    process descriptor of the caller
 //               const char *name                 path name
@@ -662,7 +637,6 @@ static uint32_t open_named(Q9IOX_State *st, uint8_t *proc, const char *name, uin
     if (sys >= Q9IOX_MAX_PATHS)
         return ERR_PTHFUL;
 
-    len = q9iox_strlen(name);
     if (name[0] == Q9_PATH_DELIM) {
         dev_name = name + 1;
         dev_len = name_length(dev_name);
@@ -673,6 +647,17 @@ static uint32_t open_named(Q9IOX_State *st, uint8_t *proc, const char *name, uin
         dev_name = q9iox_desc_name(dir->dev);
         dev_len = q9iox_strlen(dev_name);
     }
+    /* Retain the complete directory name across chd/chx, including a
+     * relative chd. Device suffixes (@, #, etc.) belong to their manager.
+     * Leave mutation targets intact so a trailing dot never names a parent. */
+    char absolute[256];
+    if ((index == Q9_FM_CHGDIR || index == Q9_FM_OPEN) &&
+        (dir || !dev_name[dev_len] || dev_name[dev_len] == Q9_PATH_DELIM)) {
+        const char *base = dir ? (const char *)dir->name : 0;
+        if (!q9_resolve(absolute,base,name)) name = absolute;
+        else if (dir || dev_len == 0) return ERR_BPNAM;
+    }
+    len = q9iox_strlen(name);
     error = q9iox_attach(st, dev_name, dev_len, mode, q9_getle32(proc, OD_ID), &dev);
     if (error != ERR_OK)
         return error;
@@ -760,7 +745,7 @@ static uint32_t svc_open(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int cre
     if (iop == 0)
         return ERR_MEMFUL;
     if (!sys) {
-        local = free_local(iop);
+        local = q9_free_path(process_table(iop));
         if (local >= local_count(iop))
             return ERR_PTHFUL;
     }
@@ -822,6 +807,13 @@ static uint32_t close_image(Q9IOX_State *st, Q9_PathCom *pd, uint32_t me, int sy
     int taken = 0;
     uint32_t error;
 
+    /* An inherited reader can hold the path lock across a blocking
+     * read. Dropping another reference must not wait for its input.
+     * These count-only operations do not yield or change caller state. */
+    if ((pd->state & Q9_PD_LAST_CLOSE) && pd->open_count > 1U) {
+        --pd->open_count;
+        return ERR_OK;
+    }
     if (me != 0U && pd->lock.owner != me) {
         error = lock_acquire(&pd->lock);
         if (error != ERR_OK)
@@ -872,6 +864,11 @@ static uint32_t dup_image(Q9_PathCom *pd, uint32_t me, int sys)
     uint8_t block[Q9_IO_DUP_SIZE];
     uint32_t error;
 
+    if (pd->open_count == UINT16_MAX) return ERR_PTHFUL;
+    if (pd->state & Q9_PD_LAST_CLOSE) {
+        ++pd->open_count;
+        return ERR_OK;
+    }
     memset(block, 0, sizeof(block));
     q9_putle16(block, Q9_PB_CODE, Q9_IO_DUP);
     q9_putle16(block, Q9_PB_EDITION, Q9X_SVC_EDITION);
@@ -1141,7 +1138,7 @@ static uint32_t svc_dup(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int sys)
             (void)close_path(st, iop, local, q9_getle32(proc, OD_ID), 0, cb);
         }
     } else {
-        local = free_local(iop);
+        local = q9_free_path(process_table(iop));
         if (local >= local_count(iop))
             return ERR_PTHFUL;
     }
@@ -1182,6 +1179,17 @@ static uint32_t getstat(Q9_PathCom *pd, uint8_t *block, uint8_t *proc, int sys)
             return ERR_PARAM;
         q9_putle16(param, SS_DEVTYPE_TYPE, pd->type);
         q9_putle16(param, SS_DEVTYPE_CLASS, pd->dev_class);
+        return ERR_OK;
+    }
+    if (code == Q9A_SS_DIRPATH) {
+        if (!param || !(pd->mode & Q9A_MODE_DIR) || !pd->name ||
+            pd->name[0] != '/' || !pd->name_size || pd->name_size > 256U)
+            return ERR_PARAM;
+        if (!sys) {
+            uint32_t error = check_memory(proc, (uintptr_t)param, pd->name_size, CHK_UPDATE);
+            if (error != ERR_OK) return error;
+        }
+        memcpy(param, pd->name, pd->name_size);
         return ERR_OK;
     }
     if (code == Q9_SS_DEVNAME) {
@@ -1345,6 +1353,15 @@ static uint32_t svc_config(uint8_t *block, uint8_t *proc)
 }
 
 //-------------------------------------------------------------------------------------------------
+struct fork_context { Q9IOX_State *state; uint32_t caller; };
+
+static int retain_path(void *context, uint32_t sys)
+{
+    struct fork_context *fork = context;
+    if (sys >= Q9IOX_MAX_PATHS || !fork->state->paths[sys]) return ERR_BPNUM;
+    return dup_image(fork->state->paths[sys],fork->caller,1);
+}
+
 // Function:     svc_iofork
 // Description:  Q$IOFork: give a new process its I/O process descriptor and let it inherit the
 //               first paths of its parent and its default directories (each a further image,
@@ -1361,7 +1378,8 @@ static uint32_t svc_iofork(Q9IOX_State *st, uint8_t *block, uint8_t *proc)
     uint32_t count = q9_getle32(block, Q9_IO_IOFORK_PATHS);
     uint32_t me = q9_getle32(proc, OD_ID);
     Q9_IoProc *iop, *piop;
-    uint32_t i;
+    struct fork_context fork = {st,me};
+
 
     if (child == 0)
         return ERR_OK;                  // nothing to set up
@@ -1372,14 +1390,7 @@ static uint32_t svc_iofork(Q9IOX_State *st, uint8_t *block, uint8_t *proc)
     if (piop == 0)
         return ERR_OK;
     iop->owner = piop->owner;
-    if (count > Q9_NUM_PATHS)
-        count = Q9_NUM_PATHS;
-    for (i = 0U; i < count; ++i) {
-        uint32_t sys = piop->paths[i];
-        if (sys != 0U && sys < Q9IOX_MAX_PATHS && st->paths[sys] != 0 &&
-            dup_image(st->paths[sys], me, 1) == ERR_OK)
-            iop->paths[i] = sys;
-    }
+    q9_inherit_paths(process_table(iop),process_table(piop),count,&fork,retain_path);
     // The default directories are inherited as further images of the parent's paths.
     if (piop->exec_dir != 0U && st->paths[piop->exec_dir] != 0 &&
         dup_image(st->paths[piop->exec_dir], me, 1) == ERR_OK)

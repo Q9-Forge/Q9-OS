@@ -24,7 +24,7 @@ source.write_text(r'''
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "ioman/ioman_arm64/ioman.c"
+#include "ioman/ioman_common/native/ioman.c"
 static struct { void *p;size_t size; } blocks[128];
 static size_t used;static int fail,fail_after=-1;static unsigned int opens,closes;static int wait_open,wait_close,bad_open;
 static void *allocate(size_t size) {

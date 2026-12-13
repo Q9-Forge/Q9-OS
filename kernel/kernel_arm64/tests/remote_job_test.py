@@ -14,7 +14,7 @@ source.write_text(r'''
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "ioman/ioman_arm64/ioman.c"
+#include "ioman/ioman_common/native/ioman.c"
 static void *live;
 static size_t live_size, requested;
 static unsigned int submissions, cancellations, allocations;

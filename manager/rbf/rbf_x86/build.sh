@@ -20,7 +20,7 @@ set -e
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 kernel=$repo/kernel/kernel_x86
-common=$repo/manager/rbf/rbf_32
+common=$repo/manager/rbf/rbf_common
 OUT=${OUT:-$here/build}
 [ -d /opt/homebrew/bin ] && PATH="/opt/homebrew/bin:$PATH"
 [ -d /opt/homebrew/opt/llvm/bin ] && PATH="$PATH:/opt/homebrew/opt/llvm/bin"

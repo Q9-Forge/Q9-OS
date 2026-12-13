@@ -14,8 +14,8 @@ Builds and boots a 100% Q9-native 32-bit x86 system image with a Q9Boot module s
 | `init` | `tools/image/x86/init.S` | System configuration (`ioman`, `/term`, `/dd`, `sysgo`) |
 | `ioman` | `ioman/ioman_common/` + `ioman/ioman_x86/` | Shared I/O manager core with x86 entry code |
 | `scf`, `sc16550`, `null` | `manager/scf/scf_common/` + `manager/scf/scf_x86/`, `driver/scf/` | SCF file manager + COM1 16550 UART + null driver |
-| `pipeman` | `manager/pipe/pipe_32/` + `manager/pipe/pipe_x86/` | Pipe file manager (`/pipe` anonymous & named FIFOs) |
-| `rbf`, `rbata` | `manager/rbf/rbf_32/` + `manager/rbf/rbf_x86/`, `driver/rbf/ata_x86/` | RBF file manager + IDE/ATA PIO LBA28 block driver |
+| `pipeman` | `manager/pipe/pipe_common/` + `manager/pipe/pipe_x86/` | Pipe file manager (`/pipe` anonymous & named FIFOs) |
+| `rbf`, `rbata` | `manager/rbf/rbf_common/` + `manager/rbf/rbf_x86/`, `driver/rbf/ata_x86/` | RBF file manager + IDE/ATA PIO LBA28 block driver |
 | `term`, `null`, `pipe`, `dd` | `tools/image/x86/desc_*.S` | Device descriptors (`/term`, `/null`, `/pipe`, `/dd`) |
 | `sysgo`, `login`, `tsmon`, `q9sh` | `cmds/common/` + x86 entry code in `cmds/x86/` + `cmds/q9sh/q9sh.c` | Shared startup/session programs and interactive shell |
 | `echo`, `mdir`, `mfree`, `procs` | `Q9-Tools/SYSTEM/` | Core system utilities, linked with the shared Q9 runtime |
@@ -51,7 +51,33 @@ The 8 MiB raw image goes on a dedicated USB stick as a whole-disk image.
 Writing it replaces the target partition table. On the OptiPlex 9010,
 choose the legacy USB storage entry from the F12 boot menu. This image
 requires a BIOS with extended disk reads, E820 and block move support.
-The local /term shell uses VGA mode 3 (80x25) and the scpc driver.
+The local /term shell starts in WINMAN at 80 columns and 24 rows. The BIOS
+bootstrap looks for a 1024x768 VBE linear framebuffer with 32-bit XRGB
+pixels. If the mode is unavailable, it keeps VGA text mode 3 (80x25, single console). Set
+`Q9X_VGA_TEXT=1` when building to force text mode for that boot bank.
+The manifest requests graphics with `QFB1` at offset 976. Older banks
+remain in text mode. Switching banks via COM1 also switches this request.
+
+The PC bootstrap checks the pitch, channel layout and physical range
+against the E820 RAM map. It passes the framebuffer to scpc at 0x5000.
+The bootfile contains separate `scpc` and `winman` modules. On the first
+graphics open, `scpc` links the shared WINMAN driver and creates a private
+instance for the physical display. The last close releases the instance
+and driver link.
+
+The USB image uses `/dd/startup`. Like the Pi 400 it loads the three
+console font sizes from a file before printing the welcome message.
+
+```sh
+merge /dd/SYS/FONTS/console.fnt >/term
+```
+
+The file contains only GP load records. The VGA fallback consumes these
+records without displaying them and keeps its hardware font. IOMan
+shares one SCF driver instance per port.
+Each numbered descriptor uses a distinct logical unit. The USB smoke
+test reads actual QEMU pixels to check glyphs, input routing, stacking
+order and exact restoration of /term after the other paths close.
 Use a PS/2 keyboard or enable firmware legacy USB keyboard support.
 The driver expects translated set-1 scan codes and a US layout.
 The startup script runs a second shell on /t0 (COM1 at 115200 8N1,
@@ -59,15 +85,20 @@ flow control disabled). The kernel boot diagnostics remain on COM1.
 
 The BIOS loads the 16 KiB bootstrap and reads the rest from the same drive.
 The bootstrap places Q9Boot at 2 MiB, the 2 MiB RBF disk at 0x210000 and
-the module stream at 0x410000. The BIOS stage collects up to 256 E820 entries.
+the recovery module stream at 0x410000. The BIOS stage collects up to 256 E820 entries.
 It merges adjacent usable regions and excludes firmware reservations,
 nonvolatile memory and holes, even if records overlap or arrive out of
 order. The 32-bit handoff carries up to 64 usable ranges from 1 MiB to
 0xfffff000 (exclusive). RAM mapped above 4 GiB is unavailable. A contiguous
 region from 1 to 16 MiB is required for startup. Q9Boot reserves memory
 through the end of the stream. The RAM disk driver exposes the intervening disk
-as /dd. Files created or changed during a session disappear on reboot.
+as `/ram` and initially as `/dd`. Changes to the RAM disk disappear on reboot.
 The USB bootfile omits the ATA driver. No SATA mode changes are needed.
+The PC platform reports PCI storage controllers on bus zero over COM1
+without opening any disks. The separate IDE image uses `rbata` for
+legacy ports and 512-byte logical sectors. It issues IDENTIFY before
+transfers and bounds each request by the disk capacity and LBA28.
+An AHCI controller needs a different transport.
 
 The smoke test attaches only a read-only USB disk to SeaBIOS and checks
 startup, local keyboard editing, scrolling, the serial shell, module
@@ -81,6 +112,27 @@ cc -std=c11 -O2 -Wall -Wextra -Werror tools/image/x86/e820.c \
     tools/image/x86/test_e820.c -o /tmp/q9-test-e820
 /tmp/q9-test-e820
 ```
+
+### Overlapping consoles
+
+In graphics mode, start three more shells from /term or /t0.
+
+```
+q9sh <>>>/w2 &
+q9sh <>>>/w3 &
+q9sh <>>>/w4 &
+```
+
+The desktop switches to a 128x48 grid. Opening a path leaves keyboard
+focus with the current shell. Use Ctrl+Right or Ctrl+Left to cycle and
+raise windows, or Alt+F1 through Alt+F4 to select /term through /w4.
+Alt+G tiles the windows, Alt+S cascades them, and Alt+Enter toggles
+full screen. Alt+4, Alt+8 and Alt+1 select 40x24, 80x24 and 128x48.
+Input currently uses the keyboard only. COM1 remains independent.
+
+Type `exit` in an extra shell to close it. A window lasts until its last
+path closes. For example, `mdir -u >/w2` is transient unless another
+process already has /w2 open. The startup file opens only /term and /t0.
 
 ### Updating the USB stick over COM1
 
@@ -133,9 +185,129 @@ python3 tools/image/x86/serial_install.py --port /dev/cu.usbserial-12 --reboot "
 The host verifies the shell with `ver` before sending `reboot`. Omit
 `--reboot` to wait for a manual restart instead.
 
+The installer compares 16 KiB blocks by position and CRC. It can reuse
+a match from either USB bank. At 115200 baud with 8N1 framing a transmitted
+block takes at least 1.42 seconds. BIOS startup and verification add time.
+
+The USB builder keeps the following regions in the 2 MiB RBF image.
+Block numbers in this table start at the beginning of the disk image.
+
+| Blocks | Contents |
+|---|---|
+| 0–3 | Directories, allocation map, file descriptors and small startup files |
+| 4–11 | Console font family |
+| 12–31 | Disk copy of Q9Boot |
+| 32–95 | One block per command in build order |
+| 96–127 | Larger commands and additional commands |
+
+Unused sectors stay free for runtime writes. Append commands to preserve
+existing positions. Moving a command across the 16 KiB threshold or changing
+the size of a larger command can move other files in the overflow region.
+The separate kernel-first boot stream can also change independently.
+
+Run `python3 tools/image/x86/test_usb_layout.py` to compare changed blocks
+for compact and aligned images. Run `python3 tools/image/x86/test_serial_install.py "$out/q9-usb.img"`
+for update, interrupt, corruption and rollback checks on a temporary image.
+
 ### Real-time clock
 
 The x86 init module selects [rtcpc](../../../driver/rtc/pc_x86/README.md).
 Use `date` to read UTC. As user 0.0, `setime YY MM DD hh mm ss` changes
 the system and hardware clocks. The time persists across a reboot even
 though files on the RAM disk do not.
+
+### Read-only SATA inspection
+
+Boot the USB image and run `diskinfo`. The PC binding provides `/hd0` through
+`/hd5` by controller port. Absent drives are skipped. The command reports
+MBR entries, verifies the checksums of primary and secondary GPT headers and
+entry arrays, and lists sector ranges, names and sizes in whole MiB. It
+recognizes standard 128-byte GPT entries and can report ext filesystem block
+counts. These checks do not replace filesystem checks. The boot volume remains
+the RAM disk. See the [shared driver](../../../driver/block/ahci/README.md).
+
+Test with disposable SATA disks in QEMU.
+
+```sh
+python3 tools/image/x86/test_ahci.py tools/image/x86/build/optiplex/q9-usb.img
+```
+
+### Persistent Q9 volume
+
+The USB build binds `/q9` to FATFM and the dedicated Q9 GPT partition on
+SATA port zero. The [driver](../../../driver/block/ahci/README.md) validates
+both partition tables before permitting volume access. Raw `/hd0` stays
+read-only. USB boot and the recovery disk at `/ram` are independent of the volume.
+
+Run `diskinfo` and `q9format` without arguments to inspect the layout and
+unique partition ID. For initial setup only, `q9format <partition-uuid>`
+writes FAT32 metadata and can destroy existing data in that partition.
+Check the ID against the intended empty partition first. There is no automatic
+formatting or repartitioning. Check persistence with `dir /q9`,
+`echo hello >/q9/test` and `list /q9/test` after a reboot.
+
+Run `python3 tools/image/x86/test_q9_volume.py tools/image/x86/build/optiplex/q9-usb.img`
+to test formatting, reboot persistence, invalid GPT layouts and adjacent data
+on a sparse disposable disk.
+
+### Installing the PC distribution
+
+Keep the USB stick in the PC. The BIOS loads the Q9Boot loader, a recovery
+disk and a fallback kernel and module stream from it. Before kernel entry,
+the loader uses the same PC AHCI transport and GPT checks as rbahci and a
+read-only build of FatFs. On a marked Q9 volume it reads `/q9/q9boot`
+into separate RAM, checks module sizes, header parity and CRC24, and
+matches the module names, types and order against the USB boot set. A
+missing, incomplete or invalid stream leaves the USB fallback intact.
+COM1 reports `Q9Boot: SATA /q9/q9boot` or `Q9Boot: USB recovery stream`.
+These integrity checks assume trusted boot media. The stream limit is
+1 MiB and the kernel must fit the linked memory span of the USB build.
+
+Use `python3 tools/image/x86/test_sata_boot.py "$out"` with a USB build
+to test a distinct SATA kernel and fallback on a disposable GPT disk.
+When changing the boot module set, update the USB image as well as the
+distribution. A valid SATA file takes precedence over the USB stream.
+
+SYSGo selects the system directory independently. On a completed
+installation it uses an IOMan alias to direct
+`/dd` to `/q9`. The physical directory shown by `pwd` is `/q9`. The shell
+loads programs from `/dd/CMDS` and searches `/dd/SCRIPTS` for procedures.
+
+Start with the USB build above and a formatted Q9 volume. Use sibling Q9-Tools
+and Q9-Games checkouts. Stage game data with the existing Q9-Games packaging
+tools first. The PC build links to the selected `.agi` and `.z3` files under
+`Q9-Games/build/DD/GAMES` and builds both interpreters for i386. No game
+resources belong in the OS source tree. Keep private packages local.
+
+```sh
+x=tools/image/x86
+out="$PWD/$x/build/optiplex"
+Q9X_USB_BOOT=1 sh "$x/mk_x86_image.sh" "$out"
+python3 "$x/build_dist.py" "$out"
+python3 "$x/test_distribution.py" "$out"
+```
+
+The test uses a temporary disk and the Bayou, Department, Beacon and Raaka-Tu
+packages. For hardware, install the matching USB image first. With an idle
+administrator shell on COM1, run the following from the host.
+
+```sh
+python3 "$x/sync_dd.py" "$out/dist" --port /dev/cu.usbserial-12 --reboot
+```
+
+The receiver compares length and CRC32, reuses matching bytes from `/ram`,
+and verifies changed files after closing them. The optional host LZ4 library
+compresses serial payloads. Each file must be at most 2 MiB. Keep backups
+of edits to managed files, including `startup`. Sync replaces changed files
+in place and leaves unrelated files alone. Rerun it after an interruption.
+The first install writes `SYS/q9ready` last. Subsequent updates are not atomic.
+
+A missing volume, invalid marker, missing startup or receiver, or failure to
+load the shell leaves `/dd` on the recovery disk. To force recovery, build the
+USB image with both `Q9X_USB_BOOT=1` and `Q9X_RECOVERY_ONLY=1`. Keep the
+serial shell command in a custom `/dd/startup` if COM1 access is needed.
+
+On the PC console try `games`, `wgrid`, `wstack`, `wdraw`, `gplist`,
+`agi bayou` or `zmachine beacon`. Alt-F1 through Alt-F4 select windows.
+Ctrl-Left and Ctrl-Right cycle through them. After a layout demo, use
+`deiniz w2 w3 w4` and `w80` to restore the primary console.

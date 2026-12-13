@@ -84,6 +84,16 @@ build_prog() {
     "$OUT/q9x86_modfix" "$OUT/$name"
 }
 
+if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
+    cflags="$cflags -DQ9_SATA_ROOT -DQ9_STARTUP_PATH=\"/dd/startup\""
+    if [ "${Q9X_RECOVERY_ONLY:-0}" = 1 ]; then
+        cflags="$cflags -DQ9_RECOVERY_ONLY"
+    fi
+    build_prog ddsync ../common/ddsync.c 4202496 16384
+    build_prog merge ../common/merge.c 256 8192
+    build_prog q9format ../common/q9format.c 256 8192
+    build_prog diskinfo ../common/diskinfo.c 256 16384
+fi
 build_prog sysgo  ../common/sysgo.c  256  8192
 build_prog q9sh   shared       8192 8192
 build_prog login  ../common/login.c  256  4096

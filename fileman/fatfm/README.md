@@ -1,4 +1,4 @@
-# Native FAT32 file manager
+# Shared FAT32 file manager
 
 `fatfm.mod` is a Q9 file-manager module (type 13), separate from the kernel and
 `sdpi.mod` block driver. FatFs R0.16 implements the FAT layout; `fatfm.c` adapts
@@ -7,10 +7,11 @@ pinned revision and licenses are in `vendor/ORIGIN.txt` and the source headers.
 The upstream project is https://elm-chan.org/fsw/ff/.
 
 Each instance has its own data area, including FatFs globals and open paths.
-Its immutable code runs through the same x28-preserving EL1 context gate as
+On the Pi 400 its code runs through the same x28-preserving EL1 context gate as
 native drivers. IOMan submits owned file-operation jobs through that gate.
 Operations are synchronous and serialized; file-manager and block-driver
-callbacks never escape their instance context. IOMan ABI is now 14.
+callbacks never escape their instance context. The file job and block driver contracts live in
+`include/q9filejob.h` and `include/q9driver.h`.
 
 ## Device and mount
 
@@ -23,8 +24,14 @@ Mounting is lazy, on the first file operation. The manager accepts primary
 partition types 0x0B/0x0C with a validated FAT32 boot sector and 512-byte logical
 sectors. It checks the card and partition bounds, then exposes only the volume's
 sectors to FatFs. FAT32 with disabled FAT mirroring is currently rejected.
-No format API is compiled in. GPT, extended partitions, FAT12/16 and exFAT are
-not accepted. `sdinfo` still performs only identification and reads.
+The Pi build excludes formatting. This MBR path does not accept GPT, extended partitions, FAT12/16 or exFAT. `sdinfo` still performs only identification and reads.
+
+The service-block adapter in `service/` translates file manager calls into
+the same jobs. Its `Q9A_FATFM_VOLUME` configuration accepts an already bounded
+block device with its FAT32 boot sector at relative sector zero. Only the
+service build enables FatFs mkfs. Its control path requires a unique partition
+ID, owner zero and exclusive use, and refuses an existing boot signature or
+ext superblock. It creates a FAT32 volume with two FATs and no inner MBR.
 
 ## File semantics
 

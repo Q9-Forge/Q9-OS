@@ -1,10 +1,10 @@
 /* Q9 FAT32 file manager. FatFs owns disk layout; this adapter owns Q9 path,
  * mode, directory-record and error semantics. Mutable state is per instance.
- * Calls enter through the x28-preserving native module gate and are serialized
- * by IOMan. The block driver is always called through its own context gate. */
+ * IOMan serializes calls to each instance. The block driver is always called through its own context gate. */
 #include <string.h>
-#include "abi.h"
+#include "../../include/q9io_abi.h"
 #include "fatfm.h"
+#include "../../include/q9directory.h"
 #include "vendor/ff.h"
 #include "vendor/diskio.h"
 static struct q9a_fatfm_config config;
@@ -89,10 +89,16 @@ static int mount_volume(void)
     unsigned char boot[512];
     if(block(Q9D_BLOCK_READ,0,boot)) return -244;
     if(boot[510]!=0x55 || boot[511]!=0xaa) return -249;
-    const unsigned char *p=boot+446+16*(config.partition-1);
-    uint32_t start=little32(p+8),count=little32(p+12);
-    if((p[4]!=0xb && p[4]!=0xc) || !start || !count || (uint64_t)start+count>info.sectors) return -249;
-    if(block(Q9D_BLOCK_READ,start,boot)) return -244;
+    uint32_t start=0,count;
+    if(config.partition==Q9A_FATFM_VOLUME) {
+        if(info.sectors>UINT32_MAX) return -249;
+        count=(uint32_t)info.sectors;
+    } else {
+        const unsigned char *p=boot+446+16*(config.partition-1);
+        start=little32(p+8);count=little32(p+12);
+        if((p[4]!=0xb && p[4]!=0xc) || !start || !count || (uint64_t)start+count>info.sectors) return -249;
+        if(block(Q9D_BLOCK_READ,start,boot)) return -244;
+    }
     /* Expose only a validated primary FAT32 partition, never the whole card.
      * FatFs then checks FAT capacity, cluster counts and root layout itself. */
     uint32_t total=little32(boot+32),fat=little32(boot+36);
@@ -224,8 +230,7 @@ static int next_record(struct path *p)
     while(name[n] && (unsigned char)name[n]>=32 && (unsigned char)name[n]<127 && n<29) n++;
     if(name[n]) { name=info.altname;n=(unsigned)strlen(name); }
     if(!n || n>29) return -215;
-    memset(p->record,0,32);memcpy(p->record,name,n);p->record[n-1]|=128;
-    p->record[29]=(unsigned char)(p->index>>16);p->record[30]=(unsigned char)(p->index>>8);p->record[31]=(unsigned char)p->index;
+    q9_directory_record(p->record,name,n,p->index);
     return 1;
 }
 static int read_path(struct path *p,void *data,unsigned count,int line)
@@ -349,7 +354,7 @@ int64_t q9a_driver_dispatch(void *data,uint64_t operation,uintptr_t a,uintptr_t 
     if(operation==Q9D_START) {
         if(configured || !a || b!=sizeof(config)) return -1;
         const struct q9a_fatfm_config *c=(const struct q9a_fatfm_config *)a;
-        if(c->abi!=Q9A_FATFM_ABI || c->partition<1 || c->partition>4 || !c->mode || c->mode>3 ||
+        if(c->abi!=Q9A_FATFM_ABI || c->partition<1 || (c->partition>4 && c->partition!=Q9A_FATFM_VOLUME) || !c->mode || c->mode>3 ||
            c->device[0]!='/' || !c->block.entry) return -1;
         unsigned i;for(i=1;i<33 && c->device[i];i++)
             if((c->device[i]<'a'||c->device[i]>'z') && (i==1 || c->device[i]<'0' || c->device[i]>'9')) return -1;

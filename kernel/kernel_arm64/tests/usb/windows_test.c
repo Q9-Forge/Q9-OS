@@ -16,7 +16,7 @@ static void gp_free(void *ptr, size_t size) { gp_live -= size; free(ptr); }
 #include "../../../../driver/video/pi400/framebuffer.h"
 #include "../../../../driver/video/winman/winman.c"
 static struct q9_framebuffer screen;
-#include "../../../../driver/video/pi400/window_display.h"
+#include "../../../../driver/video/common/window_display.h"
 
 static struct q9_usb_bus keyboard;
 static struct q9_usb_keyboard keys;

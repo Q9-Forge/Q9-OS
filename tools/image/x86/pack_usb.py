@@ -31,6 +31,8 @@ def pack(out):
         raise ValueError('USB payload exceeds slot capacity')
     header = bytearray(1024)
     struct.pack_into('<4sIII', header, 0, b'Q9U1', 1, entry, len(payload))
+    if os.getenv("Q9X_VGA_TEXT") != "1":
+        header[976:980] = b"QFB1"  # request VBE only for framebuffer-aware banks
     payload.extend(bytes(-len(payload) % 16384))
     for i in range(0, len(payload), 16384):
         struct.pack_into('<I', header, 16 + i // 4096, zlib.crc32(payload[i:i + 16384]))
@@ -41,7 +43,7 @@ def pack(out):
     bios = out / 'bios_usb.bin'
     cc = [os.getenv('Q9X_CC', 'clang'), '--target=i386-unknown-none-elf', '-march=i386']
     subprocess.run(cc + ['-c', source, '-o', obj], check=True)
-    for name in ('serial_boot', 'e820'):
+    for name in ('serial_boot', 'e820', 'vbe'):
         helper = out / (name + '.o')
         subprocess.run(cc + ['-m16', '-Oz', '-ffreestanding', '-fno-pic', '-fno-stack-protector',
                              '-Wall', '-Wextra', '-Werror', '-c', source.with_name(name + '.c'),

@@ -55,7 +55,7 @@ _start:
         ('control_module','control_end',build/'modules/maintpi.mod'),
         *[(n+'_module',n+'_end',build/'modules'/(n+'.mod')) for n in ('winman','term','t0','w',*(f'w{i}' for i in range(2,8)))]]))
     objs=[compile(start,'start'),compile(here/'tests/io/bindings_test.c','test'),
-        compile(here.parents[1]/'ioman/ioman_arm64/ioman.c','ioman',['-Dmemcpy=q9_io_copy','-Dmemset=q9_io_set']),
+        compile(here.parents[1]/'ioman/ioman_common/native/ioman.c','ioman',['-Dmemcpy=q9_io_copy','-Dmemset=q9_io_set']),
         compile(here.parents[1]/'ioman/ioman_68k/q9ioman.c','core'),
         compile(here.parent/'kernel_common/q9k_module.c','module'),compile(here.parent/'kernel_common/q9k_string.c','string')]
     ld=out/'test.ld';ld.write_text('ENTRY(_start)\nSECTIONS { . = 0x40080000; .text : { *(.text.start) *(.text*) } .rodata : { *(.rodata*) } .data : { *(.data*) } .bss : { *(.bss*) } . = ALIGN(16); . += 0x10000; stack_top = .; }')

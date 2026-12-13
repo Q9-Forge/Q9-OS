@@ -1,0 +1,94 @@
+/* IOMan local path tables. Zero denotes a vacant system path. */
+#ifndef Q9_IO_PATHS_H
+#define Q9_IO_PATHS_H
+#include <stdint.h>
+struct q9_paths {
+    uint32_t *slots, *extra;
+    unsigned count, extended;
+};
+
+static inline unsigned q9_path_count(struct q9_paths t)
+{
+    return t.count + (t.extra ? t.extended : 0);
+}
+
+static inline uint32_t *q9_path_slot(struct q9_paths t, uint64_t local)
+{
+    if (local < t.count) return &t.slots[local];
+    local -= t.count;
+    return t.extra && local < t.extended ? &t.extra[local] : 0;
+}
+
+static inline uint32_t q9_system_path(struct q9_paths t, uint64_t local)
+{
+    uint32_t *slot = q9_path_slot(t, local);
+    return slot ? *slot : 0;
+}
+
+static inline unsigned q9_free_path(struct q9_paths t)
+{
+    unsigned local = 0;
+    while (local < q9_path_count(t) && q9_system_path(t,local)) ++local;
+    return local;
+}
+
+/* Preserve holes and descriptor numbers. A failed reference must never
+ * publish a path in the child. The caller supplies a fresh child table. */
+static inline void q9_inherit_paths(struct q9_paths child, struct q9_paths parent,
+                                    unsigned count, void *context,
+                                    int (*retain)(void *, uint32_t))
+{
+    if (count > q9_path_count(child)) count = q9_path_count(child);
+    if (count > q9_path_count(parent)) count = q9_path_count(parent);
+    for (unsigned i = 0; i < count; ++i) {
+        uint32_t id = q9_system_path(parent,i);
+        if (id && !retain(context,id)) *q9_path_slot(child,i) = id;
+    }
+}
+
+/* Resolve lexically without consulting init or host state. Multi-dot parent
+   components clamp at the selected device root; filename case is preserved. */
+static inline int q9_resolve(char out[256], const char *base, const char *input)
+{
+    unsigned int used=0;
+    if(!input || !*input) return -215;
+    if(input[0]!='/') {
+        if(!base || base[0]!='/') return -215;
+        while(base[used]) { if(used>=255) return -215; out[used]=base[used]; used++; }
+    }
+    const char *p=input;
+    while(*p) {
+        while(*p=='/') p++;
+        if(!*p) break;
+        const char *part=p; unsigned int size=0,dots=1;
+        while(*p && *p!='/') {
+            unsigned char c=(unsigned char)*p++;
+            if(c<32 || c>126) return -215;
+            if(c!='.') dots=0;
+            if(++size>255) return -215;
+        }
+        if(dots) {
+            if(!used) return -215;
+            for(unsigned int n=1;n<size;n++) {
+                unsigned int slash=used;
+                while(slash && out[slash-1]!='/') slash--;
+                if(slash>1) used=slash-1;
+            }
+            continue;
+        }
+        if(used+size+1>=256) return -215;
+        int device=!used;
+        out[used++]='/';
+        for(unsigned int i=0;i<size;i++) {
+            char c=part[i];
+            if(device) {
+                if(c>='A'&&c<='Z') c+='a'-'A';
+                if((c<'a'||c>'z') && (!i||c<'0'||c>'9')) return -215;
+            }
+            out[used++]=c;
+        }
+    }
+    if(!used) return -215;
+    out[used]=0; return 0;
+}
+#endif

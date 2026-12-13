@@ -9,7 +9,8 @@ path options that programs read with `SS_Opt`. The driver interface and the disk
 
 | File | Content |
 |---|---|
-| `rbf_32/q9rbf.c` | shared 32-bit file manager for x86 and ESP32 |
+| `rbf_common/volume.h` | disk format, allocation, segments, directory records and path traversal over sector reads and writes |
+| `rbf_common/q9rbf.c` | shared 32-bit file manager for x86 and ESP32 |
 | `rbf_x86/`, `rbf_esp32/` | port-specific module entries and driver calls |
 | `rbf_68k/q9rbf.c` | the 68k file manager in C |
 | `rbf_68k/q9rbf_68k_entry.a` | module header, entry table, driver and kernel adapters |

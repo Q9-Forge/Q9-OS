@@ -39,4 +39,11 @@ typedef struct {
     int32_t  (*ready_count)(void *drv_globals, Q9_DevList *dev);            // >= 0 bytes, or EOF
 } Q9_ScfDrvDispatch;
 
+// Optional status extension. Original drivers retain the six-word ABI.
+#define Q9_SCFDRV_STATUS_MAGIC 0x51395345U
+typedef struct {
+    Q9_ScfDrvDispatch base;
+    uint32_t (*getstat)(void *, Q9_DevList *, uint16_t, void *);
+} Q9_ScfDrvStatus;
+
 #endif

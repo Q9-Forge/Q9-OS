@@ -19,9 +19,9 @@
 #ifndef Q9SC16550_X86_H
 #define Q9SC16550_X86_H
 
-#define Q9U16550_RX_SIZE    512U        // power of two RX ring buffer size
+#define Q9U16550_RX_SIZE    8192U       // power of two RX ring buffer size
 #define Q9U16550_RX_MASK    (Q9U16550_RX_SIZE - 1U)
-#define Q9U16550_STATE_SIZE 640U        // static storage size (header data field)
+#define Q9U16550_STATE_SIZE 8320U       // static storage size (header data field)
 
 #ifndef __ASSEMBLER__
 #include <stdint.h>

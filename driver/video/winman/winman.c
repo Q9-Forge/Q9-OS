@@ -1,9 +1,8 @@
 /* Independent text and graphics surfaces. Only the display backend touches pixels. */
 #include "window.h"
-#include "abi.h"
-#include "io.h"
+#include "../../../include/q9io_abi.h"
 #include "graphics.h"
-#include "drivers/native.h"
+#include "../../../include/q9driver.h"
 
 struct window {
     struct wm_cell text[WM_ROWS][WM_COLS];
@@ -28,10 +27,11 @@ struct window {
     int pen_x, pen_y;
     unsigned char title[12];
     unsigned char args[12], queue[256];
-    uint8_t head, tail;
+    uint8_t head, tail, after_cr, wrapped;
 };
 static struct window windows[WM_COUNT];
 static struct q9a_console_devices devices;
+static unsigned keyboard_only, preserve_primary;
 static unsigned return_columns;
 static unsigned cols, rows, focus, layout, previous, started, native_cols, native_rows;
 static unsigned blink_off, has_blink;
@@ -117,10 +117,10 @@ static void paint(unsigned id, unsigned y, unsigned left, unsigned right)
                 edges |= (y ? WM_LINE_N : 0) | (y + 1 < b.h ? WM_LINE_S : 0);
             line[x] = (struct wm_cell){' ', color, edges};
             unsigned char *title = w->title[0] ? w->title : w->program;
-            unsigned control = !y ? button(id,x) : 0;
+            unsigned control = !keyboard_only && !y ? button(id,x) : 0;
             if (control)
                 line[x] = (struct wm_cell){control, control=='X'||control=='?' ? 12 : color, 0};
-            else if (!y && layout==CUSTOM && b.w>=32 && x+15>=b.w && x+13<=b.w) {
+            else if (!keyboard_only && !y && layout==CUSTOM && b.w>=32 && x+15>=b.w && x+13<=b.w) {
                 unsigned n=w->muted?0:w->gain;
                 unsigned divisor=x+15==b.w?100:x+14==b.w?10:1;
                 line[x]=(struct wm_cell){'0'+n/divisor%10,color,0};
@@ -497,7 +497,14 @@ static void restore_window(unsigned id, int activate)
             unsigned hidden[WM_COUNT], original = cols;
             for (unsigned i = 0; i < WM_COUNT; ++i)
                 hidden[i] = windows[i].hidden;
-            arrange(GRID);
+            /* A temporary redirect should not scroll rows off /term just
+             * because the default grid is two rows shorter than its text. */
+            if (preserve_primary && !focus && cols + 2 <= native_cols && rows + 2 <= native_rows) {
+                windows[0].box = (struct rect){0, 0, cols + 2, rows + 2};
+                layout = CUSTOM;
+            } else {
+                arrange(GRID);
+            }
             for (unsigned i = 0; i < WM_COUNT; ++i)
                 windows[i].hidden = hidden[i];
             if (!focus) return_columns = original;
@@ -1078,8 +1085,11 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
     if (op == Q9D_START) {
         if (started)
             return 0;
-        if (!a || b != sizeof(devices))
+        if (!a || (b != sizeof(devices) && b != sizeof(struct wm_start)))
             return -1;
+        const struct wm_start *config = b == sizeof(struct wm_start) ? (const void *)a : 0;
+        keyboard_only = config && config->keyboard_only;
+        preserve_primary = config && config->preserve_primary;
         devices = *(const struct q9a_console_devices *)a;
         if (!devices.input.entry || !devices.output.entry)
             return -1;
@@ -1093,6 +1103,7 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
         for (unsigned i = 0; i < WM_COUNT; i++) {
             struct window *w = &windows[i];
             order[i] = i;
+            w->ended = w->detached = i && config && config->attach_on_open;
             reset_palette(w);
             w->initial = (struct q9a_window_defaults){
                 i ? 255 : 2, i & 1 ? cols / 2 : 0, i & 2 ? rows / 2 : 0,
@@ -1229,6 +1240,27 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
         w->detached=0;
         if (!b || reopen || w->hidden || w->ended)
             restore_window(b, 0);
+        return 0;
+    }
+    if (op == Q9D_WRITE_RECORD) {
+        /* Record-oriented consoles accept CR alone as well as cooked CRLF.
+         * Never translate an escape parameter, GP upload or raster byte. */
+        uint8_t c = a;
+        unsigned paired = w->after_cr && c == 10;
+        w->after_cr = 0;
+        if (paired) return 0;
+        unsigned text = !w->prefix && !transfers[b].remaining && !surfaces[b].remaining;
+        unsigned wrapped = w->wrapped;
+        w->wrapped = 0;
+        if (text && (c == 13 || c == 10)) {
+            const uint8_t newline[] = {13, 10};
+            write_bytes(b, newline, wrapped ? 1 : 2);
+            w->after_cr = c == 13;
+        } else {
+            write_bytes(b, &c, 1);
+            w->wrapped = text && c >= 32 && !w->col;
+        }
+        sync_pointer();
         return 0;
     }
     if (op == Q9D_WRITE) {

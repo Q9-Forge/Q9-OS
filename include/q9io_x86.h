@@ -84,6 +84,10 @@ typedef struct Q9_Lock {
 
 // Bits of the state field of a path descriptor.
 #define Q9_PD_SYSTATE   0x00000001U     // the request comes from system state
+/* Set on open when IOMan can own image counts. The manager still gets
+ * the final close under the path lock. Managers with per-image state
+ * (e.g. FIFO readers and writers) leave this bit clear. */
+#define Q9_PD_LAST_CLOSE 0x00000004U
 #define Q9_PD_CALLBACK  0x00000002U     // the I/O manager offers the callback below
 
 // Value of the reserved word of a device table entry after a power-fail signal.

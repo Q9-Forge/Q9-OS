@@ -45,7 +45,7 @@ mkfifo "$work/com1.in" "$work/com1.out"
 cat "$work/com1.out" > "$work/serial.log" &
 reader_pid=$!
 
-qemu-system-i386 -machine pc -cpu qemu32 -m 64 \
+qemu-system-i386 -machine pc -cpu qemu32 -m 64 -rtc base=2025-01-02T03:04:05 \
     -kernel "$work/q9boot.elf" -initrd "$work/from-rbf/q9boot" \
     -drive "file=$work/disk.img,format=raw,if=ide,index=0,snapshot=on" \
     -display none -serial "pipe:$work/com1" -no-reboot &

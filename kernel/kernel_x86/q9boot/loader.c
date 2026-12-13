@@ -31,20 +31,82 @@ static uint32_t seal_check(const uint8_t *p,uint32_t remain,uint32_t *size,uint3
  *size=n;
  return 1;
 }
+static int load_ranges(const uint8_t *p, uint32_t end, uint32_t *size, uint32_t *start)
+{
+ uint32_t ks,entry,off;
+ if(!seal_check(p,end,&ks,&entry)||p[0x12]!=1||p[0x13]!=0x0c||p[0x58]!='k'||p[0x59]!='e'||p[0x5a]!='r'||p[0x5b]!='n'||p[0x5c]!='e'||p[0x5d]!='l'||Q9X_KERNEL_RAM_SIZE<ks||Q9X_KERNEL_RAM_SIZE>HI-LO-12U)return 0;
+ if((uint32_t)(uintptr_t)p<LO+12U+ks && LO+12U<(uint32_t)(uintptr_t)p+end)return 0;
+ q9_boot_memory_init(&handoff.memory);handoff.range_count=0;
+ handoff.ranges[handoff.range_count].base=LO+12;handoff.ranges[handoff.range_count++].size=ks;
+ /* Place the fixed-address kernel module at its linked VMA (header begins at 1 MiB). */
+ off=ks;
+ while(off<end){uint32_t n,e;if(handoff.range_count>=Q9X_LOADER_RANGES||!seal_check(p+off,end-off,&n,&e))return 0;
+   handoff.ranges[handoff.range_count].base=(uint32_t)(uintptr_t)(p+off);handoff.ranges[handoff.range_count++].size=n;off+=n;}
+ if(off!=end)return 0;
+ *size=ks;
+ *start=entry;
+ return entry != 0;
+}
+
+#ifdef Q9_SATA_BOOT
+extern unsigned sata_boot_read(void *, unsigned);
+extern void boot_report(const char *);
+
+/* A truncated stream can end exactly at a valid module boundary. Check
+ * the complete boot set, permitting new editions and sizes on disk. */
+static int compatible(const uint8_t *usb, unsigned left, const uint8_t *kernel)
+{
+    for (unsigned i = 0; i < handoff.range_count; ++i) {
+        unsigned n, e;
+        if (!seal_check(usb, left, &n, &e)) return 0;
+        const uint8_t *candidate = i ? (const uint8_t *)handoff.ranges[i].base :
+            kernel;
+        if (candidate[18] != usb[18] || candidate[19] != usb[19]) return 0;
+        const uint8_t *a = candidate + *(const uint32_t *)(candidate + 12);
+        const uint8_t *b = usb + *(const uint32_t *)(usb + 12);
+        while (*a && *a == *b) { ++a; ++b; }
+        if (*a != *b) return 0;
+        usb += n;
+        left -= n;
+    }
+    return !left;
+}
+
+static void choose_stream(const MbInfo *mi, const uint8_t **stream, uint32_t *size)
+{
+    /* Keep USB intact until the entire candidate passes validation. */
+    unsigned base = ((uintptr_t)*stream + *size + PAGE - 1) & ~(PAGE - 1);
+    unsigned limit = 1024 * 1024;
+    for (unsigned pos = 0; pos < mi->mmap_len;) {
+        const MbMap *m = (const MbMap *)(mi->mmap_addr + pos);
+        if (mi->mmap_len - pos < sizeof(*m) || m->size < 20 ||
+            m->size > mi->mmap_len - pos - 4) break;
+        pos += m->size + 4;
+        if (m->type != 1 || m->base > base || m->base + m->length < base + limit) continue;
+        const uint8_t *candidate = (const uint8_t *)base;
+        unsigned n = sata_boot_read((void *)base, limit), ks, entry;
+        if (n && load_ranges(candidate, n, &ks, &entry) && compatible(*stream, *size, candidate)) {
+            *stream = candidate;
+            *size = n;
+            boot_report("Q9Boot: SATA /q9/q9boot\r\n");
+            return;
+        }
+        if (n) boot_report("Q9Boot: invalid SATA stream\r\n");
+        break;
+    }
+    boot_report("Q9Boot: USB recovery stream\r\n");
+}
+#endif
+
 static int add_ram(uint32_t a,uint32_t b){a=(a+15)&~15U;b&=~15U;return b<=a||q9_boot_memory_add(&handoff.memory,0,a,0,b-a,Q9_BOOT_RAM_BYTE,0);}
 void q9boot_main(uint32_t sig,uint32_t addr){
  const MbInfo *mi=(const MbInfo *)(uintptr_t)addr;const MbMod *mods;const uint8_t *p;uint32_t end,ks,entry,off=0,reserved=LO;
  if(sig!=MB_SIG||!mi||!(mi->flags&MB_MODS)||mi->mods_count!=1||!(mi->flags&MB_MMAP))goto bad;
  mods=(const MbMod *)(uintptr_t)mi->mods_addr;if(mods[0].end<=mods[0].start)goto bad;p=(const uint8_t *)(uintptr_t)mods[0].start;end=mods[0].end-mods[0].start;
- if(!seal_check(p,end,&ks,&entry)||p[0x12]!=1||p[0x13]!=0x0c||p[0x58]!='k'||p[0x59]!='e'||p[0x5a]!='r'||p[0x5b]!='n'||p[0x5c]!='e'||p[0x5d]!='l'||Q9X_KERNEL_RAM_SIZE<ks||Q9X_KERNEL_RAM_SIZE>HI-LO-12U)goto bad;
- if((uint32_t)(uintptr_t)p<LO+12U+ks && LO+12U<(uint32_t)(uintptr_t)p+end)goto bad;
- q9_boot_memory_init(&handoff.memory);handoff.range_count=0;
- handoff.ranges[handoff.range_count].base=LO+12;handoff.ranges[handoff.range_count++].size=ks;
- /* Place the fixed-address kernel module at its linked VMA (header begins at 1 MiB). */
- off=ks;
- while(off<end){uint32_t n,e;if(handoff.range_count>=Q9X_LOADER_RANGES||!seal_check(p+off,end-off,&n,&e))goto bad;
-   handoff.ranges[handoff.range_count].base=(uint32_t)(uintptr_t)(p+off);handoff.ranges[handoff.range_count++].size=n;off+=n;}
- if(off!=end)goto bad;
+#ifdef Q9_SATA_BOOT
+ choose_stream(mi, &p, &end);
+#endif
+ if(!load_ranges(p,end,&ks,&entry))goto bad;
  /* Reserve loader/kernel and every Multiboot structure and source buffer. */
  if(LO+12U+Q9X_KERNEL_RAM_SIZE>reserved)reserved=LO+12U+Q9X_KERNEL_RAM_SIZE;
  #define R(a,n) do{uint32_t _a=(a),_n=(n);if(_a+_n<_a)goto bad;if(_a+_n>reserved)reserved=_a+_n;}while(0)

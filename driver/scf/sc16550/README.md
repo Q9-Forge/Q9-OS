@@ -1,5 +1,9 @@
 # sc16550
 
+`uart.h` implements FIFO initialization, line configuration and byte I/O
+for both port I/O and MMIO. The bus bindings supply register access. The
+PC binding routes interrupts and buffers incoming bytes.
+
 This is the native Q9 C character driver for a memory-mapped 16550 UART. It
 uses the same `q9a_char_init`/`q9a_char_ops` interface as the existing PL011
 driver, so IOMan and SCF remain device-independent. It performs polled input

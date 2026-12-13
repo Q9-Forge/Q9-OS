@@ -56,7 +56,7 @@ void q9_pi_video_put(unsigned char c)
 }
 
 #ifdef Q9A_DRIVER_MODULE
-#include "window_display.h"
+#include "../common/window_display.h"
 int64_t q9a_driver_dispatch(void *data,uint64_t operation,uintptr_t a,uintptr_t b)
 {
     (void)data;(void)b;
@@ -66,7 +66,9 @@ int64_t q9a_driver_dispatch(void *data,uint64_t operation,uintptr_t a,uintptr_t 
         services=*(const struct q9a_driver_services *)a;
         if(!services.mailbox) return -1;
         q9_pi_video_init();return screen.pixels?0:-1;
-    case Q9D_GRID: return grid(a);
+    case Q9D_GRID:
+        if (!grid_cols && screen.pixels) q9_fb_cursor(&screen,0);
+        return grid(a);
     case Q9D_VIEWPORT: return (cell_height << 16) | cell_width;
     case Q9D_POINTER: return b==sizeof(struct wm_pointer)?set_pointer((void *)a):-1;
     case Q9D_RASTER: return b==sizeof(struct wm_raster)?raster((void *)a):-1;

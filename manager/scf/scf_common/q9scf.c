@@ -18,6 +18,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9scf.h"
+#include "stream.h"
 #include "q9endian.h"
 #include "q9iosvc_x86.h"
 #include "q9k_svcnum.h"
@@ -87,33 +88,34 @@ static Q9_ScfDrvDispatch *drv_dispatch(Q9_DevList *dev)
     if (dev == 0 || dev->drv_static == 0)
         return 0;
     d = (Q9_ScfDrvDispatch *)dev->drv_static;
-    if (d->magic != Q9_SCFDRV_MAGIC)
+    if (d->magic != Q9_SCFDRV_MAGIC && d->magic != Q9_SCFDRV_STATUS_MAGIC)
         return 0;
     return d;
 }
 
-//-------------------------------------------------------------------------------------------------
-// Function:     write_cooked
-// Description:  Write one byte with optional case conversion and auto-LF after CR.
-// Parameter:    Q9_ScfDrvDispatch *drv           driver dispatch
-//               Q9_DevList *dev                  device
-//               Q9SCFX_PathDesc *pd              path descriptor
-//               uint8_t ch                       character to write
-// Return:       uint32_t                         error number
-//-------------------------------------------------------------------------------------------------
-static uint32_t write_cooked(Q9_ScfDrvDispatch *drv, Q9_DevList *dev,
-                             Q9SCFX_PathDesc *pd, uint8_t ch)
+static unsigned emit_byte(void *context, uint8_t c)
 {
-    uint32_t err;
+    Q9_DevList *dev = context;
+    Q9_ScfDrvDispatch *driver = dev->drv_static;
+    return driver->write_byte((void *)(uintptr_t)dev->drv_globals, dev, c);
+}
 
-    if (pd->opt_case && ch >= (uint8_t)'a' && ch <= (uint8_t)'z')
-        ch = (uint8_t)(ch - (uint8_t)('a' - 'A'));
-    err = drv->write_byte((void *)(uintptr_t)dev->drv_globals, dev, ch);
-    if (err != ERR_OK)
-        return err;
-    if (ch == pd->opt_eor && pd->opt_alf)
-        err = drv->write_byte((void *)(uintptr_t)dev->drv_globals, dev, CHAR_LF);
-    return err;
+static struct scf_stream stream_for(Q9SCFX_PathDesc *p, Q9_ScfDrvDispatch *driver)
+{
+    return (struct scf_stream){
+        .eor = p->opt_eor, .upper = p->opt_case, .auto_lf = p->opt_alf,
+        .echo = p->opt_echo && driver->write_byte, .backspace = CHAR_BS,
+        .erase = p->opt_bs_erase, .context = p->com.dev, .emit = emit_byte
+    };
+}
+
+static enum scf_action mapped(const Q9SCFX_PathDesc *p, uint8_t c)
+{
+    if (c == CHAR_LF) return SCF_END;
+    if (p->opt_eof && c == p->opt_eof) return SCF_EOF;
+    if (c == p->opt_bsp || c == CHAR_DEL) return SCF_BACK;
+    if (p->opt_del && c == p->opt_del) return SCF_DELETE;
+    return SCF_DATA;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -130,7 +132,7 @@ static uint32_t scf_attach(Q9_DevList *dev)
     if (dev == 0 || dev->drv_module == 0 || dev->drv_static == 0)
         return ERR_UNKSVC;
     drv = (Q9_ScfDrvDispatch *)dev->drv_static;
-    if (drv->magic != Q9_SCFDRV_MAGIC) {
+    if (drv->magic != Q9_SCFDRV_MAGIC && drv->magic != Q9_SCFDRV_STATUS_MAGIC) {
         err = q9scfx_drv_initcall((uint8_t *)dev->drv_module + dev->drv_module->exec,
                                   (void *)(uintptr_t)dev->drv_globals);
         if (err != ERR_OK)
@@ -167,6 +169,7 @@ static uint32_t scf_detach(Q9_DevList *dev)
 //-------------------------------------------------------------------------------------------------
 static uint32_t scf_open(Q9SCFX_PathDesc *pd)
 {
+    pd->com.state |= Q9_PD_LAST_CLOSE;
     pd->opt_echo = 1U;
     pd->opt_alf = 1U;
     pd->opt_bs_erase = 1U;
@@ -192,7 +195,7 @@ static uint32_t scf_read(uint8_t *block, Q9SCFX_PathDesc *pd)
     Q9_ScfDrvDispatch *drv = drv_dispatch(dev);
     uint8_t *buf = (uint8_t *)(uintptr_t)q9_getle32(block, Q9_IO_READ_BUFFER);
     uint32_t want = q9_getle32(block, Q9_IO_READ_COUNT);
-    uint32_t got = 0U;
+    unsigned got = 0U;
 
     if ((pd->com.mode & MODE_READ) == 0U)
         return ERR_BMODE;
@@ -230,7 +233,7 @@ static uint32_t scf_readln(uint8_t *block, Q9SCFX_PathDesc *pd)
     Q9_ScfDrvDispatch *drv = drv_dispatch(dev);
     uint8_t *buf = (uint8_t *)(uintptr_t)q9_getle32(block, Q9_IO_READLN_BUFFER);
     uint32_t want = q9_getle32(block, Q9_IO_READLN_COUNT);
-    uint32_t got = 0U;
+    unsigned got = 0U;
 
     if ((pd->com.mode & MODE_READ) == 0U)
         return ERR_BMODE;
@@ -241,74 +244,19 @@ static uint32_t scf_readln(uint8_t *block, Q9SCFX_PathDesc *pd)
         return ERR_OK;
     }
 
+    struct scf_stream stream = stream_for(pd, drv);
     for (;;) {
         int32_t c = drv->read_byte((void *)(uintptr_t)dev->drv_globals, dev);
-        uint8_t ch;
-
-        if (c == Q9_SCFDRV_EOF) {
-            q9_putle32(block, Q9_IO_READLN_COUNT, got);
-            return got == 0U ? ERR_EOF : ERR_OK;
-        }
         if (c == Q9_SCFDRV_AGAIN) {
             (void)sleep_tick();
             continue;
         }
-        ch = (uint8_t)c;
-
-        // Swallow LF immediately following a CR (CRLF line endings from host terminal/pipe).
-        if (pd->skip_lf) {
-            pd->skip_lf = 0U;
-            if (ch == CHAR_LF)
-                continue;
-        }
-        if (ch == CHAR_CR) {
-            pd->skip_lf = 1U;
-        } else if (ch == CHAR_LF) {
-            ch = pd->opt_eor;
-        }
-
-        // EOF on empty line (Ctrl-D).
-        if (pd->opt_eof != 0U && ch == pd->opt_eof && got == 0U) {
-            q9_putle32(block, Q9_IO_READLN_COUNT, 0U);
-            return ERR_EOF;
-        }
-
-        // Backspace / DEL editing.
-        if (ch == pd->opt_bsp || ch == CHAR_DEL) {
-            if (got > 0U) {
-                --got;
-                if (pd->opt_echo && drv->write_byte != 0) {
-                    (void)drv->write_byte((void *)(uintptr_t)dev->drv_globals, dev, CHAR_BS);
-                    if (pd->opt_bs_erase) {
-                        (void)drv->write_byte((void *)(uintptr_t)dev->drv_globals, dev, (uint8_t)' ');
-                        (void)drv->write_byte((void *)(uintptr_t)dev->drv_globals, dev, CHAR_BS);
-                    }
-                }
-            }
-            continue;
-        }
-
-        // Line delete (Ctrl-X).
-        if (pd->opt_del != 0U && ch == pd->opt_del) {
-            if (got > 0U) {
-                got = 0U;
-                if (pd->opt_echo && drv->write_byte != 0)
-                    (void)write_cooked(drv, dev, pd, pd->opt_eor);
-            }
-            continue;
-        }
-
-        if (pd->opt_case && ch >= (uint8_t)'a' && ch <= (uint8_t)'z')
-            ch = (uint8_t)(ch - (uint8_t)('a' - 'A'));
-
-        buf[got++] = ch;
-        if (pd->opt_echo && drv->write_byte != 0)
-            (void)write_cooked(drv, dev, pd, ch);
-        if (ch == pd->opt_eor || got >= want) {
-            q9_putle32(block, Q9_IO_READLN_COUNT, got);
-            return ERR_OK;
-        }
+        if (c == Q9_SCFDRV_EOF) break;
+        if (scf_edit(&stream, c, mapped(pd,c), &pd->skip_lf, buf, &got, want, want, 0) != SCF_MORE)
+            break;
     }
+    q9_putle32(block, Q9_IO_READLN_COUNT, got);
+    return got ? ERR_OK : ERR_EOF;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -325,30 +273,16 @@ static uint32_t scf_write(uint8_t *block, Q9SCFX_PathDesc *pd, int line_mode)
     Q9_ScfDrvDispatch *drv = drv_dispatch(dev);
     const uint8_t *buf = (const uint8_t *)(uintptr_t)q9_getle32(block, Q9_IO_WRITE_BUFFER);
     uint32_t want = q9_getle32(block, Q9_IO_WRITE_COUNT);
-    uint32_t sent = 0U;
+    unsigned sent = 0U;
 
     if ((pd->com.mode & MODE_WRITE) == 0U)
         return ERR_BMODE;
     if (drv == 0 || drv->write_byte == 0)
         return ERR_UNKSVC;
-    while (sent < want) {
-        uint8_t ch = buf[sent];
-        uint32_t err;
-
-        if (line_mode)
-            err = write_cooked(drv, dev, pd, ch);
-        else
-            err = drv->write_byte((void *)(uintptr_t)dev->drv_globals, dev, ch);
-        if (err != ERR_OK) {
-            q9_putle32(block, Q9_IO_WRITE_COUNT, sent);
-            return err;
-        }
-        ++sent;
-        if (line_mode && ch == pd->opt_eor)
-            break;
-    }
+    struct scf_stream stream = stream_for(pd, drv);
+    unsigned error = scf_output(&stream, buf, want, line_mode, &sent);
     q9_putle32(block, Q9_IO_WRITE_COUNT, sent);
-    return ERR_OK;
+    return error;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -406,6 +340,9 @@ static uint32_t scf_getstat(uint8_t *block, Q9SCFX_PathDesc *pd)
         param[i] = 0U;
         return ERR_OK;
     }
+    if (drv && drv->magic == Q9_SCFDRV_STATUS_MAGIC)
+        return ((Q9_ScfDrvStatus *)drv)->getstat((void *)(uintptr_t)dev->drv_globals,
+                                                 dev, code, param);
     return ERR_UNKSVC;
 }
 

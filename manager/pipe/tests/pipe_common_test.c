@@ -59,5 +59,16 @@ int main(void)
     assert(ops.open(state,"abcdefghijklmnopqrstuvwxyz123",3,&path)==-215);
     assert(ops.open(state,"bad/name",3,&path)==-215);
     assert(ops.open(state,"name",0x81,&path)==-203);
+    assert(!ops.open(state,"retry",3,&path));
+    assert(!ops.reference(state,path,1));
+    read=job(path,Q9P_READ,output,1);
+    assert(q9_pipe_try(state,&read)==Q9_PIPE_AGAIN);
+    q9_pipe_discard_unused(state);
+    write=job(path,Q9P_WRITE,input,32);
+    assert(q9_pipe_try(state,&write)==32 && !read.done);
+    assert(q9_pipe_try(state,&read)==1 && output[0]==input[0]);
+    assert(!ops.reference(state,path,-1) && !ops.close(state,path) && bytes);
+    q9_pipe_discard_unused(state);
+    assert(!bytes && !allocations);
     free(state);return 0;
 }

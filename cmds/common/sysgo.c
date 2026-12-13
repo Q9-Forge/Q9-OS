@@ -33,10 +33,62 @@
 
 #pragma GCC visibility push(hidden)
 
+#ifdef Q9_SATA_ROOT
+#include "q9iosvc_x86.h"
+#include "q9endian.h"
+static unsigned alias(const char *from,const char *to)
+{
+    uint8_t block[Q9_IO_ALIAS_SIZE]={0};
+    q9_putle16(block,Q9_PB_CODE,Q9_IO_ALIAS);
+    q9_putle16(block,Q9_PB_EDITION,1);
+    q9_putle32(block,Q9_PB_PARAM_SIZE,sizeof(block));
+    q9_putle32(block,Q9_IO_ALIAS_ALIAS_NAME,(uintptr_t)from);
+    q9_putle32(block,Q9_IO_ALIAS_REAL_NAME,(uintptr_t)to);
+    return q9rt_syscall(block);
+}
+static int available(const char *name, const char *expected)
+{
+    char data[16];
+    unsigned len = expected ? q9_strlen(expected) : 1;
+    int fd = q9_open(name, Q9_READ);
+    if (fd < 0) return 0;
+    int n = q9_read(fd, data, expected ? sizeof(data) : 1);
+    q9_close(fd);
+    if (n != (int)len) return 0;
+    if (expected)
+        for (unsigned i = 0; i < len; ++i)
+            if (data[i] != expected[i]) return 0;
+    return 1;
+}
+
+/* The USB image owns /dd until a complete distribution opts in. The
+ * recovery disk remains reachable at /ram after the alias is installed. */
+static void choose_root(void)
+{
+    alias("/w1", "/term");
+#ifndef Q9_RECOVERY_ONLY
+    if (available("/q9/SYS/q9ready", "Q9ROOT1\r") &&
+        available("/q9/startup", 0) && available("/q9/CMDS/ddsync", 0) &&
+        !alias("/dd", "/q9")) {
+        if (!q9_chgdir("/dd", Q9_UPDATE) && !q9_chgdir("/dd/CMDS", Q9_EXEC) &&
+            !q9_load("q9sh", Q9_READ | Q9_EXEC)) {
+            q9_putln(1, "System disk /dd on SATA (/q9)");
+            return;
+        }
+        alias("/dd", 0);
+    }
+#endif
+    q9_putln(1, "System disk /dd on USB recovery RAM disk");
+}
+#endif
+
 static int32_t sysgo_run(int run_once)
 {
     if (Q9_SYSTEM_BANNER[0] != '\0')
         q9_putln(Q9_PATH_STDOUT, Q9_SYSTEM_BANNER);
+#ifdef Q9_SATA_ROOT
+    choose_root();
+#endif
     /* I$ChgDir selects data or execution context from the access mode. The
        directory attribute belongs to I$Open, not this service. */
     (void)q9_chgdir("/dd", Q9_UPDATE);

@@ -68,6 +68,31 @@ mod_name:
 //               Calls q9_main(state, fp) and terminates cleanly via q9_exit(rc).
 //-------------------------------------------------------------------------------------------------
 mod_entry:
+#ifdef Q9_PRIVATE_IMAGE
+    // Keep 512 bytes for the common runtime. Apply only offsets verified
+    // by the packager, to this process's copy of the linked C image.
+    pushl %eax
+    call 2f
+2:  popl %esi
+    subl $(2b-mod_start),%esi
+    leal 512(%ebx),%edi
+    movl %edi,%edx
+    movl (copy_size-mod_start)(%esi),%ecx
+    cld
+    rep movsb
+    lodsl
+    movl %eax,%ecx
+    jecxz 4f
+3:  lodsl
+    addl %edx,(%edx,%eax)
+    loop 3b
+4:  popl %eax
+    addl $(run_program-mod_start),%edx
+    jmp *%edx
+    .globl copy_size
+copy_size: .long 0
+run_program:
+#endif
     andl $-16, %esp
     subl $8, %esp
     pushl %eax                          /* arg 2: const Q9X_ForkParam *fp */

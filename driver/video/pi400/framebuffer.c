@@ -1,5 +1,5 @@
 #include "framebuffer.h"
-#include "font8x8_basic.h"
+#include "../common/font8x8_basic.h"
 /* XOR underline: removing the cursor restores the underlying glyph exactly. */
 void q9_fb_cursor(struct q9_framebuffer *s,int show)
 {

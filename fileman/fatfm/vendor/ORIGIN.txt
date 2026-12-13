@@ -7,7 +7,7 @@ License: see notices in ff.c, ff.h and ffunicode.c.
 ff.c, ff.h, diskio.h and ffunicode.c are copied without modification.
 ffconf.h is the upstream template configured for Q9: read/write, LFN,
 CP437, one volume, 512-byte sectors, shared sector buffer, 32 file locks,
-no formatting/exFAT/trim, no RTC (1980-01-01), ignore FSInfo hints, 8-byte sector-buffer alignment.
+formatting disabled by default (enabled by the service build), no exFAT/trim, no RTC (1980-01-01), ignore FSInfo hints, 8-byte sector-buffer alignment.
 
 ff.c SHA256 878a9e66ccbffca1892ea4a436694f614656cde8ecddec88decb25c88fe75b82
 ff.h SHA256 740f5f0b32638cf61202a8335f301baffe9cac38ccd18b9a06c852edd6afa2a2

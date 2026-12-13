@@ -43,7 +43,7 @@ _start:
 '''+''.join('.balign 4096\n.global '+name+','+end+'\n'+name+':\n.incbin "'+str(file)+'"\n'+end+':\n' for name,end,file in [
         ('fat_module','fat_end',build/'modules/fatfm.mod'),('dd_module','dd_end',build/'modules/dd.mod'),('disk_image','disk_end',out/'disk.img')]))
     objs=[compile(start,'start'),compile(here/'tests/fatfm/native_test.c','test'),
-        compile(here.parents[1]/'ioman/ioman_arm64/ioman.c','ioman',['-Dmemcpy=q9_io_copy','-Dmemset=q9_io_set']),
+        compile(here.parents[1]/'ioman/ioman_common/native/ioman.c','ioman',['-Dmemcpy=q9_io_copy','-Dmemset=q9_io_set']),
         compile(here.parents[1]/'ioman/ioman_68k/q9ioman.c','core'),
         compile(here.parent/'kernel_common/q9k_module.c','module'),compile(here.parent/'kernel_common/q9k_string.c','string')]
     ld=out/'test.ld';ld.write_text('ENTRY(_start)\nSECTIONS { . = 0x40080000; .text : { *(.text.start) *(.text*) } .rodata : { *(.rodata*) } .data : { *(.data*) } .bss : { *(.bss*) } . += 0x10000; stack_top = .; }')

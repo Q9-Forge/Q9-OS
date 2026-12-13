@@ -16,7 +16,7 @@ _Static_assert(sizeof(Manifest) == 1024, "two sectors per manifest");
 extern int sectors(unsigned lba, unsigned count, unsigned write);
 extern int move_block(unsigned index);
 extern void display(const char *text);
-extern uint32_t loader_entry, module_end;
+extern uint32_t loader_entry, module_end, video_request;
 
 static inline void out(unsigned port, uint8_t value)
 {
@@ -88,6 +88,7 @@ static int load(unsigned slot, const Manifest *m)
     for (unsigned i = 0; i < blocks(m); ++i)
         if (!read_block(slot, i, m->block_crc[i]) || !move_block(i))
             return 0;
+    video_request = m->reserved[0];
     loader_entry = m->entry;
     module_end = 0x200000 + m->size;
     return 1;
@@ -106,7 +107,8 @@ static int install(unsigned active, const Manifest *current)
     send('M');
     if (!receive((uint8_t *)&next, sizeof(next), 55) || !valid(&next))
         return 0;
-    if (next.size == current->size && next.entry == current->entry &&
+    if (next.reserved[0] == current->reserved[0] &&
+        next.size == current->size && next.entry == current->entry &&
         checksum(next.block_crc, sizeof(next.block_crc)) ==
         checksum(current->block_crc, sizeof(current->block_crc)))
         return 1;

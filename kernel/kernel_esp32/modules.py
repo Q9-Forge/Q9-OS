@@ -102,15 +102,16 @@ cfg=['-I'+str(K/'tests/modules')]
 build('platform',[ROOT/'driver/system/esp32/platform.c',ROOT/'driver/system/esp32/flash_rom.c',ROOT/'driver/system/esp32/flash_bridge.S'],kind=12,data=4128,platform=True)
 build('init',[ROOT/'tools/image/x86/init.S'],config=True,extra=cfg+['-DQ9_INIT_CPU=0x5854','-DQ9_INIT_PROCS=8','-DQ9_INIT_NAME="Q9-OS ESP32"','-DQ9_INIT_REV="Q9-OS/Xtensa"'])
 build('ioman',[ROOT/'ioman/ioman_esp32/entry.S',ROOT/'ioman/ioman_esp32/calls.c',*[ROOT/'ioman/ioman_common'/f'{n}.c' for n in ['q9ioman','q9ioman_dev','q9ioman_alias']]],kind=12,data=1024,extra=['-I'+str(ROOT/'ioman/ioman_common')])
-build('scf',[ROOT/'manager/scf/scf_esp32/entry.c',ROOT/'manager/scf/scf_common/q9scf.c'],kind=13,data=128,extra=['-I'+str(ROOT/'manager/scf/scf_common')])
+build('scf',[ROOT/'manager/scf/scf_esp32/entry.c',ROOT/'manager/scf/scf_common/q9scf.c',ROOT/'kernel/kernel_common/q9k_string.c'],kind=13,data=128,extra=['-I'+str(ROOT/'manager/scf/scf_common')])
 build('scesp32',[ROOT/'driver/scf/scesp32/scesp32.c'],kind=14,data=32)
 build('term',[ROOT/'tools/image/x86/desc_term.S'],config=True,extra=cfg+['-DQ9_TERM_PORT=0x3ff40000','-DQ9_TERM_DRIVER="scesp32"'])
 build('nuldrv',[ROOT/'driver/scf/null/null_esp32/entry.c',ROOT/'driver/scf/null/null_common/q9null.c'],kind=14,data=32)
 build('null',[ROOT/'tools/image/x86/desc_n0.S'],config=True,extra=cfg)
-build('rbf',[ROOT/'manager/rbf/rbf_esp32/entry.c',ROOT/'manager/rbf/rbf_32/q9rbf.c'],kind=13,data=128,extra=['-I'+str(ROOT/'manager/rbf/rbf_32')])
-build('rbesp32',[ROOT/'driver/rbf/ramflash_esp32/ramflash.c'],kind=14,data=32)
+build('rbf',[ROOT/'manager/rbf/rbf_esp32/entry.c',ROOT/'manager/rbf/rbf_common/q9rbf.c'],kind=13,data=128,extra=['-I'+str(ROOT/'manager/rbf/rbf_common')])
+build('rbesp32',[ROOT/'driver/rbf/mapped/mapped.c',ROOT/'driver/rbf/ramflash_esp32/ramflash.c'],kind=14,data=32,
+      extra=['-Dq9_mapped_init=mod_entry','-DQ9_MAPPED_SECTORS=8064','-DQ9_MAPPED_BASE=0x3f400000','-DQ9_MAPPED_COMMIT=flash_commit'])
 build('dd',[ROOT/'tools/image/x86/desc_dd.S'],config=True,extra=cfg+['-DQ9_DD_PORT=0x3f400000','-DQ9_DD_DRIVER="rbesp32"'])
-build('pipeman',[ROOT/'manager/pipe/pipe_esp32/entry.c',ROOT/'manager/pipe/pipe_32/q9pipe.c'],kind=13,data=256,extra=['-I'+str(ROOT/'manager/pipe/pipe_32')])
+build('pipeman',[ROOT/'manager/pipe/pipe_esp32/entry.c',ROOT/'manager/pipe/pipe_common/q9pipe.c',ROOT/'manager/pipe/pipe_common/pipe.c',ROOT/'kernel/kernel_common/q9k_string.c'],kind=13,data=2560,extra=['-I'+str(ROOT/'manager/pipe/pipe_common')])
 build('pipe',[ROOT/'tools/image/x86/desc_pipe.S'],config=True,extra=cfg)
 # Only sysgo resides in Q9Boot; the shell and session programs load from disk.
 session_flags=['-I'+str(ROOT/'cmds/x86'),'-I'+str(ROOT/'cmds/common'),'-DQ9_PLATFORM_NAME="ESP32"','-DQ9_SYSTEM_BANNER=""']

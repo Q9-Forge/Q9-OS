@@ -229,7 +229,7 @@ return status, count and payload; existing write operations return a completion
 status, and Q9 propagates host write errors. `del -f` and `del -e` are accepted
 by the shared command but do not implement forced deletion or secure erasure.
 See [RFM](../../fileman/rfm/README.md) and
-[IOMan](../../ioman/ioman_arm64/README.md) for details.
+[IOMan](../../ioman/ioman_common/native/README.md) for details.
 
 ## Architecture and limits
 
@@ -410,7 +410,7 @@ The scheduler uses age-ordered ready queues and deadline-ordered sleep/wait
 queues instead of scanning every process slot on each tick. Pending reads and
 zombies have their own queues. The kernel's process types, storage, lifecycle,
 signals and scheduler are separated into `process*.h`; IOMan's per-process path
-ownership is in `ioman/ioman_arm64/process_paths.h`.
+ownership is in `ioman/ioman_common/native/process_paths.h`.
 
 Run `python3 tests/process_queue_test.py` for randomized queue invariants with
 ASan/UBSan. Console tests exercise more than 16 concurrent processes, repeated

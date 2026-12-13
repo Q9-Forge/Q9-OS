@@ -58,7 +58,6 @@ _Static_assert(offsetof(struct q9a_fork_params,params)==24, "fork entry register
 #define Q9A_SEND 48
 #define Q9A_SIGMASK 53
 #define Q9A_S_WAKE 1U
-#define Q9A_S_QUIT 2U
 #define Q9A_S_INT 3U
 #define Q9A_S_KILL 4U
 #define Q9A_S_HANGUP 5U
@@ -89,58 +88,7 @@ _Static_assert(offsetof(struct q9a_fork_params,params)==24, "fork entry register
 #define Q9A_I_CREATE 0x83
 #define Q9A_I_OPEN 0x84
 #define Q9A_I_MAKDIR 0x85
-#define Q9A_MODE_SIZE 0x2000U
-#define Q9A_PERM_DEFAULT 0x113U /* owner rw, group/public read */
-#define Q9A_SS_READY 1U
-#define Q9A_SS_SIZE 2U
-#define Q9A_SS_EOF 6U
-#define Q9A_SS_SSIG 26U
-#define Q9A_SS_RELEA 27U
-#define Q9A_SS_ATTR 0x1cU
-/* Q9 extension: rename a closed file within an open directory. */
-#define Q9A_SS_RENAME 0x5139U
-struct q9a_rename { char old_name[64], new_name[64]; };
-#define Q9A_I_DELETE 0x87
-#define Q9A_I_CHDIR 0x86
-#define Q9A_MODE_EXEC 4U
-#define Q9A_MODE_EXCL 0x10U
-#define Q9A_MODE_APPEND 0x20U
-#define Q9A_MODE_SHARE 0x40U /* non-sharable/exclusive open */
-#define Q9A_I_SEEK 0x88
-#define Q9A_I_READ 0x89
-#define Q9A_I_WRITE 0x8a
-#define Q9A_I_READLN 0x8b
-#define Q9A_I_WRITLN 0x8c
-#define Q9A_I_GETSTT 0x8d
-#define Q9A_I_SETSTT 0x8e
-#define Q9A_I_CLOSE 0x8f
-#define Q9A_MODE_DIR 0x80U
-#define Q9A_SS_FD 0x0fU
-#define Q9A_SS_FDINFO 0x20U
-struct q9a_fd_info { uint32_t id; unsigned char fd[256]; };
-#define Q9A_SS_GPLIST 0x4750U
-#define Q9A_SS_MOUSE 0x4d53U
-#define Q9A_SS_CANVAS_MOUSE 0x4d43U
-struct q9a_canvas_mouse {
-    uint32_t inside, x, y, buttons, sequence, press_x, press_y;
-};
-#define Q9A_SS_GPGROUP 0x4747U
-#define Q9A_GP_PAGE 32 /* entries per GetStt, independent of live buffer count */
-struct q9a_gp_info {
-    uint16_t key, width, height;
-    uint8_t format, loading;
-    uint32_t capacity;
-};
-struct q9a_gp_list {
-    uint64_t used;
-    uint32_t cursor, count; /* start at zero, repeat until cursor is zero */
-    struct q9a_gp_info slots[Q9A_GP_PAGE];
-};
-struct q9a_mouse_state {
-    uint32_t connected, x, y, buttons, wheel, window;
-};
-#define Q9A_SS_WSIZE 0x5749U /* columns in low half, rows in high half */
-#define Q9A_SS_PATHOPT 0U /* native path-option buffer */
+#include "../../include/q9io_abi.h"
 #define Q9A_WRITE 0xF0
 #define Q9A_TICKS 0xF1
 #define Q9A_READ 0xF2

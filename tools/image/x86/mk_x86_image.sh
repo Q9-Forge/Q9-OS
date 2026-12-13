@@ -94,12 +94,17 @@ build_asm_mod() {
 }
 
 build_asm_mod reboot "$repo/cmds/x86/reboot.S"
-build_asm_mod init "$here/init.S" "-DQ9X_SYSGO_PARAMS=\"$sysgo_params\""
+build_asm_mod init "$here/init.S" "-DQ9_INIT_RTC=\"rtcpc\" -DQ9X_SYSGO_PARAMS=\"$sysgo_params\""
 build_asm_mod platform "$kernel/platform.S"
 CC="$cc" LD="$ld" sh "$here/build_module.sh" "$repo/driver/rtc/pc_x86" rtcpc "$outdir/rtcpc" "$modfix"
 if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
     build_asm_mod term "$here/desc_term.S" '-DQ9_TERM_PORT=0xb8000 -DQ9_TERM_DRIVER="scpc"'
+    for n in 2 3 4; do
+        build_asm_mod "w$n" "$here/desc_term.S" "-DQ9_TERM_NAME=\"w$n\" -DQ9_TERM_PORT=0xb8000 -DQ9_TERM_DRIVER=\"scpc\" -DQ9_TERM_UNIT=$((n-1))"
+    done
     build_asm_mod t0 "$here/desc_term.S" '-DQ9_TERM_NAME="t0"'
+    CC="$cc" LD="$ld" Q9X_PIC_ENTRY="$here/winman.S" sh "$here/build_module.sh" \
+        "$repo/driver/video/winman" winman "$outdir/winman" "$modfix"
     CC="$cc" LD="$ld" sh "$repo/driver/scf/pc_x86/build.sh" "$outdir/scpc" "$modfix"
 else
     build_asm_mod term "$here/desc_term.S"
@@ -108,8 +113,17 @@ build_asm_mod null "$here/desc_n0.S"
 build_asm_mod pipe "$here/desc_pipe.S"
 if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
     # The BIOS loader places /dd between its own image and the boot stream.
-    build_asm_mod dd "$here/desc_dd.S" '-DQ9_DD_PORT=0 -DQ9_DD_DRIVER="rbram"'
-    build_asm_mod rbram "$repo/driver/rbf/ram_x86/rbram.S" "-DRAM_BASE=0x210000 -DRAM_SECTORS=4096"
+    build_asm_mod dd "$here/desc_dd.S" '-DQ9_DD_PORT=0x210000 -DQ9_DD_DRIVER="rbram"'
+    CC="$cc" LD="$ld" sh "$here/build_module.sh" "$repo/driver/rbf/mapped" mapped "$outdir/ram" "$modfix" \
+        -DQ9_MAPPED_SECTORS=4096 -DQ9_MAPPED_BASE=0x210000
+    CC="$cc" LD="$ld" sh "$here/build_module.sh" "$repo/driver/rbf/ahci_pc" rbahci "$outdir/ahci" "$modfix"
+    for n in 0 1 2 3 4 5; do
+        build_asm_mod "hd$n" "$here/desc_dd.S" "-DQ9_DD_NAME=\"hd$n\" -DQ9_DD_UNIT=$n -DQ9_DD_PORT=$((n+1)) -DQ9_DD_DRIVER=\"rbahci\" -DQ9_DD_MODE=1"
+    done
+    CC="$cc" LD="$ld" sh "$repo/fileman/fatfm/service/build.sh" "$outdir/fatfm" "$modfix"
+    build_asm_mod ram "$here/desc_dd.S" '-DQ9_DD_NAME="ram" -DQ9_DD_PORT=0x210000 -DQ9_DD_UNIT=0 -DQ9_DD_DRIVER="rbram" -DQ9_DD_MODE=0x87'
+    build_asm_mod q9 "$here/desc_dd.S" '-DQ9_DD_NAME="q9" -DQ9_DD_FM="fatfm" -DQ9_DD_PORT=1 -DQ9_DD_UNIT=32 -DQ9_DD_DRIVER="rbahci" -DQ9_DD_MODE=0x87'
+    cp "$outdir/ram/mapped" "$outdir/cfg/rbram"
 else
     build_asm_mod dd "$here/desc_dd.S"
 fi
@@ -137,9 +151,20 @@ append_mod "$outdir/nuldrv/nuldrv"       "driver/scf/null/null_x86"
 append_mod "$outdir/pipe/pipeman"    "manager/pipe/pipe_x86"
 append_mod "$outdir/rbf/rbf"         "manager/rbf/rbf_x86"
 if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
+    append_mod "$outdir/winman/winman" "driver/video/winman"
     append_mod "$outdir/scpc/scpc" "driver/scf/pc_x86"
+    for n in 2 3 4; do
+        append_mod "$outdir/cfg/w$n" "tools/image/x86/desc_term.S"
+    done
     append_mod "$outdir/cfg/t0" "tools/image/x86/desc_term.S"
-    append_mod "$outdir/cfg/rbram" "driver/rbf/ram_x86"
+    append_mod "$outdir/fatfm/fatfm" "fileman/fatfm"
+    append_mod "$outdir/cfg/ram" "tools/image/x86/desc_dd.S"
+    append_mod "$outdir/cfg/q9" "tools/image/x86/desc_dd.S"
+    append_mod "$outdir/ahci/rbahci" "driver/block/ahci"
+    for n in 0 1 2 3 4 5; do
+        append_mod "$outdir/cfg/hd$n" "tools/image/x86/desc_dd.S"
+    done
+    append_mod "$outdir/cfg/rbram" "driver/rbf/mapped"
 else
     append_mod "$outdir/rbata/rbata" "driver/rbf/ata_x86"
 fi
@@ -149,17 +174,7 @@ append_mod "$outdir/cfg/pipe"        "tools/image/x86/desc_pipe.S"
 append_mod "$outdir/cfg/dd"          "tools/image/x86/desc_dd.S"
 append_mod "$outdir/cmds/sysgo"      "cmds/common/sysgo.c"
 cat "$outdir/kernel/kernel.mod" "$bootfile" > "$outdir/q9boot"
-kernel_ram_size=$(cat "$outdir/kernel/kernel.ramsize")
-"$cc" --target=i386-unknown-none-elf -march=i386 -std=c11 -O2 -ffreestanding \
-    -fno-builtin -fno-pic -fno-stack-protector -fno-asynchronous-unwind-tables \
-    -Wall -Wextra -Werror -DQ9X_KERNEL_RAM_SIZE="$kernel_ram_size" \
-    -I"$repo/kernel/kernel_common" -I"$repo/include" \
-    -c "$kernel/q9boot/loader.c" -o "$outdir/q9boot-loader.o"
-"$cc" --target=i386-unknown-none-elf -march=i386 -c "$kernel/q9boot/entry.S" \
-    -o "$outdir/q9boot-entry.o"
-"$ld" -m elf_i386 -T "$kernel/q9boot/link.ld" --build-id=none \
-    -z max-page-size=0x1000 -o "$outdir/q9boot.elf" \
-    "$outdir/q9boot-entry.o" "$outdir/q9boot-loader.o"
+CC="$cc" LD="$ld" sh "$kernel/q9boot/build.sh" "$outdir"
 echo "=== [8/8] RBF IDE disk image (disk.img with /dd/CMDS + /dd/SYS) ==="
 python3 - "$repo" "$outdir" <<'PYTHON'
 import json, os, subprocess, sys
@@ -170,7 +185,8 @@ names = ['q9sh', 'login', 'tsmon', *json.loads((tools / 'ports/common/commands.j
 args = [sys.executable, str(repo / 'tools/image/x86/mk_rbf_disk.py'), '-o', str(out / 'disk.img'),
         '--q9boot', str(out / 'q9boot')]
 if os.getenv('Q9X_USB_BOOT') == '1':
-    args += ['--serial-shell']
+    names.extend(['merge', 'diskinfo', 'q9format', 'ddsync'])
+    args += ['--usb-layout', '--serial-shell', '--console-font', str(repo/'driver/video/winman/fonts/console.fnt')]
 for name in names:
     args += ['--cmd', str(out / 'cmds' / name) + ':' + name]
 args += ['--cmd', str(out / 'cfg/reboot') + ':reboot']

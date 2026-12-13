@@ -20,6 +20,9 @@
 #ifndef Q9_TERM_NAME
 #define Q9_TERM_NAME "term"
 #endif
+#ifndef Q9_TERM_UNIT
+#define Q9_TERM_UNIT 0
+#endif
 #ifndef Q9_TERM_PORT
 #define Q9_TERM_PORT 0x3F8
 #define Q9_TERM_DRIVER "sc16550"
@@ -31,7 +34,7 @@
 /* Q9_DevDesc layout (include/q9io_x86.h): 24 bytes */
 mod_entry:
     .long Q9_TERM_PORT                    /* 0x00 port: COM1 */
-    .short 0                             /* 0x04 unit */
+    .short Q9_TERM_UNIT                  /* 0x04 unit */
     .short 256                           /* 0x06 pd_size (>= sizeof(Q9SCFX_PathDesc)) */
     .short 0                             /* 0x08 type: Q9_DT_SCF */
     .short 3                             /* 0x0A mode: read + write */

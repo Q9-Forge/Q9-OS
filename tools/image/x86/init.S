@@ -19,6 +19,9 @@
 #include "q9x86_svcnum.h"
 #include "modmac.inc"
 
+#ifndef Q9_INIT_RTC
+#define Q9_INIT_RTC ""
+#endif
 #ifndef Q9_INIT_CPU
 #define Q9_INIT_CPU 80386
 #define Q9_INIT_PROCS 48
@@ -83,7 +86,7 @@ str_sysdev:
 str_console:
     .asciz "/term"
 str_clock:
-    .asciz "rtcpc"
+    .asciz Q9_INIT_RTC
 str_ioman:
     .asciz "ioman"
 

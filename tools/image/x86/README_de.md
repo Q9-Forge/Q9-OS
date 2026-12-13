@@ -14,8 +14,8 @@ Baut und bootet ein vollständig aus Q9-Komponenten bestehendes 32-Bit-x86-Syste
 | `init` | `tools/image/x86/init.S` | Systemkonfiguration (`ioman`, `/term`, `/dd`, `sysgo`) |
 | `ioman` | `ioman/ioman_common/` + `ioman/ioman_x86/` | Gemeinsamer IOMan-Kern mit x86-Einstiegscode |
 | `scf`, `sc16550`, `null` | `manager/scf/scf_common/` + `manager/scf/scf_x86/`, `driver/scf/` | SCF-Dateimanager + COM1-16550-UART + Null-Treiber |
-| `pipeman` | `manager/pipe/pipe_32/` + `manager/pipe/pipe_x86/` | Pipe-Dateimanager (`/pipe` anonyme & benannte FIFOs) |
-| `rbf`, `rbata` | `manager/rbf/rbf_32/` + `manager/rbf/rbf_x86/`, `driver/rbf/ata_x86/` | RBF-Dateimanager + IDE/ATA-PIO-LBA28-Blocktreiber |
+| `pipeman` | `manager/pipe/pipe_common/` + `manager/pipe/pipe_x86/` | Pipe-Dateimanager (`/pipe` anonyme & benannte FIFOs) |
+| `rbf`, `rbata` | `manager/rbf/rbf_common/` + `manager/rbf/rbf_x86/`, `driver/rbf/ata_x86/` | RBF-Dateimanager + IDE/ATA-PIO-LBA28-Blocktreiber |
 | `term`, `null`, `pipe`, `dd` | `tools/image/x86/desc_*.S` | Gerätedeskriptoren (`/term`, `/null`, `/pipe`, `/dd`) |
 | `sysgo`, `login`, `tsmon`, `q9sh` | `cmds/common/` + x86-Einstieg in `cmds/x86/` + `cmds/q9sh/q9sh.c` | Gemeinsame Start-/Sitzungsprogramme und interaktive Shell |
 | `echo`, `mdir`, `mfree`, `procs` | `Q9-Tools/SYSTEM/` | Systemkommandos mit gemeinsamer Q9-Laufzeit |

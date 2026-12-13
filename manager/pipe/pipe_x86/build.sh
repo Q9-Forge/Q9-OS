@@ -20,7 +20,7 @@ set -e
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 kernel=$repo/kernel/kernel_x86
-common=$repo/manager/pipe/pipe_32
+common=$repo/manager/pipe/pipe_common
 OUT=${OUT:-$here/build}
 [ -d /opt/homebrew/bin ] && PATH="/opt/homebrew/bin:$PATH"
 [ -d /opt/homebrew/opt/llvm/bin ] && PATH="$PATH:/opt/homebrew/opt/llvm/bin"
@@ -41,10 +41,11 @@ cflags="$target -std=c11 -O2 -ffreestanding -fpie -fvisibility=hidden -fno-jump-
 -Wall -Wextra -Werror -I$here -I$common -I$repo/include -I$kernel -I$kernel/../kernel_common"
 
 "$cc" $target -I"$here" -I"$common" -I"$repo/include" -c "$here/q9pipe_x86_entry.S" -o "$OUT/entry.o"
+"$cc" $cflags -c "$common/pipe.c" -o "$OUT/core.o"
 "$cc" $cflags -c "$common/q9pipe.c" -o "$OUT/q9pipe.o"
 
 "$LD" -m elf_i386 -static -T "$here/q9pipe_x86.ld" --emit-relocs \
-    -o "$OUT/pipeman.elf" "$OUT/entry.o" "$OUT/q9pipe.o"
+    -o "$OUT/pipeman.elf" "$OUT/entry.o" "$OUT/q9pipe.o" "$OUT/core.o"
 if llvm-readelf -r "$OUT/pipeman.elf" | grep -E "R_386_(32|RELATIVE|GLOB_DAT|JUMP_SLOT|GOT32|GOT32X) " ; then
     echo "q9pipe_x86: absolute relocations or GOT entries found" >&2
     exit 1

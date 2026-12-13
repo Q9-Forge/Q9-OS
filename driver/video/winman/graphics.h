@@ -1,6 +1,6 @@
 /* WINMAN indexed drawing. Keep the last presented frame stable during redraws. */
 #define font8x8_basic wm_font
-#include "../pi400/font8x8_basic.h"
+#include "../common/font8x8_basic.h"
 #undef font8x8_basic
 struct rect { unsigned x, y, w, h; };
 struct surface {
