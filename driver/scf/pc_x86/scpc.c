@@ -20,6 +20,7 @@ typedef struct {
     uint8_t shift, ctrl, alt, caps, caps_down, extended, pause, pending, wrap, after_cr;
 } Console;
 static Console keyboard;
+static struct q9a_driver_instance usb;
 
 static uint8_t input(uint16_t port)
 {
@@ -233,7 +234,11 @@ static int64_t physical(void *ctx, uint64_t op, uintptr_t a, uintptr_t b)
     case Q9D_BLIT: return b == sizeof(struct wm_span) ? blit((void *)a) : -1;
     case Q9D_RASTER: return b == sizeof(struct wm_raster) ? raster((void *)a) : -1;
     case Q9D_POINTER: return b == sizeof(struct wm_pointer) ? set_pointer((void *)a) : -1;
-    case Q9D_READ: return get_key();
+    case Q9D_MOUSE: return q9a_driver_call(&usb, Q9D_MOUSE, 0, 0);
+    case Q9D_READ: {
+        int key = get_key();
+        return key < 0 ? q9a_driver_call(&usb, Q9D_READ, 0, 0) : key;
+    }
     default: return -1;
     }
 }
@@ -261,7 +266,7 @@ static void gp_free(void *p, size_t size)
 }
 
 static unsigned attached;
-static Q9_ModuleHeader *manager;
+static Q9_ModuleHeader *manager, *host;
 static struct q9a_driver_instance instance;
 
 static void unlink_module(Q9_ModuleHeader *module)
@@ -295,33 +300,58 @@ static int wm(unsigned op, uintptr_t arg, unsigned unit)
     return (int)q9a_driver_call(&instance, op, arg, unit);
 }
 
+/* Nested drivers have their own PIC instance and zero-filled static area. */
+static int load_driver(const char *name, Q9_ModuleHeader **module,
+                       struct q9a_driver_instance *driver)
+{
+    Q9_ModuleHeader *m = link_module(name, Q9_MT_DEVDRVR);
+    if (!m) return -1;
+    uint8_t *image = m->data >= m->size - 4 ? gp_alloc(m->data) : 0;
+    if (!image) { unlink_module(m); return -1; }
+    for (unsigned i = 0; i < m->size - 4; ++i)
+        image[i] = ((const uint8_t *)m)[i];
+    *module = m;
+    driver->data = image;
+    driver->entry = (q9a_driver_entry)(image + m->exec);
+    return 0;
+}
+
+static void unload_driver(Q9_ModuleHeader **module, struct q9a_driver_instance *driver)
+{
+    if (!driver->entry) return;
+    /* Quarantine the DMA arena if the host failed to halt. */
+    if (!q9a_driver_call(driver, Q9D_STOP, 0, 0))
+        gp_free(driver->data, (*module)->data);
+    unlink_module(*module);
+    driver->data = 0;
+    driver->entry = 0;
+    *module = 0;
+}
+
 static void stop_manager(void)
 {
-    if (instance.entry) wm(Q9D_STOP, 0, 0);
-    if (instance.data) gp_free(instance.data, manager->data);
-    if (manager) unlink_module(manager);
-    instance.entry = 0;
-    instance.data = 0;
-    manager = 0;
+    unload_driver(&manager, &instance);
+    unload_driver(&host, &usb);
     screen.pixels = 0;
 }
 
-static int start_manager(const struct wm_start *console)
+static int start_manager(struct wm_start *console)
 {
-    manager = link_module("winman", Q9_MT_DEVDRVR);
-    if (!manager || manager->data < manager->size - 4) goto fail;
-    uint8_t *image = gp_alloc(manager->data);
-    if (!image) goto fail;
-    /* The module CRC follows the initialized image, outside the private BSS. */
-    for (unsigned i = 0; i < manager->size - 4; ++i)
-        image[i] = ((const uint8_t *)manager)[i];
-    instance.data = image;
-    instance.entry = (q9a_driver_entry)(image + manager->exec);
+    if (load_driver("winman", &manager, &instance)) goto fail;
+    if (!load_driver("usbpc", &host, &usb) && q9a_driver_call(&usb, Q9D_START, 0, 0))
+        unload_driver(&host, &usb);
+    console->keyboard_only = !usb.entry;
     if (wm(Q9D_START, (uintptr_t)console, sizeof(*console))) goto fail;
     return 0;
 fail:
     stop_manager();
     return -1;
+}
+
+static void poll_console(void)
+{
+    uint32_t now = usb.entry ? (uint32_t)q9a_driver_call(&usb, Q9D_POLL, 0, 0) : 0;
+    wm(Q9D_POLL, 0, now);
 }
 
 uint32_t pc_init(void *globals, Q9_DevList *dev)
@@ -337,7 +367,7 @@ uint32_t pc_init(void *globals, Q9_DevList *dev)
         screen.height = v->height;
         screen.pitch = v->pitch / 4;
         struct wm_start console = {0};
-        console.keyboard_only = console.attach_on_open = console.preserve_primary = 1;
+        console.attach_on_open = console.preserve_primary = 1;
         console.devices.magic = Q9A_CONSOLE_DEVICES_MAGIC;
         console.devices.input.entry = console.devices.output.entry = physical;
         console.devices.allocate = gp_alloc;
@@ -345,11 +375,11 @@ uint32_t pc_init(void *globals, Q9_DevList *dev)
         if (start_manager(&console)) return 221;
     }
     unsigned id = dev->unit;
-    struct q9a_window_defaults defaults = {2, 0, 0, 80, 24, 15, 0, 11, 0, 0};
+    struct q9a_window_defaults defaults = {2, 0, 0, 80, 24, 15, 0, 11, 0, 0xcc01};
     if (id) {
         static const uint8_t backgrounds[] = {0, 1, 5, 3};
         defaults = (struct q9a_window_defaults){255, 16 * id, 5 * id,
-            76, 28, 15, backgrounds[id], 11, 0, 0};
+            76, 28, 15, backgrounds[id], 11, 0, 0xcc01};
     }
     if (wm(Q9D_WINDOW_DEFAULTS, (uintptr_t)&defaults, id)) {
         if (!attached) stop_manager();
@@ -381,7 +411,7 @@ int32_t pc_ready(void *globals, Q9_DevList *dev)
 {
     (void)globals;
     if (screen.pixels) {
-        wm(Q9D_POLL, 0, 0);
+        poll_console();
         return wm(Q9D_RX_COUNT, 0, dev->unit);
     }
     if (!keyboard.pending) {
@@ -407,6 +437,14 @@ uint32_t pc_getstat(void *globals, Q9_DevList *dev, uint16_t code, void *param)
     if (code == Q9A_SS_WSIZE) {
         *(uint32_t *)param = screen.pixels ? wm(Q9D_GRID, 0, dev->unit) : (80 | (25 << 16));
         return 0;
+    }
+    if (screen.pixels && code == Q9A_SS_MOUSE) {
+        poll_console();
+        return wm(Q9D_MOUSE, (uintptr_t)param, sizeof(struct q9a_mouse_state));
+    }
+    if (screen.pixels && code == Q9A_SS_CANVAS_MOUSE) {
+        poll_console();
+        return wm(Q9D_CANVAS_MOUSE, (uintptr_t)param, dev->unit);
     }
     if (screen.pixels && code == Q9A_SS_GPLIST)
         return wm(Q9D_GP_LIST, (uintptr_t)param, sizeof(struct q9a_gp_list));

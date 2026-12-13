@@ -12,7 +12,7 @@ static Q9X86_PlatformOps operations;
  * commands to a drive. Restore the address latch for the next caller. */
 #include "pci_config.h"
 
-static void report_storage(void)
+static void report_controllers(void)
 {
     uint32_t saved = pci_port_read(0xcf8);
     for (unsigned device = 0; device < 32; ++device) {
@@ -24,6 +24,14 @@ static void report_storage(void)
             uint32_t id = pci_config(addr);
             if ((id & 0xffff) == 0xffff) continue;
             uint32_t code = pci_config(addr + 8) >> 8;
+            if (code >> 8 == 0x0c03) {
+                Q9X_KPrintf("Q9X: USB PCI 00:%02x.%u %04x:%04x %s BAR0 %08x cmd %04x\n",
+                            device, fn, id & 0xffff, id >> 16,
+                            code == 0x0c0330 ? "xHCI" : code == 0x0c0320 ? "EHCI" :
+                            code == 0x0c0310 ? "OHCI" : code == 0x0c0300 ? "UHCI" : "other",
+                            pci_config(addr + 16), pci_config(addr + 4) & 0xffff);
+                continue;
+            }
             if (code >> 16 != 1) continue;
             Q9X_KPrintf("Q9X: storage PCI 00:%02x.%u %04x:%04x class %06x %s\n",
                         device, fn, id & 0xffff, id >> 16, code,
@@ -69,7 +77,7 @@ uint32_t Q9X86_PlatformBindModules(void)
         !callback_in_module((uintptr_t)operations.pic_eoi, module) ||
         !callback_in_module((uintptr_t)operations.pit_init, module))
         return Q9_ERR_BMID;
-    report_storage();
+    report_controllers();
     return Q9_ERR_OK;
 }
 

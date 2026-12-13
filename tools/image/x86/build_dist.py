@@ -9,11 +9,16 @@ root = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(root/'cmds/x86'))
 from private import build, tools
 sys.path.insert(0, str(root/'tools/image/common'))
+from cursors import install_cursors, cursor_startup
 from procedures import WINDOW_SCRIPTS, procedure, select_font
 
 def stage(out):
     dist = out/'dist'
     games = Path(os.getenv('Q9_GAMES_ROOT', root.parent/'Q9-Games')).resolve()
+    sys.path.insert(0, str(games))
+    from wildbits import themes
+    # Resolve the same pinned procedures as the Pi distributor before staging.
+    theme_files = list(themes())
     fonts = root/'driver/video/winman/fonts'
     for name in ('CMDS','GAMES','SCRIPTS','SYS/FONTS'):
         (dist/name).mkdir(parents=True, exist_ok=True)
@@ -58,10 +63,16 @@ def stage(out):
         if target.is_symlink():
             target.unlink()
         target.write_bytes(procedure(WINDOW_SCRIPTS/name))
+    for relative, data in theme_files:
+        target = dist/relative
+        if target.is_symlink():
+            target.unlink()
+        target.write_bytes(data)
     for group,name in enumerate(('console','jet','plex','vt323'),200):
         link(fonts/(name+'.fnt'),'SYS/FONTS/'+name+'.fnt')
         (dist/'SCRIPTS'/('f'+name)).write_bytes(select_font(name,group))
-    (dist/'startup').write_bytes(b'merge /dd/SYS/FONTS/console.fnt >/term\rlist /dd/SYS/motd\rdate\rq9sh <>>>/t0 &\r')
+    install_cursors(dist/'SYS')
+    (dist/'startup').write_bytes(b'merge /dd/SYS/FONTS/console.fnt >/term\r' + cursor_startup() + b'list /dd/SYS/motd\rdate\rq9sh <>>>/t0 &\r')
     (dist/'SYS/motd').write_bytes(b'Q9-OS/x86   /dd SATA    /ram recovery    /term PC    /t0 COM1\r')
     (dist/'SYS/q9ready').write_bytes(b'Q9ROOT1\r')
 

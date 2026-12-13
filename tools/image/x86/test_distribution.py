@@ -1,6 +1,7 @@
 """Exercise a staged distribution on a disposable SATA image under QEMU."""
 from contextlib import contextmanager
 from pathlib import Path
+import os
 import sys
 import tempfile
 
@@ -31,7 +32,15 @@ def test(out, path):
     games = {'GAMES/bayou.agi', 'GAMES/beacon.z3', 'GAMES/dept.agi', 'GAMES/raakatu.z3'}
     files = [(name,data) for name,data in tree(out/'dist')
              if not name.startswith('GAMES/') or name in games]
-    assert games <= set(dict(files))
+    staged = dict(files)
+    assert games <= staged.keys()
+    root = Path(__file__).resolve().parents[3]
+    sys.path.insert(0, str(Path(os.getenv('Q9_GAMES_ROOT', root.parent/'Q9-Games')).resolve()))
+    from wildbits import themes
+    expected = dict(themes())
+    assert 'SCRIPTS/countchocula' in expected
+    for name, data in expected.items():
+        assert staged[name] == data, name
     assert files[-1] == ('SYS/q9ready', b'Q9ROOT1\r')
     for name, data in files:
         if name == 'startup' or name.startswith('SCRIPTS/'):
@@ -57,6 +66,10 @@ def test(out, path):
         check(vm,'chd /dd')
         check(vm,'window /w1 size',b'80 x 24')
         check(vm,'gplist',b'Font')
+        # Execute by bare name over COM1 and verify the actual display bytes.
+        for name, data in expected.items():
+            encoded = bytes(int(field, 16) for field in data.split()[1:])
+            check(vm, Path(name).name, encoded.replace(b'\r', b'\n'))
         check(vm,'games',b'bayou')
         check(vm,'wgrid')
         check(vm,'window /w2 size',b'62 x 22')

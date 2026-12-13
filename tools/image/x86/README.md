@@ -78,8 +78,24 @@ shares one SCF driver instance per port.
 Each numbered descriptor uses a distinct logical unit. The USB smoke
 test reads actual QEMU pixels to check glyphs, input routing, stacking
 order and exact restoration of /term after the other paths close.
-Use a PS/2 keyboard or enable firmware legacy USB keyboard support.
-The driver expects translated set-1 scan codes and a US layout.
+The PC console accepts a legacy set-1 keyboard and boot-protocol USB HID
+keyboards and mice. The `usbpc` module binds the first accessible xHCI
+controller on PCI bus zero to the shared Q9 USB host. It requires an
+assigned memory BAR below 4 GiB and a working TSC and PIT channel 2.
+On the OptiPlex 9010's Intel 8086:1e31 controller, Q9 requests the USB 2
+companion ports allowed by the chipset routing mask. The COM1 boot log
+lists USB controllers. Ports wired exclusively to EHCI lack native HID support.
+
+The graphical console loads the pointer and resize sprites from
+`/dd/SYS/CURSORS`. Run `window /w1 mouse` to see the current coordinates,
+buttons, wheel and window. Run `wstack` on a full installation to try dragging
+by the title bar or resizing from a window edge. The top four pixels of the
+title bar resize the window. The VGA text fallback keeps keyboard input.
+
+After building the USB image and distribution, run
+`python3 tools/image/x86/test_mouse.py "$out"` for the end-to-end QEMU test.
+It uses a disposable SATA image and a read-only USB image.
+
 The startup script runs a second shell on /t0 (COM1 at 115200 8N1,
 flow control disabled). The kernel boot diagnostics remain on COM1.
 
@@ -272,6 +288,12 @@ SYSGo selects the system directory independently. On a completed
 installation it uses an IOMan alias to direct
 `/dd` to `/q9`. The physical directory shown by `pwd` is `/q9`. The shell
 loads programs from `/dd/CMDS` and searches `/dd/SCRIPTS` for procedures.
+
+The PC and Pi distributions use `Q9-Games/wildbits.py` to read the same nine
+themes from a pinned NitrOS-9 revision. Set `NITROS9_ROOT` if the checkout is
+outside the default location. Run `countchocula` in a graphical window, then
+`display 0c` to clear the window with the new background. The scripts live in
+`/dd/SCRIPTS`.
 
 Start with the USB build above and a formatted Q9 volume. Use sibling Q9-Tools
 and Q9-Games checkouts. Stage game data with the existing Q9-Games packaging

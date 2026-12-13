@@ -54,8 +54,8 @@ def outside(path):
         f.seek(END*512)
         return left,f.read()
 
-def machine(path, image, *options):
-    args=['qemu-system-i386','-machine','pc','-m','128','-usb',
+def machine(path, image, *options, xhci=False):
+    args=['qemu-system-i386','-machine','pc','-m','128',*(['-device','qemu-xhci,id=xhci'] if xhci else ['-usb']),
           '-drive',f'if=none,id=u,format=raw,readonly=on,file={image}',
           '-device','usb-storage,drive=u,bootindex=1',
           '-device','ich9-ahci,id=sata','-display','none','-monitor','none','-serial','stdio',

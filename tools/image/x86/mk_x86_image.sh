@@ -105,6 +105,9 @@ if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
     build_asm_mod t0 "$here/../common/desc_term.S" '-DQ9_TERM_NAME="t0"'
     CC="$cc" LD="$ld" Q9X_PIC_ENTRY="$here/winman.S" sh "$here/build_module.sh" \
         "$repo/driver/video/winman" winman "$outdir/winman" "$modfix"
+    CC="$cc" LD="$ld" Q9X_PIC_ENTRY="$repo/driver/usb/pc_x86/entry.S" \
+        Q9X_EXTRA_SOURCES="driver/usb/xhci/xhci.c driver/usb/host/bus.c driver/usb/host/keyboard.c" \
+        sh "$here/build_module.sh" "$repo/driver/usb/pc_x86" usbpc "$outdir/usbpc" "$modfix"
     CC="$cc" LD="$ld" sh "$repo/driver/scf/pc_x86/build.sh" "$outdir/scpc" "$modfix"
 else
     build_asm_mod term "$here/../common/desc_term.S"
@@ -152,6 +155,7 @@ append_mod "$outdir/pipe/pipeman"    "manager/pipe/pipe_x86"
 append_mod "$outdir/rbf/rbf"         "manager/rbf/rbf_x86"
 if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
     append_mod "$outdir/winman/winman" "driver/video/winman"
+    append_mod "$outdir/usbpc/usbpc" "driver/usb/pc_x86"
     append_mod "$outdir/scpc/scpc" "driver/scf/pc_x86"
     for n in 2 3 4; do
         append_mod "$outdir/cfg/w$n" "tools/image/common/desc_term.S"

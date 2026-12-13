@@ -299,31 +299,8 @@ if pi400:
     system_dir.mkdir(parents=True, exist_ok=True)
     (system_dir/'startup').unlink(missing_ok=True)
     shutil.copyfile(here/'pi400/native/startup', startup)
-    cursors = system_dir/'CURSORS'
-    cursors.mkdir(exist_ok=True)
-    # Q9 two-bit cursor stream. No GCSet in the file.
-    for name, slot, height in [('arrow', 1, 24), ('resize', 2, 16)]:
-        art = (here.parents[1]/'driver/video/winman/cursors'/f'{name}.txt').read_text().splitlines()
-        if len(art) > height or any(len(row)>16 for row in art):
-            raise SystemExit('invalid cursor dimensions')
-        pixels = ''.join(row.ljust(16,'.') for row in art).ljust(16*height,'.')
-        image = bytes(sum('.#o+'.index(pixels[i+j]) << (2*j) for j in range(4))
-                      for i in range(0,len(pixels),4))
-        header = struct.pack('>5B3H',27,0x2b,0xcc,slot,0x86,16,height,len(image))
-        (cursors/f'{name}.cur').write_bytes(header+image)
-    # The horizontal and vertical arrows use the same two-bit GP format.
-    def cursor(slot, art):
-        pixels=''.join(art)
-        image=bytes(sum('.#o+'.index(pixels[i+j]) << (2*j) for j in range(4))
-                    for i in range(0,256,4))
-        return struct.pack('>5B3H',27,0x2b,0xcc,slot,0x86,16,16,len(image))+image
-    half=['................','................','....#......#....','...##......##...',
-          '..#o#......#o#..','.#oo########oo#.','#oooooooooooooo#','oooooooooooooooo']
-    horizontal=half+half[::-1]
-    vertical=[''.join(col) for col in zip(*horizontal)]
-    diagonal=[row.ljust(16,'.')[::-1] for row in
-              (here.parents[1]/'driver/video/winman/cursors/resize.txt').read_text().splitlines()]
-    (cursors/'edges.cur').write_bytes(cursor(3,horizontal)+cursor(4,vertical)+cursor(5,diagonal))
+    from cursors import install_cursors
+    install_cursors(system_dir)
     fonts = system_dir/'FONTS'
     fonts.mkdir(exist_ok=True)
     for font in font_files:

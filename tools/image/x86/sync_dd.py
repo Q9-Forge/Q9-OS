@@ -91,7 +91,7 @@ def main():
             if b'Q9-OS/x86 q9sh ready' not in log:
                 raise RuntimeError('Did not see q9sh after reboot')
             for line in log.splitlines():
-                if line.startswith(b'Q9Boot: '):
+                if line.startswith((b'Q9Boot: ', b'Q9X: USB ')):
                     print(line.decode(errors='replace'))
             link.send(b'pwd\r')
             print(link.wait(b'q9$ ',10).decode(errors='replace'))

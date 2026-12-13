@@ -24,6 +24,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'common'))
+from cursors import cursor_files, cursor_startup
 from rbf_image import RbfImage, SEC_SIZE
 
 
@@ -61,6 +62,11 @@ def main() -> int:
             data = stream.read()
             rbf.add_file(fonts, "console.fnt", data, data_lsn=location(4, 12, len(data)))
         font_command = b"merge /dd/SYS/FONTS/console.fnt >/term\r"
+        if args.usb_layout:
+            cursors = rbf.mkdir(sys_fd, "CURSORS")
+            for name, content in cursor_files().items():
+                rbf.add_file(cursors, name, content)
+            font_command += cursor_startup()
     motd = b"Welcome to Q9-OS/x86 pure Q9 system!\r"
     if args.serial_shell:
         motd += b"USB boot   /term PC    /t0 COM1 115200   /dd RAM disk\r"

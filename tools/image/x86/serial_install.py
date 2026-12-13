@@ -90,7 +90,7 @@ def install(link, image, timeout=180, progress=print):
     if b'Q9-OS/x86 q9sh ready' not in boot:
         raise RuntimeError('missing Q9 shell banner')
     for line in boot.splitlines():
-        if line.startswith((b'Q9X: storage PCI ', b'Q9Boot: ')):
+        if line.startswith((b'Q9X: storage PCI ', b'Q9X: USB ', b'Q9Boot: ')):
             progress(line.decode('ascii', errors='replace'))
     progress('COM1 shell ready.')
     return sent

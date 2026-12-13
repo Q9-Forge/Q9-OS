@@ -2,6 +2,7 @@
 #include "pcie.h"
 #include "pi400/native/memory_layout.h"
 #include "../xhci/xhci.h"
+#include "../xhci/dma_pool.h"
 #include "drivers/native.h"
 static struct q9a_driver_services services;
 static void q9_pi_video_put(unsigned char c) { if(services.diagnostic) services.diagnostic(c); }
@@ -14,10 +15,9 @@ static struct q9_xhci controller;
 static struct q9_usb_bus bus;
 /* Dedicated DMA ownership: retained allocations cannot corrupt the process heap. */
 #define DMA_BYTES Q9_PI_XHCI_BYTES
-#define DMA_UNIT 64U
 static unsigned char local_dma[DMA_BYTES] __attribute__((aligned(4096)));
 static unsigned char *dma;
-static unsigned char used[DMA_BYTES/DMA_UNIT];
+static unsigned char used[DMA_BYTES/Q9_DMA_UNIT];
 static uint64_t frequency;
 static unsigned int ready,last_keys,last_errors;
 static void text(const char *s) { while(*s) q9_pi_video_put((unsigned char)*s++); }
@@ -63,30 +63,21 @@ static uint32_t hc_read(void *ctx,unsigned int off)
 static void hc_write(void *ctx,unsigned int off,uint32_t value)
 { (void)ctx;if(off<0x100000) write32(Q9_PI_XHCI_CPU,off,value); }
 static int firmware(void *ctx) { (void)ctx;return q9_pi_vl805_reset(); }
-static void *allocate(void *ctx,size_t size,size_t alignment,uint64_t *address)
+static struct q9_dma_pool dma_pool(void)
+{
+    return (struct q9_dma_pool){dma, used, DMA_BYTES, Q9_PI_DMA_LIMIT};
+}
+static void *allocate(void *ctx, size_t size, size_t alignment, uint64_t *address)
 {
     (void)ctx;
-    if(!size || size>DMA_BYTES || !alignment || (alignment&(alignment-1))) return 0;
-    if(alignment<DMA_UNIT) alignment=DMA_UNIT;
-    size_t count=(size+DMA_UNIT-1)/DMA_UNIT;
-    for(size_t i=0;i<=sizeof(used)-count;i++) {
-        uintptr_t p=(uintptr_t)&dma[i*DMA_UNIT];
-        if(p&(alignment-1)) continue;
-        size_t j=0;while(j<count && !used[i+j]) j++;
-        if(j!=count) { i+=j;continue; }
-        if(p>=Q9_PI_DMA_LIMIT || size>Q9_PI_DMA_LIMIT-p) return 0;
-        for(j=0;j<count;j++) used[i+j]=1;
-        *address=p;return (void *)p;
-    }
-    return 0;
+    return q9_dma_allocate(dma_pool(), size, alignment, address);
 }
-static void release(void *ctx,void *ptr,size_t size)
+static void release(void *ctx, void *ptr, size_t size)
 {
-    (void)ctx;uintptr_t base=(uintptr_t)dma,p=(uintptr_t)ptr;
-    if(p<base || p-base>=DMA_BYTES || (p-base)%DMA_UNIT || !size || size>DMA_BYTES-(p-base)) return;
-    size_t first=(p-base)/DMA_UNIT,count=(size+DMA_UNIT-1)/DMA_UNIT;
-    for(size_t i=0;i<count;i++) used[first+i]=0;
+    (void)ctx;
+    q9_dma_release(dma_pool(), ptr, size);
 }
+
 static void sync_dma(void *ctx,void *ptr,size_t size,int to_device)
 {
     (void)ctx;(void)ptr;(void)size;(void)to_device;
