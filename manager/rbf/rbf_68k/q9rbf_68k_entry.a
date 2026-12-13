@@ -5,7 +5,7 @@
 *               files) between the file manager interface and the C code in q9rbf.c. Holds no
 *               logic of its own.
 * Owner:        cla / afoe
-* Version:      0.10
+* Version:      0.11
 *
 * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 *
@@ -14,11 +14,13 @@
 * Date    | Ver.| Description                                                              | By
 *---------+-----+--------------------------------------------------------------------------+------
 * 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
+* 26-12-12| 0.11| Register convention of Q9-QCC #76: entries <name>, bodies <name>_stk     | afoe
 *---------+-----+--------------------------------------------------------------------------+------
 *
-* Calling convention of QCC: C functions carry the prefix "tc_", take their arguments on the
-* stack (first argument pushed first) and return in D0. They use D0/D1/A0/A1 and A5 as frame
-* pointer. Prototypes in C must not say "extern", which selects another convention.
+* Calling convention of QCC (register convention since Q9-QCC #76, docs/ABI_68K.md): C functions
+* have their plain names, the first two 4-byte arguments come in D0/D1, the others on the stack
+* (pushed right to left), the result in D0; a function keeps every other register. The
+* assembler bodies below keep their stack layout under <name>_stk; the entry <name> adapts.
 
 Q9_MT_FLMGR     equ     13              module type: file manager
 Q9_ML_OBJECT    equ     1               language: object code
@@ -31,7 +33,7 @@ Q9_SVC_SRTMEM   equ     $0029           Q$SRtMem
 Q9_SVC_SLEEP    equ     $000A           Q$Sleep
 Q9_SVC_IOQU     equ     $002B           Q$IOQu
 R_D1            equ     4               register frame of the caller: D1
-ARGS_DISPATCH   equ     20              q9rbf_dispatch: five long arguments
+ARGS_DISPATCH   equ     12              q9rbf_dispatch: arguments 3-5 on the stack
 ARG_REGS        equ     48              q9rbf_k_*: register block, after 11 saved registers
 ARG_GLOB        equ     48              q9rbf_drvcall: system globals
 ARG_FRAME       equ     52              q9rbf_drvcall: register frame of the caller
@@ -117,12 +119,11 @@ RbfEnt12:
 *--------------------------------------------------------------------------------------------------
 RbfCommon:
         movem.l d2-d7/a0-a6,-(sp)
-        move.l  d0,-(sp)
-        move.l  a1,-(sp)
-        move.l  a4,-(sp)
+        move.l  a6,-(sp)                arguments 3-5 from right to left
         move.l  a5,-(sp)
-        move.l  a6,-(sp)
-        bsr     tc_q9rbf_dispatch
+        move.l  a4,-(sp)
+        move.l  a1,d1                   path descriptor (D1), op stays in D0
+        bsr     q9rbf_dispatch
         lea     ARGS_DISPATCH(sp),sp
         movem.l (sp)+,d2-d7/a0-a6
         move.l  d0,d1
@@ -135,14 +136,38 @@ RbfCommonErr:
         rts
 
 *--------------------------------------------------------------------------------------------------
-* Function:     tc_q9rbf_drvcall
+* Function:     q9rbf_drvcall
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 8 argument(s) on the stack in the order q9rbf_drvcall_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from q9rbf_drvcall_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+q9rbf_drvcall:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        move.l  d1,-(sp)
+        move.l  68(sp),-(sp)
+        move.l  76(sp),-(sp)
+        move.l  84(sp),-(sp)
+        move.l  92(sp),-(sp)
+        move.l  100(sp),-(sp)
+        move.l  108(sp),-(sp)
+        bsr     q9rbf_drvcall_stk
+        lea     32(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+*--------------------------------------------------------------------------------------------------
+* Function:     q9rbf_drvcall_stk
 * Description:  Calls a driver routine with D0 = sector count or status code, D2 = LSN,
 *               A1 = path descriptor, A2 = static storage, A4 = process, A5 = register frame of
 *               the caller, A6 = system globals.
 * Parameter:    u32 routine, pd, stat, d0, d2, proc, regs, glob   (see ARG_* above)
 * Return:       D0 = 0, or bit ERR_FLAG_BIT set with the error number of the driver in the low word
 *--------------------------------------------------------------------------------------------------
-tc_q9rbf_drvcall:
+q9rbf_drvcall_stk:
         movem.l d2-d7/a2-a6,-(sp)
         movea.l ARG_ROUTINE(sp),a0
         movea.l ARG_PD(sp),a1
@@ -165,49 +190,151 @@ RbfDrvOut:
         rts
 
 *--------------------------------------------------------------------------------------------------
-* Function:     tc_q9rbf_k_prsnam, tc_q9rbf_k_srqmem, tc_q9rbf_k_srtmem, tc_q9rbf_k_sleep,
-*               tc_q9rbf_k_time, tc_q9rbf_k_ioqu
+* Function:     q9rbf_k_prsnam, q9rbf_k_srqmem, q9rbf_k_srtmem, q9rbf_k_sleep,
+*               q9rbf_k_time, q9rbf_k_ioqu
 * Description:  Kernel services for the C code: load D0, D1, A0, A1, A2 from the block, call the
 *               service and store the registers back on success.
 * Parameter:    unsigned long r[5]               register block D0, D1, A0, A1, A2
 * Return:       D0 = 0 with r updated, or the error number (r unchanged)
 *--------------------------------------------------------------------------------------------------
-tc_q9rbf_k_prsnam:
+*--------------------------------------------------------------------------------------------------
+* Function:     q9rbf_k_prsnam
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 1 argument(s) on the stack in the order q9rbf_k_prsnam_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from q9rbf_k_prsnam_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+q9rbf_k_prsnam:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        bsr     q9rbf_k_prsnam_stk
+        lea     4(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+q9rbf_k_prsnam_stk:
         movem.l d2-d7/a2-a6,-(sp)
         movea.l ARG_REGS(sp),a3
         movem.l (a3),d0-d1/a0-a2
         trap    #0
         dc.w    Q9_SVC_PRSNAM
         bra     RbfKDone
-tc_q9rbf_k_srqmem:
+*--------------------------------------------------------------------------------------------------
+* Function:     q9rbf_k_srqmem
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 1 argument(s) on the stack in the order q9rbf_k_srqmem_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from q9rbf_k_srqmem_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+q9rbf_k_srqmem:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        bsr     q9rbf_k_srqmem_stk
+        lea     4(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+q9rbf_k_srqmem_stk:
         movem.l d2-d7/a2-a6,-(sp)
         movea.l ARG_REGS(sp),a3
         movem.l (a3),d0-d1/a0-a2
         trap    #0
         dc.w    Q9_SVC_SRQMEM
         bra     RbfKDone
-tc_q9rbf_k_srtmem:
+*--------------------------------------------------------------------------------------------------
+* Function:     q9rbf_k_srtmem
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 1 argument(s) on the stack in the order q9rbf_k_srtmem_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from q9rbf_k_srtmem_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+q9rbf_k_srtmem:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        bsr     q9rbf_k_srtmem_stk
+        lea     4(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+q9rbf_k_srtmem_stk:
         movem.l d2-d7/a2-a6,-(sp)
         movea.l ARG_REGS(sp),a3
         movem.l (a3),d0-d1/a0-a2
         trap    #0
         dc.w    Q9_SVC_SRTMEM
         bra     RbfKDone
-tc_q9rbf_k_sleep:
+*--------------------------------------------------------------------------------------------------
+* Function:     q9rbf_k_sleep
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 1 argument(s) on the stack in the order q9rbf_k_sleep_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from q9rbf_k_sleep_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+q9rbf_k_sleep:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        bsr     q9rbf_k_sleep_stk
+        lea     4(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+q9rbf_k_sleep_stk:
         movem.l d2-d7/a2-a6,-(sp)
         movea.l ARG_REGS(sp),a3
         movem.l (a3),d0-d1/a0-a2
         trap    #0
         dc.w    Q9_SVC_SLEEP
         bra     RbfKDone
-tc_q9rbf_k_time:
+*--------------------------------------------------------------------------------------------------
+* Function:     q9rbf_k_time
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 1 argument(s) on the stack in the order q9rbf_k_time_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from q9rbf_k_time_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+q9rbf_k_time:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        bsr     q9rbf_k_time_stk
+        lea     4(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+q9rbf_k_time_stk:
         movem.l d2-d7/a2-a6,-(sp)
         movea.l ARG_REGS(sp),a3
         movem.l (a3),d0-d1/a0-a2
         trap    #0
         dc.w    Q9_SVC_TIME
         bra     RbfKDone
-tc_q9rbf_k_ioqu:
+*--------------------------------------------------------------------------------------------------
+* Function:     q9rbf_k_ioqu
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 1 argument(s) on the stack in the order q9rbf_k_ioqu_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from q9rbf_k_ioqu_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+q9rbf_k_ioqu:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        bsr     q9rbf_k_ioqu_stk
+        lea     4(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+q9rbf_k_ioqu_stk:
         movem.l d2-d7/a2-a6,-(sp)
         movea.l ARG_REGS(sp),a3
         movem.l (a3),d0-d1/a0-a2

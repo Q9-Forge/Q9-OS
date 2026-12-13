@@ -8,6 +8,10 @@ device descriptors (`tools/mkmod.py`, `tools/mkdesc.py`), the I/O chain (I/O man
 utilities built with QCC. If the bash 1.12 port is found it becomes the account and console
 shell. Every file of the image is listed in `<image>.manifest`.
 
+The Q9-Tools come from the checkout next to this repository (`../Q9-Tools`, or `Q9_TOOLS`): one
+program per `SYSTEM/<tool>` with the module name and sources of its `q9makefile`. Tools with
+assembler parts (`devs`, `mdir`, `mfree`, `procs`, `qid`) are left out.
+
 ```sh
 export Q9SDK=/path/to/Q9SDK
 make -C ioman module Q9_SDK=$Q9SDK          # I/O manager (or set Q9_IOMAN)

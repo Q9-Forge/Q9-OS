@@ -8,6 +8,10 @@ Init-Modul und Gerätedeskriptoren (`tools/mkmod.py`, `tools/mkdesc.py`), die I/
 `cmds/` und die mit QCC gebauten Q9-Tools. Ist der bash-1.12-Port vorhanden, wird er Konto- und
 Konsolen-Shell. Jede Datei des Images steht in `<image>.manifest`.
 
+Die Q9-Tools kommen aus dem Checkout neben diesem Repository (`../Q9-Tools`, oder `Q9_TOOLS`):
+ein Programm je `SYSTEM/<werkzeug>` mit Modulname und Quellen aus seiner `q9makefile`. Werkzeuge
+mit Assembler-Teilen (`devs`, `mdir`, `mfree`, `procs`, `qid`) bleiben weg.
+
 ```sh
 export Q9SDK=/pfad/zum/Q9SDK
 make -C ioman module Q9_SDK=$Q9SDK          # I/O-Manager (oder Q9_IOMAN setzen)

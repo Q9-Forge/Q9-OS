@@ -3,7 +3,7 @@
 *
 * Description:  Service calls for q9ioman_68k_svctest.c. Each returns the result or -(error number).
 * Owner:        cla / afoe
-* Version:      0.10
+* Version:      0.11
 *
 * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 *
@@ -12,6 +12,7 @@
 * Date    | Ver.| Description                                                              | By
 *---------+-----+--------------------------------------------------------------------------+------
 * 26-11-26| 0.10| Initial version                                                          | cla
+* 26-12-12| 0.11| Register convention of Q9-QCC #76: entries <name>, bodies <name>_stk     | afoe
 *---------+-----+--------------------------------------------------------------------------+------
 
 Q9_SVC_LINK     equ     $00             Q$Link
@@ -25,11 +26,114 @@ ARG2            equ     52              argument before it
 
         psect   svct_68k,0,0,1,0,0
 
-* Function:     tc_svct_perr (path, code) / tc_svct_open (name, mode) / tc_svct_link (name) /
-*               tc_svct_iodel (module) / tc_svct_ioqu (pid) / tc_svct_id ()
+*--------------------------------------------------------------------------------------------------
+* Function:     svct_perr
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 2 argument(s) on the stack in the order svct_perr_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from svct_perr_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+svct_perr:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        move.l  d1,-(sp)
+        bsr     svct_perr_stk
+        lea     8(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+*--------------------------------------------------------------------------------------------------
+* Function:     svct_open
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 2 argument(s) on the stack in the order svct_open_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from svct_open_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+svct_open:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        move.l  d1,-(sp)
+        bsr     svct_open_stk
+        lea     8(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+*--------------------------------------------------------------------------------------------------
+* Function:     svct_link
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 1 argument(s) on the stack in the order svct_link_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from svct_link_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+svct_link:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        bsr     svct_link_stk
+        lea     4(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+*--------------------------------------------------------------------------------------------------
+* Function:     svct_iodel
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 1 argument(s) on the stack in the order svct_iodel_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from svct_iodel_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+svct_iodel:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        bsr     svct_iodel_stk
+        lea     4(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+*--------------------------------------------------------------------------------------------------
+* Function:     svct_ioqu
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 1 argument(s) on the stack in the order svct_ioqu_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from svct_ioqu_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+svct_ioqu:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        bsr     svct_ioqu_stk
+        lea     4(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+*--------------------------------------------------------------------------------------------------
+* Function:     svct_id
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 0 argument(s) on the stack in the order svct_id_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from svct_id_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+svct_id:
+        movem.l d1-d7/a0-a6,-(sp)
+        bsr     svct_id_stk
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+
+* Function:     svct_perr_stk (path, code) / svct_open_stk (name, mode) / svct_link_stk (name) /
+*               svct_iodel_stk (module) / svct_ioqu_stk (pid) / svct_id_stk ()
 * Description:  One service each; arguments on the stack, first pushed first.
 * Return:       D0 = result, or -(error number)
-tc_svct_perr:
+svct_perr_stk:
         movem.l d2-d7/a2-a6,-(sp)
         move.l  ARG2(sp),d0
         move.l  ARG1(sp),d1
@@ -37,7 +141,7 @@ tc_svct_perr:
         dc.w    Q9_SVC_PERR
         moveq   #0,d0
         bra     SvctDone
-tc_svct_open:
+svct_open_stk:
         movem.l d2-d7/a2-a6,-(sp)
         movea.l ARG2(sp),a0
         move.l  ARG1(sp),d0
@@ -46,7 +150,7 @@ tc_svct_open:
         bcs     SvctErr
         andi.l  #$ffff,d0
         bra     SvctDone
-tc_svct_link:
+svct_link_stk:
         movem.l d2-d7/a2-a6,-(sp)
         movea.l ARG1(sp),a0
         moveq   #0,d0
@@ -55,7 +159,7 @@ tc_svct_link:
         bcs     SvctErr
         move.l  a2,d0
         bra     SvctDone
-tc_svct_iodel:
+svct_iodel_stk:
         movem.l d2-d7/a2-a6,-(sp)
         movea.l ARG1(sp),a0
         trap    #0
@@ -63,7 +167,7 @@ tc_svct_iodel:
         bcs     SvctErr
         moveq   #0,d0
         bra     SvctDone
-tc_svct_ioqu:
+svct_ioqu_stk:
         movem.l d2-d7/a2-a6,-(sp)
         move.l  ARG1(sp),d0
         trap    #0
@@ -71,7 +175,7 @@ tc_svct_ioqu:
         bcs     SvctErr
         moveq   #0,d0
         bra     SvctDone
-tc_svct_id:
+svct_id_stk:
         movem.l d2-d7/a2-a6,-(sp)
         trap    #0
         dc.w    Q9_SVC_ID

@@ -5,7 +5,7 @@
 *               module link and unlink, system memory, calls into driver and file manager
 *               entries. Linked next to the device files that call them.
 * Owner:        cla / afoe
-* Version:      0.14
+* Version:      0.15
 *
 * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 *
@@ -18,6 +18,7 @@
 * 26-11-26| 0.12| Q$Sleep and Q$Send (for Q$IOQu)                                          | cla
 * 26-11-26| 0.13| File manager calls carry their service number in the frame               | cla
 * 26-11-26| 0.14| Q$GProcP (for Q$IOQu: does the owner still exist)                        | cla
+* 26-12-12| 0.15| Register convention of Q9-QCC #76: entries <name>, bodies <name>_stk     | afoe
 *---------+-----+--------------------------------------------------------------------------+------
 
 Q9_SVC_LINK     equ     $00             Q$Link
@@ -42,20 +43,57 @@ LINK_MODULE     equ     12              Q9IOMAN_LinkInfo: module
         psect   q9ioman_68k_kernel,0,0,1,0,0
 
 *--------------------------------------------------------------------------------------------------
+* Function:     Q9IOMAN_CallFar, Q9IOMAN_IOQuFar, Q9IOMAN_InitFar, Q9IOMAN_StartFar
+* Description:  Relays from the entry (start of the module) to the C functions it calls
+*               (q9ioman_68k_call, _ioqu_entry, _init, _wants_start): the
+*               module is larger than 32 KB and this file lies between the two, so both 16-bit
+*               branches reach. The jump keeps the return address of the caller.
+* Parameter:    as q9ioman_68k_call (D0.w = service number, D1 = register frame)
+* Return:       as q9ioman_68k_call
+*--------------------------------------------------------------------------------------------------
+Q9IOMAN_CallFar:
+        bra     q9ioman_68k_call
+Q9IOMAN_IOQuFar:
+        bra     q9ioman_68k_ioqu_entry  same for Q$IOQu
+Q9IOMAN_InitFar:
+        bra     q9ioman_68k_init        module start
+Q9IOMAN_StartFar:
+        bra     q9ioman_68k_wants_start module start
+
+*--------------------------------------------------------------------------------------------------
 * Kernel adapters for the C code (prototypes in q9ioman_68k_kernel.h). All save D2-D7/A2-A6,
 * return 0 or the error number in D0 and leave through Q9IOMAN_AdapterExit. A failed service
 * that reports no number gets the default in D3.
 *--------------------------------------------------------------------------------------------------
 
 *--------------------------------------------------------------------------------------------------
-* Function:     tc_q9ioman_68k_link
+* Function:     q9ioman_68k_link
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 3 argument(s) on the stack in the order q9ioman_68k_link_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from q9ioman_68k_link_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+q9ioman_68k_link:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        move.l  d1,-(sp)
+        move.l  68(sp),-(sp)
+        bsr     q9ioman_68k_link_stk
+        lea     12(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+*--------------------------------------------------------------------------------------------------
+* Function:     q9ioman_68k_link_stk
 * Description:  Q$Link: A0 = name, D0.w = type/language; returns the module address (A2).
 * Parameter:    const char *name                 module name              (16(a5))
 *               u32 tylang                       type/language            (12(a5))
 *               Q9IOMAN_Addr *module             receives the module      (8(a5))
 * Return:       D0 = 0 or the error number (default Q9_ERR_MNF)
 *--------------------------------------------------------------------------------------------------
-tc_q9ioman_68k_link:
+q9ioman_68k_link_stk:
         link    a5,#0
         movem.l d2-d7/a2-a6,-(sp)
         movea.l 16(a5),a0
@@ -71,12 +109,29 @@ Q9IOMAN_LinkFail:
         bra     Q9IOMAN_AdapterFail
 
 *--------------------------------------------------------------------------------------------------
-* Function:     tc_q9ioman_68k_unlink
+* Function:     q9ioman_68k_unlink
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 1 argument(s) on the stack in the order q9ioman_68k_unlink_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from q9ioman_68k_unlink_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+q9ioman_68k_unlink:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        bsr     q9ioman_68k_unlink_stk
+        lea     4(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+*--------------------------------------------------------------------------------------------------
+* Function:     q9ioman_68k_unlink_stk
 * Description:  Q$UnLink: A2 = module.
 * Parameter:    Q9IOMAN_Addr module              module address           (8(a5))
 * Return:       D0 = 0 or the error number
 *--------------------------------------------------------------------------------------------------
-tc_q9ioman_68k_unlink:
+q9ioman_68k_unlink_stk:
         link    a5,#0
         movem.l d2-d7/a2-a6,-(sp)
         movea.l 8(a5),a2
@@ -87,14 +142,33 @@ tc_q9ioman_68k_unlink:
         bra     Q9IOMAN_AdapterFail
 
 *--------------------------------------------------------------------------------------------------
-* Function:     tc_q9ioman_68k_alloc
+* Function:     q9ioman_68k_alloc
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 3 argument(s) on the stack in the order q9ioman_68k_alloc_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from q9ioman_68k_alloc_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+q9ioman_68k_alloc:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        move.l  d1,-(sp)
+        move.l  68(sp),-(sp)
+        bsr     q9ioman_68k_alloc_stk
+        lea     12(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+*--------------------------------------------------------------------------------------------------
+* Function:     q9ioman_68k_alloc_stk
 * Description:  Q$SRqMem: D0 = size; returns the block (A2) and the size granted (D0).
 * Parameter:    u32 size                         requested size           (16(a5))
 *               Q9IOMAN_Addr *address            receives the block       (12(a5))
 *               u32 *granted                     receives the size        (8(a5))
 * Return:       D0 = 0 or the error number (default Q9_ERR_MEMFUL)
 *--------------------------------------------------------------------------------------------------
-tc_q9ioman_68k_alloc:
+q9ioman_68k_alloc_stk:
         link    a5,#0
         movem.l d2-d7/a2-a6,-(sp)
         move.l  16(a5),d0
@@ -111,13 +185,31 @@ Q9IOMAN_AllocFail:
         bra     Q9IOMAN_AdapterFail
 
 *--------------------------------------------------------------------------------------------------
-* Function:     tc_q9ioman_68k_free
+* Function:     q9ioman_68k_free
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 2 argument(s) on the stack in the order q9ioman_68k_free_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from q9ioman_68k_free_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+q9ioman_68k_free:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        move.l  d1,-(sp)
+        bsr     q9ioman_68k_free_stk
+        lea     8(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+*--------------------------------------------------------------------------------------------------
+* Function:     q9ioman_68k_free_stk
 * Description:  Q$SRtMem: D0 = size, A2 = block.
 * Parameter:    u32 size                         block size               (12(a5))
 *               Q9IOMAN_Addr address             block                    (8(a5))
 * Return:       D0 = 0 or the error number
 *--------------------------------------------------------------------------------------------------
-tc_q9ioman_68k_free:
+q9ioman_68k_free_stk:
         link    a5,#0
         movem.l d2-d7/a2-a6,-(sp)
         move.l  12(a5),d0
@@ -129,14 +221,32 @@ tc_q9ioman_68k_free:
         bra     Q9IOMAN_AdapterFail
 
 *--------------------------------------------------------------------------------------------------
-* Function:     tc_q9ioman_68k_vmodul
+* Function:     q9ioman_68k_vmodul
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 2 argument(s) on the stack in the order q9ioman_68k_vmodul_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from q9ioman_68k_vmodul_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+q9ioman_68k_vmodul:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        move.l  d1,-(sp)
+        bsr     q9ioman_68k_vmodul_stk
+        lea     8(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+*--------------------------------------------------------------------------------------------------
+* Function:     q9ioman_68k_vmodul_stk
 * Description:  Q$VModul: D0 = start of the block, D1 = its size, A0 = module; checks the module
 *               and enters it into the module directory.
 * Parameter:    Q9IOMAN_Addr module              module (= block start)   (12(a5))
 *               u32 size                         block size               (8(a5))
 * Return:       D0 = 0 or the error number
 *--------------------------------------------------------------------------------------------------
-tc_q9ioman_68k_vmodul:
+q9ioman_68k_vmodul_stk:
         link    a5,#0
         movem.l d2-d7/a2-a6,-(sp)
         move.l  12(a5),d0
@@ -149,14 +259,32 @@ tc_q9ioman_68k_vmodul:
         bra     Q9IOMAN_AdapterFail
 
 *--------------------------------------------------------------------------------------------------
-* Function:     tc_q9ioman_68k_link_info
+* Function:     q9ioman_68k_link_info
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 2 argument(s) on the stack in the order q9ioman_68k_link_info_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from q9ioman_68k_link_info_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+q9ioman_68k_link_info:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        move.l  d1,-(sp)
+        bsr     q9ioman_68k_link_info_stk
+        lea     8(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+*--------------------------------------------------------------------------------------------------
+* Function:     q9ioman_68k_link_info_stk
 * Description:  Q$Link of any type by name; stores type/language, attributes/revision, execution
 *               entry and module address (Q9IOMAN_LinkInfo, four long words).
 * Parameter:    const char *name                 module name              (12(a5))
 *               Q9IOMAN_LinkInfo *info           receives the results     (8(a5))
 * Return:       D0 = 0 or the error number (default Q9_ERR_MNF)
 *--------------------------------------------------------------------------------------------------
-tc_q9ioman_68k_link_info:
+q9ioman_68k_link_info_stk:
         link    a5,#0
         movem.l d2-d7/a2-a6,-(sp)
         movea.l 12(a5),a0
@@ -177,12 +305,29 @@ Q9IOMAN_LinkInfoFail:
         bra     Q9IOMAN_AdapterFail
 
 *--------------------------------------------------------------------------------------------------
-* Function:     tc_q9ioman_68k_sleep
+* Function:     q9ioman_68k_sleep
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 1 argument(s) on the stack in the order q9ioman_68k_sleep_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from q9ioman_68k_sleep_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+q9ioman_68k_sleep:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        bsr     q9ioman_68k_sleep_stk
+        lea     4(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+*--------------------------------------------------------------------------------------------------
+* Function:     q9ioman_68k_sleep_stk
 * Description:  Q$Sleep: D0 = ticks (0 = until a signal arrives).
 * Parameter:    u32 ticks                        ticks                    (8(a5))
 * Return:       D0 = 0 or the error number
 *--------------------------------------------------------------------------------------------------
-tc_q9ioman_68k_sleep:
+q9ioman_68k_sleep_stk:
         link    a5,#0
         movem.l d2-d7/a2-a6,-(sp)
         move.l  8(a5),d0
@@ -193,12 +338,29 @@ tc_q9ioman_68k_sleep:
         bra     Q9IOMAN_AdapterFail
 
 *--------------------------------------------------------------------------------------------------
-* Function:     tc_q9ioman_68k_gprocp
+* Function:     q9ioman_68k_gprocp
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 1 argument(s) on the stack in the order q9ioman_68k_gprocp_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from q9ioman_68k_gprocp_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+q9ioman_68k_gprocp:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        bsr     q9ioman_68k_gprocp_stk
+        lea     4(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+*--------------------------------------------------------------------------------------------------
+* Function:     q9ioman_68k_gprocp_stk
 * Description:  Q$GProcP: D0.w = process id; tells whether the process exists.
 * Parameter:    u32 pid                          process id               (8(a5))
 * Return:       D0 = 0 if the process exists, else the error number (default Q9_ERR_IPRCID)
 *--------------------------------------------------------------------------------------------------
-tc_q9ioman_68k_gprocp:
+q9ioman_68k_gprocp_stk:
         link    a5,#0
         movem.l d2-d7/a2-a6,-(sp)
         move.l  8(a5),d0
@@ -209,13 +371,31 @@ tc_q9ioman_68k_gprocp:
         bra     Q9IOMAN_AdapterFail
 
 *--------------------------------------------------------------------------------------------------
-* Function:     tc_q9ioman_68k_send
+* Function:     q9ioman_68k_send
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 2 argument(s) on the stack in the order q9ioman_68k_send_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from q9ioman_68k_send_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+q9ioman_68k_send:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        move.l  d1,-(sp)
+        bsr     q9ioman_68k_send_stk
+        lea     8(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+*--------------------------------------------------------------------------------------------------
+* Function:     q9ioman_68k_send_stk
 * Description:  Q$Send: D0.w = process id, D1.w = signal.
 * Parameter:    u32 pid                          process id               (12(a5))
 *               u32 signal                       signal                   (8(a5))
 * Return:       D0 = 0 or the error number
 *--------------------------------------------------------------------------------------------------
-tc_q9ioman_68k_send:
+q9ioman_68k_send_stk:
         link    a5,#0
         movem.l d2-d7/a2-a6,-(sp)
         move.l  12(a5),d0
@@ -227,7 +407,27 @@ tc_q9ioman_68k_send:
         bra     Q9IOMAN_AdapterFail
 
 *--------------------------------------------------------------------------------------------------
-* Function:     tc_q9ioman_68k_driver_call
+* Function:     q9ioman_68k_driver_call
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 4 argument(s) on the stack in the order q9ioman_68k_driver_call_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from q9ioman_68k_driver_call_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+q9ioman_68k_driver_call:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        move.l  d1,-(sp)
+        move.l  68(sp),-(sp)
+        move.l  76(sp),-(sp)
+        bsr     q9ioman_68k_driver_call_stk
+        lea     16(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+*--------------------------------------------------------------------------------------------------
+* Function:     q9ioman_68k_driver_call_stk
 * Description:  Calls a driver entry with A1 = descriptor, A2 = static storage, A4 = current
 *               process, A5 = caller's frame, A6 = 0. A5 is loaded last because the arguments
 *               are addressed through it.
@@ -237,7 +437,7 @@ tc_q9ioman_68k_send:
 *               Q9IOMAN_Addr frame               register frame           (8(a5))
 * Return:       D0 = 0 or the error number (default Q9_ERR_UNKSVC)
 *--------------------------------------------------------------------------------------------------
-tc_q9ioman_68k_driver_call:
+q9ioman_68k_driver_call_stk:
         link    a5,#0
         movem.l d2-d7/a2-a6,-(sp)
         movea.l 20(a5),a0
@@ -246,7 +446,27 @@ tc_q9ioman_68k_driver_call:
         bra.s   Q9IOMAN_CallModule
 
 *--------------------------------------------------------------------------------------------------
-* Function:     tc_q9ioman_68k_fm_call
+* Function:     q9ioman_68k_fm_call
+* Description:  C entry in the register convention: saves every register except D0,
+*               puts the 4 argument(s) on the stack in the order q9ioman_68k_fm_call_stk
+*               expects (first argument at the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from q9ioman_68k_fm_call_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+q9ioman_68k_fm_call:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        move.l  d1,-(sp)
+        move.l  68(sp),-(sp)
+        move.l  76(sp),-(sp)
+        bsr     q9ioman_68k_fm_call_stk
+        lea     16(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+
+*--------------------------------------------------------------------------------------------------
+* Function:     q9ioman_68k_fm_call_stk
 * Description:  Calls a file manager entry with A1 = path descriptor, A4 = current process,
 *               A5 = register frame, A6 = 0. File managers read the service number from the high
 *               word of R$a7 ($3C) of the frame, as the kernel stores it. The manager's own calls
@@ -259,7 +479,7 @@ tc_q9ioman_68k_driver_call:
 *               u32 callcode                     service run (Q9_IO_*)    (8(a5))
 * Return:       D0 = 0 or the error number (default Q9_ERR_UNKSVC)
 *--------------------------------------------------------------------------------------------------
-tc_q9ioman_68k_fm_call:
+q9ioman_68k_fm_call_stk:
         link    a5,#0
         movem.l d2-d7/a2-a6,-(sp)
         movea.l 20(a5),a0

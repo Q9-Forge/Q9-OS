@@ -7,7 +7,7 @@
 #               the programs of cmds/ and the Q9-Tools utilities built with QCC; optionally the
 #               QCC compiler stages and the third-party bash 1.12 port as standard shell.
 # Owner:        cla / afoe
-# Version:      0.11
+# Version:      0.12
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -17,13 +17,15 @@
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
 # 26-12-06| 0.11| Replace obsolete qir68k -os9 flag with -native                           | gud
+# 26-12-13| 0.12| Q9-Tools: sibling checkout, SYSTEM/<tool> with SOURCE from its q9makefile; | cla
+#         |     | a missing tree stops the build instead of an image without utilities     |
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: tools/image/mk_minimal_image.sh <image> [atomic|development]   (default: atomic)
 # Environment:
 #   Q9SDK          Q9 SDK directory (required)
 #   OS9            image tool (format, gen, makdir, copy, attr)
-#   Q9_TOOLS       Q9-Tools tree (default: $Q9SDK/SRC/SYSTEM/Q9-Tools)
+#   Q9_TOOLS       Q9-Tools tree (default: the checkout next to this repository, ../Q9-Tools)
 #   Q9_IOMAN       I/O manager module file (default: ioman/build/ioman, built with "make module")
 #   Q9_BASH        bash module (default: the bash 1.12 port in Q9-Tools; "none": q9sh everywhere)
 #   Q9_QCC_SRC     Q9-QCC tree: build the compiler stages and qmake from it and put them in the
@@ -37,8 +39,8 @@ IMG=${1:?image file}
 VARIANT=${2:-atomic}
 [ -n "${Q9SDK:-}" ] || { echo "FAIL  Q9SDK not set"; exit 1; }
 OS9=${OS9:-/Volumes/SSD1TB/projects/MWOS/tools/macos/bin/os9}
-Q9_TOOLS=${Q9_TOOLS:-$Q9SDK/SRC/SYSTEM/Q9-Tools}
-Q9_BASH=${Q9_BASH:-$Q9_TOOLS/System/bash_v1.12.10/bash}
+Q9_TOOLS=${Q9_TOOLS:-$ROOT/../Q9-Tools}
+Q9_BASH=${Q9_BASH:-$Q9_TOOLS/SYSTEM/bash_v1.12.10/bash}
 Q9_IOMAN=${Q9_IOMAN:-$ROOT/ioman/build/ioman}
 T=$Q9SDK/DEVTOOLS/MACOS_ARM64/BIN
 QLIB=$Q9SDK/Q9/68k/LIBS
@@ -136,12 +138,25 @@ build_c() {
 echo "Q9-Tools"
 mkdir -p "$W/tools"
 TOOLS_OK=""
-for d in "$Q9_TOOLS"/System/*/; do
-    n=$(basename "$d")
-    ls "$d"c/*.c > /dev/null 2>&1 || continue
-    build_c "$n" $TOOL_STACK -remotedata "$d"c/*.c && TOOLS_OK="$TOOLS_OK $n"
+TOOLS_SKIPPED=""
+[ -d "$Q9_TOOLS/SYSTEM" ] || die "Q9-Tools missing: $Q9_TOOLS (set Q9_TOOLS)"
+# One program per directory SYSTEM/<tool>: module name and sources from the q9makefile. Tools with
+# assembler parts (*.a) need the assembler step and are left out here.
+for d in "$Q9_TOOLS"/SYSTEM/*/; do
+    mk="$d/q9makefile"
+    [ -f "$mk" ] || continue
+    n=$(sed -n 's/^MODULE *= *//p' "$mk" | head -1)
+    src=$(sed -n 's/^SOURCE *= *//p' "$mk" | head -1)
+    [ -n "$n" ] && [ -n "$src" ] || continue
+    case " $src " in *.a\ *) TOOLS_SKIPPED="$TOOLS_SKIPPED $n"; continue;; esac
+    files=""
+    for f in $src; do files="$files $d$f"; done
+    # shellcheck disable=SC2086 # the sources are a word list
+    build_c "$n" $TOOL_STACK -remotedata -I"$Q9_TOOLS/include" -I"$d" $files \
+        && TOOLS_OK="$TOOLS_OK $n" || TOOLS_SKIPPED="$TOOLS_SKIPPED $n(build)"
 done
 echo "  built:$TOOLS_OK"
+echo "  not built:$TOOLS_SKIPPED"
 
 QCC_FROM="Q9 SDK ($QCMDS)"
 if [ -n "${Q9_QCC_SRC:-}" ]; then
@@ -214,7 +229,7 @@ for p in q9sh tsmon login su tmode xmode mkdatmod; do
     put "$W/cmds/$p" "CMDS/$p" "cmds/$p"
 done
 for n in $TOOLS_OK; do
-    put "$W/tools/$n" "CMDS/$n" "Q9-Tools/System/$n"
+    put "$W/tools/$n" "CMDS/$n" "Q9-Tools/SYSTEM/$n"
 done
 for n in qcpp qcir qir68k qo68k qr68k ql68k qost; do
     [ -f "$QCMDS/$n" ] && put "$QCMDS/$n" "CMDS_QCC/$n" "$QCC_FROM"
