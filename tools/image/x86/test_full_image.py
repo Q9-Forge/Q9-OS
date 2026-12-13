@@ -88,7 +88,7 @@ try:
     o = run('dir /dd/CMDS'); check('dir /dd/CMDS shows the commands', 'qsort' in o and 'q9sh' in o, o)
     o = run('list /dd/SYS/motd'); check('list /dd/SYS/motd', 'Q9 Operating System' in o, o)
     o = run('list /dd/SYS/errmsg'); check('list /dd/SYS/errmsg', 'E$PNNF' in o, o)
-    o = run('list /dd/SYS/MAN/qsort'); check('manual page /dd/SYS/MAN/qsort', 'qsort' in o and 'error' not in o, o)
+    o = run('list /dd/SYS/MAN/EN/qsort.1'); check('manual page /dd/SYS/MAN/EN/qsort.1', 'qsort' in o and 'error' not in o, o)
     o = run('list /dd/DEFS/Q9/stdio.h'); check('header /dd/DEFS/Q9/stdio.h', 'printf' in o, o)
     o = run('qsort -?'); check('qsort runs', 'qsort' in o and 'error' not in o, o)
     o = run('procs'); check('procs', 'q9sh' in o or 'sysgo' in o, o)

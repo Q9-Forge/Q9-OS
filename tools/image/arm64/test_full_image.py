@@ -91,7 +91,7 @@ try:
     o = run('list /dd/SYS/motd'); check('list /dd/SYS/motd', 'Q9 Operating System' in o, o)
     o = run('cat /dd/SYS/errmsg'); check('cat (QCC-built) shows errmsg', 'E$PNNF' in o, o)
     o = run('wc /dd/SYS/motd'); check('wc (QCC-built)', any(ch.isdigit() for ch in o.split('\n', 1)[-1]), o)
-    o = run('list /dd/SYS/MAN/qsort'); check('manual page /dd/SYS/MAN/qsort', 'qsort' in o and 'error' not in o, o)
+    o = run('list /dd/SYS/MAN/EN/qsort.1'); check('manual page /dd/SYS/MAN/EN/qsort.1', 'qsort' in o and 'error' not in o, o)
     o = run('/dd/CMDS_QCC/qsort -?'); check('qsort from CMDS_QCC (QCC-built) runs', 'Usage' in o or 'qsort' in o, o)
     o = run('qcc --version'); check('qcc runs', o.lower().startswith('qcc '), o)
     o = run('qcc -o /dd/CMDS_QCC/nativehello /dd/nativehello.c', 900)
