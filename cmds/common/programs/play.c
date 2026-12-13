@@ -118,6 +118,30 @@ static int wav(void)
     }
     return 0;
 }
+static const char *output_name(unsigned bit)
+{
+    if (bit == Q9A_SND_HDMI) return "hdmi";
+    if (bit == Q9A_SND_PHONES) return "phones";
+    if (bit == Q9A_SND_SPEAKER) return "speaker";
+    if (bit == Q9A_SND_LINEOUT) return "lineout";
+    return "auto";
+}
+static int list_outputs(void)
+{
+    int outputs = call(Q9A_I_GETSTT, output, Q9A_SS_SND_OUTPUTS).value;
+    int connected = call(Q9A_I_GETSTT, output, Q9A_SS_SND_CONNECTED).value;
+    int active = call(Q9A_I_GETSTT, output, Q9A_SS_SND_OUTPUT).value;
+    if (outputs < 0 || connected < 0 || active < 0)
+        return failure("cannot query outputs", outputs < 0 ? outputs : connected < 0 ? connected : active);
+    for (unsigned bit = 1; bit <= Q9A_SND_LINEOUT; bit <<= 1) {
+        if (!(outputs & bit)) continue;
+        put(output_name(bit));
+        if (connected & bit) put(" connected");
+        if ((unsigned)active == bit) put(" active");
+        put("\r\n");
+    }
+    return 0;
+}
 int q9a_program(const char *args)
 {
     while (*args == ' ')
@@ -141,7 +165,27 @@ int q9a_program(const char *args)
             failure("cannot close sample WAV", rc);
         return ok < 0 || rc < 0;
     }
-    int file = *args && *args != 13;
+    int list = args[0]=='-' && args[1]=='l' && (!args[2] || args[2]==13);
+    unsigned route = 0;
+    int select = args[0]=='-' && args[1]=='o' && (args[2]==' ' || !args[2]);
+    if (select) {
+        args += 2;
+        while (*args == ' ') args++;
+        const char *start = args;
+        while (*args && *args != ' ' && *args != 13) args++;
+        for (; route <= Q9A_SND_LINEOUT; route = route ? route<<1 : 1) {
+            const char *name = output_name(route);
+            const char *p = start;
+            while (p < args && *name == *p) { name++; p++; }
+            if (p == args && !*name) break;
+        }
+        if (route > Q9A_SND_LINEOUT) {
+            put("Usage: play -o auto|hdmi|phones|speaker|lineout [filename.wav]\r\n");
+            return 1;
+        }
+        while (*args == ' ') args++;
+    }
+    int file = !list && *args && *args != 13;
     if (file) {
         input = call(Q9A_I_OPEN, (uintptr_t)args, 1).value;
         if (input < 0) {
@@ -159,6 +203,16 @@ int q9a_program(const char *args)
             call(Q9A_I_CLOSE, input, 0);
         failure("cannot open /snd", output);
         return 1;
+    }
+    if (list || select) {
+        int rc = list ? list_outputs() :
+            (int)call3(Q9A_I_SETSTT, output, Q9A_SS_SND_OUTPUT, route).value;
+        if (list || rc < 0) {
+            if (file) call(Q9A_I_CLOSE, input, 0);
+            call(Q9A_I_CLOSE, output, 0);
+            if (!list) failure("cannot select output", rc);
+            return rc < 0;
+        }
     }
     int ok = file ? wav() : melody(0);
     if (!ok)

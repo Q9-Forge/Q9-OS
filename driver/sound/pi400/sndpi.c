@@ -176,6 +176,14 @@ static int space(void)
 int64_t q9a_driver_dispatch(void *ctx, uint64_t op, uintptr_t a, uintptr_t b)
 {
     (void)ctx;
+    if (op == AUDIO_GET && (a == Q9A_SS_SND_OUTPUTS || a == Q9A_SS_SND_OUTPUT))
+        return Q9A_SND_HDMI;
+    if (op == AUDIO_GET && a == Q9A_SS_SND_CONNECTED)
+        return running ? Q9A_SND_HDMI : 0;
+    if (op == AUDIO_SET && a == Q9A_SS_SND_OUTPUT)
+        return !b || b == Q9A_SND_HDMI ? 0 : -246;
+    if (op == Q9D_TX_FLUSH)
+        return queued;
     if (op == Q9D_START && a) {
         services = *(const struct q9a_driver_services *)a;
         return init(&services);

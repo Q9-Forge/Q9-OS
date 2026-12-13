@@ -96,6 +96,31 @@ After building the USB image and distribution, run
 `python3 tools/image/x86/test_mouse.py "$out"` for the end-to-end QEMU test.
 It uses a disposable SATA image and a read-only USB image.
 
+### Sound
+
+Run `volume` to check the master level. Use `volume 0` to mute all games
+and `volume 25` to restore the boot default.
+
+Run `play -l` to discover outputs on `/snd`. Use `play -o hdmi`,
+`play -o phones`, `play -o speaker` or `play -o lineout` to select one.
+See the [sound interface](../../../manager/sound/README.md) for routing
+and stream status codes. Run `play` for four rising notes, or `play /dd/music/song.wav` for signed
+16-bit mono or stereo PCM at 8–48 kHz. Run `play &` followed by `play` to
+exercise two streams. The shared sound manager and mixer feed `sndhda`
+through `/snd`. Hardware starts on the first open and stops on last close.
+The PC build scans PCI buses for HD Audio controllers and needs a
+firmware-assigned memory BAR below 4 GiB. HDMI needs an active display
+link. The driver supports short-form connections to stereo converters.
+On the OptiPlex 9010 the Realtek ALC269VB handles the analog jacks
+and speaker. The Radeon adapter has its own HDA controller. An `hdmi`
+entry without `connected` means the codec advertises a display output
+without detecting a live audio sink. Q9 does not program the Radeon
+display engine to bring up an audio link.
+
+Run `python3 tools/image/x86/test_sound.py "$out"` after building the
+distribution. It checks recorded PCM from QEMU's analog HDA codec,
+including pitch, stereo channels, reopening the device and mixing.
+
 The startup script runs a second shell on /t0 (COM1 at 115200 8N1,
 flow control disabled). The kernel boot diagnostics remain on COM1.
 

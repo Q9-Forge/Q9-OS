@@ -38,7 +38,7 @@ def stage(out):
         link(out/'cmds'/name,'CMDS/'+name)
     link(out/'cfg/reboot','CMDS/reboot')
     link(out/'q9boot','q9boot')
-    for name in ('window','display','gplist'):
+    for name in ('window','display','gplist','play','volume'):
         build(name,[root/f'cmds/common/programs/{name}.c'],out,dist/'CMDS',native=True)
     for name in ('iniz','deiniz'):
         build(name,[root/'cmds/common/devinit.c'],out,dist/'CMDS',

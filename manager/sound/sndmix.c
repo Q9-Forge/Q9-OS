@@ -5,7 +5,16 @@ struct stream {
     int16_t pcm[AUDIO_CAPACITY][2];
 };
 static struct stream streams[AUDIO_PATHS];
-static int16_t clip(int x) { return x > 32767 ? 32767 : x < -32768 ? -32768 : x; }
+static unsigned master = 25;
+/* Apply master gain to the entire mix before clipping. Split 100^3
+ * into 64 * 15625 to keep the final division native on 32-bit ports. */
+static int16_t scaled(int64_t sum)
+{
+    int64_t value = sum * master;
+    if (value >= 32767LL * 1000000) return 32767;
+    if (value <= -32768LL * 1000000) return -32768;
+    return (int32_t)(value / 64) / 15625;
+}
 static int render(struct audio_block *block)
 {
     unsigned produced = 0;
@@ -26,7 +35,7 @@ static int render(struct audio_block *block)
             }
         }
         for (unsigned c = 0; c < 2; c++)
-            block->samples[f][c] = clip((int)(sum[c] / 10000));
+            block->samples[f][c] = scaled(sum[c]);
     }
     return produced;
 }
@@ -35,6 +44,12 @@ int64_t q9a_driver_dispatch(void *ctx, uint64_t op, uintptr_t id, uintptr_t arg)
     (void)ctx;
     if (op == Q9D_START || op == Q9D_STOP)
         return 0;
+    if (op == AUDIO_USERS) {
+        unsigned users=0;
+        for (unsigned i=0;i<AUDIO_PATHS;i++)
+            users+=streams[i].live;
+        return users;
+    }
     if (op == AUDIO_GAIN) {
         if (!id || arg > 100) return -225;
         for (unsigned i=0; i<AUDIO_PATHS; ++i)
@@ -99,6 +114,8 @@ int64_t q9a_driver_dispatch(void *ctx, uint64_t op, uintptr_t id, uintptr_t arg)
             return s->count * stride;
         case Q9A_SS_SND_FORMAT:
             return Q9A_SND_FORMAT(s->rate, s->channels);
+        case Q9A_SS_SND_MASTER:
+            return master;
         case Q9A_SS_SND_VOLUME:
             return s->volume;
         default:
@@ -117,6 +134,10 @@ int64_t q9a_driver_dispatch(void *ctx, uint64_t op, uintptr_t id, uintptr_t arg)
         s->phase = 0;
         return 0;
     }
+    case Q9A_SS_SND_MASTER:
+        if (p->value > 100) return -225;
+        master = p->value;
+        return 0;
     case Q9A_SS_SND_VOLUME:
         if (p->value > 100)
             return -225;

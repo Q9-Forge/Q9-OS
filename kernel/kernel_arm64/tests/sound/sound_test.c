@@ -29,6 +29,25 @@ int main(void)
     for (unsigned i = 0; i < AUDIO_PATHS; i++)
         assert(fm(0, AUDIO_OPEN, i+1, 100) == i);
     assert(fm(0, AUDIO_OPEN, 0, 0) == -200);
+    assert(param(AUDIO_GET,0,Q9A_SS_SND_MASTER,0)==25);
+    assert(param(AUDIO_SET,0,Q9A_SS_SND_MASTER,101)==-225);
+    assert(param(AUDIO_GET,31,Q9A_SS_SND_MASTER,0)==25);
+    int16_t full[] = {30000,-30000};
+    struct audio_block sample;
+    assert(send(1,full,4)==4 && send(2,full,4)==4);
+    assert(mix(0,AUDIO_MIX,0,(uintptr_t)&sample)==1);
+    assert(sample.samples[0][0]==15000 && sample.samples[0][1]==-15000);
+    assert(send(2,full,4)==4);
+    assert(!param(AUDIO_SET,1,Q9A_SS_SND_MASTER,0));
+    assert(!param(AUDIO_GET,2,Q9A_SS_SND_MASTER,0));
+    assert(mix(0,AUDIO_MIX,0,(uintptr_t)&sample)==1 && !pending(2));
+    assert(!sample.samples[0][0] && !sample.samples[0][1]);
+    assert(param(AUDIO_GET,2,Q9A_SS_SND_VOLUME,0)==100);
+    assert(!param(AUDIO_SET,0,Q9A_SS_SND_MASTER,100));
+    puts("PASS master default, pre-clip scaling, live mute, range and per-stream isolation");
+    assert(param(AUDIO_SET,0,Q9A_SS_SND_OUTPUTS,0)==-208);
+    assert(param(AUDIO_SET,0,Q9A_SS_SND_OUTPUT,Q9A_SND_HDMI|Q9A_SND_PHONES)==-225);
+    assert(param(AUDIO_SET,0,Q9A_SS_SND_OUTPUT,Q9A_SND_HDMI)==-250);
     assert(param(AUDIO_SET, 0, Q9A_SS_SND_FORMAT, Q9A_SND_FORMAT(0, 2)) == -225);
     assert(param(AUDIO_SET, 0, Q9A_SS_SND_VOLUME, 101) == -225);
     assert(!param(AUDIO_SET, 0, Q9A_SS_SND_FORMAT, Q9A_SND_FORMAT(24000, 1)));

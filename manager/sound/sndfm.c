@@ -39,6 +39,23 @@ int64_t q9a_driver_dispatch(void *ctx, uint64_t op, uintptr_t a, uintptr_t b)
             pump();
         return fault;
     }
+    if ((op == AUDIO_GET || op == AUDIO_SET) && b) {
+        const struct audio_param *p = (const void *)b;
+        if (p->code == Q9A_SS_SND_OUTPUTS || p->code == Q9A_SS_SND_CONNECTED ||
+            p->code == Q9A_SS_SND_OUTPUT) {
+            if (op == AUDIO_SET) {
+                if (p->code != Q9A_SS_SND_OUTPUT) return -208;
+                if (p->value && (p->value & (p->value-1))) return -225;
+                if (p->value && q9a_driver_call(&devices.sink, AUDIO_GET, p->code, 0) == p->value)
+                    return 0;
+                if (q9a_driver_call(&devices.mixer, AUDIO_USERS, 0, 0) > 1 ||
+                    q9a_driver_call(&devices.mixer, Q9D_STATUS, 0, 0) ||
+                    q9a_driver_call(&devices.sink, Q9D_TX_FLUSH, 0, 0) > 0)
+                    return -250;
+            }
+            return q9a_driver_call(&devices.sink, op, p->code, op==AUDIO_SET ? p->value : 0);
+        }
+    }
     if (fault && op == AUDIO_OPEN && !q9a_driver_call(&devices.sink, Q9D_CONTROL, 0, 0))
         fault = 0;
     if (fault && op == AUDIO_CLOSE) {

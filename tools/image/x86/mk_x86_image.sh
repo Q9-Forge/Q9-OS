@@ -104,6 +104,15 @@ if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
     for n in $(seq 2 20); do
         build_asm_mod "w$n" "$here/../common/desc_term.S" "-DQ9_TERM_NAME=\"w$n\" -DQ9_TERM_PORT=0xb8000 -DQ9_TERM_DRIVER=\"scpc\" -DQ9_TERM_UNIT=$((n-1))"
     done
+    build_asm_mod snd "$here/../common/desc_snd.S" '-DQ9_SOUND_DRIVER="sndhda"'
+    sound_module() {
+        CC="$cc" LD="$ld" Q9X_PIC_ENTRY="$repo/$3.S" \
+            sh "$here/build_module.sh" "$repo/$1" "$2" "$outdir/$2" "$modfix" \
+            -I"$kernel/../kernel_common/native" -I"$kernel/port" -I"$repo/driver/sound/pc_x86" -Os
+    }
+    sound_module manager/sound/service sndfm manager/sound/service/entry
+    sound_module manager/sound sndmix manager/sound/service/sndmix
+    sound_module driver/sound/hda sndhda driver/sound/pc_x86/entry
     build_asm_mod t0 "$here/../common/desc_term.S" '-DQ9_TERM_NAME="t0"'
     CC="$cc" LD="$ld" Q9X_PIC_ENTRY="$here/winman.S" sh "$here/build_module.sh" \
         "$repo/driver/video/winman" winman "$outdir/winman" "$modfix"
@@ -157,6 +166,10 @@ append_mod "$outdir/pipe/pipeman"    "manager/pipe/pipe_x86"
 append_mod "$outdir/rbf/rbf"         "manager/rbf/rbf_x86"
 if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
     append_mod "$outdir/winman/winman" "driver/video/winman"
+    append_mod "$outdir/sndfm/sndfm" "manager/sound/service"
+    append_mod "$outdir/sndmix/sndmix" "manager/sound"
+    append_mod "$outdir/sndhda/sndhda" "driver/sound/hda"
+    append_mod "$outdir/cfg/snd" "tools/image/common/desc_snd.S"
     append_mod "$outdir/usbpc/usbpc" "driver/usb/pc_x86"
     append_mod "$outdir/scpc/scpc" "driver/scf/pc_x86"
     for n in 2 3 4; do

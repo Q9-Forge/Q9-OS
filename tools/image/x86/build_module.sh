@@ -15,7 +15,7 @@ if [ -n "${Q9X_PIC_ENTRY:-}" ]; then
     entry=$Q9X_PIC_ENTRY
     layout="$here/driver_pic.ld"
 fi
-"$CC" --target=i386-unknown-none-elf -march=i386 -I"$kernel" -I"$src" -I"$kernel/tests/modules" -I"$kernel/../kernel_common" \
+"$CC" --target=i386-unknown-none-elf -march=i386 -I"$here" -I"$kernel" -I"$src" -I"$kernel/tests/modules" -I"$kernel/../kernel_common" \
     -c "$entry" -o "$out/entry.o"
 compile() {
 "$CC" --target=i386-unknown-none-elf -march=i386 -std=c11 -O2 -ffreestanding -fpie \
