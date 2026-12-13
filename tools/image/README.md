@@ -86,6 +86,76 @@ Accounts: `super` (password `q9`) and `guest` (no password).
 
 `run_image_tests.sh` builds the image and runs all tests on copies of it.
 
+## Full images (`q9tree.py`, `arm64/`)
+
+`q9tree.py` puts the whole `/dd` tree of an image together on the host, following SDK rule 3: the
+common SDK directories (`Q9/SYS`, `DEFS`, `ETC`, `LIB`) and those of the CPU family, the commands,
+the native compiler, a generated `SYS/errmsg` (from `include/q9errno.h`) and manual pages
+`SYS/MAN/<command>` (the `README.md` of every Q9-Tools command in the image). A name written twice
+stops the build; `<tree>.manifest` lists every file with its kind, size and source.
+
+ARM64 (QEMU `virt`, `/dd` as DHF host directory, no reference software):
+
+```sh
+export Q9SDK=/path/to/Q9SDK
+tools/image/arm64/mk_full_image.sh                 # -> $Q9SDK/DIST/ARM64/QEMU
+tools/image/arm64/test_full_image.py $Q9SDK/DIST/ARM64/QEMU
+../Q9-Flux/Q9-Flux-PI400/bin/flux-q9-arm64 --root $Q9SDK/DIST/ARM64/QEMU/DD \
+    --image $Q9SDK/DIST/ARM64/QEMU/q9boot.elf --memory 512M
+```
+
+The image holds the port's commands in `/dd/CMDS`, every Q9-Tools command that QCC builds for Q9
+ARM64 (new names in `/dd/CMDS`, QCC builds of the port's commands in `/dd/CMDS_QCC`), the native
+compiler (`qcc`, its stages, `qmake`, `/dd/DEFS/Q9`, `/dd/LIBS/Q9`, `/dd/SYS/qcc.conf`) and the SYS
+data. The test boots a copy and checks commands, SYS data, manual pages, a program compiled on the
+target and qmake.
+
+x86 (QEMU `pc`, RBF IDE disk of 16 MiB written by Q9-Tools `rbf` (`Q9_RBF`, else `rbf` on PATH,
+installed by `qmake -P ACA` in Q9-Tools/DEVELOPMENT) — classic big-endian RBF with
+512-byte sectors, as `manager/rbf/rbf_common` reads it (larger disks with clusters); no native compiler
+for Q9 x86 yet, so the image holds the port's commands, the headers in `/dd/DEFS/Q9` and the SYS
+data):
+
+```sh
+tools/image/x86/mk_full_image.sh                   # -> $Q9SDK/DIST/X86/QEMU
+tools/image/x86/test_full_image.py $Q9SDK/DIST/X86/QEMU
+tools/image/x86/run_x86_qemu.sh $Q9SDK/DIST/X86/QEMU
+```
+
+ESP32 (4 MiB flash, persistent RBF volume written by Q9-Tools `rbf` with `--place Q9Boot=128`, the
+boot stream the loader reads in one piece from flash 0x20000; no compiler on the ESP32):
+
+```sh
+Q9E_CC=.../xtensa-esp32-elf-gcc tools/image/esp32/mk_full_image.sh   # -> $Q9SDK/DIST/ESP32/QEMU
+Q9E_QEMU=.../qemu-system-xtensa tools/image/esp32/test_full_image.py $Q9SDK/DIST/ESP32/QEMU
+```
+
+RV64 (QEMU `virt`, `/dd` as DriveWire RFM directory `RFM/DD`; with the Homebrew tool chain the
+script adds the freestanding headers of Q9-Tools for `riscv64-elf-gcc`; no compiler for Q9 RV64
+yet):
+
+```sh
+tools/image/riscv64/mk_full_image.sh               # -> $Q9SDK/DIST/RV64/QEMU
+tools/image/riscv64/test_full_image.py $Q9SDK/DIST/RV64/QEMU
+```
+
+68k (Q9-Flux, CB030 board): the start code of the board ROM is kept and its embedded modules are
+replaced by the Q9 modules (kernel, init, os9p2, ioman, managers, drivers, descriptors, sysgo);
+`/dd` is a 64 MiB CompactFlash RBF disk (Q9-Tools `rbf`, classic RBF, 512-byte sectors) with the commands, the native compiler and the SYS data.
+The kernel build still uses the reference compiler (`MWOS`).
+
+```sh
+Q9_ROM_IMAGE=.../romimage.dev.running.BIN MWOS=... tools/image/68k/mk_full_image.sh   # -> $Q9SDK/DIST/68K/Q9FLUX
+tools/image/68k/test_full_image.sh $Q9SDK/DIST/68K/Q9FLUX
+q9.exe --rom $Q9SDK/DIST/68K/Q9FLUX/q9rom.bin --cf $Q9SDK/DIST/68K/Q9FLUX/disk.img
+```
+
+`Q9_SECTOR_SIZE=256` writes the disk with 256-byte sectors and the descriptors `dd`/`c0` with the
+same size (qata reports it through `SS_VarSect`); such a disk does not mount yet (open).
+
+Open on 68k: `mdir` lists no modules, and the native `qcc` stops at "qcpp failed" (starting a
+stage from the driver; `qcpp` itself works from the shell).
+
 ## Distribution consistency checks
 
 The Pi SD build, Pi game archive and PC distribution build check their
