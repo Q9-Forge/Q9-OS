@@ -5,7 +5,7 @@
 //               redirection, pipes, background jobs, command lists, environment variables and
 //               procedure files.
 // Owner:        cla / afoe
-// Version:      0.13
+// Version:      0.14
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -18,6 +18,7 @@
 // 26-12-13| 0.12| Procedure file only for files that are no module (bad module ID); a     | cla
 //         |     | module that fails to load (CRC, header, fixups) reports its error        |
 // 26-12-13| 0.13| State of main at file scope (QCC: no static structure locals)           | afoe
+// 26-12-13| 0.14| Inherited environment: zero bytes separate the strings too (start code)  | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Syntax (one line):
@@ -425,8 +426,8 @@ static void env_add(Q9SH_State *st, char *s, long n)
 // Description:  Reads the environment from the own argument block. Looks for the block marker
 //               PARAM_MARK, 0, L (4 bytes), where L is the offset of the program name from the
 //               block start and the name there (its last path component) is argv[0]. The
-//               environment lies between the end of the command line and the next zero byte,
-//               separated by blanks.
+//               environment lies between the end of the command line and the marker,
+//               separated by blanks or zero bytes.
 // Parameter:    char *name                       argv[0]; the start code keeps it right below
 //                                                the parameter area
 // Return:       -
@@ -484,13 +485,20 @@ static void env_inherit(Q9SH_State *st, char *name)
         while (s < t && (*s == CHAR_CR || *s == 0)) {
             s = s + 1;
         }
-        while (s < t && *s != 0) {
+        // the strings are separated by blanks; the start code of the C library may already have
+        // put a zero byte in front of every string, and zero bytes pad up to the marker
+        while (s < t) {
+            while (s < t && (*s == ' ' || *s == 0)) {
+                s = s + 1;
+            }
             e = s;
             while (e < t && *e != ' ' && *e != 0) {
                 e = e + 1;
             }
-            env_add(st, (char *)s, (long)(e - s));
-            s = (*e == ' ') ? e + 1 : e;
+            if (e > s) {
+                env_add(st, (char *)s, (long)(e - s));
+            }
+            s = e;
         }
         return;
     }
