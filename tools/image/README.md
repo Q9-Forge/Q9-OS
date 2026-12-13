@@ -153,8 +153,9 @@ q9.exe --rom $Q9SDK/DIST/68K/Q9FLUX/q9rom.bin --cf $Q9SDK/DIST/68K/Q9FLUX/disk.i
 `Q9_SECTOR_SIZE=256` writes the disk with 256-byte sectors and the descriptors `dd`/`c0` with the
 same size (qata reports it through `SS_VarSect`); such a disk does not mount yet (open).
 
-Open on 68k: `mdir` lists no modules, and the native `qcc` stops at "qcpp failed" (starting a
-stage from the driver; `qcpp` itself works from the shell).
+On 68k, `mdir` and the native `qcc` need the kernel of this repository from 13 Dec 2026 on
+(`Q$GModDr` records, `Q$CpyMem` from system memory) and Q9-QCC with the `_os_load` fix and the
+temporary directory `build/qcc_tmp` (a `-` ends a name on RBF).
 
 ## Distribution consistency checks
 

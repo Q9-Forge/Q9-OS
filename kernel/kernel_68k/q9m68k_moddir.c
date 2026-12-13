@@ -5,7 +5,7 @@
 //               Q$UnLoad, Q$CRC, Q$SetCRC, Q$GModDr, Q$DatMod. Q$Link searches the in-memory
 //               directory only; loading from disk is Q$Load.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-12-13| 0.11| Q$GModDr returns OS-9 records (md_mptr first), not the kernel's entries   | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Directory entry (16 bytes, the kernel's own layout; no module reads it):
@@ -163,6 +164,17 @@ extern void Q9M_MemTraceEmit(Q9_u32 operation, Q9_u32 requested,
 // it.
 #ifndef Q9M_MODDIR_ENTRY_BYTES
 #define Q9M_MODDIR_ENTRY_BYTES     16UL
+#endif
+
+// Fields of one Q$GModDr record (OS-9 struct mod_dir, as module.h of the tools declares it):
+// md_mptr, md_group, md_static (Q9_u32 each), md_link, md_mchk (Q9_u16 each). A host test with
+// wider fields overrides the offsets.
+#ifndef Q9M_GMODDR_MPTR_OFF
+#define Q9M_GMODDR_MPTR_OFF        0x00UL   // module header
+#define Q9M_GMODDR_GROUP_OFF       0x04UL   // module group: the module itself (no groups here)
+#define Q9M_GMODDR_STATIC_OFF      0x08UL   // group static storage: none
+#define Q9M_GMODDR_LINK_OFF        0x0CUL   // link count
+#define Q9M_GMODDR_MCHK_OFF        0x0EUL   // header check: not kept, 0
 #endif
 
 static Q9_u32 Q9M_GetU32(Q9_u32 addr) { return *(volatile Q9_u32 *)addr; }
@@ -945,9 +957,10 @@ void Q9M_SysSetCRCImpl(void)
 
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9M_ModDirCopyOut
-// Description:  Q$GModDr (callcode $1A): copy of the module directory for tools. The format may
-//               differ between systems, so the kernel's own 16-byte entries are copied, whole
-//               entries only.
+// Description:  Q$GModDr (callcode $1A): copy of the module directory for tools, one OS-9 record
+//               (struct mod_dir: md_mptr, md_group, md_static, md_link, md_mchk) per module,
+//               whole records only. The kernel's own entries (chain pointer first) would make
+//               every tool read the chain pointer as the module header.
 // Parameter:    Q9_u32 bufAddr                   buffer (A0)
 //               Q9_u32 maxBytes                  buffer size (D1.l)
 // Return:       Q9_u32                           bytes copied (0 is valid)
@@ -962,11 +975,18 @@ Q9_u32 Q9M_ModDirCopyOut(Q9_u32 bufAddr, Q9_u32 maxBytes)
         return 0;
 
     while (slot != 0 && written + Q9M_MODDIR_ENTRY_BYTES <= maxBytes) {
-        const volatile Q9_u8 *src = (const volatile Q9_u8 *)slot;
+        Q9_u32 record = bufAddr + written;
+        Q9_u32 header = Q9M_GetU32(slot + Q9M_MODDIR_HDRPTR_OFF);
         Q9_u32 i;
 
         for (i = 0; i < Q9M_MODDIR_ENTRY_BYTES; ++i)
-            dst[written + i] = src[i];
+            dst[written + i] = 0;
+        Q9M_SetU32(record + Q9M_GMODDR_MPTR_OFF, header);
+        Q9M_SetU32(record + Q9M_GMODDR_GROUP_OFF, header);
+        Q9M_SetU32(record + Q9M_GMODDR_STATIC_OFF, 0);
+        Q9M_ModDirSetU16(record + Q9M_GMODDR_LINK_OFF,
+                         Q9M_ModDirGetU16(slot + Q9M_MODDIR_LINKCNT_OFF));
+        Q9M_ModDirSetU16(record + Q9M_GMODDR_MCHK_OFF, 0);
 
         written += Q9M_MODDIR_ENTRY_BYTES;
         slot = Q9M_GetU32(slot + Q9M_MODDIR_NEXT_OFF);
