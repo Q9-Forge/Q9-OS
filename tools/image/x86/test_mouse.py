@@ -80,6 +80,26 @@ def exercise(vm, work):
             move(-32, -32, b'Mouse 416,264 buttons 0 wheel 0')
             reply = exchange(vm, '/q9/CMDS/window /w1 mouse')
             assert b'/w2' not in reply, reply
+            # A game owns its window through its input path. Closing with
+            # the mouse must stop the writer and release its last path.
+            reply = exchange(vm, '/q9/CMDS/agi /q9/GAMES/bayou.agi <>>>/w2 &')
+            assert b'+' in reply, reply
+            time.sleep(1)
+            assert b' agi' in exchange(vm, 'procs')
+            assert b'error' not in exchange(vm, '/q9/CMDS/deiniz w2')
+            move(104, 32, b'Mouse 520,296')
+            move(100, 0, b'Mouse 620,296 buttons 0 wheel 0 /w2')
+            button(True)
+            button(False)
+            for _ in range(10):
+                reply = exchange(vm, 'procs')
+                if b' agi' not in reply: break
+                time.sleep(.1)
+            assert b' agi' not in reply, reply
+            move(-16, 0, b'Mouse 604,296')
+            reply = exchange(vm, '/q9/CMDS/window /w1 mouse')
+            assert b'/w2' not in reply, reply
+            print('PASS title-bar close terminates AGI and mouse still moves')
             print('PASS xHCI mouse, cursor pixels, buttons, drag, resize, removal and reconnect')
 
 
@@ -94,8 +114,8 @@ def main(out):
                 assert b'xHCI' in exchange(vm)
                 assert b'FAT32 mounted' in exchange(vm, 'q9format '+str(GUID))
                 link = Link(vm.stdout.fileno(), vm.stdin.fileno())
-                sync(link, [('CMDS/'+n, (out/'dist/CMDS'/n).read_bytes())
-                            for n in ('window', 'iniz')])
+                sync(link, [(n, (out/'dist'/n).read_bytes()) for n in
+                            ('CMDS/window', 'CMDS/iniz', 'CMDS/deiniz', 'CMDS/agi', 'GAMES/bayou.agi')])
                 exercise(vm, work)
             finally:
                 vm.kill()

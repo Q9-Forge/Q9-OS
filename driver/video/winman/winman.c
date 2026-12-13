@@ -297,18 +297,22 @@ static int focus_cell(unsigned id, unsigned x, unsigned y)
         return 1;
     return !surfaces[id].mode && w->visible && col == w->col + w->area.x + 1 && row == w->row + w->area.y + 1;
 }
-static void repaint_focus(unsigned old)
+static void repaint_focus(unsigned old, int closing)
 {
     struct rect b = windows[focus].box;
     for (unsigned y = 0; y < rows; ++y) {
         unsigned start = cols;
+        /* A close can expose several windows in the same row. */
+        uint8_t next[WM_COLS];
+        if (closing) map_row(next, y);
         for (unsigned x = 0; x < cols; ++x) {
             unsigned before = owners[y][x];
             /* Raising never changes ownership outside the new top window. */
-            if (x - b.x < b.w && y - b.y < b.h)
+            if (closing) owners[y][x] = next[x];
+            else if (x - b.x < b.w && y - b.y < b.h)
                 owners[y][x] = focus;
             unsigned id = owners[y][x];
-            if (before != id || ((id == old || id == focus) && focus_cell(id, x, y))) {
+            if (before != id || (old != focus && (id == old || id == focus) && focus_cell(id, x, y))) {
                 if (start == cols) start = x;
             } else if (start != cols) {
                 damage(start, y, x - start, 1);
@@ -455,7 +459,7 @@ static void select_window(unsigned id)
     raise_window(id);
     if (minimized) redraw();
     else if (same_layout)
-        repaint_focus(old);
+        repaint_focus(old, 0);
     else
         arrange(layout);
 }
@@ -755,7 +759,9 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
         case 0x21:
             select_window(id);
             return;
-        case 0x24:
+        case 0x24: {
+            unsigned old = focus;
+            int minimized = w->minimized;
             reset_area(w);
             if (transfers[id].pending) release(transfers[id].pending);
             transfers[id]=(struct transfer){0};
@@ -775,8 +781,12 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
                     }
                 }
             }
-            redraw();
+            if (layout == CUSTOM || layout == MOSAIC) {
+                repaint_focus(old, 1);
+                if (minimized || switch_until) damage(0, rows - 1, cols, 1);
+            } else redraw();
             return;
+        }
         case 0x6f: /* Q9 title, padded with NULs */
             for (unsigned i = 0; i < sizeof(w->title); ++i)
                 w->title[i] = a[i] >= 32 && a[i] <= 126 ? a[i] : 0;

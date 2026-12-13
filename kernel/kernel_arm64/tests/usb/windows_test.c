@@ -342,7 +342,12 @@ static void desktop_test(void)
     assert(!w->ended);
     info=(struct q9a_session){0};
     assert(!q9a_driver_dispatch(0,Q9D_SESSION,(uintptr_t)&info,1) && !w->ended);
+    text_cells = raster_cells = 0;
     assert(!q9a_driver_dispatch(0,Q9D_WINDOW_END,0,1) && w->ended && w->detached);
+    assert(text_cells + raster_cells < cols * rows);
+    memcpy(incremental, pixels, sizeof pixels);
+    redraw();
+    assert(!memcmp(incremental, pixels, sizeof pixels));
     puts("PASS eight resize directions, maximize, taskbar, switcher, title, volume and close");
 }
 static void pointer_test(void)

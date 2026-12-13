@@ -337,10 +337,32 @@ uint32_t pc_write(void *globals, Q9_DevList *dev, uint8_t ch)
     return wm(Q9D_WRITE_RECORD, ch, dev->unit) ? 225 : 0;
 }
 
+/* The input reader owns a window. Output redirection and window utilities
+ * must not take ownership away from a running game. Only signal the reader
+ * itself when WINMAN reports a pending title-bar close. */
+static int close_requested(unsigned unit)
+{
+    uint32_t id[Q9X_PB_MAXSIZE / 4] = {0};
+    id[0] = Q9_SVC_ID | (Q9X_SVC_EDITION << 16);
+    id[Q9X_PB_PARAMSIZE / 4] = sizeof(id);
+    if (pc_kcall(id)) return 0;
+    struct q9a_session session = { .pid = id[Q9X_ID_PROCID / 4] };
+    if (session.pid <= 1 || wm(Q9D_SESSION, (uintptr_t)&session, unit) ||
+        session.signal != Q9A_S_QUIT) return 0;
+
+    uint32_t send[Q9X_PB_MAXSIZE / 4] = {0};
+    send[0] = Q9_SVC_SEND | (Q9X_SVC_EDITION << 16);
+    send[Q9X_PB_PARAMSIZE / 4] = sizeof(send);
+    send[Q9X_SEND_PROCID / 4] = session.pid;
+    send[Q9X_SEND_SIGNAL / 4] = session.signal;
+    return !pc_kcall(send);
+}
+
 int32_t pc_ready(void *globals, Q9_DevList *dev)
 {
     (void)globals;
     if (screen.pixels) {
+        if (dev->unit && close_requested(dev->unit)) return Q9_SCFDRV_EOF;
         poll_console();
         return wm(Q9D_RX_COUNT, 0, dev->unit);
     }
@@ -353,7 +375,9 @@ int32_t pc_ready(void *globals, Q9_DevList *dev)
 
 int32_t pc_read(void *globals, Q9_DevList *dev)
 {
-    if (!pc_ready(globals, dev)) return Q9_SCFDRV_AGAIN;
+    int32_t ready = pc_ready(globals, dev);
+    if (ready < 0) return ready;
+    if (!ready) return Q9_SCFDRV_AGAIN;
     if (screen.pixels) return wm(Q9D_READ, 0, dev->unit);
     int32_t ch = keyboard.pending;
     keyboard.pending = 0;

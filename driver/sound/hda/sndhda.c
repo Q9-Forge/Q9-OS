@@ -26,7 +26,7 @@ static unsigned current, active, codec, group;
 #define wp (engines[current].write)
 #define rp (engines[current].read)
 #define failed (engines[current].error)
-static unsigned running, head, queued, last_move;
+static unsigned running, head, queued, last_move, last_poll;
 static int wait_bit(unsigned offset, unsigned mask, unsigned wanted)
 {
     for (unsigned i=0;i<100000;i++)
@@ -316,9 +316,19 @@ static int poll(void)
 {
     if (!running) return 0;
     unsigned pos=L(sd+4)/BYTES;
-    if (pos>=PERIODS || (B(sd+3)&24) || L(0x30)-last_move>24*120000) return -205;
-    if (pos!=head) last_move=L(0x30);
-    while (head!=pos) {
+    if (pos>=PERIODS || (B(sd+3)&24)) return -205;
+    /* WALLCLK runs at 24 MHz. After a long scheduling gap even an
+     * unchanged position can mean a full lap of the DMA ring. All six
+     * queued periods have expired. Silence stale samples and resync. */
+    unsigned now=L(0x30);
+    unsigned consumed=(pos+PERIODS-head)%PERIODS;
+    if (now-last_poll > 24*120000) {
+        consumed+=PERIODS;
+        last_move=now;
+    } else if (pos!=head) last_move=now;
+    else if (now-last_move > 24*120000) return -205;
+    last_poll=now;
+    while (consumed--) {
         /* Erase consumed periods so idle or delayed writers produce silence. */
         volatile struct audio_block *period=&dma->pcm[head];
         for (unsigned i=0;i<AUDIO_FRAMES;i++)
@@ -360,7 +370,7 @@ int64_t q9a_driver_dispatch(void *ctx,uint64_t op,uintptr_t a,uintptr_t b)
         ++queued;
         if (!running) {
             running=1;
-            last_move=L(0x30);
+            last_move=last_poll=L(0x30);
             B(sd)=2;
         }
         return BYTES;

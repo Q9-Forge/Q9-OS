@@ -1,6 +1,7 @@
 """Record actual Q9 PCM through an emulated HDA controller on a scratch disk."""
 from array import array
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 
@@ -77,6 +78,14 @@ def verify(data):
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
+        root = Path(__file__).resolve().parents[3]
+        tests = root/'driver/sound/hda/tests'
+        binary = Path(tmp)/'test_poll'
+        subprocess.run(['cc', '-I', tests, '-I', root/'include',
+                        '-I', root/'kernel/kernel_common/native',
+                        tests/'test_poll.c', '-o', binary], check=True)
+        subprocess.run([binary], check=True)
+        print('PASS delayed HDA polls, DMA wrap, stalled playback and hardware error')
         disk, wav = Path(tmp)/'disk.raw', Path(tmp)/'sound.wav'
         prepare(disk)
         record(Path(sys.argv[1]), disk, wav)
