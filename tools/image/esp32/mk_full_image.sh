@@ -4,15 +4,15 @@
 # Description:  Builds the full Q9 ESP32 flash image (4 MiB, Espressif QEMU or a board): loader,
 #               kernel and boot modules, every command of the port and of Q9-Tools that this port
 #               builds, the C headers /dd/DEFS/Q9 and the SYS data (tools/image/q9tree.py: SDK files,
-#               errmsg, manual pages) on the persistent RBF flash volume. kernel_esp32/pack.py builds
+#               errmsg, manual pages) on the persistent RBF flash volume. kernel/ports/esp32/pack.py builds
 #               the flash image; the volume is then written again by Q9-Tools rbf with Q9Boot at LSN
 #               128 (flash 0x20000, read in one piece by the loader). There is no compiler on the
 #               ESP32 (RAM). No reference (vendor) software is used.
 #               Usage: tools/image/esp32/mk_full_image.sh [output directory]
 #               default output: $Q9SDK/DIST/ESP32/QEMU (q9esp32-flash.bin, DD/, DD.manifest)
-#               Check: tools/image/esp32/test_full_image.py <out>, kernel/kernel_esp32/tests/system_test.py
+#               Check: tools/image/esp32/test_full_image.py <out>, kernel/ports/esp32/tests/system_test.py
 # Owner:        afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -21,10 +21,11 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-12-12| 0.10| Initial version                                                          | afoe
+# 26-12-13| 0.11| Kernel build in kernel/ports/esp32                                       | cla
 #---------+-----+--------------------------------------------------------------------------+------
 # Environment: Q9SDK (required), Q9E_CC (Espressif xtensa-esp32-elf-gcc), Q9_TOOLS (default
 #              ../Q9-Tools), Q9_QCC (default ../Q9-QCC), Q9_RBF (RBF image tool: default rbf on PATH,
-#              then $Q9_TOOLS/DEVELOPMENT/rbf/rbf); esptool 4.8.1 in kernel/kernel_esp32/build/venv
+#              then $Q9_TOOLS/DEVELOPMENT/rbf/rbf); esptool 4.8.1 in kernel/ports/esp32/build/venv
 #              (created when missing)
 set -u
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
@@ -32,7 +33,7 @@ ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 OUT=${1:-$Q9SDK/DIST/ESP32/QEMU}
 Q9_TOOLS=${Q9_TOOLS:-$ROOT/../Q9-Tools}
 Q9_QCC=${Q9_QCC:-$ROOT/../Q9-QCC}
-K=$ROOT/kernel/kernel_esp32
+K=$ROOT/kernel/ports/esp32
 W=$(mktemp -d "${TMPDIR:-/tmp}/q9esp32img.XXXXXX")
 trap 'rm -rf "$W"' EXIT
 die() { echo "FAIL  $*"; exit 1; }

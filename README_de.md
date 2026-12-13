@@ -12,22 +12,14 @@ English version: [README.md](README.md)
 
 ## Aufbau
 
-- `kernel/` — der Q9-Kernel
-  - `kernel_x86/` — Kernel für 32-Bit-x86
-  - `kernel_68k/` — Kernel für 68k (folgt)
-  - `kernel_common/` — CPU-unabhängiger Teil für alle Kernel (folgt)
-- `ioman/` — I/O-Manager (Modul `ioman`), Prototyp
-  - `ioman_common/` — CPU-unabhängiger Teil (vorerst leer)
-  - `ioman_68k/` — 68k-Teil
-- `manager/` — Dateimanager (`pipe`: Pipe-Dateimanager)
-- `driver/` — Gerätetreiber, nach Dateimanager geordnet (`rbf/qata`: ATA/CF)
-- `include/` — gemeinsame Schnittstellen-Definitionen (`q9io_x86.h`: I/O-Schnittstelle)
+- [`kernel/`](kernel/README_de.md) — gemeinsamer Kern, ABI-Schichten und CPU-Ports
+- [`ioman/`](ioman/README_de.md) — I/O-Manager, Pfadverwaltung und Geräteanbindung
+- [`manager/`](manager/README_de.md) — Dateimanager für Datenträger, entfernte Dateien, Terminals, Pipes und Audio
+- `driver/` — Gerätetreiber, nach Geräteklasse geordnet (`block/qata` für ATA/CF)
+- [`include/`](include/README_de.md) — gemeinsame Schnittstellen-Definitionen (`q9io_32.h`: I/O-Schnittstelle)
 - `tools/` — Hilfsprogramme (`mkdesc.py`: Gerätedeskriptoren)
-- `cmds/` — Programme im Benutzerzustand: sysgo, q9sh, tsmon, login, su, tmode, xmode, mkdatmod
-
-CPU-unabhängiger Code kommt nach `kernel_common/`, `ioman_common/` usw.;
-CPU-Abhängiges, in C oder Assembler, bleibt in den CPU-Verzeichnissen
-(`kernel_68k/`, `ioman_68k/`, ...).
+- [`cmds/`](cmds/README_de.md) — Systemstart, Shell und Sitzungen
+- [`lib/q9rt/`](lib/q9rt/) — gemeinsame Laufzeitbibliothek für Q9-Systemaufrufe
 
 ## Bauen
 
@@ -49,8 +41,7 @@ READMEs.
 
 Das Projekt ist in aktiver Entwicklung. Der x86-Kernel bootet in QEMU,
 startet Prozesse aus Modulen und bietet den vollständigen Q9-Dienstsatz;
-siehe [`kernel/kernel_x86/README.md`](kernel/kernel_x86/README.md). Als
-Nächstes zieht der 68k-Kernel hierher um.
+siehe [`kernel/ports/x86/README.md`](kernel/ports/x86/README.md). Die Anleitung für 68K steht im [68K-Verzeichnis](kernel/kernel_68k/README_de.md).
 
 ## Lizenz
 

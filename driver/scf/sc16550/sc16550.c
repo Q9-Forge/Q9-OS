@@ -1,82 +1,120 @@
-/* Q9 native 16550 character driver. Register access and driver logic are C.
-   The descriptor supplies the MMIO base and register spacing. */
-#include "../../../kernel/kernel_arm64/io.h"
+/* Shared 16550 driver. The bus supplies register access and optional IRQ hooks. */
+#include "../../../include/q9char.h"
+#ifndef Q9_UART_BUS
+#define Q9_UART_BUS "mmio.h"
+#endif
+#include Q9_UART_BUS
+#include "uart.h"
 
-#define UART_RBR_THR_DLL 0U
-#define UART_IER_DLM     1U
-#define UART_IIR_FCR     2U
-#define UART_LCR         3U
-#define UART_MCR         4U
-#define UART_LSR         5U
-#define UART_LSR_DR      0x01U
-#define UART_LSR_THRE    0x20U
-#define UART_LCR_DLAB    0x80U
-#define UART_LCR_8N1     0x03U
-#define UART_FCR_ENABLE_CLEAR 0x07U
-
-struct q9_16550_state {
-    uintptr_t base;
-    uint32_t stride;
+struct uart_state {
+    struct uart_port bus;
+#ifdef Q9_UART_RX_SIZE
+    volatile uint32_t head, tail;
+    uint8_t bytes[Q9_UART_RX_SIZE];
+#endif
 };
 
-static uint8_t reg_read(const struct q9_16550_state *state, unsigned int reg)
+#ifdef Q9_UART_RX_SIZE
+#define RX_MASK (Q9_UART_RX_SIZE - 1U)
+_Static_assert(Q9_UART_RX_SIZE >= 2 && !(Q9_UART_RX_SIZE & RX_MASK), "ring size");
+
+/* Always empty the FIFO, even when the software queue is full. */
+static unsigned drain(struct uart_state *s)
 {
-    return *(volatile uint8_t *)(state->base + (uintptr_t)reg * state->stride);
+    unsigned count = 0;
+    int c;
+    while ((c = uart_receive(&s->bus)) >= 0) {
+        unsigned next = (s->head + 1U) & RX_MASK;
+        if (next != s->tail) {
+            s->bytes[s->head] = (uint8_t)c;
+            s->head = next;
+        }
+        ++count;
+    }
+    return count;
 }
 
-static void reg_write(const struct q9_16550_state *state, unsigned int reg, uint8_t value)
+uint32_t q9_uart_interrupt(struct uart_state *s)
 {
-    *(volatile uint8_t *)(state->base + (uintptr_t)reg * state->stride) = value;
+    unsigned pending = !(reg_read(&s->bus, UART_IIR) & 1U);
+    return drain(s) || pending ? 0 : 0xb0; /* Not my interrupt. */
 }
 
-static int read_byte(void *context)
+static void stop(void *ctx)
 {
-    struct q9_16550_state *state = context;
-    if (!(reg_read(state, UART_LSR) & UART_LSR_DR)) return Q9A_IO_AGAIN;
-    return reg_read(state, UART_RBR_THR_DLL);
+    struct uart_state *s = ctx;
+    uint32_t flags = irq_save();
+    reg_write(&s->bus, UART_IER, 0);
+    irq_restore(flags);
+    bus_disconnect(&s->bus);
+}
+#endif
+
+static int read_byte(void *ctx)
+{
+    struct uart_state *s = ctx;
+#ifdef Q9_UART_RX_SIZE
+    uint32_t flags = irq_save();
+    drain(s);
+    int c = -1;
+    if (s->tail != s->head) {
+        c = s->bytes[s->tail];
+        s->tail = (s->tail + 1U) & RX_MASK;
+    }
+    irq_restore(flags);
+#else
+    int c = uart_receive(&s->bus);
+#endif
+    return c < 0 ? Q9A_IO_AGAIN : c;
 }
 
-static void write_byte(void *context, unsigned char byte)
+static int control(void *ctx, uint32_t op)
 {
-    struct q9_16550_state *state = context;
-    while (!(reg_read(state, UART_LSR) & UART_LSR_THRE)) { }
-    reg_write(state, UART_RBR_THR_DLL, byte);
+    struct uart_state *s = ctx;
+    if (op != Q9A_SS_READY) return -208;
+#ifdef Q9_UART_RX_SIZE
+    uint32_t flags = irq_save();
+    drain(s);
+    int count = (s->head - s->tail) & RX_MASK;
+    irq_restore(flags);
+    return count;
+#else
+    return !!(reg_read(&s->bus, UART_LSR) & LSR_DR);
+#endif
 }
 
-int q9a_16550_start(void *context, size_t context_size,
-                    const struct q9a_device_config *config,
-                    struct q9a_char_ops *ops,
-                    const struct q9a_device_environment *environment)
+static void write_byte(void *ctx, unsigned char byte)
 {
-    (void)environment;
-    if (!context || context_size < sizeof(struct q9_16550_state) || !config || !ops ||
-        !config->port || !config->baud || config->baud > 4000000U || !config->clock)
-        return -225;
+    struct uart_state *s = ctx;
+    uart_transmit(&s->bus, byte, UART_TX_LIMIT);
+}
 
-    uint32_t stride = config->stride ? config->stride : 1U;
-    if ((uintptr_t)config->port > UINTPTR_MAX - (uintptr_t)7U * stride) return -225;
-
-    uint64_t divisor = ((uint64_t)config->clock + 8U * config->baud) /
-                       (16U * config->baud);
+int q9a_16550_start(void *context, size_t size, const struct q9a_device_config *config,
+                    struct q9a_char_ops *ops, const struct q9a_device_environment *env)
+{
+    struct uart_state *s = context;
+    if (!s || size < sizeof(*s) || !config || !ops) return -225;
+    uint32_t clock = config->clock, baud = config->baud;
+    if (bus_configure(&s->bus, config, &clock, &baud) ||
+        !clock || !baud || baud > 4000000U) return -225;
+    /* Round to the nearest divisor without overflowing a 32-bit clock. */
+    uint32_t rate = 16U * baud;
+    uint32_t divisor = clock / rate + (clock % rate >= rate / 2);
     if (!divisor || divisor > UINT16_MAX) return -225;
 
-    struct q9_16550_state *state = context;
-    state->base = (uintptr_t)config->port;
-    state->stride = stride;
-
-    /* Poll RX and TX: the QEMU console needs no interrupt-controller glue. */
-    reg_write(state, UART_IER_DLM, 0U);
-    reg_write(state, UART_LCR, UART_LCR_DLAB);
-    reg_write(state, UART_RBR_THR_DLL, (uint8_t)divisor);
-    reg_write(state, UART_IER_DLM, (uint8_t)(divisor >> 8));
-    reg_write(state, UART_LCR, UART_LCR_8N1);
-    reg_write(state, UART_IIR_FCR, UART_FCR_ENABLE_CLEAR);
-    reg_write(state, UART_MCR, 0x03U); /* DTR and RTS */
-
-    ops->abi = Q9A_IO_ABI;
-    ops->state = state;
-    ops->read = read_byte;
-    ops->write = write_byte;
-    ops->control = 0;
+#ifdef Q9_UART_RX_SIZE
+    if (!env || !env->terminate) return -225;
+    *env->terminate = stop;
+    s->head = s->tail = 0;
+    uint32_t flags = irq_save();
+#else
+    (void)env;
+#endif
+    uart_init(&s->bus, (uint16_t)divisor, UART_MODEM);
+#ifdef Q9_UART_RX_SIZE
+    irq_restore(flags);
+    if (bus_connect(&s->bus)) reg_write(&s->bus, UART_IER, IER_RX_AVAIL);
+#endif
+    *ops = (struct q9a_char_ops){Q9A_IO_ABI, s, read_byte, write_byte, control, 0, 0};
     return 0;
 }

@@ -1,5 +1,7 @@
 /* PIPEMAN FIFO and lifetime logic, independent of CPU, kernel and IOMan layouts. */
+#include "../../../include/q9errno.h"
 #include "pipe.h"
+#include "../../../include/q9directory.h"
 #include "ring.h"
 struct fifo {
     struct fifo *next;
@@ -68,7 +70,7 @@ static int process(struct manager *m,struct q9_pipe_job *j)
     struct endpoint *e=endpoint(m,j->path);
     if(!e) { complete(j,-201);return 1; }
     if(e->mode&0x80U) {
-        if(j->operation>Q9P_READLN) { complete(j,-203);return 1; }
+        if(j->operation>Q9P_READLN) { complete(j,-Q9_ERR_BMODE);return 1; }
         uint32_t n=e->directory_size-e->directory_offset;
         if(n>j->count) n=j->count;
         for(uint32_t i=0;i<n;i++) j->data[i]=e->directory[e->directory_offset+i];
@@ -76,7 +78,7 @@ static int process(struct manager *m,struct q9_pipe_job *j)
     }
     struct fifo *p=e->pipe;
     int reading=j->operation<=Q9P_READLN,line=j->operation==Q9P_READLN || j->operation==Q9P_WRITLN;
-    if(!(e->mode&(reading?1U:2U))) { complete(j,-203);return 1; }
+    if(!(e->mode&(reading?1U:2U))) { complete(j,-Q9_ERR_BMODE);return 1; }
     uint32_t before=j->progress;
     j->waiting=0;
     while(j->progress<j->count && (reading?p->count!=0:p->count<m->capacity)) {
@@ -115,7 +117,7 @@ static int open_pipe(void *ctx,const char *text,uint32_t mode,uint32_t *path)
 {
     struct manager *m=ctx;char name[Q9_PIPE_NAME+1]={0};
     int error=name_copy(name,text);if(error) return error;
-    if(!mode || (mode&~3U && (mode!=0x81U || name[0]))) return -203;
+    if(!mode || (mode&~3U && (mode!=0x81U || name[0]))) return -Q9_ERR_BMODE;
     unsigned i;for(i=0;i<Q9_PIPE_PATHS && m->paths[i].references;i++) { }
     if(i==Q9_PIPE_PATHS) return -200;
     if(mode==0x81U) {
@@ -127,9 +129,8 @@ static int open_pipe(void *ctx,const char *text,uint32_t mode,uint32_t *path)
             zero(e->directory,(size_t)count*32);uint32_t at=0;
             for(struct fifo *f=m->pipes;f;f=f->next) if(f->name[0]) {
                 unsigned char *record=e->directory+at++*32;unsigned n=0;
-                while(f->name[n]) { record[n]=(unsigned char)f->name[n];n++; }
-                record[n-1]|=128;record[29]=(unsigned char)(f->id>>16);
-                record[30]=(unsigned char)(f->id>>8);record[31]=(unsigned char)f->id;
+                while(f->name[n]) ++n;
+                q9_directory_record(record,f->name,n,f->id);
             }
         }
         e->directory_size=count*32;e->mode=mode;e->references=1;*path=i;return 0;
@@ -173,7 +174,7 @@ static int close_pipe(void *ctx,uint32_t path)
 static int remove_pipe(void *ctx,const char *text)
 {
     struct manager *m=ctx;char name[Q9_PIPE_NAME+1]={0};int error=name_copy(name,text);
-    if(error || !name[0]) return error?error:-203;
+    if(error || !name[0]) return error?error:-Q9_ERR_BMODE;
     struct fifo *p;for(p=m->pipes;p && !same(p->name,name);p=p->next) { }
     if(!p) return -216;
     if(users(m,p,3)) return -250;
@@ -193,6 +194,24 @@ static void cancel(void *ctx,struct q9_pipe_job *job)
     if(*previous) *previous=job->next;
     poll(ctx);
 }
+int q9_pipe_try(void *ctx, struct q9_pipe_job *job)
+{
+    submit(ctx,job);
+    cancel(ctx,job);
+    return job->done ? job->result : Q9_PIPE_AGAIN;
+}
+
+/* A manager whose last binding is being released cannot retain named
+ * data. Leave other devices' live endpoints and allocations untouched. */
+void q9_pipe_discard_unused(void *ctx)
+{
+    struct manager *m=ctx;
+    for(struct fifo *p=m->pipes,*next;p;p=next) {
+        next=p->next;
+        if(!users(m,p,3)) drop(m,p);
+    }
+}
+
 /* SS_Ready=1, SS_Size=2, SS_EOF=6; SS_SSig=26 and SS_Relea=27. */
 static int status(void *ctx,uint32_t path,uint32_t code,uint32_t set,uint32_t pid,uint32_t value)
 {

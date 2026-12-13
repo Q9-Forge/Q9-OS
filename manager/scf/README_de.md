@@ -10,7 +10,7 @@ gleichzeitig. Schnittstelle: [docs/abi_de.md](docs/abi_de.md).
 | Datei | Inhalt |
 |---|---|
 | `scf_common/q9scf.c` | gemeinsamer 32-Bit-Dateimanager für x86 und ESP32 |
-| `scf_x86/` und `scf_esp32/` | plattformspezifische Einstiegstabellen und Kernel-Aufrufe |
+| `tools/image/x86/build_manager.sh` und `scf_esp32/` | plattformspezifische Einstiegstabellen und Kernel-Aufrufe |
 | `scf_68k/q9scf.c` | der 68k-Dateimanager in C |
 | `scf_68k/q9scf_68k_entry.a` | Modulkopf, Einsprungtabelle, Treiber- und Kernel-Adapter |
 | `build.sh` | Bau mit der QCC-Kette (Modul `build/scf`, Besitzer 0.0) |

@@ -16,7 +16,7 @@
 #               Start:  q9.exe --rom <out>/q9rom.bin --cf <out>/disk.img
 #               Check:  tools/image/68k/test_full_image.sh <out>
 # Owner:        afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -25,6 +25,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-12-12| 0.10| Initial version                                                          | afoe
+# 26-12-13| 0.11| qata from driver/block/qata                                              | cla
 #---------+-----+--------------------------------------------------------------------------+------
 # Environment: Q9SDK (required), Q9_ROM_IMAGE (board ROM whose start code is kept, required),
 #              MWOS (the kernel build still uses the reference compiler, see kernel_68k/README),
@@ -61,7 +62,7 @@ Q9M_KERNEL_VARIANT=${Q9M_KERNEL_VARIANT:-development} Q9M_BOOT=sysgo Q9M_TRACEBO
     || { tail -3 "$W/ioman.log"; die "ioman"; }
 cp "$ROOT/ioman/build/ioman" "$W/ioman"
 for m in manager/scf:scf manager/rbf:rbf manager/pipe:pipeman driver/scf/sc68681:sc68681 \
-         driver/scf/null:null driver/rbf/qata:qata; do
+         driver/scf/null:null driver/block/qata:qata; do
     OUT="$W/mod" sh "$ROOT/${m%%:*}/build.sh" >> "$W/mod.log" 2>&1 || { tail -3 "$W/mod.log"; die "${m%%:*}"; }
 done
 OUT="$W/cmds" sh "$ROOT/cmds/build.sh" > "$W/cmds.log" 2>&1 || { tail -3 "$W/cmds.log"; die "cmds"; }

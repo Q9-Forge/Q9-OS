@@ -11,7 +11,7 @@
 #               default output: $Q9SDK/DIST/X86/QEMU (q9boot.elf, disk.img, DD/, DD.manifest)
 #               Start: tools/image/x86/run_x86_qemu.sh <out>   Check: tools/image/x86/test_full_image.py <out>
 # Owner:        afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -20,10 +20,12 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-12-12| 0.10| Initial version                                                          | afoe
+# 26-12-13| 0.11| New source layout; commands from q9_commands; disks beyond 256 MiB       | cla
+#         |     | (classic RBF with clusters)                                              |
 #---------+-----+--------------------------------------------------------------------------+------
 # Environment: Q9SDK (required), Q9_TOOLS (default ../Q9-Tools), Q9_QCC (default ../Q9-QCC),
 #              Q9_RBF (RBF image tool: rbf on PATH, else $Q9_TOOLS/DEVELOPMENT/rbf/rbf), Q9_DISK_SIZE (16M;
-#              at most 256M: the x86 RBF manager reads 512-byte sectors, one sector per map bit)
+#              classic RBF, larger disks get clusters of several sectors per map bit)
 set -u
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 [ -n "${Q9SDK:-}" ] || { echo "FAIL  Q9SDK not set"; exit 2; }
@@ -44,8 +46,8 @@ echo "system"
 Q9_TOOLS_ROOT="$Q9_TOOLS" sh "$ROOT/tools/image/x86/mk_x86_image.sh" "$W/x86" > "$W/system.log" 2>&1 \
     || { tail -5 "$W/system.log"; die "mk_x86_image.sh"; }
 mkdir -p "$W/cmds"
-for n in q9sh login tsmon $(python3 -c "import json,sys; print(' '.join(json.load(open(sys.argv[1]))))" \
-        "$Q9_TOOLS/ports/common/commands.json"); do
+for n in q9sh login tsmon $(python3 -c "import sys; sys.path.insert(0, sys.argv[1]); from q9_commands import commands; print(' '.join(commands(native=False)))" \
+        "$Q9_TOOLS/ports/common"); do
     cp "$W/x86/cmds/$n" "$W/cmds/$n" || die "command $n missing"
 done
 echo "  $(ls "$W/cmds" | wc -l | tr -d ' ') commands"
@@ -61,11 +63,9 @@ PUT=(--put "$W/sys/startup:SYS/startup" --put "$W/sys/password:SYS/password")
 python3 "$ROOT/tools/image/q9tree.py" --out "$OUT/DD" --cpu X86 --sdk "$Q9SDK" --cmds "$W/cmds" \
     ${PUT[@]+"${PUT[@]}"} --put "$W/x86/q9boot:q9boot" --errno "$ROOT/include/q9errno.h" \
     --man "$Q9_TOOLS" --text-cr || die "q9tree.py"
-# classic big-endian RBF with 512-byte sectors (manager/rbf/rbf_32), not the OS-9000 layout
+# classic big-endian RBF with 512-byte sectors (manager/rbf/rbf_common); rbf create picks the cluster
 rm -f "$OUT/disk.img"
 "$RBF" create "$OUT/disk.img" --format os9-68k --sector-size 512 --size "$SIZE" --label Q9X86 \
     --tree "$OUT/DD" > /dev/null || die "rbf create"
-python3 -c 'import sys; d = open(sys.argv[1], "rb").read(8); sys.exit(d[6:8] != b"\0\1")' "$OUT/disk.img" \
-    || die "disk too large: rbf_32 needs one sector per map bit (Q9_DISK_SIZE at most 256M)"
 cp "$W/x86/q9boot.elf" "$OUT/q9boot.elf" || die "q9boot.elf"
 echo "done: $OUT (q9boot.elf, disk.img, DD/)"

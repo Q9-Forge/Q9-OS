@@ -38,9 +38,9 @@ Q9_RFLAGS    ?=
 # needs initialized data, which a system module does not have.
 Q9_CGFLAGS   ?= -peephole
 
-INCLUDES   := -Iioman_68k
-HEADERS    := $(wildcard ioman_68k/*.h)
-HOST_SRC   := ioman_68k/q9ioman.c ioman_68k/q9ioman_system.c ioman_68k/q9ioman_68k.c
+INCLUDES   := -Iioman_68k -Icore
+HEADERS    := $(wildcard ioman_68k/*.h core/*.h)
+HOST_SRC   := core/q9ioman.c ioman_68k/q9ioman_system.c ioman_68k/q9ioman_68k.c
 DEVICE_SRC := ioman_68k/q9ioman_68k_module.c ioman_68k/q9ioman_68k_bind.c \
               ioman_68k/q9ioman_68k_devtab.c ioman_68k/q9ioman_68k_pathdesc.c
 TARGET_ASM := build/q9ioman_68k_entry.r
@@ -69,7 +69,7 @@ TARGET_ROF := $(TARGET_ASM) build/q9ioman_68k_module.r build/q9ioman_68k_kernel.
               build/q9ioman_68k_devtab.r build/q9ioman_68k_svc.r $(TEST_ROF) \
               build/q9ioman.r build/q9ioman_68k.r
 
-vpath %.c ioman_68k
+vpath %.c ioman_68k core
 
 .PHONY: all test module check-q9-tools clean
 .SECONDARY:

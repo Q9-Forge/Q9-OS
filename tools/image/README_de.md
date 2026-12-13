@@ -8,6 +8,10 @@ Init-Modul und Gerätedeskriptoren (`tools/mkmod.py`, `tools/mkdesc.py`), die I/
 `cmds/` und die mit QCC gebauten Q9-Tools. Ist der bash-1.12-Port vorhanden, wird er Konto- und
 Konsolen-Shell. Jede Datei des Images steht in `<image>.manifest`.
 
+Die Q9-Tools kommen aus dem Checkout neben diesem Repository (`../Q9-Tools`, oder `Q9_TOOLS`):
+ein Programm je `SYSTEM/<werkzeug>` mit Modulname und Quellen aus seiner `q9makefile`. Werkzeuge
+mit Assembler-Teilen (`devs`, `mdir`, `mfree`, `procs`, `qid`) bleiben weg.
+
 ```sh
 export Q9SDK=/pfad/zum/Q9SDK
 make -C ioman module Q9_SDK=$Q9SDK          # I/O-Manager (oder Q9_IOMAN setzen)
@@ -53,7 +57,7 @@ Ziel übersetztes Programm und qmake.
 
 x86 (QEMU `pc`, RBF-IDE-Platte mit 16 MiB, geschrieben von Q9-Tools `rbf` (`Q9_RBF`, sonst `rbf`
 im PATH, installiert per `qmake -P ACA` in Q9-Tools/DEVELOPMENT) — klassisches
-Big-Endian-RBF mit 512-Byte-Sektoren, wie `manager/rbf/rbf_32` es liest, höchstens 256 MiB; einen
+Big-Endian-RBF mit 512-Byte-Sektoren, wie `manager/rbf/rbf_common` es liest (größere Platten mit Clustern); einen
 nativen Compiler für Q9 x86 gibt es noch nicht, das Abbild enthält daher die Befehle des Ports, die
 Header in `/dd/DEFS/Q9` und die SYS-Daten):
 

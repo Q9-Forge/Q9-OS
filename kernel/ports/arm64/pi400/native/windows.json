@@ -1,0 +1,5 @@
+{
+  "w2": {"type":255, "x":64, "y":0,  "width":64, "height":24, "fg":15, "bg":0, "border":11, "font":0, "pointer":52225},
+  "w3": {"type":255, "x":0,  "y":24, "width":64, "height":24, "fg":15, "bg":0, "border":11, "font":0, "pointer":52225},
+  "w4": {"type":255, "x":64, "y":24, "width":64, "height":24, "fg":15, "bg":0, "border":11, "font":0, "pointer":52225}
+}

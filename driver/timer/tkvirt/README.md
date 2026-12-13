@@ -8,7 +8,7 @@ alongside the kernel and user modules by the boot loader. The kernel does
 not link this C source into its own image.
 
 Its EL1 entry accepts a requested tick rate and a kernel-owned operations
-block, defined by `kernel/kernel_arm64/system.h`. It supplies acknowledge,
+block, defined by `kernel/native/system.h`. It supplies acknowledge,
 end-of-interrupt, absolute-deadline arm and stop operations. There is no
 private mutable module storage; timer deadlines and scheduler state belong
 to the kernel. The current kernel requests 100 Hz.

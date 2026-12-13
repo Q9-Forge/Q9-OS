@@ -18,7 +18,7 @@
 # Q9SDK must point to the Q9 SDK; qmake takes the toolchain profile from there.
 
 [global]
-SUBDIRS = rbf scf
+SUBDIRS = block scf
 
 [AQQ]
 all:

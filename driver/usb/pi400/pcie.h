@@ -1,4 +1,4 @@
-/* BCM2711 platform contract; addresses are physical with the native MMU off. */
+/* BCM2711 platform contract; physical addresses are identity mapped. */
 #ifndef Q9_PI_PCIE_H
 #define Q9_PI_PCIE_H
 #include <stdint.h>

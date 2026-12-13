@@ -11,7 +11,7 @@ OS-9's SPF, SOCKMAN, IFMAN, NFM, and PKMAN are useful precedents, not a required
 ## Current Q9 baseline
 
 - IOMAN routes paths to the selected file manager and device driver. It should remain protocol-agnostic.
-- There is no general TCP/IP stack or implementation of SPF, SOCKMAN, IFMAN, or NFM in Q9. `include/q9io_x86.h` contains legacy device-type values for some of these names; those values are not implementations or a cross-port ABI.
+- There is no general TCP/IP stack or implementation of SPF, SOCKMAN, IFMAN, or NFM in Q9. `include/q9io_32.h` contains legacy device-type values for some of these names; those values are not implementations or a cross-port ABI.
 - ARM64 `dwio` and `rfm` provide remote file access over QEMU virtio-serial. They are transport-specific and do not provide Ethernet, IP, or sockets.
 - The USB design already separates hardware-specific controllers from common device protocols. Networking should apply the same principle: NIC-specific frame I/O at the edge, shared protocol behavior above it.
 
@@ -75,7 +75,7 @@ Hardware drivers own MMIO, interrupts, DMA, descriptor rings, link-specific cont
 
 ## Portability and module placement
 
-Put shared protocol code and ABI-neutral packet structures under a network-common source directory, not `kernel_common`; TCP/IP is a system service, not kernel functionality. Keep each NIC implementation beside its hardware-specific drivers. Each port supplies only the required low-level interface operations, clock, synchronization, and memory/DMA support.
+Put shared protocol code and ABI-neutral packet structures under a network-common source directory, not `kernel/core`; TCP/IP is a system service, not kernel functionality. Keep each NIC implementation beside its hardware-specific drivers. Each port supplies only the required low-level interface operations, clock, synchronization, and memory/DMA support.
 
 The first target should exercise the same shared network service on both a QEMU virtual NIC and one physical NIC. A port-specific service copy is not acceptable when the protocol behavior is the same. Existing x86 device-type constants must not be treated as the new cross-port ABI; define and version the network service and endpoint contracts explicitly.
 

@@ -23,7 +23,7 @@
 #define Q9SCFDRV_H
 
 #include <stdint.h>
-#include "q9io_x86.h"
+#include "q9io_32.h"
 
 #define Q9_SCFDRV_MAGIC     0x51395344U     // "Q9SD"
 #define Q9_SCFDRV_AGAIN     (-1)            // no input byte available yet
@@ -38,5 +38,12 @@ typedef struct {
     uint32_t (*write_byte)(void *drv_globals, Q9_DevList *dev, uint8_t ch); // send one byte
     int32_t  (*ready_count)(void *drv_globals, Q9_DevList *dev);            // >= 0 bytes, or EOF
 } Q9_ScfDrvDispatch;
+
+// Optional status extension. Original drivers retain the six-word ABI.
+#define Q9_SCFDRV_STATUS_MAGIC 0x51395345U
+typedef struct {
+    Q9_ScfDrvDispatch base;
+    uint32_t (*getstat)(void *, Q9_DevList *, uint16_t, void *);
+} Q9_ScfDrvStatus;
 
 #endif

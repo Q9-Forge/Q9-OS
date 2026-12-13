@@ -6,7 +6,7 @@
 #               the RBF tree (CMDS, SYS, DEFS, manual pages) and the SYS data.
 #               Usage: tools/image/x86/test_full_image.py <image directory>
 # Owner:        afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -15,6 +15,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-12-12| 0.10| Initial version                                                          | afoe
+# 26-12-13| 0.11| extract_rbf_file.py from tools/image/common                              | cla
 #---------+-----+--------------------------------------------------------------------------+------
 import os
 import select
@@ -32,7 +33,7 @@ IMG = Path(sys.argv[1]).resolve()
 PROMPT = b'q9$ '
 QEMU = shutil.which('qemu-system-i386') or '/opt/homebrew/bin/qemu-system-i386'
 work = Path(tempfile.mkdtemp(prefix='q9x86test_'))
-subprocess.run([sys.executable, str(HERE / 'extract_rbf_file.py'), str(IMG / 'disk.img'), '/dd/q9boot',
+subprocess.run([sys.executable, str(HERE.parent / 'common' / 'extract_rbf_file.py'), str(IMG / 'disk.img'), '/dd/q9boot',
                 str(work / 'q9boot')], check=True, stdout=subprocess.DEVNULL)
 log = (work / 'console.log').open('wb')
 p = subprocess.Popen([QEMU, '-machine', 'pc', '-cpu', 'qemu32', '-m', '64', '-kernel', str(IMG / 'q9boot.elf'),

@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #define Q9_PIPE_ABI 1U
-#define Q9_PIPE_STATE_SIZE 8192U
+#define Q9_PIPE_STATE_SIZE (sizeof(void *) == 4 ? 2400U : 8192U)
 #define Q9_PIPE_PATHS 64U
 #define Q9_PIPE_NAME 28U
 #define Q9_PIPE_AGAIN (-256)
@@ -33,4 +33,7 @@ struct q9_pipe_ops {
 };
 typedef int (*q9_pipe_init_fn)(void *,size_t,uint32_t,const struct q9_pipe_services *,struct q9_pipe_ops *);
 int q9_pipe_init(void *,size_t,uint32_t,const struct q9_pipe_services *,struct q9_pipe_ops *);
+/* Synchronous callers may sleep only after the job has been unlinked. */
+int q9_pipe_try(void *, struct q9_pipe_job *);
+void q9_pipe_discard_unused(void *);
 #endif

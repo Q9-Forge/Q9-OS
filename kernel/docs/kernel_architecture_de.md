@@ -8,7 +8,7 @@ verbindlich; **offen** kennzeichnet, was noch zu entscheiden ist.
 ## 1. Zweck
 
 Dieses Dokument legt die interne Grenze fest zwischen einem gemeinsamen C-Kern
-(`kernel_common/`), den äußeren Schnittstellen des Q9-Systems (ABI-Adapter) und den CPU- und
+(`core/`), den äußeren Schnittstellen des Q9-Systems (ABI-Adapter) und den CPU- und
 Plattform-Ports. Die äußere ABI selbst beschreibt es nicht: Dienstnummern, Register,
 Aufrufblöcke, Fehlernummern und Modulformate bleiben in den ABI-Adaptern.
 
@@ -21,7 +21,7 @@ Diagnose.
 | Ziel | Referenz | Stand |
 |---|---|---|
 | 68k | Verhalten des 68k-Kernels (`kernel_68k/`) und die Q9-Schnittstellendokumente | Hauptreferenz |
-| x86 | Schnittstelle von `kernel_x86/` (Aufrufblöcke, Editionen) | zweite Referenz |
+| x86 | Schnittstelle von `ports/x86/` (Aufrufblöcke, Editionen) | zweite Referenz |
 | 6809 | Level und Dienstumfang noch zu wählen | offen |
 
 Jede Aussage zur Kompatibilität wird als **geprüft**, **dokumentiert**, **wahrscheinlich** oder
@@ -242,11 +242,11 @@ RAM suchen oder stillschweigend auf eine feste Board-Speicherkarte zurückfallen
 Gemeinsame Prüf- und Reservierungsregeln SOLLTEN eine gemeinsame Implementierung haben.
 
 Das gemeinsame bytekodierte v1-Format und seine Prüfung stehen in
-`kernel_common/boot_memory.h`. x86 normalisiert Multiboot vor KernelMain,
+`core/boot_memory.h`. x86 normalisiert Multiboot vor KernelMain,
 ARM64 verwendet Boot-Environment-ABI 2 und ESP32 liest RBF Q9Boot vor dem
 Kerneleinsprung. Die Kompatibilitätsstufe für das bestehende 68k-ROM läuft
 vor CInit und ist weiterhin mit dem Kernel verpackt. Einzelheiten stehen in
-`kernel_common/README.md` und der englischen Architekturbeschreibung.
+`core/README.md` und der englischen Architekturbeschreibung.
 
 ## 19. Ressourcengrenzen
 
@@ -294,10 +294,10 @@ Reihenfolge:
 | P1 | SMP | nicht in Version 1; Verträge so, dass ein späterer SMP-Port möglich bleibt |
 | P1 | 6809 | Level, Dienstumfang, Prüfung der Obermenge |
 
-Die P0-Punkte werden entschieden, bevor größere Teile nach `kernel_common/` wandern. P1-Punkte
+Die P0-Punkte werden entschieden, bevor größere Teile nach `core/` wandern. P1-Punkte
 dürfen beim Umzug verfeinert werden, aber keine einzelne CPU-Umsetzung entscheidet sie allein.
 
-## 22. Kandidaten für kernel_common
+## 22. Kandidaten für core
 
 Teile, die es in beiden Kerneln gibt. Welche Fassung die Grundlage ist, wird je Teil gemeinsam
 entschieden; bis dahin wird nichts doppelt übertragen.

@@ -1,0 +1,15 @@
+window /w1 80
+display 1b 71 00 1b 32 0f 1b 33 01 0c <>/w1
+echo Q9   Nested overlays <>/w1
+display 1b 22 01 05 04 3c 0f 0f 03 <>/w1
+echo Saved overlay <>/w1
+display 1b 22 01 04 02 18 05 0f 04 <>/w1
+echo Hidden after OWEnd <>/w1
+display 1b 23 <>/w1
+echo Inner overlay removed <>/w1
+display 1b 23 <>/w1
+echo Both overlays removed. Only the blue background should remain. <>/w1
+display 1b 25 06 06 20 04 1b 33 05 0c <>/w1
+echo Working area <>/w1
+echo Only four rows tall <>/w1
+display 1b 25 00 00 50 18 1b 33 01 02 20 2d <>/w1

@@ -13,7 +13,7 @@
 #               Start: Q9-Flux/Q9-Flux-PI400/bin/flux-q9-arm64 --root <out>/DD --image <out>/q9boot.elf
 #               Check: tools/image/arm64/test_full_image.py <out>
 # Owner:        afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -22,6 +22,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-12-12| 0.10| Initial version                                                          | afoe
+# 26-12-13| 0.11| Kernel build in kernel/ports/arm64                                       | cla
 #---------+-----+--------------------------------------------------------------------------+------
 # Environment: Q9SDK (required), Q9_TOOLS (default ../Q9-Tools), Q9_QCC (default ../Q9-QCC),
 #              LLVM_BIN (default /opt/homebrew/opt/llvm/bin)
@@ -41,11 +42,11 @@ die() { echo "FAIL  $*"; exit 1; }
 
 # --- 1. kernel, boot modules and port commands (DHF /dd) -----------------------------------------
 echo "system (DHF)"
-KB=$ROOT/kernel/kernel_arm64/build/dhf-full
+KB=$ROOT/kernel/ports/arm64/build/dhf-full
 PATH="$LLVM_BIN:$PATH" Q9A_MMU=identity Q9A_DHF=1 Q9A_DD_CONFIG=driver/remote/dhf/desc/dd.json \
     Q9A_EXTRA_DEVICES=driver/remote/dhf/desc/h1.json:driver/remote/dwio/desc/h0.json \
-    Q9_TOOLS_ROOT="$Q9_TOOLS" sh "$ROOT/kernel/kernel_arm64/build.sh" "$KB" > "$W/system.log" 2>&1 \
-    || { tail -5 "$W/system.log"; die "kernel_arm64/build.sh"; }
+    Q9_TOOLS_ROOT="$Q9_TOOLS" sh "$ROOT/kernel/ports/arm64/build.sh" "$KB" > "$W/system.log" 2>&1 \
+    || { tail -5 "$W/system.log"; die "kernel/ports/arm64/build.sh"; }
 RD=$KB/rootfs/DD
 
 # --- 2. compiler: host qcc, ARM64 back end, C library --------------------------------------------

@@ -1,0 +1,7 @@
+iniz -k w2 w3
+window /w1 dev
+echo System processes <>/w2
+procs <>/w2
+echo Free memory <>/w3
+mfree <>/w3
+echo Development console - Alt-G restores the grid <>/w1

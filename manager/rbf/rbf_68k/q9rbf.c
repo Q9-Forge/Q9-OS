@@ -4,7 +4,7 @@
 // Description:  RBF file manager of the Q9-System (module rbf): tree-structured disk file system
 //               on top of a block driver. Entered through q9rbf_68k_entry.a as q9rbf_dispatch().
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -13,6 +13,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-12-13| 0.11| OS-9000 volumes are refused with bad type instead of misread            | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Design:
@@ -51,6 +52,7 @@ typedef unsigned long u32;
 #define Q9_ERR_UNIT     240         // bad drive number
 #define Q9_ERR_WP       242         // write protected
 #define Q9_ERR_FULL     248         // medium full
+#define Q9_ERR_BTYP     249         // bad type (medium of another format)
 #define Q9_ERR_LOCK     252         // record locked
 #define Q9_ERR_SHARE    253         // file in single-user use
 
@@ -142,6 +144,9 @@ typedef unsigned long u32;
 #define ATT_NOT_DIR     0x7f        // all attributes except ATT_DIR
 #define ATT_ALL         0x3f        // all access bits (raw device)
 #define ATT_PUB_SHIFT   3           // public bits lie above the owner bits
+
+// First long of an OS-9000 identification block (the same bytes in either byte order)
+#define OS9K_SYNC       ((u32)0xADB0B0AD)
 
 // Identification sector, file descriptor, directory entry
 #define DD_TOT          0           // 3 bytes: sectors on the medium
@@ -505,7 +510,7 @@ static int may_access(struct rbf_ctx *c, u32 mode)
 //-------------------------------------------------------------------------------------------------
 // Function:     setup
 // Description:  Allocates the two sector buffers, finds the sector size and reads the
-//               identification sector.
+//               identification sector. An OS-9000 volume is refused (Q9_ERR_BTYP).
 // Parameter:    struct rbf_ctx *c                call context
 //               u32 *root                        receives the FD LSN of the root directory
 // Return:       long                             0 or the error number
@@ -572,6 +577,10 @@ static long setup(struct rbf_ctx *c, u32 *root)
         return e;
     }
     ssz = L(pd + PD_BUF);
+    // OS-9000 volumes have another layout; the 32-bit file manager (rbf_common) reads them
+    if (L(ssz) == OS9K_SYNC) {
+        return Q9_ERR_BTYP;
+    }
     *root = get24(ssz + DD_DIR);
     L(pd + PD_TOT) = get24(ssz + DD_TOT);
     W(pd + PD_MAPSZ) = W(ssz + DD_MAP);

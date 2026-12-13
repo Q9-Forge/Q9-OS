@@ -1,0 +1,33 @@
+iniz -k w2
+window /w1 grid
+echo This pane should stay still <>/w1
+echo Scroll test line 01 <>/w2
+echo Scroll test line 02 <>/w2
+echo Scroll test line 03 <>/w2
+echo Scroll test line 04 <>/w2
+echo Scroll test line 05 <>/w2
+echo Scroll test line 06 <>/w2
+echo Scroll test line 07 <>/w2
+echo Scroll test line 08 <>/w2
+echo Scroll test line 09 <>/w2
+echo Scroll test line 10 <>/w2
+echo Scroll test line 11 <>/w2
+echo Scroll test line 12 <>/w2
+echo Scroll test line 13 <>/w2
+echo Scroll test line 14 <>/w2
+echo Scroll test line 15 <>/w2
+echo Scroll test line 16 <>/w2
+echo Scroll test line 17 <>/w2
+echo Scroll test line 18 <>/w2
+echo Scroll test line 19 <>/w2
+echo Scroll test line 20 <>/w2
+echo Scroll test line 21 <>/w2
+echo Scroll test line 22 <>/w2
+echo Scroll test line 23 <>/w2
+echo Scroll test line 24 <>/w2
+echo Scroll test line 25 <>/w2
+echo Scroll test line 26 <>/w2
+echo Scroll test line 27 <>/w2
+echo Scroll test line 28 <>/w2
+echo Scroll test line 29 <>/w2
+echo Scroll test line 30 <>/w2

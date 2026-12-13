@@ -1,9 +1,10 @@
 //-------------------------------------------------------------------------------------------------
 // File:         tsmon.c
 //
-// Description:  Terminal monitor of the Q9-System: keeps a terminal ready for logins. Waits for
-//               a key, runs login on that terminal and repeats.
-// Owner:        cla / afoe
+// Description:  Standalone Q9 "tsmon" (terminal monitor): waits for a wakeup line on the
+//               configured terminal (default current stdin/stdout, or device argument such as
+//               /term) and forks "login". Supports "-1" for a single login session.
+// Owner:        gud / afoe
 // Version:      0.10
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
@@ -12,140 +13,92 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
-// 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-12-07| 0.10| Initial version for pure Q9 x86 image (step 3)                           | gud
 //---------+-----+--------------------------------------------------------------------------+------
-//
-// Usage: tsmon [<device>]     e.g. "tsmon /term &" in SYS/startup
-//   - With a device, tsmon opens it as paths 0, 1 and 2 (update mode); without one it uses the
-//     paths it inherited.
-//   - One device per tsmon; several terminals need several tsmon processes.
-//   - Ends when the terminal reports end of file (or an error) while it waits for a key.
 
-#include "../lib/q9os.h"
+#include "q9rt.h"
 
-#define LOGIN           "login"     // program started for each login
-#define PATH_IN         0           // standard input
-#define PATH_ERR        2           // standard error
-#define STD_PATHS       3           // standard paths 0, 1 and 2
-#define CHAR_CR         13          // line end
-#define LINE_MAX        80          // size of the key line buffer
-#define RETRY_TICKS     100         // pause after a failed login start
+#ifndef Q9_PLATFORM_NAME
+#define Q9_PLATFORM_NAME "Q9"
+#endif
 
-//-------------------------------------------------------------------------------------------------
-// Function:     len
-// Description:  Length of a zero-terminated string.
-// Parameter:    char *s                          string
-// Return:       long                             number of characters
-//-------------------------------------------------------------------------------------------------
-static long len(char *s)
+#pragma GCC visibility push(hidden)
+
+static int is_space(char c)
 {
-    long n;
-
-    n = 0;
-    while (s[n] != 0) {
-        n = n + 1;
-    }
-    return n;
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n';
 }
 
-//-------------------------------------------------------------------------------------------------
-// Function:     say
-// Description:  Writes a message and a line end to the error path.
-// Parameter:    char *s                          message
-// Return:       -
-//-------------------------------------------------------------------------------------------------
-static void say(char *s)
+int32_t q9_main(void *state, const Q9X_ForkParam *fp)
 {
-    char cr[1];
+    char dev[48];
+    char buf[16];
+    int once = 0;
 
-    q9_write(PATH_ERR, s, len(s));
-    cr[0] = CHAR_CR;
-    q9_writln(PATH_ERR, cr, 1);
-}
-
-//-------------------------------------------------------------------------------------------------
-// Function:     attach
-// Description:  Opens the device and makes it paths 0, 1 and 2.
-// Parameter:    char *dev                        device name
-// Return:       long                             0, or -(error number)
-//-------------------------------------------------------------------------------------------------
-static long attach(char *dev)
-{
-    long path;
-    long i;
-
-    path = q9_open(dev, Q9_UPDATE);
-    if (path < 0) {
-        return path;
-    }
-    for (i = 0; i < STD_PATHS; i = i + 1) {
-        q9_close(i);
-        q9_dup(path);           // Q$Dup returns the lowest free number
-    }
-    q9_close(path);
-    return 0;
-}
-
-//-------------------------------------------------------------------------------------------------
-// Function:     run_login
-// Description:  Starts login on the current paths and waits for it; loads it first if it is not
-//               in memory.
-// Parameter:    -
-// Return:       long                             0, or the error of the start
-//-------------------------------------------------------------------------------------------------
-static long run_login(void)
-{
-    char par[1];
-    long pid;
-    long mod;
-    long status;
-
-    par[0] = CHAR_CR;
-    pid = q9_fork(LOGIN, par, 1, STD_PATHS);
-    if (pid == -Q9_ERR_MNF) {
-        mod = q9_load(LOGIN, Q9_EXEC);
-        if (mod < 0) {
-            return mod;
+    (void)state;
+    dev[0] = '\0';
+    if (fp != 0 && fp->params != 0 && fp->param_size > 0U) {
+        uint32_t i = 0U;
+        while (i < fp->param_size && fp->params[i] != '\0') {
+            char tok[48];
+            uint32_t n = 0U;
+            while (i < fp->param_size && is_space(fp->params[i]))
+                ++i;
+            if (i >= fp->param_size || fp->params[i] == '\0')
+                break;
+            while (i < fp->param_size && fp->params[i] != '\0' && !is_space(fp->params[i]) &&
+                   n + 1U < sizeof(tok))
+                tok[n++] = fp->params[i++];
+            tok[n] = '\0';
+            if (q9_streq(tok, "-1"))
+                once = 1;
+            else if (tok[0] == '/')
+                memcpy(dev, tok, n + 1U);
         }
-        pid = q9_fork(LOGIN, par, 1, STD_PATHS);
-        q9_unlink(mod);
     }
-    if (pid < 0) {
-        return pid;
-    }
-    status = 0;
-    q9_wait(&status);
-    return 0;
-}
 
-//-------------------------------------------------------------------------------------------------
-// Function:     main
-// Description:  Attaches the terminal, then repeats: wait for a key, run login.
-// Parameter:    int argc                         number of arguments
-//               char **argv                      arguments; argv[1] = device (optional)
-// Return:       int                              0 at end of file, 1 if the device fails
-//-------------------------------------------------------------------------------------------------
-int main(int argc, char **argv)
-{
-    char line[LINE_MAX];
-    long e;
-
-    if (argc > 1) {
-        e = attach(argv[1]);
-        if (e < 0) {
-            say("tsmon: can't open the terminal");
+    if (dev[0] != '\0') {
+        int32_t p = q9_open(dev, Q9_UPDATE);
+        if (p < 0) {
+            q9_puts(Q9_PATH_STDERR, "tsmon: cannot open ");
+            q9_putln(Q9_PATH_STDERR, dev);
             return 1;
         }
+        (void)q9_close(Q9_PATH_STDIN);
+        (void)q9_dup((uint32_t)p);
+        (void)q9_close(Q9_PATH_STDOUT);
+        (void)q9_dup((uint32_t)p);
+        (void)q9_close(Q9_PATH_STDERR);
+        (void)q9_dup((uint32_t)p);
+        (void)q9_close((uint32_t)p);
     }
+
     for (;;) {
-        if (q9_readln(PATH_IN, line, LINE_MAX) <= 0) {
+        int32_t pid;
+        q9_putln(Q9_PATH_STDOUT, "Q9-OS/" Q9_PLATFORM_NAME " tsmon: press Enter to login");
+        if (q9_readln(Q9_PATH_STDIN, buf, sizeof(buf) - 1U) < 0)
             return 0;
+
+        pid = q9_fork_load("login", "", 1U, 3U);
+        if (pid < 0) {
+            q9_puts(Q9_PATH_STDERR, "tsmon: cannot start login (error ");
+            q9_putu32(Q9_PATH_STDERR, (uint32_t)(-pid));
+            q9_putln(Q9_PATH_STDERR, ")");
+            if (once)
+                return 1;
+            (void)q9_sleep(50U);
+            continue;
         }
-        e = run_login();
-        if (e < 0) {
-            say("tsmon: can't start login");
-            q9_sleep(RETRY_TICKS);
+        for (;;) {
+            uint32_t st = 0U;
+            int32_t got = q9_wait(&st);
+            if (got == pid || got < 0)
+                break;
         }
+        if (once)
+            break;
     }
     return 0;
 }
+
+#pragma GCC visibility pop

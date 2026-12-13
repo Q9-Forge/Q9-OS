@@ -8,3 +8,5 @@ echo four >-/dd/TMP/r2
 list /dd/TMP/none >>-/dd/TMP/r3
 list /dd/TMP/r1 >>>-/dd/TMP/r4
 echo pipe-in ! tr p P >-/dd/TMP/r5
+mdir>/dd/TMP/r6
+echo "a>b">-/dd/TMP/r7

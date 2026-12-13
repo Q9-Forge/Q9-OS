@@ -5,7 +5,7 @@
 //               redirection, pipes, background jobs, command lists, environment variables and
 //               procedure files.
 // Owner:        cla / afoe
-// Version:      0.12
+// Version:      0.15
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,7 +15,11 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-12-11| 0.11| q9sh_native only for 64-bit ports: no static state on x86 and ESP32      | cla
-// 26-12-12| 0.12| State of main at file scope (QCC: no static structure locals)           | afoe
+// 26-12-12| 0.12| Allow redirection immediately after a command or argument                 | codex
+// 26-12-13| 0.13| Procedure file only for files that are no module (bad module ID); a     | cla
+//         |     | module that fails to load (CRC, header, fixups) reports its error        |
+// 26-12-13| 0.14| State of main at file scope (QCC: no static structure locals)           | afoe
+// 26-12-13| 0.15| Inherited environment: zero bytes separate the strings too (start code)  | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Syntax (one line):
@@ -23,6 +27,7 @@
 //   a ; b                 run one after the other
 //   a &                   run in the background, print "+pid"
 //   a ! b ! c or a | b    pipe the output of each into the next
+//   cmd>f arg>f           whitespace before redirection is optional
 //   <f >f >-f >+f         stdin; stdout create / overwrite / append
 //   >>f >>-f >>+f         stderr (same modifiers)
 //   >>>f <>f <>>>f        stdout+stderr; stdin+stdout; all three
@@ -36,9 +41,10 @@
 //
 // Design:
 //   - Command lookup: module directory, execution directory, PATH; a file there that is no
-//     module, or a file in the data directory, is a procedure file and runs in a child q9sh
+//     module (load error "bad module ID"), or a file in the data directory, is a procedure file
+//     and runs in a child q9sh; a damaged module (bad CRC, header parity, fixups) is reported
 //     (so chd and setenv in it do not reach the caller; profile does).
-//   - The environment comes from the parent's argument block (lib/q9param.c), found next to the
+//   - The environment comes from the parent's argument block (lib/q9rt/q9param.c), found next to the
 //     stack: the start code puts argv[0] right below the parameter area. The kernel is flat, so
 //     the search may read a little past the block without harm.
 //   - -x (abort on error) acts only when the input is not a terminal, i.e. in procedure files
@@ -46,11 +52,12 @@
 //   - No wildcards and no variable substitution.
 
 #ifdef Q9SH_Q9_RUNTIME
-#include "../common/q9rt.h"
+#include "../../lib/q9rt/q9rt.h"
+#include "../../kernel/core/module_format.h"
 extern long q9_mkparam(char *buf, long size, char *prog, char *args, char **env, long envc);
 typedef uint32_t q9sh_status_t;
 #else
-#include "../lib/q9os.h"
+#include "q9os.h"
 typedef long q9sh_status_t;
 #endif
 
@@ -77,7 +84,11 @@ typedef long q9sh_status_t;
 #define REDIR_ERR       4           // stderr
 #define REDIR_OUTERR    6           // stdout and stderr
 
-#define FILE_ATTR       0x1b        // attributes of created files: owner and public read/write
+#if defined(Q9SH_Q9_RUNTIME) && defined(__LP64__)
+#define Q9SH_FILE_ATTR  0x333       // native owner, group and public read/write
+#else
+#define Q9SH_FILE_ATTR  0x1b        // legacy owner and public read/write
+#endif
 #define PARAM_MARK      0xFC        // first byte of the argument block marker
 #define PARAM_HDR       6           // marker size: mark, zero, 4-byte offset of the name
 #define CHAR_CR         13          // line end
@@ -422,8 +433,8 @@ static void env_add(Q9SH_State *st, char *s, long n)
 // Description:  Reads the environment from the own argument block. Looks for the block marker
 //               PARAM_MARK, 0, L (4 bytes), where L is the offset of the program name from the
 //               block start and the name there (its last path component) is argv[0]. The
-//               environment lies between the end of the command line and the next zero byte,
-//               separated by blanks.
+//               environment lies between the end of the command line and the marker,
+//               separated by blanks or zero bytes.
 // Parameter:    char *name                       argv[0]; the start code keeps it right below
 //                                                the parameter area
 // Return:       -
@@ -481,13 +492,20 @@ static void env_inherit(Q9SH_State *st, char *name)
         while (s < t && (*s == CHAR_CR || *s == 0)) {
             s = s + 1;
         }
-        while (s < t && *s != 0) {
+        // the strings are separated by blanks; the start code of the C library may already have
+        // put a zero byte in front of every string, and zero bytes pad up to the marker
+        while (s < t) {
+            while (s < t && (*s == ' ' || *s == 0)) {
+                s = s + 1;
+            }
             e = s;
             while (e < t && *e != ' ' && *e != 0) {
                 e = e + 1;
             }
-            env_add(st, (char *)s, (long)(e - s));
-            s = (*e == ' ') ? e + 1 : e;
+            if (e > s) {
+                env_add(st, (char *)s, (long)(e - s));
+            }
+            s = e;
         }
         return;
     }
@@ -530,13 +548,13 @@ static long open_target(Q9SH_State *st, char *name, int in, int out, char how)
             return p;
         }
     } else if (how == '-') {
-        p = q9_create(name, Q9_WRITE, FILE_ATTR);
+        p = q9_create(name, Q9_WRITE, Q9SH_FILE_ATTR);
         if (p != -(long)Q9_ERR_CEF) {
             return p;
         }
         q9_delete(name, Q9_WRITE);
     }
-    return q9_create(name, Q9_WRITE, FILE_ATTR);
+    return q9_create(name, Q9_WRITE, Q9SH_FILE_ATTR);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -679,6 +697,22 @@ static long run_proc(Q9SH_State *st, long path)
     long saved;
     long pid;
 
+#ifdef Q9SH_Q9_RUNTIME
+    /* A rejected binary must never be fed back to the shell as a script.
+       Inspect only seekable files. All Q9 revision 2 headers have the
+       little-endian revision immediately after the CPU sync word. */
+    if (q9_seek(path, 0) == 0) {
+        uint8_t prefix[4];
+        int32_t n = q9_read(path, prefix, sizeof(prefix));
+        int32_t error = q9_seek(path, 0);
+        if (n > 0 && q9_module_revision_valid(prefix, (size_t)n))
+            error = -Q9_ERR_BMID;
+        if (error < 0) {
+            q9_close(path);
+            return error;
+        }
+    }
+#endif
     take_path(PATH_STDIN, path, &saved);
     q9_close(path);
     pid = fork_it(st, "q9sh", "");
@@ -688,7 +722,9 @@ static long run_proc(Q9SH_State *st, long path)
 
 //-------------------------------------------------------------------------------------------------
 // Function:     try_load
-// Description:  Loads a module file; a file that is no module is opened as a procedure file.
+// Description:  Loads a module file; a file that is no module (Q9_ERR_BMID) is opened as a
+//               procedure file. Other load errors (a damaged module) are returned as they are, so
+//               that the shell reports them instead of running module bytes as commands.
 // Parameter:    char *file                       path name
 //               long mode                        Q9_EXEC (execution directory) or Q9_READ
 //               long *proc                       receives the open procedure file, or -1
@@ -709,7 +745,7 @@ static long try_load(char *file, long mode, long *proc)
 #else
     mod = q9_load(file, mode);
 #endif
-    if (mod >= 0 || mod == -(long)Q9_ERR_PNNF) {
+    if (mod != -(long)Q9_ERR_BMID) {          // a module, not found, or a damaged module
         return mod;
     }
     p = q9_open(file, mode | Q9_READ);
@@ -721,8 +757,9 @@ static long try_load(char *file, long mode, long *proc)
 
 //-------------------------------------------------------------------------------------------------
 // Function:     start
-// Description:  Runs a command: module in memory, execution directory, PATH, then a procedure
-//               file in the data directory.
+// Description:  Runs a command: module in memory, execution directory, PATH, then the data
+//               directory. A file that is no module is a procedure file; a damaged module is
+//               reported with the loader's error.
 // Parameter:    char *name                       command name or path
 //               char *args                       arguments
 // Return:       long                             process ID, or -(error number)
@@ -748,6 +785,9 @@ static long start(Q9SH_State *st, char *name, char *args)
     err = mod;
     // PATH
     path = env_get(st, "PATH");
+#ifdef Q9SH_Q9_RUNTIME
+    if (!path) path = "/dd/scripts";
+#endif
     while (mod == -(long)Q9_ERR_PNNF && proc < 0 && path != 0 && *path != 0 &&
            *name != '/') {
         n = 0;
@@ -763,6 +803,11 @@ static long start(Q9SH_State *st, char *name, char *args)
         copy(st->pname + n + 1, name, LINE_MAX - n - 1);
         mod = try_load(st->pname, Q9_READ, &proc);
     }
+    // data directory: a file that is no module is a procedure file; a module there is treated
+    // like one given by path (a damaged module is reported, not run as a script)
+    if (mod == -(long)Q9_ERR_PNNF && proc < 0 && *name != '/') {
+        mod = try_load(name, Q9_READ, &proc);
+    }
     if (mod >= 0) {
         d = base_name(name);
         pid = fork_it(st, d, args);
@@ -773,10 +818,7 @@ static long start(Q9SH_State *st, char *name, char *args)
 #endif
         return pid;
     }
-    // procedure file: found as a file that is no module, or in the data directory
-    if (proc < 0) {
-        proc = q9_open(name, Q9_READ);
-    }
+    // procedure file: a file that is no module (try_load opened it)
     if (proc >= 0) {
         return run_proc(st, proc);
     }
@@ -1003,6 +1045,37 @@ static int builtin(Q9SH_State *st, char *name, char *args)
 //=================================================================================================
 
 //-------------------------------------------------------------------------------------------------
+// Function:     separate_redirections
+// Description:  Make attached redirections separate words before tokenizing a stage.
+//               Keep quoted text and operators such as <>>> together. The input
+//               fits LINE_MAX, and each supported redirect adds at most one byte.
+//-------------------------------------------------------------------------------------------------
+static void separate_redirections(char *dst, char *text)
+{
+    char *p;
+    char q;
+    long added;
+
+    q = 0;
+    added = 0;
+    for (p = text; *p != 0; p = p + 1) {
+        if (q != 0) {
+            if (*p == q) {
+                q = 0;
+            }
+        } else if (*p == '"' || *p == CHAR_QUOTE) {
+            q = *p;
+        } else if ((*p == '<' || *p == '>') && p != text && !is_space(p[-1]) &&
+                   p[-1] != '<' && p[-1] != '>' && added < MAX_REDIR) {
+            *dst++ = ' ';
+            added = added + 1;
+        }
+        *dst++ = *p;
+    }
+    *dst = 0;
+}
+
+//-------------------------------------------------------------------------------------------------
 // Function:     stage
 // Description:  Runs one command of a pipeline with its redirections.
 // Parameter:    char *text                       command with arguments and redirections
@@ -1033,9 +1106,11 @@ static long stage(Q9SH_State *st, char *text, long in, long out)
     long k;
     char *dst;
     int ex;
+    char words[LINE_MAX + MAX_REDIR];
 
     nred = 0;
-    p = skip(text);
+    separate_redirections(words, text);
+    p = skip(words);
     name = p;
     p = word(p);
     if (*name == 0) {
@@ -1434,7 +1509,7 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
    there: its static state would put mutable data into the module, which the
    32-bit program format (x86, ESP32) does not allow. */
 #if UINTPTR_MAX > 0xFFFFFFFFu
-int32_t q9sh_native(const char *params, uint32_t size)
+int32_t q9_main_native(const char *params, uint32_t size)
 {
     static Q9SH_State state;
     return q9sh_start(&state, (const uint8_t *)params, size);

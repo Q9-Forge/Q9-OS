@@ -2,7 +2,7 @@
 
 Dieses Dokument legt fest, wie der x86-Kernel, der I/O-Manager (IOMan) und
 die Dateimanager zusammenarbeiten. Es ist die Grundlage für
-`ioman/ioman_common/` mit x86-Einstieg in `ioman/ioman_x86/`. **Stand: Entwurf zur gemeinsamen Durchsicht.**
+`ioman/paramblock/` mit x86-Einstieg in `ioman/paramblock/`. **Stand: Entwurf zur gemeinsamen Durchsicht.**
 
 English version: [contract_x86.md](contract_x86.md)
 
@@ -12,8 +12,8 @@ Jeder Punkt hat einen Status:
   vorgegeben, mit Beleg
 - **offen** – muss noch geklärt werden, bevor der IOMan darauf aufbaut
 
-Die Datenstrukturen stehen in `include/q9io_x86.h`,
-`include/q9module_x86.h` und `include/q9fman_x86.h`.
+Die Datenstrukturen stehen in `include/q9io_32.h`,
+`include/q9module_32.h` und `include/q9fman_32.h`.
 
 ## 1. Start des IOMan
 
@@ -38,7 +38,7 @@ Die Datenstrukturen stehen in `include/q9io_x86.h`,
 | `Q$Config` (166), erweiterte Pfadtabelle | In beiden Tabellen. Einziger Code `IC_PATHSZ` (1): Der Parameter zeigt auf die Zahl der lokalen Pfade über die ersten 32 hinaus. Der IOMan legt dafür `Q9_IoProc.ext_path_table` an (Systemspeicher, Einträge zu 4 Byte; `ext_paths` = Blockgröße / 4 nach der Rundung des Kernels, 33 → 36), kopiert beim Vergrößern die Einträge und gibt die Tabelle beim Prozessende frei. Gleiche Größe: keine Änderung; kleinere: `QErr$Param`; anderer Code: `QErr$UnkSvc`. Lokale Pfadnummern 32 … 31 + `ext_paths` stehen in der Tabelle; `Q$Open`/`Q$Dup` nehmen die niedrigste freie Nummer, auch dort | fest (`q9iocf`; mit dem Wert statt eines Zeigers liest der vorhandene IOMan eine niedrige Adresse und reserviert zufällige Größen) |
 | `Q$TranPN`, `Q$CIOProc`, `Q$IODel` | `Q$TranPN`: Systempfadnummer zu einem lokalen Pfad eines Prozesses (`QErr$BPNum`, wenn er nicht offen ist). `Q$CIOProc`: Kopie des I/O-Prozessdeskriptors eines Prozesses, höchstens die gewünschte Anzahl Byte; Prozess-ID 0 ist hier nicht der Aufrufer (`QErr$IPrcID`, 0xE0). `Q$IODel`: `QErr$ModBsy` (0xD1), solange ein Gerät das Modul als Dateimanager, Treiber oder Deskriptor nutzt. `Q$SGetSt` ist `Q$GetStt` mit einer Systempfadnummer | fest (`q9iosv`, `q9iol t<n>`; der x86-Kernel ruft `Q$IODel` bisher nicht) |
 | Pfadnummern im Systemzustand | Aufrufer im Systemzustand (Privileg 0 im Code-Selektor des Registerrahmens; Systemmodule, Dateimanager, der Kernel selbst) verwenden Systempfadnummern: `Q$Open`/`Q$Create` liefern die Nummer der Pfadtabelle, Lesen, Schreiben, Status und `Q$Close` nehmen sie; `Q$Dup` liefert dieselbe Nummer mit einem Abbild mehr. Benutzerzustand: lokale Nummern 0 … 31 aus `Q9_IoProc.paths` | fest (`q9iol` im Systemzustand: der vorhandene IOMan liefert dort Pfad 1 statt 0, ein Kind ohne geerbte Pfade erreicht ihn über diese Nummer) |
-| Parameterblöcke | Aufbau je Dienst (`Q$Open`: Name, Modus, Pfad zurück …), auf 2 Byte gepackt | fest (`include/q9iosvc_x86.h` mit Feldvergleich; von `ioman_x86` benutzt) |
+| Parameterblöcke | Aufbau je Dienst (`Q$Open`: Name, Modus, Pfad zurück …), auf 2 Byte gepackt | fest (`include/q9iosvc_32.h` mit Feldvergleich; von `ioman/paramblock/` benutzt) |
 
 ## 3. Prozesse
 
@@ -58,7 +58,7 @@ Die Datenstrukturen stehen in `include/q9io_x86.h`,
 | Pfadtabelle | systemweite Tabelle der Pfaddeskriptoren, Größe nach Abschnitt 1 | fest (Grundsatz), Layout intern |
 | Sync-Wörter | `Q9_IoProc.sync` = `0x496F496F` („IoIo“, `Q9_IOPROC_SYNC`); `Q9_DevList.sync` setzt der vorhandene IOMan nicht (0) – Dateimanager verlassen sich also nicht darauf | fest (beobachtet mit `ioman`/`scf`) |
 | Sperren | `Q9_DevList.lock` und `Q9_PathCom.lock` sind Sperrsätze zu 16 Byte wie die des Kernels (`Q$CrLk` … `Q$RelLk`, 134–137); der Besitzer bei `+4` ist eine Prozess-ID (`Q9_Lock.owner` ist `Q9_ProcessId`); das Gerät nutzt die Kernel-Sperre in `lock_id`. Der IOMan hält `Q9_PathCom.lock` während jedes Dateimanager-Aufrufs auf dem Pfad (Öffnen, Anlegen, `Q$ChgDir`, `Q$MakDir`, `Q$Delete`, Lesen, Schreiben, Status, Schließen) mit `Q$AcqLk`/`Q$RelLk`; ein zweiter Prozess auf demselben Pfad wartet, auch wenn der Dateimanager im Aufruf schläft. Eine Sperre, die der Aufrufer schon hält (verschachtelter Aufruf), wird weder erneut genommen noch freigegeben. `Q9_PathCom.cur_process` nennt den Aufrufer und bleibt danach stehen. Die Gerätesperren nimmt der IOMan bei Pfadaufrufen nicht. `Q9_PD_SYSTATE` in `Q9_PathCom.state` setzt der IOMan bei jedem Aufruf nach dem Zustand des Aufrufers (SCF und rbf werten das Bit aus). Endet ein Prozess, während er in einem Dateimanager-Aufruf schläft, gibt `Q$IOExit` seine Pfadsperren zuerst weiter | fest (`q9iol`: während das Kind in `ReadLn` wartet, gehört die Pfadsperre dem Kind, danach ist sie frei; Gerätesperren frei; beides wie beim vorhandenen IOMan, der dazu ebenfalls schläft und weckt) |
-| Gerätedeskriptor | I/O-Teil `Q9_DevDesc` am `exec`-Offset des Deskriptors; danach Konstanten von Dateimanager und Treiber | fest (`q9io_x86.h`) |
+| Gerätedeskriptor | I/O-Teil `Q9_DevDesc` am `exec`-Offset des Deskriptors; danach Konstanten von Dateimanager und Treiber | fest (`q9io_32.h`) |
 | Statischer Speicher | IOMan legt den statischen Speicher von Dateimanager, Treiber und logischer Einheit an (Größe `data` des Moduls) und füllt ihn mit `Q$InitData`; `fm_globals`/`drv_globals` = Blockanfang, `fm_static`/`drv_static`/`unit_static` = Anfang + `share` des Moduls (beim Dateimanager seine Einsprungtabelle); danach ruft der IOMan einmal den `exec`-Einsprung des Dateimanagers (EBX = Globals, kein Argument, EAX = 0 bereit); den Treiber initialisiert der Dateimanager in seinem Attach-Einsprung. **Geteilt** wird: der Speicher des Dateimanagers von allen Geräten dieses Dateimanagers (angelegt und initialisiert mit dem ersten), der des Treibers von Geräten mit demselben Treiber am selben Port, der der logischen Einheit von Geräten mit demselben Treiber, Port und derselben Einheitennummer; freigegeben wird er mit dem letzten dieser Geräte. Ein Deskriptor ohne Treibernamen (`pipe`) hat keinen Treiber | fest (Meilenstein 2 mit `rbf`/`ram`; Teilen beobachtet beim vorhandenen IOMan: `spf` für `ip0`/`spne0`, `scf` für `t1`/`t2` geteilt, `sc16550` für `t1`/`t2` nicht (andere Ports), `pkdvr` und Einheit der Pseudoterminals `pkm`/`pks` geteilt; ohne Teilen startet SPF `spf_rx` doppelt und pkman meldet `E_DEADLK`) |
 | Gerätebenutzer | `intended_users` zählt Benutzer (jedes `Q$Attach`, jeder Pfad); `use_count` zählt offene Pfade. Jedes Attach eines bekannten Geräts ruft den Attach-Einsprung erneut, jede Freigabe den Detach-Einsprung; das Gerät endet, wenn `intended_users` ohne offene Pfade 0 wird. Eine RAM-Disk behält ihre Dateien deshalb nur, solange jemand sie hält (`Q$Attach`) | fest (Meilenstein 2) |
 | Gerätesperre | `lock_id` zeigt auf eine eigene Sperre (hier aus `Q$CrLk`); die eingebettete `lock` bleibt leer. Der IOMan nimmt die Gerätesperre um Attach und Detach nicht. Ein neues Gerät steht erst nach dem Attach-Einsprung in der Geräteliste; zwei gleichzeitige erste Anmeldungen desselben Geräts ließen sich mit den vorhandenen Dateimanagern nicht herbeiführen: rbf schläft im Attach nicht (erst beim Öffnen), SPF nur kürzer als einen Takt | fest (wie beim vorhandenen IOMan beobachtet; `q9iodl` mit `/h0` und mit `/ip0`: Eltern und Kind melden gleichzeitig an und bekommen bei beiden IOMans denselben Geräteeintrag) |
@@ -69,7 +69,7 @@ Die Datenstrukturen stehen in `include/q9io_x86.h`,
 
 | Punkt | Festlegung | Status |
 |---|---|---|
-| Dispatch-Tabelle | im statischen Speicher des Dateimanagers (`fm_static`) am `share`-Offset: Anzahl, dann bis zu 16 **absolute** Einstiegsadressen in der Reihenfolge von `q9fman_x86.h` | fest (Handbuch; beobachtet bei `scf`: `share` = 0, Anzahl 16, Adressen im Modul) |
+| Dispatch-Tabelle | im statischen Speicher des Dateimanagers (`fm_static`) am `share`-Offset: Anzahl, dann bis zu 16 **absolute** Einstiegsadressen in der Reihenfolge von `q9fman_32.h` | fest (Handbuch; beobachtet bei `scf`: `share` = 0, Anzahl 16, Adressen im Modul) |
 | Parameter | zwei: Parameterblock des Aufrufers und Pfaddeskriptor; bei Attach/Detach Geräteeintrag | fest |
 | Aufrufkonvention | 1. Parameter (Parameterblock) in EAX, 2. Parameter (Pfaddeskriptor bzw. Geräteeintrag) auf dem Stapel; Ergebnis (Fehlernummer) in EAX; EBX = globale statische Daten des Dateimanagers (`fm_globals`) | fest (Ultra C Processor Guide, Kap. „Pentium and 80x86“: „Register Usage“, „Passing Arguments to Functions“) |
 | Erhaltene Register | nicht dokumentiert; der IOMan sichert vor dem Aufruf alles außer EAX und stellt ESP danach selbst wieder her | fest (Vorsichtsregel wie `Q9X_NativeService`) |
@@ -92,9 +92,9 @@ Die Datenstrukturen stehen in `include/q9io_x86.h`,
 
 ## 6. Dateimanager ↔ Treiber
 
-Je Dateimanager verschieden (SCF, RBF …); nicht Sache des IOMan. Kommt mit
-`include/q9scf_x86.h` und `include/q9rbf_x86.h`, wenn wir eigene
-Dateimanager schreiben.
+Die Schnittstellen zwischen Dateimanager und Treiber stehen in
+[SCF](../../include/q9scfdrv.h) und [RBF](../../include/q9rbfdrv.h).
+IOMan übergibt die Anfragen an den Dateimanager.
 
 ## 7. Erster Meilenstein
 
@@ -105,7 +105,7 @@ der Test endet ohne Speicherleck und verhält sich wie der vorhandene IOMan.
 
 ## 8. Tests
 
-`kernel/kernel_x86/run_qemu_orig.sh` mit `<ioman> scf picsub sc16550 t1`:
+`kernel/ports/x86/run_qemu_orig.sh` mit `<ioman> scf picsub sc16550 t1`:
 
 - `q9io` – Öffnen, Schreiben, Schließen
 - `q9io` mit `Q9X_PARAMS="echo hello from echo"` und den Modulen `echo csl` – Kindprogramm auf drei geerbten Pfaden
@@ -123,12 +123,12 @@ der Test endet ohne Speicherleck und verhält sich wie der vorhandene IOMan.
 - `q9iomp` – Pufferprüfung: Schreiben aus dem Kernel, Lesen in den Modulcode, Pfadoptionen in den Kernel, `Q$CIOProc` in den Modulcode
 - `q9iodl` – zwei gleichzeitige Anmeldungen eines Geräts: `/h0` (rbf auf der Platte, `Q9X_COMPARE_DISK`) und mit `Q9X_PARAMS=s` `/ip0` (SPF nach `mbinstall`)
 
-`ioman/ioman_x86/run_compare.sh` (mit `Q9X_ORIG_DIR`) lässt alle Tests mit beiden IOMans laufen und vergleicht die Schrittzeilen, das Testergebnis und ein vom Kernel gemeldetes Speicherleck. Alle enden mit derselben Ausgabe wie mit dem vorhandenen IOMan; ausgenommen sind nur die Zeilen des bewusst nicht angebotenen Rückrufs (Punkt 8) und der Pufferprüfung bei `Q$CIOProc` (Punkt 12).
+`ioman/paramblock/run_compare.sh` (mit `Q9X_ORIG_DIR`) lässt alle Tests mit beiden IOMans laufen und vergleicht die Schrittzeilen, das Testergebnis und ein vom Kernel gemeldetes Speicherleck. Alle enden mit derselben Ausgabe wie mit dem vorhandenen IOMan; ausgenommen sind nur die Zeilen des bewusst nicht angebotenen Rückrufs (Punkt 8) und der Pufferprüfung bei `Q$CIOProc` (Punkt 12).
 
 ## 9. Praxistest mit dem Original-System
 
 Mit dem vorhandenen OS-9000-Plattenabbild und dem Original-`init` (`Q9X_BOOT=orig`, Konsole mit
-`Q9X_CONSOLE=/t1` auf COM1, siehe `kernel/kernel_x86/README.md`) läuft das System mit unserem IOMan
+`Q9X_CONSOLE=/t1` auf COM1, siehe `kernel/ports/x86/README.md`) läuft das System mit unserem IOMan
 so wie mit dem vorhandenen:
 
 - Start der Shell `mshell` mit Alias `/dd`, `chd`/`chx`, Verzeichnisse von `/hc1` und `/dd/SYS`, `pd`,

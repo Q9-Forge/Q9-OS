@@ -1,15 +1,29 @@
-# manager
+# Q9-Dateimanager
 
-Englische Fassung: [README.md](README.md)
+[Englische Version](README.md)
 
-Dateimanager des Q9-Systems, je Manager ein Ordner. CPU-Teile folgen dem Muster der anderen
-Bauteile (`<name>_68k/`, später `<name>_common/` für gemeinsame Teile).
+Jede Dateimanagerfamilie hat einen eigenen Ordner. IOMan leitet Pfadoperationen
+an den zuständigen Dateimanager weiter. Dieser nutzt den gewählten Gerätetreiber.
+FATFM verarbeitet beispielsweise FAT32-Verzeichnisse und Dateidaten, während
+der [Blocktreiber](../driver/block/) Sektoren liest und schreibt.
 
-| Ordner | Modul | Stand |
-|---|---|---|
-| [`pipe/`](pipe/README_de.md) | `pipeman` | 68k, in C; Emulatortest grün |
-| [`rbf/`](rbf/README_de.md) | `rbf` | 68k, in C; Dateien auf Datenträgern |
-| [`scf/`](scf/README_de.md) | `scf` | 68k, in C; Terminals |
-| [`tests/`](tests/run_io_chain_test.sh) | | Emulatortest von rbf, scf und den SCF-Treibern |
+| Ordner | Modul | Aufgabe |
+| --- | --- | --- |
+| [dhf/](dhf/dhfmgr.c) | `dhfmgr` | Hostdateien über das [DHF-Gerät](../driver/remote/dhf/) |
+| [fatfm/](fatfm/README.md) | `fatfm` | FAT32-Datenträger auf SD und SATA |
+| [pipe/](pipe/README_de.md) | `pipeman` | Pipes zwischen Prozessen |
+| [rbf/](rbf/README_de.md) | `rbf` | Datenträger im RBF-Format |
+| [rfm/](rfm/README.md) | `rfm` | Entfernte Dateien über DriveWire |
+| [scf/](scf/README_de.md) | `scf` | Zeichenströme und Terminaloptionen |
+| [sound/](sound/README.md) | `sndfm` | Audioströme und Mischereinstellungen für `/snd` |
 
-Der Null-Treiber für Pipes und `/nil` liegt in [`../driver/scf/null`](../driver/scf/null/README_de.md).
+Gemeinsamer Code, plattformspezifische Anbindungen und Tests eines Managers
+gehören in seinen Ordner. Der Gerätezugriff gehört nach
+[driver/](../driver/README_de.md). Der [68K-Build](q9makefile) führt die mit
+QCC gebauten Manager auf. Die übrigen Plattformen wählen ihre Module in den
+jeweiligen Build-Skripten aus.
+
+Die gemeinsamen Hosttests im Stammverzeichnis mit
+`sh manager/tests/run_shared_io_tests.sh` ausführen. Der
+[68K-Integrationstest](tests/run_io_chain_test.sh) prüft RBF, SCF und die
+Zeichentreiber im Emulator.

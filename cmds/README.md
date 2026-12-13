@@ -1,36 +1,54 @@
-# cmds – user-state programs of the Q9-System
+# Q9 startup, shell and session programs
 
-German version: [README_de.md](README_de.md)
+[Deutsch](README_de.md)
 
-Programs of the start chain and the system, built with the QCC chain and the Q9 C library only.
+Each program has its own directory. Start with the C file named after the
+program. A `68k/` subdirectory contains the implementation for the 68K ABI
+where one is needed. All targets share the same shell source.
 
-| Program | Source | Task |
+| Program | Source | Purpose |
 |---|---|---|
-| `sysgo` | `sysgo/sysgo.c` | first user process: runs `SYS/startup` (bash or q9sh by its first character), then the console shell, restarted when it ends |
-| `q9sh` | `q9sh/q9sh.c` | shared shell for procedure files: redirection, pipes, environment, options, built-in commands |
-| `tsmon` | `tsmon/tsmon.c` | waits on a terminal for a carriage return and starts `login` |
-| `login` | `login/login.c` | checks name and password against `SYS/password`, sets user, priority and directories, starts the account shell |
-| `su` | `login/login.c` (`Q9_SU`) | starts a shell as another user |
-| `tmode` | `tmode/tmode.c` | shows or changes the options of a terminal path |
-| `xmode` | `tmode/tmode.c` (`Q9_XMODE`) | the same for the device descriptor |
-| `mkdatmod` | `mkdatmod/mkdatmod.c` | packs a file into a data module |
+| `sysgo` | [shared](sysgo/sysgo.c) · [68K](sysgo/68k/sysgo.c) | Runs startup and launches the console shell. |
+| `q9sh` | [all targets](q9sh/q9sh.c) | Runs interactive commands and procedure files, including redirection, pipes and background jobs. |
+| `tsmon` | [shared](tsmon/tsmon.c) · [68K](tsmon/68k/tsmon.c) | Waits for input on a terminal and starts `login`. |
+| `login` | [shared](login/login.c) · [68K](login/68k/login.c) | Checks `/dd/SYS/password`, sets up the session and starts the account shell. |
+| `su` | [68K login](login/68k/login.c) with `Q9_SU` | Starts a shell as another user. |
 
-`lib/` holds the service calls for C (`q9os.h`, `q9os_68k.a`) and the builder of the argv block
-(`q9param.c`). How the shells start and which parameters they get: [docs/shells.md](docs/shells.md).
+ARM64 and RV64 build `sysgo` and `q9sh`. The x86 and ESP32 builds also
+include `login` and `tsmon`. The Pi 400 SD and x86 SATA configurations use
+`/dd/startup`. The shared [sysgo](sysgo/sysgo.c) defaults to
+`/dd/SYS/startup`. See [68K shell startup](docs/shells.md) for Bash selection
+and the 68K argument block.
 
-## Build
+[lib/q9rt](../lib/q9rt/README.md) provides runtime and entry code.
+[Kernel diagnostics](../kernel/tests/programs/) include `fault` and `probe`.
+Standalone utilities come from the sibling Q9-Tools checkout. Set
+`Q9_TOOLS_ROOT` to use another checkout.
+
+## Building from the Q9-OS root
+
+Use the target build to compile the programs and package the modules.
+Run the line for the target you need.
+
+```sh
+Q9A_BOARD=pi400 Q9A_BOOT_SOURCE=sd sh kernel/ports/arm64/build.sh
+sh kernel/ports/riscv64/build.sh
+python3 kernel/ports/esp32/build_all.py
+sh tools/image/x86/mk_x86_image.sh
+```
+
+The [68K build script](build.sh) writes to `cmds/build/` by default.
+With no program names it also builds `tmode`, `xmode` and `mkdatmod` from
+Q9-Tools. Set `OUT` to change the output directory.
 
 ```sh
 export Q9SDK=/path/to/Q9SDK
-sh build.sh                 # all programs to build/
-sh build.sh login su        # single programs
+sh cmds/build.sh
+sh cmds/build.sh login su
 ```
 
-Start code `q9_start.r` and `qclib.l` come from `$Q9SDK/Q9/68k/LIBS`; global C data is per
-process (`-remotedata`). The programs get the owner 0.0 and an 8 KB stack.
+## Tests
 
-## Checks
-
-- All programs are byte-identical to the build of the previous repository.
-- The image tools with the emulator tests for login, su, tsmon, the shells and the scripts in
-  `q9sh/tests/scripts/` follow.
+Run `sh tools/image/x86/test_x86_image.sh` for the x86 image checks,
+including shell and login tests. The [68K shell tests](q9sh/tests/scripts/README.md)
+run on a temporary copy of a minimal image.

@@ -3,7 +3,7 @@
 #include "device/dcd.h"
 #include <stdint.h>
 #define REG32(a) (*(volatile uint32_t *)(uintptr_t)(a))
-#include "drivers/native.h"
+#include "../../../include/q9driver.h"
 #include "dwc2_compat.h"
 static struct q9a_driver_services services;
 static void q9_pi_video_put(unsigned char c) { if(services.diagnostic) services.diagnostic(c); }
@@ -97,6 +97,7 @@ static int read_byte(void)
 }
 void q9_pi_usb_init(void)
 {
+    if(initialized) return;
     __asm__ volatile("mrs %0,cntfrq_el0":"=r"(frequency));
     volatile uint32_t power[8] __attribute__((aligned(16)))={32,0,0x28001,8,8,3,3,0};
     if(!services.mailbox(power)) return;

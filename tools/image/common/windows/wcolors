@@ -1,0 +1,14 @@
+window /w1 80
+display 1b 30 1b 33 00 1b 32 0f 0c <>/w1
+echo Level Two color and attribute test <>/w1
+display 1b 32 0a <>/w1
+echo Green on black <>/w1
+display 1b 32 0e 1b 33 01 <>/w1
+echo Yellow on blue <>/w1
+display 1f 20 <>/w1
+echo Reverse video <>/w1
+display 1f 21 1f 22 <>/w1
+echo Underline <>/w1
+display 1f 23 1f 24 <>/w1
+echo Blinking text <>/w1
+display 1f 25 1b 32 0f 1b 33 00 <>/w1

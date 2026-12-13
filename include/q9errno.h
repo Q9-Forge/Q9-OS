@@ -40,6 +40,15 @@
                                  (service 93; also preset by Q$Sema) */
 #define Q9_ERR_LOCKID  0xC6  /* invalid lock ID */
 #define Q9_ERR_NOLOCK  0xC7   /* lock not obtained */
+#define Q9_ERR_PTHFUL  0xC8   /* path table full */
+#define Q9_ERR_BPNUM   0xC9   /* bad path number */
+#define Q9_ERR_BMODE   0xCB   /* bad I/O mode */
+#define Q9_ERR_DEVOVF  0xCC   /* device table full */
+#define Q9_ERR_DIR     0xD6   /* directory error */
+#define Q9_ERR_BPNAM   0xD7   /* bad path name */
+#define Q9_ERR_NOTRDY  0xF6   /* device not ready */
+#define Q9_ERR_FULL    0xF8   /* device full */
+#define Q9_ERR_DEVBSY  0xFA   /* device busy */
 #define Q9_ERR_EOF     0xD3   /* end of file */
 #define Q9_ERR_VCTBSY  0xD4   /* interrupt vector already in use */
 #define Q9_ERR_BMID    0xCD   /* bad module ID (sync word) */

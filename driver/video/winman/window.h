@@ -1,0 +1,70 @@
+#ifndef Q9_WINDOW_H
+#define Q9_WINDOW_H
+#include <stdint.h>
+#include "limits.inc"
+
+/* Character spans are consumed synchronously. No pointers survive a blit. */
+enum { WM_COLS = 128, WM_ROWS = 48, WM_BASE = 20, WM_COUNT = Q9_WINDOW_COUNT, WM_ACROSS = 5, WM_DOWN_COUNT = 4 };
+enum { WM_WIDTH = 320, WM_HEIGHT = 200 };
+/* Share the exact integer letterboxing rules between input and rendering. */
+static inline void wm_fit_canvas(unsigned width, unsigned height, unsigned *vw, unsigned *vh)
+{
+    *vw = width * 3 > height * 4 ? height * 4 / 3 : width;
+    *vh = height * 4 > width * 3 ? width * 3 / 4 : height;
+}
+/* Destination and clip in grid cells. Dirty source bounds are half-open. */
+struct wm_raster {
+    unsigned x, y, w, h;
+    unsigned left, row, count;
+    const uint8_t *pixels;
+    const uint32_t *palette;
+    unsigned x0, y0, x1, y1;
+};
+struct wm_cell {
+    uint8_t glyph, attr, style;
+};
+/* The cursor image is borrowed for a synchronous call. Coordinates are
+ * pixels relative to the grid. A null image hides the pointer. */
+struct wm_pointer {
+    unsigned x, y, width, height;
+    const uint8_t *image;
+};
+struct wm_font_view {
+    const uint8_t *bytes;
+    unsigned width, height, format, version, glyphs;
+};
+struct wm_span {
+    unsigned x, y, count;
+    const struct wm_cell *cells;
+    const uint32_t *palette;
+    struct wm_font_view font;
+    const uint32_t *background;
+    unsigned cursor; /* zero for underline, otherwise 1 + font character */
+};
+enum { WM_UNDERLINE = 1, WM_CURSOR = 2, WM_BLINK = 4, WM_BOLD = 128 };
+/* Border segments connect the center of a cell to its edges. */
+enum { WM_LINE_N = 8, WM_LINE_S = 16, WM_LINE_W = 32, WM_LINE_E = 64 };
+/* Keyboard events above the byte range cannot collide with SCF input. */
+enum {
+    WM_FIRST = 256,
+    WM_NEXT = WM_FIRST + 4,
+    WM_PREVIOUS,
+    WM_MAX,
+    WM_GRID,
+    WM_HORIZONTAL,
+    WM_VERTICAL,
+    WM_LEFT,
+    WM_RIGHT,
+    WM_UP,
+    WM_DOWN,
+    WM_DEV,
+    WM_40,
+    WM_80,
+    WM_NATIVE,
+    WM_TEXT,
+    WM_MOSAIC,
+    WM_CASCADE,
+    WM_SWITCH, WM_BACK,
+    WM_F1
+};
+#endif

@@ -1,6 +1,7 @@
 /* USB HID boot-keyboard translation into an SCF byte stream (US layout). */
 #include "usb.h"
-static void emit(struct q9_usb_bus *s,unsigned char c)
+#include "../../video/winman/window.h"
+static void emit(struct q9_usb_bus *s,unsigned c)
 {
  unsigned int next=(s->head+1)%Q9_USB_QUEUE;
  if(next==s->tail) { s->dropped++;return; }
@@ -38,6 +39,39 @@ static void key(struct q9_usb_bus *s,struct q9_usb_keyboard *k,unsigned int code
  if(k->modifiers&0x44) emit(s,27);
  emit(s,c);
 }
+static unsigned shortcut(unsigned keycode,unsigned modifiers)
+{
+ /* CoCo Clear and Shift-Clear.
+  * Keep these distinct from the form-feed byte used to clear the screen. */
+ if(keycode==0x9c || keycode==0xd8)
+  return (modifiers&~0x22U)?0:(modifiers&0x22?WM_PREVIOUS:WM_NEXT);
+ if((modifiers&0x11) && !(modifiers&~0x11U)) {
+  if(keycode==79) return WM_NEXT;
+  if(keycode==80) return WM_PREVIOUS;
+ }
+ if(!modifiers && keycode>=58 && keycode<=69) return WM_F1+keycode-58;
+ if(!(modifiers&0x44)) return 0;
+ if(keycode>=58 && keycode<=61) return WM_FIRST+keycode-58;
+ switch(keycode) {
+ case 43:return modifiers&0x22?WM_BACK:WM_SWITCH;
+ case 40:return WM_MAX;
+ case 23:return WM_TEXT;
+ case 22:return WM_CASCADE;
+ case 16:return WM_MOSAIC;
+ case 10:return WM_GRID;
+ case 11:return WM_HORIZONTAL;
+ case 25:return WM_VERTICAL;
+ case 7:return WM_DEV;
+ case 79:return WM_RIGHT;
+ case 80:return WM_LEFT;
+ case 81:return WM_DOWN;
+ case 82:return WM_UP;
+ case 33:return WM_40;
+ case 37:return WM_80;
+ case 30:return WM_NATIVE;
+ default:return 0;
+ }
+}
 void q9_usb_keyboard_report(struct q9_usb_bus *s,struct q9_usb_keyboard *k,const uint8_t r[8],unsigned int count,uint32_t now)
 {
  if(count!=8) { s->errors++;return; }
@@ -46,6 +80,8 @@ void q9_usb_keyboard_report(struct q9_usb_bus *s,struct q9_usb_keyboard *k,const
  for(unsigned int i=2;i<8;i++) if(r[i] && !contains(k->previous,r[i])) {
   int duplicate=0;for(unsigned int j=2;j<i;j++) if(r[j]==r[i]) duplicate=1;
   if(duplicate) continue;
+  unsigned event=s->window_keys?shortcut(r[i],k->modifiers):0;
+  if(event) {emit(s,event);k->repeat_key=0;continue;}
   if(r[i]==57) k->locks^=2;
   else if(r[i]==83) k->locks^=1;
   else { key(s,k,r[i]);k->repeat_key=r[i];k->repeat_at=now+500; }

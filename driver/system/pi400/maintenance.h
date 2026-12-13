@@ -1,6 +1,6 @@
 #ifndef Q9_MAINTENANCE_H
 #define Q9_MAINTENANCE_H
-#include "drivers/native.h"
+#include "../../../include/q9driver.h"
 int q9_pi_usb_ready(void);
 void q9_pi_usb_update_poll(void);
 void q9_pi_usb_quiet(int);
