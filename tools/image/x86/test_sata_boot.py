@@ -3,6 +3,7 @@ from pathlib import Path
 import sys
 import tempfile
 
+from boot_check import check_boot, local_modules
 from sync_dd import Link, sync
 from test_q9_volume import machine, outside, prepare, GUID
 from test_usb import exchange
@@ -36,8 +37,21 @@ def test(out, path):
                 if case == 'blank':
                     assert b'FAT32 mounted' in exchange(vm, 'q9format '+str(GUID))
                 print('PASS',case,source.decode())
+                link = Link(vm.stdout.fileno(),vm.stdin.fileno())
+                if case == 'missing':
+                    assert check_boot(link, stream) == len(local_modules(usb))
+                    for bad in (kernel, broken):
+                        try:
+                            check_boot(link, bad)
+                        except ValueError as error:
+                            assert ('module 2 differs' if bad == kernel else 'Invalid q9boot') in str(error), error
+                        else:
+                            raise AssertionError('Accepted invalid SATA candidate')
+                    print('PASS preflight accepts revised kernel and rejects missing modules and bad CRC')
+                if case == 'valid':
+                    assert check_boot(link) == len(local_modules(usb))
                 if update:
-                    sync(Link(vm.stdout.fileno(),vm.stdin.fileno()),update)
+                    sync(link,update)
             finally:
                 vm.kill()
         assert guard == outside(path)

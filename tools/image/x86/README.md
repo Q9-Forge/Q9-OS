@@ -359,6 +359,15 @@ administrator shell on COM1, run the following from the host.
 python3 "$x/sync_dd.py" "$out/dist" --port /dev/cu.usbserial-12 --reboot
 ```
 
+Before sending a distribution with `q9boot`, the host checks its module
+headers, parity and CRCs. It uses `ident -q /ram/q9boot` on the target to
+compare the USB recovery bank's module names, types, languages and order.
+New editions and sizes are allowed. If the inventories differ, install
+the matching USB bank with `serial_install.py --reboot` and retry.
+For a partial update with `--reboot`, the host checks the installed
+`/q9/q9boot` when the source omits it. After reset, the updater verifies
+the SATA loader message. The shell can report `/q9` even on USB recovery.
+
 The receiver compares length and CRC32, reuses matching bytes from `/ram`,
 and verifies changed files after closing them. The optional host LZ4 library
 compresses serial payloads. Each file must be at most 2 MiB. Keep backups

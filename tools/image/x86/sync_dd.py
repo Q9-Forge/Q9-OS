@@ -9,6 +9,7 @@ import termios
 import tty
 import zlib
 from serial_install import Link, reboot
+from boot_check import check_boot
 
 def compress(data):
     lib = ctypes.util.find_library('lz4')
@@ -84,7 +85,19 @@ def main():
         link.send(b'ver\r')
         if b'Q9-OS q9sh' not in link.wait(b'q9$ ',5):
             raise RuntimeError('Expected Q9 shell')
-        sync(link,tree(args.root))
+        # Pin the exact bytes checked here for the subsequent transfer.
+        files = list(tree(args.root))
+        candidates = [data for name, data in files if name.lower() == 'q9boot']
+        if len(candidates) > 1:
+            raise SystemExit('Multiple q9boot files in the distribution root')
+        candidate = candidates[0] if candidates else None
+        if candidate is not None or args.reboot:
+            try:
+                count = check_boot(link, candidate)
+            except ValueError as exc:
+                raise SystemExit(f'Update stopped before transfer. {exc}') from exc
+            print(f'USB and SATA boot inventories match ({count} modules).')
+        sync(link,files)
         if args.reboot:
             reboot(link)
             log = link.wait(b'q9$ ',90)
@@ -93,6 +106,8 @@ def main():
             for line in log.splitlines():
                 if line.startswith((b'Q9Boot: ', b'Q9X: USB ')):
                     print(line.decode(errors='replace'))
+            if b'Q9Boot: SATA /q9/q9boot' not in log:
+                raise SystemExit('SATA boot unconfirmed. Check the recovery boot log above.')
             link.send(b'pwd\r')
             print(link.wait(b'q9$ ',10).decode(errors='replace'))
     finally:
