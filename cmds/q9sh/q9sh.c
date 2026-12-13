@@ -5,7 +5,7 @@
 //               redirection, pipes, background jobs, command lists, environment variables and
 //               procedure files.
 // Owner:        cla / afoe
-// Version:      0.15
+// Version:      0.16
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -20,6 +20,7 @@
 //         |     | module that fails to load (CRC, header, fixups) reports its error        |
 // 26-12-13| 0.14| State of main at file scope (QCC: no static structure locals)           | afoe
 // 26-12-13| 0.15| Inherited environment: zero bytes separate the strings too (start code)  | cla
+// 26-12-13| 0.16| Interactive history, Tab completion, PROMPT expansion, PATH handling     | isa
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Syntax (one line):
@@ -66,7 +67,11 @@ typedef long q9sh_status_t;
 #define MAX_ENV         24          // environment variables
 #define ENV_LEN         96          // size of one "NAME=value" entry
 #define PAR_MAX         2048        // size of the argument block for children
-#define PROMPT_MAX      40          // size of the prompt buffer
+#define PROMPT_MAX      40          // size of the default prompt buffer
+#define PROMPT_OUT_MAX  128         // size of the expanded prompt buffer
+#define HIST_MAX        16          // command history entries
+#define TAB_NAME_MAX    32          // longest directory entry name for Tab completion
+#define TAB_MAX_MATCHES 48          // maximum Tab completion candidates listed
 #define OPT_BUF         128         // size of the path options buffer
 #define NUM_BUF         12          // buffer of put_num
 #define NUM_LAST        11          // index of the terminating zero in NUM_BUF
@@ -102,6 +107,11 @@ typedef struct {
     char par[PAR_MAX];                   // argument block for children
     char prompt[PROMPT_MAX];
     char pname[LINE_MAX];                // path name buffer
+    char cwd[LINE_MAX];                  // tracked current working directory
+    char hist[HIST_MAX][LINE_MAX];       // interactive command history ring buffer
+    long hist_count;                     // total stored history entries (<= HIST_MAX)
+    long hist_head;                      // next write slot in hist[]
+    int skip_lf;                         // ignore LF immediately following CR
     int echo;                            // -t
     int abort;                           // -x
     int tty;                             // input is a terminal
@@ -393,11 +403,25 @@ static void env_unset(Q9SH_State *st, char *name)
 //               char *val                        value
 // Return:       -
 //-------------------------------------------------------------------------------------------------
+static char *unquote(char *s)
+{
+    long n;
+
+    n = len(s);
+    if (n >= 2 && ((s[0] == '"' && s[n - 1] == '"') ||
+                   (s[0] == CHAR_QUOTE && s[n - 1] == CHAR_QUOTE))) {
+        s[n - 1] = 0;
+        return s + 1;
+    }
+    return s;
+}
+
 static void env_set(Q9SH_State *st, char *name, char *val)
 {
     long i;
     long n;
 
+    val = unquote(val);
     env_unset(st, name);
     if (st->nenv == MAX_ENV || len(name) + len(val) + 2 > ENV_LEN) {
         complain("can't setenv", name, 0);
@@ -786,10 +810,16 @@ static long start(Q9SH_State *st, char *name, char *args)
     // PATH
     path = env_get(st, "PATH");
 #ifdef Q9SH_Q9_RUNTIME
-    if (!path) path = "/dd/scripts";
+    if (!path) path = "/dd/CMDS:/dd/scripts";
 #endif
     while (mod == -(long)Q9_ERR_PNNF && proc < 0 && path != 0 && *path != 0 &&
            *name != '/') {
+        while (*path == ':') {
+            path = path + 1;
+        }
+        if (*path == 0) {
+            break;
+        }
         n = 0;
         while (*path != 0 && *path != ':' && n < LINE_MAX - 2) {
             st->pname[n] = *path;
@@ -799,8 +829,14 @@ static long start(Q9SH_State *st, char *name, char *args)
         if (*path == ':') {
             path = path + 1;
         }
-        st->pname[n] = '/';
-        copy(st->pname + n + 1, name, LINE_MAX - n - 1);
+        while (n > 1 && st->pname[n - 1] == '/') {
+            n = n - 1;
+        }
+        if (n > 0 && st->pname[n - 1] != '/') {
+            st->pname[n] = '/';
+            n = n + 1;
+        }
+        copy(st->pname + n, name, LINE_MAX - n);
         mod = try_load(st->pname, Q9_READ, &proc);
     }
     // data directory: a file that is no module is a procedure file; a module there is treated
@@ -927,6 +963,10 @@ static void echo_out(char *s)
 }
 
 static void run_input(Q9SH_State *st, long path);
+static void cwd_refresh(Q9SH_State *st);
+static void cwd_update(Q9SH_State *st, char *arg);
+static char *hist_get(Q9SH_State *st, long index);
+static int same_ieq(char *a, char *b);
 
 //-------------------------------------------------------------------------------------------------
 // Function:     builtin
@@ -943,7 +983,7 @@ static int builtin(Q9SH_State *st, char *name, char *args)
     char *v;
 
     st->status = 0;
-    if (same(name, "chd") || same(name, "cd")) {
+    if (same_ieq(name, "chd") || same_ieq(name, "cd")) {
         if (*args == 0) {
             v = env_get(st, "HOME");
             args = (v != 0) ? v : "/dd";
@@ -952,8 +992,10 @@ static int builtin(Q9SH_State *st, char *name, char *args)
         if (e < 0) {
             complain("can't chd to", args, -e);
             st->status = -e;
+        } else {
+            cwd_update(st, args);
         }
-    } else if (same(name, "chx")) {
+    } else if (same_ieq(name, "chx")) {
         if (*args != 0) {
             e = q9_chgdir(args, Q9_EXEC);
             if (e < 0) {
@@ -961,25 +1003,25 @@ static int builtin(Q9SH_State *st, char *name, char *args)
                 st->status = -e;
             }
         }
-    } else if (same(name, "exit") || same(name, "logout")) {
+    } else if (same_ieq(name, "exit") || same_ieq(name, "logout")) {
         q9_exit(0);
-    } else if (same(name, "echo")) {
+    } else if (same_ieq(name, "echo")) {
         echo_out(args);
-    } else if (same(name, "setenv")) {
+    } else if (same_ieq(name, "setenv")) {
         v = word(args);
         env_set(st, args, skip(v));
-    } else if (same(name, "unsetenv")) {
+    } else if (same_ieq(name, "unsetenv")) {
         word(args);
         env_unset(st, args);
-    } else if (same(name, "printenv") || same(name, "env")) {
+    } else if (same_ieq(name, "printenv") || same_ieq(name, "env")) {
         for (i = 0; i < st->nenv; i = i + 1) {
             put(PATH_STDOUT, st->env[i]);
             put_cr(PATH_STDOUT);
         }
-    } else if (same(name, "unset")) {
+    } else if (same_ieq(name, "unset")) {
         word(args);
         env_unset(st, args);
-    } else if (same(name, "set")) {
+    } else if (same_ieq(name, "set")) {
         char *eq;
         if (*args == 0) {
             for (i = 0; i < st->nenv; i = i + 1) {
@@ -996,16 +1038,24 @@ static int builtin(Q9SH_State *st, char *name, char *args)
                 set_opts(st, args);
             }
         }
-    } else if (same(name, "help")) {
-        put(PATH_STDOUT, "Q9 shell: help ver chd chx set unset env wait kill exit");
+    } else if (same_ieq(name, "history")) {
+        for (i = 0; i < st->hist_count; i = i + 1) {
+            put(PATH_STDOUT, "  ");
+            put_num(PATH_STDOUT, i + 1);
+            put(PATH_STDOUT, "  ");
+            put(PATH_STDOUT, hist_get(st, i));
+            put_cr(PATH_STDOUT);
+        }
+    } else if (same_ieq(name, "help")) {
+        put(PATH_STDOUT, "Q9 shell: help ver chd chx set unset env history wait kill exit");
         put_cr(PATH_STDOUT);
-    } else if (same(name, "ver")) {
+    } else if (same_ieq(name, "ver")) {
         put(PATH_STDOUT, "Q9-OS q9sh (shared shell)");
         put_cr(PATH_STDOUT);
     } else if (*name == '-') {
         set_opts(st, name);
         set_opts(st, args);
-    } else if (same(name, "profile")) {
+    } else if (same_ieq(name, "profile")) {
         word(args);
         e = q9_open(args, Q9_READ);
         if (e < 0) {
@@ -1016,13 +1066,13 @@ static int builtin(Q9SH_State *st, char *name, char *args)
             q9_close(e);
             st->quit = 0;
         }
-    } else if (same(name, "w")) {
+    } else if (same_ieq(name, "w")) {
         e = q9_wait(&wait_status);
-    } else if (same(name, "wait")) {
+    } else if (same_ieq(name, "wait")) {
         while (q9_wait(&wait_status) > 0) {
             // all children
         }
-    } else if (same(name, "kill")) {
+    } else if (same_ieq(name, "kill")) {
         e = 0;
         v = args;
         while (*v >= '0' && *v <= '9') {
@@ -1316,6 +1366,819 @@ static void run_line(Q9SH_State *st, char *line)
     }
 }
 
+//=================================================================================================
+// Prompt, history, Tab completion and interactive line editing
+//=================================================================================================
+
+static char lower_ch(char c)
+{
+    if (c >= 'A' && c <= 'Z') {
+        return (char)(c + ('a' - 'A'));
+    }
+    return c;
+}
+
+static int prefix_ieq(char *text, char *prefix, long plen)
+{
+    long i;
+
+    for (i = 0; i < plen; i = i + 1) {
+        if (text[i] == 0 || lower_ch(text[i]) != lower_ch(prefix[i])) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int same_ieq(char *a, char *b)
+{
+    long i;
+
+    for (i = 0; a[i] != 0 || b[i] != 0; i = i + 1) {
+        if (lower_ch(a[i]) != lower_ch(b[i])) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void cwd_refresh(Q9SH_State *st)
+{
+#ifdef Q9SH_Q9_RUNTIME
+    if (q9_getcwd(st->cwd, LINE_MAX) == 0 && st->cwd[0] != 0) {
+        return;
+    }
+#endif
+    if (st->cwd[0] == 0) {
+        copy(st->cwd, "/dd", LINE_MAX);
+    }
+}
+
+static void cwd_update(Q9SH_State *st, char *arg)
+{
+    char next[LINE_MAX];
+    char *p;
+    long n;
+    long seg;
+
+#ifdef Q9SH_Q9_RUNTIME
+    if (q9_getcwd(st->cwd, LINE_MAX) == 0 && st->cwd[0] != 0) {
+        return;
+    }
+#endif
+    if (arg[0] == '/') {
+        next[0] = '/';
+        next[1] = 0;
+        n = 1;
+        p = arg + 1;
+    } else {
+        copy(next, st->cwd[0] != 0 ? st->cwd : "/dd", LINE_MAX);
+        n = len(next);
+        p = arg;
+    }
+    while (*p != 0) {
+        while (*p == '/') {
+            p = p + 1;
+        }
+        if (*p == 0) {
+            break;
+        }
+        seg = 0;
+        while (p[seg] != 0 && p[seg] != '/') {
+            seg = seg + 1;
+        }
+        if (seg == 1 && p[0] == '.') {
+            // stay in current directory
+        } else if (seg == 2 && p[0] == '.' && p[1] == '.') {
+            while (n > 1 && next[n - 1] != '/') {
+                n = n - 1;
+            }
+            if (n > 1) {
+                n = n - 1;
+            }
+            next[n] = 0;
+        } else {
+            if (n > 1 && n < LINE_MAX - 1) {
+                next[n] = '/';
+                n = n + 1;
+            }
+            while (seg > 0 && n < LINE_MAX - 1) {
+                next[n] = *p;
+                n = n + 1;
+                p = p + 1;
+                seg = seg - 1;
+            }
+            next[n] = 0;
+        }
+        p = p + seg;
+    }
+    if (n == 0) {
+        next[0] = '/';
+        next[1] = 0;
+    }
+    copy(st->cwd, next, LINE_MAX);
+}
+
+static char *host_name(Q9SH_State *st)
+{
+    char *h;
+
+    h = env_get(st, "HOSTNAME");
+    if (h != 0 && *h != 0) {
+        return h;
+    }
+    h = env_get(st, "HOST");
+    if (h != 0 && *h != 0) {
+        return h;
+    }
+#ifdef Q9SH_PLATFORM_NAME
+    return (char *)Q9SH_PLATFORM_NAME;
+#else
+    return (char *)"q9";
+#endif
+}
+
+static void append_str(char *dst, long *pos, long max, char *src)
+{
+    long i;
+
+    i = 0;
+    while (src[i] != 0 && *pos < max - 1) {
+        dst[*pos] = src[i];
+        *pos = *pos + 1;
+        i = i + 1;
+    }
+    dst[*pos] = 0;
+}
+
+static void format_prompt(Q9SH_State *st, char *out, long max)
+{
+    char *tpl;
+    char *v;
+    char vname[32];
+    long o;
+    long k;
+
+    out[0] = 0;
+    if (st->prompt[0] == 0) {
+        return;
+    }
+    tpl = env_get(st, "PROMPT");
+    if (tpl == 0 || *tpl == 0) {
+        copy(out, st->prompt, max);
+        return;
+    }
+    cwd_refresh(st);
+    o = 0;
+    while (*tpl != 0 && o < max - 1) {
+        if ((*tpl == '\\' || *tpl == '%') && tpl[1] != 0) {
+            char c = tpl[1];
+            tpl = tpl + 2;
+            if (c == 'w' || c == 'p') {
+                append_str(out, &o, max, st->cwd);
+            } else if (c == 'W') {
+                v = base_name(st->cwd);
+                append_str(out, &o, max, (*v != 0) ? v : st->cwd);
+            } else if (c == 'h') {
+                append_str(out, &o, max, host_name(st));
+            } else if (c == 'u') {
+                v = env_get(st, "USER");
+                append_str(out, &o, max, (v != 0 && *v != 0) ? v : (char *)"q9");
+            } else if (c == '$' || c == '\\' || c == '%') {
+                out[o] = c;
+                o = o + 1;
+                out[o] = 0;
+            } else {
+                out[o] = c;
+                o = o + 1;
+                out[o] = 0;
+            }
+        } else if (*tpl == '$' && ((tpl[1] >= 'A' && tpl[1] <= 'Z') ||
+                                   (tpl[1] >= 'a' && tpl[1] <= 'z') || tpl[1] == '_')) {
+            tpl = tpl + 1;
+            k = 0;
+            while (((*tpl >= 'A' && *tpl <= 'Z') || (*tpl >= 'a' && *tpl <= 'z') ||
+                    (*tpl >= '0' && *tpl <= '9') || *tpl == '_') && k < 31) {
+                vname[k] = *tpl;
+                k = k + 1;
+                tpl = tpl + 1;
+            }
+            vname[k] = 0;
+            if (same(vname, "PWD")) {
+                append_str(out, &o, max, st->cwd);
+            } else if (same(vname, "HOSTNAME") || same(vname, "HOST")) {
+                append_str(out, &o, max, host_name(st));
+            } else {
+                v = env_get(st, vname);
+                if (v != 0) {
+                    append_str(out, &o, max, v);
+                }
+            }
+        } else {
+            out[o] = *tpl;
+            o = o + 1;
+            out[o] = 0;
+            tpl = tpl + 1;
+        }
+    }
+}
+
+static char *hist_get(Q9SH_State *st, long index)
+{
+    long slot;
+
+    if (index < 0 || index >= st->hist_count) {
+        return (char *)"";
+    }
+    if (st->hist_count < HIST_MAX) {
+        slot = index;
+    } else {
+        slot = (st->hist_head + index) % HIST_MAX;
+    }
+    return st->hist[slot];
+}
+
+static void hist_add(Q9SH_State *st, char *line)
+{
+    char *p;
+
+    p = skip(line);
+    if (*p == 0) {
+        return;
+    }
+    if (st->hist_count > 0 && same(hist_get(st, st->hist_count - 1), line)) {
+        return;
+    }
+    copy(st->hist[st->hist_head], line, LINE_MAX);
+    st->hist_head = (st->hist_head + 1) % HIST_MAX;
+    if (st->hist_count < HIST_MAX) {
+        st->hist_count = st->hist_count + 1;
+    }
+}
+
+static void redraw_line(char *prompt, char *buf, long length, long cursor)
+{
+    long i;
+
+    put(PATH_STDOUT, "\r");
+    put(PATH_STDOUT, prompt);
+    if (length > 0) {
+        q9_write(PATH_STDOUT, buf, length);
+    }
+    put(PATH_STDOUT, "\033[K");
+    for (i = length; i > cursor; i = i - 1) {
+        put(PATH_STDOUT, "\b");
+    }
+}
+
+static int tab_add_match(char matches[TAB_MAX_MATCHES][TAB_NAME_MAX], long *nmatch, char *name)
+{
+    long i;
+
+    for (i = 0; i < *nmatch; i = i + 1) {
+        if (same_ieq(matches[i], name)) {
+            return 0;
+        }
+    }
+    if (*nmatch < TAB_MAX_MATCHES) {
+        copy(matches[*nmatch], name, TAB_NAME_MAX);
+        *nmatch = *nmatch + 1;
+        return 1;
+    }
+    return 0;
+}
+
+static void tab_scan_dir(char *dir_path, char *prefix, long plen,
+                         char matches[TAB_MAX_MATCHES][TAB_NAME_MAX], long *nmatch)
+{
+    long fd;
+    unsigned char raw[32];
+    char name[TAB_NAME_MAX];
+    long i;
+
+    fd = q9_open(dir_path, Q9_DIR | Q9_READ);
+    if (fd < 0) {
+        return;
+    }
+    while (q9_read(fd, (char *)raw, 32) == 32) {
+        if (raw[0] == 0) {
+            continue;
+        }
+        for (i = 0; i < 29; i = i + 1) {
+            unsigned char c = (unsigned char)(raw[i] & 0x7FU);
+            if (c < 32U || c == '/' || c == 127U) {
+                i = 29;
+                break;
+            }
+            name[i] = (char)c;
+            if ((raw[i] & 0x80U) != 0U) {
+                i = i + 1;
+                break;
+            }
+        }
+        if (i == 0 || i > 29) {
+            continue;
+        }
+        name[i] = 0;
+        if (name[0] == '.' && plen == 0) {
+            continue;
+        }
+        if (prefix_ieq(name, prefix, plen)) {
+            tab_add_match(matches, nmatch, name);
+        }
+    }
+    q9_close(fd);
+}
+
+static int is_dir_path(char *path)
+{
+    long fd;
+
+    fd = q9_open(path, Q9_DIR | Q9_READ);
+    if (fd >= 0) {
+        q9_close(fd);
+        return 1;
+    }
+    return 0;
+}
+
+static void complete_tab(Q9SH_State *st, char *prompt, char *buf, long *length, long *cursor)
+{
+    char matches[TAB_MAX_MATCHES][TAB_NAME_MAX];
+    char dir_part[LINE_MAX];
+    char open_dir[LINE_MAX];
+    char full[LINE_MAX];
+    char *prefix;
+    long nmatch;
+    long wstart;
+    long slash;
+    long plen;
+    long i;
+    long k;
+    long common;
+    long add;
+    long is_cmd;
+
+    wstart = *cursor;
+    while (wstart > 0 && !is_space(buf[wstart - 1]) && buf[wstart - 1] != ';' &&
+           buf[wstart - 1] != '|' && buf[wstart - 1] != '!' &&
+           buf[wstart - 1] != '<' && buf[wstart - 1] != '>') {
+        wstart = wstart - 1;
+    }
+    is_cmd = 1;
+    for (i = 0; i < wstart; i = i + 1) {
+        if (!is_space(buf[i])) {
+            if (buf[i] == ';' || buf[i] == '|' || buf[i] == '!' || buf[i] == '&') {
+                is_cmd = 1;
+            } else {
+                is_cmd = 0;
+            }
+        }
+    }
+    slash = -1;
+    for (i = wstart; i < *cursor; i = i + 1) {
+        if (buf[i] == '/') {
+            slash = i;
+        }
+    }
+    if (slash >= 0) {
+        long dlen = slash - wstart + 1;
+        for (i = 0; i < dlen && i < LINE_MAX - 1; i = i + 1) {
+            dir_part[i] = buf[wstart + i];
+        }
+        dir_part[i] = 0;
+        copy(open_dir, dir_part, LINE_MAX);
+        if (len(open_dir) > 1 && open_dir[len(open_dir) - 1] == '/') {
+            open_dir[len(open_dir) - 1] = 0;
+        }
+        prefix = buf + slash + 1;
+        plen = *cursor - (slash + 1);
+    } else {
+        dir_part[0] = 0;
+        copy(open_dir, ".", LINE_MAX);
+        prefix = buf + wstart;
+        plen = *cursor - wstart;
+    }
+
+    nmatch = 0;
+    tab_scan_dir(open_dir, prefix, plen, matches, &nmatch);
+
+    // If completing the first word without a slash, also scan PATH and built-ins
+    if (is_cmd != 0 && slash < 0) {
+        char *path = env_get(st, "PATH");
+        char *builtins_list[19];
+        long nb;
+#ifdef Q9SH_Q9_RUNTIME
+        if (!path) path = "/dd/CMDS:/dd/scripts";
+#endif
+        while (path != 0 && *path != 0) {
+            while (*path == ':') path = path + 1;
+            if (*path == 0) break;
+            k = 0;
+            while (*path != 0 && *path != ':' && k < LINE_MAX - 1) {
+                open_dir[k] = *path;
+                k = k + 1;
+                path = path + 1;
+            }
+            open_dir[k] = 0;
+            if (k > 0) {
+                tab_scan_dir(open_dir, prefix, plen, matches, &nmatch);
+            }
+        }
+        builtins_list[0] = (char *)"cd";
+        builtins_list[1] = (char *)"chd";
+        builtins_list[2] = (char *)"chx";
+        builtins_list[3] = (char *)"echo";
+        builtins_list[4] = (char *)"env";
+        builtins_list[5] = (char *)"ex";
+        builtins_list[6] = (char *)"exit";
+        builtins_list[7] = (char *)"help";
+        builtins_list[8] = (char *)"history";
+        builtins_list[9] = (char *)"kill";
+        builtins_list[10] = (char *)"logout";
+        builtins_list[11] = (char *)"printenv";
+        builtins_list[12] = (char *)"profile";
+        builtins_list[13] = (char *)"set";
+        builtins_list[14] = (char *)"setenv";
+        builtins_list[15] = (char *)"unset";
+        builtins_list[16] = (char *)"unsetenv";
+        builtins_list[17] = (char *)"ver";
+        builtins_list[18] = (char *)"wait";
+        for (nb = 0; nb < 19; nb = nb + 1) {
+            if (prefix_ieq(builtins_list[nb], prefix, plen)) {
+                tab_add_match(matches, &nmatch, builtins_list[nb]);
+            }
+        }
+    }
+
+    if (nmatch == 0) {
+        return;
+    }
+    if (nmatch == 1) {
+        char *m = matches[0];
+        long mlen = len(m);
+        long pstart = (slash >= 0) ? (slash + 1) : wstart;
+        char extra = 0;
+        long dlen;
+
+        // Check if this match is a directory
+        copy(full, dir_part, LINE_MAX);
+        dlen = len(full);
+        copy(full + dlen, m, LINE_MAX - dlen);
+        if (is_dir_path(full)) {
+            extra = '/';
+        } else if (*cursor == *length) {
+            extra = ' ';
+        }
+        add = (mlen - plen) + (extra != 0 ? 1 : 0);
+        if (*length + add >= LINE_MAX - 1) {
+            return;
+        }
+        for (i = *length; i >= *cursor; i = i - 1) {
+            buf[i + add] = buf[i];
+        }
+        for (i = 0; i < mlen; i = i + 1) {
+            buf[pstart + i] = m[i];
+        }
+        if (extra != 0) {
+            buf[pstart + mlen] = extra;
+        }
+        *length = *length + add;
+        *cursor = pstart + mlen + (extra != 0 ? 1 : 0);
+        redraw_line(prompt, buf, *length, *cursor);
+        return;
+    }
+
+    // Multiple matches: compute longest common prefix
+    common = len(matches[0]);
+    for (i = 1; i < nmatch; i = i + 1) {
+        k = 0;
+        while (k < common && matches[i][k] != 0 &&
+               lower_ch(matches[0][k]) == lower_ch(matches[i][k])) {
+            k = k + 1;
+        }
+        common = k;
+    }
+    if (common > plen) {
+        long pstart = (slash >= 0) ? (slash + 1) : wstart;
+        add = common - plen;
+        if (*length + add < LINE_MAX - 1) {
+            for (i = *length; i >= *cursor; i = i - 1) {
+                buf[i + add] = buf[i];
+            }
+            for (i = 0; i < common; i = i + 1) {
+                buf[pstart + i] = matches[0][i];
+            }
+            *length = *length + add;
+            *cursor = pstart + common;
+            redraw_line(prompt, buf, *length, *cursor);
+            return;
+        }
+    }
+
+    // List all candidates and redraw prompt + line
+    put_cr(PATH_STDOUT);
+    for (i = 0; i < nmatch; i = i + 1) {
+        if (i > 0) {
+            put(PATH_STDOUT, "  ");
+        }
+        put(PATH_STDOUT, matches[i]);
+    }
+    put_cr(PATH_STDOUT);
+    redraw_line(prompt, buf, *length, *cursor);
+}
+
+static long read_key_byte(long path, unsigned char *ch)
+{
+#ifdef Q9SH_Q9_RUNTIME
+    return q9_readkey(path, ch, 1);
+#else
+    return q9_read(path, (char *)ch, 1);
+#endif
+}
+
+static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
+{
+    char prompt[PROMPT_OUT_MAX];
+    char draft[LINE_MAX];
+    long length;
+    long cursor;
+    long hist_pos;
+    long n;
+    long i;
+    unsigned char ch;
+#ifndef Q9SH_Q9_RUNTIME
+    char saved_opt[OPT_BUF];
+    char raw_opt[OPT_BUF];
+    int has_opt = 0;
+#endif
+
+    format_prompt(st, prompt, PROMPT_OUT_MAX);
+    if (prompt[0] != 0) {
+        put(PATH_STDOUT, prompt);
+    }
+
+#ifndef Q9SH_Q9_RUNTIME
+    if (q9_getopt(path, saved_opt) == 0) {
+        for (i = 0; i < OPT_BUF; i = i + 1) {
+            raw_opt[i] = saved_opt[i];
+        }
+        raw_opt[4] = 0;                 // PD_EKO = 0 for raw editing on 68k SCF
+        if (q9_setopt(path, raw_opt) == 0) {
+            has_opt = 1;
+        }
+    }
+    if (!has_opt) {
+        return q9_readln(path, line, max);
+    }
+#endif
+
+    length = 0;
+    cursor = 0;
+    line[0] = 0;
+    draft[0] = 0;
+    hist_pos = st->hist_count;
+
+    for (;;) {
+        n = read_key_byte(path, &ch);
+        if (n == -(long)Q9_ERR_USIGP) {
+            put(PATH_STDOUT, "^C");
+            put_cr(PATH_STDOUT);
+            length = 0;
+            cursor = 0;
+            line[0] = 0;
+            hist_pos = st->hist_count;
+            format_prompt(st, prompt, PROMPT_OUT_MAX);
+            if (prompt[0] != 0) {
+                put(PATH_STDOUT, prompt);
+            }
+            continue;
+        }
+        if (n <= 0) {
+            line[length] = 0;
+#ifndef Q9SH_Q9_RUNTIME
+            q9_setopt(path, saved_opt);
+#endif
+            return (length > 0) ? length : n;
+        }
+        if (st->skip_lf != 0) {
+            st->skip_lf = 0;
+            if (ch == '\n') {
+                continue;
+            }
+        }
+        if (ch == '\r' || ch == '\n') {
+            if (ch == '\r') {
+                st->skip_lf = 1;
+            }
+            put_cr(PATH_STDOUT);
+            line[length] = CHAR_CR;
+#ifndef Q9SH_Q9_RUNTIME
+            q9_setopt(path, saved_opt);
+#endif
+            return length + 1;
+        }
+        if (ch == 3U) {                 // Ctrl-C
+            put(PATH_STDOUT, "^C");
+            put_cr(PATH_STDOUT);
+            length = 0;
+            cursor = 0;
+            line[0] = 0;
+            hist_pos = st->hist_count;
+            format_prompt(st, prompt, PROMPT_OUT_MAX);
+            if (prompt[0] != 0) {
+                put(PATH_STDOUT, prompt);
+            }
+            continue;
+        }
+        if (ch == 4U) {                 // Ctrl-D
+            if (length == 0) {
+                put_cr(PATH_STDOUT);
+#ifndef Q9SH_Q9_RUNTIME
+                q9_setopt(path, saved_opt);
+#endif
+                return 0;
+            }
+            if (cursor < length) {
+                for (i = cursor; i < length; i = i + 1) {
+                    line[i] = line[i + 1];
+                }
+                length = length - 1;
+                redraw_line(prompt, line, length, cursor);
+            }
+            continue;
+        }
+        if (ch == '\t') {               // Tab completion
+            complete_tab(st, prompt, line, &length, &cursor);
+            continue;
+        }
+        if (ch == 8U || ch == 127U) {   // Backspace / DEL
+            if (cursor > 0) {
+                for (i = cursor - 1; i < length; i = i + 1) {
+                    line[i] = line[i + 1];
+                }
+                cursor = cursor - 1;
+                length = length - 1;
+                redraw_line(prompt, line, length, cursor);
+            }
+            continue;
+        }
+        if (ch == 1U) {                 // Ctrl-A (Home)
+            if (cursor > 0) {
+                cursor = 0;
+                redraw_line(prompt, line, length, cursor);
+            }
+            continue;
+        }
+        if (ch == 5U) {                 // Ctrl-E (End)
+            if (cursor < length) {
+                cursor = length;
+                redraw_line(prompt, line, length, cursor);
+            }
+            continue;
+        }
+        if (ch == 2U) {                 // Ctrl-B (Left)
+            if (cursor > 0) {
+                cursor = cursor - 1;
+                put(PATH_STDOUT, "\b");
+            }
+            continue;
+        }
+        if (ch == 6U) {                 // Ctrl-F (Right)
+            if (cursor < length) {
+                q9_write(PATH_STDOUT, line + cursor, 1);
+                cursor = cursor + 1;
+            }
+            continue;
+        }
+        if (ch == 21U) {                // Ctrl-U (clear line)
+            length = 0;
+            cursor = 0;
+            line[0] = 0;
+            redraw_line(prompt, line, length, cursor);
+            continue;
+        }
+        if (ch == 11U) {                // Ctrl-K (kill to end)
+            if (cursor < length) {
+                length = cursor;
+                line[length] = 0;
+                redraw_line(prompt, line, length, cursor);
+            }
+            continue;
+        }
+        if (ch == 16U || ch == 14U) {   // Ctrl-P (Up) / Ctrl-N (Down)
+            if (ch == 16U && hist_pos > 0) {
+                if (hist_pos == st->hist_count) {
+                    copy(draft, line, LINE_MAX);
+                }
+                hist_pos = hist_pos - 1;
+                copy(line, hist_get(st, hist_pos), max);
+                length = len(line);
+                cursor = length;
+                redraw_line(prompt, line, length, cursor);
+            } else if (ch == 14U && hist_pos < st->hist_count) {
+                hist_pos = hist_pos + 1;
+                if (hist_pos == st->hist_count) {
+                    copy(line, draft, max);
+                } else {
+                    copy(line, hist_get(st, hist_pos), max);
+                }
+                length = len(line);
+                cursor = length;
+                redraw_line(prompt, line, length, cursor);
+            }
+            continue;
+        }
+        if (ch == 27U) {                // ESC sequence (ANSI arrows, Home, End, Delete)
+            unsigned char s1 = 0;
+            unsigned char s2 = 0;
+            if (read_key_byte(path, &s1) <= 0) {
+                continue;
+            }
+            if (s1 == '[' || s1 == 'O') {
+                if (read_key_byte(path, &s2) <= 0) {
+                    continue;
+                }
+                if (s2 == 'A') {        // Up arrow
+                    if (hist_pos > 0) {
+                        if (hist_pos == st->hist_count) {
+                            copy(draft, line, LINE_MAX);
+                        }
+                        hist_pos = hist_pos - 1;
+                        copy(line, hist_get(st, hist_pos), max);
+                        length = len(line);
+                        cursor = length;
+                        redraw_line(prompt, line, length, cursor);
+                    }
+                } else if (s2 == 'B') { // Down arrow
+                    if (hist_pos < st->hist_count) {
+                        hist_pos = hist_pos + 1;
+                        if (hist_pos == st->hist_count) {
+                            copy(line, draft, max);
+                        } else {
+                            copy(line, hist_get(st, hist_pos), max);
+                        }
+                        length = len(line);
+                        cursor = length;
+                        redraw_line(prompt, line, length, cursor);
+                    }
+                } else if (s2 == 'C') { // Right arrow
+                    if (cursor < length) {
+                        q9_write(PATH_STDOUT, line + cursor, 1);
+                        cursor = cursor + 1;
+                    }
+                } else if (s2 == 'D') { // Left arrow
+                    if (cursor > 0) {
+                        cursor = cursor - 1;
+                        put(PATH_STDOUT, "\b");
+                    }
+                } else if (s2 == 'H') { // Home
+                    cursor = 0;
+                    redraw_line(prompt, line, length, cursor);
+                } else if (s2 == 'F') { // End
+                    cursor = length;
+                    redraw_line(prompt, line, length, cursor);
+                } else if (s2 >= '1' && s2 <= '6') {
+                    unsigned char s3 = 0;
+                    if (read_key_byte(path, &s3) > 0 && s3 == '~') {
+                        if (s2 == '1') {
+                            cursor = 0;
+                            redraw_line(prompt, line, length, cursor);
+                        } else if (s2 == '4') {
+                            cursor = length;
+                            redraw_line(prompt, line, length, cursor);
+                        } else if (s2 == '3' && cursor < length) {
+                            for (i = cursor; i < length; i = i + 1) {
+                                line[i] = line[i + 1];
+                            }
+                            length = length - 1;
+                            redraw_line(prompt, line, length, cursor);
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+        if (ch >= 32U && ch < 127U && length < max - 1) {
+            if (cursor == length) {
+                line[length] = (char)ch;
+                length = length + 1;
+                cursor = cursor + 1;
+                line[length] = 0;
+                q9_write(PATH_STDOUT, (char *)&ch, 1);
+            } else {
+                for (i = length; i >= cursor; i = i - 1) {
+                    line[i + 1] = line[i];
+                }
+                line[cursor] = (char)ch;
+                length = length + 1;
+                cursor = cursor + 1;
+                redraw_line(prompt, line, length, cursor);
+            }
+        }
+    }
+}
+
 //-------------------------------------------------------------------------------------------------
 // Function:     run_input
 // Description:  Reads and runs lines from a path until its end, or until an error with -x when
@@ -1330,19 +2193,11 @@ static void run_input(Q9SH_State *st, long path)
     long i;
 
     for (;;) {
-        if (st->tty != 0 && path == PATH_STDIN && st->prompt[0] != 0) {
-            put(PATH_STDOUT, st->prompt);
-        }
-#ifdef Q9SH_Q9_RUNTIME
-        if (st->tty && path == PATH_STDIN) {
-            n = q9_readprompt(path, line, LINE_MAX - 1);
-            if (n == -Q9_ERR_USIGP) {
-                put(PATH_STDOUT, "\r\n");
-                continue;
-            }
-        } else
-#endif
+        if (st->tty != 0 && path == PATH_STDIN) {
+            n = read_tty_line(st, path, line, LINE_MAX - 1);
+        } else {
             n = q9_readln(path, line, LINE_MAX - 1);
+        }
         if (n <= 0) {
             break;
         }
@@ -1356,6 +2211,9 @@ static void run_input(Q9SH_State *st, long path)
             q9_writln(PATH_STDERR, line, i + 1);
         }
         line[i] = 0;
+        if (st->tty != 0 && path == PATH_STDIN) {
+            hist_add(st, line);
+        }
         st->status = 0;
         run_line(st, line);
         if (st->status != 0 && st->abort != 0 && (st->tty == 0 || path != PATH_STDIN)) {
@@ -1403,6 +2261,7 @@ int q9sh_run(void *state, int argc, char **argv, char **inherited, long inherite
     }
     if (env_find(st, "SHELL") < 0) env_set(st, "SHELL", "q9sh");
     if (env_find(st, "TERM") < 0) env_set(st, "TERM", "/term");
+    cwd_refresh(st);
     st->tty = (q9_getopt(PATH_STDIN, opt) == 0 && opt[0] == 0) ? 1 : 0;
 
     // parameters: options, then a command line to run

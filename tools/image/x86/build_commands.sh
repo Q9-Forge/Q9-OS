@@ -120,7 +120,7 @@ while read -r name data stack op source; do
     fi
 done < "$OUT/recovery.list"
 build_prog sysgo  "$repo/cmds/sysgo/sysgo.c"  256  8192
-build_prog q9sh   shared       8192 8192
+build_prog q9sh   shared       16384 8192
 build_prog login  "$repo/cmds/login/login.c"  256  4096
 build_prog tsmon  "$repo/cmds/tsmon/tsmon.c"  256  4096
 

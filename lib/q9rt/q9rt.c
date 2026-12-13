@@ -169,12 +169,42 @@ static void prompt_handler(int enable)
     q9rt_syscall(block);
 }
 
+int32_t q9_readkey(uint32_t path, void *buf, uint32_t count)
+{
+    prompt_handler(1);
+    int32_t n = q9_read(path,buf,count);
+    prompt_handler(0);
+    return n;
+}
+
 int32_t q9_readprompt(uint32_t path, void *buf, uint32_t count)
 {
     prompt_handler(1);
     int32_t n = q9_readln(path,buf,count);
     prompt_handler(0);
     return n;
+}
+
+int32_t q9_getcwd(char *buf, uint32_t size)
+{
+    int32_t fd;
+    int32_t rc;
+    char tmp[256];
+    uint32_t i;
+
+    if (!buf || size == 0U)
+        return -(int32_t)Q9_ERR_BNAM;
+    fd = q9_open(".", Q9_DIR | Q9_READ);
+    if (fd < 0)
+        return fd;
+    rc = q9_getstat((uint32_t)fd, 0x0fU, tmp);
+    q9_close((uint32_t)fd);
+    if (rc < 0)
+        return rc;
+    for (i = 0U; i + 1U < size && tmp[i] != '\0'; ++i)
+        buf[i] = tmp[i];
+    buf[i] = '\0';
+    return 0;
 }
 
 int32_t q9_readln(uint32_t path, void *buf, uint32_t count)

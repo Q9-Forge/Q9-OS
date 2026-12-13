@@ -129,7 +129,7 @@ build('sysgo',[ROOT/'lib/q9rt/esp32/entry.S',SYSCALL,ROOT/'lib/q9rt/q9rt.c',ROOT
 # Command link addresses are ELF origins only; QXR1 carries their relocations.
 next_offset=COMMAND_ORIGIN
 disk_commands=True
-for name,data in [('q9sh',8192),('login',256),('tsmon',256)]:
+for name,data in [('q9sh',16384),('login',256),('tsmon',256)]:
  if name=='q9sh':
   sources=[ROOT/'lib/q9rt/esp32/entry.S',SYSCALL,ROOT/'lib/q9rt/q9rt.c',ROOT/'lib/q9rt/q9param.c',TOOLS/'ports/common/paramblock/arithmetic.c',ROOT/'cmds/q9sh/q9sh.c']
   extra=session_flags+['-DQ9SH_Q9_RUNTIME','-DQ9SH_NO_NATIVE_MAIN','-DQ9SH_PLATFORM_NAME=\"ESP32\"']
