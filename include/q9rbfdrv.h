@@ -1,12 +1,12 @@
 //-------------------------------------------------------------------------------------------------
 // File:         q9rbfdrv.h
 //
-// Description:  Interface between the Q9 32-bit RBF file manager and block device drivers
+// Description:  Interface between the Q9 32-bit RBF file manager (rbf32) and block device drivers
 //               (e.g. rbata). When a block driver is first attached, RBF calls the driver's module
 //               entry (exec) with EBX = drv_globals; the driver fills this dispatch table at
 //               offset 0 of drv_static with position-independent runtime function pointers.
 // Owner:        gud / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-07| 0.10| Initial version for Q9 32-bit block driver stack (step 2)                           | gud
+// 26-12-13| 0.11| File manager module name rbf32                                           | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9RBFDRV_H

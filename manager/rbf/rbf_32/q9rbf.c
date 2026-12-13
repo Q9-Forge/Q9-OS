@@ -1,11 +1,11 @@
 //-------------------------------------------------------------------------------------------------
 // File:         q9rbf.c
 //
-// Description:  shared Random Block File Manager (module "rbf"): implements standard Q9 RBF
-//               on-disk format (LSN 0 identification sector, allocation bitmap at LSN 1..N with
-//               one bit per cluster of DD_BIT sectors,
-//               512-byte file descriptors with 5-byte BE segment lists, 32-byte directory
-//               entries with bit-7 terminated names). Supports Attach, Detach, Open, Create,
+// Description:  shared 32-bit Random Block File Manager (module "rbf32"; the 68k one is "rbf"):
+//               implements the standard Q9 RBF on-disk format (LSN 0 identification sector,
+//               allocation bitmap at LSN 1..N with one bit per cluster of DD_BIT sectors, 512-byte
+//               file descriptors with 5-byte BE segment lists, 32-byte directory entries with
+//               bit-7 terminated names). Supports Attach, Detach, Open, Create,
 //               ChgDir, MakDir, Delete, Close, Dup, Read, ReadLn, Write, WritLn, Seek,
 //               GetStat (SS_Opt, SS_Size, SS_Pos, SS_EOF, SS_DevNm) and SetStat (SS_Size).
 //               OS-9000 little-endian RBF (512-byte blocks) is detected from the identification
@@ -13,7 +13,7 @@
 //               time stamps (q9rbf_os9000_write.h).
 //               Position-independent code without global variables.
 // Owner:        gud / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -24,6 +24,7 @@
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image (step 2)                           | gud
 // 26-12-12| 0.11| OS-9000 RBF: detection, read, write, SetStat, owner and time stamps       | cla
 // 26-12-13| 0.12| Classic RBF: clusters (DD_BIT) for volumes beyond 256 MiB                | cla
+// 26-12-13| 0.13| Module name rbf32                                                        | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9rbf.h"

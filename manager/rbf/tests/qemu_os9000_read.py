@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Exercise a Q9 x86 boot against a disposable, populated OS-9000 RBF image.
 
-Arguments: q9boot.elf Q9Boot image. The image must contain SYS/motd, CMDS/dir,
-CMDS/list and CMDS/makdir. QEMU snapshot mode prevents changes to the image.
+Arguments: q9boot.elf Q9Boot image. The image must contain SYS/motd, CMDS/dir and
+CMDS/list. QEMU snapshot mode prevents changes to the image. Reading only: the write
+path is covered by qemu_os9000_write.py.
 Build the system with Q9X_SYSGO_PARAMS=once (tools/image/x86/mk_x86_image.sh), so that
 sysgo shuts down after the shell exits.
 """
@@ -20,7 +21,7 @@ cmd = ['qemu-system-i386', '-machine', 'pc', '-cpu', 'qemu32', '-m', '64',
        '-display', 'none', '-serial', 'stdio', '-monitor', 'none', '-no-reboot']
 process = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT)
-commands = [b'list /dd/SYS/motd\r', b'dir -e /dd\r', b'makdir /dd/forbidden\r', b'exit\r']
+commands = [b'list /dd/SYS/motd\r', b'dir -e /dd\r', b'dir /dd/CMDS\r', b'exit\r']
 data = b''
 prompts = 0
 sent = 0
@@ -52,9 +53,9 @@ finally:
 text = data.decode('latin1')
 print(text)
 for required in ('q9$ list /dd/SYS/motd', 'Directory of /dd', 'CMDS', 'SYS',
-                 'q9$ makdir /dd/forbidden', 'can\'t create directory', 'all processes ended'):
+                 'Directory of /dd/CMDS', 'list', 'all processes ended'):
     if required not in text:
         raise SystemExit(f'FAIL: missing {required!r}')
 if 'invalid directory name' in text or 'unable to open' in text:
     raise SystemExit('FAIL: unable to read OS-9000 image')
-print('OS-9000 QEMU read-only test: OK')
+print('OS-9000 QEMU read test: OK')
