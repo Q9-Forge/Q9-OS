@@ -49,8 +49,11 @@ static void level2_test(void)
     assert(!w->ended && w->text[0][0].glyph == 'A');
     SEND(0, "\033\042\001\000\000\020\010\017\003B");
     SEND(0, "\033\042\001\000\000\010\004\017\004C");
+    SEND(0, "\005\043\000");
+    assert(w->cursor_ms == 0);
     assert(w->depth == 2 && w->text[0][0].glyph == 'C');
     SEND(0, "\033\043");
+    assert(w->cursor_ms == 500);
     assert(w->depth == 1 && w->text[0][0].glyph == 'B');
     SEND(0, "\033\043");
     assert(w->depth == 0 && w->text[0][0].glyph == 'A' && gp_used == used);
@@ -128,6 +131,8 @@ static void level2_test(void)
                 10 : before[j*WM_WIDTH+i]));
     memcpy(outer, g->front, sizeof outer);
     SEND(0, "\033\042\001\002\001\010\004\017\001");
+    SEND(0, "\005\043\000");
+    assert(w->cursor_ms == 0);
     assert(w->depth == 2 && g->clip.x == 48 && g->clip.y == 32);
     SEND(0, "\033\042\001\007\003\002\002\017\002");
     assert(w->depth == 2);

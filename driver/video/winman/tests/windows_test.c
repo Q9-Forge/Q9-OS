@@ -475,6 +475,79 @@ static void check_defaults(void)
     assert(wm_display_op(Q9D_RASTER, (uintptr_t)&d, 0) == -1);
 }
 
+static void tick(uint32_t ms)
+{
+    assert(!q9a_driver_dispatch(0, Q9D_POLL, 0, ms));
+}
+static void blink_test(void)
+{
+    tick(100);
+    SEND(0, "\014A\001\005\042\261");
+    assert(shadow[0][0].cursor == 0xb2 && shadow[0][0].glyph == 'A');
+    text_cells = raster_cells = 0;
+    tick(599);
+    assert(!text_cells);
+    tick(600);
+    assert(text_cells == 1 && !shadow[0][0].cursor && shadow[0][0].glyph == 'A');
+    tick(650);
+    assert(text_cells == 1);
+    keypress(0, 4);
+    tick(700);
+    assert(text_cells == 2 && shadow[0][0].cursor == 0xb2);
+    assert(q9a_driver_dispatch(0, Q9D_READ, 0, 0) == 'a');
+    tick(1199);
+    assert(text_cells == 2);
+    tick(1200);
+    assert(text_cells == 3 && !shadow[0][0].cursor);
+    SEND(0, "\005\040");
+    text_cells = 0;
+    tick(1700);
+    assert(!text_cells && !shadow[0][0].cursor);
+    SEND(0, "\005\041");
+    assert(shadow[0][0].cursor == 0xb2);
+    SEND(0, "\005\040\037\044B\037\045C");
+    text_cells = 0;
+    tick(2000);
+    assert(shadow[0][0].glyph == 'B');
+    tick(2500);
+    assert(shadow[0][0].glyph == ' ' && shadow[0][1].glyph == 'C');
+    tick(3000);
+    assert(shadow[0][0].glyph == 'B' && text_cells == 2 && !raster_cells);
+    SEND(0, "\014\005\041");
+    keypress(0, 5);
+    tick(UINT32_MAX - 249);
+    assert(q9a_driver_dispatch(0, Q9D_READ, 0, 0) == 'b');
+    tick(249);
+    assert(shadow[0][0].cursor);
+    tick(250);
+    assert(!shadow[0][0].cursor);
+    tick(750);
+    assert(shadow[0][0].cursor);
+    SEND(0, "\005\043");
+    SEND(0, "\031"); /* 25 x 10 ms, split across writes */
+    assert(windows[0].cursor_ms == 250 && windows[1].cursor_ms == 500);
+    tick(999);
+    assert(shadow[0][0].cursor);
+    tick(1000);
+    assert(!shadow[0][0].cursor);
+    SEND(0, "\005\043\000");
+    assert(shadow[0][0].cursor);
+    text_cells = 0;
+    tick(1500);
+    tick(2000);
+    assert(shadow[0][0].cursor && !text_cells);
+    SEND(0, "\005\040\005\043\031");
+    tick(2250);
+    assert(!shadow[0][0].cursor);
+    SEND(0, "\005\041");
+    assert(shadow[0][0].cursor == 0xb2);
+    tick(2500);
+    assert(!shadow[0][0].cursor);
+    SEND(0, "\005\043\062");
+    windows[0].cursor = 0;
+    SEND(0, "\014");
+    puts("PASS 500 ms cursor, key reset, custom glyph, hide/show, wrap and sparse text blink");
+}
 int main(int argc, char **argv)
 {
     check_defaults();
@@ -484,6 +557,7 @@ int main(int argc, char **argv)
     keyboard.window_keys = 1;
     assert(!q9a_driver_dispatch(0, Q9D_START, (uintptr_t)&dev, sizeof dev));
     check_size(80, 24);
+    blink_test();
     assert(argc > 4);
     for (unsigned i = 0; i < 5; ++i) {
         unsigned family = i % 4;

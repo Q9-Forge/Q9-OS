@@ -109,6 +109,26 @@ def local_console(vm, work, graphics):
             assert b'/t0 COM1' not in initial
             assert b'Q9-OS/x86 startup complete' in initial
             assert 0 not in initial
+            if graphics:
+                # The idle prompt must alternate in just its cursor cell,
+                # including on a legacy keyboard PC with no xHCI clock.
+                offset = initial.index(b'q9$ ') + 4
+                x, y = 32 + 12 * (offset % 80), 32 * (offset // 80)
+                def without_cursor(frame):
+                    masked = bytearray(frame)
+                    for row in range(y, y + 32):
+                        i = 3 * (row * 1024 + x)
+                        masked[i:i+36] = bytes(36)
+                    return masked
+                first = capture()
+                deadline = time.monotonic() + 3
+                while True:
+                    time.sleep(0.075)
+                    other = capture()
+                    if other != first:
+                        assert without_cursor(other) == without_cursor(first)
+                        break
+                    assert time.monotonic() < deadline, 'stationary text cursor'
             type_keys('b a d ctrl+c m f r x backspace e e ret')
             expect(b'Current total free RAM:')
             type_keys('e c h o spc shift+q 9 shift+2 ret')
@@ -122,9 +142,11 @@ def local_console(vm, work, graphics):
             assert 0 not in expect(b'q9$ ', complete=True)
             assert b'Q9-OS q9sh (shared shell)' in exchange(vm, 'ver')
             if graphics:
-                before = capture()
+                offset = screen().rindex(b'q9$ ') + 4
+                x, y = 32 + 12 * (offset % 80), 32 * (offset // 80)
+                before = without_cursor(capture())
                 exchange(vm, 'mdir -u >/w2')
-                assert capture() == before, 'last close must restore full screen'
+                assert without_cursor(capture()) == before, 'last close must restore full screen'
                 for unit in (2, 3, 4):
                     assert b'+' in exchange(vm, f'q9sh <>>>/w{unit} &')
                 time.sleep(0.4)
@@ -144,7 +166,7 @@ def local_console(vm, work, graphics):
                 for key in ('f2', 'f3', 'f4'):
                     type_keys('alt+' + key + ' e x i t ret')
                     time.sleep(0.2)
-                assert capture() == before, 'closing the last shell must restore /term'
+                assert without_cursor(capture()) == before, 'closing the last shell must restore /term'
                 # Paths close before the parent shell reaps a background job.
                 deadline = time.monotonic() + 3
                 jobs = exchange(vm, 'procs')

@@ -152,6 +152,8 @@ static void area_command(unsigned id, unsigned code, const uint8_t *a)
         w->pointer = o->pointer;
         w->visible = o->visible;
         w->cursor = o->cursor;
+        w->cursor_ms = o->cursor_ms;
+        restart_cursor(id);
         if (g) {
             g->clip = pixel_area(w, w->area);
             present(id);
@@ -179,7 +181,7 @@ static void area_command(unsigned id, unsigned code, const uint8_t *a)
         w->overlays[w->depth++] = (__typeof__(w->overlays[0])){
             w->area, r, w->col, w->row, w->fg, w->bg, w->style, w->reverse, key,
             w->text_x, w->logic, w->scale, w->pattern, w->transparent, w->proportional,
-            w->font, w->pointer, w->visible, w->cursor, w->pen_x, w->pen_y};
+            w->font, w->pointer, w->visible, w->cursor, w->cursor_ms, w->pen_x, w->pen_y};
         w->logic = w->pattern = 0;
         w->fg = p[4];
         w->bg = p[5];

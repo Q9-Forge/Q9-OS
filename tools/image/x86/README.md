@@ -65,6 +65,12 @@ graphics open, `scpc` links the shared WINMAN driver and creates a private
 instance for the physical display. The last close releases the instance
 and driver link.
 
+The focused text cursor changes phase every 500 ms. Typing restarts its
+visible phase. Each window keeps its own interval and glyph. See the
+[shared WINMAN display codes](../../../kernel/ports/arm64/pi400/native/WINDOWS.md)
+for steady mode, speed and visibility. The VGA text fallback uses the hardware
+cursor.
+
 The USB image uses `/dd/startup`. Like the Pi 400 it loads the three
 console font sizes from a file before printing the welcome message.
 
