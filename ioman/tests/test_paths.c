@@ -37,11 +37,19 @@ int main(void)
     assert(!strcmp(path,"/dd/File"));
     assert(q9_resolve(path,0,"relative") == -215);
     assert(q9_resolve(path,0,"/dd/name\r") == -215);
+    assert(!q9_resolve_disk(path,"/sd0",0,"//Dd/../CMDS/dd") && !strcmp(path,"/sd0/CMDS/dd"));
+    assert(!q9_resolve_disk(path,"/dw0",0,"/dd2/X") && !strcmp(path,"/dd2/X"));
+    assert(!q9_resolve_disk(path,"/sd0","/dw0","dd/File") && !strcmp(path,"/dw0/dd/File"));
+    assert(q9_resolve_disk(path,"/bad/target",0,"/dd")==-215);
     char name[253];
     memset(name,'x',sizeof(name));
     name[252] = 0;
     assert(q9_resolve(path,"/dd",name) == -215);
     name[251] = 0;
     assert(!q9_resolve(path,"/dd",name) && strlen(path) == 255);
+    assert(q9_resolve_disk(path,"/sd0",0,"/dd/")==0);
+    char full[256]="/dd/";
+    memcpy(full+4,name,252);
+    assert(q9_resolve_disk(path,"/sd0",0,full)==-215);
     return 0;
 }

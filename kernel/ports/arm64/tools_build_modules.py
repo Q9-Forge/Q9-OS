@@ -259,7 +259,11 @@ programs.append((pipe_config['name'],-24))
 from q9build.init_module import build_init
 config_path = Path(os.environ.get('Q9A_INIT_CONFIG', here/'init/default.json'))
 (folder/'Init.mod').unlink(missing_ok=True)
-(folder/'init.mod').write_bytes(build_init(json.loads(config_path.read_text())))
+config = json.loads(config_path.read_text())
+# The default disk selection follows the descriptor, including custom images.
+if config.get('system_device', '/dd').lower() == '/dd':
+    config['system_device'] = '/' + remote_config['name']
+(folder/'init.mod').write_bytes(build_init(config))
 programs.append(('init', -2))
 # The kernel payload is emitted first by the loader build. Keep the remaining
 # image layout and directory registration order in the same functional groups.

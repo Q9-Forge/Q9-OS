@@ -15,6 +15,8 @@ def boot_programs(data):
         name_offset = int.from_bytes(data[12:16], 'little')
         assert 88 <= name_offset < size
         name = data[name_offset:size].split(b'\0', 1)[0].decode()
+        if data[19] == 15:
+            assert name.lower() != 'dd', 'default disk must be an alias'
         if data[19] == 1:
             programs.append(name)
         data = data[size:]

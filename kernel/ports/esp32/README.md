@@ -138,7 +138,8 @@ exception dispatch and native calls. CPU vectors and context switching remain
 part of the kernel.
 
 `/term` is UART0, `/null` is the null device, `/pipe` uses Q9's pipe manager, and
-`/dd` uses Q9's RBF manager over a persistent 3.9375 MiB flash volume.
+SYSGo aliases `/dd` to `/f0`. The `f0` descriptor uses Q9's RBF manager
+over a persistent 3.9375 MiB flash volume.
 The kernel writes complete 4 KiB erase blocks from a RAM buffer, preserving
 adjacent sectors, flushing caches and verifying the result. Writes are synchronous;
 there is no 16 KiB overlay limit. This simple backend has no wear leveling or

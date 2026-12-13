@@ -2,6 +2,25 @@
 
 German version: [README_de.md](README_de.md)
 
+## Default disk
+
+Use `/dd` in portable commands and procedures. On the standard images below,
+`/dd` is an alias. Use the physical name for `ident -m` and expect `pwd` to
+report the physical directory.
+
+| Image | Default device |
+|---|---|
+| PC with a ready SATA installation or IDE disk | `/h0` |
+| PC USB recovery without a ready SATA installation | `/r0` |
+| ESP32 flash | `/f0` |
+| Pi 400 SD | `/sd0` |
+| ARM64 virt and RV64 DriveWire | `/dw0` |
+
+SYSGo installs the alias on the parameter-block ports. Native image builders
+take the physical name from the storage descriptor and write it into Init.
+A custom Init with an explicit device other than `/dd` keeps that selection.
+The DriveWire server continues to export the host directory `DD`.
+
 ## Pi 400 and PC distributions
 
 [The graphical distribution manifest](common/distribution.py) combines the

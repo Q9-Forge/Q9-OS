@@ -4,7 +4,7 @@
 #
 # Description:  Builds a pure Q9 x86 image (Q9Boot module stream + Multiboot loader + disk.img +
 #               bootfile.manifest) exclusively from Q9-OS components (zero third-party/reference
-#               binaries): kernel and platform system modules, init, term, null, pipe, dd,
+#               binaries): kernel and platform system modules, init, term, null, pipe, disk,
 #               ioman, scf, sc16550, nuldrv, pipeman, rbf, rbata, sysgo, q9sh,
 #               echo, mdir,
 #               mfree, procs, dir, list, copy, del, makdir, and disk-resident /dd/CMDS/hello.
@@ -79,7 +79,7 @@ CC="$cc" LD="$ld" OUT="$outdir/rbata" sh "$here/build_block.sh" rbata
 echo "=== [6/8] session programs + canonical Q9-Tools ==="
 CC="$cc" LD="$ld" OUT="$outdir/cmds" sh "$here/build_commands.sh"
 
-echo "=== [7/8] init + device descriptors (term, n0, pipe, dd) ==="
+echo "=== [7/8] init + device descriptors (term, n0, pipe, disk) ==="
 asflags="--target=i386-unknown-none-elf -march=i386 -I$kernel -I$repo/kernel/core -I$repo/kernel/paramblock"
 
 build_asm_mod() {
@@ -125,8 +125,6 @@ build_asm_mod w "$here/../common/desc_term.S" '-DQ9_TERM_SELECTOR -DQ9_TERM_PORT
 build_asm_mod null "$here/../common/desc_n0.S"
 build_asm_mod pipe "$here/../common/desc_pipe.S"
 if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
-    # The BIOS loader places /dd between its own image and the boot stream.
-    build_asm_mod dd "$here/../common/desc_dd.S" '-DQ9_DD_PORT=0x210000 -DQ9_DD_DRIVER="rbram"'
     CC="$cc" LD="$ld" OUT="$outdir/ram" sh "$here/build_block.sh" rbram
     CC="$cc" LD="$ld" OUT="$outdir/ahci" sh "$here/build_block.sh" rbahci
     for n in 0 1 2 3 4 5; do
@@ -137,7 +135,7 @@ if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
     build_asm_mod h0 "$here/../common/desc_dd.S" '-DQ9_DD_NAME=Q9_SATA_NAME -DQ9_DD_FM="fatfm" -DQ9_DD_PORT=1 -DQ9_DD_UNIT=32 -DQ9_DD_DRIVER="rbahci" -DQ9_DD_MODE=0x87'
     cp "$outdir/ram/rbram" "$outdir/cfg/rbram"
 else
-    build_asm_mod dd "$here/../common/desc_dd.S"
+    build_asm_mod h0 "$here/../common/desc_dd.S" '-DQ9_DD_NAME=Q9_SATA_NAME'
 fi
 
 bootfile="$outdir/bootfile"
@@ -189,7 +187,9 @@ append_mod "$outdir/cfg/term"        "tools/image/common/desc_term.S"
 append_mod "$outdir/cfg/w"           "tools/image/common/desc_term.S"
 append_mod "$outdir/cfg/null"          "tools/image/common/desc_n0.S"
 append_mod "$outdir/cfg/pipe"        "tools/image/common/desc_pipe.S"
-append_mod "$outdir/cfg/dd"          "tools/image/common/desc_dd.S"
+if [ "${Q9X_USB_BOOT:-0}" != 1 ]; then
+    append_mod "$outdir/cfg/h0" "tools/image/common/desc_dd.S"
+fi
 append_mod "$outdir/cmds/sysgo"      "cmds/sysgo/sysgo.c"
 cat "$outdir/kernel/kernel.mod" "$bootfile" > "$outdir/q9boot"
 CC="$cc" LD="$ld" sh "$kernel/q9boot/build.sh" "$outdir"

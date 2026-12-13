@@ -89,7 +89,7 @@ if __name__ == '__main__':
         assert before==outside(path)
         boot(path,[(fmt,b'refused'),('chd /h0/demo',b'q9$ '),('list proof',b'persistent'),
                    ('diskinfo',b'Q9 16384 MiB'),('list proof',b'persistent'),
-                   ('pwd',b'/h0/demo'),('chd /dd',b'q9$ '),('pwd',b'/dd'),
+                   ('pwd',b'/h0/demo'),('chd /dd',b'q9$ '),('pwd',b'/r0'),
                    ('del /h0/demo/proof',b'q9$ '),
                    ('deldir /h0/demo\rd',b'Removed directory')])
         assert before==outside(path)

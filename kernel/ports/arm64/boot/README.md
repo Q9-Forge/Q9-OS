@@ -21,7 +21,7 @@ The default SD build leaves all 28 utility commands out of the bootfile and stag
 `CMDS`. Sysgo selects `/dd/CMDS` as the execution directory. The platform module, drivers, file manager,
 IOMan, descriptors, init, shell remain available
 in the bootfile. The FAT32 manager (`fatfm`), SD driver (`sdpi`) and disk
-descriptor (`dd`) follow IOMan, ahead of console modules.
+descriptor (`sd0`) follow IOMan, ahead of console modules.
 
 ## Build and artifacts
 

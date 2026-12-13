@@ -54,7 +54,7 @@ _start:
     b .
 .section .data,"aw"
 '''+''.join('.balign 4096\n.global '+name+','+end+'\n'+name+':\n.incbin "'+str(file)+'"\n'+end+':\n' for name,end,file in [
-        ('fat_module','fat_end',build/'modules/fatfm.mod'),('dd_module','dd_end',build/'modules/dd.mod'),('alias','alias_end',out/'alias'),('second','second_end',out/'second'),('disk_image','disk_end',out/'disk.img')]))
+        ('fat_module','fat_end',build/'modules/fatfm.mod'),('dd_module','dd_end',build/'modules/sd0.mod'),('alias','alias_end',out/'alias'),('second','second_end',out/'second'),('disk_image','disk_end',out/'disk.img')]))
     objs=[compile(start,'start'),compile(here/'tests/fatfm/native_test.c','test'),
         compile(here.parents[2]/'ioman/native/ioman.c','ioman',['-Dmemcpy=q9_io_copy','-Dmemset=q9_io_set']),
         compile(here.parents[2]/'ioman/core/q9ioman.c','core'),

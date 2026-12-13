@@ -41,7 +41,7 @@ static int64_t block(void *ctx,uint64_t op,uintptr_t a,uintptr_t b)
 static int link_module(void *ctx,const char *name,unsigned type,struct q9a_module_view *v)
 {
     (void)ctx;
-    if(type==15 && equal(name,"dd")) *v=(struct q9a_module_view){dd_module,(size_t)(dd_end-dd_module),dd_info.exec_offset,dd_info.name_offset};
+    if(type==15 && equal(name,"sd0")) *v=(struct q9a_module_view){dd_module,(size_t)(dd_end-dd_module),dd_info.exec_offset,dd_info.name_offset};
     else if(type==15 && (equal(name,"alias") || equal(name,"second"))) {
         unsigned char *p=equal(name,"alias")?alias:second;
         size_t size=(size_t)((p==alias?alias_end:second_end)-p);
@@ -98,7 +98,7 @@ int test(void)
         *byte=255;int valid=q9a_block_descriptor_parse(&view,&descriptor);*byte=saved;
         if(valid) return 26;
     }
-    struct q9a_io_dependencies deps={.allocate=allocate,.release=release,.path_limit=64,.remote_count=2,
+    struct q9a_io_dependencies deps={.allocate=allocate,.release=release,.path_limit=64,.remote_count=2,.system_device="/sd0",
         .link_module=link_module,.unlink_module=unlink_module,.instantiate=instantiate};
     if(q9a_ioman_start(io_data,sizeof(io_data),&deps,&io) || io.abi!=Q9A_IO_ABI) return 4;
     if(io.fork(io_data,1,0,"/dd",0)) return 5;
@@ -128,7 +128,7 @@ int test(void)
     if(dispatch(Q9A_I_MAKDIR,0,"/second/q9test",0x333,0)) return 40;
     path=dispatch(Q9A_I_CREATE,0,"/second/q9test/file.txt",0x333,3);
     if(path<0 || dispatch(Q9A_I_WRITE,path,"two",3,0)!=3 || dispatch(Q9A_I_CLOSE,path,0,0,0)) return 41;
-    path=dispatch(Q9A_I_OPEN,0,"/dd/q9test/file.txt",0,1);
+    path=dispatch(Q9A_I_OPEN,0,"/sd0/q9test/file.txt",0,1);
     if(path<0 || dispatch(Q9A_I_GETSTT,path,0,0,Q9A_SS_SIZE)!=12 || dispatch(Q9A_I_CLOSE,path,0,0,0)) return 42;
     path=dispatch(Q9A_I_OPEN,0,"/second/q9test/file.txt",0,1);
     if(path<0 || dispatch(Q9A_I_GETSTT,path,0,0,Q9A_SS_SIZE)!=3 || dispatch(Q9A_I_CLOSE,path,0,0,0)) return 43;

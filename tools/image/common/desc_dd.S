@@ -17,8 +17,12 @@
 #include "../../../kernel/core/module_header.inc"
 
 #ifndef Q9_DD_NAME
-#define Q9_DD_NAME "dd"
+#error "A physical disk descriptor requires Q9_DD_NAME"
+#endif
+#ifndef Q9_DD_UNIT
 #define Q9_DD_UNIT 0
+#endif
+#ifndef Q9_DD_MODE
 #define Q9_DD_MODE 0x87
 #endif
 #ifndef Q9_DD_FM

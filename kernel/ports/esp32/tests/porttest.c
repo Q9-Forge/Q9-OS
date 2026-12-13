@@ -35,7 +35,7 @@ static int check_directory(void)
 {
     uint32_t nodes[48], b[10], bytes=sizeof(nodes);
     if(q9_gmoddr(nodes,&bytes)<0 || !bytes ||
-       !q9_streq((const char *)(uintptr_t)nodes[0],"dd"))return 4;
+       !q9_streq((const char *)(uintptr_t)nodes[0],"f0"))return 4;
     memset(b,0,sizeof(b));b[0]=Q9_SVC_GMODDR|0x20000U;b[2]=40;
     b[3]=(uintptr_t)nodes;b[4]=sizeof(nodes);
     if(q9rt_syscall(b) || !b[4] ||

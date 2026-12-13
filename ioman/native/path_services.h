@@ -111,7 +111,7 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
     if (r->service==Q9A_I_MAKDIR) {
         if ((r->argument&~UINT64_C(7)) || (r->count&~UINT64_C(0x8777))) return -Q9_ERR_BMODE;
         char name[256];
-        int error=q9_resolve(name,r->argument&Q9A_MODE_EXEC?p->directories[1]->text:p->directories[0]->text,
+        int error=q9_resolve_disk(name,s->deps.system_device,r->argument&Q9A_MODE_EXEC?p->directories[1]->text:p->directories[0]->text,
                           (const char *)(uintptr_t)r->buffer);
         if (error) return error;
         if ((error=attach_device(s,name))) return error;
@@ -122,7 +122,7 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
     if (r->service == Q9A_I_DELETE) {
         if (r->argument & ~(uint64_t)(7U|Q9A_MODE_DIR)) return -Q9_ERR_BMODE;
         char name[256];
-        int error = q9_resolve(name, r->argument & Q9A_MODE_EXEC ? p->directories[1]->text : p->directories[0]->text,
+        int error = q9_resolve_disk(name,s->deps.system_device, r->argument & Q9A_MODE_EXEC ? p->directories[1]->text : p->directories[0]->text,
                             (const char *)(uintptr_t)r->buffer);
         if (error) return error;
         if ((error = attach_device(s, name))) return error;
@@ -141,7 +141,7 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
         if(p->chdir_name && p->chdir_token!=r->token) return -250;
         if(!p->chdir_name) {
             char name[256];
-            int error=q9_resolve(name,p->directories[which]->text,(const char *)(uintptr_t)r->buffer);
+            int error=q9_resolve_disk(name,s->deps.system_device,p->directories[which]->text,(const char *)(uintptr_t)r->buffer);
             if(error) return error;
             if((error=attach_device(s,name))) return error;
             p->chdir_name=new_path_name(s,name);
@@ -187,7 +187,7 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
             if (r->argument & ~allowed) return -Q9_ERR_BMODE;
             if (r->service==Q9A_I_CREATE && (r->count&~UINT64_C(0x777))) return -Q9_ERR_BMODE;
             char name[256];
-            int error=q9_resolve(name,r->argument & Q9A_MODE_EXEC ? p->directories[1]->text : p->directories[0]->text,
+            int error=q9_resolve_disk(name,s->deps.system_device,r->argument & Q9A_MODE_EXEC ? p->directories[1]->text : p->directories[0]->text,
                               (const char *)(uintptr_t)r->buffer);
             if(error) return error;
             /* Resolve driver aliases before opening so all paths share the

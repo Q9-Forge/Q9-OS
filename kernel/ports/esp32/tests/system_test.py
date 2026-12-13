@@ -108,9 +108,10 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
       continue
      usage=prompt('/dd/CMDS/'+name+(' --help' if name=='iso2kr' else ' -?'))
      assert 'Usage:' in usage or 'Syntax:' in usage,(name,usage)
-    assert '/dd' in prompt('pwd')
+    assert '/f0' in prompt('pwd')
+    assert 'CMDS' in prompt('dir /f0')
     prompt('chd /dd/testdir')
-    assert '/dd/testdir' in prompt('pwd')
+    assert '/f0/testdir' in prompt('pwd')
     prompt('chd /dd')
     prompt(ECHO+' RENAMED_OK >/dd/rename-old')
     prompt('rename /dd/rename-old rename-new')

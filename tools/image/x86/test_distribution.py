@@ -56,12 +56,12 @@ def test(out, path):
     prepare(path)
     guard = outside(path)
     with boot(path,image) as vm:
-        check(vm,'pwd',b'/dd')
+        check(vm,'pwd',b'/r0')
         check(vm,'q9format '+str(GUID),b'FAT32 mounted')
         link = Link(vm.stdout.fileno(),vm.stdin.fileno())
         sync(link,files[:-1]+[('SYS/q9ready',b'Q9')])
     with boot(path,image) as vm:
-        check(vm,'pwd',b'/dd')
+        check(vm,'pwd',b'/r0')
         check(vm,'dir /h0',b'GAMES')
         link = Link(vm.stdout.fileno(),vm.stdin.fileno())
         assert sync(link,files[-1:]) == 8

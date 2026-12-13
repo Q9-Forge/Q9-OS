@@ -2,7 +2,7 @@
 import re
 
 RESIDENT = ('kernel platform init ioman scf scesp32 term w nuldrv null '
-            'rbf rbesp32 dd pipeman pipe sysgo').split()
+            'rbf rbesp32 f0 pipeman pipe sysgo').split()
 
 
 def check_boot_inventory(report):

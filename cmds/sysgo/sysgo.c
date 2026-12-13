@@ -33,7 +33,7 @@
 
 #pragma GCC visibility push(hidden)
 
-#ifdef Q9_SATA_ROOT
+#if defined(Q9_DEFAULT_DISK) || defined(Q9_SATA_ROOT)
 #include "q9iosvc_32.h"
 #include "q9boot_devices.h"
 #include "q9endian.h"
@@ -47,6 +47,9 @@ static unsigned alias(const char *from,const char *to)
     q9_putle32(block,Q9_IO_ALIAS_REAL_NAME,(uintptr_t)to);
     return q9rt_syscall(block);
 }
+#endif
+#ifdef Q9_SATA_ROOT
+#ifndef Q9_RECOVERY_ONLY
 static int available(const char *name, const char *expected)
 {
     char data[16];
@@ -62,9 +65,9 @@ static int available(const char *name, const char *expected)
     return 1;
 }
 
-/* The USB image owns /dd until a complete distribution opts in. The
- * recovery disk remains reachable at /r0 after the alias is installed. */
-static void choose_root(void)
+#endif
+/* Use the recovery volume unless a complete installation can start a shell. */
+static unsigned choose_root(void)
 {
     alias("/w1", "/term");
 #ifndef Q9_RECOVERY_ONLY
@@ -74,12 +77,13 @@ static void choose_root(void)
         if (!q9_chgdir("/dd", Q9_UPDATE) && !q9_chgdir("/dd/CMDS", Q9_EXEC) &&
             !q9_load("q9sh", Q9_READ | Q9_EXEC)) {
             q9_putln(1, "System disk /dd on SATA (" Q9_SATA_VOLUME ")");
-            return;
+            return 0;
         }
-        alias("/dd", 0);
     }
 #endif
-    q9_putln(1, "System disk /dd on USB recovery RAM disk");
+    unsigned error=alias("/dd", Q9_RECOVERY_VOLUME);
+    if (!error) q9_putln(1, "System disk /dd on USB recovery RAM disk");
+    return error;
 }
 #endif
 
@@ -88,7 +92,9 @@ static int32_t sysgo_run(int run_once)
     if (Q9_SYSTEM_BANNER[0] != '\0')
         q9_putln(Q9_PATH_STDOUT, Q9_SYSTEM_BANNER);
 #ifdef Q9_SATA_ROOT
-    choose_root();
+    if (choose_root()) return 1;
+#elif defined(Q9_DEFAULT_DISK)
+    if (alias("/dd", Q9_DEFAULT_DISK)) return 1;
 #endif
     /* I$ChgDir selects data or execution context from the access mode. The
        directory attribute belongs to I$Open, not this service. */

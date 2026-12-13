@@ -365,11 +365,12 @@ from Q9-Tools and implements the supported subset of option changes.
 
 ## Remote device attachment
 
-The `dd` Desc module names `rfm` (FMan) and `dwio` (Drvr). On I$Open, IOMan
+The `dw0` Desc module names `rfm` (FMan) and `dwio` (Drvr). On I$Open, IOMan
 resolves those names and validates/initializes their callback interfaces.
 RFM implements file transactions; dwio implements the byte transport. Kernel
-startup has no special RFM initializer. No `/dd` route is registered until its
-descriptor is opened. The host-root translation, access mode, MMIO window,
+startup has no special RFM initializer. The native path resolver substitutes Init's
+system device for a leading `/dd` component before attachment. The device
+opens lazily and both directory slots store the physical path. The host-root translation, access mode, MMIO window,
 slot count/stride and timeout are descriptor configuration. This native remote
 descriptor extension and device-type 0x8000 are Q9-specific. Failed attachment
 rolls back module links; successful attachments remain resident until reboot.

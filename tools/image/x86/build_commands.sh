@@ -91,6 +91,8 @@ if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
     if [ "${Q9X_RECOVERY_ONLY:-0}" = 1 ]; then
         cflags="$cflags -DQ9_RECOVERY_ONLY"
     fi
+else
+    cflags="$cflags -DQ9_DEFAULT_DISK=Q9_SATA_VOLUME"
 fi
 
 # The catalog owns source paths and power operations. Keep the 32-bit

@@ -98,7 +98,7 @@ static int fork_process(void *ctx, uint32_t pid, uint32_t parent, const char *in
     if(source) {
         for(unsigned int i=0;i<2;i++) { p->directories[i]=source->directories[i];p->directories[i]->references++; }
     } else {
-        char name[256];int error=q9_resolve(name,0,initial_directory);
+        char name[256];int error=q9_resolve_disk(name,s->deps.system_device,0,initial_directory);
         if(error) { s->deps.release(p,sizeof(*p));return error; }
         p->directories[0]=new_path_name(s,name);
         if(!p->directories[0]) { s->deps.release(p,sizeof(*p));return -207; }

@@ -95,7 +95,7 @@ remote_config = json.loads(remote_config_path.read_text())
 print(f"Built {remote_config['name']}.mod remote-storage descriptor")
 
 init = {
-    "initial_program": "sysgo", "parameters": "", "system_device": "/dd",
+    "initial_program": "sysgo", "parameters": "", "system_device": "/" + remote_config["name"],
     "console": "/term", "processes": 8, "paths": 64, "tick_rate": 100,
     "time_slice": 1, "max_signals": 32, "system_priority": 128,
     "min_priority": 0, "max_age": 0, "compat": 4,

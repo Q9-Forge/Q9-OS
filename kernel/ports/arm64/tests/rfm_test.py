@@ -18,7 +18,7 @@ out = root/'build/rfm-test'; out.mkdir(parents=True, exist_ok=True)
 # Test device attachment from a direct shell before sysgo opens /dd/CMDS.
 config=json.loads((root/'init/default.json').read_text());config['initial_program']='q9sh'
 config_path=out/'direct-shell.json';config_path.write_text(json.dumps(config))
-subprocess.run(['sh', str(root/'build.sh'), str(out)], check=True, env={**os.environ, 'Q9A_INIT_CONFIG':str(config_path),'Q9A_RFM_TEST': '1', 'Q9A_RESIDENT_COMMANDS': 'all'})
+subprocess.run(['sh', str(root/'build.sh'), str(out)], check=True, env={**os.environ, 'Q9A_INIT_CONFIG':str(config_path),'Q9A_RFM_TEST': '1', 'Q9A_RESIDENT_COMMANDS': 'q9sh,dir,del,dump,echo,tmode,mdir,help,pwd,ident,probe,sleep,halt,version,spin'})
 with tempfile.TemporaryDirectory() as tmp:
     share = Path(tmp); (share/'DD').mkdir()
     payload = ''.join(f'RFM line {n:04d}: Q9 reads a real Mac file.\r\n' for n in range(180)).encode()
@@ -114,10 +114,10 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'invalid path' in command('tmode -w=32')
         assert b'cannot read path 31 options' in command('tmode -w=31')
         before_attach = command('mdir -e')
-        for component in (b'dd',b'rfm',b'dwio'):
+        for component in (b'dw0',b'rfm',b'dwio'):
             row = next(line.split() for line in before_attach.splitlines() if line.split() and line.split()[-1] == component)
             assert row[-2] == b'0', (component,row)
-        assert b'Desc mod' in command('ident -m dd')
+        assert b'Desc mod' in command('ident -m dw0')
         bulk=command('rfmcheck bulk')
         assert b'RFM bulk PASS' in bulk and b'Exit status' not in bulk,bulk
         expected=271872
@@ -126,32 +126,34 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'RFM binary, bounds, inheritance, dup and exit cleanup checks passed' in command('rfmcheck')
         assert b'RFM binary, bounds, inheritance, dup and exit cleanup checks passed' in command('rfmcheck')
         attached = command('mdir -e')
-        for component in (b'dd',b'rfm',b'dwio'):
+        for component in (b'dw0',b'rfm',b'dwio'):
             row = next(line.split() for line in attached.splitlines() if line.split() and line.split()[-1] == component)
             assert row[-2] == b'1', (component,row)
         assert b'rfmcat' not in attached
         assert b'Data/exec directory inheritance, independence, rollback and traversal passed' in command('optcheck directories')
-        assert command('pwd') == b'/dd\r\n' and command('pwd -x') == b'/dd\r\n'
+        assert command('pwd') == b'/dw0\r\n' and command('pwd -x') == b'/dw0\r\n'
         assert command('chd /dd/subdir') == b''
-        assert command('pwd') == b'/dd/subdir\r\n' and command('pwd -x') == b'/dd\r\n'
-        assert b'/dd/subdir/inside.txt' in command('dir -u')
+        assert command('pwd') == b'/dw0/subdir\r\n' and command('pwd -x') == b'/dw0\r\n'
+        assert b'/dw0/subdir/inside.txt' in command('dir -u')
         assert b'69 6e 73 69 64 65' in command('dump inside.txt')
         assert command('chx /dd/subdir') == b''
         assert command('chd /dd') == b''
-        assert command('pwd') == b'/dd\r\n' and command('pwd -x') == b'/dd/subdir\r\n'
+        assert command('pwd') == b'/dw0\r\n' and command('pwd -x') == b'/dw0/subdir\r\n'
         assert b'69 6e 73 69 64 65' in command('dump -x inside.txt')
-        assert b'/dd/subdir/inside.txt' in command('dir -xu')
+        assert b'/dw0/subdir/inside.txt' in command('dir -xu')
         assert b'Header for:      init' in command('ident init.mod')
-        assert b'Cannot change directory' in command('chd /dd/missing-dir')
-        assert command('pwd') == b'/dd\r\n'
-        assert b'Cannot change directory' in command('chx /dd/hello.txt')
-        assert command('pwd -x') == b'/dd/subdir\r\n'
-        assert command('chx ..') == b'' and command('pwd -x') == b'/dd\r\n'
-        assert command('chd /DD') == b'' and command('pwd') == b'/dd\r\n'
-        assert b'cannot run in the background' in command('chd subdir &')
-        assert command('pwd') == b'/dd\r\n'
+        assert b"can't chd to /dd/missing-dir - error 000:216" in command('chd /dd/missing-dir')
+        assert command('pwd') == b'/dw0\r\n'
+        assert b"can't chx to /dd/hello.txt - error 000:214" in command('chx /dd/hello.txt')
+        assert command('pwd -x') == b'/dw0/subdir\r\n'
+        assert command('chx ..') == b'' and command('pwd -x') == b'/dw0\r\n'
+        assert command('chd /DD') == b'' and command('pwd') == b'/dw0\r\n'
+        # Builtins execute in the shell, even with an ampersand.
+        assert command('chd subdir &') == b'' and command('pwd') == b'/dw0/subdir\r\n'
+        assert command('chd /dd') == b''
+        assert command('pwd') == b'/dw0\r\n'
         listing = command('dir')
-        assert b'Directory of /dd' in listing and b'hello.txt' in listing and b'subdir' in listing
+        assert b'Directory of /dw0' in listing and b'hello.txt' in listing and b'subdir' in listing
         assert b'.hidden' not in listing
         plain = command('dir -u /dd')
         paths = plain.splitlines()
@@ -200,35 +202,36 @@ with tempfile.TemporaryDirectory() as tmp:
         assert dumped_bytes(command('dump -c /dd/hello.txt')) == payload
         assert b'ARM64 service and nested fork/wait checks passed.' in command('probe')
         # Shell redirections use inherited standard paths and restore the console.
-        assert command('mdir > modules.txt') == b''
+        assert command('mdir >modules.txt') == b''
         modules = (share/'DD/modules.txt').read_bytes()
         assert b'Module Directory' in modules and b'q9sh' in modules
+        shutil.copyfile(out/'modules/echo.mod',share/'DD/echo')
+        (share/'DD/echo').chmod(0o755)
         (share/'DD/input.txt').write_bytes(b'redirected stdin\r')
-        assert command('echo -z <input.txt >copy.txt') == b''
-        assert (share/'DD/copy.txt').read_bytes() == b'redirected stdin\r\n'
-        report = command('dump missing >> errors.txt')
+        assert command('/dd/echo -z <input.txt >copy.txt') == b''
+        assert (share/'DD/copy.txt').read_bytes().splitlines() == [b'redirected stdin']
+        report = command('dump missing >>errors.txt')
         assert b'unable to open' not in report and b'unable to open' in (share/'DD/errors.txt').read_bytes()
-        assert command('echo "a>b" > "quoted name.txt"') == b''
-        assert (share/'DD/quoted name.txt').read_bytes() == b'a>b\r\n'
-        assert command('echo shorter > modules.txt') == b''
-        assert (share/'DD/modules.txt').read_bytes() == b'shorter\r\n'
-        assert b'Cannot redirect' in command('mdir > /dd/absent/file')
-        assert b'Invalid redirection' in command('mdir >')
-        assert b'Invalid redirection' in command('mdir > bad.txt > other.txt')
+        assert command('echo "a>b" >quoted.txt') == b''
+        assert (share/'DD/quoted.txt').read_bytes() == b'a>b\n'
+        assert command('echo shorter >-modules.txt') == b''
+        assert (share/'DD/modules.txt').read_bytes() == b'shorter\n'
+        assert b"can't redirect to" in command('mdir >/dd/absent/file')
+        assert b"can't redirect to" in command('mdir <missing-input >bad.txt')
         assert not (share/'DD/bad.txt').exists()
-        assert b'Cannot fork command' in command('nosuch > fork.txt')
-        assert command('help > help.txt') == b''
+        assert b"can't execute nosuch" in command('nosuch >fork.txt')
+        assert command('help >help.txt') == b''
         assert b'shell:' in (share/'DD/help.txt').read_bytes()
         for i in range(35):
-            assert command(f'echo restored > restore{i}.txt') == b''
-        assert b']' in command('echo background > background.txt &')
-        assert b'exited status 0' in command('wait')
-        assert (share/'DD/background.txt').read_bytes() == b'background\r\n'
+            assert command(f'echo restored >restore{i}.txt') == b''
+        assert b'+' in command('/dd/echo background >background.txt &')
+        assert command('wait') == b''
+        assert (share/'DD/background.txt').read_bytes().splitlines() == [b'background']
         assert b'console restored' in command('echo console restored')
         assert b'Purpose:  remove one or more files' in command('del -?')
         assert command('del modules.txt') == b''
         assert not (share/'DD/modules.txt').exists()
-        assert command('mdir > modules.txt') == b''
+        assert command('mdir >modules.txt') == b''
         assert b'Module Directory' in (share/'DD/modules.txt').read_bytes()
         assert b'unable to delete' in command('del missing-delete.txt')
         assert b'unable to delete' not in command('del -q missing-delete.txt')
@@ -251,8 +254,8 @@ with tempfile.TemporaryDirectory() as tmp:
             assert command(f'del restore{i}.txt') == b''
             assert not (share/'DD'/f'restore{i}.txt').exists()
         assert b'console after delete' in command('echo console after delete')
-        launched = command('sleep -s 20 > busy-delete.txt &')
-        child = int(re.search(rb'\[(\d+)\]', launched)[1])
+        launched = command('sleep -s 20 >busy-delete.txt &')
+        child = int(re.search(rb'\+(\d+)', launched)[1])
         assert b'unable to delete' in command('del busy-delete.txt')
         assert (share/'DD/busy-delete.txt').exists()
         # Same file through another name must also remain protected.

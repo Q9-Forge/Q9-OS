@@ -12,8 +12,8 @@ root=Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'tools'))
 from q9build.module_format import seal
 out=root/'build/remote-attachment-test'
-subprocess.run(['sh',str(root/'build.sh'),str(out)],check=True,env={**os.environ,'Q9A_RESIDENT_COMMANDS':'all'})
-elf=(out/'q9boot.elf').read_bytes(); dd=(out/'modules/dd.mod').read_bytes()
+subprocess.run(['sh',str(root/'build.sh'),str(out)],check=True,env={**os.environ,'Q9A_RESIDENT_COMMANDS':'q9sh,dump,mdir,echo,halt'})
+elf=(out/'q9boot.elf').read_bytes(); dd=(out/'modules/dw0.mod').read_bytes()
 rows=subprocess.check_output(['llvm-nm','-n',str(out/'q9boot.elf')],text=True).splitlines()
 address=next(int(r.split()[0],16) for r in rows if len(r.split())==3 and r.split()[2]=='q9boot_file')
 stream=(out/'q9boot').read_bytes()
@@ -55,7 +55,7 @@ for name,module in fixtures.items():
         # Retry once: failed attachment must not leave a registered half-device.
         for _ in range(2):assert b'unable to open' in command('dump /dd/empty')
         report=command('mdir -e')
-        for component in (b'dd',b'rfm',b'dwio'):
+        for component in (b'dw0',b'rfm',b'dwio'):
             row=next(line.split() for line in report.splitlines() if line.split() and line.split()[-1]==component)
             assert row[-2]==b'0',(name,component,row)
         assert b'alive' in command('echo alive')

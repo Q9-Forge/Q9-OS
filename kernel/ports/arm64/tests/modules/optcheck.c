@@ -13,9 +13,9 @@ int q9a_program(const char *args)
     struct q9a_scf_path_options original, edit, result;
     if (equal(args,"directories-child")) {
         struct q9a_directories dirs;
-        if(call(Q9A_DIRECTORIES,(uintptr_t)&dirs,0).value || !equal(dirs.data,"/dd/subdir") || !equal(dirs.execution,"/dd")) return 40;
+        if(call(Q9A_DIRECTORIES,(uintptr_t)&dirs,0).value || !equal(dirs.data,"/dw0/subdir") || !equal(dirs.execution,"/dw0")) return 40;
         if(call(Q9A_I_CHDIR,(uintptr_t)"..",0).value || call(Q9A_I_CHDIR,(uintptr_t)"subdir",Q9A_MODE_EXEC).value) return 41;
-        if(call(Q9A_DIRECTORIES,(uintptr_t)&dirs,0).value || !equal(dirs.data,"/dd") || !equal(dirs.execution,"/dd/subdir")) return 42;
+        if(call(Q9A_DIRECTORIES,(uintptr_t)&dirs,0).value || !equal(dirs.data,"/dw0") || !equal(dirs.execution,"/dw0/subdir")) return 42;
         if(call(Q9A_I_OPEN,(uintptr_t)"inside.txt",1|Q9A_MODE_EXEC).value != 3 || call(Q9A_I_CLOSE,3,0).value) return 43;
         return 0;
     }
@@ -27,12 +27,12 @@ int q9a_program(const char *args)
         if(child.value<0) return 46;
         struct result done=call(Q9A_WAIT,(uint64_t)child.value,0);
         if(done.value!=child.value || done.extra || call(Q9A_DIRECTORIES,(uintptr_t)&dirs,0).value ||
-            !equal(dirs.data,"/dd/subdir") || !equal(dirs.execution,"/dd")) return 47;
+            !equal(dirs.data,"/dw0/subdir") || !equal(dirs.execution,"/dw0")) return 47;
         if(call(Q9A_I_CHDIR,(uintptr_t)"/dd/hello.txt",0).value >= 0 || call(Q9A_DIRECTORIES,(uintptr_t)&dirs,0).value ||
-            !equal(dirs.data,"/dd/subdir")) return 48;
+            !equal(dirs.data,"/dw0/subdir")) return 48;
         if(call(Q9A_I_CHDIR,(uintptr_t)"deep",0).value || call(Q9A_I_CHDIR,(uintptr_t)"...",0).value ||
-            call(Q9A_DIRECTORIES,(uintptr_t)&dirs,0).value || !equal(dirs.data,"/dd")) return 49;
-        if(call(Q9A_I_CHDIR,(uintptr_t)"../../..",0).value || call(Q9A_DIRECTORIES,(uintptr_t)&dirs,0).value || !equal(dirs.data,"/dd")) return 50;
+            call(Q9A_DIRECTORIES,(uintptr_t)&dirs,0).value || !equal(dirs.data,"/dw0")) return 49;
+        if(call(Q9A_I_CHDIR,(uintptr_t)"../../..",0).value || call(Q9A_DIRECTORIES,(uintptr_t)&dirs,0).value || !equal(dirs.data,"/dw0")) return 50;
         put("Data/exec directory inheritance, independence, rollback and traversal passed\r\n");return 0;
     }
     if ((equal(args, "line") || equal(args,"LINE"))) {

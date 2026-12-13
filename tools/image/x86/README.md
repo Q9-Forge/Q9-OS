@@ -16,7 +16,7 @@ Builds and boots a 100% Q9-native 32-bit x86 system image with a Q9Boot module s
 | `scf`, `sc16550`, `nuldrv` | `manager/scf/scf_common/` + `tools/image/x86/build_manager.sh`, `driver/scf/` | SCF file manager + COM1 16550 UART + null driver |
 | `pipeman` | `manager/pipe/pipe_common/` + `tools/image/x86/build_manager.sh` | Pipe file manager (`/pipe` anonymous & named FIFOs) |
 | `rbf`, `rbata` | `manager/rbf/rbf_common/` + `tools/image/x86/build_manager.sh`, `driver/block/ata/` | RBF file manager + IDE/ATA PIO LBA28 block driver |
-| `term`, `w`, `null`, `pipe`, `dd` | `tools/image/common/desc_*.S` | Device descriptors (`/term`, `/w`, `/null`, `/pipe`, `/dd`) |
+| `term`, `w`, `null`, `pipe`, `h0` | `tools/image/common/desc_*.S` | Device descriptors (`/term`, `/w`, `/null`, `/pipe`, `/h0`) |
 | `sysgo`, `login`, `tsmon`, `q9sh` | [cmds/](../../../cmds/README.md) + `lib/q9rt/x86/` | Shared startup/session programs and interactive shell |
 | `echo`, `mdir`, `mfree`, `procs` | `Q9-Tools/SYSTEM/` | Core system utilities, linked with the shared Q9 runtime |
 | `dir`, `list`, `copy`, `del`, `makdir` | `Q9-Tools/SYSTEM/` | RBF file & directory utilities, linked with the shared Q9 runtime |
@@ -133,7 +133,7 @@ order. The 32-bit handoff carries up to 64 usable ranges from 1 MiB to
 0xfffff000 (exclusive). RAM mapped above 4 GiB is unavailable. A contiguous
 region from 1 to 16 MiB is required for startup. Q9Boot reserves memory
 through the end of the stream. The RAM disk driver exposes the intervening disk
-as `/r0` and initially as `/dd`. Changes to the RAM disk disappear on reboot.
+as `/r0`. SYSGo aliases `/dd` to `/r0` during recovery. Changes to the RAM disk disappear on reboot.
 The USB bootfile omits the ATA driver. No SATA mode changes are needed.
 The PC platform reports PCI storage controllers on bus zero over COM1
 without opening any disks. The separate IDE image uses `rbata` for

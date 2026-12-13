@@ -115,12 +115,13 @@ build('rbesp32',[ROOT/'driver/block/common/block_adapter.c',ROOT/'driver/block/m
                  HERE/'ramflash.c'],kind=14,data=block_bytes,
       extra=['-Dq9_block_init=mod_entry','-DQ9_BLOCK_BIND=q9_mapped_bind',f'-DQ9_BLOCK_BYTES={block_bytes}',
              '-DQ9_MAPPED_SECTORS=8064','-DQ9_MAPPED_BASE=0x3f400000','-DQ9_MAPPED_COMMIT=flash_commit'])
-build('dd',[ROOT/'tools/image/common/desc_dd.S'],config=True,extra=['-DQ9_DD_PORT=0x3f400000','-DQ9_DD_DRIVER="rbesp32"'])
+flash_name='f0'
+build(flash_name,[ROOT/'tools/image/common/desc_dd.S'],config=True,extra=[f'-DQ9_DD_NAME="{flash_name}"','-DQ9_DD_PORT=0x3f400000','-DQ9_DD_DRIVER="rbesp32"'])
 build('pipeman',[ROOT/'manager/pipe/pipe_esp32/entry.c',ROOT/'manager/pipe/pipe_common/q9pipe.c',ROOT/'manager/pipe/pipe_common/pipe.c',ROOT/'kernel/core/q9k_string.c'],kind=13,data=2560,extra=['-I'+str(ROOT/'manager/pipe/pipe_common')])
 build('pipe',[ROOT/'tools/image/common/desc_pipe.S'],config=True)
 # Only sysgo resides in Q9Boot; the shell and session programs load from disk.
 session_flags=['-I'+str(ROOT/'lib/q9rt'),'-DQ9_PLATFORM_NAME="ESP32"','-DQ9_SYSTEM_BANNER=""']
-build('sysgo',[ROOT/'lib/q9rt/esp32/entry.S',SYSCALL,ROOT/'lib/q9rt/q9rt.c',ROOT/'cmds/sysgo/sysgo.c'],data=256,stack=8192,extra=session_flags)
+build('sysgo',[ROOT/'lib/q9rt/esp32/entry.S',SYSCALL,ROOT/'lib/q9rt/q9rt.c',ROOT/'cmds/sysgo/sysgo.c'],data=256,stack=8192,extra=session_flags+[f'-DQ9_DEFAULT_DISK="/{flash_name}"'])
 # Command link addresses are ELF origins only; QXR1 carries their relocations.
 next_offset=0x230000
 disk_commands=True

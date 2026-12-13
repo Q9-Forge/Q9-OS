@@ -255,7 +255,9 @@ The kernel reuses the portable allocator, module validation, directory, string
 and init-reader code in `../../core`. Device descriptors select
 separate IOMan, file-manager and driver modules; mutable state is kernel-owned.
 The initial standard paths are opened using the configured console descriptor.
-The `dd` descriptor lazily attaches RFM and DWIO on first use.
+The default disk alias `/dd` resolves to the physical device selected in Init.
+The Pi 400 uses `/sd0`. On virt, `/dw0` attaches RFM and DWIO on first use.
+Both spellings access the same volume. The host share remains `/DD`.
 
 ## Verification
 

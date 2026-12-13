@@ -161,7 +161,7 @@ with tempfile.TemporaryDirectory() as tmp:
             rows=[line.split() for line in report.splitlines()]
             return {row[-1]:int(row[-2]) for row in rows if len(row)==9 and re.fullmatch(rb'[0-9a-f]{16}',row[0])}
         expect(b'q9$ ')
-        assert command('pwd -x')==b'/dd/CMDS\r\n'
+        assert command('pwd -x')==b'/dw0/CMDS\r\n'
         if os.environ.get('Q9A_MODULE_FIXED')=='1':
             assert b'Error #000:206' in command('load growth-a')
             assert not any(name.startswith(b'growth') for name in module_links())
@@ -272,7 +272,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'echo' not in {row.split()[-1] for row in command('mdir -e').splitlines() if len(row.split())==9}
         assert b'shell:' in command('help')
         command('exit')
-        assert command('pwd -x')==b'/dd/CMDS\r\n'
+        assert command('pwd -x')==b'/dw0/CMDS\r\n'
         launched=command('sleep -s 20 &')
         sleeper=background_pid(launched)
         assert b'sleep' in {row.split()[-1] for row in command('mdir -e').splitlines() if len(row.split())==9}
