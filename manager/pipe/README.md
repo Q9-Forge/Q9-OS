@@ -16,8 +16,8 @@ German version: [README_de.md](README_de.md)
 
 | File | Content |
 |---|---|
-| `pipe_32/q9pipe.c` | shared 32-bit file manager for x86 and ESP32 |
-| `pipe_x86/`, `pipe_esp32/` | port-specific module entries and kernel calls |
+| `pipe_common/q9pipe.c` | shared 32-bit file manager for x86 and ESP32 |
+| `tools/image/x86/build_manager.sh`, `pipe_esp32/` | port-specific module entries and kernel calls |
 | `pipe_68k/q9pipe.c` | the 68k file manager in C |
 | `pipe_68k/q9pipe_68k_entry.a` | module header, entry table, kernel adapters |
 | `build.sh` | build with the QCC chain (module `build/pipeman`, owner 0.0) |
@@ -35,13 +35,12 @@ The test builds the 68k kernel, replaces `pipeman` in the reference boot file, b
 emulator and checks `echo ! grep`, `dir ! grep`, a long transfer (`dump ! count -l`) and a
 three-stage pipeline. `Q9_PIPE_REFERENCE=1` runs the same test with the reference module.
 
-## Open
+## Portable manager
 
-- The C code reads the 68k register frame and path descriptor directly; a `pipe_common/`
-  part follows when a second CPU needs the manager.
-- More than one waiting reader or writer polls with a short sleep instead of being woken.
-
-## ARM64 and portable manager
+x86, ESP32 and ARM64 use the same FIFO implementation. The service block
+binding in `pipe_common/q9pipe.c` removes each temporary job from the
+queue before sleeping. The native request binding can keep a job queued
+until completion or cancellation.
 
 ARM64 builds include a separate `pipeman.mod` file manager and `pipe.mod`
 descriptor. `pipe_common/pipe.c` owns the FIFO, names, pending operations and
@@ -102,10 +101,10 @@ Validation:
 
 ```sh
 python3 manager/pipe/tests/run_common_test.py
-python3 kernel/kernel_arm64/tests/pipe_descriptor_test.py
-python3 kernel/kernel_arm64/tests/pipe_test.py
-Q9A_MMU=identity Q9A_TEST_BUILD_DIR=kernel/kernel_arm64/build/pipe-identity \
-  python3 kernel/kernel_arm64/tests/pipe_test.py
+python3 kernel/ports/arm64/tests/pipe_descriptor_test.py
+python3 kernel/ports/arm64/tests/pipe_test.py
+Q9A_MMU=identity Q9A_TEST_BUILD_DIR=kernel/ports/arm64/build/pipe-identity \
+  python3 kernel/ports/arm64/tests/pipe_test.py
 ```
 
 The host tests use ASan/UBSan. QEMU tests exercise the real manager module,

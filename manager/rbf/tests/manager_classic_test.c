@@ -16,7 +16,7 @@ static uint32_t free_clusters(Q9RBFX_PathDesc *pd)
     for (c = 0U; c < clusters; ++c) {
         if (1U + c / 4096U != sector) {
             sector = 1U + c / 4096U;
-            assert(sec_read(pd->com.dev, sector, map) == ERR_OK);
+            assert(sec_read(pd->com.dev, sector, map) == Q9_ERR_OK);
         }
         if (!(map[(c % 4096U) / 8U] & (0x80U >> (c & 7U)))) ++count;
     }
@@ -37,7 +37,7 @@ static void append(Q9RBFX_PathDesc *pd, uint32_t from, uint32_t n)
     assert(n <= sizeof(data));
     for (i = 0U; i < n; ++i) data[i] = pattern(from + i);
     pd->file_pos = from;
-    assert(classic_write(pd, data, n, 0, &sent) == ERR_OK && sent == n);
+    assert(classic_write(pd, data, n, 0, &sent) == Q9_ERR_OK && sent == n);
 }
 
 /* Read a whole classic file through its segment list and compare it with the pattern. */
@@ -46,8 +46,8 @@ static void check_file(Q9RBFX_PathDesc *pd, const char *name, uint32_t size)
     uint8_t fd[512], sec[512];
     uint32_t pos, lsn, k;
     pd->com.name = (uint8_t *)name;
-    assert(rbf_open(pd, 0) == ERR_OK && pd->file_size == size);
-    assert(sec_read(pd->com.dev, pd->fd_lsn, fd) == ERR_OK);
+    assert(rbf_open(pd, 0) == Q9_ERR_OK && pd->file_size == size);
+    assert(sec_read(pd->com.dev, pd->fd_lsn, fd) == Q9_ERR_OK);
     assert(pd->fd_lsn % pd->dd_cluster == 0U);               /* FD at a cluster start */
     for (k = 0U; k < Q9RBF_FD_MAX_SEGS; ++k) {                /* segments start at clusters */
         uint32_t off = Q9RBF_FD_SEG_OFF + k * Q9RBF_FD_SEG_SIZE;
@@ -55,8 +55,8 @@ static void check_file(Q9RBFX_PathDesc *pd, const char *name, uint32_t size)
         assert(be24(fd, off) % pd->dd_cluster == 0U);
     }
     for (pos = 0U; pos < size; pos += 512U) {
-        assert(fd_map_sector(fd, pos / 512U, &lsn) == ERR_OK);
-        assert(sec_read(pd->com.dev, lsn, sec) == ERR_OK);
+        assert(fd_map_sector(fd, pos / 512U, &lsn) == Q9_ERR_OK);
+        assert(sec_read(pd->com.dev, lsn, sec) == Q9_ERR_OK);
         for (k = 0U; k < 512U && pos + k < size; ++k) assert(sec[k] == pattern(pos + k));
     }
     pd->com.mode = MODE_READ | MODE_WRITE;
@@ -65,7 +65,7 @@ static void check_file(Q9RBFX_PathDesc *pd, const char *name, uint32_t size)
 static void delete(Q9RBFX_PathDesc *pd, const char *name)
 {
     pd->com.name = (uint8_t *)name;
-    assert(rbf_delete(pd) == ERR_OK);
+    assert(rbf_delete(pd) == Q9_ERR_OK);
 }
 
 int main(int argc, char **argv)
@@ -80,20 +80,20 @@ int main(int argc, char **argv)
     dev.drv_static = &driver;
     pd.com.dev = &dev;
     pd.com.mode = MODE_READ | MODE_WRITE;
-    assert(read_vol_info(&dev, &pd.dd_tot, &pd.dd_map, &pd.dd_dir, &pd.disk_format,
-                         &pd.dd_cluster) == ERR_OK);
+    assert(vol_info(&dev, &pd.dd_tot, &pd.dd_map, &pd.dd_dir, &pd.disk_format,
+                         &pd.dd_cluster) == Q9_ERR_OK);
     assert(pd.disk_format == 0U && pd.dd_cluster >= 1U);
     before = free_clusters(&pd);
 
     /* a file that grows in odd pieces across sector and cluster edges */
-    make(&pd, "/dd/grow.dat", 0, ERR_OK);
+    make(&pd, "/dd/grow.dat", 0, Q9_ERR_OK);
     for (i = 0U; i < 7000U; i += 333U) append(&pd, i, i + 333U > 7000U ? 7000U - i : 333U);
     check_file(&pd, "/dd/grow.dat", 7000U);
 
     /* two files growing in turn: every new cluster is a new segment */
-    make(&pd, "/dd/a.dat", 0, ERR_OK);
+    make(&pd, "/dd/a.dat", 0, Q9_ERR_OK);
     other = pd;
-    make(&other, "/dd/b.dat", 0, ERR_OK);
+    make(&other, "/dd/b.dat", 0, Q9_ERR_OK);
     for (i = 0U; i < 12U; ++i) {
         append(&pd, a_size, 700U); a_size += 700U;
         append(&other, b_size, 300U); b_size += 300U;
@@ -102,13 +102,13 @@ int main(int argc, char **argv)
     check_file(&pd, "/dd/b.dat", b_size);
 
     /* a directory with more entries than one sector holds (16) */
-    make(&pd, "/dd/cdir", 1, ERR_OK);
+    make(&pd, "/dd/cdir", 1, Q9_ERR_OK);
     for (i = 0U; i < 40U; ++i) {
         snprintf(name, sizeof(name), "/dd/cdir/entry_%02u", i);
-        make(&pd, name, 0, ERR_OK);
+        make(&pd, name, 0, Q9_ERR_OK);
         append(&pd, 0U, i);
     }
-    make(&pd, "/dd/cdir/entry_07", 0, ERR_CEF);
+    make(&pd, "/dd/cdir/entry_07", 0, Q9_ERR_CEF);
     for (i = 0U; i < 40U; ++i) {
         snprintf(name, sizeof(name), "/dd/cdir/entry_%02u", i);
         check_file(&pd, name, i);
@@ -126,10 +126,10 @@ int main(int argc, char **argv)
     assert(free_clusters(&pd) == before);
 
     /* leave files for the independent reader and rbf check */
-    make(&pd, "/dd/keep_c.dat", 0, ERR_OK);
+    make(&pd, "/dd/keep_c.dat", 0, Q9_ERR_OK);
     append(&pd, 0U, 5000U);
-    make(&pd, "/dd/keepdir", 1, ERR_OK);
-    make(&pd, "/dd/keepdir/keep_small", 0, ERR_OK);
+    make(&pd, "/dd/keepdir", 1, Q9_ERR_OK);
+    make(&pd, "/dd/keepdir/keep_small", 0, Q9_ERR_OK);
     append(&pd, 0U, 10U);
     fclose(disk);
     printf("classic manager write, cluster size %u: OK\n", (unsigned int)pd.dd_cluster);

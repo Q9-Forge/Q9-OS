@@ -3,7 +3,7 @@
 # File:         test_x86_image.sh
 #
 # Description:  Automated QEMU smoke test for the pure Q9 x86 image (steps 1 + 2 + 3): builds the
-#               release kernel, 14 bootfile Q9 modules and RBF IDE disk.img (with /dd/CMDS/{hello,
+#               release kernel, 16 bootfile Q9 modules and RBF IDE disk.img (with /dd/CMDS/{hello,
 #               ident,date,tmode,login,tsmon} and /dd/SYS/{motd,startup,password}), boots in
 #               qemu-system-i386, drives q9sh over COM1 and verifies startup script execution,
 #               console, fork/wait, /null, /pipe pipelines, /dd RBF ops, dynamic Q$Load, ident,
@@ -40,14 +40,14 @@ mkdir -p "$work"
 
 Q9X_VARIANT=release Q9X_SYSGO_PARAMS=once sh "$here/mk_x86_image.sh" "$work"
 mkdir -p "$work/from-rbf"
-python3 "$here/extract_rbf_file.py" "$work/disk.img" /dd/q9boot "$work/from-rbf/q9boot"
+python3 "$here/../common/extract_rbf_file.py" "$work/disk.img" /dd/q9boot "$work/from-rbf/q9boot"
 
 mkfifo "$work/com1.in" "$work/com1.out"
 : > "$work/serial.log"
 cat "$work/com1.out" > "$work/serial.log" &
 reader_pid=$!
 
-qemu-system-i386 -machine pc -cpu qemu32 -m 64 \
+qemu-system-i386 -machine pc -cpu qemu32 -m 64 -rtc base=2025-01-02T03:04:05 \
     -kernel "$work/q9boot.elf" -initrd "$work/from-rbf/q9boot" \
     -drive "file=$work/disk.img,format=raw,if=ide,index=0,snapshot=on" \
     -display none -serial "pipe:$work/com1" -no-reboot &
@@ -161,7 +161,7 @@ check() {
 # Step 1 checks (21)
 check "kernel banner"                           "Q9-OS x86 kernel"
 check "init module loaded"                      "Q9X: init module: Q9-OS x86 pure Q9 system"
-check "ioman_x86 started"                       "Q9X: system module 'ioman' started"
+check "ioman started"                       "Q9X: system module 'ioman' started"
 check "sysgo started as process 2"              "Q9X: starting 'sysgo' as process 2"
 check "q9sh interactive banner"                 "Q9-OS/x86 q9sh ready"
 check "q9sh built-in ver"                       "Q9-OS q9sh (shared shell)"

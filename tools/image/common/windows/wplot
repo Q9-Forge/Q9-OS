@@ -1,0 +1,12 @@
+display 1b 20 08 00 00 28 18 0f 00 00 1b 35 00 <>/w1
+display 1b 40 00 08 00 08 1b 32 0b 1b 48 01 37 00 b7 <>/w1
+display 02 23 23 1b 32 0f 1b 3d 01 <>/w1
+echo Q9 GRAPHICS <>/w1
+display 1b 3d 00 1b 3f 01 02 23 25 1b 32 0e <>/w1
+echo Text and drawing on one surface <>/w1
+display 1b 3f 00 1b 40 00 a0 00 70 1b 32 03 1b 54 00 6a 00 30 <>/w1
+display 1b 32 0b 1b 51 00 6a 00 30 1b 32 0e 1b 53 00 20 <>/w1
+display 1b 32 0f 1b 50 00 20 1b 40 00 20 00 70 1b 2f 03 1b 44 01 20 00 70 1b 2f 00 <>/w1
+display 1b 3c 01 02 2e 2b <>/w1
+echo WINMAN <>/w1
+display 1b 3c 00 02 20 35 <>/w1

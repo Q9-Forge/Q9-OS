@@ -1,0 +1,4 @@
+q9k_bootinfo q9k_main q9k_fmt q9k_trap
+q9k_proc q9k_sched q9k_syscall
+q9k_svc q9k_task q9k_sysmod q9k_irqtab q9k_event
+q9k_lock q9k_info q9k_mdnode q9k_load q9k_alarm q9k_sema q9k_debug

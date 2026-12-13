@@ -70,15 +70,18 @@ driver/usb/
     device.c            Pi DWC2 device-controller integration
 ```
 
-Names can be adjusted to follow nearby project conventions, but the ownership boundaries should remain. In particular, `kernel_common` is for kernel code shared across CPU ports, not USB class or controller code.
+Names can be adjusted to follow nearby project conventions, but the ownership boundaries should remain. In particular, `kernel/core` is for kernel code shared across CPU ports, not USB class or controller code.
 
 ## Current implementation and gaps
 
-The current Pi 400 build in `kernel/kernel_arm64/tools_build_drivers.py` compiles `driver/usb/host/bus.c`, `host/keyboard.c`, `xhci/xhci.c`, and `pi400/keyboard.c` together into the `usbhost` driver module. The host bus currently enumerates USB2 devices/hubs and handles boot keyboards; it does not expose a general interface-claim service or a mass-storage class driver.
+The current Pi 400 build in `kernel/ports/arm64/tools_build_drivers.py` compiles `driver/usb/host/bus.c`, `host/keyboard.c`, `xhci/xhci.c`, and `pi400/keyboard.c` together into the `usbhost` driver module. The host bus currently enumerates USB2 devices/hubs and handles boot keyboards and boot mice with separate event queues; it does not expose a general interface-claim service or a mass-storage class driver.
 
-The Pi 400's `/term` descriptor binds `usbhost` as console input, `vidpi` as output, `usbdev` as a CDC mirror, and `maintpi` as control. Its `/dd` descriptor currently binds `fatfm` to the SD-card driver `sdpi`. There is no USB disk descriptor or USB MSC driver yet.
+The Pi 400's `/term` descriptor binds `usbhost` as console input, `vidpi` as output, `usbdev` as the maintenance transport, and `maintpi` as control. The separate `/t0` descriptor binds USB CDC for serial input and output; `/dd/startup` starts a second `q9sh` there, independently of the HDMI/keyboard shell. Its `/dd` descriptor binds `fatfm` to the SD-card driver `sdpi`. There is no USB disk descriptor or USB MSC driver yet.
 
-`driver/usb/host/console.c` and `host/console.h` currently have no references from the Pi build or other source. Do not treat that unused shim as the future bus/class interface; either replace it with the real host-service contract when implementing the split or remove it.
+The PC builds the same bus, HID and xHCI sources with [its PCI binding](pc_x86/usbpc.c) as `usbpc`.
+The [host test](tests/host_test.c) exercises the
+[console adapter](host/console.c). Neither production image links that adapter.
+
 
 ## Implementation order
 
@@ -90,9 +93,9 @@ The Pi 400's `/term` descriptor binds `usbhost` as console input, `vidpi` as out
 
 ## Existing references
 
-- Pi 400 console bindings: `kernel/kernel_arm64/pi400/native/term.json`
-- Pi 400 SD/FAT block binding: `kernel/kernel_arm64/pi400/native/dd.json`
-- Pi 400 USB module build composition: `kernel/kernel_arm64/tools_build_drivers.py`
-- Native block operations and USB service ABI: `kernel/kernel_arm64/drivers/native.h`
-- ARM64 block descriptor format: `kernel/kernel_arm64/device_descriptor.py`
-- x86 RBF/ATA pairing: `driver/rbf/ata_x86/` and `manager/rbf/rbf_32/`
+- Pi 400 console bindings: `kernel/ports/arm64/pi400/native/term.json`
+- Pi 400 SD/FAT block binding: `kernel/ports/arm64/pi400/native/dd.json`
+- Pi 400 USB module build composition: `kernel/ports/arm64/tools_build_drivers.py`
+- Native block operations and USB service ABI: `include/q9driver.h`
+- ARM64 block descriptor format: `tools/q9build/device_descriptor.py`
+- x86 RBF/ATA pairing: `driver/block/ata/` and `manager/rbf/rbf_common/`

@@ -1,0 +1,2 @@
+# Q9 startup scripts use carriage returns, including the final terminator.
+startup -text whitespace=cr-at-eol

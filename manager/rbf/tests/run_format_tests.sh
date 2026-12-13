@@ -15,16 +15,16 @@ python3 -c 'import pathlib,sys; pathlib.Path(sys.argv[1]).write_bytes(bytes(rang
 "$tool" create "$tmp/classic.img" --size 2M --sector-size 512 --format os9-68k --tree "$tmp/tree"
 "$cc" -std=c11 -Wall -Wextra -Werror "$here/../common/rbf_format.c" "$here/format_test.c" -o "$tmp/format-test"
 "$tmp/format-test"
-"$cc" -std=c11 -Wall -Wextra -Werror -I"$root/include" -I"$root/kernel/kernel_x86" -I"$root/kernel/kernel_common" \
+"$cc" -std=c11 -Wall -Wextra -Werror -I"$root/include" -I"$root/kernel/paramblock" \
     "$here/manager_read_test.c" "$here/../common/rbf_format.c" -o "$tmp/manager-test"
 "$tmp/manager-test" "$tmp/os9000.img" os9000
 "$tmp/manager-test" "$tmp/classic.img" classic
 
-"$cc" -std=c11 -Wall -Wextra -Werror -I"$root/include" -I"$root/kernel/kernel_x86" -I"$root/kernel/kernel_common" \
+"$cc" -std=c11 -Wall -Wextra -Werror -I"$root/include" -I"$root/kernel/paramblock" \
     "$here/manager_write_test.c" "$here/../common/rbf_format.c" -o "$tmp/write-test"
 "$tmp/write-test" "$tmp/os9000.img"
 
-"$cc" -std=c11 -Wall -Wextra -Werror -I"$root/include" -I"$root/kernel/kernel_x86" -I"$root/kernel/kernel_common" \
+"$cc" -std=c11 -Wall -Wextra -Werror -I"$root/include" -I"$root/kernel/paramblock" \
     "$here/manager_fs_test.c" "$here/../common/rbf_format.c" -o "$tmp/fs-test"
 "$tool" create "$tmp/fs.img" --size 8M --format os9000-x86 --tree "$tmp/tree"
 "$tmp/fs-test" "$tmp/fs.img"
@@ -50,7 +50,7 @@ PY
 
 
 # classic volumes written by the manager, cluster size 1, 2 and 3 (sparse 300 and 600 MiB images)
-"$cc" -std=c11 -Wall -Wextra -Werror -I"$root/include" -I"$root/kernel/kernel_x86" -I"$root/kernel/kernel_common" \
+"$cc" -std=c11 -Wall -Wextra -Werror -I"$root/include" -I"$root/kernel/paramblock" \
     "$here/manager_classic_test.c" "$here/../common/rbf_format.c" -o "$tmp/classic-test"
 for size in 2M 300M 600M; do
     "$tool" create "$tmp/c$size.img" --size "$size" --sector-size 512 --format os9-68k --tree "$tmp/tree"

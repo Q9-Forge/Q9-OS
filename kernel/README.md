@@ -1,17 +1,29 @@
 # Q9 kernel
 
-German version: [README_de.md](README_de.md)
+[Deutsch](README_de.md)
 
-Kernel of the Q9-System for several CPUs, with as much shared C code as possible.
+All four modern ports compile [core/sources.txt](core/sources.txt). Put portable
+policy in [core/](core/README.md), including module validation, memory allocation
+and shared services. Each pair of ports shares its process and syscall implementation.
 
-| Directory | Content | State |
+| Calling convention | Kernel implementation | CPU and board support |
 |---|---|---|
-| `kernel_x86/` | Q9 kernel for 32-bit x86 | present, see [`kernel_x86/README.md`](kernel_x86/README.md) |
-| `kernel_esp32/` | Q9 kernel for Espressif ESP32 | present, shares the 32-bit core with x86 |
-| `kernel_68k/` | Q9 kernel for 68k | present, see [`kernel_68k/README.md`](kernel_68k/README.md) |
-| `kernel_arm64/` | ARM64 port for QEMU virt | EL0 shell, modules and preemptive processes; [scope and commands](kernel_arm64/README.md) |
-| `kernel_common/` | shared kernel implementations and the 32-bit x86/ESP32 core | boot handoff, coldstart, process/trap/service core, managers, module loading; ARM64 uses the portable subset |
-| `docs/` | architecture and internal ABI | [`docs/kernel_architecture.md`](docs/kernel_architecture.md) (draft) |
+| 32-bit parameter blocks | [paramblock/](paramblock/sources.txt) | [x86](ports/x86/README.md) and [ESP32](ports/esp32/README.md) |
+| 64-bit native registers | [native/](native/) | [ARM64](ports/arm64/README.md) and [RV64](ports/riscv64/README.md) |
+
+Keep startup, trap entry, CPU context and board initialization under `ports/`.
+The [68K kernel](kernel_68k/README.md) retains its own implementation.
+Host-side module builders live in [tools/q9build](../tools/q9build/).
+User programs use [lib/q9rt](../lib/q9rt/README.md).
+
+[Kernel architecture](docs/kernel_architecture.md) describes the internal interfaces.
+Run the shared checks from the repository root.
+
+```sh
+sh kernel/tests/run_services.sh
+python3 kernel/tests/module_format_test.py
+sh kernel/ports/x86/tests/build_host_tests.sh
+```
 
 ## Rules
 
@@ -19,6 +31,3 @@ Kernel of the Q9-System for several CPUs, with as much shared C code as possible
 - Comments and documents speak of the Q9-System. Names of services and errors: `Q$Name` /
   `QErr$Name` in text, `Q9_SVC_…`, `Q9_IO_…`, `Q9_ERR_…` in code; the numbers are fixed by the
   Q9 interface so that existing programs run.
-- Shared behavior goes to `kernel_common/`; CPU mechanisms and frame layouts stay in port adapters.
-  The x86 and ESP32 builds select `q9_port.h` explicitly. What moves to `kernel_common/` follows the open decisions in
-  [`docs/kernel_architecture.md`](docs/kernel_architecture.md), section 21.

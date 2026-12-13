@@ -31,6 +31,7 @@ if [ -z "$Q9SDK" ]; then
     exit 1
 fi
 Q9CMDS=${Q9CMDS:-$Q9SDK/DEVTOOLS/MACOS_ARM64/BIN}
+tools=${Q9_TOOLS_ROOT:-${Q9_TOOLS:-"$here/../../Q9-Tools"}}
 LIBS=$Q9SDK/Q9/68k/LIBS
 DEFS=$Q9SDK/Q9/68k/DEFS/QCC
 OUT=${OUT:-$here/build}
@@ -39,7 +40,7 @@ mkdir -p "$OUT"
 
 # compile <source> <name> [qir68k option] [define]: C source to relocatable file $OUT/<name>.r
 compile() {
-    "$Q9CMDS/qcpp" ${4:+-D$4} -I"$DEFS" -I"$here/lib" "$1" "$OUT/$2.i"
+    "$Q9CMDS/qcpp" ${4:+-D$4} -I"$DEFS" -I"$here/../lib/q9rt" "$1" "$OUT/$2.i"
     "$Q9CMDS/qcir" "@$OUT/$2.i" > "$OUT/$2.ir"
     "$Q9CMDS/qir68k" "$OUT/$2.ir" "$OUT/$2.s68" -native -remotedata $3
     "$Q9CMDS/qo68k" "$OUT/$2.s68" "$OUT/$2_o.s68"
@@ -56,20 +57,20 @@ program() {
     echo "program: $OUT/$1 ($(wc -c < "$OUT/$1" | tr -d ' ') bytes)"
 }
 
-"$Q9CMDS/qr68k" "$here/lib/q9os_68k.a" "$OUT/q9os.r"
-compile "$here/lib/q9param.c" q9param -part
+"$Q9CMDS/qr68k" "$here/../lib/q9rt/68k/q9os_68k.a" "$OUT/q9os.r"
+compile "$here/../lib/q9rt/q9param.c" q9param -part
 
 progs=${*:-"sysgo q9sh tsmon login su tmode xmode mkdatmod"}
 for p in $progs; do
     case $p in
-        sysgo)    program sysgo    "$here/sysgo/sysgo.c"       ""       1 ;;
+        sysgo)    program sysgo    "$here/sysgo/68k/sysgo.c"       ""       1 ;;
         q9sh)     program q9sh     "$here/q9sh/q9sh.c"         ""       1 ;;
-        tsmon)    program tsmon    "$here/tsmon/tsmon.c" ;;
-        login)    program login    "$here/login/login.c"       ""       1 ;;
-        su)       program su       "$here/login/login.c"       Q9_SU    1 ;;
-        tmode)    program tmode    "$here/tmode/tmode.c" ;;
-        xmode)    program xmode    "$here/tmode/tmode.c"       Q9_XMODE ;;
-        mkdatmod) program mkdatmod "$here/mkdatmod/mkdatmod.c" ;;
+        tsmon)    program tsmon    "$here/tsmon/68k/tsmon.c" ;;
+        login)    program login    "$here/login/68k/login.c"       ""       1 ;;
+        su)       program su       "$here/login/68k/login.c"       Q9_SU    1 ;;
+        tmode)    program tmode    "$tools/SYSTEM/tmode/68k/tmode.c" ;;
+        xmode)    program xmode    "$tools/SYSTEM/tmode/68k/tmode.c"       Q9_XMODE ;;
+        mkdatmod) program mkdatmod "$tools/SYSTEM/mkdatmod/mkdatmod.c" ;;
         *)        echo "unknown program: $p" >&2; exit 1 ;;
     esac
 done

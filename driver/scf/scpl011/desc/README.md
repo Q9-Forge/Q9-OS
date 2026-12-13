@@ -46,6 +46,6 @@ Descriptor-only name changes do not implicitly change init.
 The boot tests prove this with a renamed `/tty0` console.
 
 ```sh
-python3 kernel/kernel_arm64/tests/descriptor_test.py
-python3 kernel/kernel_arm64/tests/boot_validation_test.py
+python3 kernel/ports/arm64/tests/descriptor_test.py
+python3 kernel/ports/arm64/tests/boot_validation_test.py
 ```

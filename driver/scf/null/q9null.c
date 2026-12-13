@@ -1,52 +1,30 @@
-//-------------------------------------------------------------------------------------------------
-// File:         q9null.c
-//
-// Description:  Null driver of the Q9-System (module null): the device behind pipes and /nil. Reads
-//               end at once, writes are accepted and discarded. Entered through
-//               q9null_68k_entry.a as q9null_entry().
-// Owner:        cla / afoe
-// Version:      0.10
-//
-// This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
-//
-// Edition History
-//---------+-----+--------------------------------------------------------------------------+------
-// Date    | Ver.| Description                                                              | By
-//---------+-----+--------------------------------------------------------------------------+------
-// 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
-//---------+-----+--------------------------------------------------------------------------+------
+/* Character sink. Reading or querying readiness reports end of file. */
+#include "../../../include/q9char.h"
 
-#define Q9_ERR_EOF      211         // end of file
-#define Q9_ERR_UNKSVC   208         // unknown status code
-
-// Driver entry numbers (q9null_68k_entry.a)
-#define OP_INIT         0
-#define OP_READ         1
-#define OP_WRITE        2
-#define OP_GETSTAT      3
-#define OP_SETSTAT      4
-#define OP_TERM         5
-
-#define SS_OPT          0           // status code: path options
-
-//-------------------------------------------------------------------------------------------------
-// Function:     q9null_entry
-// Description:  Driver entry: Read reports end of file, GetStat/SetStat accept only SS_OPT,
-//               everything else succeeds.
-// Parameter:    long op                          entry number (OP_*)
-//               long code                        status code for GetStat/SetStat
-// Return:       long                             0, or the negated error number
-//-------------------------------------------------------------------------------------------------
-long q9null_entry(long op, long code)
+static int read_byte(void *state)
 {
-    if (op == OP_READ) {
-        return -(long)Q9_ERR_EOF;
-    }
-    if (op == OP_GETSTAT || op == OP_SETSTAT) {
-        if ((code & 0xffff) == SS_OPT) {
-            return 0;
-        }
-        return -(long)Q9_ERR_UNKSVC;
-    }
+    (void)state;
+    return Q9A_IO_EOF;
+}
+
+static int control(void *state, uint32_t op)
+{
+    return op == Q9A_SS_READY ? read_byte(state) : -208;
+}
+
+static void write_byte(void *state, unsigned char byte)
+{
+    (void)state;
+    (void)byte;
+}
+
+int q9_null_start(void *ctx, size_t size, const struct q9a_device_config *config,
+                  struct q9a_char_ops *ops, const struct q9a_device_environment *env)
+{
+    (void)size;
+    (void)config;
+    (void)env;
+    if (!ops) return -225;
+    *ops = (struct q9a_char_ops){Q9A_IO_ABI, ctx, read_byte, write_byte, control, 0, 0};
     return 0;
 }

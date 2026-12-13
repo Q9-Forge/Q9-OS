@@ -577,7 +577,7 @@ static long setup(struct rbf_ctx *c, u32 *root)
         return e;
     }
     ssz = L(pd + PD_BUF);
-    // OS-9000 volumes have another layout; the 32-bit file manager (rbf_32) reads them
+    // OS-9000 volumes have another layout; the 32-bit file manager (rbf_common) reads them
     if (L(ssz) == OS9K_SYNC) {
         return Q9_ERR_BTYP;
     }

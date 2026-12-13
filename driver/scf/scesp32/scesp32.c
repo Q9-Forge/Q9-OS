@@ -1,11 +1,31 @@
-/* UART0 byte driver. Line editing and Q9 path semantics stay in existing SCF. */
-#include "q9scfdrv.h"
+/* UART0 byte driver. Line editing and path semantics stay in SCF. */
+#include "q9char.h"
 #define REG(a) (*(volatile uint32_t *)(uintptr_t)(a))
-static uint32_t init(void *s,Q9_DevList *d) { (void)s;return (uintptr_t)d->port==0x3ff40000U?0:0xe1; }
-static uint32_t term(void *s,Q9_DevList *d) { (void)s;(void)d;return 0; }
-static int32_t ready(void *s,Q9_DevList *d) { (void)s;return REG((uintptr_t)d->port+0x1c)&255; }
-static int32_t read_byte(void *s,Q9_DevList *d) { return ready(s,d)?(int32_t)(REG((uintptr_t)d->port)&255):Q9_SCFDRV_AGAIN; }
-static uint32_t write_byte(void *s,Q9_DevList *d,uint8_t c)
-{ (void)s;while(((REG((uintptr_t)d->port+0x1c)>>16)&255)>=126){} REG((uintptr_t)d->port)=c;return 0; }
-uint32_t mod_entry(Q9_ScfDrvDispatch *s)
-{ s->magic=Q9_SCFDRV_MAGIC;s->init=init;s->term=term;s->read_byte=read_byte;s->write_byte=write_byte;s->ready_count=ready;return 0; }
+
+static int control(void *port, uint32_t op)
+{
+    return op == Q9A_SS_READY ? (int)(REG((uintptr_t)port + 0x1c) & 255) : -208;
+}
+
+static int read_byte(void *port)
+{
+    return control(port, Q9A_SS_READY) ? (int)(REG(port) & 255) : Q9A_IO_AGAIN;
+}
+
+static void write_byte(void *port, unsigned char byte)
+{
+    while (((REG((uintptr_t)port + 0x1c) >> 16) & 255) >= 126) {}
+    REG(port) = byte;
+}
+
+int q9_esp_uart_start(void *ctx, size_t size, const struct q9a_device_config *config,
+                      struct q9a_char_ops *ops, const struct q9a_device_environment *env)
+{
+    (void)ctx;
+    (void)size;
+    (void)env;
+    if (!config || !ops || config->port != 0x3ff40000U) return -225;
+    *ops = (struct q9a_char_ops){Q9A_IO_ABI, (void *)(uintptr_t)config->port,
+                                read_byte, write_byte, control, 0, 0};
+    return 0;
+}

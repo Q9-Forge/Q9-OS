@@ -1,0 +1,6 @@
+iniz -k w2
+window /w1 vertical
+echo Left pane - Alt-F1 <>/w1
+echo Right pane - Alt-F2 <>/w2
+window /w1 size <>/w1
+window /w2 size <>/w2

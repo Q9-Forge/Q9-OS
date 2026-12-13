@@ -1,7 +1,9 @@
 /* Pi 400 VL805 keyboard backend. Hardware testing is required for this profile. */
 #include "pcie.h"
+#include "pi400/native/memory_layout.h"
 #include "../xhci/xhci.h"
-#include "drivers/native.h"
+#include "../xhci/dma_pool.h"
+#include "../../../include/q9driver.h"
 static struct q9a_driver_services services;
 static void q9_pi_video_put(unsigned char c) { if(services.diagnostic) services.diagnostic(c); }
 static int q9_pi_vl805_reset(void)
@@ -12,10 +14,10 @@ static int q9_pi_vl805_reset(void)
 static struct q9_xhci controller;
 static struct q9_usb_bus bus;
 /* Dedicated DMA ownership: retained allocations cannot corrupt the process heap. */
-#define DMA_BYTES (256U*1024U)
-#define DMA_UNIT 64U
-static unsigned char dma[DMA_BYTES] __attribute__((aligned(4096)));
-static unsigned char used[DMA_BYTES/DMA_UNIT];
+#define DMA_BYTES Q9_PI_XHCI_BYTES
+static unsigned char local_dma[DMA_BYTES] __attribute__((aligned(4096)));
+static unsigned char *dma;
+static unsigned char used[DMA_BYTES/Q9_DMA_UNIT];
 static uint64_t frequency;
 static unsigned int ready,last_keys,last_errors;
 static void text(const char *s) { while(*s) q9_pi_video_put((unsigned char)*s++); }
@@ -61,34 +63,25 @@ static uint32_t hc_read(void *ctx,unsigned int off)
 static void hc_write(void *ctx,unsigned int off,uint32_t value)
 { (void)ctx;if(off<0x100000) write32(Q9_PI_XHCI_CPU,off,value); }
 static int firmware(void *ctx) { (void)ctx;return q9_pi_vl805_reset(); }
-static void *allocate(void *ctx,size_t size,size_t alignment,uint64_t *address)
+static struct q9_dma_pool dma_pool(void)
+{
+    return (struct q9_dma_pool){dma, used, DMA_BYTES, Q9_PI_DMA_LIMIT};
+}
+static void *allocate(void *ctx, size_t size, size_t alignment, uint64_t *address)
 {
     (void)ctx;
-    if(!size || size>DMA_BYTES || !alignment || (alignment&(alignment-1))) return 0;
-    if(alignment<DMA_UNIT) alignment=DMA_UNIT;
-    size_t count=(size+DMA_UNIT-1)/DMA_UNIT;
-    for(size_t i=0;i<=sizeof(used)-count;i++) {
-        uintptr_t p=(uintptr_t)&dma[i*DMA_UNIT];
-        if(p&(alignment-1)) continue;
-        size_t j=0;while(j<count && !used[i+j]) j++;
-        if(j!=count) { i+=j;continue; }
-        if(p>=Q9_PI_DMA_LIMIT || size>Q9_PI_DMA_LIMIT-p) return 0;
-        for(j=0;j<count;j++) used[i+j]=1;
-        *address=p;return (void *)p;
-    }
-    return 0;
+    return q9_dma_allocate(dma_pool(), size, alignment, address);
 }
-static void release(void *ctx,void *ptr,size_t size)
+static void release(void *ctx, void *ptr, size_t size)
 {
-    (void)ctx;uintptr_t base=(uintptr_t)dma,p=(uintptr_t)ptr;
-    if(p<base || p-base>=DMA_BYTES || (p-base)%DMA_UNIT || !size || size>DMA_BYTES-(p-base)) return;
-    size_t first=(p-base)/DMA_UNIT,count=(size+DMA_UNIT-1)/DMA_UNIT;
-    for(size_t i=0;i<count;i++) used[first+i]=0;
+    (void)ctx;
+    q9_dma_release(dma_pool(), ptr, size);
 }
+
 static void sync_dma(void *ctx,void *ptr,size_t size,int to_device)
 {
     (void)ctx;(void)ptr;(void)size;(void)to_device;
-    /* This native profile requires MMU and data cache off; check before enabling DMA. */
+    /* Rings and payloads are uncached. Order all accesses across ownership changes. */
     __asm__ volatile("dsb sy":::"memory");
 }
 void q9_pi_keyboard_init(void)
@@ -97,7 +90,9 @@ void q9_pi_keyboard_init(void)
     uint64_t control;
     __asm__ volatile("mrs %0,cntfrq_el0":"=r"(frequency));
     __asm__ volatile("mrs %0,sctlr_el1":"=r"(control));
-    if(frequency<1000 || (control&5)) { report(0,"Keyboard unsupported CPU state",(uint32_t)control);return; }
+    if(frequency<1000 || (control&5)==4) { report(0,"Keyboard unsupported CPU state",(uint32_t)control);return; }
+    dma=(control&1)?(unsigned char *)(uintptr_t)Q9_PI_XHCI_POOL:local_dma;
+    for(unsigned i=0;i<DMA_BYTES;++i) dma[i]=0;
     const struct q9_pi_pcie_ops pci={0,pci_read,pci_write,delay,firmware,diagnostic};
     int status=q9_pi_pcie_start(&pci);
     if(status) { report(0,"Keyboard PCIe failure",(uint32_t)-status);return; }
@@ -117,6 +112,7 @@ void q9_pi_keyboard_init(void)
     for(unsigned int port=0;port<controller.ports;port++)
         diagnostic(0,"USB root port status",hc_read(0,controller.operational+0x400+port*16));
     if(q9_usb_init(&bus,&hc)) { (void)q9_xhci_shutdown(&controller);return; }
+    bus.window_keys=1;
     ready=1;
 }
 int q9_pi_keyboard_getchar(void)
@@ -147,6 +143,7 @@ int64_t q9a_driver_dispatch(void *data,uint64_t operation,uintptr_t a,uintptr_t 
         services=*(const struct q9a_driver_services *)a;
         if(!services.mailbox) return -1;
         q9_pi_keyboard_init();return ready?0:-1;
+    case Q9D_MOUSE: return ready?q9_usb_mouse_event(&bus):-1;
     case Q9D_READ: return q9_pi_keyboard_getchar();
     case Q9D_STOP: return q9_pi_keyboard_stop();
     default:return -1;

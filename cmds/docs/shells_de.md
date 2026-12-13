@@ -1,14 +1,15 @@
-# Shells: q9sh, bash und die Startparameter
+# Shells und Startparameter auf dem 68K
 
-Englische Fassung: [shells.md](shells.md)
+[English](shells.md)
 
-Das Q9-System startet mit zwei Shells:
+Alle Plattformen verwenden [q9sh](../q9sh/q9sh.c). Die folgenden Angaben
+zum Parameterblock, zu Bash und zur Wahl der Konsolen-Shell gelten für
+das [68K-Minimalabbild](../../tools/image/README_de.md).
 
-- **q9sh** (`cmds/q9sh/`): unsere Shell für Prozedurdateien (`*`-Kommentare, `!` als Pipe,
-  eingebaute Befehle `chd`/`chx`). Führt `SYS/startup` in dieser Schreibweise und jede
-  Prozedurdatei aus.
-- **bash 1.12**: der fremde 68k-Port von GNU bash 1.12 (N. Berzen, 1993, GPL), nur als
-  Binärmodul in Q9-Tools (`System/bash_v1.12.10/bash`), unverändert. Konto- und Konsolen-Shell.
+- **q9sh** liest Prozedurdateien mit `*` als Kommentarzeichen und `!` als Pipe.
+- **Bash 1.12** ist ein optionales Binärmodul (68K-Port von N. Berzen, 1993, GPL).
+  Beim Erstellen des Abbilds legt `Q9_BASH` den Modulpfad fest.
+  Mit `Q9_BASH=none` bleibt q9sh die Konsolen-Shell.
 
 ## Parameterblock für Programme (argv-Block)
 
@@ -16,7 +17,7 @@ Das Q9-System startet mit zwei Shells:
 qclib) lesen nur die Kommandozeile bis zum ersten NUL oder CR. bash startet nur mit dem
 **argv-Block** richtig; die reine Kommandozeilenform ist in diesem Port defekt und endet sofort
 mit einer Stacküberlauf-Meldung (auf anderen Kerneln genauso). `q9_mkparam()` in
-`cmds/lib/q9param.c` baut den Block; login, su, sysgo und q9sh starten ihre Kinder damit.
+`lib/q9rt/q9param.c` baut den Block; login, su, sysgo und q9sh starten ihre Kinder damit.
 
 Der Block hat gerade Länge und endet mit einem Null-Langwort. Offsets gelten relativ zum
 Blockanfang (A5 beim Programmstart):
@@ -53,7 +54,7 @@ Image braucht dafür den Deskriptor `nil` (SCF auf dem Null-Treiber).
 
 ## sysgo: welche Shell
 
-sysgo (`cmds/sysgo/`) prüft, ob das Modul `bash` im Speicher oder im Ausführungsverzeichnis
+sysgo (`cmds/sysgo/68k/`) prüft, ob das Modul `bash` im Speicher oder im Ausführungsverzeichnis
 liegt:
 
 - `SYS/startup` läuft über bash, wenn das erste Zeichen `#` ist, sonst über q9sh (als
@@ -95,7 +96,5 @@ ausgewertet.
 
 ## Testskripte
 
-`cmds/q9sh/tests/scripts/` enthält Prozedurdateien und ein bash-Skript, die Umleitungen,
-Abbruchverhalten (`-x`/`-nx`), Vererbung der Umgebung, `profile` und ein startup in
-Prozedurdatei-Schreibweise prüfen. Das Prüfprogramm, das sie in ein Image nach `/dd/SCR`
-kopiert, kommt mit den Image-Werkzeugen.
+Die [Testanleitung](../q9sh/tests/scripts/README_de.md) beschreibt die
+Voraussetzungen und den Aufruf des 68K-Shelltests.

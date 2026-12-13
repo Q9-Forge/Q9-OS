@@ -78,7 +78,7 @@ die byteweise gleich sind, bis auf gleich lange Textänderungen (englische Meldu
 - **Textänderungen:** einige Ausgaben des Kernels und der Testprogramme sind jetzt englisch (z. B.
   „Hello from Q9-OS“, die Meldungen und Namen `Q$...` von `trace`); Skripte außerhalb dieses Ordners,
   die nach den alten Texten suchen, müssen angepasst werden.
-- **Kandidaten für `kernel_common/`** (Teile mit x86-Gegenstück; wird gemeinsam entschieden, bis dahin
+- **Kandidaten für `core/`** (Teile mit x86-Gegenstück; wird gemeinsam entschieden, bis dahin
   bleiben sie hier):
 
 | 68k-Teil | Aufgabe | x86-Gegenstück |

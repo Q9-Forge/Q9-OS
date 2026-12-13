@@ -1,0 +1,11 @@
+iniz -k w2 w3 w4
+window /w1 grid
+window /w1 0 0 80 32
+echo Back window - select with Alt-F1 <>/w1
+window /w2 24 8 80 32
+echo Middle window - select with Alt-F2 <>/w2
+window /w3 48 16 80 32
+echo Front window - select with Alt-F3 <>/w3
+window /w4 84 1 42 12
+echo Alt-G restores the grid <>/w4
+window /w3 select

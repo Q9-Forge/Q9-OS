@@ -25,8 +25,8 @@
 #ifndef __ASSEMBLER__
 #include <stddef.h>
 #include <stdint.h>
-#include "q9io_x86.h"
-#include "q9fman_x86.h"
+#include "q9io_32.h"
+#include "q9fman_32.h"
 #include "q9scfdrv.h"
 
 #pragma GCC visibility push(hidden)

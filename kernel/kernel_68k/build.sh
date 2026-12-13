@@ -114,7 +114,7 @@ if [ -f "$SRCDIR/tools/setsys_table.py" ] && [ -f "$SRCDIR/docs/KERNEL_SETSYS_VA
         echo "== BUILD ABORTED: Q\$SetSys variables (docs/KERNEL_SETSYS_VARIABLES.md) =="; exit 1; }
 fi
 
-cp "$SRCDIR/../kernel_common/boot_memory.h" q9_boot_memory.h
+cp "$SRCDIR/../core/boot_memory.h" q9_boot_memory.h
 cp "$SRCDIR"/q9m68k_entry.a "$SRCDIR"/q9m68k_*.c "$SRCDIR"/q9m68k_*.h .
 
 source "$MWOS_DIR/tools/macos/env/os9-toolchain.sh"

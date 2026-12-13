@@ -33,11 +33,11 @@ OUT=${OUT:-$here/build}
 mkdir -p "$OUT"
 
 # C part (-part: no module header, it comes from the entry file)
-"$Q9CMDS/qcpp" "$here/q9null.c" "$OUT/q9null.i"
+"$Q9CMDS/qcpp" "$here/68k/q9null.c" "$OUT/q9null.i"
 "$Q9CMDS/qcir" "@$OUT/q9null.i" > "$OUT/q9null.ir"
 "$Q9CMDS/qir68k" "$OUT/q9null.ir" "$OUT/q9null.s68" -native -part
 "$Q9CMDS/qo68k" "$OUT/q9null.s68" "$OUT/q9null_o.s68"
 "$Q9CMDS/qr68k" "$OUT/q9null_o.s68" "$OUT/q9null.r"
-"$Q9CMDS/qr68k" "$here/q9null_68k_entry.a" "$OUT/q9null_68k_entry.r"
+"$Q9CMDS/qr68k" "$here/68k/q9null_68k_entry.a" "$OUT/q9null_68k_entry.r"
 "$Q9CMDS/ql68k" "$OUT/q9null_68k_entry.r" "$OUT/q9null.r" -O="$OUT/null" -n=null -gu=0.0
 echo "module: $OUT/null ($(wc -c < "$OUT/null" | tr -d ' ') bytes)"

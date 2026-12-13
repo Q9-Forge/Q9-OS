@@ -1,0 +1,5 @@
+window /w1 128
+display 1b 32 0f 1b 33 00 0c <>/w1
+echo Full screen - 128 columns <>/w1
+window /w1 size <>/w1
+echo Alt-G returns to the grid <>/w1

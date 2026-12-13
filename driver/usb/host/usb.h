@@ -33,7 +33,11 @@ struct q9_usb_keyboard {
  uint8_t interface,endpoint,previous[8],report[8],repeat_key,modifiers,locks;
  unsigned int pending;uint32_t repeat_at;
 };
+struct q9_usb_mouse {
+ uint8_t interface,endpoint,report[8],length,pending,buttons;
+};
 struct q9_usb_device {
+ struct q9_usb_mouse mouse;
  unsigned int active,handle,parent,port,speed,hub_ports;
  uint16_t vendor,product;
  unsigned int keyboards;struct q9_usb_keyboard keyboard[Q9_USB_INTERFACES];
@@ -41,11 +45,15 @@ struct q9_usb_device {
 struct q9_usb_bus {
  struct q9_usb_controller hc;
  struct q9_usb_device devices[Q9_USB_DEVICES];
- unsigned char queue[Q9_USB_QUEUE];unsigned int head,tail,dropped;
+ unsigned window_keys;uint16_t queue[Q9_USB_QUEUE];unsigned int head,tail,dropped;
+ uint64_t motion[32];
+ unsigned motion_in,motion_out,mice;
  uint32_t next_scan;unsigned int polling,errors;
 };
 int q9_usb_init(struct q9_usb_bus *,const struct q9_usb_controller *);
 void q9_usb_poll(struct q9_usb_bus *);
+/* -1 empty, 0 disconnected, otherwise bit 32 plus buttons, dx, dy, wheel (low byte first). */
+int64_t q9_usb_mouse_event(struct q9_usb_bus *);
 int q9_usb_getchar(struct q9_usb_bus *);
 void q9_usb_shutdown(struct q9_usb_bus *);
 /* Boot-protocol keyboard reports; also used by the controller-independent tests. */

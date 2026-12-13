@@ -10,11 +10,22 @@ German version: [README_de.md](README_de.md)
 
 | Folder | Contents |
 |---|---|
-| `ioman_arm64/` | native ARM64 adapter over the existing C core; process paths, references, SCF/RFM routing ([details](ioman_arm64/README.md)) |
-| `ioman_common/` | shared part, empty for now (decided later) |
-| `ioman_68k/` | core (path table, backend registry, forwarding, mapping to the error numbers `Q9_ERR_…`, resident instance) and 68k binding: register frame, module entry, device layer (see below) |
+| [core/](core/) | Path table and backend registry for ARM64, RV64 and 68K. Both modern interfaces share the helpers in `paths.h`. |
+| [native/](native/README.md) | Native request handling for ARM64 and RV64 |
+| [paramblock/](paramblock/README.md) | Parameter-block requests and device management for x86 and ESP32 |
+| [ioman_68k/](ioman_68k/) | 68K register frame, module entry and device layer |
 | `tests/` | host tests: `test_q9ioman.c` (core and frame), `test_q9ioman_68k_device.c` (device layer, 92 checks); emulator test `q9ioman_68k_emutest.a` with its check list `q9ioman_68k_emutest.py` (92 checks) |
 | `docs/` | [kernel interface](docs/kernel_interface.md), [device layer](docs/device_layer.md), [status and open items](docs/status.md) |
+
+Run `manager/tests/run_shared_io_tests.sh` from the repository root to test
+path tables, SCF streams, RBF volumes and pipes under ASan and UBSan.
+
+Managers that only need a final close can set `Q9_PD_LAST_CLOSE` on open
+in the service block ABI. IOMan then updates references without taking
+the path operation lock. This lets a shell restore its own redirected
+paths while an inherited SCF reader waits for input. The final close
+still acquires the lock. Managers with per-reference callbacks retain
+the original behavior.
 
 ### Files in `ioman_68k/`
 

@@ -22,7 +22,9 @@
 #define Q9RBFDRV_H
 
 #include <stdint.h>
-#include "q9io_x86.h"
+#include "q9io_32.h"
+#include "q9driver.h"
+#include "q9media.h"
 
 #define Q9_RBFDRV_MAGIC     0x51395244U     // "Q9RD"
 #define Q9_RBF_SECTOR_SIZE  512U            // physical ATA/IDE sector size in bytes
@@ -37,5 +39,13 @@ typedef struct {
     uint32_t (*write_sec)(void *drv_globals, Q9_DevList *dev,
                           uint32_t lba, const uint8_t *buf);                // write 1 512-B sector
 } Q9_RbfDrvDispatch;
+
+/* Raw-only devices have no implicit filesystem. */
+#define Q9_RAWDRV_MAGIC 0x5139524dU
+typedef struct {
+    Q9_RbfDrvDispatch base;
+    uint32_t (*status)(void *, uint16_t, void *);
+    uint32_t (*volume)(void *, struct q9a_driver_instance *, struct q9_volume_id *);
+} Q9_RawDispatch;
 
 #endif
