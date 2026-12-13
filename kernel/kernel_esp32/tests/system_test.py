@@ -75,8 +75,8 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
     for i in range(5):assert f'\nREUSE_{i}\n' in prompt(f'{ECHO} REUSE_{i}').replace('\r','')
     boot_ident=prompt('ident /dd/Q9Boot')
     assert boot_ident.count('Good CRC')==15 and boot_ident.count('Good parity')==15,boot_ident
-    for name in ['kernel','platform','init','ioman','rbf32','sysgo']:
-     assert 'Header for:      '+name in boot_ident
+    for name in ['kernel','platform','init','ioman','rbf','sysgo']:
+     assert 'Header for:      '+name+'\r' in boot_ident or 'Header for:      '+name+'\n' in boot_ident,name
     assert 'Q9_STARTUP_OK' not in boot
     assert 'module(s) in directory' not in boot
     assert 'runtimecheck' not in boot

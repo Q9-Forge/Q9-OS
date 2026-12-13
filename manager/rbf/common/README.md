@@ -4,7 +4,7 @@ The shared C decoder handles classic OS-9 RBF and little-endian OS-9000 RBF
 identification blocks, file descriptors, segment entries and directory entries.
 It checks bounds and validates OS-9000 file-descriptor parity.
 
-`rbf32`, the 32-bit file manager (x86, ESP32), detects both formats on opening a volume. On classic volumes it
+The 32-bit file manager (file `rbf32`, module `rbf`; x86, ESP32) detects both formats on opening a volume. On classic volumes it
 honours the cluster size (`DD_BIT`, any value from 1): the bitmap has one bit per cluster,
 segments count sectors. A growing file first uses the rest of its last cluster, then a
 new cluster (merged into the last segment when it follows directly); a new descriptor
@@ -27,12 +27,12 @@ descriptor write per second); `fd_atime` is not updated on reads, which would co
 write per read. The 68k file manager `rbf` is unchanged. OS-9000 directory reads expose native 64-byte
 entries; Q9-Tools `dir` understands both layouts. Other consumers written for classic
 32-byte entries need adaptation. The x86 and ESP32 builds include the decoder; the
-ESP32 `rbf32` module brings its own call0 `__bswapsi2` (`rbf_esp32/bswap.c`).
+ESP32 build of the 32-bit manager brings its own call0 `__bswapsi2` (`rbf_esp32/bswap.c`).
 
 From the repository root, run `manager/rbf/tests/run_format_tests.sh`. Set
 `RBF_TOOL` to the host `rbf` tool if Q9-Tools is not a sibling checkout.
 The script creates disposable images and tests both format decoders and the
-`rbf32` code using a file-backed fake block driver. When the `rbf` tool has the
+32-bit manager code using a file-backed fake block driver. When the `rbf` tool has the
 `check` command (Q9-Tools branch `feature/rbf-check`), the image written by the manager
 must also pass `rbf check`; the QEMU write test does the same.
 

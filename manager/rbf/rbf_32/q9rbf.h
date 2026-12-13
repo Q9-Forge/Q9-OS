@@ -1,11 +1,11 @@
 //-------------------------------------------------------------------------------------------------
 // File:         q9rbf.h
 //
-// Description:  shared 32-bit Random Block File Manager (module "rbf32"): static storage, path
-//               descriptor extension, standard Q9 RBF on-disk constants and internal
+// Description:  shared 32-bit Random Block File Manager (module "rbf", file rbf32): static
+//               storage, path descriptor extension, standard Q9 RBF on-disk constants and internal
 //               declarations. Position-independent code without global variables.
 // Owner:        gud / afoe
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image (step 2)                           | gud
 // 26-12-13| 0.11| Module rbf32; OS-9000 format, time epoch, cluster size, q9rbfx_kcall     | cla
+// 26-12-13| 0.12| Module name rbf again, file name rbf32                                   | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9RBF_H
@@ -39,7 +40,7 @@
 
 #pragma GCC visibility push(hidden)
 
-// Static storage of module "rbf32" (offset 0 = Q9_FmDispatch).
+// Static storage of the module (offset 0 = Q9_FmDispatch).
 typedef struct {
     Q9_FmDispatch dispatch;
     uint32_t reserved[8];

@@ -1,11 +1,11 @@
 //-------------------------------------------------------------------------------------------------
 // File:         q9rbf_x86_entry.S
 //
-// Description:  Assembler part of the x86 RBF file manager (module "rbf32"): Q9 module header,
-//               position-independent Q9_FmDispatch setup, 16 file manager entry stubs and block
-//               driver initialization call helper, kernel service call for the manager.
+// Description:  Assembler part of the x86 RBF file manager (module "rbf", file rbf32): Q9 module
+//               header, position-independent Q9_FmDispatch setup, 16 file manager entry stubs and
+//               block driver initialization call helper, kernel service call for the manager.
 // Owner:        gud / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +16,7 @@
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image (step 2)                           | gud
 // 26-12-12| 0.11| q9rbfx_kcall: kernel services (Q$Time for OS-9000 time stamps)          | cla
 // 26-12-13| 0.12| Module name rbf32 (the 68k file manager keeps rbf)                       | cla
+// 26-12-13| 0.13| Module name rbf again (file stays rbf32): one name in every descriptor   | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9rbf.h"
@@ -50,7 +51,7 @@ mod_start:
     .long 0, 0                          /* 0x4E spare */
     .word 0                             /* 0x56 parity (set by q9x86_modfix) */
 mod_name:
-    .asciz "rbf32"
+    .asciz "rbf"
     .balign 4
 
 mod_entry:
