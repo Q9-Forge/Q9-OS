@@ -1984,6 +1984,19 @@ static uint32_t svc_nproc(uint8_t *block, void *context)
 }
 
 //-------------------------------------------------------------------------------------------------
+// Power operations always check the actual caller, even for direct requests.
+static uint32_t svc_power(uint8_t *block, void *context)
+{
+    const Q9X_Process *current = Q9X_g.sched.current;
+    (void)context;
+    if (!current || !current->os_data || Q9X_PbGet32(current->os_data, Q9X_PDA_USER) != 0U)
+        return Q9_ERR_PERMIT;
+    if (Q9X_PbGet32(block, Q9X_PB_PARAMSIZE) < Q9X_PB_P0 + 4U ||
+        Q9X_PbGet32(block, Q9X_PB_P0) != 1U)
+        return Q9_ERR_PARAM;
+    return Q9X_PlatformReset();
+}
+
 // Function:     svc_sysdbg
 // Description:  Q$Sysdbg: superuser only (Q9_ERR_PERMIT). There is no system-level debugger in this
 //               kernel; the call is reported on the console and succeeds.
@@ -2356,6 +2369,7 @@ uint32_t Q9X_SvcInstall(void)
     install(Q9_SVC_SSPD, svc_sspd);
     install_for(Q9X_SVC_SYSTEM, Q9_SVC_NPROC, svc_nproc);
     install(Q9_SVC_SYSDBG, svc_sysdbg);
+    install(Q9_SVC_Q9_POWER, svc_power);
     install(Q9_SVC_CLRSIGS, svc_clrsigs);
     install(Q9_SVC_SIGRS, svc_sigrs);
     install(Q9_SVC_LINKM, svc_linkm);

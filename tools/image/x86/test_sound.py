@@ -21,7 +21,7 @@ def record(out, disk, wav):
             link = Link(vm.stdout.fileno(), vm.stdin.fileno())
             sync(link, [('CMDS/'+name, (out/'dist/CMDS'/name).read_bytes())
                         for name in ('play', 'iniz', 'deiniz', 'volume')])
-            volume = '/q9/CMDS/volume'
+            volume = '/h0/CMDS/volume'
             def check_volume(arg, level):
                 reply = exchange(vm, volume+arg)
                 assert f'Master volume {level}%'.encode() in reply, reply
@@ -32,14 +32,14 @@ def record(out, disk, wav):
                 assert b'Usage:' in exchange(vm, volume+invalid)
             check_volume('', 0)
             check_volume(' 25', 25)
-            play = '/q9/CMDS/play'
-            assert b'ended with status' not in exchange(vm, '/q9/CMDS/iniz -k snd')
+            play = '/h0/CMDS/play'
+            assert b'ended with status' not in exchange(vm, '/h0/CMDS/iniz -k snd')
             listing = exchange(vm, play+' -l')
             assert b'lineout active' in listing and b'hdmi' not in listing, listing
             unavailable = exchange(vm, play+' -o hdmi')
             assert b'cannot select output (error 246)' in unavailable, unavailable
             assert b'lineout active' in exchange(vm, play+' -l')
-            for command in (play+' -o auto', '/q9/CMDS/deiniz snd', play+' &',
+            for command in (play+' -o auto', '/h0/CMDS/deiniz snd', play+' &',
                             play+' -o lineout', 'procs'):
                 reply = exchange(vm, command)
                 assert b'play:' not in reply and b'error ' not in reply, reply

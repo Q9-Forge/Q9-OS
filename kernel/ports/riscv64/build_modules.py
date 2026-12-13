@@ -160,7 +160,7 @@ build_session("q9sh", ["-DQ9SH_Q9_RUNTIME", "-DQ9SH_NO_NATIVE_MAIN",
 # sources. The kernel supplies the RV64 ecall binding for the native runtime.
 tools_root = Path(os.environ.get("Q9_TOOLS_ROOT", repo.parent/"Q9-Tools")).resolve()
 sys.path.insert(0, str(tools_root/'ports/common'))
-from q9_commands import commands
+from q9_commands import commands, warnings
 tool_manifest = commands(native=True)
 tool_include = ["-I"+str(tools_root/"ports/common/include"),
                 "-I"+str(repo/"include"), "-I"+str(here), "-I"+str(repo/"kernel/native")]
@@ -180,7 +180,7 @@ for name, metadata in tool_manifest.items():
              ("runtime.o",tool_runtime_source,["-D__Q9_NATIVE64__=1"])]
     for obj_name,src,defines in sources:
         obj=folder/obj_name
-        warning_flags=["-Wno-maybe-uninitialized"] if name=="iso2kr" else []
+        warning_flags=warnings(metadata,"gcc")
         subprocess.run([cc,*tool_include,*program_flags,*defines,*warning_flags,"-c",str(src),"-o",str(obj)],check=True)
         objects.append(str(obj))
     name_asm=folder/"name.S"

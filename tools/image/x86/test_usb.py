@@ -113,7 +113,8 @@ def local_console(vm, work, graphics):
             type_keys('e c h o spc shift+q 9 shift+2 ret')
             expect(b'Q9@' + b' ' * 77 + b'q9$ ')
             type_keys('m d i r spc minus u ret')
-            expect(b'scpc')
+            # scpc scrolls off a 24-row display. Check it separately over COM1.
+            expect(b'rbram')
             type_keys('v e r ret')
             final = expect(b'Q9-OS q9sh (shared shell)')
             assert b'Welcome to' not in final

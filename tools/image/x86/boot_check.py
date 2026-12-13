@@ -55,8 +55,8 @@ def target_modules(link, device):
 
 def check_boot(link, candidate=None):
     """Use the recovery disk bundled with the running USB bank, even on SATA."""
-    sata = local_modules(candidate) if candidate is not None else target_modules(link, 'q9')
-    usb = target_modules(link, 'ram')
+    sata = local_modules(candidate) if candidate is not None else target_modules(link, 'h0')
+    usb = target_modules(link, 'r0')
     for i, (expected, actual) in enumerate(zip_longest(usb, sata), 1):
         if expected != actual:
             def label(module):

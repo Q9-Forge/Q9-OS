@@ -136,6 +136,8 @@
 #define Q9_SVC_Q9_CONWRITE 0xF0      /* write text to the kernel console */
 #define Q9_SVC_Q9_TICKS    0xF1      /* read the tick counter */
 
+#define Q9_SVC_Q9_POWER    0xF3      /* P0: power operation, matching native Q9 */
+
 #define Q9X_SVC_COUNT     0x100     /* size of the dispatch tables */
 
 /* ---- parameter offsets per service (from the block start) -------------- */

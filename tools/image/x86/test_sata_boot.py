@@ -29,7 +29,7 @@ def test(out, path):
     # Only inject faults on the disposable guest disk. The receiver refuses
     # invalid bootfiles, so put bad bytes in ordinary files before copying.
     recovery = b'USB recovery stream'
-    primary = b'SATA /q9/q9boot'
+    primary = b'SATA /h0/q9boot'
     backup = primary+b'.old'
     for case, source, marked in [
             ('blank', recovery, False), ('missing', recovery, False),
@@ -65,18 +65,18 @@ def test(out, path):
                     sync(link,[('q9boot',usb), ('bad',broken), ('short',kernel)])
                 elif case == 'rotated':
                     assert sync(link,[('q9boot',usb)]) == 0
-                    fault(vm,'del /q9/q9boot')
-                    fault(vm,'copy /q9/bad /q9/q9boot')
+                    fault(vm,'del /h0/q9boot')
+                    fault(vm,'copy /h0/bad /h0/q9boot')
                 elif case == 'bad CRC':
                     sync(link,[('q9boot',usb)])
                 elif case == 'repaired':
-                    fault(vm,'del /q9/q9boot')
-                    fault(vm,'copy /ram/q9boot /q9/q9boot.new')
+                    fault(vm,'del /h0/q9boot')
+                    fault(vm,'copy /r0/q9boot /h0/q9boot.new')
                 elif case == 'rename gap':
-                    fault(vm,'copy /q9/short /q9/q9boot')
+                    fault(vm,'copy /h0/short /h0/q9boot')
                 elif case == 'truncated':
-                    fault(vm,'del /q9/q9boot.old')
-                    fault(vm,'copy /q9/bad /q9/q9boot.old')
+                    fault(vm,'del /h0/q9boot.old')
+                    fault(vm,'copy /h0/bad /h0/q9boot.old')
             finally:
                 vm.kill()
         assert guard == outside(path)

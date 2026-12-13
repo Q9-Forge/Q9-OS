@@ -27,12 +27,12 @@ def test(out, path):
                       ('SYS/q9ready',b'Q9ROOT1\r')])
         sync(Link(vm.stdout.fileno(),vm.stdin.fileno()), files)
     with boot(path, image) as vm:
-        check(vm, 'pwd', b'/q9')
+        check(vm, 'pwd', b'/h0')
         link = Link(vm.stdout.fileno(),vm.stdin.fileno())
         reports = []
         assert sync(link, [('CMDS/ddsync',receiver),('q9boot',bootfile)],reports.append)==0
         assert any(line.startswith('Upgrading') for line in reports), reports
-        check(vm, 'ident -q /q9/q9boot', b' . kernel')
+        check(vm, 'ident -q /h0/q9boot', b' . kernel')
         print('PASS upgraded the legacy receiver before bootfile transfer')
     assert guard == outside(path)
 

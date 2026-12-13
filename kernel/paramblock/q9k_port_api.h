@@ -43,6 +43,7 @@ void Q9X_Panic(const char *message, const Q9X_TrapFrame *frame);
 /* Operations provided by each 32-bit port. */
 void Q9X_GdtInit(void);
 void Q9X_TssSetKernelStack(uint32_t esp0);
+uint32_t Q9X_PlatformReset(void);
 void Q9X_PicInit(void);
 void Q9X_PicUnmask(uint8_t irq);
 void Q9X_PicEoi(uint8_t irq);

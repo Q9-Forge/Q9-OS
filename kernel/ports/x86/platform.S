@@ -11,8 +11,8 @@ mod_entry:
     call 1f
 1:  popl %edx
     subl $(1b - mod_start), %edx
-    movl $1, 0(%eax)
-    movl $24, 4(%eax)
+    movl $2, 0(%eax)
+    movl $28, 4(%eax)
     leal (pic_init - mod_start)(%edx), %ecx
     movl %ecx, 8(%eax)
     leal (pic_unmask - mod_start)(%edx), %ecx
@@ -21,6 +21,8 @@ mod_entry:
     movl %ecx, 16(%eax)
     leal (pit_init - mod_start)(%edx), %ecx
     movl %ecx, 20(%eax)
+    leal (reset - mod_start)(%edx), %ecx
+    movl %ecx, 24(%eax)
     xorl %eax, %eax
     ret
 
@@ -101,6 +103,27 @@ pit_init:
     outb %al, %dx
     movb %ah, %al
     outb %al, %dx
+    ret
+
+/* Try the chipset reset register, then the keyboard controller. */
+reset:
+    pushfl
+    cli
+    movw $0xcf9, %dx
+    movb $2, %al
+    outb %al, %dx
+    movb $6, %al
+    outb %al, %dx
+    movl $65536, %ecx
+1:  inb $0x64, %al
+    testb $2, %al
+    jz 2f
+    loop 1b
+    jmp failed
+2:  movb $0xfe, %al
+    outb %al, $0x64
+failed:
+    popfl
     ret
 
     .global mod_name, mod_end

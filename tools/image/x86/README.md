@@ -133,7 +133,7 @@ order. The 32-bit handoff carries up to 64 usable ranges from 1 MiB to
 0xfffff000 (exclusive). RAM mapped above 4 GiB is unavailable. A contiguous
 region from 1 to 16 MiB is required for startup. Q9Boot reserves memory
 through the end of the stream. The RAM disk driver exposes the intervening disk
-as `/ram` and initially as `/dd`. Changes to the RAM disk disappear on reboot.
+as `/r0` and initially as `/dd`. Changes to the RAM disk disappear on reboot.
 The USB bootfile omits the ATA driver. No SATA mode changes are needed.
 The PC platform reports PCI storage controllers on bus zero over COM1
 without opening any disks. The separate IDE image uses `rbata` for
@@ -275,17 +275,17 @@ python3 tools/image/x86/test_ahci.py tools/image/x86/build/optiplex/q9-usb.img
 
 ### Persistent Q9 volume
 
-The USB build binds `/q9` to FATFM and the dedicated Q9 GPT partition on
+The USB build binds `/h0` to FATFM and the dedicated Q9 GPT partition on
 SATA port zero. The [driver](../../../driver/block/ahci/README.md) validates
 both partition tables before permitting volume access. Raw `/hd0` stays
-read-only. USB boot and the recovery disk at `/ram` are independent of the volume.
+read-only. USB boot and the recovery disk at `/r0` are independent of the volume.
 
 Run `diskinfo` and `q9format` without arguments to inspect the layout and
 unique partition ID. For initial setup only, `q9format <partition-uuid>`
 writes FAT32 metadata and can destroy existing data in that partition.
 Check the ID against the intended empty partition first. There is no automatic
-formatting or repartitioning. Check persistence with `dir /q9`,
-`echo hello >/q9/test` and `list /q9/test` after a reboot.
+formatting or repartitioning. Check persistence with `dir /h0`,
+`echo hello >/h0/test` and `list /h0/test` after a reboot.
 
 Run `python3 tools/image/x86/test_q9_volume.py tools/image/x86/build/optiplex/q9-usb.img`
 to test formatting, reboot persistence, invalid GPT layouts and adjacent data
@@ -296,12 +296,12 @@ on a sparse disposable disk.
 Keep the USB stick in the PC. The BIOS loads the Q9Boot loader, a recovery
 disk and a fallback kernel and module stream from it. Before kernel entry,
 the loader uses the same PC AHCI transport and GPT checks as rbahci and a
-read-only build of FatFs. On a marked Q9 volume it reads `/q9/q9boot`
+read-only build of FatFs. On a marked Q9 volume it reads `/h0/q9boot`
 into separate RAM, checks module sizes, header parity and CRC24, and
 matches the module names, types and order against the USB boot set. A
-missing, incomplete or invalid stream makes the loader try `/q9/q9boot.old`
+missing, incomplete or invalid stream makes the loader try `/h0/q9boot.old`
 with the same checks. If both fail, it uses USB recovery. COM1 names the
-selected source as `Q9Boot: SATA /q9/q9boot`, `Q9Boot: SATA /q9/q9boot.old`
+selected source as `Q9Boot: SATA /h0/q9boot`, `Q9Boot: SATA /h0/q9boot.old`
 or `Q9Boot: USB recovery stream`. The loader never boots `q9boot.new`.
 These integrity checks assume trusted boot media. The stream limit is
 1 MiB and the kernel must fit the linked memory span of the USB build.
@@ -311,9 +311,17 @@ to test a distinct SATA kernel and fallback on a disposable GPT disk.
 When changing the boot module set, update the USB image as well as the
 distribution. A valid SATA file takes precedence over the USB stream.
 
+For the first upgrade from the old device names, install the USB bank
+before syncing the full distribution. The renamed descriptors change the
+boot inventory, so the loader uses the USB recovery stream until the new
+SATA bootfile is in place. The partition ID, FAT filesystem and filenames
+stay the same. At the COM1 shell use `chx /r0/CMDS` to select the updated
+receiver for that session. Run the full PC sync with `--reboot` and check
+for `Q9Boot: SATA /h0/q9boot`. No formatting is required.
+
 SYSGo selects the system directory independently. On a completed
 installation it uses an IOMan alias to direct
-`/dd` to `/q9`. The physical directory shown by `pwd` is `/q9`. The shell
+`/dd` to `/h0`. The physical directory shown by `pwd` is `/h0`. The shell
 loads programs from `/dd/CMDS` and searches `/dd/SCRIPTS` for procedures.
 
 The PC and Pi distributions use `Q9-Games/wildbits.py` to read the same nine
@@ -371,16 +379,24 @@ support [Pi 400 SD updates](../../../kernel/ports/arm64/pi400/native/INSTALL.md)
 COM1 carries raw Q9SYNC1 frames. The Pi wraps the frames in printable lines.
 The BIOS recovery installer runs before Q9 and uses its own block protocol.
 
+The shared `reboot` command requires the privileged power service and x86
+platform ABI 2. Only group 0, user 0 can request a reset. When upgrading
+from the assembly command, update the matching USB bank first. Use
+`ddsync.py pc` with a directory containing only the new `q9boot` and
+`--reboot` so the existing command restarts the old kernel. Confirm the
+SATA boot before syncing the full distribution. An older recovery kernel
+may require a physical restart if paired with the new command.
+
 Before sending a distribution with `q9boot`, the host checks its module
-headers, parity and CRCs. It uses `ident -q /ram/q9boot` on the target to
+headers, parity and CRCs. It uses `ident -q /r0/q9boot` on the target to
 compare the USB recovery bank's module names, types, languages and order.
 New editions and sizes are allowed. If the inventories differ, install
 the matching USB bank with `serial_install.py --reboot` and retry.
 For a partial update with `--reboot`, the host checks the installed
-`/q9/q9boot` when the source omits it. After reset, the updater verifies
-the SATA loader message. The shell can report `/q9` even on USB recovery.
+`/h0/q9boot` when the source omits it. After reset, the updater verifies
+the SATA loader message. The shell can report `/h0` even on USB recovery.
 
-The receiver compares length and CRC32, reuses matching bytes from `/ram`,
+The receiver compares length and CRC32, reuses matching bytes from `/r0`,
 and verifies changed files after closing them. The optional host LZ4 library
 compresses serial payloads. Each file must be at most 2 MiB. Keep backups
 of edits to managed files, including `startup`. Ordinary files are replaced
@@ -388,7 +404,7 @@ in place. The first install writes `SYS/q9ready` last.
 
 ### Bootfile recovery
 
-Updates containing `q9boot` use `/ram/CMDS/ddsync` from the USB bank.
+Updates containing `q9boot` use `/r0/CMDS/ddsync` from the USB bank.
 Install an updated USB bank first. If an old disk receiver answers, a
 full distribution upgrades just that command after matching it to the USB
 bank. The host then checks slot support again before sending the bootfile. The receiver validates the incoming

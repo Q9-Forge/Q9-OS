@@ -4,6 +4,8 @@
 #include "q9scf_options.h"
 #include "q9rt.h"
 
+int32_t q9_power(uint32_t operation)
+{ return (int32_t)call(Q9A_POWER,operation,0).value; }
 int32_t q9_open(const char *name, uint16_t mode)
 { return (int32_t)call(Q9A_I_OPEN,(uintptr_t)name,mode).value; }
 int32_t q9_create(const char *name, uint16_t mode, uint32_t perm)

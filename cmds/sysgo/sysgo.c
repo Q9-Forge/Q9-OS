@@ -35,6 +35,7 @@
 
 #ifdef Q9_SATA_ROOT
 #include "q9iosvc_32.h"
+#include "q9boot_devices.h"
 #include "q9endian.h"
 static unsigned alias(const char *from,const char *to)
 {
@@ -62,17 +63,17 @@ static int available(const char *name, const char *expected)
 }
 
 /* The USB image owns /dd until a complete distribution opts in. The
- * recovery disk remains reachable at /ram after the alias is installed. */
+ * recovery disk remains reachable at /r0 after the alias is installed. */
 static void choose_root(void)
 {
     alias("/w1", "/term");
 #ifndef Q9_RECOVERY_ONLY
-    if (available("/q9/SYS/q9ready", "Q9ROOT1\r") &&
-        available("/q9/startup", 0) && available("/q9/CMDS/ddsync", 0) &&
-        !alias("/dd", "/q9")) {
+    if (available(Q9_SATA_VOLUME "/SYS/q9ready", "Q9ROOT1\r") &&
+        available(Q9_SATA_VOLUME "/startup", 0) && available(Q9_SATA_VOLUME "/CMDS/ddsync", 0) &&
+        !alias("/dd", Q9_SATA_VOLUME)) {
         if (!q9_chgdir("/dd", Q9_UPDATE) && !q9_chgdir("/dd/CMDS", Q9_EXEC) &&
             !q9_load("q9sh", Q9_READ | Q9_EXEC)) {
-            q9_putln(1, "System disk /dd on SATA (/q9)");
+            q9_putln(1, "System disk /dd on SATA (" Q9_SATA_VOLUME ")");
             return;
         }
         alias("/dd", 0);

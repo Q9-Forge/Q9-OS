@@ -93,7 +93,6 @@ build_asm_mod() {
     "$modfix" "$outdir/cfg/$name"
 }
 
-build_asm_mod reboot "${Q9_TOOLS_ROOT:-$repo/../Q9-Tools}/SYSTEM/reboot/x86/reboot.S" "-I$repo/include"
 build_asm_mod init "$here/../common/init.S" "-DQ9_INIT_RTC=\"rtcpc\" -DQ9X_SYSGO_PARAMS=\"$sysgo_params\""
 build_asm_mod platform "$kernel/platform.S"
 CC="$cc" LD="$ld" sh "$here/build_module.sh" "$repo/driver/rtc/pc_x86" rtcpc "$outdir/rtcpc" "$modfix"
@@ -134,8 +133,8 @@ if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
         build_asm_mod "hd$n" "$here/../common/desc_dd.S" "-DQ9_DD_NAME=\"hd$n\" -DQ9_DD_UNIT=$n -DQ9_DD_PORT=$((n+1)) -DQ9_DD_DRIVER=\"rbahci\" -DQ9_DD_MODE=1"
     done
     CC="$cc" LD="$ld" sh "$repo/manager/fatfm/service/build.sh" "$outdir/fatfm" "$modfix"
-    build_asm_mod ram "$here/../common/desc_dd.S" '-DQ9_DD_NAME="ram" -DQ9_DD_PORT=0x210000 -DQ9_DD_UNIT=0 -DQ9_DD_DRIVER="rbram" -DQ9_DD_MODE=0x87'
-    build_asm_mod q9 "$here/../common/desc_dd.S" '-DQ9_DD_NAME="q9" -DQ9_DD_FM="fatfm" -DQ9_DD_PORT=1 -DQ9_DD_UNIT=32 -DQ9_DD_DRIVER="rbahci" -DQ9_DD_MODE=0x87'
+    build_asm_mod r0 "$here/../common/desc_dd.S" '-DQ9_DD_NAME=Q9_RECOVERY_NAME -DQ9_DD_PORT=0x210000 -DQ9_DD_UNIT=0 -DQ9_DD_DRIVER="rbram" -DQ9_DD_MODE=0x87'
+    build_asm_mod h0 "$here/../common/desc_dd.S" '-DQ9_DD_NAME=Q9_SATA_NAME -DQ9_DD_FM="fatfm" -DQ9_DD_PORT=1 -DQ9_DD_UNIT=32 -DQ9_DD_DRIVER="rbahci" -DQ9_DD_MODE=0x87'
     cp "$outdir/ram/rbram" "$outdir/cfg/rbram"
 else
     build_asm_mod dd "$here/../common/desc_dd.S"
@@ -176,8 +175,8 @@ if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
     done
     append_mod "$outdir/cfg/t0" "tools/image/common/desc_term.S"
     append_mod "$outdir/fatfm/fatfm" "manager/fatfm"
-    append_mod "$outdir/cfg/ram" "tools/image/common/desc_dd.S"
-    append_mod "$outdir/cfg/q9" "tools/image/common/desc_dd.S"
+    append_mod "$outdir/cfg/r0" "tools/image/common/desc_dd.S"
+    append_mod "$outdir/cfg/h0" "tools/image/common/desc_dd.S"
     append_mod "$outdir/ahci/rbahci" "driver/block/ahci"
     for n in 0 1 2 3 4 5; do
         append_mod "$outdir/cfg/hd$n" "tools/image/common/desc_dd.S"
@@ -206,11 +205,10 @@ names = ['q9sh', 'login', 'tsmon', *commands(native=False)]
 args = [sys.executable, str(repo / 'tools/image/x86/mk_rbf_disk.py'), '-o', str(out / 'disk.img'),
         '--q9boot', str(out / 'q9boot')]
 if os.getenv('Q9X_USB_BOOT') == '1':
-    names.extend(['merge', 'diskinfo', 'q9format', 'ddsync'])
     args += ['--usb-layout', '--serial-shell', '--console-font', str(repo/'driver/video/winman/fonts/console.fnt')]
+names.extend(line.split()[0] for line in (out/'cmds/recovery.list').read_text().splitlines())
 for name in names:
     args += ['--cmd', str(out / 'cmds' / name) + ':' + name]
-args += ['--cmd', str(out / 'cfg/reboot') + ':reboot']
 subprocess.run(args, check=True)
 PYTHON
 

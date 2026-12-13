@@ -17,6 +17,7 @@ static struct q9x_boot_handoff handoff;
 static void bytes_copy(uint8_t *d,const uint8_t*s,uint32_t n){while(n--)*d++=*s++;}
 static uint32_t string_size(const char *s){uint32_t n=0;if(!s)return 0;do{++n;}while(*s++);return n;}
 #include "../../../../include/q9boot_slots.h"
+#include "../../../../include/q9boot_devices.h"
 static int seal_check(const uint8_t *p, uint32_t remain, uint32_t *size, uint32_t *entry)
 {
     *size = q9_boot_module(p, remain, 0x4afc);
@@ -91,7 +92,7 @@ static void choose_stream(const MbInfo *mi, const uint8_t **stream, uint32_t *si
         if (n) {
             *stream = candidate;
             *size = n;
-            boot_report(backup ? "Q9Boot: SATA /q9/q9boot.old\r\n" : "Q9Boot: SATA /q9/q9boot\r\n");
+            boot_report(backup ? "Q9Boot: SATA " Q9_SATA_VOLUME "/" Q9_BOOT_BACKUP "\r\n" : "Q9Boot: SATA " Q9_SATA_VOLUME "/" Q9_BOOT_PRIMARY "\r\n");
             return;
         }
         break;

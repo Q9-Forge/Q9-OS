@@ -28,7 +28,7 @@ def exercise(vm, work):
                         return reply['return']
 
             def window(args, expected=b''):
-                reply = exchange(vm, '/q9/CMDS/window '+args)
+                reply = exchange(vm, '/h0/CMDS/window '+args)
                 assert expected in reply and b'error ' not in reply, reply
 
             def move(dx, dy, expected):
@@ -56,7 +56,7 @@ def exercise(vm, work):
             assert before[start:start+24*3072] != after[start:start+24*3072]
             # Both spellings must refer to one hold, released by one deiniz.
             for name in ('w2', '/w2'):
-                reply = exchange(vm, '/q9/CMDS/iniz -k '+name)
+                reply = exchange(vm, '/h0/CMDS/iniz -k '+name)
                 assert b'error' not in reply and b'ended with status' not in reply, reply
             window('/w1 grid')
             window('/w2 40 16 32 16')
@@ -81,17 +81,17 @@ def exercise(vm, work):
             button(False)
             window('/w2 size', b'34 x 16')
             move(-32, -32, b'Mouse 416,264 buttons 0 wheel 0')
-            reply = exchange(vm, '/q9/CMDS/window /w1 mouse')
+            reply = exchange(vm, '/h0/CMDS/window /w1 mouse')
             assert b'/w2' not in reply, reply
             # A game owns its window through its input path. Closing with
             # the mouse must stop the writer and release its last path.
-            reply = exchange(vm, '/q9/CMDS/agi /q9/GAMES/bayou.agi <>>>/w2 &')
+            reply = exchange(vm, '/h0/CMDS/agi /h0/GAMES/bayou.agi <>>>/w2 &')
             assert b'+' in reply, reply
             time.sleep(1)
             assert b' agi' in exchange(vm, 'procs')
-            reply = exchange(vm, '/q9/CMDS/deiniz w2')
+            reply = exchange(vm, '/h0/CMDS/deiniz w2')
             assert b'error' not in reply and b'ended with status' not in reply, reply
-            reply = exchange(vm, '/q9/CMDS/deiniz /w2')
+            reply = exchange(vm, '/h0/CMDS/deiniz /w2')
             assert b"can't access" in reply, reply
             move(104, 32, b'Mouse 520,296')
             move(100, 0, b'Mouse 620,296 buttons 0 wheel 0 /w2')
@@ -103,7 +103,7 @@ def exercise(vm, work):
                 time.sleep(.1)
             assert b' agi' not in reply, reply
             move(-16, 0, b'Mouse 604,296')
-            reply = exchange(vm, '/q9/CMDS/window /w1 mouse')
+            reply = exchange(vm, '/h0/CMDS/window /w1 mouse')
             assert b'/w2' not in reply, reply
             print('PASS title-bar close terminates AGI and mouse still moves')
             print('PASS xHCI mouse, cursor pixels, buttons, drag, resize, removal and reconnect')

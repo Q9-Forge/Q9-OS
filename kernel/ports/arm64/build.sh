@@ -157,6 +157,13 @@ if [ "${Q9A_BOARD:-virt}" = pi400 ]; then
     echo "Built $out/q9pi400.img (Pi 400 ${Q9A_BOOT_SOURCE} bootstrap)"
     if [ "$Q9A_BOOT_SOURCE" = sd ]; then
         cp "$out/q9pi400.img" "$out/rootfs/DD/q9pi400.img"
+        python3 - "$here/pi400/native" "$out" <<'PYTHON'
+import sys
+sys.path.insert(0, sys.argv[1])
+from install_tool import plan
+from verify_distribution import verify
+verify('pi400', plan(sys.argv[2]))
+PYTHON
     fi
     python3 "$here/pi400/native/update_tool.py" pack "$out/q9pi400.img" "$out/q9pi400.q9u"
 fi

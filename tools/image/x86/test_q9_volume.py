@@ -82,16 +82,16 @@ if __name__ == '__main__':
         before=outside(path)
         fmt='q9format '+str(GUID)
         boot(path,[('diskinfo',b'Q9 16384 MiB'),('q9format',str(GUID).encode()),
-                   ('q9format '+str(uuid.uuid4()),b'refused'),(fmt,b'FAT32 mounted'),
-                   ('dir /q9',b'Directory'),('makdir /q9/demo',b'q9$ '),
-                   ('echo persistent >/q9/demo/proof',b'q9$ '),('list /q9/demo/proof',b'persistent'),
-                   ('dir /q9/demo',b'proof'),('echo unsafe >/hd0',b'203')])
+                   ('q9format '+str(uuid.uuid4()),b'refused'),(fmt,b'FAT32 mounted on /h0'),
+                   ('dir /h0',b'Directory'),('makdir /h0/demo',b'q9$ '),
+                   ('echo persistent >/h0/demo/proof',b'q9$ '),('list /h0/demo/proof',b'persistent'),
+                   ('dir /h0/demo',b'proof'),('echo unsafe >/hd0',b'203')])
         assert before==outside(path)
-        boot(path,[(fmt,b'refused'),('chd /q9/demo',b'q9$ '),('list proof',b'persistent'),
+        boot(path,[(fmt,b'refused'),('chd /h0/demo',b'q9$ '),('list proof',b'persistent'),
                    ('diskinfo',b'Q9 16384 MiB'),('list proof',b'persistent'),
-                   ('pwd',b'/q9/demo'),('chd /dd',b'q9$ '),('pwd',b'/dd'),
-                   ('del /q9/demo/proof',b'q9$ '),
-                   ('deldir /q9/demo\rd',b'Removed directory')])
+                   ('pwd',b'/h0/demo'),('chd /dd',b'q9$ '),('pwd',b'/dd'),
+                   ('del /h0/demo/proof',b'q9$ '),
+                   ('deldir /h0/demo\rd',b'Removed directory')])
         assert before==outside(path)
         with path.open('rb') as f:
             f.seek(START*512)

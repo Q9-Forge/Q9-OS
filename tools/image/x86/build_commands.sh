@@ -50,13 +50,14 @@ if [ ! -x "$OUT/q9x86_modfix" ]; then
         -o "$OUT/q9x86_modfix"
 fi
 
-"$cc" $cflags -c "$repo/lib/q9rt/q9rt.c" -o "$OUT/q9rt.o"
+"$cc" $cflags -ffunction-sections -fdata-sections -c "$repo/lib/q9rt/q9rt.c" -o "$OUT/q9rt.o"
 
 build_prog() {
     name=$1
     src=$2
     data_sz=$3
     stack_sz=$4
+    shift 4
     "$cc" $target -I"$kernel" -I"$repo/kernel/core" -I"$repo/kernel/paramblock" \
         -DQ9X_MOD_NAME="\"$name\"" \
         -DQ9X_MOD_DATA="$data_sz" \
@@ -67,14 +68,14 @@ build_prog() {
             -DQ9SH_PLATFORM_NAME=\"x86\" -c "$repo/cmds/q9sh/q9sh.c" -o "$OUT/q9sh.o"
         "$cc" $cflags -c "$repo/lib/q9rt/q9param.c" -o "$OUT/q9param.o"
     else
-        "$cc" $cflags -c "$src" -o "$OUT/${name}.o"
+        "$cc" $cflags "$@" -c "$src" -o "$OUT/${name}.o"
     fi
     if [ "$name" = q9sh ]; then
-        "$LD" -m elf_i386 -static -T "$runtime/q9prog_x86.ld" --emit-relocs \
+        "$LD" -m elf_i386 -static --gc-sections -T "$runtime/q9prog_x86.ld" --emit-relocs \
             -o "$OUT/${name}.elf" "$OUT/${name}_entry.o" "$OUT/q9rt.o" \
             "$OUT/${name}.o" "$OUT/q9param.o"
     else
-        "$LD" -m elf_i386 -static -T "$runtime/q9prog_x86.ld" --emit-relocs \
+        "$LD" -m elf_i386 -static --gc-sections -T "$runtime/q9prog_x86.ld" --emit-relocs \
             -o "$OUT/${name}.elf" "$OUT/${name}_entry.o" "$OUT/q9rt.o" "$OUT/${name}.o"
     fi
     if llvm-readelf -r "$OUT/${name}.elf" | grep -E "R_386_(32|RELATIVE|GLOB_DAT|JUMP_SLOT|GOT32|GOT32X) " ; then
@@ -90,11 +91,32 @@ if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
     if [ "${Q9X_RECOVERY_ONLY:-0}" = 1 ]; then
         cflags="$cflags -DQ9_RECOVERY_ONLY"
     fi
-    build_prog ddsync "$tools/SYSTEM/ddsync/ddsync.c" 4202496 16384
-    build_prog merge "$tools/SYSTEM/merge/merge.c" 256 8192
-    build_prog q9format "$tools/SYSTEM/q9format/q9format.c" 256 8192
-    build_prog diskinfo "$tools/SYSTEM/diskinfo/diskinfo.c" 256 16384
 fi
+
+# The catalog owns source paths and power operations. Keep the 32-bit
+# recovery image's data and stack allocations with this target.
+PYTHONPATH="$tools/ports/common" python3 - > "$OUT/recovery.list" <<'PYTHON'
+import os
+from q9_commands import programs, power_operations
+
+layout = {'merge': (256, 8192), 'diskinfo': (256, 16384),
+          'q9format': (256, 8192), 'ddsync': (4202496, 16384),
+          'reboot': (256, 4096)}
+sources = programs('shared', 'pc')
+if sources.keys() != layout.keys():
+    raise SystemExit(f'Mismatched PC program allocations: {sources.keys() ^ layout.keys()}')
+operations = power_operations()
+for name, (data, stack) in layout.items():
+    if os.getenv('Q9X_USB_BOOT') == '1' or name == 'reboot':
+        print(name, data, stack, operations.get(name, '-'), sources[name])
+PYTHON
+while read -r name data stack op source; do
+    if [ "$op" = - ]; then
+        build_prog "$name" "$tools/$source" "$data" "$stack"
+    else
+        build_prog "$name" "$tools/$source" "$data" "$stack" -DQ9_PARAMBLOCK "-DQ9_POWER_OPERATION=$op"
+    fi
+done < "$OUT/recovery.list"
 build_prog sysgo  "$repo/cmds/sysgo/sysgo.c"  256  8192
 build_prog q9sh   shared       8192 8192
 build_prog login  "$repo/cmds/login/login.c"  256  4096

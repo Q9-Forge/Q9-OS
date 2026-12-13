@@ -23,6 +23,7 @@ cc, ld = sys.argv[2:4]
 tools_root = Path(os.environ.get('Q9_TOOLS_ROOT', here.parents[3] / 'Q9-Tools')).resolve()
 port = tools_root / 'ports/common'
 sys.path.insert(0, str(port))
+import q9_commands as catalog
 from q9_commands import commands
 tool_manifest = commands(native=True)
 canonical=set(tool_manifest)
@@ -68,12 +69,10 @@ subprocess.run([cc, *flags, '-I'+str(here), '-I'+str(here.parents[2]/'include'),
                 '-c', str(q9rt/'native_entry.c'), '-o', str(native_entry)], check=True)
 runtime = folder/'q9rt_native.o'
 subprocess.run([cc, *flags, '-I'+str(here), '-I'+str(here.parents[2]/'include'),
-                '-c', str(q9rt/'q9rt_native.c'), '-o', str(runtime)], check=True)
-power_operations = {'halt':0, 'reboot':1, 'update':2, 'usbstat':3, 'sdinfo':4}
-native_sources = {name: tools_root/'SYSTEM'/name/(name+'.c')
-                  for name in (*distribution.APPLICATIONS,'ddsync','wgfx','gfxbench')}
-native_sources.update({name: tools_root/'UNIX'/name/(name+'.c') for name in ('version','uptime')})
-native_sources.update(dict.fromkeys(power_operations, tools_root/'SYSTEM/power/power.c'))
+                '-ffunction-sections', '-fdata-sections', '-c', str(q9rt/'q9rt_native.c'), '-o', str(runtime)], check=True)
+power_operations = catalog.power_operations()
+native_sources = {name:tools_root/source for name,source in
+                  catalog.programs('shared','native','pi400','graphical').items()}
 diagnostics = here.parents[2]/'kernel/tests/programs/diagnostics.c'
 for name, command in programs:
     if not re.fullmatch('[a-z][a-z0-9]*', name): raise SystemExit('module names must be lowercase')
@@ -93,7 +92,6 @@ for name, command in programs:
     if name == 'dhfmgr': source = here.parents[2]/'manager/dhf/dhfmgr.c'
     if name == 'dhfdrv': source = here.parents[2]/'driver/remote/dhf/dhfdrv.c'
     if name == 'sysgo': source = here.parents[2]/'cmds/sysgo/sysgo.c'
-    if name == 'merge': source = tools_root/'SYSTEM/merge/merge.c'
     if name == 'q9sh': source = here.parents[2]/'cmds/q9sh/q9sh.c'
     if name == 'optcheck': source = here/'tests/modules/optcheck.c'
     if name == 'scfcheck': source = here/'tests/modules/scfcheck.c'
@@ -109,7 +107,7 @@ for name, command in programs:
     if source is None: raise SystemExit('Missing command source for '+name)
     if source == diagnostics or name in native_sources:
         extra = ['-I'+str(here.parents[1]/'native')]
-    if name in power_operations: extra.append('-DQ9_POWER_OPERATION='+str(power_operations[name]))
+    if name in power_operations: extra += ['-I'+str(q9rt), '-DQ9_POWER_OPERATION='+str(power_operations[name])]
     if name in ('version','uptime'): extra.append('-DQ9_NATIVE_PROGRAM')
     if name == 'ddsync': extra += ['-I'+str(q9rt), '-DQ9_INSTALL_IMAGE="q9pi400.img"']
     if name == 'merge': extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt)]
@@ -117,7 +115,7 @@ for name, command in programs:
         extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt), '-DQ9_SYSTEM_BANNER="Q9 Operating System\\r\\nARM64"']
         if pi400:
             extra.append('-DQ9_STARTUP_PATH="/dd/startup"')
-    subprocess.run([cc, *[f for f in flags if name!='debugfp' or f!='-mgeneral-regs-only'], *extra, *(['-Wno-deprecated-non-prototype'] if name=='iso2kr' else []), '-DQ9A_COMMAND='+str(command), '-c', str(source), '-o', str(obj)], check=True)
+    subprocess.run([cc, *[f for f in flags if name!='debugfp' or f!='-mgeneral-regs-only'], *extra, *catalog.warnings(tool_manifest.get(name,{}),'clang'), '-DQ9A_COMMAND='+str(command), '-c', str(source), '-o', str(obj)], check=True)
     system_entry = folder/'system_start.o'
     if name in ('pipeman', 'platform', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','dhfmgr','dhfdrv', 'ioman', 'dwio'):
         system_entry = folder/(name+'_start.o')
@@ -143,6 +141,8 @@ for name, command in programs:
         linked += [native_entry, runtime, params]
     if name in ('sysgo','merge','ddsync'):
         linked.append(runtime)
+    if name in power_operations:
+        linked += [native_entry, runtime]
     if name == 'sysgo':
         linked.append(native_entry)
     name_asm = folder/(name+'_name.S')
@@ -150,7 +150,8 @@ for name, command in programs:
     name_asm.write_text('.section .rodata.module_name, "a"\n.global q9a_module_name\nq9a_module_name:\n.asciz "'+name+'"\n')
     subprocess.run([cc, *flags, '-c', str(name_asm), '-o', str(name_obj)], check=True)
     linked.append(name_obj)
-    subprocess.run([ld, '-m', 'aarch64elf', '-static', '--emit-relocs', '--no-relax', '-T',
+    trim = ['--gc-sections', '--undefined=q9a_module_name'] if runtime in linked else []
+    subprocess.run([ld, '-m', 'aarch64elf', '-static', *trim, '--emit-relocs', '--no-relax', '-T',
                     str(here/'programs'/('program.ld' if name in ('pipeman', 'platform','tkvirt','tkbcm','rtvirt','rfm','scf','scpl011','scpicns','dhfmgr','dhfdrv','ioman','dwio') else 'shared_program.ld')), '-o', str(elf), *[str(x) for x in linked]], check=True)
     relocs = subprocess.check_output([readelf, '-r', str(elf)], text=True)
     if name not in ('pipeman', 'platform','tkvirt','tkbcm','rtvirt','rfm','scf','scpl011','scpicns','dhfmgr','dhfdrv','ioman','dwio'):
@@ -290,7 +291,7 @@ if pi400:
     (image/'fonts.json').write_text(json.dumps(fonts) + '\n')
 (out/'rootfs/arm64-tools.json').write_text(json.dumps({
     'installed':{name:tool_manifest[name]['source'] for name in tool_manifest},
-    'unavailable':json.loads((port/'unported.json').read_text())},indent=2)+'\n')
+    'unavailable':catalog.unavailable()},indent=2)+'\n')
 assembly = ['.section .rodata.bootmodules, "a"']
 for name, _ in programs:
     module = folder/(name+'.mod')

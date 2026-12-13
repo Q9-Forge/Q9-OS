@@ -1,4 +1,5 @@
 /* Default x86 image settings. Per-device overrides come from the build. */
+#include "../../../include/q9boot_devices.h"
 #ifndef Q9_INIT_CPU
 #define Q9_INIT_CPU 80386
 #define Q9_INIT_PROCS 48

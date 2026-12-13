@@ -75,7 +75,8 @@ uint32_t Q9X86_PlatformBindModules(void)
         !callback_in_module((uintptr_t)operations.pic_init, module) ||
         !callback_in_module((uintptr_t)operations.pic_unmask, module) ||
         !callback_in_module((uintptr_t)operations.pic_eoi, module) ||
-        !callback_in_module((uintptr_t)operations.pit_init, module))
+        !callback_in_module((uintptr_t)operations.pit_init, module) ||
+        !callback_in_module((uintptr_t)operations.reset, module))
         return Q9_ERR_BMID;
     report_controllers();
     return Q9_ERR_OK;
@@ -84,6 +85,12 @@ uint32_t Q9X86_PlatformBindModules(void)
 const Q9X86_PlatformOps *Q9X86_Platform(void)
 {
     return &operations;
+}
+
+uint32_t Q9X_PlatformReset(void)
+{
+    operations.reset();
+    return Q9_ERR_UNKSVC; /* Reset only returns on failure. */
 }
 
 void Q9X_PicInit(void)

@@ -62,15 +62,15 @@ def test(out, path):
         sync(link,files[:-1]+[('SYS/q9ready',b'Q9')])
     with boot(path,image) as vm:
         check(vm,'pwd',b'/dd')
-        check(vm,'dir /q9',b'GAMES')
+        check(vm,'dir /h0',b'GAMES')
         link = Link(vm.stdout.fileno(),vm.stdin.fileno())
         assert sync(link,files[-1:]) == 8
     with boot(path,image) as vm:
-        check(vm,'pwd',b'/q9')
+        check(vm,'pwd',b'/h0')
         check(vm,'dir /dd',b'SCRIPTS')
-        check(vm,'dir /ram',b'q9boot')
+        check(vm,'dir /r0',b'q9boot')
         check(vm,'chd games')
-        check(vm,'pwd',b'/q9/games')
+        check(vm,'pwd',b'/h0/games')
         check(vm,'chd /dd')
         check(vm,'window /w1 size',b'80 x 24')
         check(vm,'gplist',b'Font')

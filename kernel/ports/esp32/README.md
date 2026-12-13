@@ -50,14 +50,14 @@ CPU-bound child can be preempted, killed, and reaped, plus child exit status.
 
 ## Command sources
 
-The parameter-block profile selects 41 commands from
+The parameter-block profile selects the shared commands from
 `Q9-Tools/ports/common/commands.json` and installs them in `/DD/CMDS`.
 x86, ARM64 and RV64 use the same manifest. `sysgo` is the only program in Q9Boot; `q9sh`, `login`, and
 `tsmon` also reside on disk and load on demand. Session programs release their
 load reference after forking the child.
 
 This is the currently buildable native set, not the entire Q9-Tools repository.
-`ports/common/unported.json` records remaining command dependencies. Networking,
+`ports/common/profiles.json` records remaining command dependencies. Networking,
 media hardware and debugger services are not supplied by this packaging change;
 `debug` builds but cannot debug ESP32 or x86 processes without those services.
 

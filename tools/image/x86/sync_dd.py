@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.sync_protocol import check_path, checked_files, frame, send_files
 
 def begin_sync(link, boot):
-    link.send(b'/ram/CMDS/ddsync\r' if boot else b'ddsync\r')
+    link.send(b'/r0/CMDS/ddsync\r' if boot else b'ddsync\r')
     hello = link.wait(b'Q9SYNC1H', 12)
     if not boot or hello.endswith(b'Q9SLOTS Q9SYNC1H'):
         return True
@@ -30,7 +30,7 @@ def upgrade_receiver(link, files, report):
     receiver = next((data for name, data in files if name.lower() == 'cmds/ddsync'), None)
     if not receiver or b'Q9SLOTS Q9SYNC1' not in receiver:
         raise RuntimeError('Use a full distribution with the new CMDS/ddsync and matching USB bank')
-    link.send(b'ident -q /ram/CMDS/ddsync\r')
+    link.send(b'ident -q /r0/CMDS/ddsync\r')
     result = link.wait(b'q9$ ', 15)
     match = re.search(rb'\$([0-9a-fA-F]{6})\s+\.\s+ddsync(?:\r|\n)', result)
     if not match or int(match[1], 16) != int.from_bytes(receiver[-3:], 'big'):
@@ -115,9 +115,9 @@ def run(args):
             for line in log.splitlines():
                 if line.startswith((b'Q9Boot: ', b'Q9X: USB ')):
                     print(line.decode(errors='replace'))
-            if b'Q9Boot: SATA /q9/q9boot.old' in log.splitlines():
+            if b'Q9Boot: SATA /h0/q9boot.old' in log.splitlines():
                 raise SystemExit('Booted the backup q9boot.old. Repair the primary before retrying.')
-            if b'Q9Boot: SATA /q9/q9boot' not in log.splitlines():
+            if b'Q9Boot: SATA /h0/q9boot' not in log.splitlines():
                 raise SystemExit('SATA boot unconfirmed. Check the recovery boot log above.')
             link.send(b'pwd\r')
             print(link.wait(b'q9$ ',10).decode(errors='replace'))

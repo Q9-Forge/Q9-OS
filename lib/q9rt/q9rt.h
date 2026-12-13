@@ -93,6 +93,7 @@ static inline int32_t q9_load(const char *name, uint32_t mode)
 int32_t q9_link(const char *name, uint16_t tylan, const void **head);
 int32_t q9_unlink(const void *head);
 int32_t q9_time(uint32_t *seconds, uint32_t *ticks);
+int32_t q9_power(uint32_t operation);
 int32_t q9_suser(uint32_t uid);
 int32_t q9_crc(const void *start, uint32_t count, uint32_t *accum);
 int32_t q9_fork(const char *name, const char *params, uint32_t parsize, uint16_t paths);
