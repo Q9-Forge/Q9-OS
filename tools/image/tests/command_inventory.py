@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify canonical command coverage and sysgo-only bootfiles in built images."""
 import argparse
+import sys
 import json
 import os
 from pathlib import Path
@@ -53,7 +54,9 @@ def main():
     args = parser.parse_args()
     repo = Path(__file__).resolve().parents[3]
     tools = Path(os.environ.get('Q9_TOOLS_ROOT', repo.parent / 'Q9-Tools'))
-    manifest = json.loads((tools / 'ports/common/commands.json').read_text())
+    sys.path.insert(0, str(tools / 'ports/common'))
+    from q9_commands import commands as tool_commands
+    manifest = tool_commands(native=True)
     unavailable = json.loads((tools / 'ports/common/unported.json').read_text())
     covered = {str(Path(item['source']).parent) for item in manifest.values()} | set(unavailable)
     for area in ('SYSTEM', 'NETWORK', 'MEDIA', 'DEVELOPMENT'):
@@ -66,10 +69,11 @@ def main():
         'esp32': (rbf_commands((args.esp32 / 'disk.img').read_bytes()), args.esp32 / 'Q9Boot'),
     }
     for target, (commands, bootfile) in targets.items():
-        assert set(manifest) <= commands, (target, set(manifest) - commands)
+        expected = set(tool_commands(native=target == 'arm64'))
+        assert expected <= commands, (target, expected - commands)
         assert 'q9sh' in commands and 'sysgo' not in commands, target
         assert boot_programs(bootfile.read_bytes()) == ['sysgo'], target
-        print(f'PASS {target}: {len(manifest)} canonical tools plus q9sh on disk; only sysgo in bootfile')
+        print(f'PASS {target}: {len(expected)} canonical tools plus q9sh on disk; only sysgo in bootfile')
     print(f'Inventory: {len(manifest)} buildable tools, {len(unavailable)} explicitly unported tools')
 
 

@@ -1,5 +1,5 @@
 /* Mixed-window demo. All graphics go through the same raw SCF path as display. */
-#include "user.h"
+#include <programs/user.h>
 
 static int output(unsigned path, const void *bytes, unsigned size)
 {

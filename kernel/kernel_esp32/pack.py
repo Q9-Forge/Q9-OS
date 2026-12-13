@@ -25,10 +25,9 @@ for p in sorted(mods.glob('*.bin')):
  boot.extend(p.read_bytes())
 (OUT/'Q9Boot').write_bytes(boot)
 # Use the repository's RBF image builder and preserve a volume above the 64-KiB ROM-loader reservation.
-import importlib.util
-spec=importlib.util.spec_from_file_location('q9_rbf',ROOT.parents[1]/'tools/image/x86/mk_rbf_disk.py')
-rbf=importlib.util.module_from_spec(spec);spec.loader.exec_module(rbf)
-disk=rbf.RbfImage(8064,'Q9ESP32')
+sys.path.insert(0, str(ROOT.parents[1]/'tools/image/common'))
+from rbf_image import RbfImage
+disk=RbfImage(8064,'Q9ESP32')
 disk.add_file(disk.root_fd,'Q9Boot',boot,att=0x2d,data_lsn=128)
 commands=disk.mkdir(disk.root_fd,'CMDS')
 system=disk.mkdir(disk.root_fd,'SYS')

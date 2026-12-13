@@ -187,28 +187,27 @@ def build_shared_shell():
 build_shared_shell()
 
 # Q9 Tools keeps command code and its RISC-V syscall runtime in the shared
-# sources. Its ARM64 command manifest describes the same Q9A service surface;
-# the RISC-V entry/runtime supply the architecture-specific ecall boundary.
+# sources. The kernel supplies the RV64 ecall binding for the native runtime.
 tools_root = Path(os.environ.get("Q9_TOOLS_ROOT", repo.parent/"Q9-Tools")).resolve()
-tool_manifest = json.loads((tools_root/"ports/arm64/commands.json").read_text())
-tool_include = ["-I"+str(tools_root/"ports/riscv64"),
-                "-I"+str(tools_root/"ports/common/include"),
-                "-I"+str(tools_root/"ports/arm64/include"),
+sys.path.insert(0, str(tools_root/'ports/common'))
+from q9_commands import commands
+tool_manifest = commands(native=True)
+tool_include = ["-I"+str(tools_root/"ports/common/include"),
                 "-I"+str(repo/"include"), "-I"+str(here), "-I"+str(repo/"kernel/kernel_common/native")]
-tool_runtime_source = tools_root/"ports/riscv64/runtime.c"
-tool_start_source = tools_root/"ports/riscv64/start.c"
+tool_runtime_source = tools_root/"ports/common/native_runtime.c"
+tool_start_source = tools_root/"ports/common/native_start.c"
 tool_names = []
 for name, metadata in tool_manifest.items():
     folder=out/"module-objects"/name
     folder.mkdir(parents=True,exist_ok=True)
     objects=[]
     source=tools_root/metadata["source"]
-    command_defines=["-D__Q9_ARM64__=1"]
+    command_defines=["-D__Q9_NATIVE64__=1"]
     if name=="ident": command_defines.append("-DQ9_IDENT_RISCV64=1")
     sources=[("start.o",here/"program_start.S",[]),
              ("command.o",source,command_defines),
-             ("entry.o",tool_start_source,["-D__Q9_ARM64__=1",'-DQ9A_TOOL_NAME="'+name+'"']),
-             ("runtime.o",tool_runtime_source,["-D__Q9_ARM64__=1"])]
+             ("entry.o",tool_start_source,["-D__Q9_NATIVE64__=1",'-DQ9A_TOOL_NAME="'+name+'"']),
+             ("runtime.o",tool_runtime_source,["-D__Q9_NATIVE64__=1"])]
     for obj_name,src,defines in sources:
         obj=folder/obj_name
         warning_flags=["-Wno-maybe-uninitialized"] if name=="iso2kr" else []

@@ -32,7 +32,7 @@ if [ ! -f "$imgdir/disk.img" ]; then
 fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/q9x86-run.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-python3 "$here/extract_rbf_file.py" "$imgdir/disk.img" /dd/q9boot "$work/q9boot"
+python3 "$here/../common/extract_rbf_file.py" "$imgdir/disk.img" /dd/q9boot "$work/q9boot"
 
 disk_opt=""
 if [ -f "$imgdir/disk.img" ]; then

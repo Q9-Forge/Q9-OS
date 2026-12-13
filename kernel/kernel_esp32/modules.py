@@ -1,5 +1,5 @@
 """Build native Q9 resident modules from repository C sources, not substitutes."""
-import os,subprocess,struct,json
+import sys,os,subprocess,struct,json
 from relocations import relocation_table
 from pathlib import Path
 from build import ROOT,HERE,OUT,CC,FLAGS,run
@@ -117,15 +117,17 @@ next_offset=0x230000
 disk_commands=True
 for name,data in [('q9sh',8192),('login',256),('tsmon',256)]:
  if name=='q9sh':
-  sources=[ROOT/'cmds/esp32/entry.S',SYSCALL,ROOT/'cmds/common/q9rt.c',ROOT/'cmds/lib/q9param.c',TOOLS/'ports/esp32/arithmetic.c',ROOT/'cmds/q9sh/q9sh.c']
+  sources=[ROOT/'cmds/esp32/entry.S',SYSCALL,ROOT/'cmds/common/q9rt.c',ROOT/'cmds/lib/q9param.c',TOOLS/'ports/common/paramblock/arithmetic.c',ROOT/'cmds/q9sh/q9sh.c']
   extra=session_flags+['-DQ9SH_Q9_RUNTIME','-DQ9SH_NO_NATIVE_MAIN','-DQ9SH_PLATFORM_NAME=\"ESP32\"']
  else:
   sources=[ROOT/'cmds/esp32/entry.S',SYSCALL,ROOT/'cmds/common/q9rt.c',ROOT/f'cmds/common/{name}.c']
   extra=session_flags
  build(name,sources,data=data,stack=8192,extra=extra)
-tool_manifest=json.loads((TOOLS/'ports/common/commands.json').read_text())
+sys.path.insert(0, str(TOOLS/'ports/common'))
+from q9_commands import commands
+tool_manifest = commands(native=False)
 for name,item in tool_manifest.items():
- build(name,[ROOT/'cmds/esp32/tools_entry.S',SYSCALL,ROOT/'cmds/common/q9rt.c',TOOLS/'ports/esp32/start.c',TOOLS/'ports/esp32/runtime.c',TOOLS/'ports/esp32/arithmetic.c',TOOLS/item['source']],data=18700 if name=='dir' else 4096 if name=='debug' else 512,stack=8192 if name in ('echo','mdir','mfree','procs','date','tmode','dir','list','copy','del','makdir','ident','sleep') else min(item.get('stack',16384),16384),extra=['-D__Q9_XTENSA__','-ffixed-a12','-I'+str(TOOLS/'ports/esp32/include'),'-I'+str(TOOLS/'ports/common/include'),'-I'+str(TOOLS/'ports/arm64/include'),'-I'+str(ROOT/'kernel/kernel_common/native'),'-I'+str(ROOT/'cmds/common'),f'-DQ9E_TOOL_NAME="{name}"'])
+ build(name,[ROOT/'cmds/esp32/tools_entry.S',SYSCALL,ROOT/'cmds/common/q9rt.c',TOOLS/'ports/common/paramblock/start.c',TOOLS/'ports/esp32/runtime.c',TOOLS/'ports/common/paramblock/arithmetic.c',TOOLS/item['source']],data=18700 if name=='dir' else 4096 if name=='debug' else 512,stack=8192 if name in ('echo','mdir','mfree','procs','date','tmode','dir','list','copy','del','makdir','ident','sleep') else min(item.get('stack',16384),16384),extra=['-D__Q9_XTENSA__','-ffixed-a12','-I'+str(TOOLS/'ports/common/paramblock'),'-I'+str(TOOLS/'ports/common/include'),'-I'+str(ROOT/'kernel/kernel_common/native'),'-I'+str(ROOT/'cmds/common'),f'-DQ9_TOOLS_NAME="{name}"'])
 build('porttest',[ROOT/'cmds/esp32/entry.S',SYSCALL,ROOT/'cmds/common/q9rt.c',HERE/'tests/porttest.c'],extra=['-I'+str(ROOT/'cmds/common')])
 
-build('runtimecheck',[ROOT/'cmds/esp32/tools_entry.S',SYSCALL,ROOT/'cmds/common/q9rt.c',TOOLS/'ports/esp32/start.c',TOOLS/'ports/esp32/runtime.c',TOOLS/'ports/esp32/arithmetic.c',TOOLS/'ports/common/tests/runtime_check.c'],data=256,stack=8192,extra=['-D__Q9_XTENSA__','-ffixed-a12','-I'+str(TOOLS/'ports/esp32/include'),'-I'+str(TOOLS/'ports/common/include'),'-I'+str(TOOLS/'ports/arm64/include'),'-I'+str(ROOT/'kernel/kernel_common/native'),'-I'+str(ROOT/'cmds/common'),'-DQ9E_TOOL_NAME="runtimecheck"'])
+build('runtimecheck',[ROOT/'cmds/esp32/tools_entry.S',SYSCALL,ROOT/'cmds/common/q9rt.c',TOOLS/'ports/common/paramblock/start.c',TOOLS/'ports/esp32/runtime.c',TOOLS/'ports/common/paramblock/arithmetic.c',TOOLS/'ports/common/tests/runtime_check.c'],data=256,stack=8192,extra=['-D__Q9_XTENSA__','-ffixed-a12','-I'+str(TOOLS/'ports/common/paramblock'),'-I'+str(TOOLS/'ports/common/include'),'-I'+str(ROOT/'kernel/kernel_common/native'),'-I'+str(ROOT/'cmds/common'),'-DQ9_TOOLS_NAME="runtimecheck"'])

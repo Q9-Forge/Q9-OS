@@ -2,11 +2,10 @@
 import struct
 import sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kernel_common"))
-from module_format import FORMAT_REVISION, MODULE_SYNC, seal
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from kernel_common.elf64 import ELF64, initialized_pointer, pack_program, private_area
+from kernel_common.module_format import RISCV_MODULE_SYNC
 
-SHT_RELA = 4
-SHT_NOBITS = 8
 R_RISCV_BRANCH = 16
 R_RISCV_JAL = 17
 R_RISCV_CALL = 18
@@ -19,53 +18,6 @@ R_RISCV_ALIGN = 43
 R_RISCV_RVC_BRANCH = 44
 R_RISCV_RVC_JUMP = 45
 R_RISCV_RELAX = 51
-
-
-class ELF:
-    def __init__(self, raw):
-        if raw[:6] != b"\x7fELF\x02\x01" or struct.unpack_from("<H", raw, 18)[0] != 243:
-            raise ValueError("expected little-endian ELF64/RISC-V")
-        self.raw = raw
-        base = struct.unpack_from("<Q", raw, 40)[0]
-        stride, count, names = struct.unpack_from("<HHH", raw, 58)
-        self.sections = [struct.unpack_from("<IIQQQQIIQQ", raw, base+i*stride)
-                         for i in range(count)]
-        strings = self.bytes(self.sections[names])
-        self.names = [strings[s[0]:].split(b"\0", 1)[0].decode()
-                      for s in self.sections]
-        self.by_name = dict(zip(self.names, self.sections))
-        self.symbol_tables = {}
-        for index, section in enumerate(self.sections):
-            if section[1] == 2:
-                self.symbol_tables[index] = self._symbols(section)
-
-    def bytes(self, section):
-        if section[1] == SHT_NOBITS:
-            return b""
-        return self.raw[section[4]:section[4]+section[5]]
-
-    def _symbols(self, section):
-        raw = self.bytes(section)
-        strings = self.bytes(self.sections[section[6]])
-        out = []
-        for pos in range(0, len(raw), section[9]):
-            name, info, other, shndx, value, size = struct.unpack_from("<IBBHQQ", raw, pos)
-            label = strings[name:].split(b"\0", 1)[0].decode() if name else ""
-            out.append((label, info, other, shndx, value, size))
-        return out
-
-    def symbols(self, section_index):
-        return self.symbol_tables[section_index]
-
-    def relocations(self):
-        for section in self.sections:
-            if section[1] != SHT_RELA:
-                continue
-            symbols = self.symbols(section[6])
-            for pos in range(section[4], section[4]+section[5], section[9]):
-                place, info, addend = struct.unpack_from("<QQq", self.raw, pos)
-                yield (self.names[section[7]], place, info & 0xffffffff,
-                       symbols[info >> 32], addend)
 
 
 def _write_u32(data, offset, value):
@@ -85,21 +37,12 @@ def reference_list(offsets):
     return out + bytes(4)
 
 
-def build_program(raw, module_name, stack_size=32768, data_bias=None, module_sync=MODULE_SYNC):
-    elf = ELF(raw)
+def build_program(raw, module_name, stack_size=32768, data_bias=None, module_sync=RISCV_MODULE_SYNC):
+    elf = ELF64(raw, 243)
     image_section = elf.by_name[".image"]
-    data_section = elf.by_name.get(".data")
-    bss_section = elf.by_name.get(".bss")
     image_start = image_section[3]
     image = bytearray(elf.bytes(image_section))
-    data_start = data_section[3] if data_section else (bss_section[3] if bss_section else 0x10000000)
-    data_init = bytearray(elf.bytes(data_section)) if data_section else bytearray()
-    data_end = max(data_section[3]+data_section[5] if data_section else data_start,
-                   bss_section[3]+bss_section[5] if bss_section else data_start)
-    data_size = data_end-data_start
-    if data_size > 0x1000000:
-        raise ValueError("program private data exceeds Q9 limits")
-
+    data_start, data_init, data_size = private_area(elf)
     code_refs, data_refs = [], []
     high_relocs = {}
     low_relocs = []
@@ -122,21 +65,13 @@ def build_program(raw, module_name, stack_size=32768, data_bias=None, module_syn
             offset = place-data_start
             target_section = elf.names[symbol[3]] if symbol[3] < len(elf.names) else ""
             target = symbol[4]+addend
-            if offset % 8 or offset < 0 or offset > len(data_init)-8:
-                raise ValueError("initialized pointer is outside aligned .data")
             if target_section in (".data", ".bss"):
-                value = target-data_start
-                if not 0 <= value <= data_size:
-                    raise ValueError("private data pointer leaves data area")
-                data_refs.append(offset)
+                initialized_pointer(data_init, offset, target-data_start, data_size, data_refs)
             elif target_section == ".image":
-                value = target-image_start+0x58
-                if not 0 <= value < len(image)+0x58:
-                    raise ValueError("code pointer leaves module image")
-                code_refs.append(offset)
+                initialized_pointer(data_init, offset, target-image_start+0x58,
+                                    len(image)+0x58-1, code_refs)
             else:
                 raise ValueError(f"unsupported initialized pointer target {target_section}")
-            struct.pack_into("<Q", data_init, offset, value)
         elif section_name.startswith(".debug"):
             continue
         else:
@@ -205,15 +140,8 @@ def build_program(raw, module_name, stack_size=32768, data_bias=None, module_syn
         if target_section in (".data", ".bss") and not any(low[2] == place for low in low_relocs):
             raise ValueError("private-data AUIPC has no matching low relocation")
 
-    if len(data_init) > data_size:
-        raise ValueError("initialized data exceeds private data area")
     module = bytearray(0x58)+image
     module += bytes((-len(module)) % 4)
-    idata = len(module)
-    idref = idata+8+len(data_init)
-    module += struct.pack("<II", 0, len(data_init))+data_init
-    module += reference_list(code_refs)+reference_list(data_refs)
-    module += bytes((-len(module)-4) % 16 + 4)
     symtab = next((i for i, sec in enumerate(elf.sections) if sec[1] == 2), None)
     if symtab is None:
         raise ValueError("ELF has no symbol table")
@@ -226,16 +154,8 @@ def build_program(raw, module_name, stack_size=32768, data_bias=None, module_syn
     name_offset = name_symbol[4]
     if not image_start <= name_offset < image_start+len(image):
         raise ValueError("module name is outside immutable image")
-    struct.pack_into("<HHI", module, 0, module_sync, FORMAT_REVISION, len(module))
-    struct.pack_into("<I", module, 0x0c, name_offset)
-    struct.pack_into("<HHHH", module, 0x10, 0x555, 0x0101, 0x8000, 1)
-    struct.pack_into("<I", module, 0x24, 0x58)
-    struct.pack_into("<I", module, 0x2c, data_size)
-    struct.pack_into("<I", module, 0x30, stack_size)
-    struct.pack_into("<II", module, 0x34, idata, idref)
-    struct.pack_into("<I", module, 0x44, data_bias)
-    struct.pack_into("<I", module, 0x48, second_bias)
-    return seal(module)
+    return pack_program(module, name_offset, module_sync, stack_size, data_init, data_size,
+                        code_refs, data_refs, data_bias, second_bias)
 
 
 if __name__ == "__main__":

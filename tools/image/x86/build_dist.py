@@ -26,8 +26,9 @@ def stage(out):
             return
         target.symlink_to(src)
 
-    commands = json.loads((tools/'common/commands.json').read_text())
-    for name in [*commands,'q9sh','login','tsmon','merge','diskinfo','q9format','ddsync']:
+    sys.path.insert(0, str(tools/'common'))
+    from q9_commands import commands
+    for name in [*commands(native=False),'q9sh','login','tsmon','merge','diskinfo','q9format','ddsync']:
         link(out/'cmds'/name,'CMDS/'+name)
     link(out/'cfg/reboot','CMDS/reboot')
     link(out/'q9boot','q9boot')

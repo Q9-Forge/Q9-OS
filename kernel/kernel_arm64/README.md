@@ -22,7 +22,7 @@ Requirements: Xcode Clang on macOS (or Clang via `Q9A_CC`), `ld.lld`, LLVM
 The normal launcher also requires the sibling DriveWire release server
 (`cd ../../../DriveWire/swift && swift build -c release` from this directory).
 The sibling Q9-Tools checkout supplies the canonical system-command sources
-and `ports/arm64` runtime; override its location with `Q9_TOOLS_ROOT`.
+and the `ports/common` runtime. Set `Q9_TOOLS_ROOT` to select the checkout.
 
 The kernel is packaged as `build/kernel.mod`; `build/q9arm64.elf` retains its
 symbols. `build/q9boot` is a raw stream of complete Q9 modules: kernel first, then
@@ -42,7 +42,7 @@ The build stages a filesystem at `build/rootfs/DD/CMDS`. Normal `run.sh`
 starts DriveWire and installs these commands into `build/rfm-share/DD/CMDS`.
 All utility commands live in `CMDS`, outside `q9boot`. The build uses
 Q9-Tools `ports/common/commands.json` as its canonical tool manifest; the current
-QEMU image installs 47 commands, including native Q9 diagnostics. The bootfile retains
+QEMU image installs 52 commands, including native Q9 diagnostics. The bootfile retains
 the kernel, startup configuration, drivers, file managers, and `sysgo`. `q9sh` loads from `/DD/CMDS`, so the
 QEMU console requires a compatible DriveWire server to reach the shell.
 Pi SD boot loads the shell from its FAT32 system disk.

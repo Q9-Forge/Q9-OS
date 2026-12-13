@@ -1,38 +1,16 @@
 """Package ELF64/AArch64 code and private data using OS-9 idata/idref tables."""
 import struct
-from module_format import MODULE_SYNC, FORMAT_REVISION, seal
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from kernel_common.elf64 import ELF64, initialized_pointer, pack_program, private_area
+from kernel_common.module_format import MODULE_SYNC
 
-class ELF:
+
+class ELF(ELF64):
     def __init__(self, raw):
-        self.raw=raw
-        if raw[:6]!=b'\x7fELF\x02\x01' or struct.unpack_from('<H',raw,18)[0]!=183: raise ValueError('expected little-endian ELF64')
-        base=struct.unpack_from('<Q',raw,40)[0]
-        stride,count,names=struct.unpack_from('<HHH',raw,58)
-        self.sections=[struct.unpack_from('<IIQQQQIIQQ',raw,base+i*stride) for i in range(count)]
-        strings=self.bytes(self.sections[names])
-        self.names=[strings[s[0]:].split(b'\0',1)[0].decode() for s in self.sections]
-        self.by_name=dict(zip(self.names,self.sections))
-    def bytes(self, section): return self.raw[section[4]:section[4]+section[5]] if section[1]!=8 else b''
-    def symbols(self, section):
-        raw=self.bytes(section)
-        return [struct.unpack_from('<IBBHQQ',raw,i) for i in range(0,len(raw),section[9])]
-    def relocations(self):
-        for sec in self.sections:
-            if sec[1]!=4: continue
-            syms=self.symbols(self.sections[sec[6]])
-            for i in range(sec[4],sec[4]+sec[5],sec[9]):
-                place,info,addend=struct.unpack_from('<QQq',self.raw,i)
-                yield self.names[sec[7]],place,info&0xffffffff,syms[info>>32],addend
+        super().__init__(raw, 183)
 
-def reference_list(offsets):
-    groups={}
-    for offset in sorted(offsets): groups.setdefault(offset>>16,[]).append(offset&65535)
-    out=bytearray()
-    for high,lows in sorted(groups.items()):
-        for first in range(0,len(lows),65535):
-            part=lows[first:first+65535]
-            out+=struct.pack('<HH',high,len(part))+struct.pack('<'+'H'*len(part),*part)
-    return out+bytes(4)
 
 def build_shared(raw, name_offset, stack_size=16384):
     elf=ELF(raw)
@@ -46,11 +24,7 @@ def build_shared(raw, name_offset, stack_size=16384):
         code+=bytes(start-len(code))+elf.bytes(section)
     for label,section in zip(elf.names,elf.sections):
         if section[2]&2 and section[5] and label not in immutable|{'.data','.bss'}: raise ValueError('unsupported allocated section '+label)
-    data_sec=elf.by_name['.data']; data_start=data_sec[3]
-    data=bytearray(elf.bytes(data_sec))
-    bss=elf.by_name.get('.bss')
-    data_size=max(data_sec[3]+data_sec[5],bss[3]+bss[5] if bss else 0)-data_start
-    if data_size>0x1000000: raise ValueError('private data exceeds 16 MiB')
+    data_start,data,data_size=private_area(elf)
     code_refs=[];data_refs=[]
     # Relocations allowed in immutable code. Data address ADRPs become x28-relative ADDs.
     pc_relative={260,261,273,274,275,277,278,279,280,282,283,284,285,286,299}
@@ -74,22 +48,11 @@ def build_shared(raw, name_offset, stack_size=16384):
             elif kind not in low12: raise ValueError(f'unsupported PC-relative private-data relocation {kind}')
         else:
             offset=place-data_start
-            if kind!=257 or offset%8 or not 0<=offset<=len(data)-8:
+            if kind!=257:
                 raise ValueError('initialized pointers require aligned ABS64 relocations')
             if target_section not in immutable|{'.data','.bss'}: raise ValueError('unsupported initialized pointer symbol')
             value=target-data_start if private else target
             limit=data_size if private else len(code)
-            if not 0<=value<=limit: raise ValueError('initialized pointer target outside image/data')
-            struct.pack_into('<Q',data,offset,value)
-            (data_refs if private else code_refs).append(offset)
-    idata=len(code)
-    code+=struct.pack('<II',0,len(data))+data
-    idref=len(code)
-    code+=reference_list(code_refs)+reference_list(data_refs)
-    code+=bytes((-(len(code)+4))%16+4)
-    struct.pack_into('<HHI',code,0,MODULE_SYNC,FORMAT_REVISION,len(code))
-    struct.pack_into('<I',code,12,name_offset)
-    struct.pack_into('<HHHH',code,16,0x555,0x101,0x8000,1)
-    struct.pack_into('<IIII',code,0x24,0x58,0,data_size,stack_size)
-    struct.pack_into('<II',code,0x34,idata,idref)
-    return seal(code)
+            initialized_pointer(data, offset, value, limit, data_refs if private else code_refs)
+    return pack_program(code, name_offset, MODULE_SYNC, stack_size, data, data_size,
+                        code_refs, data_refs)

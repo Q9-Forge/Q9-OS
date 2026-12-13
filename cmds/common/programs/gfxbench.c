@@ -1,6 +1,6 @@
 /* Benchmark the window protocol through Q9 only. Rates count completed
  * synchronous writes, including composition but excluding result output. */
-#include "user.h"
+#include <programs/user.h>
 
 /* Each 10-row block fits a single 4096-byte Q9 write. */
 static unsigned char strips[20][8 + 320 * 10];

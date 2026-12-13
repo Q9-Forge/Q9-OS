@@ -15,7 +15,7 @@ static int loader_test(const struct q9a_fork_params *startup)
     struct q9a_memory before,after;
     if(call(Q9A_MEMORY,(uintptr_t)&before,0).value) return 160;
     struct result link=call(Q9A_LINK,(uintptr_t)"probe",0x0101);
-    if(link.value!=(int64_t)startup->mod_head || !link.extra || *(uint16_t *)(uintptr_t)link.value!=0xff79 ||
+    if(link.value!=(int64_t)startup->mod_head || !link.extra || *(uint16_t *)(uintptr_t)link.value!=Q9A_MODULE_SYNC ||
         call(Q9A_UNLINK,(uint64_t)link.value,0).value || call(Q9A_UNLINK,(uint64_t)link.value,0).value!=-221) return 161;
     if(call(Q9A_LINK,(uintptr_t)"probe",UINT64_MAX).value!=-225 ||
         call(Q9A_LINK,(uintptr_t)"probe",0x20000).value!=-225 ||

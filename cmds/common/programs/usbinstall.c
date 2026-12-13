@@ -3,9 +3,9 @@
 #ifdef Q9_INSTALL_TEST
 #include "install_test_api.h"
 #else
-#include "user.h"
+#include <programs/user.h>
 #endif
-#include "../scf_options.h"
+#include "scf_options.h"
 #ifndef Q9_INSTALL_TEST
 /* Freestanding program: aggregate initialization can emit this helper. */
 void *memset(void *destination,int value,size_t size)
@@ -77,7 +77,7 @@ static int install_file(const char *header)
     if(size>0x100000 && !(len>10 && equal(target+len-4,".agi") &&
                           target[0]=='G' && target[1]=='A' && target[2]=='M' &&
                           target[3]=='E' && target[4]=='S' && target[5]=='/')) return -1;
-    if(equal(target,"q9boot") || equal(target,"q9pi400.img")) { copy(parent,"/dd");copy(name,target); }
+    if(equal(target,"q9boot") || equal(target,Q9_INSTALL_IMAGE)) { copy(parent,"/dd");copy(name,target); }
     else if(target[0]=='C'&&target[1]=='M'&&target[2]=='D'&&target[3]=='S'&&target[4]=='/'&&component(target+5,len-5)) {
         copy(parent,"/dd/CMDS");copy(name,target+5);
     } else if(len>8 && target[0]=='S' && target[1]=='C' && target[2]=='R' && target[3]=='I' &&

@@ -1,5 +1,5 @@
 """Boot the Q9 kernel, then exercise real command modules through q9sh/UART0."""
-import json,os,re,socket,subprocess,tempfile,time
+import sys,os,re,socket,subprocess,tempfile,time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 # q9sh has a built-in echo without options that ends lines with CR only; the checks of options,
@@ -98,8 +98,10 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
     assert '\nDIRECTORY_ORDER_OK\n' in porttest
     assert '\nACCOUNTING_SERVICES_OK\n' in porttest
     assert '\nSTRAP_RESUME_OK\n' in porttest
-    manifest=Path(os.environ.get('Q9_TOOLS_ROOT',ROOT.parents[2]/'Q9-Tools'))/'ports/common/commands.json'
-    for name in json.loads(manifest.read_text()):
+    common=Path(os.environ.get('Q9_TOOLS_ROOT',ROOT.parents[2]/'Q9-Tools'))/'ports/common'
+    sys.path.insert(0, str(common))
+    from q9_commands import commands
+    for name in commands(native=False):
      if name=='help':
       assert 'Good CRC' in prompt('ident /dd/CMDS/help')
       continue

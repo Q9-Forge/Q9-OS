@@ -1,5 +1,10 @@
 /* Each build produces one independent, reentrant command module. */
-#include "user.h"
+#include <programs/user.h>
+#include "native_cpu.h"
+#if Q9A_COMMAND == 9 || Q9A_COMMAND == 12
+#include "probe_cpu.h"
+#endif
+
 #if Q9A_COMMAND == 12
 #include "signal_tests.h"
 #include "loader_tests.h"
@@ -33,11 +38,11 @@ int q9a_program(const char *args, const struct q9a_fork_params *startup)
 {
     (void)startup;
 #if Q9A_COMMAND == 2
-    (void)args; put("Q9 ARM64 0.2 - EL0 shell and command modules\r\n");
+    (void)args; put(Q9_NATIVE_VERSION "\r\n");
 #elif Q9A_COMMAND == 6
     (void)args; number((uint64_t)call(Q9A_TICKS, 0, 0).value / 100); put(" seconds\r\n");
 #elif Q9A_COMMAND == 9
-    (void)args; __asm__ volatile(".inst 0x00000000");
+    (void)args; probe_fault();
 #elif Q9A_COMMAND == 35
     (void)args; return call(Q9A_POWER, 4, 0).value ? 1 : 0;
 #elif Q9A_COMMAND == 34
@@ -51,7 +56,7 @@ int q9a_program(const char *args, const struct q9a_fork_params *startup)
 #elif Q9A_COMMAND == 12
     if (!startup || startup->reserved || !startup->proc_id || startup->params!=(uintptr_t)args ||
         startup->mem_end<(uintptr_t)startup+sizeof(*startup) || startup->mem_size<16384 ||
-        !startup->mod_head || *(const uint16_t *)(uintptr_t)startup->mod_head!=0xff79) return 50;
+        !startup->mod_head || *(const uint16_t *)(uintptr_t)startup->mod_head!=Q9A_MODULE_SYNC) return 50;
     if (!fresh_data()) return 75;
     if (equal(args,"module-growth")) return loader_growth();
     if (equal(args,"sticky-unlink")) return sticky_unlink();
@@ -256,7 +261,7 @@ int q9a_program(const char *args, const struct q9a_fork_params *startup)
     if (child.value < 0) return 2;
     struct result waited = call(Q9A_WAIT, (uint64_t)child.value, 0);
     if (waited.value != child.value || waited.extra) return 3;
-    put("ARM64 service and nested fork/wait checks passed.\r\n");
+    put(Q9A_RUNTIME_ARCH " service and nested fork/wait checks passed.\r\n");
 #endif
     return 0;
 }

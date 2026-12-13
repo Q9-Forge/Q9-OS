@@ -6,18 +6,20 @@ root=Path(__file__).resolve().parents[2]
 out=Path(sys.argv[1]).resolve();out.mkdir(parents=True,exist_ok=True)
 tools=Path(os.environ.get('Q9_TOOLS_ROOT',root.parent/'Q9-Tools')).resolve()
 cc=os.environ.get('CC','clang');ld=os.environ.get('LD','ld.lld')
-manifest=json.loads((tools/'ports/common/commands.json').read_text())
-flags=['--target=i386-unknown-none-elf','-march=i386','-std=c11','-Os','-ffreestanding','-fno-builtin','-fpie','-fvisibility=hidden','-fno-jump-tables','-fno-stack-protector','-fno-asynchronous-unwind-tables','-ffunction-sections','-fdata-sections','-mgeneral-regs-only','-Wall','-Wextra','-Werror','-D__Q9_X86__',*[f'-I{p}' for p in [tools/'ports/x86/include',tools/'ports/common/include',tools/'ports/arm64/include',root/'kernel/kernel_common/native',root/'kernel/kernel_x86',root/'kernel/kernel_common',root/'include',root/'cmds/x86',root/'cmds/common']]]
+sys.path.insert(0, str(tools/'ports/common'))
+from q9_commands import commands
+manifest = commands(native=False)
+flags=['--target=i386-unknown-none-elf','-march=i386','-std=c11','-Os','-ffreestanding','-fno-builtin','-fpie','-fvisibility=hidden','-fno-jump-tables','-fno-stack-protector','-fno-asynchronous-unwind-tables','-ffunction-sections','-fdata-sections','-mgeneral-regs-only','-Wall','-Wextra','-Werror','-D__Q9_X86__',*[f'-I{p}' for p in [tools/'ports/common/paramblock',tools/'ports/common/include',root/'kernel/kernel_common/native',root/'kernel/kernel_x86',root/'kernel/kernel_common',root/'include',root/'cmds/x86',root/'cmds/common']]]
 def run(args):subprocess.run([str(a) for a in args],check=True)
 def compile(source,name,extra=()):
  obj=out/(name+'.o');run([cc,*flags,*extra,'-c',source,'-o',obj]);return obj
 runtime=compile(tools/'ports/x86/runtime.c','tools_runtime')
 low=compile(root/'cmds/common/q9rt.c','tools_low',('-Dq9_gblkmp=q9_native_gblkmp','-Dmemcpy=q9_low_memcpy','-Dmemset=q9_low_memset'))
-arithmetic=compile(tools/'ports/esp32/arithmetic.c','tools_arithmetic')
+arithmetic=compile(tools/'ports/common/paramblock/arithmetic.c','tools_arithmetic')
 for name,item in manifest.items():
  state=18700 if name=='dir' else 4096 if name=='debug' else 512
  entry=compile(root/'cmds/x86/q9rt_x86_entry.S',name+'_entry',(f'-DQ9X_MOD_NAME="{name}"',f'-DQ9X_MOD_DATA={state}',f'-DQ9X_MOD_STACK={item.get("stack",16384)}'))
- start=compile(tools/'ports/x86/start.c',name+'_crt',(f'-DQ9X_TOOL_NAME="{name}"',))
+ start=compile(tools/'ports/common/paramblock/start.c',name+'_crt',(f'-DQ9_TOOLS_NAME="{name}"',))
  program=compile(tools/item['source'],name+'_tool',('-Wno-deprecated-non-prototype',) if name=='iso2kr' else ())
  elf=out/(name+'.elf')
  run([ld,'-m','elf_i386','-static','--gc-sections','--emit-relocs','-T',root/'cmds/x86/q9prog_x86.ld','-o',elf,entry,start,low,runtime,arithmetic,program])

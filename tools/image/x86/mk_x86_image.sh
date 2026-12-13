@@ -181,7 +181,9 @@ import json, os, subprocess, sys
 from pathlib import Path
 repo, out = map(Path, sys.argv[1:])
 tools = Path(os.environ.get('Q9_TOOLS_ROOT', repo.parent / 'Q9-Tools'))
-names = ['q9sh', 'login', 'tsmon', *json.loads((tools / 'ports/common/commands.json').read_text())]
+sys.path.insert(0, str(tools / 'ports/common'))
+from q9_commands import commands
+names = ['q9sh', 'login', 'tsmon', *commands(native=False)]
 args = [sys.executable, str(repo / 'tools/image/x86/mk_rbf_disk.py'), '-o', str(out / 'disk.img'),
         '--q9boot', str(out / 'q9boot')]
 if os.getenv('Q9X_USB_BOOT') == '1':

@@ -48,7 +48,7 @@ with tempfile.TemporaryDirectory(prefix='q9-disk-commands-') as temp:
                 if not data:
                     raise AssertionError(('launcher exited', bytes(log[-3000:])))
                 log.extend(data)
-    def command(text, marker=None, status=0):
+    def command(text, marker=None):
         start = len(log)
         process.stdin.write(text.encode() + b'\r'); process.stdin.flush()
         expect(text.encode() + b'\r\n', start)
@@ -56,8 +56,6 @@ with tempfile.TemporaryDirectory(prefix='q9-disk-commands-') as temp:
         expect(b'q9$ ',begin)
         reply=bytes(log[begin:log.index(b'q9$ ',begin)])
         if marker is not None: assert marker in reply,(text,reply)
-        if status: assert f'Exit status {status}'.encode() in reply,(text,reply)
-        else: assert b'Exit status' not in reply,(text,reply)
         return reply
     try:
         expect(b'q9$ ')
@@ -71,7 +69,9 @@ with tempfile.TemporaryDirectory(prefix='q9-disk-commands-') as temp:
         command('ident -q /dd/q9boot', b' . sysgo')
         command('echo disk commands work', b'disk commands work\r\n')
         tools=Path(os.environ.get('Q9_TOOLS_ROOT',root.parents[2]/'Q9-Tools'))
-        manifest=json.loads((tools/'ports/arm64/commands.json').read_text())
+        sys.path.insert(0, str(tools/'ports/common'))
+        from q9_commands import commands
+        manifest = commands(native=True)
         for name in manifest:
             if name=='iso2kr': command('/dd/CMDS/iso2kr --help',b'Usage:')
             else:
@@ -92,7 +92,10 @@ with tempfile.TemporaryDirectory(prefix='q9-disk-commands-') as temp:
         assert not (dd/'copied').exists() and (dd/'renamed').read_bytes()==text
         command('mv /dd/renamed /dd/moved')
         assert not (dd/'renamed').exists() and (dd/'moved').read_bytes()==text
-        command('rename /dd/moved occupied',status=1)
+        # q9sh uses child status to abort procedures without printing it.
+        (dd/'collision').write_bytes(b'rename /dd/moved occupied\recho continued\r')
+        reply = command('q9sh </dd/collision', b'unable to rename file')
+        assert b'continued' not in reply, reply
         assert (dd/'occupied').read_bytes()==b'preserve' and (dd/'moved').read_bytes()==text
         command('binex /dd/binary /dd/records')
         assert (dd/'records').read_bytes().startswith(b'S1')
@@ -100,15 +103,15 @@ with tempfile.TemporaryDirectory(prefix='q9-disk-commands-') as temp:
         command('what /dd/signature',b'Q9 fixture')
         command('save -f=/dd/saved-kernel kernel',b'saved')
         assert (dd/'saved-kernel').read_bytes()==(out/'kernel.mod').read_bytes()
-        command('fixmod -ue=7 /dd/saved-kernel')
+        command('fixmod -ue=7 /dd/saved-kernel', b'/dd/saved-kernel')
         assert int.from_bytes((dd/'saved-kernel').read_bytes()[22:24],'little')==7
         command('ident /dd/saved-kernel',b'Good CRC')
         command('setime 24 2 29 12 34 56',b'24/02/29 12:34:56')
-        command('tr B b < /dd/text > /dd/translated')
+        command('tr B b </dd/text >/dd/translated')
         assert (dd/'translated').read_bytes()==text.replace(b'B',b'b')
-        command('tee /dd/teed < /dd/binary')
+        command('tee /dd/teed </dd/binary')
         assert (dd/'teed').read_bytes()==(dd/'binary').read_bytes()
-        command('build /dd/built < /dd/text')
+        command('build /dd/built </dd/text')
         assert b'alpha' in (dd/'built').read_bytes()
         command('kr2iso /dd/knr.c /dd/converted.c',b'Wrote')
         assert 'sum(' in (dd/'converted.c').read_text()

@@ -50,9 +50,9 @@ CPU-bound child can be preempted, killed, and reaped, plus child exit status.
 
 ## Command sources
 
-The 39 entries in `Q9-Tools/ports/common/commands.json` are built from the
-canonical Q9-Tools sources and installed in `/DD/CMDS`. x86 and ARM64 use the
-same manifest. `sysgo` is the only program in Q9Boot; `q9sh`, `login`, and
+The parameter-block profile selects 39 commands from
+`Q9-Tools/ports/common/commands.json` and installs them in `/DD/CMDS`.
+x86, ARM64 and RV64 use the same manifest. `sysgo` is the only program in Q9Boot; `q9sh`, `login`, and
 `tsmon` also reside on disk and load on demand. Session programs release their
 load reference after forking the child.
 

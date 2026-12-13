@@ -25,7 +25,7 @@ tools = Path(os.environ.get('Q9_TOOLS_ROOT', root.parents[2]/'Q9-Tools'))
 out = root/'build/report-format-test'
 out.mkdir(parents=True, exist_ok=True)
 shutil.copyfile(tools/'ports/common/include/process.h', out/'process.h')
-shutil.copyfile(tools/'ports/arm64/include/types.h', out/'types.h')
+shutil.copyfile(tools/'ports/common/include/types.h', out/'types.h')
 (out/'abi.h').write_text(f'#include "{root / "abi.h"}"\n')
 shutil.copyfile(root/'execution_profile.h', out/'execution_profile.h')
 (out/'snapshots.c').write_text(r'''
@@ -54,7 +54,7 @@ error_code q9_gblkmp(void *buffer, struct info *info) {
 ''')
 cc = os.environ.get('Q9A_HOST_CC') or (subprocess.check_output(['xcrun', '--find', 'clang'], text=True).strip() if sys.platform == 'darwin' else 'cc')
 for tool in ('procs', 'mfree'):
-    subprocess.run([cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-D__Q9_ARM64__=1',
+    subprocess.run([cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-D__Q9_NATIVE64__=1',
         '-I'+str(out), str(tools/'SYSTEM'/tool/(tool+'.c')), str(out/'snapshots.c'), '-o', str(out/tool)], check=True)
 
 #--------------------------------------------------------------------------------------------------

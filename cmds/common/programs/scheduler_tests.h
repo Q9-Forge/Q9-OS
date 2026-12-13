@@ -34,9 +34,7 @@ static int scheduler_child(const char *args, const struct q9a_fork_params *start
 {
     if (equal(args,"sched-registers")) {
         if (intercept(scheduler_stop_handler).value) return 190;
-        register uint64_t a __asm__("x0")=0x1234, b __asm__("x1")=0x5678, c __asm__("x2")=0x9abc;
-        __asm__ volatile("1: ldr w3,[%3]; cbz w3,1b" : "+r"(a), "+r"(b), "+r"(c) : "r"(&sig_count) : "x3", "memory", "cc");
-        return a==0x1234 && b==0x5678 && c==0x9abc?23:191;
+        return probe_scheduled_frame(&sig_count) ? 23 : 191;
     }
     if (equal(args,"sched-gate") || equal(args,"sched-priority-gate")) {
         int priority_gate=equal(args,"sched-priority-gate");

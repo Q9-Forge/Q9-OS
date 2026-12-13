@@ -16,7 +16,7 @@ out = root/'build/ident-test'
 out.mkdir(parents=True, exist_ok=True)
 # Only module/types headers come from the port; use the host C library for captured output.
 for name in ('module.h', 'types.h'):
-    shutil.copyfile(tools/'ports/arm64/include'/name, out/name)
+    shutil.copyfile(tools/'ports/common/include'/name, out/name)
 (out/'reader.c').write_text(r'''
 #include <stdio.h>
 #include <module.h>
@@ -37,7 +37,7 @@ error_code q9_module_read(uint64_t index, uint64_t offset, void *buffer, uint64_
 }
 ''')
 cc = os.environ.get('Q9A_HOST_CC') or (subprocess.check_output(['xcrun', '--find', 'clang'], text=True).strip() if sys.platform == 'darwin' else 'cc')
-subprocess.run([cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-D__Q9_ARM64__=1',
+subprocess.run([cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-D__Q9_NATIVE64__=1',
     '-I'+str(out), str(tools/'SYSTEM/ident/ident.c'), str(out/'reader.c'), '-o', str(out/'ident')], check=True)
 image = (root/'build/modules/init.mod').read_bytes()
 fixtures = {'good': bytearray(image), 'bad-crc': bytearray(image), 'bad-parity': bytearray(image),

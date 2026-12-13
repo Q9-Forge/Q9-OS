@@ -19,11 +19,13 @@ from procedures import WINDOW_SCRIPTS, procedure, select_font
 out = Path(sys.argv[1]).resolve()
 cc, ld = sys.argv[2:4]
 tools_root = Path(os.environ.get('Q9_TOOLS_ROOT', here.parents[2] / 'Q9-Tools')).resolve()
-port = tools_root / 'ports/arm64'
-tool_manifest=json.loads((tools_root/'ports/arm64/commands.json').read_text())
+port = tools_root / 'ports/common'
+sys.path.insert(0, str(port))
+from q9_commands import commands
+tool_manifest = commands(native=True)
 canonical=set(tool_manifest)
-if not (port/'runtime.c').is_file():
-    raise SystemExit('Q9-Tools ARM64 port not found; set Q9_TOOLS_ROOT to its checkout')
+if not (port/'native_runtime.c').is_file():
+    raise SystemExit('Q9-Tools native runtime missing; set Q9_TOOLS_ROOT to its checkout')
 folder = out / 'modules'
 folder.mkdir(exist_ok=True)
 programs = [('pipeman',-23), ('platform', -17), ('tkvirt', -1), ('rtvirt', -10), ('scpl011', -4), ('scf', -5), ('ioman', -6), ('rfm', -3), ('dwio', -8), ('sysgo', 24), ('q9sh', 0), ('version', 2), ('mfree', 3), ('mdir', 4),
@@ -53,11 +55,12 @@ if not objcopy or not readelf:
 subprocess.run([cc, *flags, '-c', str(here/'programs/start.S'), '-o', str(folder/'start.o')], check=True)
 subprocess.run([cc, *flags, '-c', str(here/'programs/system_start.S'), '-o', str(folder/'system_start.o')], check=True)
 runtime_obj = folder/'tools_runtime.o'
-port_flags = ['-D__Q9_ARM64__=1', '-I'+str(port/'include'), '-I'+str(tools_root/'ports/common/include'), '-I'+str(here)]
-subprocess.run([cc, *flags, *port_flags, '-c', str(port/'runtime.c'), '-o', str(runtime_obj)], check=True)
+port_flags = ['-D__Q9_NATIVE64__=1', '-I'+str(tools_root/'ports/common/include'), '-I'+str(here)]
+subprocess.run([cc, *flags, *port_flags, '-c', str(port/'native_runtime.c'), '-o', str(runtime_obj)], check=True)
+common_programs = here.parents[1]/'cmds/common/programs'
 for name, command in programs:
     if not re.fullmatch('[a-z][a-z0-9]*', name): raise SystemExit('module names must be lowercase')
-    source = here.parents[1]/'driver/timer/tkvirt/tkvirt.c' if name in ('tkvirt','tkbcm') else tools_root/tool_manifest[name]['source'] if name in canonical else here/'programs'/('shell.c' if command == 0 else 'commands.c')
+    source = here.parents[1]/'driver/timer/tkvirt/tkvirt.c' if name in ('tkvirt','tkbcm') else tools_root/tool_manifest[name]['source'] if name in canonical else common_programs/'commands.c'
     obj, elf, image, module = [folder / (name + ext) for ext in ['.o', '.elf', '.bin', '.mod']]
     if name == 'pipeman': source = here.parents[1]/'manager/pipe/pipe_common/pipe.c'
     if name == 'platform': source = here.parents[1]/'driver/system'/('pi400' if pi400 else 'virt')/'platform.c'
@@ -73,8 +76,8 @@ for name, command in programs:
     if name == 'q9sh': source = here.parents[1]/'cmds/q9sh/q9sh.c'
     if name == 'optcheck': source = here/'tests/modules/optcheck.c'
     if name == 'scfcheck': source = here/'tests/modules/scfcheck.c'
-    if name in ('display','window','gplist'): source = here.parents[1]/'cmds/common/programs'/(name+'.c')
-    if name in ('usbinstall','wgfx','gfxbench','play'): source = here/'programs'/(name+'.c')
+    if name in ('display','window','gplist','usbinstall','wgfx','gfxbench','play'):
+        source = common_programs/(name+'.c')
     if name == 'rfmcheck': source = here/'tests/modules/rfmcheck.c'
     if name in ('diskhello','diskother'): source = here/'tests/modules/diskhello.c'
     if name=='pipecheck': source=here/'tests/modules/pipecheck.c'
@@ -84,7 +87,9 @@ for name, command in programs:
     if name == 'q9sh':
         # Native I$Create uses separate owner, group and public permission nibbles.
         extra = ['-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/lib'), '-DQ9SH_FILE_ATTR=0x333', '-DQ9SH_Q9_RUNTIME', '-DQ9SH_NO_NATIVE_MAIN', '-DQ9SH_PLATFORM_NAME="ARM64"']
-    if name in ('display','window','gplist'): extra = ['-I'+str(here.parent/'kernel_common/native')]
+    if source.parent == common_programs:
+        extra = ['-I'+str(here.parent/'kernel_common/native')]
+    if name == 'usbinstall': extra += ['-DQ9_INSTALL_IMAGE="q9pi400.img"']
     if name == 'merge': extra = ['-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/common')]
     if name == 'sysgo':
         extra = ['-I'+str(here.parents[1]/'include'), '-I'+str(here.parents[1]/'cmds/common'), '-DQ9_SYSTEM_BANNER="Q9 Operating System\\r\\nARM64"']
@@ -107,7 +112,7 @@ for name, command in programs:
         linked.append(core)
     if name in canonical:
         startup = folder/(name+'_crt.o')
-        subprocess.run([cc, *flags, *port_flags, '-DQ9A_TOOL_NAME="'+name+'"', '-c', str(port/'start.c'), '-o', str(startup)], check=True)
+        subprocess.run([cc, *flags, *port_flags, '-DQ9A_TOOL_NAME="'+name+'"', '-c', str(port/'native_start.c'), '-o', str(startup)], check=True)
         linked += [startup, runtime_obj]
     if name == 'q9sh':
         native = folder/'q9sh_entry.o'
@@ -326,7 +331,7 @@ if pi400:
     (out/'rootfs/fonts.json').write_text(json.dumps([font.name for font in font_files]) + '\n')
 (out/'rootfs/arm64-tools.json').write_text(json.dumps({
     'installed':{name:tool_manifest[name]['source'] for name in tool_manifest},
-    'unavailable':json.loads((tools_root/'ports/arm64/unsupported.json').read_text())},indent=2)+'\n')
+    'unavailable':json.loads((port/'unported.json').read_text())},indent=2)+'\n')
 assembly = ['.section .rodata.bootmodules, "a"']
 for name, _ in programs:
     module = folder/(name+'.mod')

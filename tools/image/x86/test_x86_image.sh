@@ -38,7 +38,7 @@ mkdir -p "$work"
 
 Q9X_VARIANT=release Q9X_SYSGO_PARAMS=once sh "$here/mk_x86_image.sh" "$work"
 mkdir -p "$work/from-rbf"
-python3 "$here/extract_rbf_file.py" "$work/disk.img" /dd/q9boot "$work/from-rbf/q9boot"
+python3 "$here/../common/extract_rbf_file.py" "$work/disk.img" /dd/q9boot "$work/from-rbf/q9boot"
 
 mkfifo "$work/com1.in" "$work/com1.out"
 : > "$work/serial.log"

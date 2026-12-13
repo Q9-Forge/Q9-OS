@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'common'))
 from extract_rbf_file import Rbf
 from serial_install import BLOCK
 

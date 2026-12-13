@@ -1,5 +1,5 @@
 /* Play signed PCM WAVs, or an ascending test melody with no file. */
-#include "user.h"
+#include <programs/user.h>
 static int output, input;
 static int failure(const char *what, int rc)
 {

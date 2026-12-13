@@ -65,7 +65,7 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
     if sys.platform=='darwin':env['SDKROOT']=subprocess.check_output(['xcrun','--show-sdk-path'],text=True).strip()
     subprocess.run([shutil.which('clang') or 'cc','-std=c11','-O1','-g','-Wall','-Wextra','-Werror',
         '-fsanitize=address,undefined','-DQ9_INSTALL_TEST','-I'+str(here),'-I'+str(here/'tests/install'),
-        str(here/'tests/install/install_test.c'),str(here/'programs/usbinstall.c'),
+        str(here/'tests/install/install_test.c'),'-DQ9_INSTALL_IMAGE="q9pi400.img"',str(root/'cmds/common/programs/usbinstall.c'),
         str(root/'fileman/fatfm/fatfm.c'),str(root/'fileman/fatfm/vendor/ff.c'),
         str(root/'fileman/fatfm/vendor/ffunicode.c'),'-o',str(exe)],check=True,env=env)
     bad_names = {'bad-name':'CMDS/../bad', 'bad-subdir':'GAMES/sub/file.z3',

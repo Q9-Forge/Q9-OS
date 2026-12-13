@@ -103,11 +103,7 @@ static int signal_test(const struct q9a_fork_params *startup)
     for (unsigned int i=0;i<7;i++) if(sig_seen[i]!=800+i) return 147;
     sig_mode=0; sig_reset();
     /* Intercepts may change flags/registers, but the interrupted frame must survive. */
-    uint64_t flags, preserved;
-    register uint64_t x0 __asm__("x0")=sig_self, x1 __asm__("x1")=900, x8 __asm__("x8")=Q9A_SEND;
-    __asm__ volatile("mov x19, #1234; cmp x19, x19; svc #0; cset %0, eq; mov %1, x19"
-        : "=r"(flags), "=r"(preserved), "+r"(x0), "+r"(x1) : "r"(x8) : "x19", "memory", "cc");
-    if (x0 || flags!=1 || preserved!=1234 || sig_count!=1 || sig_seen[0]!=900) return 118;
+    if (!probe_intercept_frame(sig_self) || sig_count!=1 || sig_seen[0]!=900) return 118;
     if (call(Q9A_SEND,sig_self,Q9A_S_WAKE).value || sig_count!=1 || call(Q9A_SEND,0,Q9A_S_WAKE).value) return 119;
     struct result child=fork_program_paths("probe","sig-wake",3);
     if(child.value<0) return 120;

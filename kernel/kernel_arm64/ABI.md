@@ -152,7 +152,7 @@ prints a register diagnostic and stops the kernel.
 
 ## Q9-Tools adapters
 
-The ARM64 port in `Q9-Tools/ports/arm64` translates the existing tools' C
+The native runtime in `Q9-Tools/ports/common` translates the existing tools' C
 interfaces into these services: `q9_gblkmp`, `_os_get_moddir`, `_os_get_prtbl`,
 `_os_gprdsc` and `_os_sleep`. `_os_get_prtbl` returns a count followed by live
 32-bit PIDs; `_os_gprdsc` returns native-width ARM64 snapshots, not an x86 or

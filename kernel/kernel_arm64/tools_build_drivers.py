@@ -45,7 +45,7 @@ flags=['--target=aarch64-none-elf','-mcpu=cortex-a72','-std=c11','-O2','-g','-ff
        '-mstrict-align','-Wall','-Wextra','-Werror','-DQ9A_DRIVER_MODULE=1',
        '-DQ9A_PI_DEBUG='+os.environ.get('Q9A_PI_DEBUG','0'),'-DQ9A_PI_RECOVERY='+os.environ.get('Q9A_PI_RECOVERY','0'),
        '-I'+str(repo/'fileman/fatfm/vendor'),'-I'+str(here),'-I'+str(native),'-I'+str(native/'include'),'-I'+str(tiny/'src'),
-       '-I'+str(Path(os.environ['Q9_TOOLS_ROOT'])/'ports/arm64/include')]
+       '-I'+str(Path(os.environ['Q9_TOOLS_ROOT'])/'ports/common/include')]
 fat=repo/'fileman/fatfm'
 maintenance=repo/'driver/system/pi400'
 groups={

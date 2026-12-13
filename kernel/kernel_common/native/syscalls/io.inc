@@ -14,7 +14,7 @@
             }
         } else if (operation >= Q9A_I_READ && operation <= Q9A_I_WRITLN) {
             r.buffer = b; r.count = f->x[2];
-            if (r.count > 4096 || !user_range((void *)b, (size_t)r.count, operation == Q9A_I_READ || operation == Q9A_I_READLN)) {
+            if (r.count > Q9A_MAX_IO || !user_range((void *)b, (size_t)r.count, operation == Q9A_I_READ || operation == Q9A_I_READLN)) {
                 f->x[0] = (uint64_t)-225; break;
             }
         } else {
@@ -76,7 +76,7 @@
         break;
     }
     case Q9A_WRITE:
-        if (b <= 4096 && user_range((const void *)a, (size_t)b, 0)) {
+        if (b <= Q9A_MAX_IO && user_range((const void *)a, (size_t)b, 0)) {
             struct q9a_io_request r = {.service = Q9A_I_WRITE, .pid = current->pid, .path = 1, .buffer = a, .count = b};
             int64_t n = io_service(&r);
             if (n >= 0) current->written_bytes += (uint64_t)n;
