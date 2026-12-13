@@ -4,7 +4,7 @@
 // Description:  Host test of q9m68k_procapi.c (process lookup, Q$GProcP, Q$ID, Q$SPrior, Q$SUser,
 //               Q$CpyMem, Q$GPrDsc, Q$AProc, Q$GPrDBT).
 // Owner:        cla / afoe
-// Version:      0.12
+// Version:      0.13
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 // 26-11-26| 0.11| Q$AProc inside a manager service                                         | cla
 // 26-11-27| 0.12| Buffers for the $2000 descriptor                                         | cla
+// 26-12-13| 0.13| Q$CpyMem with process id 0 (system memory)                              | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include <stdio.h>
@@ -299,6 +300,14 @@ int main(void)
                                      (Q9_u32)(unsigned long)dstBuf, &err), 0);
         check("Q$CpyMem reports Q$PrcID", (Q9_u32)err, Q9M_E_PRCID);
         check("Q$CpyMem copies nothing for a refused PID", (Q9_u32)dstBuf[0], 0);
+
+        err = 0xFFFF;
+        memset(dstBuf, 0, sizeof(dstBuf));
+        check("Q$CpyMem from system memory (process id 0) succeeds",
+              (Q9_u32)Q9M_ProcCpyMem(0, 2, (Q9_u32)(unsigned long)srcBuf,
+                                     (Q9_u32)(unsigned long)dstBuf, &err), 1);
+        check("Q$CpyMem from system memory copies", (Q9_u32)dstBuf[1], 2);
+        check("Q$CpyMem from system memory reports no error", (Q9_u32)err, 0);
 
         err = 0xFFFF;
         check("Q$CpyMem with length 0 is a valid no-op",

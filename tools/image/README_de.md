@@ -99,5 +99,6 @@ q9.exe --rom $Q9SDK/DIST/68K/Q9FLUX/q9rom.bin --cf $Q9SDK/DIST/68K/Q9FLUX/disk.i
 derselben Größe (qata meldet sie über `SS_VarSect`); eine solche Platte lässt sich noch nicht
 einbinden (offen).
 
-Offen auf 68k: `mdir` listet keine Module, und der native `qcc` bricht mit "qcpp failed" ab
-(Start einer Stufe aus dem Treiber; `qcpp` selbst läuft aus der Shell).
+Auf 68k brauchen `mdir` und der native `qcc` den Kernel dieses Repositorys ab 13.12.2026
+(`Q$GModDr`-Datensätze, `Q$CpyMem` aus dem Systemspeicher) und Q9-QCC mit der `_os_load`-Korrektur
+und dem temporären Verzeichnis `build/qcc_tmp` (ein `-` beendet auf RBF einen Namen).
