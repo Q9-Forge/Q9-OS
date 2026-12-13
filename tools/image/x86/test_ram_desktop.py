@@ -36,6 +36,7 @@ def build(source, work):
     files['SCRIPTS/gamestack'] = gamestack(len(games))
     files['SCRIPTS/games'] = menu(commands, games)
     files['SYS/motd'] = b'Q9 live desktop   /dd RAM disk   Changes disappear on reboot.\r'
+    files['startup'] = b'list /dd/SYS/motd\r' + files['startup']
     disk = RbfImage(4096, 'Q9LIVE')
     dirs = {Path('.'): disk.root_fd}
     for name, data in sorted(files.items()):

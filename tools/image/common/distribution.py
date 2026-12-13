@@ -16,8 +16,8 @@ from q9_commands import programs
 # use the program entry point and a separate link step on the PC.
 APPLICATIONS = tuple(programs('graphical'))
 SHARED = ('q9sh', *programs('shared'))
-PC_STARTUP = b'list /dd/SYS/motd\rdate\r'
-PC_FILES = {'SYS/motd': b'Q9-OS/x86   /dd SATA    /r0 recovery    /term PC    /t0 COM1\r',
+PC_STARTUP = b'date\r'
+PC_FILES = {'SYS/motd': b'Welcome to Q9-OS/x86 pure Q9 system!\r',
             'SYS/q9ready': b'Q9ROOT1\r'}
 PC_ONLY = ('login', 'tsmon', *programs('pc'))
 

@@ -123,6 +123,11 @@
 // Q9_IO_GETDL
 #define Q9_IO_GETDL_DEV              12    // u32 out: first device table entry
 #define Q9_IO_GETDL_SIZE             16
+// Edition 2 returns a snapshot of one initialized device, without exposing pointers.
+#define Q9_IO_GETDL_REPORT           2
+#define Q9_IO_GETDL_CURSOR           12    // u32 in/out: start at zero, returns zero at end
+#define Q9_IO_GETDL_BUFFER           16    // out: address of struct q9a_device_info
+#define Q9_IO_GETDL_REPORT_SIZE      20
 
 // Q9_IO_GETSTAT
 #define Q9_IO_GETSTAT_PATH           12    // u32 path number

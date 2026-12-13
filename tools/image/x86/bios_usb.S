@@ -16,8 +16,59 @@ start:
     cld
     sti
     movb %dl, drive
+#ifdef Q9_INTERNAL
+    movw $31, remaining
+    call read_next
+    // Verify stage two before running code from a FAT file that could move.
+    movw $0x7e00, %si
+    movw $15872, %cx
+    movl $-1, %eax
+1:  xorb (%si), %al
+    incw %si
+    movb $8, %bl
+2:  shrl $1, %eax
+    jnc 3f
+    xorl $0xedb88320, %eax
+3:  decb %bl
+    jnz 2b
+    loop 1b
+    notl %eax
+    cmpl expected, %eax
+    jne disk_error
+    jmp stage2
+
+// Consume the installer-verified sector runs in order. No write service.
+read_next:
+    movw cursor, %bx
+    cmpw $runs_end, %bx
+    jae disk_error
+    movl (%bx), %eax
+    movl %eax, lba
+    movw 4(%bx), %ax
+    testw %ax, %ax
+    jz disk_error
+    cmpw remaining, %ax
+    jbe 1f
+    movw remaining, %ax
+1:  movw %ax, count
+    subw %ax, remaining
+    movzwl %ax, %eax
+    addl %eax, (%bx)
+    subw %ax, 4(%bx)
+    jnz 2f
+    addw $6, cursor
+2:  pushw %ax
+    call read
+    popw %ax
+    shlw $9, %ax
+    addw %ax, buffer
+    cmpw $0, remaining
+    jne read_next
+    ret
+#else
     call read
     jmp stage2
+#endif
 read:
     movb drive, %dl
     movw $packet, %si
@@ -42,7 +93,11 @@ print:
     int $0x10
     jmp print
 1:  ret
+#ifdef Q9_INTERNAL
+disk_msg: .asciz "Q9 SSD read/CRC error"
+#else
 disk_msg: .asciz "Q9 USB read failed"
+#endif
 drive: .byte 0
 .balign 4
 packet:
@@ -50,6 +105,15 @@ packet:
 count: .word 31
 buffer: .word 0x7e00, 0
 lba: .quad 1
+#ifdef Q9_INTERNAL
+remaining: .word 0
+cursor: .word runs
+.org 252
+expected: .long 0
+runs: .space 180
+runs_end:
+.ascii "Q9HD"
+#endif
 .org 446
     // Active, private data partition covering the 8 MiB image after MBR.
     .byte 0x80,0,2,0,0xda,0xfe,0xff,0xff
@@ -111,6 +175,14 @@ mem_error:
 .globl sectors, move_block, display, loader_entry, module_end
 sectors:
     pushal
+#ifdef Q9_INTERNAL
+    movw 40(%esp), %ax
+    movw %ax, remaining
+    movl $0x1000, buffer
+    call read_next
+    clc
+    jmp bios_result
+#else
     movl 36(%esp), %eax
     movl %eax, lba
     movw 40(%esp), %ax
@@ -124,6 +196,7 @@ sectors:
     movb $0x43, %ah
 1:  int $0x13
     jmp bios_result
+#endif
 
 move_block:
     pushal
@@ -259,7 +332,14 @@ module:
     .long 0x410000
 module_end: .long 0,0,0
 loader_entry: .long 0
+#ifdef Q9_INTERNAL
+banner: .asciz "Q9 x86 - internal disk boot\r\n"
+invalid: .asciz "Q9: bad disk image"
+#else
 banner: .asciz "Q9 x86 - loading USB image into RAM...\r\n"
+#endif
 ready: .asciz "Q9Boot - local console and COM1, 115200 8N1\r\n"
 mem_msg: .asciz "Q9 BIOS memory error"
+#ifndef Q9_INTERNAL
 invalid: .asciz "Q9: no valid USB image"
+#endif

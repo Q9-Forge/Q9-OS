@@ -112,12 +112,7 @@ _Static_assert(sizeof(struct q9a_path_info)==100, "path report ABI");
 #define Q9A_DEVICE 0xF9
 /* x0 directory cursor (initially zero), x1 writable record.
  * Return the next cursor, zero at end or a negative OS error. */
-struct q9a_device_info {
-    char name[33], driver[32], manager[32];
-    uint8_t active, selector, reserved;
-    uint32_t paths, references, attachments;
-};
-_Static_assert(sizeof(struct q9a_device_info)==112, "device report ABI");
+#include "../../include/q9device_info.h"
 struct q9a_directories { char data[256], execution[256]; };
 #define Q9A_FREE 0
 #define Q9A_READY 1

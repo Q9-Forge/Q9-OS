@@ -106,6 +106,7 @@ def local_console(vm, work, graphics):
             execute('qmp_capabilities')
             initial = expect(b'q9$ ', complete=True)
             assert b'Welcome to Q9-OS/x86 pure Q9 system!' in initial
+            assert b'/t0 COM1' not in initial
             assert b'Q9-OS/x86 startup complete' in initial
             assert 0 not in initial
             type_keys('b a d ctrl+c m f r x backspace e e ret')
@@ -200,6 +201,13 @@ def test(image, memory, work, graphics=True):
             limit = min(memory, 3072) * 1024
             assert limit - 8192 < kib < limit, (memory, kib)
             local_console(vm, work, graphics)
+            devices = exchange(vm, 'devs')
+            assert b'/t0' in devices and b'/term' in devices and b'/w2 ' not in devices, devices
+            if graphics:
+                exchange(vm, 'iniz w2')
+                assert re.search(rb'/w2 +scpc +scf +0 +0 +1 +Active', exchange(vm, 'devs'))
+                exchange(vm, 'deiniz w2')
+                assert b'/w2 ' not in exchange(vm, 'devs')
             modules = exchange(vm, 'mdir -u')
             assert b'rbram' in modules and b'rbata' not in modules, modules
             assert b'confont' not in modules

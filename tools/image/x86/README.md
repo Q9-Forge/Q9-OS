@@ -291,9 +291,46 @@ Run `python3 tools/image/x86/test_q9_volume.py tools/image/x86/build/optiplex/q9
 to test formatting, reboot persistence, invalid GPT layouts and adjacent data
 on a sparse disposable disk.
 
+### Optional legacy BIOS boot from an internal SATA disk
+
+Once the distribution boots from a marked Q9 FAT32 volume, the BIOS can
+load Q9Boot and its recovery disk from the same drive. This requires
+legacy BIOS disk reads, a blank protective MBR code area, a 512-byte
+sector GPT disk below 2 TiB and a BIOS willing to boot that disk.
+UEFI boot entries remain separate. On the OptiPlex 9010, use F2 →
+General → Boot Sequence, select Legacy, check the internal drive and
+move it to the top. F12 can boot a drive even when it is unchecked in
+the automatic boot sequence.
+
+Run `python3 tools/image/x86/test_internal_boot.py "$out"` to exercise
+a disposable GPT disk with no USB device on its second boot.
+
+1. Run `python3 tools/image/x86/internal_boot.py "$out/q9-usb.img" files`
+   using the matching USB build. Sync the new directory to the Q9 volume
+   once with `ddsync.py pc files --port "$port"`.
+2. With the filesystem offline, use
+   `python3 tools/image/x86/internal_boot.py "$out/q9-usb.img" plan --disk disk.raw --guid "$guid"`
+   on a whole-disk raw image. Use the Q9 partition's unique GUID.
+   The tool verifies both GPT copies, checks FAT chains and file hashes,
+   and saves original.mbr and internal.mbr without writing to the disk.
+3. The plan applies only to that precise disk layout and file allocation.
+   Back up both GPT copies and sector zero, verify the original sector and
+   file locations again, and install only bytes 0–439 of internal.mbr.
+   Verify the full sector and both GPT copies afterward. To undo the
+   install, restore only the original 440 bytes after checking disk identity.
+
+Keep `/h0/q9bios.sys` and `/h0/q9ram.sys` in place. The MBR records their
+sector locations. Moving, replacing or defragmenting them requires a new
+plan after restoring the original boot code. Normal compatible updates to
+`/h0/q9boot` still work. Refresh the bootstrap files and plan when changing
+the required module inventory or loader ABI. Keep a bootable USB stick for
+recovery and USB bank updates. The internal bootstrap only reads sectors
+and prints `Q9BIOS: internal disk` on COM1. The shared loader's fallback
+message still says `USB recovery stream` even for an internal recovery copy.
+
 ### Installing the PC distribution
 
-Keep the USB stick in the PC. The BIOS loads the Q9Boot loader, a recovery
+For a USB bootstrap, keep the stick in the PC. The BIOS loads Q9Boot, a recovery
 disk and a fallback kernel and module stream from it. Before kernel entry,
 the loader uses the same PC AHCI transport and GPT checks as rbahci and a
 read-only build of FatFs. On a marked Q9 volume it reads `/h0/q9boot`

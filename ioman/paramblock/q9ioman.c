@@ -41,6 +41,7 @@
 #include "q9k_osproc.h"
 #include "q9endian.h"
 #include "q9iosvc_32.h"
+#include "q9device_info.h"
 #include "q9_port_frame.h"
 #include "q9k_osglob.h"
 #include "q9k_svcnum.h"
@@ -300,6 +301,7 @@ static void fill_records(uint8_t *records, const uint16_t *codes, uint32_t n)
         q9_putle32(r, Q9X_SVCREC_RESERVED, 0U);
         q9_putle16(r, Q9X_SVCREC_EMIN, Q9IOX_EDITION_MIN);
         q9_putle16(r, Q9X_SVCREC_EMAX,
+              codes[i] == Q9_IO_GETDL ? Q9_IO_GETDL_REPORT :
               codes[i] == Q9_IO_DUP ? Q9_IO_DUP_EDITION_DUP2 : Q9IOX_EDITION_MIN);
     }
 }
@@ -393,6 +395,46 @@ static uint32_t check_memory(uint8_t *proc, uint32_t addr, uint32_t size, uint16
     q9_putle32(b, Q9X_CHKMEM_ADDR, addr);
     q9_putle32(b, Q9X_CHKMEM_PROC, (uint32_t)(uintptr_t)proc);
     return q9iox_kcall(b);
+}
+
+static void report_name(char *out, const Q9_ModuleHeader *module)
+{
+    if (!module || module->name >= module->size) return;
+    const char *name = (const char *)module + module->name;
+    for (unsigned i = 0; i < 31 && i < module->size - module->name && name[i]; ++i)
+        out[i] = name[i];
+}
+
+static uint32_t device_report(Q9IOX_State *st, uint8_t *block, uint8_t *proc, int sys)
+{
+    if (q9_getle32(block, Q9_PB_PARAM_SIZE) < Q9_IO_GETDL_REPORT_SIZE)
+        return Q9_ERR_BPNUM;
+    uint32_t addr = q9_getle32(block, Q9_IO_GETDL_BUFFER);
+    if (!addr) return Q9_ERR_BPADDR;
+    if (!sys) {
+        uint32_t error = check_memory(proc, addr, sizeof(struct q9a_device_info), CHK_UPDATE);
+        if (error) return error;
+    }
+    uint32_t cursor = q9_getle32(block, Q9_IO_GETDL_CURSOR);
+    Q9_DevList *d = st->devices;
+    for (uint32_t i = 0; d && i < cursor; ++i) d = d->next;
+    if (d) {
+        struct q9a_device_info record = {0};
+        record.name[0] = '/';
+        report_name(record.name + 1, d->desc_module);
+        report_name(record.driver, d->drv_module);
+        report_name(record.manager, d->fm_module);
+        record.active = 1;
+        record.paths = d->use_count;
+        if (d->intended_users > d->use_count)
+            record.attachments = d->intended_users - d->use_count;
+        for (Q9_PathCom *p = d->paths; p; p = p->dev_next)
+            record.references += p->open_count;
+        for (unsigned i = 0; i < sizeof(record); ++i)
+            ((uint8_t *)(uintptr_t)addr)[i] = ((const uint8_t *)&record)[i];
+    }
+    q9_putle32(block, Q9_IO_GETDL_CURSOR, d ? cursor + 1 : 0);
+    return Q9_ERR_OK;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1546,6 +1588,8 @@ uint32_t q9iox_service(Q9IOX_State *st, uint8_t *block, uint8_t *proc, void *fra
         return Q9_ERR_OK;
     }
     case Q9_IO_GETDL:
+        if (q9_getle16(block, Q9_PB_EDITION) == Q9_IO_GETDL_REPORT)
+            return device_report(st, block, proc, sys);
         // the device list: first entry, the others through Q9_DevList.next
         q9_putle32(block, Q9_IO_GETDL_DEV, (uint32_t)(uintptr_t)st->devices);
         return Q9_ERR_OK;
