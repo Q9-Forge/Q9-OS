@@ -24,7 +24,7 @@ For a USB disk, the filesystem path is:
 IOMAN → filesystem manager → disk descriptor → USB mass-storage block driver → USB host bus → host controller
 ```
 
-On Pi 400, a disk descriptor can select `fatfm` and a USB mass-storage block driver, in the same way the current `/dd` descriptor selects `fatfm` and `sdpi`. On ports using RBF, the descriptor selects `rbf` and the USB block driver, just as the x86 disk path pairs `rbf` with `rbata`. Partition selection and filesystem policy stay in the filesystem manager/descriptor; USB MSC handles USB mass-storage transport and block requests.
+On Pi 400, a disk descriptor can select `fatfm` and a USB mass-storage block driver, in the same way the current `/dd` descriptor selects `fatfm` and `sdpi`. On ports using RBF, the descriptor selects the RBF file manager (`rbf` on 68k, `rbf32` on the 32-bit ports) and the USB block driver, just as the x86 disk path pairs `rbf32` with `rbata`. Partition selection and filesystem policy stay in the filesystem manager/descriptor; USB MSC handles USB mass-storage transport and block requests.
 
 For a keyboard, the USB HID class supplies characters through a Q9 character driver selected by an SCF descriptor. In the Pi 400 profile, `/term` selects `scpicns`, whose input binding is `usbhost`. SCF continues to own line editing and terminal behavior. A USB keyboard must not become part of the filesystem or host-controller driver API.
 
