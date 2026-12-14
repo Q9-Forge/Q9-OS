@@ -12,6 +12,7 @@ the [block driver](../driver/block/) reads and writes sectors.
 | [dhf/](dhf/dhfmgr.c) | `dhfmgr` | Host files through the [DHF device](../driver/remote/dhf/) |
 | [fatfm/](fatfm/README.md) | `fatfm` | FAT32 volumes on SD and SATA |
 | [pipe/](pipe/README.md) | `pipeman` | Pipes between processes |
+| [q9wm/](q9wm/README.md) | `q9wm` | Bitmap windows of the graphics device (planned) |
 | [rbf/](rbf/README.md) | `rbf` | Random Block File volumes |
 | [rfm/](rfm/README.md) | `rfm` | Remote files over DriveWire |
 | [scf/](scf/README.md) | `scf` | Character streams and terminal options |

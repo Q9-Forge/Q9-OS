@@ -12,6 +12,7 @@ der [Blocktreiber](../driver/block/) Sektoren liest und schreibt.
 | [dhf/](dhf/dhfmgr.c) | `dhfmgr` | Hostdateien über das [DHF-Gerät](../driver/remote/dhf/) |
 | [fatfm/](fatfm/README.md) | `fatfm` | FAT32-Datenträger auf SD und SATA |
 | [pipe/](pipe/README_de.md) | `pipeman` | Pipes zwischen Prozessen |
+| [q9wm/](q9wm/README_de.md) | `q9wm` | Bitmap-Fenster des Grafikgeräts (in Planung) |
 | [rbf/](rbf/README_de.md) | `rbf` | Datenträger im RBF-Format |
 | [rfm/](rfm/README.md) | `rfm` | Entfernte Dateien über DriveWire |
 | [scf/](scf/README_de.md) | `scf` | Zeichenströme und Terminaloptionen |
