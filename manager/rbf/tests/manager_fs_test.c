@@ -25,7 +25,7 @@ static uint32_t links_of(Q9RBFX_PathDesc *pd, uint32_t lsn)
 {
     uint8_t fd[512];
     assert(sec_read(pd->com.dev, lsn, fd) == Q9_ERR_OK);
-    return q9_getle16(fd, 18U);
+    return q9_rbf_u16(os9k_format(pd), fd + 18U);
 }
 
 static void make(Q9RBFX_PathDesc *pd, const char *name, int dir, uint32_t expect)
@@ -56,13 +56,13 @@ static uint32_t write_fragmented(Q9RBFX_PathDesc *pd, const char *name, const ch
         assert(os9k_write_at(pd, fill, i * 512U, data, 512U, &actual) == Q9_ERR_OK);
     }
     assert(sec_read(pd->com.dev, file, fd) == Q9_ERR_OK);
-    ext = q9_getle32(fd, OS9K_LINK_NEXT);
-    assert(ext != file && q9_getle32(fd, OS9K_LINK_PREV) == ext);   /* two descriptors */
-    assert(sec_read(pd->com.dev, ext, fd) == Q9_ERR_OK && q9_getle32(fd, 0U) == 0xfdb0b0fdU);
-    assert(q9_getle32(fd, OS9K_LINK_PREV) == file && q9_getle32(fd, OS9K_LINK_NEXT) == file);
+    ext = q9_rbf_u32(os9k_format(pd), fd + OS9K_LINK_NEXT);
+    assert(ext != file && q9_rbf_u32(os9k_format(pd), fd + OS9K_LINK_PREV) == ext);   /* two descriptors */
+    assert(sec_read(pd->com.dev, ext, fd) == Q9_ERR_OK && q9_rbf_u32(os9k_format(pd), fd + 0U) == 0xfdb0b0fdU);
+    assert(q9_rbf_u32(os9k_format(pd), fd + OS9K_LINK_PREV) == file && q9_rbf_u32(os9k_format(pd), fd + OS9K_LINK_NEXT) == file);
     {
         uint32_t parity = 0xffffffffU, off;
-        for (off = 0U; off < 512U; off += 4U) parity ^= q9_getle32(fd, off);
+        for (off = 0U; off < 512U; off += 4U) parity ^= q9_rbf_u32(os9k_format(pd), fd + off);
         assert(parity == 0U);                           /* valid continuation descriptor */
     }
     return file;
@@ -111,13 +111,14 @@ int main(int argc, char **argv)
     static uint8_t big[5000], small[10];
     uint32_t i, before, root_links, dir_lsn, inner;
     char name[64];
-    assert(argc == 2);
+    int big_endian = argc == 3 && !strcmp(argv[2], "be");
+    assert(argc == 2 || big_endian);
     disk = fopen(argv[1], "rb+"); assert(disk);
     dev.drv_static = &driver;
     pd.com.dev = &dev;
     pd.com.mode = MODE_READ | MODE_WRITE;
     assert(vol_info(&dev, &pd.dd_tot, &pd.dd_map, &pd.dd_dir, &pd.disk_format, &pd.dd_cluster) == Q9_ERR_OK);
-    assert(pd.disk_format == 1);
+    assert(pd.disk_format == (big_endian ? 5U : 1U));
     before = free_blocks(&pd);
     root_links = links_of(&pd, pd.dd_dir);
     for (i = 0; i < sizeof(big); ++i) big[i] = (uint8_t)(i * 7U + 3U);
@@ -130,7 +131,7 @@ int main(int argc, char **argv)
     check_file(&pd, "/dd/small.txt", small, sizeof(small));
     {
         uint8_t fd[512];
-        assert(sec_read(&dev, pd.fd_lsn, fd) == Q9_ERR_OK && (q9_getle32(fd, 8U) & OS9K_FD_SMALL));
+        assert(sec_read(&dev, pd.fd_lsn, fd) == Q9_ERR_OK && (q9_rbf_u32(os9k_format(&pd), fd + 8U) & OS9K_FD_SMALL));
     }
     make(&pd, "/dd/big.dat", 0, Q9_ERR_CEF);
     make(&pd, "/dd/BIG.DAT", 0, Q9_ERR_CEF);              /* names are case-insensitive */
@@ -244,10 +245,11 @@ int main(int argc, char **argv)
         make(&pd, "/dd/stamped", 0, Q9_ERR_OK);
         file = pd.fd_lsn;
         assert(sec_read(&dev, file, fd) == Q9_ERR_OK);
-        assert(q9_getle16(fd, OS9K_FD_GROUP) == 3U && q9_getle16(fd, OS9K_FD_OWNER) == 42U);
-        assert(q9_getle32(fd, OS9K_FD_CTIME) == t0 && q9_getle32(fd, OS9K_FD_ATIME) == t0);
-        assert(q9_getle32(fd, OS9K_FD_MTIME) == t0 && q9_getle32(fd, OS9K_FD_UTIME) == t0);
-        assert(sec_read(&dev, pd.dd_dir, fd) == Q9_ERR_OK && q9_getle32(fd, OS9K_FD_MTIME) == t0);
+        assert(fd[big_endian ? 45 : 44] == 1 && fd[big_endian ? 44 : 45] == 0);
+        assert(q9_rbf_u16(os9k_format(&pd), fd + OS9K_FD_GROUP) == 3U && q9_rbf_u16(os9k_format(&pd), fd + OS9K_FD_OWNER) == 42U);
+        assert(q9_rbf_u32(os9k_format(&pd), fd + OS9K_FD_CTIME) == t0 && q9_rbf_u32(os9k_format(&pd), fd + OS9K_FD_ATIME) == t0);
+        assert(q9_rbf_u32(os9k_format(&pd), fd + OS9K_FD_MTIME) == t0 && q9_rbf_u32(os9k_format(&pd), fd + OS9K_FD_UTIME) == t0);
+        assert(sec_read(&dev, pd.dd_dir, fd) == Q9_ERR_OK && q9_rbf_u32(os9k_format(&pd), fd + OS9K_FD_MTIME) == t0);
         test_now = t0 + 100U;                           /* write through the dispatcher entry */
         {
             uint8_t block[64];
@@ -263,35 +265,35 @@ int main(int argc, char **argv)
             }
         }
         assert(sec_read(&dev, file, fd) == Q9_ERR_OK);
-        assert(q9_getle32(fd, OS9K_FD_CTIME) == t0 && q9_getle32(fd, OS9K_FD_MTIME) == t0 + 100U);
-        assert(q9_getle32(fd, OS9K_FD_UTIME) == t0 + 100U && q9_getle32(fd, 20U) == sizeof(small));
+        assert(q9_rbf_u32(os9k_format(&pd), fd + OS9K_FD_CTIME) == t0 && q9_rbf_u32(os9k_format(&pd), fd + OS9K_FD_MTIME) == t0 + 100U);
+        assert(q9_rbf_u32(os9k_format(&pd), fd + OS9K_FD_UTIME) == t0 + 100U && q9_rbf_u32(os9k_format(&pd), fd + 20U) == sizeof(small));
         test_now = t0 + 200U;
         q9_putle32(size, 0U, 3U);
         assert(os9k_setstat(&pd, SS_SIZE, size) == Q9_ERR_OK);
-        assert(sec_read(&dev, file, fd) == Q9_ERR_OK && q9_getle32(fd, OS9K_FD_MTIME) == t0 + 200U);
+        assert(sec_read(&dev, file, fd) == Q9_ERR_OK && q9_rbf_u32(os9k_format(&pd), fd + OS9K_FD_MTIME) == t0 + 200U);
         test_now = t0 + 300U;
         pd.com.name = (uint8_t *)"/dd/stamped";
         assert(rbf_delete(&pd) == Q9_ERR_OK);
-        assert(sec_read(&dev, pd.dd_dir, fd) == Q9_ERR_OK && q9_getle32(fd, OS9K_FD_MTIME) == t0 + 300U);
+        assert(sec_read(&dev, pd.dd_dir, fd) == Q9_ERR_OK && q9_rbf_u32(os9k_format(&pd), fd + OS9K_FD_MTIME) == t0 + 300U);
         test_now = t0;                                  /* OS-9000 V1 volume: epoch 1980 */
         {
             uint8_t ident[512];
             assert(sec_read(&dev, 0U, ident) == Q9_ERR_OK);
-            q9_putle16(ident, Q9RBF_RID_FLAGS, 0U);
+            q9_rbf_put16(os9k_format(&pd), ident + Q9RBF_RID_FLAGS, 0U);
             assert(sec_write(&dev, 0U, ident) == Q9_ERR_OK);
             make(&pd, "/dd/epoch80", 0, Q9_ERR_OK);
-            assert(pd.disk_format == 2U);
+            assert(pd.disk_format == (big_endian ? 6U : 2U));
             assert(sec_read(&dev, pd.fd_lsn, fd) == Q9_ERR_OK);
-            assert(q9_getle32(fd, OS9K_FD_CTIME) == t0 - OS9K_EPOCH_1980);
+            assert(q9_rbf_u32(os9k_format(&pd), fd + OS9K_FD_CTIME) == t0 - OS9K_EPOCH_1980);
             assert(rbf_delete(&pd) == Q9_ERR_OK);
-            q9_putle16(ident, Q9RBF_RID_FLAGS, Q9RBF_RID_EPOCH70);
+            q9_rbf_put16(os9k_format(&pd), ident + Q9RBF_RID_FLAGS, Q9RBF_RID_EPOCH70);
             assert(sec_write(&dev, 0U, ident) == Q9_ERR_OK);
             assert(vol_info(&dev, &pd.dd_tot, &pd.dd_map, &pd.dd_dir, &pd.disk_format, &pd.dd_cluster) == Q9_ERR_OK);
-            assert(pd.disk_format == 1U);
+            assert(pd.disk_format == (big_endian ? 5U : 1U));
         }
         test_now = 0U;                                  /* no clock: stamps stay 0, no error */
         make(&pd, "/dd/unstamped", 0, Q9_ERR_OK);
-        assert(sec_read(&dev, pd.fd_lsn, fd) == Q9_ERR_OK && q9_getle32(fd, OS9K_FD_CTIME) == 0U);
+        assert(sec_read(&dev, pd.fd_lsn, fd) == Q9_ERR_OK && q9_rbf_u32(os9k_format(&pd), fd + OS9K_FD_CTIME) == 0U);
         assert(rbf_delete(&pd) == Q9_ERR_OK);
         test_now = t0;
         pd.com.owner.value = 0U;
@@ -323,6 +325,30 @@ int main(int argc, char **argv)
         q9_putle32(patch, 0U, FRAG_ROUNDS * 512U + 3000U);  /* SS_Size growth on a chain */
         assert(os9k_setstat(&pd, SS_SIZE, patch) == Q9_ERR_OK && pd.file_size == FRAG_ROUNDS * 512U + 3000U);
         pd.com.name = (uint8_t *)"/dd/frag";
+        /* Corrupt a continuation first with bad parity, then a wrong back link
+         * with valid parity. Neither may trigger a directory or bitmap write. */
+        {
+            uint8_t fd[512], bad[512];
+            uint32_t ext, lbn, prior;
+            assert(sec_read(&dev, file, fd) == Q9_ERR_OK);
+            ext = q9_rbf_u32(os9k_format(&pd), fd + OS9K_LINK_NEXT);
+            assert(ext != file && sec_read(&dev, ext, fd) == Q9_ERR_OK);
+            memcpy(bad, fd, sizeof(bad));
+            bad[4] ^= 1;
+            assert(sec_write(&dev, ext, bad) == Q9_ERR_OK);
+            for (i = 0; i < 2; ++i) {
+                if (i) {
+                    q9_rbf_put32(os9k_format(&pd), bad + OS9K_LINK_PREV, ext);
+                    assert(os9k_store_fd(&pd, ext, bad) == Q9_ERR_OK);
+                }
+                prior = writes;
+                assert(os9k_map_block(&pd, file, 70, &lbn) == Q9_ERR_PARAM);
+                assert(os9k_read_at(&pd, file, 70 * 512, patch, 1, &actual) == Q9_ERR_PARAM);
+                assert(os9k_append_block(&pd, file, &lbn) == Q9_ERR_PARAM);
+                assert(rbf_delete(&pd) == Q9_ERR_PARAM && writes == prior);
+            }
+            assert(sec_write(&dev, ext, fd) == Q9_ERR_OK);
+        }
         assert(rbf_delete(&pd) == Q9_ERR_OK);
         pd.com.name = (uint8_t *)"/dd/filler";
         assert(rbf_delete(&pd) == Q9_ERR_OK);
@@ -343,8 +369,8 @@ int main(int argc, char **argv)
             assert(os9k_write_at(&pd, file, i * 512U, block, 512U, &actual) == Q9_ERR_OK);
             assert(os9k_write_at(&pd, fill, i * 512U, block, 512U, &actual) == Q9_ERR_OK);
         }
-        assert(sec_read(&dev, file, old) == Q9_ERR_OK && q9_getle32(old, OS9K_LINK_NEXT) == file);
-        assert(q9_getle32(old, 48U + (OS9K_SEGMENTS - 1U) * 8U + 4U) == 1U);
+        assert(sec_read(&dev, file, old) == Q9_ERR_OK && q9_rbf_u32(os9k_format(&pd), old + OS9K_LINK_NEXT) == file);
+        assert(q9_rbf_u32(os9k_format(&pd), old + 48U + (OS9K_SEGMENTS - 1U) * 8U + 4U) == 1U);
         free_now = free_blocks(&pd);
         fail_write_at = writes + 4U;                    /* new descriptor not written */
         assert(os9k_append_block(&pd, file, &out) == Q9_ERR_PARAM);
@@ -359,7 +385,7 @@ int main(int argc, char **argv)
         assert(os9k_append_block(&pd, file, &out) == Q9_ERR_PARAM);
         fail_write_after_at = 0U;
         assert(free_blocks(&pd) == free_now - 2U);      /* now referenced: both stay */
-        assert(sec_read(&dev, file, fd) == Q9_ERR_OK && q9_getle32(fd, OS9K_LINK_NEXT) != file);
+        assert(sec_read(&dev, file, fd) == Q9_ERR_OK && q9_rbf_u32(os9k_format(&pd), fd + OS9K_LINK_NEXT) != file);
         assert(os9k_append_block(&pd, file, &out) == Q9_ERR_OK);   /* into the continuation FD */
         assert(free_blocks(&pd) == free_now - 3U);
         pd.com.name = (uint8_t *)"/dd/full";

@@ -9,7 +9,7 @@
 //               bit-7 terminated names). Supports Attach, Detach, Open, Create,
 //               ChgDir, MakDir, Delete, Close, Dup, Read, ReadLn, Write, WritLn, Seek,
 //               GetStat (SS_Opt, SS_Size, SS_Pos, SS_EOF, SS_DevNm) and SetStat (SS_Size).
-//               OS-9000 little-endian RBF (512-byte blocks) is detected from the identification
+//               OS-9000 RBF in either byte order (512-byte blocks) is detected from the identification
 //               block: read, create, write, delete, SetStat SS_Size and SS_Rename, with owner and
 //               time stamps (q9rbf_os9000_write.h).
 //               Position-independent code without global variables.
@@ -93,7 +93,16 @@ static uint32_t sec_write(Q9_DevList *dev, uint32_t lba, const uint8_t *buf)
 #define Q9RBF_RID_FLAGS     24U     // u16 rid_flags of the OS-9000 identification block
 #define Q9RBF_RID_EPOCH70   1U      // RID_FLAG_EPOCH: time stamps count from 1970, else 1980
 
-// Identification sector: OS-9000 (disk_format 1 or 2, cluster 1) or classic (disk_format 0).
+// Path-local disk format. Zero remains classic. Keep the epoch independent of byte order.
+#define OS9K_TIME70 1U
+#define OS9K_TIME80 2U
+#define OS9K_BIG    4U
+
+static inline q9_rbf_format os9k_format(const Q9RBFX_PathDesc *pd)
+{
+    return (pd->disk_format & OS9K_BIG) ? Q9_RBF_OS9000_BE : Q9_RBF_OS9000_LE;
+}
+
 static uint32_t vol_info(Q9_DevList *dev, uint32_t *dd_tot, uint32_t *dd_map,
                          uint32_t *dd_dir, uint8_t *disk_format, uint32_t *dd_cluster)
 {
@@ -107,12 +116,14 @@ static uint32_t vol_info(Q9_DevList *dev, uint32_t *dd_tot, uint32_t *dd_map,
     if (q9_getle32(sec, 0U) == Q9RBF_OS9K_SYNC) {
         q9_rbf_volume volume;
         if (q9_rbf_decode_volume(sec, sizeof(sec), 0U, &volume) != 0 ||
-            volume.format != Q9_RBF_OS9000_LE || volume.block_size != Q9RBF_SEC_SIZE)
+            !q9_rbf_os9000(volume.format) || volume.block_size != Q9RBF_SEC_SIZE)
             return Q9_ERR_PARAM;
         *dd_tot = volume.blocks;
         *dd_dir = volume.root_fd;
         *dd_map = volume.bitmap_fd;
-        *disk_format = (q9_getle16(sec, Q9RBF_RID_FLAGS) & Q9RBF_RID_EPOCH70) ? 1U : 2U;
+        *disk_format = (q9_rbf_u16(volume.format, sec + Q9RBF_RID_FLAGS) & Q9RBF_RID_EPOCH70)
+                     ? OS9K_TIME70 : OS9K_TIME80;
+        if (volume.format == Q9_RBF_OS9000_BE) *disk_format |= OS9K_BIG;
         return Q9_ERR_OK;
     }
     return parse_vol_info(sec, dd_tot, dd_map, dd_dir, dd_cluster);
@@ -121,12 +132,34 @@ static uint32_t vol_info(Q9_DevList *dev, uint32_t *dd_tot, uint32_t *dd_map,
 static q9_rbf_volume os9k_volume(const Q9RBFX_PathDesc *pd)
 {
     q9_rbf_volume v;
-    v.format = Q9_RBF_OS9000_LE;
+    v.format = os9k_format(pd);
     v.blocks = pd->dd_tot;
     v.root_fd = pd->dd_dir;
     v.bitmap_fd = pd->dd_map;
     v.block_size = Q9RBF_SEC_SIZE;
     return v;
+}
+
+#define OS9K_SEGMENTS       ((Q9RBF_SEC_SIZE - 56U) / 8U)   /* segment slots per FD block */
+#define OS9K_LINK_PREV      (Q9RBF_SEC_SIZE - 8U)           /* u32 link_prev */
+#define OS9K_LINK_NEXT      (Q9RBF_SEC_SIZE - 4U)           /* u32 link_next */
+
+/* Follow one link, validating the new block before using any segment from it.
+ * The caller supplies the existing sector buffer to keep stack use bounded. */
+static uint32_t os9k_next_fd(Q9RBFX_PathDesc *pd, uint32_t root, uint32_t *current,
+                              uint8_t *fd)
+{
+    q9_rbf_volume volume = os9k_volume(pd);
+    uint32_t next = q9_rbf_u32(volume.format, fd + OS9K_LINK_NEXT);
+    uint32_t err;
+    if (next == root) return Q9_ERR_EOF;
+    if (!next || next >= volume.blocks || next == *current) return Q9_ERR_PARAM;
+    err = sec_read(pd->com.dev, next, fd);
+    if (err != Q9_ERR_OK) return err;
+    if (q9_rbf_check_descriptor(&volume, fd, Q9RBF_SEC_SIZE) ||
+        q9_rbf_u32(volume.format, fd + OS9K_LINK_PREV) != *current) return Q9_ERR_PARAM;
+    *current = next;
+    return Q9_ERR_OK;
 }
 
 /* OS-9000 stores either inline bytes or a possibly chained segment list. */
@@ -151,7 +184,7 @@ static uint32_t os9k_read_at(Q9RBFX_PathDesc *pd, uint32_t fd_lsn, uint32_t pos,
         return Q9_ERR_OK;
     }
     for (;;) {
-        for (i = 0U; i < (Q9RBF_SEC_SIZE - 56U) / 8U; ++i) {
+        for (i = 0U; i < OS9K_SEGMENTS; ++i) {
             uint32_t first, blocks, k;
             if (q9_rbf_decode_segment(&volume, fd, sizeof(fd), i, &first, &blocks) != 0)
                 return Q9_ERR_PARAM;
@@ -171,10 +204,9 @@ static uint32_t os9k_read_at(Q9RBFX_PathDesc *pd, uint32_t fd_lsn, uint32_t pos,
             }
             if (done == count) { *actual = done; return Q9_ERR_OK; }
         }
-        current = q9_getle32(fd, Q9RBF_SEC_SIZE - 4U);
-        if (!current || current == fd_lsn) break;
-        if (current >= volume.blocks || ++chain >= volume.blocks) return Q9_ERR_PARAM;
-        err = sec_read(pd->com.dev, current, fd);
+        if (++chain > volume.blocks) return Q9_ERR_PARAM;
+        err = os9k_next_fd(pd, fd_lsn, &current, fd);
+        if (err == Q9_ERR_EOF) break;
         if (err != Q9_ERR_OK) return err;
     }
     return Q9_ERR_PARAM;

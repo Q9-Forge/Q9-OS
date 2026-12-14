@@ -28,6 +28,14 @@ python3 -c 'import pathlib,sys; pathlib.Path(sys.argv[1]).write_bytes(bytes(rang
     "$here/manager_fs_test.c" "$here/../common/rbf_format.c" -o "$tmp/fs-test"
 "$tool" create "$tmp/fs.img" --size 8M --format os9000-x86 --tree "$tmp/tree"
 "$tmp/fs-test" "$tmp/fs.img"
+"$cc" -std=c11 -Wall -Wextra -Werror -I"$root/include" -I"$root/kernel/paramblock" \
+    "$here/manager_image_test.c" "$here/../common/rbf_format.c" -o "$tmp/image-test"
+if [ "$#" -ne 0 ]; then
+    [ "$#" -eq 4 ] || { echo "usage: $0 [image byte-offset /dd/path reference]" >&2; exit 2; }
+    "$tmp/image-test" "$@"
+fi
+python3 "$here/os9000_images.py" "$tmp"
+"$tmp/fs-test" "$tmp/big-endian.img" be
 # allocation bitmap against the blocks the tree uses (rbf check, Q9-Tools after PR #38)
 if "$tool" check -? >/dev/null 2>&1; then
     "$tool" check "$tmp/fs.img"

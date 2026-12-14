@@ -22,4 +22,4 @@ und Datenträgeraufbau stehen in [docs/abi_de.md](docs/abi_de.md).
 
 Test: `manager/tests/run_io_chain_test.sh` (Emulator, zusammen mit scf und den Treibern).
 
-Der 32-Bit-Manager erkennt außerdem OS-9000-RBF mit 512-Byte-Blöcken: Er liest, legt Dateien und Verzeichnisse an, schreibt, benennt um und löscht dort (SetStat: SS_Size und SS_Rename). Verzeichniseinträge behalten ihr natives 64-Byte-Format; Q9-Tools `dir` unterstützt beide Formate. Der 68k-Manager weist OS-9000-Datenträger mit Fehler 249 (falscher Typ) ab. Details und Hosttests: [common/README.md](common/README.md).
+Der 32-Bit-Manager erkennt außerdem OS-9000-RBF in beiden Byte-Reihenfolgen mit 512-Byte-Blöcken: Er liest, legt Dateien und Verzeichnisse an, schreibt, benennt um und löscht dort (SetStat: SS_Size und SS_Rename). Verzeichniseinträge behalten ihr natives 64-Byte-Format; Q9-Tools `dir` unterstützt beide Formate. Der 68k-Manager weist OS-9000-Datenträger mit Fehler 249 (falscher Typ) ab. Details und Hosttests: [common/README.md](common/README.md).

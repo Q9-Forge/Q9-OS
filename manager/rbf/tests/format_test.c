@@ -43,6 +43,17 @@ int main(void)
     assert(q9_rbf_decode_fd(&vol, block, sizeof(block), &fd) != 0);
     memset(block, 0, sizeof(block)); memcpy(block, "hello", 5); le32(block + 60, 2);
     assert(q9_rbf_decode_dirent(&vol, block, 64, name, sizeof(name), &start) == 0 && !strcmp(name, "hello") && start == 2);
+    /* A complete 96-byte OS-9000 idblock has a byte-order tag at 88. */
+    memset(block, 0, sizeof(block));
+    le32(block, 0xadb0b0adU);
+    block[8] = 2; block[20] = 2; block[31] = 1; block[40] = 1;
+    block[88] = 'B';
+    assert(q9_rbf_decode_volume(block, 95, 0, &vol) != 0);
+    assert(q9_rbf_decode_volume(block, 96, 0, &vol) == 0);
+    assert(vol.format == Q9_RBF_OS9000_BE && vol.blocks == 0x2000000U);
+    assert(vol.root_fd == 0x1000000U && vol.bitmap_fd == 1 && vol.block_size == 512);
+    block[88] = '?';
+    assert(q9_rbf_decode_volume(block, sizeof(block), 0, &vol) != 0);
     puts("RBF format decoding: OK");
     return 0;
 }

@@ -1,6 +1,6 @@
 # RBF format decoding
 
-The shared C decoder handles classic OS-9 RBF and little-endian OS-9000 RBF
+The shared C decoder handles classic OS-9 RBF and both byte orders of OS-9000 RBF
 identification blocks, file descriptors, segment entries and directory entries.
 It checks bounds and validates OS-9000 file-descriptor parity.
 
@@ -21,13 +21,28 @@ Deleting a directory requires it to be empty; a file with further hard links onl
 loses its entry. New files get group and owner of the creating process, the permissions
 0x777 and the current time (`Q$Time`, seconds since 1970) in all time stamps; on volumes
 whose `rid_flags` lacks `RID_FLAG_EPOCH` (OS-9000 V1) the stamps count from 1980, as the
-original does (`disk_format` 2). Q9-Tools `dir` shows them as from 1970. Writes,
+original does. Q9-Tools `dir` shows them as from 1970. Writes,
 SS_Size and changes of a directory set `fd_mtime` and `fd_utime` (at most one extra
 descriptor write per second); `fd_atime` is not updated on reads, which would cost a
 write per read. The 68k file manager `rbf` is unchanged. OS-9000 directory reads expose native 64-byte
 entries; Q9-Tools `dir` understands both layouts. Other consumers written for classic
-32-byte entries need adaptation. The x86 and ESP32 builds include the decoder; the
+32-byte entries need adaptation. Raw directory and SS_FD results retain disk byte order.
+Big-endian support in the manager does not imply support in every user-space utility. The x86 and ESP32 builds include the decoder; the
 ESP32 build of the 32-bit manager brings its own call0 `__bswapsi2` (`rbf_esp32/bswap.c`).
+
+## OS-9000 disk format
+
+The reference is the [Microware OS-9 Technical I/O Manual, version 4.2](https://www.scribd.com/document/1038492098/os9k-techio),
+chapter 2, pp. 27–33. LBN 0 starts at the volume offset supplied by the block
+device. The 96-byte identification structure gives the byte order at offset 88
+(`L` or `B`). Block counts, block numbers, file sizes and both fields of each
+segment are unsigned 32-bit quantities. A file is at most 4,294,967,295 bytes.
+Each 512-byte descriptor has 48 bytes of statistics, 456 bytes for inline data
+or 57 segments, and two 32-bit links. New root descriptors record edition 1 at
+offset 44. Continuations are checked for sync, parity and a link to the preceding
+descriptor before use. Deletion checks the chain before removing the last name.
+
+## Tests
 
 From the repository root, run `manager/rbf/tests/run_format_tests.sh`. Set
 `RBF_TOOL` to the host `rbf` tool if Q9-Tools is not a sibling checkout.
@@ -35,6 +50,21 @@ The script creates disposable images and tests both format decoders and the
 32-bit manager code using a file-backed fake block driver. When the `rbf` tool has the
 `check` command (Q9-Tools branch `feature/rbf-check`), the image written by the manager
 must also pass `rbf check`; the QEMU write test does the same.
+
+The suite also constructs little- and big-endian sparse images with the root,
+file descriptor and data above LBN 0xffffff. The big-endian filesystem tests use
+a separate small image for allocation, growth, rename and delete. Both byte
+orders exercise damaged continuation descriptors.
+
+To compare an existing file of at least 544 bytes with a known-good extraction,
+pass a raw image, the byte offset of its identification block, the Q9 path and
+the reference file. The host driver opens the image read-only and holds changes
+in memory. It compares the entire file, writes across the first block boundary
+and reopens the path. No OS-9000 media or executable is included in the tests.
+
+```sh
+manager/rbf/tests/run_format_tests.sh disk.img 0 /dd/CMDS/example example.bin
+```
 
 For a populated OS-9000 volume and a Q9 x86 boot pair (built with
 `Q9X_SYSGO_PARAMS=once`), run:
