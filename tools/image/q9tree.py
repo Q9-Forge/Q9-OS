@@ -200,6 +200,30 @@ def manpages(tools: Path, built: set, work: Path, tree: Tree) -> int:
             page_de.write_text(clean_manpage(man_de.read_text(errors='replace'), name))
             tree.add(page_de, f'SYS/MAN/DE/{name}.{section}', f'{man_de.relative_to(tools.parent)}')
             count += 1
+    # Also include manpages stored directly in Q9-OS/cmds/<name>/ (e.g. q9sh)
+    os_cmds = Path(__file__).resolve().parents[2] / 'cmds'
+    if os_cmds.is_dir():
+        for cmd_dir in sorted(os_cmds.iterdir()):
+            if not cmd_dir.is_dir():
+                continue
+            name = cmd_dir.name
+            if name.lower() in seen:
+                continue
+            man_en = cmd_dir / f'{name}_EN.md'
+            man_de = cmd_dir / f'{name}_DE.md'
+            if not man_en.exists() and not man_de.exists():
+                continue
+            seen.add(name.lower())
+            if man_en.exists():
+                page = work / f'man_en_{name}'
+                page.write_text(clean_manpage(man_en.read_text(errors='replace'), name))
+                tree.add(page, f'SYS/MAN/EN/{name}.1', f'Q9-OS/cmds/{name}/{man_en.name}')
+                count += 1
+            if man_de.exists():
+                page_de = work / f'man_de_{name}'
+                page_de.write_text(clean_manpage(man_de.read_text(errors='replace'), name))
+                tree.add(page_de, f'SYS/MAN/DE/{name}.1', f'Q9-OS/cmds/{name}/{man_de.name}')
+                count += 1
     return count
 
 
