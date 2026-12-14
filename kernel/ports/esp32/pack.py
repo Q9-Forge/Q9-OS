@@ -1,5 +1,6 @@
 import os,subprocess,sys
 from pathlib import Path
+from flash_layout import VOLUME_OFFSET, SECTORS, BANK_SIZE, PAGE
 from sync_config import COMMAND_ORIGIN
 ROOT=Path(__file__).resolve().parent
 OUT=ROOT/'build'
@@ -28,8 +29,12 @@ for p in sorted(mods.glob('*.bin')):
 # Use the repository's RBF image builder and preserve a volume above the 64-KiB ROM-loader reservation.
 sys.path.insert(0, str(ROOT.parents[2]/'tools/image/common'))
 from rbf_image import RbfImage
-disk=RbfImage(8064,'Q9ESP32')
-disk.add_file(disk.root_fd,'Q9Boot',boot,att=0x2d,data_lsn=128)
+disk=RbfImage(SECTORS,'Q9ESP32')
+if len(boot)>BANK_SIZE:raise ValueError('Q9Boot exceeds its reserved flash bank')
+# Reserve full aligned extents. SS_Size changes logical length without freeing
+# sectors, so updates never depend on the free-space layout.
+for name,first,data in [('Q9Boot',PAGE//512,boot),('Q9Boot.new',(PAGE+BANK_SIZE)//512,b'')]:
+ disk.add_file(disk.root_fd,name,data,data_lsn=first,reserve_bytes=BANK_SIZE)
 commands=disk.mkdir(disk.root_fd,'CMDS')
 system=disk.mkdir(disk.root_fd,'SYS')
 disk.add_file(system,'motd',b'Q9-OS on ESP32. /dd is persistent flash storage.\r\n')
@@ -41,6 +46,6 @@ for p in sorted(mods.glob('*.bin')):
  offset=int(p.stem.split('-')[0],16)+0x10000
  if offset >= COMMAND_ORIGIN:
   disk.add_file(commands,name,p.read_bytes(),att=0x2d)
-flash[0x10000:0x400000]=disk.img
+flash[VOLUME_OFFSET:VOLUME_OFFSET+len(disk.img)]=disk.img
 (OUT/'disk.img').write_bytes(disk.img)
 (OUT/'q9esp32-flash.bin').write_bytes(flash)

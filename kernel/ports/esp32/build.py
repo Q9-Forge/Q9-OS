@@ -7,7 +7,8 @@ ROOT=HERE.parents[2]
 OUT=HERE/'build'
 OUT.mkdir(exist_ok=True)
 CC=os.environ.get('Q9E_CC','xtensa-esp32-elf-gcc')
-FLAGS=['-DQ9X_MODULE_SYNC=0x5854','-DQ9_ARCH_XTENSA','-DQ9X_CFG_QUIET_BOOT=1U','-DQ9X_CFG_VALIDATE_NATIVE_ADDRESS=1U','-DQ9X_CFG_NPROC=8U','-DQ9X_CFG_NMODULES=32U','-DQ9X_SIG_QUEUE_MAX=32U','-DQ9X_FRAME_WORDS=32U','-DQ9X_PROC_MEMBLOCKS=32U','-std=c11','-Os','-g','-mabi=call0','-mtext-section-literals','-ffreestanding','-fno-builtin','-fno-stack-protector','-fno-common','-ffunction-sections','-fdata-sections','-Wall','-Wextra','-Werror','-I'+str(HERE),'-I'+str(ROOT/'kernel/core'),'-I'+str(ROOT/'kernel/paramblock'),'-I'+str(ROOT/'include')]
+from flash_layout import FLAGS as FLASH_FLAGS
+FLAGS=FLASH_FLAGS+['-DQ9X_MODULE_SYNC=0x5854','-DQ9_ARCH_XTENSA','-DQ9X_CFG_QUIET_BOOT=1U','-DQ9X_CFG_VALIDATE_NATIVE_ADDRESS=1U','-DQ9X_CFG_NPROC=8U','-DQ9X_CFG_NMODULES=32U','-DQ9X_SIG_QUEUE_MAX=32U','-DQ9X_FRAME_WORDS=32U','-DQ9X_PROC_MEMBLOCKS=32U','-std=c11','-Os','-g','-mabi=call0','-mtext-section-literals','-ffreestanding','-fno-builtin','-fno-stack-protector','-fno-common','-ffunction-sections','-fdata-sections','-Wall','-Wextra','-Werror','-I'+str(HERE),'-I'+str(ROOT/'kernel/core'),'-I'+str(ROOT/'kernel/paramblock'),'-I'+str(ROOT/'include')]
 GROUPS=[ROOT/'kernel/core',ROOT/'kernel/paramblock']
 def run(args): subprocess.run(list(map(str,args)),check=True)
 def compile(source,name):

@@ -21,7 +21,7 @@ void Q9E_BootKernel(uint32_t signature,const struct q9e_boot_handoff *handoff)
     if(signature!=Q9X_LOADER_MAGIC || !handoff || handoff->common.range_count!=1)goto fail;
     uintptr_t base=handoff->common.ranges[0].base,size=handoff->common.ranges[0].size;
     uintptr_t address=handoff->platform;
-    if(base!=0x3f410000U || size>0x130000 || address<base || address-base>=size)goto fail;
+    if(base!=Q9E_BOOT_BASE || size>Q9E_BANK_SIZE || address<base || address-base>=size)goto fail;
     platform_module=(const void *)address;
     if(Q9X_ValidateModule(platform_module,size-(address-base),&platform_info)!=Q9X_MODULE_OK ||
        platform_info.type!=Q9X_MT_SYSTEM || platform_info.language!=1 ||

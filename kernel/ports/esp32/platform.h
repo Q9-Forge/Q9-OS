@@ -20,8 +20,9 @@ struct q9e_platform_ops {
 typedef uint32_t (*q9e_platform_init)(struct q9e_platform_ops *);
 struct q9e_boot_handoff {
     struct q9x_boot_handoff common;
-    uint32_t platform;
+    uint32_t platform,boot_lsn;
 };
+#define Q9E_HANDOFF ((struct q9e_boot_handoff *)0x3ffdc000U)
 uint32_t Q9E_BindPlatform(void);
 void Q9E_PlatformIdle(void);
 #endif
