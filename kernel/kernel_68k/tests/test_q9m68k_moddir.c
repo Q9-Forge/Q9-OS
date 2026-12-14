@@ -6,7 +6,7 @@
 //               simple fakes (tested elsewhere); the directory cells are redirected to test buffers
 //               before the include.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-12-13| 0.11| Q$GModDr records: module header and link count of the first module      | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include <stdio.h>
@@ -47,8 +48,13 @@ static unsigned char g_fakeGlobals[0x2000];
 #define Q9M_MODDIR_LINKCNT_OFF  0x14UL
 #define Q9M_MODDIR_FLAGS_OFF    0x16UL
 #define Q9M_TEST_SLOT_SIZE      32UL
-// Q$GModDr copies whole entries: the same widened slot size here.
+// Q$GModDr writes whole records: the same widened size here, fields 8 bytes apart.
 #define Q9M_MODDIR_ENTRY_BYTES  32UL
+#define Q9M_GMODDR_MPTR_OFF     0x00UL
+#define Q9M_GMODDR_GROUP_OFF    0x08UL
+#define Q9M_GMODDR_STATIC_OFF   0x10UL
+#define Q9M_GMODDR_LINK_OFF     0x18UL
+#define Q9M_GMODDR_MCHK_OFF     0x1AUL
 
 typedef unsigned long  Q9_u32;
 typedef unsigned char  Q9_u8;
@@ -507,6 +513,21 @@ int main(void)
         copied = Q9M_ModDirCopyOut((Q9_u32)(unsigned long)buf, sizeof(buf));
         checkU32("Q$GModDr copies every directory entry",
                  copied, entries * Q9M_MODDIR_ENTRY_BYTES);
+        // OS-9 record: module header first (not the kernel's chain pointer), link count.
+        slot = Q9M_GetU32(Q9M_MODDIR_HEAD_ADDR);
+        if (slot != 0) {
+            Q9_u32 record = (Q9_u32)(unsigned long)buf;
+            checkU32("Q$GModDr md_mptr is the module header",
+                     Q9M_GetU32(record + Q9M_GMODDR_MPTR_OFF),
+                     Q9M_GetU32(slot + Q9M_MODDIR_HDRPTR_OFF));
+            checkU32("Q$GModDr md_group is the module itself",
+                     Q9M_GetU32(record + Q9M_GMODDR_GROUP_OFF),
+                     Q9M_GetU32(slot + Q9M_MODDIR_HDRPTR_OFF));
+            checkU32("Q$GModDr md_static is 0", Q9M_GetU32(record + Q9M_GMODDR_STATIC_OFF), 0);
+            checkU32("Q$GModDr md_link is the link count",
+                     Q9M_ModDirGetU16(record + Q9M_GMODDR_LINK_OFF),
+                     Q9M_ModDirGetU16(slot + Q9M_MODDIR_LINKCNT_OFF));
+        }
 
         // A too small buffer gets whole entries only.
         copied = Q9M_ModDirCopyOut((Q9_u32)(unsigned long)buf,

@@ -5,9 +5,15 @@ static uint32_t reg(struct state *s, unsigned int offset) { return *(volatile ui
 static void wr(struct state *s, unsigned int offset, uint32_t value) { *(volatile uint32_t *)(s->port + offset) = value; }
 static int read_byte(void *ctx) { struct state *s = ctx; return reg(s, 0x18) & (1U << 4) ? -1 : (int)(reg(s, 0) & 255U); }
 static void write_byte(void *ctx, unsigned char c) { struct state *s = ctx; while (reg(s, 0x18) & (1U << 5)) { } wr(s, 0, c); }
+static int control(void *ctx, unsigned int op)
+{
+    struct state *s = ctx;
+    if (op == Q9A_SS_READY) return (reg(s, 0x18) & (1U << 4)) ? 0 : 1;
+    return -208;
+}
 int q9a_pl011_start(void *ctx, size_t size, const struct q9a_device_config *config, struct q9a_char_ops *ops, const struct q9a_device_environment *environment)
 {
-    (void)environment;ops->control=0;ops->get_status=0;ops->write_span=0;
+    (void)environment;ops->control=control;ops->get_status=0;ops->write_span=0;
     /* Validate this machine profile before touching MMIO. IRQ is retained for
        future interrupt-driven input; this driver currently uses polling. */
     if (size < sizeof(struct state) || config->port != 0x09000000 || config->irq != 33 ||

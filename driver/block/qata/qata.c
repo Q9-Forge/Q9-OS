@@ -7,7 +7,7 @@
 //               logical sectors by deblocking and setting the PIO mode.
 //               Based on the public ATA/ATAPI and CF+ specifications.
 // Owner:        cla / afoe
-// Version:      0.13
+// Version:      0.14
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -19,6 +19,7 @@
 // 26-11-25| 0.11| Named constants for ATA, sector and MBR values                           | cla
 // 26-11-25| 0.12| Long line wrapped                                                        | cla
 // 26-11-26| 0.13| File manager area 140 bytes (drive table), SS_VARSECT, stack 704       | cla
+// 26-12-12| 0.14| SS_VARSECT reports PD_SSize of the descriptor (256 or 512)              | afoe
 //---------+-----+--------------------------------------------------------------------------+------
 
 #defmodul NAME qata
@@ -64,6 +65,8 @@ typedef unsigned long u32;
 
 // Device descriptor: 16-bit offset (relative to the descriptor) of the driver constants
 #define Q9_DD_DEVCON    0x3c
+// Device descriptor: PD_SSize of the path options (options from $48, field at +$14)
+#define Q9_DD_SSIZE     0x5c
 
 // ATA registers (index, multiplied by the stride)
 #define R_DATA      0
@@ -148,6 +151,7 @@ struct qata_stat {
     u8 flags;
     u32 start;       // first sector of the partition (absolute, 512 bytes)
     u32 size;        // size in 512-byte sectors
+    u16 lsize;       // logical sector size from the descriptor: 512 or 256
     u8 scratch[SECTOR_SIZE];
 };
 
@@ -493,6 +497,10 @@ modul driver int qata_init(void *dd, void *stp)
     st->stride = cfg->stride ? cfg->stride : 1;
     st->drive = cfg->drive & 1;
     st->flags = cfg->flags;
+    st->lsize = (u16)(((u32)d[Q9_DD_SSIZE] << 8) | d[Q9_DD_SSIZE + 1]);
+    if (st->lsize != HALF_SECTOR) {
+        st->lsize = SECTOR_SIZE;    // 0 or any other value: the physical size
+    }
     if (cfg->pio_mode != 0) {
         err = set_features(st, 0x03, 0x08 | (cfg->pio_mode - 1));
         if (err != 0) {
@@ -631,7 +639,7 @@ modul driver int qata_write(void *pd, void *stp, int count, int lsn)
 //-------------------------------------------------------------------------------------------------
 // Function:     qata_getstat
 // Description:  Driver entry GETSTAT. Size returns the number of 512-byte sectors in D2 of
-//               the caller.
+//               the caller; VarSect reports the logical sector size of the descriptor.
 // Parameter:    void *pd                         path descriptor (A1)
 //               void *stp                        static storage (A2)
 //               int code                         status code (Q9_SS_*)
@@ -650,7 +658,7 @@ modul driver int qata_getstat(void *pd, void *stp, int code, int unused)
         return 0;
     }
     if (code == Q9_SS_VARSECT) {
-        *(u16 *)((u8 *)pd + Q9_PD_SSIZE) = SECTOR_SIZE;
+        *(u16 *)((u8 *)pd + Q9_PD_SSIZE) = st->lsize;
         return 0;
     }
     return Q9_ERR_UNKSVC;

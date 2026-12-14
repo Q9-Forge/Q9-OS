@@ -5,7 +5,7 @@
 //               Q$CpyMem, Q$GPrDsc, Q$AProc, Q$GPrDBT, and the mapping between process ids and
 //               descriptors. The register bridges are in q9m68k_entry.a.
 // Owner:        cla / afoe
-// Version:      0.13
+// Version:      0.14
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -17,13 +17,15 @@
 // 26-11-26| 0.11| Q$AProc: no immediate switch inside a manager service                   | cla
 // 26-11-27| 0.12| Descriptor size and shift from q9m68k_config.h                           | cla
 // 26-11-28| 0.13| Descriptor size at run time: multiply/divide instead of the shift        | cla
+// 26-12-13| 0.14| Q$CpyMem: process id 0 is system memory (as on OS-9; mdir reads modules)  | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Q$GProcP  in:  D0.w = process id           out: A1 = process descriptor
 // Q$ID      out: D0.w = process id, D1.l = group/user, D2.w = priority
 // Q$SPrior  in:  D0.w = process id, D1.w = priority (0 lowest .. 65535 highest)
 // Q$SUser   in:  D1.l = group/user
-// Q$CpyMem  in:  D0.w = owner process id, D1.l = bytes, A0 = source, A1 = own buffer
+// Q$CpyMem  in:  D0.w = owner process id (0 = system memory), D1.l = bytes, A0 = source,
+//                A1 = own buffer
 // Q$GPrDsc  in:  D0.w = process id, D1.w = bytes, A0 = buffer (read only)
 // Q$AProc   in:  A0 = process descriptor (system state)
 // Q$GPrDBT  in:  D1.l = maximum bytes, A0 = buffer      out: D1.l = bytes copied
@@ -154,6 +156,7 @@ typedef unsigned char  Q9_u8;
 #endif
 
 // Q$CpyMem cells, right after Q$SUser.
+#define Q9M_CPYMEM_SYSTEM_PID      0U       // Q$CpyMem owner id of system memory
 #ifndef Q9M_CPYMEM_SCRATCH_PID
 #define Q9M_CPYMEM_SCRATCH_PID     0x18D0UL // Q9_u32: D0.w in
 #endif
@@ -420,8 +423,9 @@ void Q9M_SysSUserImpl(void)
 // Function:     Q9M_ProcCpyMem
 // Description:  Q$CpyMem copies memory of another process. The kernel has no separate address
 //               spaces yet (flat memory, no MMU tables), so no address translation is needed;
-//               only the process id is checked. With separate address spaces the translation
-//               belongs here. Source and target are separate, so a plain forward copy is used.
+//               only the process id is checked; id 0 is the system (kernel memory, module
+//               directory), as on OS-9. With separate address spaces the translation belongs
+//               here. Source and target are separate, so a plain forward copy is used.
 // Parameter:    Q9_u16 pid                       owner of the source memory
 //               Q9_u32 count                     bytes
 //               Q9_u32 srcAddr                   source (in the other process)
@@ -438,7 +442,7 @@ int Q9M_ProcCpyMem(Q9_u16 pid, Q9_u32 count, Q9_u32 srcAddr, Q9_u32 dstAddr,
 
     *outError = 0;
 
-    if (Q9M_ProcLookup(pid) == 0) {
+    if (pid != Q9M_CPYMEM_SYSTEM_PID && Q9M_ProcLookup(pid) == 0) {
         *outError = Q9M_E_PRCID;
         return 0;
     }

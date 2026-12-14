@@ -16,7 +16,7 @@ German version: [README_de.md](README_de.md)
   size from IDENTIFY, LBA28)
 - Bounds check against the partition size; start = partition start +
   LSN offset from the descriptor
-- Logical sector size 512 directly, 256 by deblocking
+- Logical sector size from `PD_SSize` of the descriptor (`SS_VarSect`): 512 directly, 256 by deblocking
   (read-modify-write)
 - PIO mode via SET FEATURES (descriptor, 0 = do not set)
 - After reading LSN 0 the first 21 bytes are copied into the drive table

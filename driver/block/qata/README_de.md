@@ -16,7 +16,7 @@ English version: [README.md](README.md)
   gültiger MBR; Größe aus IDENTIFY, LBA28)
 - Grenzprüfung gegen die Partitionsgröße; Start = Partitionsstart +
   LSN-Offset aus dem Deskriptor
-- Logische Sektorgröße 512 direkt, 256 durch Deblocking
+- Logische Sektorgröße aus `PD_SSize` des Deskriptors (`SS_VarSect`): 512 direkt, 256 durch Deblocking
   (Lesen/Ändern/Schreiben)
 - PIO-Mode per SET FEATURES (Deskriptor, 0 = nicht setzen)
 - Nach dem Lesen von LSN 0 werden die ersten 21 Bytes in die

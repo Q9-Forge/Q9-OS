@@ -8,7 +8,7 @@
 //               interface (existing 32-bit modules depend on them) and must not change; the offset
 //               checks at the end of the file guard them.
 // Owner:        cla / afoe
-// Version:      0.13
+// Version:      0.14
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -20,6 +20,7 @@
 // 26-11-25| 0.11| Owner type and module header from q9module_32.h; descriptor note        | cla
 // 26-11-25| 0.12| Sync word of the I/O process descriptor                                  | cla
 // 26-11-26| 0.13| Lock owner is a process ID                                               | cla
+// 26-12-13| 0.14| Q9_PD_LAST_CLOSE: pipes use it too (they take the image count)          | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9IO_32_H
@@ -85,8 +86,9 @@ typedef struct Q9_Lock {
 // Bits of the state field of a path descriptor.
 #define Q9_PD_SYSTATE   0x00000001U     // the request comes from system state
 /* Set on open when IOMan can own image counts. The manager still gets
- * the final close under the path lock. Managers with per-image state
- * (e.g. FIFO readers and writers) leave this bit clear. */
+ * the final close under the path lock. SCF sets it; pipeman too, and takes
+ * open_count before every request (it needs the number of writers). A
+ * manager with per-image state that cannot read open_count leaves it clear. */
 #define Q9_PD_LAST_CLOSE 0x00000004U
 #define Q9_PD_CALLBACK  0x00000002U     // the I/O manager offers the callback below
 

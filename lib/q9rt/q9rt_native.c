@@ -22,12 +22,40 @@ static void prompt_intercept(uint32_t code, uint32_t pending)
 static void prompt_handler(int enable)
 { intercept(enable ? prompt_intercept : 0); }
 
+int32_t q9_ready(uint32_t path)
+{ return (int32_t)call(Q9A_I_GETSTT, path, Q9A_SS_READY).value; }
+
+int32_t q9_readkey(uint32_t path, void *buf, uint32_t count)
+{
+    prompt_handler(1);
+    int32_t n = q9_read(path,buf,count);
+    prompt_handler(0);
+    return n;
+}
+
 int32_t q9_readprompt(uint32_t path, void *buf, uint32_t count)
 {
     prompt_handler(1);
     int32_t n = q9_readln(path,buf,count);
     prompt_handler(0);
     return n;
+}
+
+int32_t q9_getcwd(char *buf, uint32_t size)
+{
+    struct q9a_directories dirs;
+    struct result r;
+    uint32_t i;
+
+    if (!buf || size == 0U)
+        return -(int32_t)Q9_ERR_BNAM;
+    r = call(Q9A_DIRECTORIES, (uintptr_t)&dirs, 0);
+    if (r.value < 0)
+        return (int32_t)r.value;
+    for (i = 0U; i + 1U < size && dirs.data[i] != '\0'; ++i)
+        buf[i] = dirs.data[i];
+    buf[i] = '\0';
+    return 0;
 }
 
 int32_t q9_readln(uint32_t path, void *buffer, uint32_t count)
