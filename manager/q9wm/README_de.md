@@ -46,8 +46,8 @@ Verhalten, Datenlayouts und Schnittstellen: [docs/spec_de.md](docs/spec_de.md).
 
 ## Plan
 
-1. q9wm für 68k in C (C-Teil und Assembler-Einsprungdatei wie bei `scf_68k`) mit kleinem
-   Testtreiber: Bitmaps im RAM, ohne Zusammensetzen. Im Emulator Pfade, Bitmap anlegen,
+1. q9wm für 68k in C (C-Teil und Assembler-Einsprungdatei wie bei `scf_68k`), der Tastaturleser
+   `q9kbd` und ein kleiner Testtreiber: Bitmaps im RAM, ohne Zusammensetzen. Im Emulator Pfade, Bitmap anlegen,
    Lesen/Schreiben, Verzeichnis und Tastatur prüfen.
 2. Den mit scf gemeinsamen Zeileneditor in gemeinsamen Code verlegen.
 3. Compositor im Grafiktreiber.

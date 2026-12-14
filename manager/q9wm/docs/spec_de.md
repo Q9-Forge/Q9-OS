@@ -204,7 +204,7 @@ Interrupts des Geräts mit dem SR-Wert bei `$282` der Gerätestatik.
 
 | Offset | Größe | Inhalt |
 | --- | --- | --- |
-| `$176` | 4 | Tastaturleser (Prozessdeskriptor), 0 = keiner |
+| `$176` | 4 | Tastaturleser: Deskriptor des Prozesses in `QSS_KbdRun`, 0 = keiner |
 | `$17A` | 84 | Kopie der ersten 84 Byte der Statik des Tastaturgeräts |
 | `$1CE` | 2 | Systempfadnummer des Tastaturgeräts, -1 = keines |
 | `$1D0` | 4 | Pfaddeskriptor des Tastaturgeräts |
@@ -294,6 +294,7 @@ Blocks).
 | `$00` | `QSS_Opt` | 28 Byte von `cA0` in die Optionen kopieren, die Sonderzeichen ins Ziel (wie in 3.5), dann an den Treiber; `QErr$UnkSvc` ist kein Fehler |
 | `$100` | `QSS_CrBm` | Bitmap anlegen (8.1) |
 | `$10A` | `QSS_SetKey` | Tastaturgerät anhängen (8.2) |
+| `$225` | `QSS_KbdRun` | neu, nur q9wm: die Tastatureingabe im Kontext des Aufrufers ausführen (Abschnitt 10) |
 | andere | | an den Treiber (SetStat-Einsprung); dazu gehören die Fenster-, Font-, Zeichen- und Treibercodes `$101`–`$109`, `$10B`–`$13F`, ab `$140` |
 
 ### 8.1 `QSS_CrBm`
@@ -319,7 +320,7 @@ Fokusmodus (< 0 fest an, 0 aus, > 0 an); `$212`/`$213` werden `$FFFF`, `$0000` o
 3. Tastaturverknüpfung: SetStat 1234 an den Tastaturtreiber, `D2` = Adresse von `$20E`. Kennt der
    Treiber den Code, gibt er in `D0` seine Standard-Funktionstastentabelle zurück: sie nach
    `$7F4C` schreiben und `$198` nach `$214`. Ein Treiber ohne diesen Code ist kein Fehler.
-4. Den Tastaturleser starten (Abschnitt 10), falls er nicht läuft.
+4. Den Tastaturleser wecken (Abschnitt 10), falls er läuft.
 
 ## 9. Tastatureingabe
 
@@ -347,24 +348,38 @@ Für jede Taste tut der Tastaturleser in dieser Reihenfolge:
 Solange der Leser das Tastaturgerät hält, sind die Sonderzeichen in dessen Statik 0. So reicht
 sein Treiber jedes Zeichen weiter; beim Abhängen werden sie wiederhergestellt (8.2).
 
-## 10. Tastaturleser im Q9-System (offene Entscheidung)
+## 10. Tastaturleser
 
 Irgendein Prozess muss auf Tasten warten und Abschnitt 9 ausführen, auch wenn gerade kein
 Programm liest. Ein Manager darf so einen Prozess nicht von Hand bauen (Deskriptor von
 `Q$AllPrc`, eigener Registerrahmen, dann `Q$AProc`): Rahmen und Deskriptorfelder sind Interna
 des Kernels. Im Q9-Kernel enthält der gesicherte Rahmen d0–d7/a0–a6 (60 Byte), danach SR und
 PC; `Q$AProc` erwartet Stapel und Rahmen von `Q$Fork`, und der Deskriptorbereich ab `$2C0`
-gehört dem Debugger. Der 68k-Kernel ist vorerst nur zum Lesen. Möglichkeiten:
+gehört dem Debugger.
 
-| | Ansatz | Dafür | Dagegen |
-| --- | --- | --- | --- |
-| A | Hilfsprogramm `q9kbd`: liest den Tastaturpfad und reicht jede Taste mit einem privaten SetStat auf dem Konsolenpfad an q9wm; q9wm führt Abschnitt 9 in dessen Kontext aus | nur öffentliche Dienste; gleich auf 68k, x86 und ESP32 | ein Modul und ein Prozess mehr; wer es startet (`QSS_SetKey` mit `Q$Fork` oder die Startdatei), ist noch zu klären |
-| B | kein Leser: ein lesender Prozess holt die Tasten selbst | kein zusätzlicher Prozess | Interrupt und Quit kommen nicht an, solange ein Programm nur schreibt; Tasten für andere Fenster warten |
-| C | der Tastaturtreiber liefert die Tasten aus seiner Interruptroutine an q9wm (angemeldete Routine) | kürzester Weg | neue Schnittstelle zum Tastaturtreiber |
-| D | neuer Kerneldienst: einen Prozess im Systemzustand anlegen, der an einer Adresse in einem Modul startet | am nächsten an Abschnitt 9, kein zusätzliches Modul | Kerneländerung auf jeder CPU; der 68k-Kernel ist vorerst nur zum Lesen |
+Entscheidung: Das kleine Programm **`q9kbd`** leiht der Tastatureingabe seinen Prozess.
 
-Vorschlag: **A** für Schritt 1, C später, wenn die Treiberschnittstelle für den Compositor neu
-gemacht wird.
+1. `q9kbd` öffnet den Konsolenpfad `/<dev>`, hängt mit `QSS_SetKey` das Tastaturgerät an
+   (Argumente: Tastaturgerät, Umschaltzeichen, Fokusmodus) und ruft auf demselben Pfad SetStat
+   `QSS_KbdRun` auf.
+2. `QSS_KbdRun` kehrt nicht zurück, solange ein Tastaturgerät angehängt ist: q9wm führt
+   Abschnitt 9 im Kontext des Aufrufers aus. Liegt keine Taste an, meldet es sich beim
+   Tastaturtreiber für `QS$Wake` an (`QSS_SSig`) und schläft mit `Q$Sleep`; auch `QSS_AuxPut` und
+   `QSS_SetKey` wecken es (`$7FA6`).
+3. Der Aufruf endet ohne Fehler, wenn das Tastaturgerät abgehängt wird, und mit dem Signalcode,
+   wenn der Prozess ein anderes Signal als `QS$Wake` bekommt; `q9kbd` endet dann.
+4. Es gibt nur einen Leser: Ein zweites `QSS_KbdRun` liefert `QErr$DevBsy`.
+5. `QSS_SetKey`, während der Leser läuft: Der Leser wechselt beim nächsten Aufwachen auf das neue
+   Gerät. Ohne Leser hängt `QSS_SetKey` das Gerät nur an; die Tasten werden gelesen, sobald
+   `q9kbd` läuft.
+6. Die Startdatei startet `q9kbd` im Hintergrund. Seine Optionen legt seine eigene
+   Handbuchseite fest.
+
+Das braucht nur öffentliche Dienste und läuft auf 68k, x86 und ESP32 gleich. Erwogen wurden
+außerdem: der lesende Prozess holt die Tasten selbst (Interrupt und Quit kämen nicht an, solange
+ein Programm nur schreibt), der Tastaturtreiber liefert die Tasten an q9wm (neue
+Treiberschnittstelle; später mit dem Compositor möglich), ein neuer Kerneldienst für
+Systemprozesse (Kerneländerung).
 
 ## 11. Treiberschnittstelle
 
@@ -386,14 +401,14 @@ Layout später durch eine neue Treiberschnittstelle ersetzt werden (README, „K
 | `$4101` | `QErr$BmBusy` | Bitmap ist belegt |
 | `$4102` | `QErr$BmNotFound` | Bitmap nicht gefunden |
 
-Daneben: `QErr$BMode`, `QErr$BPNam`, `QErr$BNam`, `QErr$EOF`, `QErr$NotRdy`, `QErr$UnkSvc` und
+Daneben: `QErr$BMode`, `QErr$BPNam`, `QErr$BNam`, `QErr$DevBsy`, `QErr$EOF`, `QErr$NotRdy`, `QErr$UnkSvc` und
 die Fehler des Treibers (`$4000`–`$4012`).
 
 ## 13. Entscheidungen, wo die Schnittstelle Spielraum lässt
 
 - Der Linkzähler im Dateideskriptor ist immer 1 (7.1).
 - Ein Verzeichnis-Read kopiert höchstens `cD1` Byte (4.3).
-- Tastaturleser: Abschnitt 10.
+- Tastaturleser `q9kbd` mit `QSS_KbdRun` (Abschnitt 10).
 
 ## 14. Tests für Schritt 1
 
@@ -407,6 +422,8 @@ Write-Einsprung. Im Emulator:
 3. Verzeichnis auflisten; `QSS_FD`, `QSS_FDInf` mit belegtem und freiem Index.
 4. Write/WritLn mit Tabulatoren, Großschreibung, Seitenpause; Read/ReadLn mit jedem
    Editierzeichen.
-5. Tastatur: ein Terminal als Tastaturgerät anhängen, Fokus umschalten, Interrupt an den
-   Eigentümer, X-ON/X-OFF auf dem Konsolenpfad, Aux-Modus mit allen fünf Codes.
+5. Tastatur: `q9kbd` mit einem Terminal als Tastaturgerät starten, Fokus umschalten, Interrupt
+   an den Eigentümer, X-ON/X-OFF auf dem Konsolenpfad, Aux-Modus mit allen fünf Codes;
+   `QSS_SetKey`, während `q9kbd` läuft, ein zweites `QSS_KbdRun`, `q9kbd` durch ein Signal
+   beendet.
 6. Zwei Prozesse auf derselben Bitmap (Belegen, `Q$IOQu`), Close mit geerbten Pfaden.

@@ -44,8 +44,8 @@ Behaviour, data layouts and interfaces: [docs/spec.md](docs/spec.md).
 
 ## Plan
 
-1. q9wm for 68k in C (C body and assembler entry file, as in `scf_68k`), with a small test driver:
-   bitmaps in RAM, no composition. Check paths, create bitmap, read/write, directory and
+1. q9wm for 68k in C (C body and assembler entry file, as in `scf_68k`), the keyboard reader
+   `q9kbd` and a small test driver: bitmaps in RAM, no composition. Check paths, create bitmap, read/write, directory and
    keyboard in the emulator.
 2. Move the line editing shared with scf into common code.
 3. Compositor in the graphics driver.
