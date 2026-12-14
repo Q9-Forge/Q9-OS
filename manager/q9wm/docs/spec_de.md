@@ -151,11 +151,9 @@ Bitmap: `QErr$EOF`.
 - Jedes andere Zeichen zählt eine Spalte (`PD_Col`). Ein Echo von CR pausiert nicht.
 - **Bitmap-Pfad**: Die Zeichen gehen an den Treiber (Write-Einsprung); `V_WAKE` des Ziels wird vor
   jedem Treiberaufruf gelöscht.
-- **Konsolenpfad**: Die Zeichen gehen an den Treiber des Tastaturgeräts. Er wird mit dessen
-  eigenem Pfaddeskriptor im Namen des Schreibers aufgerufen (dessen `PD_CPR`, `V_LPRC` und
-  `V_BUSY` werden auf den Schreiber gesetzt). Solange X-OFF gesetzt ist (6.2), schläft der
-  Schreiber mit `V_WAKE` der Gerätestatik = sein Prozess; X-ON weckt ihn. Ohne Tastaturgerät wird
-  die Ausgabe verworfen.
+- **Konsolenpfad**: Die Zeichen gehen mit `Q$Write` über den Systempfad des Tastaturgeräts
+  (8.2). Solange X-OFF gesetzt ist (6.2), schläft der Schreiber mit `V_WAKE` der Gerätestatik =
+  sein Prozess; X-ON weckt ihn. Ohne Tastaturgerät wird die Ausgabe verworfen.
 - `cD1` liefert die Anzahl der geschriebenen Zeichen; bei einem Fehler die bis dahin geschriebenen
   und den Fehler.
 
@@ -205,9 +203,9 @@ Interrupts des Geräts mit dem SR-Wert bei `$282` der Gerätestatik.
 | Offset | Größe | Inhalt |
 | --- | --- | --- |
 | `$176` | 4 | Tastaturleser: Deskriptor des Prozesses in `QSS_KbdRun`, 0 = keiner |
-| `$17A` | 84 | Kopie der ersten 84 Byte der Statik des Tastaturgeräts |
+| `$17A` | 84 | von q9wm nicht benutzt (frei gehalten) |
 | `$1CE` | 2 | Systempfadnummer des Tastaturgeräts, -1 = keines |
-| `$1D0` | 4 | Pfaddeskriptor des Tastaturgeräts |
+| `$1D0` | 4 | von q9wm nicht benutzt (frei gehalten) |
 | `$1D4` | 2 | Fokus-Umschaltzeichen (unteres Byte) |
 | `$1EC` | 2 | Abschaltzähler der Anzeige; der Treiber zählt ihn herunter, 0 = Anzeige aus |
 | `$1EE` | 2 | Abschaltzeit der Anzeige (Ladewert), 0 = nie |
@@ -219,6 +217,11 @@ Interrupts des Geräts mit dem SR-Wert bei `$282` der Gerätestatik.
 | `$38E` | 128 | Bitmaptabelle: 32 Zeiger auf Bitmap-Blöcke, 0 = frei |
 | `$7F4C` | 4 | Standard-Funktionstastentabelle des Tastaturtreibers; der Grafiktreiber kopiert sie in jede neue Bitmap |
 | `$7F50`–`$7FA7` | | Aux-Tastatur, 6.4 |
+
+Der Treiber belegt diese Felder in seinem Init vor: Eingabepuffer leer, beide Zeiger auf `$5E`,
+`$15E` = 0, X-OFF gelöscht, Tastaturpfad `$1CE` = -1, Fokus `$20E` = 0, Fokusmodus 0,
+Bitmaptabelle leer, Aux-Zeiger auf `$7F5C`, Ende bei `$7F9C`, `$7FA4` = -1. Einen neuen
+Bitmap-Block legt der Treiber mit demselben Terminalteil an.
 
 ### 6.4 Aux-Tastatur
 
@@ -232,8 +235,8 @@ Interrupts des Geräts mit dem SR-Wert bei `$282` der Gerätestatik.
 | `$7F9E` | 2 | ungleich 0: Aux-Modus, alle Tasten gehen hierher |
 | `$7FA0` | 2 | Prozess, der ein Signal bekommt, 0 = keiner |
 | `$7FA2` | 2 | sein Signalcode |
-| `$7FA4` | 2 | zurückgelegtes Zeichen, -1 = keines |
-| `$7FA6` | 2 | Tastaturleser, solange er auf eine Taste schläft, 0 = wach |
+| `$7FA4` | 2 | zurückgelegtes Zeichen, -1 = keines (q9wm verarbeitet es sofort, 7) |
+| `$7FA6` | 2 | von q9wm nicht benutzt |
 
 ### 6.5 Bitmap-Block
 
@@ -276,7 +279,7 @@ Felder des Bitmap-Deskriptors, die q9wm benutzt (Offsets relativ zu ihm):
 | `$221` | `QSS_AuxRead` | nächstes Zeichen des Aux-Puffers nach `cD0`; ist er leer, schlafen, bis ein Zeichen kommt |
 | `$222` | `QSS_AuxRdy` | `cD0` = wartende Zeichen; 0: `QErr$NotRdy` |
 | `$223` | `QSS_AuxSSig` | Signal `cD2` senden, wenn Aux-Daten bereitstehen (sofort, wenn schon welche da sind); einmalig |
-| `$224` | `QSS_AuxPut` | Zeichen `cD2` (unteres Byte) zurücklegen: Die Tastatureingabe behandelt es als nächste Taste (Umschaltzeichen, Fokus, Sonderzeichen); weckt den Tastaturleser |
+| `$224` | `QSS_AuxPut` | Zeichen `cD2` (unteres Byte) zurücklegen: q9wm verarbeitet es sofort im Kontext des Aufrufers wie eine Taste, ab Schritt 4 von Abschnitt 9 (Umschaltzeichen, Fokus, Sonderzeichen) |
 | andere | | an den Treiber (GetStat-Einsprung) |
 
 ### 7.1 Dateideskriptor
@@ -313,20 +316,26 @@ Blocks).
 Parameter: `cA0` → Name des Tastaturgeräts, `cD2` = Umschaltzeichen (unteres Byte), `cD3` =
 Fokusmodus (< 0 fest an, 0 aus, > 0 an); `$212`/`$213` werden `$FFFF`, `$0000` oder `$00FF`.
 
-1. Ist ein Tastaturgerät angehängt: als abgehängt markieren (`$1CE` = -1), den Tastaturleser
-   davon lösen, die gesicherten 84 Byte in seine Statik zurückschreiben und es schließen.
-2. Das neue Gerät im Update-Modus öffnen, seinen Pfaddeskriptor suchen (`Q$FindPD` in der
-   Systempfadtabelle) und die ersten 84 Byte seiner Statik sichern.
-3. Tastaturverknüpfung: SetStat 1234 an den Tastaturtreiber, `D2` = Adresse von `$20E`. Kennt der
+q9wm benutzt das Tastaturgerät nur über einen Systempfad und öffentliche I/O-Aufrufe; seinen
+Treiber ruft es nicht direkt auf.
+
+1. Ist ein Tastaturgerät angehängt: als abgehängt markieren (`$1CE` = -1) und seinen Pfad
+   schließen.
+2. Das neue Gerät im Update-Modus öffnen (`Q$Open` im Systemzustand liefert eine
+   Systempfadnummer; sie kommt nach `$1CE`).
+3. Pfadoptionen des Tastaturpfads (`QSS_Opt`): Echo, Großschreibung, Auto-LF, Nullbytes,
+   Seitenpause sowie Pause-, Interrupt-, Quit-, X-ON- und X-OFF-Zeichen werden 0. So kommt jede
+   Taste unverändert an, und nur Abschnitt 9 wertet sie aus.
+4. Tastaturverknüpfung: SetStat 1234 auf dem Tastaturpfad, `D2` = Adresse von `$20E`. Kennt der
    Treiber den Code, gibt er in `D0` seine Standard-Funktionstastentabelle zurück: sie nach
    `$7F4C` schreiben und `$198` nach `$214`. Ein Treiber ohne diesen Code ist kein Fehler.
-4. Den Tastaturleser wecken (Abschnitt 10), falls er läuft.
+5. Den Tastaturleser wecken (Abschnitt 10), falls er läuft.
 
 ## 9. Tastatureingabe
 
 Für jede Taste tut der Tastaturleser in dieser Reihenfolge:
 
-1. Ein mit `QSS_AuxPut` zurückgelegtes Zeichen kommt zuerst und überspringt die Schritte 2 und 3.
+1. (Ein mit `QSS_AuxPut` zurückgelegtes Zeichen beginnt bei Schritt 4, siehe Abschnitt 7.)
 2. Anzeige: Ist der Abschaltzähler 0 (Anzeige aus) und die Abschaltzeit nicht 0, geht die
    Anzeige wieder an; im Fokusmodus (`$213` ≠ 0) wird diese Taste verworfen. In jedem Fall wird
    der Zähler mit der Abschaltzeit neu geladen.
@@ -345,8 +354,7 @@ Für jede Taste tut der Tastaturleser in dieser Reihenfolge:
    angemeldeter Prozess bekommt einmal sein Signal; der Prozess in `V_WAKE` bekommt `QS$Wake`,
    und `V_WAKE` und `$16C` werden gelöscht.
 
-Solange der Leser das Tastaturgerät hält, sind die Sonderzeichen in dessen Statik 0. So reicht
-sein Treiber jedes Zeichen weiter; beim Abhängen werden sie wiederhergestellt (8.2).
+Wegen der Pfadoptionen aus 8.2 reicht der Treiber des Tastaturgeräts jedes Zeichen weiter.
 
 ## 10. Tastaturleser
 
@@ -363,9 +371,9 @@ Entscheidung: Das kleine Programm **`q9kbd`** leiht der Tastatureingabe seinen P
    (Argumente: Tastaturgerät, Umschaltzeichen, Fokusmodus) und ruft auf demselben Pfad SetStat
    `QSS_KbdRun` auf.
 2. `QSS_KbdRun` kehrt nicht zurück, solange ein Tastaturgerät angehängt ist: q9wm führt
-   Abschnitt 9 im Kontext des Aufrufers aus. Liegt keine Taste an, meldet es sich beim
-   Tastaturtreiber für `QS$Wake` an (`QSS_SSig`) und schläft mit `Q$Sleep`; auch `QSS_AuxPut` und
-   `QSS_SetKey` wecken es (`$7FA6`).
+   Abschnitt 9 im Kontext des Aufrufers aus: `Q$GetStt` `QSS_Ready` auf dem Tastaturpfad, dann
+   `Q$Read` einer Taste. Liegt keine Taste an, meldet es sich für `QS$Wake` an (`Q$SetStt`
+   `QSS_SSig`) und schläft mit `Q$Sleep`; auch `QSS_SetKey` weckt es.
 3. Der Aufruf endet ohne Fehler, wenn das Tastaturgerät abgehängt wird, und mit dem Signalcode,
    wenn der Prozess ein anderes Signal als `QS$Wake` bekommt; `q9kbd` endet dann.
 4. Es gibt nur einen Leser: Ein zweites `QSS_KbdRun` liefert `QErr$DevBsy`.
@@ -386,8 +394,8 @@ Systemprozesse (Kerneländerung).
 Einsprung wie bei scf: Treibermodul + Wort bei (Treibermodul + `QM$Exec` + Platz), Platz 2 Read,
 4 Write, 6 GetStat, 8 SetStat. Register: `D0` Zeichen oder Statuscode, `A1` Pfaddeskriptor, `A2`
 die **Gerätestatik** (auch bei einem Bitmap-Pfad; der Treiber findet die Bitmap über `$46` des
-Pfaddeskriptors), `A4`–`A6` wie am Manager-Einsprung. Statuscodes gehen in `cD1` des Aufrufers an
-den Treiber; ruft q9wm den Treiber mit einem eigenen Code auf (`QSS_Open`, `QSS_Close`,
+Pfaddeskriptors), `A4`–`A6` wie am Manager-Einsprung. Statuscodes gehen in `D0` und in `cD1` des
+Aufrufers an den Treiber; ruft q9wm den Treiber mit einem eigenen Code auf (`QSS_Open`, `QSS_Close`,
 `QSS_Relea`), sichert es `cD1` vorher und stellt es danach wieder her.
 
 Alle Zugriffe auf die Gerätestatik (6.2–6.4) liegen in einem C-Modul von q9wm. So kann das

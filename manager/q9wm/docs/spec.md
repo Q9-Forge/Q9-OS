@@ -148,11 +148,9 @@ last bitmap: `QErr$EOF`.
 - Every other character counts one column (`PD_Col`). An echo of CR does not pause.
 - **Bitmap path**: characters go to the driver (Write entry); `V_WAKE` of the target is cleared
   before every driver call.
-- **Console path**: characters go to the driver of the keyboard device, called with its own path
-  descriptor on behalf of the writer (its `PD_CPR`, `V_LPRC` and `V_BUSY` are set to the
-  writer). While X-OFF is set (6.2) the writer sleeps with `V_WAKE` of the device static
-  storage = its process; X-ON wakes it. Without a
-  keyboard device the output is dropped.
+- **Console path**: characters go to the keyboard device with `Q$Write` on its system path
+  (8.2). While X-OFF is set (6.2) the writer sleeps with `V_WAKE` of the device static storage =
+  its process; X-ON wakes it. Without a keyboard device the output is dropped.
 - `cD1` returns the count written; on an error the count so far and the error.
 
 ## 6. Data layouts
@@ -201,9 +199,9 @@ interrupts of the device with the SR value at `$282` of the device static storag
 | Offset | Size | Content |
 | --- | --- | --- |
 | `$176` | 4 | keyboard reader: descriptor of the process inside `QSS_KbdRun`, 0 = none |
-| `$17A` | 84 | copy of the first 84 bytes of the keyboard device's static storage |
+| `$17A` | 84 | not used by q9wm (kept free) |
 | `$1CE` | 2 | system path number of the keyboard device, -1 = none |
-| `$1D0` | 4 | path descriptor of the keyboard device |
+| `$1D0` | 4 | not used by q9wm (kept free) |
 | `$1D4` | 2 | focus switch character (low byte) |
 | `$1EC` | 2 | display shut-off counter; the driver counts it down, 0 = display off |
 | `$1EE` | 2 | display shut-off time (reload value), 0 = never |
@@ -215,6 +213,11 @@ interrupts of the device with the SR value at `$282` of the device static storag
 | `$38E` | 128 | bitmap table: 32 pointers to bitmap blocks, 0 = free |
 | `$7F4C` | 4 | default function key table of the keyboard driver; the graphics driver copies it into every new bitmap |
 | `$7F50`–`$7FA7` | | auxiliary keyboard, 6.4 |
+
+The driver initialises these fields in its Init: input buffer empty with both pointers at
+`$5E`, `$15E` = 0, X-OFF clear, keyboard path `$1CE` = -1, focus `$20E` = 0, focus mode 0,
+bitmap table empty, auxiliary pointers at `$7F5C` with the end at `$7F9C`, `$7FA4` = -1. A new
+bitmap block gets the same terminal part from the driver.
 
 ### 6.4 Auxiliary keyboard
 
@@ -228,8 +231,8 @@ interrupts of the device with the SR value at `$282` of the device static storag
 | `$7F9E` | 2 | non-zero: auxiliary mode, all keys go here |
 | `$7FA0` | 2 | process to signal, 0 = none |
 | `$7FA2` | 2 | its signal code |
-| `$7FA4` | 2 | character put back, -1 = none |
-| `$7FA6` | 2 | keyboard reader while it sleeps for a key, 0 = awake |
+| `$7FA4` | 2 | character put back, -1 = none (q9wm handles it at once, 7) |
+| `$7FA6` | 2 | not used by q9wm |
 
 ### 6.5 Bitmap block
 
@@ -272,7 +275,7 @@ Fields of the bitmap descriptor that q9wm uses (offsets relative to it):
 | `$221` | `QSS_AuxRead` | next character of the auxiliary buffer to `cD0`; when empty, sleep until a character arrives |
 | `$222` | `QSS_AuxRdy` | `cD0` = characters waiting; 0: `QErr$NotRdy` |
 | `$223` | `QSS_AuxSSig` | send signal `cD2` when auxiliary data is ready (at once if there is some); once |
-| `$224` | `QSS_AuxPut` | put character `cD2` (low byte) back: the keyboard input handles it as the next key (switch character, focus, special characters); wakes the keyboard reader |
+| `$224` | `QSS_AuxPut` | put character `cD2` (low byte) back: q9wm handles it at once in the caller's context like a key, from step 4 of section 9 (switch character, focus, special characters) |
 | others | | to the driver (GetStat entry) |
 
 ### 7.1 File descriptor
@@ -307,20 +310,25 @@ On a bitmap path the calling process first becomes owner of the bitmap (`V_LPRC`
 Parameters: `cA0` → name of the keyboard device, `cD2` = switch character (low byte), `cD3` =
 focus mode (< 0 fixed on, 0 off, > 0 on); `$212`/`$213` become `$FFFF`, `$0000` or `$00FF`.
 
-1. If a keyboard device is attached: mark it detached (`$1CE` = -1), make the keyboard reader
-   stop using it, restore the saved 84 bytes into its static storage and close it.
-2. Open the new device in update mode, find its path descriptor (`Q$FindPD` in the system path
-   table) and save the first 84 bytes of its static storage.
-3. Keyboard link: SetStat 1234 to the keyboard driver, `D2` = address of `$20E`. If the driver
+q9wm uses the keyboard device only through a system path and public I/O calls; it does not
+call its driver directly.
+
+1. If a keyboard device is attached: mark it detached (`$1CE` = -1) and close its path.
+2. Open the new device in update mode (`Q$Open` in system state gives a system path number,
+   stored at `$1CE`).
+3. Path options of the keyboard path (`QSS_Opt`): echo, upper case, auto line feed, nulls, page
+   pause and the pause, interrupt, quit, X-ON and X-OFF characters become 0, so that every key
+   arrives unchanged and section 9 alone acts on them.
+4. Keyboard link: SetStat 1234 on the keyboard path, `D2` = address of `$20E`. If the driver
    knows it, it returns its default function key table in `D0`: store it at `$7F4C` and
    `$198` at `$214`. A driver without it is no error.
-4. Wake the keyboard reader (section 10) if it runs.
+5. Wake the keyboard reader (section 10) if it runs.
 
 ## 9. Keyboard input
 
 For every key the keyboard reader does, in this order:
 
-1. A character put back with `QSS_AuxPut` comes first and skips steps 2 and 3.
+1. (A character put back with `QSS_AuxPut` starts at step 4, see section 7.)
 2. Display: if the shut-off counter is 0 (display off) and the shut-off time is not 0, the
    display goes on again; in focus mode (`$213` ≠ 0) this key is dropped. In any case the
    counter is reloaded with the shut-off time.
@@ -339,8 +347,7 @@ For every key the keyboard reader does, in this order:
    `QSS_SSig` gets its signal once; the process in `V_WAKE` gets `QS$Wake`, and `V_WAKE` and
    `$16C` are cleared.
 
-While the reader owns the keyboard device, the special characters in that device's static
-storage are 0, so its driver passes every character on; detaching restores them (8.2).
+Because of the path options of 8.2 the driver of the keyboard device passes every character on.
 
 ## 10. Keyboard reader
 
@@ -356,9 +363,9 @@ Decision: the small program **`q9kbd`** lends its process to the keyboard input.
    (arguments: keyboard device, switch character, focus mode) and calls SetStat `QSS_KbdRun` on
    the same path.
 2. `QSS_KbdRun` does not return while a keyboard device is attached: q9wm runs section 9 in the
-   context of the caller. When no key is ready, it asks the keyboard driver for `QS$Wake`
-   (`QSS_SSig`) and sleeps with `Q$Sleep`; `QSS_AuxPut` and `QSS_SetKey` wake it as well
-   (`$7FA6`).
+   context of the caller: `Q$GetStt` `QSS_Ready` on the keyboard path, then `Q$Read` of one
+   key. When no key is ready, it asks for `QS$Wake` (`Q$SetStt` `QSS_SSig`) and sleeps with
+   `Q$Sleep`; `QSS_SetKey` wakes it as well.
 3. The call ends without error when the keyboard device is detached, and with the signal code
    when the process receives another signal than `QS$Wake`; `q9kbd` then ends.
 4. Only one reader at a time: a second `QSS_KbdRun` returns `QErr$DevBsy`.
@@ -379,7 +386,7 @@ Entry as with scf: driver module + word at (driver module + `QM$Exec` + slot), s
 4 Write, 6 GetStat, 8 SetStat. Registers: `D0` character or status code, `A1` path descriptor,
 `A2` **device** static storage (also on a bitmap path; the driver finds the bitmap through
 `$46` of the path descriptor), `A4`–`A6` as at the manager entry. Status codes go to the driver
-in `cD1` of the caller's frame; q9wm saves and restores `cD1` when it calls the driver with a
+in `D0` and in `cD1` of the caller's frame; q9wm saves and restores `cD1` when it calls the driver with a
 code of its own (`QSS_Open`, `QSS_Close`, `QSS_Relea`).
 
 All accesses to the device static storage (6.2–6.4) sit in one C module of q9wm, so that the
