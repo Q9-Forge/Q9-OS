@@ -1,0 +1,438 @@
+*--------------------------------------------------------------------------------------------------
+* File:         q9wm_68k_entry.a
+*
+* Description:  Module header, entry table and register adapters of the window file manager
+*               (q9wm) between the file manager interface and the C code in q9wm.c, q9wm_kbd.c
+*               and q9wm_gs.c. Holds no logic of its own.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-12-15| 0.10| Initial version                                                          | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*
+* Calling convention of QCC (register convention, Q9-QCC docs/ABI_68K.md): the first two 4-byte
+* arguments come in D0/D1, the others on the stack (pushed right to left), the result in D0; a
+* function keeps every other register.
+
+Q9_MT_FLMGR     equ     13              module type: file manager
+Q9_ML_OBJECT    equ     1               language: object code
+Q9_MA_REENT     equ     $80             attribute: re-entrant
+Q9_MA_SUPER     equ     $20             attribute: runs in system state
+Q9_SVC_PRSNAM   equ     $0010           Q$PrsNam
+Q9_SVC_SRQMEM   equ     $0028           Q$SRqMem
+Q9_SVC_SRTMEM   equ     $0029           Q$SRtMem
+Q9_SVC_IOQU     equ     $002B           Q$IOQu
+Q9_SVC_GPROCP   equ     $0037           Q$GProcP
+Q9_SVC_SEND     equ     $0008           Q$Send
+Q9_SVC_SLEEP    equ     $000A           Q$Sleep
+Q9_SVC_TIME     equ     $0015           Q$Time
+Q9_IO_OPEN      equ     $0084           Q$Open
+Q9_IO_CLOSE     equ     $008F           Q$Close
+Q9_IO_READ      equ     $0089           Q$Read
+Q9_IO_WRITE     equ     $008A           Q$Write
+Q9_IO_GETSTT    equ     $008D           Q$GetStt
+Q9_IO_SETSTT    equ     $008E           Q$SetStt
+R_D1            equ     4               register frame of the caller: D1
+ARGS_DISPATCH   equ     12              q9wm_dispatch: arguments 3-5 on the stack
+ARG_REGS        equ     48              q9wm_drvcall_stk: first argument after 11 saved registers
+ARG_2           equ     52              q9wm_drvcall_stk: regs
+ARG_3           equ     56              q9wm_drvcall_stk: proc
+ARG_4           equ     60              q9wm_drvcall_stk: arg
+ARG_5           equ     64              q9wm_drvcall_stk: static storage
+ARG_6           equ     68              q9wm_drvcall_stk: path descriptor
+ARG_7           equ     72              q9wm_drvcall_stk: routine
+DRV_ERR_BIT     equ     31              q9wm_drvcall: error flag in D0
+SR_SUPER        equ     $2000           SR: supervisor bit, kept when the interrupts are masked
+WM_TYLAN        equ     (Q9_MT_FLMGR<<8)!Q9_ML_OBJECT           type and language
+WM_ATTREV       equ     ((Q9_MA_REENT!Q9_MA_SUPER)<<8)!0        attributes and revision
+
+        psect   q9wm,WM_TYLAN,WM_ATTREV,1,0,WmEntTab
+
+*--------------------------------------------------------------------------------------------------
+* Entry table: 13 word offsets relative to the table, in the order Create, Open, MakDir, ChgDir,
+* Delete, Seek, Read, Write, ReadLn, WritLn, GetStat, SetStat, Close. Each entry loads its
+* number (OP_* in q9wm.h) and goes to WmCommon.
+*--------------------------------------------------------------------------------------------------
+WmEntTab:
+        dc.w    WmEnt0-WmEntTab
+        dc.w    WmEnt1-WmEntTab
+        dc.w    WmEnt2-WmEntTab
+        dc.w    WmEnt3-WmEntTab
+        dc.w    WmEnt4-WmEntTab
+        dc.w    WmEnt5-WmEntTab
+        dc.w    WmEnt6-WmEntTab
+        dc.w    WmEnt7-WmEntTab
+        dc.w    WmEnt8-WmEntTab
+        dc.w    WmEnt9-WmEntTab
+        dc.w    WmEnt10-WmEntTab
+        dc.w    WmEnt11-WmEntTab
+        dc.w    WmEnt12-WmEntTab
+
+WmEnt0:
+        moveq   #0,d0
+        bra     WmCommon
+WmEnt1:
+        moveq   #1,d0
+        bra     WmCommon
+WmEnt2:
+        moveq   #2,d0
+        bra     WmCommon
+WmEnt3:
+        moveq   #3,d0
+        bra     WmCommon
+WmEnt4:
+        moveq   #4,d0
+        bra     WmCommon
+WmEnt5:
+        moveq   #5,d0
+        bra     WmCommon
+WmEnt6:
+        moveq   #6,d0
+        bra     WmCommon
+WmEnt7:
+        moveq   #7,d0
+        bra     WmCommon
+WmEnt8:
+        moveq   #8,d0
+        bra     WmCommon
+WmEnt9:
+        moveq   #9,d0
+        bra     WmCommon
+WmEnt10:
+        moveq   #10,d0
+        bra     WmCommon
+WmEnt11:
+        moveq   #11,d0
+        bra     WmCommon
+WmEnt12:
+        moveq   #12,d0
+        bra     WmCommon
+
+*--------------------------------------------------------------------------------------------------
+* Function:     WmCommon
+* Description:  Calls q9wm_dispatch(op, pd, proc, regs, glob). All registers except D0/D1 are
+*               kept for the caller.
+* Parameter:    D0 = entry number, A1 = path descriptor, A4 = process descriptor,
+*               A5 = register frame of the caller, A6 = system globals
+* Return:       Carry and D1.w = error number on error; on success D1 = D1 of the frame
+*--------------------------------------------------------------------------------------------------
+WmCommon:
+        movem.l d2-d7/a0-a6,-(sp)
+        move.l  a6,-(sp)                arguments 3-5 from right to left
+        move.l  a5,-(sp)
+        move.l  a4,-(sp)
+        move.l  a1,d1                   path descriptor (D1), op stays in D0
+        bsr     q9wm_dispatch
+        lea     ARGS_DISPATCH(sp),sp
+        movem.l (sp)+,d2-d7/a0-a6
+        move.l  d0,d1
+        bne     WmCommonErr
+        move.l  R_D1(a5),d1
+        andi    #$fe,ccr
+        rts
+WmCommonErr:
+        ori     #1,ccr
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     q9wm_drvcall
+* Description:  C entry in the register convention: saves every register except D0, puts the 7
+*               arguments on the stack in the order q9wm_drvcall_stk expects (first argument at
+*               the highest address) and calls it.
+* Parameter:    D0, D1, stack from 4(sp)          arguments 1, 2, 3 ... of the prototype
+* Return:       D0 from q9wm_drvcall_stk; every other register unchanged
+*--------------------------------------------------------------------------------------------------
+q9wm_drvcall:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        move.l  d1,-(sp)
+        move.l  68(sp),-(sp)
+        move.l  76(sp),-(sp)
+        move.l  84(sp),-(sp)
+        move.l  92(sp),-(sp)
+        move.l  100(sp),-(sp)
+        bsr     q9wm_drvcall_stk
+        lea     28(sp),sp
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     q9wm_drvcall_stk
+* Description:  Calls a driver routine with D0 = arg, A1 = path descriptor, A2 = static storage,
+*               A4 = process, A5 = register frame of the caller, A6 = system globals.
+* Parameter:    u32 routine, u32 pd, u32 stat, long arg, u32 proc, u32 regs, u32 glob
+* Return:       D0 = low byte of the driver's D0 on success; on error bit 31 set and the
+*               driver's error number in the low word
+*--------------------------------------------------------------------------------------------------
+q9wm_drvcall_stk:
+        movem.l d2-d7/a2-a6,-(sp)
+        movea.l ARG_7(sp),a0
+        movea.l ARG_6(sp),a1
+        movea.l ARG_5(sp),a2
+        move.l  ARG_4(sp),d0
+        movea.l ARG_3(sp),a4
+        movea.l ARG_2(sp),a5
+        movea.l ARG_REGS(sp),a6
+        jsr     (a0)
+        bcs     WmDrvErr
+        andi.l  #$ff,d0
+        bra     WmDrvOut
+WmDrvErr:
+        moveq   #0,d0
+        move.w  d1,d0
+        bset    #DRV_ERR_BIT,d0
+WmDrvOut:
+        movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     q9wm_irq_mask
+* Description:  Mask the interrupts of the graphics device: SR takes the given value (the
+*               supervisor bit stays set).
+* Parameter:    D0 = SR value from the device static storage
+* Return:       D0 = SR before the call
+*--------------------------------------------------------------------------------------------------
+q9wm_irq_mask:
+        move.l  d1,-(sp)
+        moveq   #0,d1
+        move.w  sr,d1
+        ori.w   #SR_SUPER,d0
+        move.w  d0,sr
+        move.l  d1,d0
+        move.l  (sp)+,d1
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     q9wm_irq_restore
+* Description:  Restore SR after q9wm_irq_mask.
+* Parameter:    D0 = SR value returned by q9wm_irq_mask
+* Return:       -
+*--------------------------------------------------------------------------------------------------
+q9wm_irq_restore:
+        move.w  d0,sr
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     q9wm_k_prsnam
+* Description:  Q$PrsNam with the register block of the C caller.
+* Parameter:    D0 = address of the block D0, D1, D2, D3, A0, A1, A2
+* Return:       D0 = 0 with the block updated, or the error number (block unchanged)
+*--------------------------------------------------------------------------------------------------
+q9wm_k_prsnam:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        movea.l d0,a3
+        movem.l (a3),d0-d3/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_PRSNAM
+        bra     WmKDone
+*--------------------------------------------------------------------------------------------------
+* Function:     q9wm_k_srqmem
+* Description:  Q$SRqMem with the register block of the C caller.
+* Parameter:    D0 = address of the block D0, D1, D2, D3, A0, A1, A2
+* Return:       D0 = 0 with the block updated, or the error number (block unchanged)
+*--------------------------------------------------------------------------------------------------
+q9wm_k_srqmem:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        movea.l d0,a3
+        movem.l (a3),d0-d3/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_SRQMEM
+        bra     WmKDone
+*--------------------------------------------------------------------------------------------------
+* Function:     q9wm_k_srtmem
+* Description:  Q$SRtMem with the register block of the C caller.
+* Parameter:    D0 = address of the block D0, D1, D2, D3, A0, A1, A2
+* Return:       D0 = 0 with the block updated, or the error number (block unchanged)
+*--------------------------------------------------------------------------------------------------
+q9wm_k_srtmem:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        movea.l d0,a3
+        movem.l (a3),d0-d3/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_SRTMEM
+        bra     WmKDone
+*--------------------------------------------------------------------------------------------------
+* Function:     q9wm_k_ioqu
+* Description:  Q$IOQu with the register block of the C caller.
+* Parameter:    D0 = address of the block D0, D1, D2, D3, A0, A1, A2
+* Return:       D0 = 0 with the block updated, or the error number (block unchanged)
+*--------------------------------------------------------------------------------------------------
+q9wm_k_ioqu:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        movea.l d0,a3
+        movem.l (a3),d0-d3/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_IOQU
+        bra     WmKDone
+*--------------------------------------------------------------------------------------------------
+* Function:     q9wm_k_gprocp
+* Description:  Q$GProcP with the register block of the C caller.
+* Parameter:    D0 = address of the block D0, D1, D2, D3, A0, A1, A2
+* Return:       D0 = 0 with the block updated, or the error number (block unchanged)
+*--------------------------------------------------------------------------------------------------
+q9wm_k_gprocp:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        movea.l d0,a3
+        movem.l (a3),d0-d3/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_GPROCP
+        bra     WmKDone
+*--------------------------------------------------------------------------------------------------
+* Function:     q9wm_k_send
+* Description:  Q$Send with the register block of the C caller.
+* Parameter:    D0 = address of the block D0, D1, D2, D3, A0, A1, A2
+* Return:       D0 = 0 with the block updated, or the error number (block unchanged)
+*--------------------------------------------------------------------------------------------------
+q9wm_k_send:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        movea.l d0,a3
+        movem.l (a3),d0-d3/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_SEND
+        bra     WmKDone
+*--------------------------------------------------------------------------------------------------
+* Function:     q9wm_k_sleep
+* Description:  Q$Sleep with the register block of the C caller.
+* Parameter:    D0 = address of the block D0, D1, D2, D3, A0, A1, A2
+* Return:       D0 = 0 with the block updated, or the error number (block unchanged)
+*--------------------------------------------------------------------------------------------------
+q9wm_k_sleep:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        movea.l d0,a3
+        movem.l (a3),d0-d3/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_SLEEP
+        bra     WmKDone
+*--------------------------------------------------------------------------------------------------
+* Function:     q9wm_k_time
+* Description:  Q$Time with the register block of the C caller.
+* Parameter:    D0 = address of the block D0, D1, D2, D3, A0, A1, A2
+* Return:       D0 = 0 with the block updated, or the error number (block unchanged)
+*--------------------------------------------------------------------------------------------------
+q9wm_k_time:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        movea.l d0,a3
+        movem.l (a3),d0-d3/a0-a2
+        trap    #0
+        dc.w    Q9_SVC_TIME
+        bra     WmKDone
+*--------------------------------------------------------------------------------------------------
+* Function:     q9wm_k_open
+* Description:  Q$Open with the register block of the C caller.
+* Parameter:    D0 = address of the block D0, D1, D2, D3, A0, A1, A2
+* Return:       D0 = 0 with the block updated, or the error number (block unchanged)
+*--------------------------------------------------------------------------------------------------
+q9wm_k_open:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        movea.l d0,a3
+        movem.l (a3),d0-d3/a0-a2
+        trap    #0
+        dc.w    Q9_IO_OPEN
+        bra     WmKDone
+*--------------------------------------------------------------------------------------------------
+* Function:     q9wm_k_close
+* Description:  Q$Close with the register block of the C caller.
+* Parameter:    D0 = address of the block D0, D1, D2, D3, A0, A1, A2
+* Return:       D0 = 0 with the block updated, or the error number (block unchanged)
+*--------------------------------------------------------------------------------------------------
+q9wm_k_close:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        movea.l d0,a3
+        movem.l (a3),d0-d3/a0-a2
+        trap    #0
+        dc.w    Q9_IO_CLOSE
+        bra     WmKDone
+*--------------------------------------------------------------------------------------------------
+* Function:     q9wm_k_read
+* Description:  Q$Read with the register block of the C caller.
+* Parameter:    D0 = address of the block D0, D1, D2, D3, A0, A1, A2
+* Return:       D0 = 0 with the block updated, or the error number (block unchanged)
+*--------------------------------------------------------------------------------------------------
+q9wm_k_read:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        movea.l d0,a3
+        movem.l (a3),d0-d3/a0-a2
+        trap    #0
+        dc.w    Q9_IO_READ
+        bra     WmKDone
+*--------------------------------------------------------------------------------------------------
+* Function:     q9wm_k_write
+* Description:  Q$Write with the register block of the C caller.
+* Parameter:    D0 = address of the block D0, D1, D2, D3, A0, A1, A2
+* Return:       D0 = 0 with the block updated, or the error number (block unchanged)
+*--------------------------------------------------------------------------------------------------
+q9wm_k_write:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        movea.l d0,a3
+        movem.l (a3),d0-d3/a0-a2
+        trap    #0
+        dc.w    Q9_IO_WRITE
+        bra     WmKDone
+*--------------------------------------------------------------------------------------------------
+* Function:     q9wm_k_getstt
+* Description:  Q$GetStt with the register block of the C caller.
+* Parameter:    D0 = address of the block D0, D1, D2, D3, A0, A1, A2
+* Return:       D0 = 0 with the block updated, or the error number (block unchanged)
+*--------------------------------------------------------------------------------------------------
+q9wm_k_getstt:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        movea.l d0,a3
+        movem.l (a3),d0-d3/a0-a2
+        trap    #0
+        dc.w    Q9_IO_GETSTT
+        bra     WmKDone
+*--------------------------------------------------------------------------------------------------
+* Function:     q9wm_k_setstt
+* Description:  Q$SetStt with the register block of the C caller.
+* Parameter:    D0 = address of the block D0, D1, D2, D3, A0, A1, A2
+* Return:       D0 = 0 with the block updated, or the error number (block unchanged)
+*--------------------------------------------------------------------------------------------------
+q9wm_k_setstt:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        movea.l d0,a3
+        movem.l (a3),d0-d3/a0-a2
+        trap    #0
+        dc.w    Q9_IO_SETSTT
+        bra     WmKDone
+
+*--------------------------------------------------------------------------------------------------
+* Function:     WmKDone
+* Description:  Common end of the kernel adapters: on success the registers go back into the
+*               block. The flags of the service are still valid (movea does not change them).
+* Parameter:    (sp) = address of the block, below it the saved registers
+* Return:       D0 = 0 or the error number
+*--------------------------------------------------------------------------------------------------
+WmKDone:
+        movea.l (sp)+,a3
+        bcs     WmKErr
+        movem.l d0-d3/a0-a2,(a3)
+        moveq   #0,d0
+        bra     WmKOut
+WmKErr:
+        moveq   #0,d0
+        move.w  d1,d0
+WmKOut:
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+        endsect
