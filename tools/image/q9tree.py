@@ -150,26 +150,55 @@ def clean_manpage(text: str, name: str) -> str:
 
 
 def manpages(tools: Path, built: set, work: Path, tree: Tree) -> int:
-    """SYS/MAN/<LANG>/<command>.1: README.md -> EN, README_de.md -> DE."""
+    """SYS/MAN/<LANG>/<command>.<sec>: prefer <name>_EN.md / <name>_DE.md (via q9makefile)."""
     count = 0
-    for readme in sorted(tools.glob('*/*/README.md')):
-        name = readme.parent.name
-        makefile = readme.parent / 'q9makefile'
+    seen = set()
+    for tool_dir in sorted(tools.glob('*/*')):
+        if not tool_dir.is_dir() or tool_dir.name in ('common', 'manpages', 'bash_v1.12.10'):
+            continue
+        name = tool_dir.name
+        section = '1'
+        man_en = None
+        man_de = None
+        makefile = tool_dir / 'q9makefile'
         if makefile.exists():
-            m = re.search(r'^MODULE\s*=\s*(\S+)', makefile.read_text(errors='replace'), re.M)
+            mk_text = makefile.read_text(errors='replace')
+            m = re.search(r'^MODULE\s*=\s*(\S+)', mk_text, re.M)
             if m:
                 name = m.group(1)
-        if name.lower() not in built:
+            m = re.search(r'^MAN_SECTION\s*=\s*(\S+)', mk_text, re.M)
+            if m:
+                section = m.group(1)
+            m = re.search(r'^MAN_EN\s*=\s*(\S+)', mk_text, re.M)
+            if m and (tool_dir / m.group(1)).exists():
+                man_en = tool_dir / m.group(1)
+            m = re.search(r'^MAN_DE\s*=\s*(\S+)', mk_text, re.M)
+            if m and (tool_dir / m.group(1)).exists():
+                man_de = tool_dir / m.group(1)
+        if name.lower() not in built or name.lower() in seen:
             continue
-        page = work / f'man_en_{name}'
-        page.write_text(clean_manpage(readme.read_text(errors='replace'), name))
-        tree.add(page, f'SYS/MAN/EN/{name}.1', f'{readme.relative_to(tools.parent)}')
-        count += 1
-        readme_de = readme.parent / 'README_de.md'
-        if readme_de.exists():
+        if man_en is None:
+            for cand in (tool_dir / f'{name}_EN.md', tool_dir / 'README.md'):
+                if cand.exists():
+                    man_en = cand
+                    break
+        if man_de is None:
+            for cand in (tool_dir / f'{name}_DE.md', tool_dir / 'README_de.md'):
+                if cand.exists():
+                    man_de = cand
+                    break
+        if man_en is None and man_de is None:
+            continue
+        seen.add(name.lower())
+        if man_en is not None:
+            page = work / f'man_en_{name}'
+            page.write_text(clean_manpage(man_en.read_text(errors='replace'), name))
+            tree.add(page, f'SYS/MAN/EN/{name}.{section}', f'{man_en.relative_to(tools.parent)}')
+            count += 1
+        if man_de is not None:
             page_de = work / f'man_de_{name}'
-            page_de.write_text(clean_manpage(readme_de.read_text(errors='replace'), name))
-            tree.add(page_de, f'SYS/MAN/DE/{name}.1', f'{readme_de.relative_to(tools.parent)}')
+            page_de.write_text(clean_manpage(man_de.read_text(errors='replace'), name))
+            tree.add(page_de, f'SYS/MAN/DE/{name}.{section}', f'{man_de.relative_to(tools.parent)}')
             count += 1
     return count
 
