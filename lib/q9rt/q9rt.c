@@ -169,6 +169,13 @@ static void prompt_handler(int enable)
     q9rt_syscall(block);
 }
 
+int32_t q9_ready(uint32_t path)
+{
+    uint32_t avail = 0U;
+    int32_t rc = q9_getstat(path, 1U, &avail);
+    return rc < 0 ? rc : (int32_t)avail;
+}
+
 int32_t q9_readkey(uint32_t path, void *buf, uint32_t count)
 {
     prompt_handler(1);

@@ -22,6 +22,9 @@ static void prompt_intercept(uint32_t code, uint32_t pending)
 static void prompt_handler(int enable)
 { intercept(enable ? prompt_intercept : 0); }
 
+int32_t q9_ready(uint32_t path)
+{ return (int32_t)call(Q9A_I_GETSTT, path, Q9A_SS_READY).value; }
+
 int32_t q9_readkey(uint32_t path, void *buf, uint32_t count)
 {
     prompt_handler(1);

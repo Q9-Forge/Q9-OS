@@ -118,6 +118,7 @@ typedef struct {
     int echo;                            // -t
     int abort;                           // -x
     int tty;                             // input is a terminal
+    int term_dsr_ok;                     // terminal answered ANSI DSR size query
     int quit;                            // leave the input loop
     long status;                         // status of the last command
 } Q9SH_State;
@@ -973,6 +974,7 @@ static char *hist_get(Q9SH_State *st, long index);
 static int same_ieq(char *a, char *b);
 static char lower_ch(char c);
 static char *host_name(Q9SH_State *st);
+static void term_resize(Q9SH_State *st, int verbose);
 
 //-------------------------------------------------------------------------------------------------
 // Function:     builtin
@@ -1052,8 +1054,10 @@ static int builtin(Q9SH_State *st, char *name, char *args)
             put(PATH_STDOUT, hist_get(st, i));
             put_cr(PATH_STDOUT);
         }
+    } else if (same_ieq(name, "resize")) {
+        term_resize(st, 1);
     } else if (same_ieq(name, "help")) {
-        put(PATH_STDOUT, "Q9 shell: help ver chd chx set unset env history wait kill exit");
+        put(PATH_STDOUT, "Q9 shell: help ver chd chx set unset env history resize wait kill exit");
         put_cr(PATH_STDOUT);
     } else if (same_ieq(name, "ver")) {
         put(PATH_STDOUT, "Q9-OS q9sh (shared shell)");
@@ -1991,7 +1995,7 @@ static void complete_tab(Q9SH_State *st, char *prompt, char *buf, long *length, 
     // If completing the first word without a slash, also scan PATH and built-ins
     if (is_cmd != 0 && slash < 0) {
         char *path = env_get(st, "PATH");
-        char *builtins_list[19];
+        char *builtins_list[20];
         long nb;
 #ifdef Q9SH_Q9_RUNTIME
         if (!path) path = "/dd/CMDS:/dd/scripts";
@@ -2023,13 +2027,14 @@ static void complete_tab(Q9SH_State *st, char *prompt, char *buf, long *length, 
         builtins_list[10] = (char *)"logout";
         builtins_list[11] = (char *)"printenv";
         builtins_list[12] = (char *)"profile";
-        builtins_list[13] = (char *)"set";
-        builtins_list[14] = (char *)"setenv";
-        builtins_list[15] = (char *)"unset";
-        builtins_list[16] = (char *)"unsetenv";
-        builtins_list[17] = (char *)"ver";
-        builtins_list[18] = (char *)"wait";
-        for (nb = 0; nb < 19; nb = nb + 1) {
+        builtins_list[13] = (char *)"resize";
+        builtins_list[14] = (char *)"set";
+        builtins_list[15] = (char *)"setenv";
+        builtins_list[16] = (char *)"unset";
+        builtins_list[17] = (char *)"unsetenv";
+        builtins_list[18] = (char *)"ver";
+        builtins_list[19] = (char *)"wait";
+        for (nb = 0; nb < 20; nb = nb + 1) {
             if (prefix_ieq(builtins_list[nb], prefix, plen)) {
                 tab_add_match(matches, &nmatch, builtins_list[nb]);
             }
@@ -2122,6 +2127,95 @@ static long read_key_byte(long path, unsigned char *ch)
 #endif
 }
 
+static void fmt_uint(char *buf, long v)
+{
+    char tmp[NUM_BUF];
+    long i = 0;
+    long k = 0;
+
+    if (v <= 0) {
+        buf[0] = '0';
+        buf[1] = 0;
+        return;
+    }
+    while (v > 0 && i < NUM_BUF - 1) {
+        tmp[i] = (char)('0' + (v % 10));
+        v = v / 10;
+        i = i + 1;
+    }
+    while (i > 0) {
+        i = i - 1;
+        buf[k] = tmp[i];
+        k = k + 1;
+    }
+    buf[k] = 0;
+}
+
+#ifdef Q9SH_Q9_RUNTIME
+static int read_key_timeout(long path, unsigned char *ch, long max_ticks)
+{
+    long t;
+
+    for (t = 0; t < max_ticks; t = t + 1) {
+        if (q9_ready((uint32_t)path) > 0) {
+            return (q9_read((uint32_t)path, ch, 1) == 1) ? 1 : 0;
+        }
+        q9_sleep(1);
+    }
+    return 0;
+}
+#endif
+
+static void term_resize(Q9SH_State *st, int verbose)
+{
+    long rows = 0;
+    long cols = 0;
+    char rbuf[NUM_BUF];
+    char cbuf[NUM_BUF];
+
+#ifdef Q9SH_Q9_RUNTIME
+    if (st->tty != 0) {
+        unsigned char ch = 0;
+        put(PATH_STDOUT, "\0337\033[999;999H\033[6n\0338");
+        if (read_key_timeout(PATH_STDIN, &ch, 20) && ch == 27U &&
+            read_key_timeout(PATH_STDIN, &ch, 8) && ch == '[') {
+            while (read_key_timeout(PATH_STDIN, &ch, 8) && ch >= '0' && ch <= '9') {
+                rows = rows * 10 + (long)(ch - '0');
+            }
+            if (ch == ';') {
+                while (read_key_timeout(PATH_STDIN, &ch, 8) && ch >= '0' && ch <= '9') {
+                    cols = cols * 10 + (long)(ch - '0');
+                }
+            }
+            if (ch != 'R' || rows < 4 || rows > 300 || cols < 20 || cols > 400) {
+                rows = 0;
+                cols = 0;
+            } else {
+                st->term_dsr_ok = 1;
+            }
+        }
+    }
+#endif
+    if (rows == 0 || cols == 0) {
+        if (verbose == 0 && st->term_dsr_ok != 0) {
+            return;
+        }
+        rows = 24;
+        cols = 80;
+    }
+    fmt_uint(rbuf, rows);
+    fmt_uint(cbuf, cols);
+    env_set(st, "TERMROWS", rbuf);
+    env_set(st, "TERMCOLS", cbuf);
+    if (verbose != 0) {
+        put(PATH_STDOUT, "TERMROWS=");
+        put(PATH_STDOUT, rbuf);
+        put(PATH_STDOUT, " TERMCOLS=");
+        put(PATH_STDOUT, cbuf);
+        put_cr(PATH_STDOUT);
+    }
+}
+
 static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
 {
     char prompt[PROMPT_OUT_MAX];
@@ -2138,6 +2232,11 @@ static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
     int has_opt = 0;
 #endif
 
+#ifdef Q9SH_Q9_RUNTIME
+    if (st->term_dsr_ok != 0 && q9_ready(path) == 0) {
+        term_resize(st, 0);
+    }
+#endif
     format_prompt(st, prompt, PROMPT_OUT_MAX);
     if (prompt[0] != 0) {
         put(PATH_STDOUT, prompt);
@@ -2486,6 +2585,7 @@ int q9sh_run(void *state, int argc, char **argv, char **inherited, long inherite
     }
     if (env_find(st, "SHELL") < 0) env_set(st, "SHELL", "q9sh");
     if (env_find(st, "TERM") < 0) env_set(st, "TERM", "/term");
+    if (env_find(st, "LANGDEFAULT") < 0) env_set(st, "LANGDEFAULT", "EN");
     cwd_refresh(st);
     st->tty = (q9_getopt(PATH_STDIN, opt) == 0 && opt[0] == 0) ? 1 : 0;
 
@@ -2519,6 +2619,7 @@ int q9sh_run(void *state, int argc, char **argv, char **inherited, long inherite
 #endif
         put(PATH_STDOUT, " q9sh ready");
         put_cr(PATH_STDOUT);
+        term_resize(st, 0);
     }
 #endif
     run_input(st, PATH_STDIN);

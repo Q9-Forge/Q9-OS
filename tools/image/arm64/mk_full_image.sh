@@ -92,7 +92,7 @@ echo "  built: $ok; not built:$failed"
 echo "tree"
 mkdir -p "$OUT"
 PUT=()
-for p in DEFS/Q9 LIBS/Q9 SYS/qcc.conf; do [ -e "$W/qcc/$p" ] && PUT+=(--put "$W/qcc/$p:$p"); done
+for p in DEFS/Q9 LIBS/Q9 SYS/qcc.conf SYS/MAN; do [ -e "$W/qcc/$p" ] && PUT+=(--put "$W/qcc/$p:$p"); done
 python3 "$ROOT/tools/image/q9tree.py" --out "$OUT/DD" --cpu ARM64 --sdk "$Q9SDK" \
     --cmds "$RD/CMDS" --cmds "$W/tools_new" --cmds "$W/qcc/CMDS" --cmds-qcc "$W/tools_qcc" \
     ${PUT[@]+"${PUT[@]}"} --put "$RD/q9boot:q9boot" --put "$RD/init.mod:init.mod" \
