@@ -34,6 +34,7 @@ with subprocess.Popen([os.getenv('Q9E_QEMU', 'qemu-system-xtensa'), '-M', 'esp32
             assert link.byte(5) == ord('E'), forbidden
             link.wait(b'q9$ ', 5)
         files = dict(commands(ROOT/'build'))
+        assert sync(link, list(files.items()), report=lambda _: None) == (0, 0)
         sample = [('CMDS/check', files['CMDS/echo'])]
         assert sync(link, sample)[1] == 1
         assert sync(link, sample) == (0, 0)

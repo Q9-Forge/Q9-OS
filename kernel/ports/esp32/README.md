@@ -62,7 +62,7 @@ python3 tools/image/ddsync.py esp32 --port /dev/cu.usbserial-0001 --reboot
 The sender checks each disk command's module type, name, length and CRC,
 then sends only changed content. `S` means unchanged and `W` means installed
 after readback. Command updates accept direct children of `/dd/CMDS`
-up to 24 KiB each. The sender never prunes other files. If a previous update left
+up to 28 KiB each. The sender never prunes other files. If a previous update left
 a matching `.new` or `.old` sibling, inspect it before retrying. Publication
 uses two renames, so avoid disconnecting power while a write is in progress.
 

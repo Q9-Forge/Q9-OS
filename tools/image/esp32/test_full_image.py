@@ -79,6 +79,7 @@ def check(name, cond, detail=''):
 try:
     o = run(None, 120); check('boot to the q9$ prompt', '<<TIMEOUT>>' not in o, o)
     o = run('dir /dd'); check('dir /dd shows CMDS, SYS, DEFS', all(x in o for x in ('CMDS', 'SYS', 'DEFS')), o)
+    check('reserved Q9Boot and Q9Boot.new banks', 'Q9Boot' in o.split() and 'Q9Boot.new' in o.split(), o)
     o = run('dir /dd/CMDS'); check('dir /dd/CMDS shows the commands', 'qsort' in o, o)
     o = run('list /dd/SYS/motd'); check('list /dd/SYS/motd', 'Q9 Operating System' in o, o)
     o = run('list /dd/SYS/errmsg'); check('list /dd/SYS/errmsg', 'E$PNNF' in o, o)
