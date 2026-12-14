@@ -118,6 +118,7 @@ typedef struct {
     int echo;                            // -t
     int abort;                           // -x
     int tty;                             // input is a terminal
+    int term_dsr_ok;                     // terminal answered ANSI DSR size query
     int quit;                            // leave the input loop
     long status;                         // status of the last command
 } Q9SH_State;
@@ -2189,11 +2190,16 @@ static void term_resize(Q9SH_State *st, int verbose)
             if (ch != 'R' || rows < 4 || rows > 300 || cols < 20 || cols > 400) {
                 rows = 0;
                 cols = 0;
+            } else {
+                st->term_dsr_ok = 1;
             }
         }
     }
 #endif
     if (rows == 0 || cols == 0) {
+        if (verbose == 0 && st->term_dsr_ok != 0) {
+            return;
+        }
         rows = 24;
         cols = 80;
     }
@@ -2226,6 +2232,11 @@ static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
     int has_opt = 0;
 #endif
 
+#ifdef Q9SH_Q9_RUNTIME
+    if (st->term_dsr_ok != 0 && q9_ready(path) == 0) {
+        term_resize(st, 0);
+    }
+#endif
     format_prompt(st, prompt, PROMPT_OUT_MAX);
     if (prompt[0] != 0) {
         put(PATH_STDOUT, prompt);
