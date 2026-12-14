@@ -40,6 +40,10 @@ auch das vorhandene Layout des Treiber-Statikbereichs. Alle Zugriffe darauf lieg
 einzigen C-Modul. Wenn der Compositor kommt, wechselt nur dieses Modul auf eine neue
 Treiberschnittstelle.
 
+## Spezifikation
+
+Verhalten, Datenlayouts und Schnittstellen: [docs/spec_de.md](docs/spec_de.md).
+
 ## Plan
 
 1. q9wm für 68k in C (C-Teil und Assembler-Einsprungdatei wie bei `scf_68k`) mit kleinem

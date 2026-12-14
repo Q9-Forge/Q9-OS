@@ -38,6 +38,10 @@ with the existing graphics interface, so present programs keep working. At first
 the present static storage layout of the graphics driver. All accesses to it sit in one C
 module; when the compositor arrives, only that module changes to a new driver interface.
 
+## Specification
+
+Behaviour, data layouts and interfaces: [docs/spec.md](docs/spec.md).
+
 ## Plan
 
 1. q9wm for 68k in C (C body and assembler entry file, as in `scf_68k`), with a small test driver:
