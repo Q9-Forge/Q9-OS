@@ -1,5 +1,4 @@
 """Smoke-test a BIOS USB boot with neither a host kernel nor an IDE disk."""
-import json
 import os
 import re
 import socket
@@ -14,6 +13,7 @@ import time
 from serial_install import Link, reboot
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'common'))
 from path_checks import check_paths
+from q9_qmp import qmp
 
 
 def exchange(process, command=None):
@@ -38,14 +38,7 @@ def local_console(vm, work, graphics):
         sock.settimeout(5)
         sock.connect(str(work / 'monitor'))
         with sock.makefile('rwb') as stream:
-            def execute(name, **arguments):
-                stream.write(json.dumps(dict(execute=name, arguments=arguments)).encode() + b'\n')
-                stream.flush()
-                while True:
-                    reply = json.loads(stream.readline())
-                    if 'event' not in reply:
-                        assert 'return' in reply, reply
-                        return reply['return']
+            execute = qmp(stream)
 
             def capture():
                 path = work / 'display.ppm'
@@ -104,8 +97,6 @@ def local_console(vm, work, graphics):
                             **{'hold-time': 20})
                     time.sleep(0.06)
 
-            assert 'QMP' in json.loads(stream.readline())
-            execute('qmp_capabilities')
             initial = expect(b'q9$ ', complete=True)
             assert b'Welcome to Q9-OS/x86 pure Q9 system!' in initial
             assert b'/t0 COM1' not in initial

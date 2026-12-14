@@ -613,9 +613,9 @@ provide that hardware support:
 
 | Module | Source | Responsibility |
 | --- | --- | --- |
-| `vidpi` | `driver/video/pi400` | HDMI framebuffer, circular scrolling, visible underline cursor |
+| `vidpi` | `driver/video/bcm` | HDMI framebuffer, circular scrolling, visible underline cursor |
 | `usbhost` | `driver/usb/pi400`, `driver/usb/host`, `driver/usb/xhci` | PCIe/VL805, USB bus enumeration, HID keyboard input |
-| `usbdev` | `driver/usb/pi400/device.c`, pinned TinyUSB | USB CDC connection to the Mac, including update transport |
+| `usbdev` | `driver/usb/bcm/device.c`, pinned TinyUSB | USB CDC connection to the Mac, including update transport |
 | `scpicns` | `driver/scf/scpicns` | SCF console binding the display, keyboard, and maintenance transport |
 
 The Pi starts one full-screen 80×24 HDMI shell on `/term` (also `/w1`).

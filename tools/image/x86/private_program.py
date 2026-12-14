@@ -27,7 +27,7 @@ def build(name, sources, out, dest, extra=(), native=False):
     compile(root/'lib/q9rt/q9rt.c','-Dq9_gblkmp=q9_native_gblkmp','-Dmemcpy=q9_low_memcpy','-Dmemset=q9_low_memset')
     compile(tools/'x86/runtime.c')
     compile(tools/'common/paramblock/arithmetic.c')
-    compile(here/'program_start.c' if native else tools/'common/paramblock/start.c',f'-DQ9_TOOLS_NAME="{name}"')
+    compile(root/'lib/q9rt/paramblock/program_start.c' if native else tools/'common/paramblock/start.c',f'-DQ9_TOOLS_NAME="{name}"')
     for src in sources:
         compile(src,*extra)
     elf=work/'program.elf'

@@ -47,7 +47,6 @@ static int available(const struct q9_memory_map *map,uint64_t base,uint64_t size
 }
 int q9_pi_update(void)
 {
-    unsigned char header[Q9_UPDATE_HEADER],commit[5];uint32_t size,crc;
     unsigned char *stage=(void *)(uintptr_t)Q9_UPDATE_STAGE;
     const unsigned char *tree=saved_tree;
     if(!q9_pi_usb_ready() || !tree || tree[0]!=0xd0 || tree[1]!=0x0d || tree[2]!=0xfe || tree[3]!=0xed) {
@@ -77,16 +76,8 @@ int q9_pi_update(void)
             if(q9_pi_cdc_available()) break;
         }
     }
-    if(!receive(header,sizeof(header)) || !q9_update_header(header,&size,&crc)) goto failed;
-    if(!send("Q9UPDATE SEND\n")) goto failed;
-    for(unsigned at=0;at<size;) {
-        unsigned n=size-at;if(n>4096) n=4096;
-        if(!receive(stage+at,n)) goto failed;
-        at+=n;
-        if(!send("Q9UPDATE NEXT\n")) goto failed;
-    }
-    if(!q9_update_image(stage,size,crc)) goto failed;
-    if(!send("Q9UPDATE VERIFIED\n") || !receive(commit,5) || memcmp(commit,"BOOT\n",5)) goto failed;
+    uint32_t size=q9_update_receive(stage,send,receive);
+    if(!size) goto failed;
     /* Preserve firmware data and executable handoff before replacing boot RAM. */
     memcpy((void *)(uintptr_t)Q9_UPDATE_DTB,tree,tree_size);
     size_t jump_size=(size_t)(q9_update_jump_end-q9_update_jump_start);

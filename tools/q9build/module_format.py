@@ -2,6 +2,7 @@
 import struct
 
 MODULE_SYNC = 0xff79
+ARM32_MODULE_SYNC = 0x4132  # Provisional ARMv6 port identifier
 RISCV_MODULE_SYNC = 0x5652
 HEADER_SIZE = 88
 FORMAT_REVISION = 2

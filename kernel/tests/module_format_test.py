@@ -8,7 +8,7 @@ import tempfile
 
 common = Path(__file__).resolve().parents[1] / "core"
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools'))
-from q9build.module_format import seal, seal_header, trailer, MODULE_SYNC, RISCV_MODULE_SYNC
+from q9build.module_format import seal, seal_header, trailer, MODULE_SYNC, ARM32_MODULE_SYNC, RISCV_MODULE_SYNC
 
 with tempfile.TemporaryDirectory() as tmp:
     out = Path(tmp)
@@ -23,7 +23,7 @@ int main(void) {
     return q9_module_integrity(p,n,Q9X_MODULE_SYNC) + 2*q9a_module_integrity(p,n);
 }
 """)
-    for sync in (0x4afc, 0x5854, MODULE_SYNC, RISCV_MODULE_SYNC):
+    for sync in (0x4afc, 0x5854, MODULE_SYNC, ARM32_MODULE_SYNC, RISCV_MODULE_SYNC):
         cc = [os.environ.get('CC','cc'), '-std=c11', '-DQ9X_HOSTED',
               f'-DQ9X_MODULE_SYNC={sync}', '-I'+str(common), '-I'+str(common.parents[1]/'include')]
         subprocess.run([*cc, probe, '-o', out/'probe'], check=True)
@@ -60,4 +60,4 @@ int main(void) {
         seal_header(bad,len(bad)+4)
         bad[-3:] = trailer(bad[:-3])
         check(bad)
-print('PASS x86, Xtensa, ARM64 and RV64 module format')
+print('PASS x86, Xtensa, ARM32, ARM64 and RV64 module format')

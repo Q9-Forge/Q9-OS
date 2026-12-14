@@ -2,12 +2,12 @@
 #include "boot_environment.h"
 #include "pi400/native/mailbox.h"
 #include "arm_clock.h"
+#include "../bcm/watchdog.h"
 static void idle(void) { __asm__ volatile("msr daifclr, #2; yield; msr daifset, #2" ::: "memory"); }
 static void power(uint64_t operation)
 {
     if(operation==Q9A_POWER_RESET) {
-        *(volatile uint32_t *)(uintptr_t)0xfe100024=0x5a000020;
-        *(volatile uint32_t *)(uintptr_t)0xfe10001c=0x5a000020;
+        q9_bcm_watchdog(0xfe000000U, 32);
     }
     for(;;) __asm__ volatile("wfe");
 }

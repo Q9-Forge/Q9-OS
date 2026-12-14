@@ -1,24 +1,14 @@
 #!/usr/bin/env python3
 """Exercise real read-only FAT boot adapter and kernel unpacker on fragmented media."""
 from pathlib import Path
-import importlib.util, os, shutil, struct, subprocess, sys, tempfile
+import os, shutil, struct, subprocess, sys, tempfile
 here=Path(__file__).resolve().parents[2]
 root=here.parents[2]
-spec=importlib.util.spec_from_file_location('fixture',here/'tests/fatfm/manager_test.py')
-fixture=importlib.util.module_from_spec(spec);spec.loader.exec_module(fixture)
+sys.path.insert(0,str(root/'kernel/tests'))
+from fat_fixture import first,total,fatsz,fragmented_image
 bootfile=Path(sys.argv[1]).read_bytes()
-image=fixture.disk_image()
-first,total,fatsz=fixture.first,fixture.total,fixture.fatsz
-base=(first+32+2*fatsz)*512
-entry=base
-image[entry:entry+11]=b'Q9BOOT     ';image[entry+11]=0x20
-struct.pack_into('<H',image,entry+26,3);struct.pack_into('<I',image,entry+28,len(bootfile))
-# Every other cluster is unused: verify FAT traversal, not contiguous assumptions.
-clusters=list(range(3,3+2*((len(bootfile)+511)//512),2))
-for i,c in enumerate(clusters):
-    for fat in range(2):
-        struct.pack_into('<I',image,(first+32+fat*fatsz)*512+c*4,clusters[i+1] if i+1<len(clusters) else 0x0fffffff)
-    data=bootfile[i*512:(i+1)*512];off=base+(c-2)*512;image[off:off+len(data)]=data
+image=fragmented_image(b'Q9BOOT     ',bootfile)
+entry=base=(first+32+2*fatsz)*512
 with tempfile.TemporaryDirectory(prefix='q9-boot-') as temp:
     temp=Path(temp);exe=temp/'test';disk=temp/'disk.img'
     env=dict(os.environ)

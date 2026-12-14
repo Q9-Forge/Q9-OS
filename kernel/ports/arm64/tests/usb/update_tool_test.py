@@ -60,6 +60,18 @@ class UpdateTests(unittest.TestCase):
             '        "IOCalloutDevice" = "/dev/cu.usbmodem31401"'])
         self.assertEqual(tool.ports_from_ioreg(tree), {'/dev/cu.usbmodemQ9PI4001'})
 
+    def test_zero_and_pi400_together(self):
+        tree = ''.join(f'+-o Pi <class IOUSBHostDevice, id 1>\n'
+                       f'  "idVendor" = 51966\n  "idProduct" = 16393\n'
+                       f'  "USB Serial Number" = "{serial}"\n'
+                       f'  +-o CDC <class IOSerialBSDClient, id 2>\n'
+                       f'    "IOCalloutDevice" = "/dev/cu.usbmodem{serial}1"\n'
+                       for serial in ('Q9ZERO', 'Q9PI400'))
+        self.assertEqual(tool.ports_from_ioreg(tree, 0), {'/dev/cu.usbmodemQ9ZERO1'})
+        self.assertEqual(tool.ports_from_ioreg(tree), {'/dev/cu.usbmodemQ9PI4001'})
+        with self.assertRaises(ValueError):
+            tool.package(self.image, 0)
+
     def test_bounds(self):
         for image in (b'', b'\xdf\x4f\x03\xd5'+bytes(59), b'\xdf\x4f\x03\xd5'+bytes(tool.LIMIT)):
             with self.assertRaises(ValueError): tool.package(image)

@@ -44,6 +44,9 @@ struct wm_span {
 enum { WM_UNDERLINE = 1, WM_CURSOR = 2, WM_BLINK = 4, WM_BOLD = 128 };
 /* Border segments connect the center of a cell to its edges. */
 enum { WM_LINE_N = 8, WM_LINE_S = 16, WM_LINE_W = 32, WM_LINE_E = 64 };
+/* Q9D_STATUS reports the zero-based keyboard destination and its working area. */
+struct wm_status { unsigned focus, columns, rows, graphics; };
+
 /* Keyboard events above the byte range cannot collide with SCF input. */
 enum {
     WM_FIRST = 256,

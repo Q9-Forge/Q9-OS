@@ -2,7 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#include "../../../../../driver/video/pi400/framebuffer.h"
+#include "../../../../../driver/video/bcm/framebuffer.h"
 
 enum { width=1024, height=768, pitch=1032, line=pitch*16 };
 static uint32_t pixels[2*height*pitch], previous[height*pitch];
@@ -15,7 +15,7 @@ static void init_display(struct q9_framebuffer *s,volatile uint32_t *address,
     q9_fb_init(s,pixels,w,h,stride,vh,ctx,offset);
 }
 #define q9_fb_init init_display
-#include "../../../../../driver/video/pi400/display.c"
+#include "../../../../../driver/video/bcm/display.c"
 #undef q9_fb_init
 
 int q9_pi_mailbox(volatile uint32_t *m)

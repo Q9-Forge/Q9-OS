@@ -119,8 +119,17 @@ static int pathname(const char *input,char out[256])
     if(!input) return -215;
     unsigned i=0;while(config.device[i]) { if(input[i]!=config.device[i]) return -215;i++; }
     if(input[i] && input[i]!='/') return -215;
+    /* Optional logical root for builds sharing a FAT boot partition. */
+#ifdef Q9_FAT_ROOT
+    static const char root[]=Q9_FAT_ROOT;
+    _Static_assert(sizeof(root)>1 && sizeof(root)<255,"invalid FAT root length");
+    unsigned n=sizeof(root)-1;
+    memcpy(out,root,sizeof(root));
+    if(!input[i] || (input[i]=='/' && !input[i+1])) return 0;
+#else
     if(!input[i]) { out[0]='/';out[1]=0;return 0; }
     unsigned n=0;
+#endif
     do {
         unsigned char c=(unsigned char)input[i++];
         if(n==255 || (c && (c<32 || c>126 || c==':' || c=='\\'))) return -215;
@@ -287,6 +296,9 @@ static int run(struct q9a_rfm_job *j)
         if(!(config.mode&2)) return -214;
         char name[256];n=pathname(j->name,name);if(n) return n;
         if(!name[1]) return -214;
+#ifdef Q9_FAT_ROOT
+        if(same_name(name,Q9_FAT_ROOT)) return -214;
+#endif
         if(j->operation==Q9R_MKDIR) return error(f_mkdir(name));
         FILINFO info;FRESULT r=f_stat(name,&info);if(r) return error(r);
         if(!!(info.fattrib&AM_DIR)!=!!(j->mode&Q9A_MODE_DIR)) return -Q9_ERR_BMODE;

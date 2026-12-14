@@ -1,4 +1,4 @@
-/* USB HID boot-keyboard translation into an SCF byte stream (US layout). */
+/* USB HID boot keyboard (US layout) and mouse report translation. */
 #include "usb.h"
 #include "../../video/winman/window.h"
 static void emit(struct q9_usb_bus *s,unsigned c)
@@ -94,4 +94,33 @@ void q9_usb_keyboard_repeat(struct q9_usb_bus *s,struct q9_usb_keyboard *k,uint3
  if(k->repeat_key && (int32_t)(now-k->repeat_at)>=0) {
   key(s,k,k->repeat_key);k->repeat_at=now+33;
  }
+}
+
+static void motion(struct q9_usb_bus *s,unsigned dx,unsigned dy,unsigned wheel)
+{
+ unsigned buttons=0;
+ for(unsigned i=0;i<Q9_USB_DEVICES;i++) buttons|=s->devices[i].mouse.buttons;
+ unsigned next=(s->motion_in+1)%32;
+ if(next==s->motion_out) { s->motion_out=(s->motion_out+1)%32;s->dropped++; }
+ s->motion[s->motion_in]=s->mice ? (UINT64_C(1)<<32)|buttons|(dx<<8)|(dy<<16)|(wheel<<24) : 0;
+ s->motion_in=next;
+}
+int64_t q9_usb_mouse_event(struct q9_usb_bus *s)
+{
+ if(s->motion_in==s->motion_out) return -1;
+ uint64_t event=s->motion[s->motion_out];s->motion_out=(s->motion_out+1)%32;
+ return (int64_t)event;
+}
+int q9_usb_getchar(struct q9_usb_bus *s)
+{ if(s->tail==s->head) return -1;int c=s->queue[s->tail];s->tail=(s->tail+1)%Q9_USB_QUEUE;return c; }
+
+void q9_usb_mouse_attach(struct q9_usb_bus *s)
+{ s->mice++;motion(s,0,0,0); }
+void q9_usb_mouse_detach(struct q9_usb_bus *s,struct q9_usb_mouse *m)
+{ m->buttons=0;s->mice--;motion(s,0,0,0); }
+void q9_usb_mouse_report(struct q9_usb_bus *s,struct q9_usb_mouse *m,const uint8_t *r,unsigned count)
+{
+ if(count<3) { s->errors++;return; }
+ m->buttons=r[0]&7;
+ motion(s,r[1],r[2],count>=4?r[3]:0);
 }

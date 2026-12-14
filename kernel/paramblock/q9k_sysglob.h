@@ -115,6 +115,9 @@ void Q9X_SvcTrapRelease(Q9X_Process *p, uint32_t trap, int call_term);
 /* Service call made by the kernel itself (system table, no switch). */
 uint32_t Q9X_SvcCallSystem(uint8_t *block);
 
+/* Link a resident module and relocate its private static storage. */
+uint32_t Q9X_ModuleInstantiate(const char *name, uint16_t type, uint32_t *pc, void **data);
+
 /* Start the system modules named in a blank-separated list. */
 void Q9X_ModuleStartList(const char *names);
 

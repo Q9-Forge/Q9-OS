@@ -1,7 +1,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include "../../../../../driver/video/pi400/framebuffer.h"
+#include "../../../../../driver/video/bcm/framebuffer.h"
 struct display { unsigned actual,calls,fail; int clamp; };
 static int offset(void *ctx,unsigned y,unsigned *actual) {
     struct display *d=ctx;

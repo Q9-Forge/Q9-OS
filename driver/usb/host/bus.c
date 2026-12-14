@@ -15,34 +15,20 @@ static int child(struct q9_usb_bus *s,unsigned int parent,unsigned int port)
   if(s->devices[i].active && s->devices[i].parent==parent && s->devices[i].port==port) return (int)i;
  return -1;
 }
-static void motion(struct q9_usb_bus *s,unsigned dx,unsigned dy,unsigned wheel)
-{
- unsigned buttons=0;
- for(unsigned i=0;i<Q9_USB_DEVICES;i++) buttons|=s->devices[i].mouse.buttons;
- unsigned next=(s->motion_in+1)%32;
- if(next==s->motion_out) { s->motion_out=(s->motion_out+1)%32;s->dropped++; }
- s->motion[s->motion_in]=s->mice ? (UINT64_C(1)<<32)|buttons|(dx<<8)|(dy<<16)|(wheel<<24) : 0;
- s->motion_in=next;
-}
-int64_t q9_usb_mouse_event(struct q9_usb_bus *s)
-{
- if(s->motion_in==s->motion_out) return -1;
- uint64_t event=s->motion[s->motion_out];s->motion_out=(s->motion_out+1)%32;
- return (int64_t)event;
-}
 static void remove_device(struct q9_usb_bus *s,unsigned int index)
 {
  struct q9_usb_device *d=s->devices+index;
  for(unsigned int i=0;i<Q9_USB_DEVICES;i++) if(s->devices[i].active==1 && s->devices[i].parent==index+1) remove_device(s,i);
  if(d->mouse.endpoint) {
-  d->mouse.endpoint=d->mouse.buttons=0;
-  s->mice--;motion(s,0,0,0);
+  d->mouse.endpoint=0;
+  q9_usb_mouse_detach(s,&d->mouse);
  }
  if(s->hc.close(s->hc.ctx,d->handle)) { d->active=2;s->errors++; }
  else zero(d,sizeof(*d));
 }
 static int configure(struct q9_usb_bus *s,struct q9_usb_device *d,const uint8_t *c,unsigned int length)
 {
+ struct q9_usb_mouse mouse={0};
  unsigned int eligible=0,interface=0,hub=0;
  for(unsigned int offset=0;offset<length;) {
   if(length-offset<2 || c[offset]<2 || c[offset]>length-offset) return -1;
@@ -57,10 +43,10 @@ static int configure(struct q9_usb_bus *s,struct q9_usb_device *d,const uint8_t 
     uint16_t packet=le16(v+4);
     if((v[2]&0x70) || !(v[2]&15) || packet>1024 || !v[6]) return -1;
     if(eligible==2) {
-     if(packet>=3 && !d->mouse.endpoint) {
+     if(packet>=3 && !mouse.endpoint) {
       if(s->hc.endpoint(s->hc.ctx,d->handle,v[2],packet,v[6])) return -1;
-      d->mouse.interface=interface;d->mouse.endpoint=v[2];
-      d->mouse.length=packet<8?packet:8;s->mice++;
+      mouse.interface=interface;mouse.endpoint=v[2];
+      mouse.length=packet<8?packet:8;
      }
     } else {
      if(packet<8 || d->keyboards==Q9_USB_INTERFACES) return -1;
@@ -80,11 +66,10 @@ static int configure(struct q9_usb_bus *s,struct q9_usb_device *d,const uint8_t 
   /* SET_IDLE is optional; a STALL does not invalidate a boot keyboard. */
   (void)request(s,d->handle,0x21,10,0,k->interface,0,0,0);
  }
- if(d->mouse.endpoint) {
-  if(request(s,d->handle,0x21,11,0,d->mouse.interface,0,0,0)<0) {
-   /* A rejected mouse protocol must not disable a composite keyboard. */
-   d->mouse.endpoint=0;s->mice--;
-  } else motion(s,0,0,0);
+ /* Rejected mouse boot protocol must not disable a composite keyboard. */
+ if(mouse.endpoint && request(s,d->handle,0x21,11,0,mouse.interface,0,0,0)>=0) {
+  d->mouse=mouse;
+  q9_usb_mouse_attach(s);
  }
  return (int)hub;
 }
@@ -184,8 +169,7 @@ void q9_usb_poll(struct q9_usb_bus *s)
     if(rc) {
      m->pending=0;
      if(rc>0 && actual>=3 && actual<=m->length) {
-      m->buttons=m->report[0]&7;
-      motion(s,m->report[1],m->report[2],actual>=4?m->report[3]:0);
+      q9_usb_mouse_report(s,m,m->report,actual);
      } else s->errors++;
     }
    }
@@ -212,8 +196,6 @@ void q9_usb_poll(struct q9_usb_bus *s)
  }
  s->polling=0;
 }
-int q9_usb_getchar(struct q9_usb_bus *s)
-{ if(s->tail==s->head) return -1;int c=s->queue[s->tail];s->tail=(s->tail+1)%Q9_USB_QUEUE;return c; }
 void q9_usb_shutdown(struct q9_usb_bus *s)
 {
  for(unsigned int i=0;i<Q9_USB_DEVICES;i++) if(s->devices[i].active==1 && !s->devices[i].parent) remove_device(s,i);

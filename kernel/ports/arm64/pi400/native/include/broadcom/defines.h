@@ -2,4 +2,7 @@
 #define Q9_BCM_DEFINES_H
 #define USB_OTG_GLOBAL_BASE 0xfe980000UL
 #define USB_IRQn 105
+#define Q9_USB_MCU OPT_MCU_BCM2711
+#define Q9_USB_PRODUCT "Q9 Pi 400 standalone"
+#define Q9_USB_SERIAL "Q9PI400"
 #endif

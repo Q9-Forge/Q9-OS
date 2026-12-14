@@ -23,7 +23,7 @@ daher auch dann nach [block/](block/), wenn derzeit nur ein Dateimanager sie nut
 | --- | --- | --- |
 | [AHCI](block/ahci/README.md) | [SATA](block/ahci/ahci.c), [Q9](block/ahci/rbahci.c) | [PCI, DMA](../kernel/ports/x86/port/ahci_host.h) |
 | ATA | [PIO](block/ata/pio.h), [Q9](block/ata/ata.c) | [Port I/O](../kernel/ports/x86/port/ata_bus.h) |
-| SD | SDHCI-Übertragung in `sd/common/` | `sd/pi400/` für Registerzugriff und Firmware-Aufrufe |
+| SD | SDHCI-Übertragung in `sd/common/` | `sd/bcm/` für Registerzugriff und Firmware-Aufrufe, `sd/pi400/` und `sd/pi_zero/` für die Board-Initialisierung |
 | RAM, Flash | [mapped.c](block/mapped/mapped.c) | [ESP32 Flash](../kernel/ports/esp32/ramflash.c) |
 | [QATA](block/qata/README_de.md) | Eigene 68K-Implementierung | `qata/` enthält das QCC-Modul und seine Tests |
 

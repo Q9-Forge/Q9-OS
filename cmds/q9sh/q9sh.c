@@ -54,6 +54,7 @@
 
 #ifdef Q9SH_Q9_RUNTIME
 #include "../../lib/q9rt/q9rt.h"
+#include "../../include/q9io_abi.h"
 #include "../../kernel/core/module_format.h"
 extern long q9_mkparam(char *buf, long size, char *prog, char *args, char **env, long envc);
 typedef uint32_t q9sh_status_t;
@@ -2174,7 +2175,11 @@ static void term_resize(Q9SH_State *st, int verbose)
     char cbuf[NUM_BUF];
 
 #ifdef Q9SH_Q9_RUNTIME
-    if (st->tty != 0) {
+    uint32_t grid = 0;
+    if (st->tty && !q9_getstat(PATH_STDIN, Q9A_SS_WSIZE, &grid) && grid) {
+        cols = grid & 65535;
+        rows = grid >> 16;
+    } else if (st->tty != 0) {
         unsigned char ch = 0;
         put(PATH_STDOUT, "\0337\033[999;999H\033[6n\0338");
         if (read_key_timeout(PATH_STDIN, &ch, 20) && ch == 27U &&

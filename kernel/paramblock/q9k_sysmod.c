@@ -23,24 +23,17 @@
 #define NAME_MAX_LENGTH  32U    /* longest module name in a list */
 #define MIN_STATICS      16U    /* static storage of a module without data */
 
-//-------------------------------------------------------------------------------------------------
-// Function:     start_module
-// Description:  Start one system module: link it, allocate and initialize its static storage
-//               (initialized data, relocation) and call its entry point with EAX = system globals
-//               and EBX = static storage. The storage stays allocated for the life of the system.
-// Parameter:    const char *name                 module name
-// Return:       uint32_t                         Q9_ERR_OK, the link/memory error, Q9_ERR_BMID for
-//                                                a bad data image, or the non-zero result of the
-//                                                module's entry point.
-//-------------------------------------------------------------------------------------------------
-static uint32_t start_module(const char *name)
+/* Instantiate a resident module once, for startup or a driver binding.
+ * The link and private storage live for the lifetime of the instance. */
+uint32_t Q9X_ModuleInstantiate(const char *name, uint16_t type,
+                               uint32_t *pc, void **data)
 {
     Q9X_ModDirEntry *entry = NULL;
     uint8_t *statics;
     size_t size;
     uint32_t error;
 
-    error = Q9X_ModDirLink(&Q9X_g.moddir, name, Q9X_MT_ANY, &entry);
+    error = Q9X_ModDirLink(&Q9X_g.moddir, name, type, &entry);
     if (error != Q9_ERR_OK)
         return error;
 
@@ -58,9 +51,17 @@ static uint32_t start_module(const char *name)
         (void)Q9X_ModDirUnlink(&Q9X_g.moddir, entry);
         return Q9_ERR_BMID;
     }
-    return Q9X_NativeModuleEntry(
-        (uint32_t)entry->module + entry->info.exec_offset,
-        statics + entry->info.data_bias, Q9X_g.os_globals);
+    *pc = Q9X_ModuleEntry(entry->module, (uint32_t)entry->module);
+    *data = statics + entry->info.data_bias;
+    return Q9_ERR_OK;
+}
+
+static uint32_t start_module(const char *name)
+{
+    uint32_t pc;
+    void *data;
+    uint32_t error = Q9X_ModuleInstantiate(name, Q9X_MT_ANY, &pc, &data);
+    return error ? error : Q9X_NativeModuleEntry(pc, data, Q9X_g.os_globals);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -1,46 +1,14 @@
-/* Run display and window command parsers with host substitutes for I/O.
- * The input subset here is the simple redirected commands in the demo files. */
-#define Q9A_USER_H
-#include "abi.h"
-struct result {
-    int64_t value;
-};
-static unsigned target;
-static void put(const char *s) { send(target, s, strlen(s)); }
-static void number(unsigned n)
+static int64_t wm_query(unsigned op, uintptr_t a, uintptr_t b)
 {
-    char buf[16];
-    snprintf(buf, sizeof buf, "%u", n);
-    put(buf);
+    return q9a_driver_dispatch(0, op, a, b);
 }
-static struct result call(unsigned op, uintptr_t a, uintptr_t b)
+static void wm_command_write(unsigned id, const char *bytes, unsigned length, int standard)
 {
-    if (op == Q9A_I_OPEN) {
-        const char *name = (void *)a;
-        unsigned unit;
-        assert(sscanf(name, "/w%u", &unit)==1 && unit && unit <= WM_COUNT);
-        return (struct result){2 + unit};
-    }
-    assert(op == Q9A_I_GETSTT && b == Q9A_SS_WSIZE && a >= 3 && a <= 2 + WM_COUNT);
-    return (struct result){q9a_driver_dispatch(0, Q9D_GRID, 0, a - 3)};
+    (void)standard;
+    send(id, bytes, length);
 }
-static struct result call3(unsigned op, unsigned path, uintptr_t data, unsigned length)
-{
-    assert(op == Q9A_I_WRITE && (path == 1 || (path >= 3 && path <= 2 + WM_COUNT)));
-    send(path == 1 ? target : path - 3, (void *)data, length);
-    return (struct result){length};
-}
-static struct result call4(unsigned op, unsigned path, unsigned code, uintptr_t data, unsigned length)
-{
-    assert(op == Q9A_I_GETSTT && path >= 3 && path <= 2 + WM_COUNT && code == Q9A_SS_MOUSE);
-    return (struct result){q9a_driver_dispatch(0, Q9D_MOUSE, data, length)};
-}
-#define q9a_program window_command
-#include "window/window.c"
-#undef q9a_program
-#define q9a_program display_command
-#include "display/display.c"
-#undef q9a_program
+#include "../monitor.h"
+
 static void procedure(const char *name)
 {
     FILE *file = fopen(name, "rb");
@@ -55,24 +23,16 @@ static void procedure(const char *name)
         }
         line[n] = 0;
         n = 0;
-        char *redir = strstr(line, " <>/w");
-        target = 0;
-        if (redir) {
-            /* The packaged IOMan test covers concurrent wildcard opens. */
-            assert(!redir[5] || (redir[5] >= '1' && redir[5] <= '4' && !redir[6]));
-            target = redir[5] ? redir[5] - '1' : 1;
-            *redir = 0;
+        /* Wildcard lifetime is checked by the IOMan tests. */
+        size_t length = strlen(line);
+        if (length >= 5 && !strcmp(line + length - 5, " <>/w")) {
+            assert(length + 1 < sizeof line);
+            strcat(line, "2");
         }
         if (!strncmp(line, "iniz -k ", 8)) continue; /* covered by bindings_test */
-        if (!strncmp(line, "window ", 7))
-            assert(!window_command(line + 7));
-        else if (!strncmp(line, "display ", 8))
-            assert(!display_command(line + 8));
-        else if (!strncmp(line, "echo ", 5)) {
-            put(line + 5);
-            put("\r\n");
-        } else
-            assert(!strcmp(line, "mfree") || !strcmp(line, "procs"));
+        int result = wm_demo_line(line, 0);
+        if (result < 0) assert(!strcmp(line, "mfree <>/w3") || !strcmp(line, "procs <>/w2"));
+        else assert(!result);
     }
     assert(!n);
     fclose(file);

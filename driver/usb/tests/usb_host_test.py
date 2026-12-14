@@ -31,7 +31,7 @@ cc = os.environ.get('Q9A_HOST_CC', 'cc')
 flags = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-g', '-I' + str(repo)]
 
 subprocess.run([cc, *flags, str(root / 'tests/host_test.c'), str(repo / 'driver/usb/host/bus.c'),
-                str(repo / 'driver/usb/host/keyboard.c'), str(repo / 'driver/usb/host/console.c'),
+                str(repo / 'driver/usb/host/hid.c'), str(repo / 'driver/usb/host/console.c'),
                 '-o', str(out / 'check')], check=True)
 subprocess.run([str(out / 'check')], check=True)
 
