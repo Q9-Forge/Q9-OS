@@ -350,15 +350,18 @@ sein Treiber jedes Zeichen weiter; beim Abhängen werden sie wiederhergestellt (
 ## 10. Tastaturleser im Q9-System (offene Entscheidung)
 
 Irgendein Prozess muss auf Tasten warten und Abschnitt 9 ausführen, auch wenn gerade kein
-Programm liest. Der Kernel bietet keinen Weg, in einem Manager von Hand einen Systemprozess zu
-bauen: Das Layout des Prozessdeskriptors gehört dem Kernel, und der 68k-Kernel ist vorerst nur
-zum Lesen. Möglichkeiten:
+Programm liest. Ein Manager darf so einen Prozess nicht von Hand bauen (Deskriptor von
+`Q$AllPrc`, eigener Registerrahmen, dann `Q$AProc`): Rahmen und Deskriptorfelder sind Interna
+des Kernels. Im Q9-Kernel enthält der gesicherte Rahmen d0–d7/a0–a6 (60 Byte), danach SR und
+PC; `Q$AProc` erwartet Stapel und Rahmen von `Q$Fork`, und der Deskriptorbereich ab `$2C0`
+gehört dem Debugger. Der 68k-Kernel ist vorerst nur zum Lesen. Möglichkeiten:
 
 | | Ansatz | Dafür | Dagegen |
 | --- | --- | --- | --- |
 | A | Hilfsprogramm `q9kbd`: liest den Tastaturpfad und reicht jede Taste mit einem privaten SetStat auf dem Konsolenpfad an q9wm; q9wm führt Abschnitt 9 in dessen Kontext aus | nur öffentliche Dienste; gleich auf 68k, x86 und ESP32 | ein Modul und ein Prozess mehr; wer es startet (`QSS_SetKey` mit `Q$Fork` oder die Startdatei), ist noch zu klären |
 | B | kein Leser: ein lesender Prozess holt die Tasten selbst | kein zusätzlicher Prozess | Interrupt und Quit kommen nicht an, solange ein Programm nur schreibt; Tasten für andere Fenster warten |
 | C | der Tastaturtreiber liefert die Tasten aus seiner Interruptroutine an q9wm (angemeldete Routine) | kürzester Weg | neue Schnittstelle zum Tastaturtreiber |
+| D | neuer Kerneldienst: einen Prozess im Systemzustand anlegen, der an einer Adresse in einem Modul startet | am nächsten an Abschnitt 9, kein zusätzliches Modul | Kerneländerung auf jeder CPU; der 68k-Kernel ist vorerst nur zum Lesen |
 
 Vorschlag: **A** für Schritt 1, C später, wenn die Treiberschnittstelle für den Compositor neu
 gemacht wird.

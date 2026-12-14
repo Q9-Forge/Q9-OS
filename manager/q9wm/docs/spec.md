@@ -343,15 +343,19 @@ storage are 0, so its driver passes every character on; detaching restores them 
 
 ## 10. Keyboard reader on the Q9-System (open decision)
 
-Some process has to wait for keys and run section 9 even while no program reads. The kernel
-offers no way to build a system process by hand inside a manager: the process descriptor
-layout is the kernel's own, and the 68k kernel is read-only for now. Options:
+Some process has to wait for keys and run section 9 even while no program reads. A manager
+must not build such a process by hand (descriptor from `Q$AllPrc`, own register frame, then
+`Q$AProc`): the frame and the descriptor fields are internals of the kernel. In the Q9 kernel
+the saved frame holds d0–d7/a0–a6 (60 bytes) followed by SR and PC, `Q$AProc` expects a stack
+and frame made by `Q$Fork`, and the descriptor area from `$2C0` belongs to the debugger. The
+68k kernel is read-only for now. Options:
 
 | | Approach | For | Against |
 | --- | --- | --- | --- |
 | A | helper program `q9kbd`: reads the keyboard path and hands each key to q9wm with a private SetStat on the console path; q9wm runs section 9 in its context | public services only; works the same on 68k, x86 and ESP32 | one more module and process; who starts it (`QSS_SetKey` with `Q$Fork`, or the startup file) is to be decided |
 | B | no reader: a reading process fetches the keys itself | no extra process | interrupt and quit do not arrive while a program only writes; keys for other windows wait |
 | C | the keyboard driver delivers keys from its interrupt routine into q9wm (registered routine) | shortest path | new keyboard driver interface |
+| D | new kernel service: create a system-state process that starts at an address inside a module | closest to section 9, no extra module | kernel change on every CPU; the 68k kernel is read-only for now |
 
 Proposal: **A** for step 1, C later when the driver interface is redone for the compositor.
 
