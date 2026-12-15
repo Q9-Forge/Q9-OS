@@ -49,8 +49,7 @@ typedef struct {
     uint32_t dd_dir;                    // volume root directory FD LSN
     uint8_t fd_att;                     // cached FD_ATT
     uint8_t is_dir;                     // 1 if directory
-    uint8_t disk_format;                // 0 classic RBF, 1 OS-9000 little endian (times from
-                                        // 1970), 2 the same with times from 1980 (rid_flags)
+    uint8_t disk_format;                // 0 classic, OS-9000 flags defined in q9rbf.c
     uint8_t pad;
     uint32_t dd_cluster;                // classic: sectors per bitmap bit (DD_BIT), OS-9000: 1
 } Q9RBFX_PathDesc;

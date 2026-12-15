@@ -8,9 +8,9 @@
 static uint32_t os9k_store_fd(Q9RBFX_PathDesc *pd, uint32_t lsn, uint8_t *fd)
 {
     uint32_t parity = 0xffffffffU, off;
-    q9_putle32(fd, 4U, 0U);
-    for (off = 0U; off < Q9RBF_SEC_SIZE; off += 4U) parity ^= q9_getle32(fd, off);
-    q9_putle32(fd, 4U, parity);
+    q9_rbf_put32(os9k_format(pd), fd + 4U, 0U);
+    for (off = 0U; off < Q9RBF_SEC_SIZE; off += 4U) parity ^= q9_rbf_u32(os9k_format(pd), fd + off);
+    q9_rbf_put32(os9k_format(pd), fd + 4U, parity);
     return sec_write(pd->com.dev, lsn, fd);
 }
 
@@ -35,10 +35,8 @@ static uint32_t os9k_map_block(Q9RBFX_PathDesc *pd, uint32_t fd_lsn,
             if (logical < count) { *physical = start + logical; return Q9_ERR_OK; }
             logical -= count;
         }
-        current = q9_getle32(fd, Q9RBF_SEC_SIZE - 4U);
-        if (!current || current == fd_lsn) return Q9_ERR_EOF;
-        if (current >= volume.blocks || ++chain >= volume.blocks) return Q9_ERR_PARAM;
-        err = sec_read(pd->com.dev, current, fd);
+        if (++chain > volume.blocks) return Q9_ERR_PARAM;
+        err = os9k_next_fd(pd, fd_lsn, &current, fd);
         if (err != Q9_ERR_OK) return err;
     }
 }
@@ -112,10 +110,6 @@ static uint32_t os9k_alloc(Q9RBFX_PathDesc *pd, uint32_t *out)
     return Q9_ERR_FULL;
 }
 
-#define OS9K_SEGMENTS       ((Q9RBF_SEC_SIZE - 56U) / 8U)   /* segment slots per FD block */
-#define OS9K_LINK_PREV      (Q9RBF_SEC_SIZE - 8U)           /* u32 link_prev */
-#define OS9K_LINK_NEXT      (Q9RBF_SEC_SIZE - 4U)           /* u32 link_next */
-
 /* Release a reserved block if a descriptor that should have published it reads back exactly as
  * before the failed write; otherwise it may be referenced and stays reserved. */
 static void os9k_release_if_unchanged(Q9RBFX_PathDesc *pd, uint32_t fd_lsn, const uint8_t *old_fd,
@@ -140,19 +134,16 @@ static uint32_t os9k_append_block(Q9RBFX_PathDesc *pd, uint32_t fd_lsn, uint32_t
     q9_rbf_volume volume = os9k_volume(pd);
     q9_rbf_fd info;
     uint8_t fd[Q9RBF_SEC_SIZE], old_fd[Q9RBF_SEC_SIZE], ext[Q9RBF_SEC_SIZE];
-    uint32_t err, next, i, slot = 0xffffffffU, previous = 0xffffffffU, lsn, last = fd_lsn;
+    uint32_t err, i, slot = 0xffffffffU, previous = 0xffffffffU, lsn, last = fd_lsn;
     uint32_t chain = 0U, ext_lsn;
     err = sec_read(pd->com.dev, fd_lsn, fd);
     if (err != Q9_ERR_OK) return err;
     if (q9_rbf_decode_fd(&volume, fd, sizeof(fd), &info) || info.inline_data) return Q9_ERR_PARAM;
     for (;;) {                                          /* last descriptor of the chain */
-        next = q9_getle32(fd, OS9K_LINK_NEXT);
-        if (!next || next == fd_lsn) break;
-        if (next >= volume.blocks || ++chain >= volume.blocks) return Q9_ERR_PARAM;
-        last = next;
-        err = sec_read(pd->com.dev, last, fd);
+        if (++chain > volume.blocks) return Q9_ERR_PARAM;
+        err = os9k_next_fd(pd, fd_lsn, &last, fd);
+        if (err == Q9_ERR_EOF) break;
         if (err != Q9_ERR_OK) return err;
-        if (q9_getle32(fd, 0U) != 0xfdb0b0fdU) return Q9_ERR_PARAM;
     }
     for (i = 0U; i < Q9RBF_SEC_SIZE; ++i) old_fd[i] = fd[i];
     for (i = 0U; i < OS9K_SEGMENTS; ++i) {
@@ -171,16 +162,16 @@ static uint32_t os9k_append_block(Q9RBFX_PathDesc *pd, uint32_t fd_lsn, uint32_t
     }
     if (previous != 0xffffffffU) {
         uint32_t off = 48U + previous * 8U;
-        uint32_t start = q9_getle32(fd, off), count = q9_getle32(fd, off + 4U);
+        uint32_t start = q9_rbf_u32(os9k_format(pd), fd + off), count = q9_rbf_u32(os9k_format(pd), fd + off + 4U);
         if (start + count == lsn && count != 0xffffffffU) {
-            q9_putle32(fd, off + 4U, count + 1U);
+            q9_rbf_put32(os9k_format(pd), fd + off + 4U, count + 1U);
             slot = 0xfffffffeU;                         /* merged, no new slot */
         }
     }
     if (slot != 0xffffffffU) {                          /* room in the last descriptor */
         if (slot != 0xfffffffeU) {
-            q9_putle32(fd, 48U + slot * 8U, lsn);
-            q9_putle32(fd, 52U + slot * 8U, 1U);
+            q9_rbf_put32(os9k_format(pd), fd + 48U + slot * 8U, lsn);
+            q9_rbf_put32(os9k_format(pd), fd + 52U + slot * 8U, 1U);
         }
         err = os9k_store_fd(pd, last, fd);
         if (err == Q9_ERR_OK) *out = lsn;
@@ -193,19 +184,19 @@ static uint32_t os9k_append_block(Q9RBFX_PathDesc *pd, uint32_t fd_lsn, uint32_t
         return err;
     }
     zero_mem(ext, sizeof(ext));
-    q9_putle32(ext, 0U, 0xfdb0b0fdU);
-    q9_putle32(ext, 48U, lsn);
-    q9_putle32(ext, 52U, 1U);
-    q9_putle32(ext, OS9K_LINK_PREV, last);
-    q9_putle32(ext, OS9K_LINK_NEXT, fd_lsn);
+    q9_rbf_put32(os9k_format(pd), ext, 0xfdb0b0fdU);
+    q9_rbf_put32(os9k_format(pd), ext + 48U, lsn);
+    q9_rbf_put32(os9k_format(pd), ext + 52U, 1U);
+    q9_rbf_put32(os9k_format(pd), ext + OS9K_LINK_PREV, last);
+    q9_rbf_put32(os9k_format(pd), ext + OS9K_LINK_NEXT, fd_lsn);
     err = os9k_store_fd(pd, ext_lsn, ext);
     if (err != Q9_ERR_OK) {                                /* nothing refers to either block yet */
         (void)os9k_bitmap_change(pd, ext_lsn, 0);
         (void)os9k_bitmap_change(pd, lsn, 0);
         return err;
     }
-    q9_putle32(fd, OS9K_LINK_NEXT, ext_lsn);
-    if (last == fd_lsn) q9_putle32(fd, OS9K_LINK_PREV, ext_lsn);
+    q9_rbf_put32(os9k_format(pd), fd + OS9K_LINK_NEXT, ext_lsn);
+    if (last == fd_lsn) q9_rbf_put32(os9k_format(pd), fd + OS9K_LINK_PREV, ext_lsn);
     err = os9k_store_fd(pd, last, fd);
     if (err != Q9_ERR_OK) {
         uint8_t check[Q9RBF_SEC_SIZE];
@@ -221,7 +212,7 @@ static uint32_t os9k_append_block(Q9RBFX_PathDesc *pd, uint32_t fd_lsn, uint32_t
     if (last != fd_lsn) {                               /* back link of the root */
         err = sec_read(pd->com.dev, fd_lsn, fd);
         if (err != Q9_ERR_OK) return err;
-        q9_putle32(fd, OS9K_LINK_PREV, ext_lsn);
+        q9_rbf_put32(os9k_format(pd), fd + OS9K_LINK_PREV, ext_lsn);
         err = os9k_store_fd(pd, fd_lsn, fd);
         if (err != Q9_ERR_OK) return err;                  /* chain complete; only link_prev is stale */
     }
@@ -248,9 +239,9 @@ static uint32_t os9k_expand_inline(Q9RBFX_PathDesc *pd, uint32_t fd_lsn,
         return err;
     }
     for (i = 48U; i < Q9RBF_SEC_SIZE - 8U; ++i) fd[i] = 0U;
-    q9_putle32(fd, 8U, q9_getle32(fd, 8U) & ~0x10000U);
-    q9_putle32(fd, 48U, block);
-    q9_putle32(fd, 52U, 1U);
+    q9_rbf_put32(os9k_format(pd), fd + 8U, q9_rbf_u32(os9k_format(pd), fd + 8U) & ~0x10000U);
+    q9_rbf_put32(os9k_format(pd), fd + 48U, block);
+    q9_rbf_put32(os9k_format(pd), fd + 52U, 1U);
     err = os9k_store_fd(pd, fd_lsn, fd);
     if (err != Q9_ERR_OK && sec_read(pd->com.dev, fd_lsn, data) == Q9_ERR_OK) {
         for (i = 0U; i < Q9RBF_SEC_SIZE && data[i] == old_fd[i]; ++i) {}
@@ -274,14 +265,14 @@ static uint32_t os9k_write_at(Q9RBFX_PathDesc *pd, uint32_t fd_lsn, uint32_t pos
     err = sec_read(pd->com.dev, fd_lsn, fd);
     if (err != Q9_ERR_OK) return err;
     if (q9_rbf_decode_fd(&volume, fd, sizeof(fd), &info)) return Q9_ERR_PARAM;
-    next = q9_getle32(fd, OS9K_LINK_NEXT);
-    if (info.inline_data && next != 0U && next != fd_lsn) return Q9_ERR_PARAM;
+    next = q9_rbf_u32(os9k_format(pd), fd + OS9K_LINK_NEXT);
+    if (info.inline_data && next != fd_lsn) return Q9_ERR_PARAM;
     if (pos > info.size) return Q9_ERR_PARAM;
     if (info.inline_data) {
         uint32_t i;
         if (pos + count <= Q9RBF_SEC_SIZE - 56U) {
             for (i = 0U; i < count; ++i) fd[48U + pos + i] = src[i];
-            if (pos + count > info.size) q9_putle32(fd, 20U, pos + count);
+            if (pos + count > info.size) q9_rbf_put32(os9k_format(pd), fd + 20U, pos + count);
             if (!count) return Q9_ERR_OK;
             err = os9k_store_fd(pd, fd_lsn, fd);
             if (err == Q9_ERR_OK) *actual = count;
@@ -307,7 +298,7 @@ static uint32_t os9k_write_at(Q9RBFX_PathDesc *pd, uint32_t fd_lsn, uint32_t pos
         if (pos + done > info.size) {
             err = sec_read(pd->com.dev, fd_lsn, fd);
             if (err != Q9_ERR_OK) { *actual = done; return err; }
-            q9_putle32(fd, 20U, pos + done);
+            q9_rbf_put32(os9k_format(pd), fd + 20U, pos + done);
             err = os9k_store_fd(pd, fd_lsn, fd);
             if (err != Q9_ERR_OK) { *actual = done; return err; }
             info.size = pos + done;
@@ -352,7 +343,7 @@ static uint32_t os9k_dir_insert(Q9RBFX_PathDesc *pd, uint32_t parent,
     if (slot == 0xffffffffU) slot = info.size;
     zero_mem(entry, sizeof(entry));
     for (i = 0U; i < len; ++i) entry[i] = (uint8_t)name[i];
-    q9_putle32(entry, 60U, child);
+    q9_rbf_put32(os9k_format(pd), entry + 60U, child);
     err = os9k_write_at(pd, parent, slot, entry, sizeof(entry), &actual);
     if (err != Q9_ERR_OK) return err;
     return actual == sizeof(entry) ? Q9_ERR_OK : Q9_ERR_PARAM;
@@ -369,6 +360,9 @@ static uint32_t os9k_dir_insert(Q9RBFX_PathDesc *pd, uint32_t parent,
 #define OS9K_FD_MTIME       32U         /* u32 fd_mtime: last modification */
 #define OS9K_FD_UTIME       36U         /* u32 fd_utime: last change of data or descriptor */
 
+#define OS9K_FD_REV         44U         /* u16 edition of the creating file manager */
+#define OS9K_EDITION        1U
+
 #define OS9K_EPOCH_1980     315532800U  /* seconds from 1970-01-01 to 1980-01-01 */
 
 /* Current system time (Q$Time, seconds since 1970) in the epoch of the volume (rid_flags: 1970,
@@ -383,7 +377,7 @@ static uint32_t os9k_now(const Q9RBFX_PathDesc *pd)
     q9_putle32(b, Q9_PB_PARAM_SIZE, Q9X_PB_MAXSIZE);
     if (q9rbfx_kcall(b) != Q9_ERR_OK) return 0U;
     now = q9_getle32(b, Q9X_TIME_SECONDS);
-    if (pd->disk_format != 2U) return now;
+    if (!(pd->disk_format & OS9K_TIME80)) return now;
     return now > OS9K_EPOCH_1980 ? now - OS9K_EPOCH_1980 : 0U;
 }
 
@@ -397,10 +391,12 @@ static uint32_t os9k_touch(Q9RBFX_PathDesc *pd, uint32_t fd_lsn)
     if (!now) return Q9_ERR_OK;
     err = sec_read(pd->com.dev, fd_lsn, fd);
     if (err != Q9_ERR_OK) return err;
-    if (q9_getle32(fd, 0U) != 0xfdb0b0fdU) return Q9_ERR_PARAM;
-    if (q9_getle32(fd, OS9K_FD_MTIME) == now && q9_getle32(fd, OS9K_FD_UTIME) == now) return Q9_ERR_OK;
-    q9_putle32(fd, OS9K_FD_MTIME, now);
-    q9_putle32(fd, OS9K_FD_UTIME, now);
+    q9_rbf_volume volume = os9k_volume(pd);
+    if (q9_rbf_check_descriptor(&volume, fd, sizeof(fd))) return Q9_ERR_PARAM;
+    if (q9_rbf_u32(volume.format, fd + OS9K_FD_MTIME) == now &&
+        q9_rbf_u32(volume.format, fd + OS9K_FD_UTIME) == now) return Q9_ERR_OK;
+    q9_rbf_put32(os9k_format(pd), fd + OS9K_FD_MTIME, now);
+    q9_rbf_put32(os9k_format(pd), fd + OS9K_FD_UTIME, now);
     return os9k_store_fd(pd, fd_lsn, fd);
 }
 
@@ -435,9 +431,12 @@ static uint32_t os9k_links(Q9RBFX_PathDesc *pd, uint32_t fd_lsn, int delta)
     uint8_t fd[Q9RBF_SEC_SIZE];
     uint32_t links, err = sec_read(pd->com.dev, fd_lsn, fd);
     if (err != Q9_ERR_OK) return err;
-    links = q9_getle16(fd, 18U);
+    q9_rbf_volume volume = os9k_volume(pd);
+    if (q9_rbf_check_descriptor(&volume, fd, sizeof(fd))) return Q9_ERR_PARAM;
+    links = q9_rbf_u16(volume.format, fd + 18U);
+    if (delta > 0 && links == 0xffffU) return Q9_ERR_PARAM;
     if (delta < 0 && links == 0U) return Q9_ERR_PARAM;
-    q9_putle16(fd, 18U, (uint16_t)(links + (uint32_t)delta));
+    q9_rbf_put16(os9k_format(pd), fd + 18U, (uint16_t)(links + (uint32_t)delta));
     return os9k_store_fd(pd, fd_lsn, fd);
 }
 
@@ -450,27 +449,28 @@ static uint32_t os9k_new_fd(Q9RBFX_PathDesc *pd, int is_dir, uint32_t parent, ui
     uint32_t lsn, err = os9k_alloc(pd, &lsn);
     if (err != Q9_ERR_OK) return err;
     zero_mem(fd, sizeof(fd));
-    q9_putle32(fd, 0U, 0xfdb0b0fdU);
-    q9_putle32(fd, 8U, OS9K_FD_SMALL | OS9K_FD_PERMS | (is_dir ? OS9K_FD_DIRECTORY : 0U));
-    q9_putle16(fd, 18U, is_dir ? 2U : 1U);
-    q9_putle16(fd, OS9K_FD_GROUP, pd->com.owner.gu.group);
-    q9_putle16(fd, OS9K_FD_OWNER, pd->com.owner.gu.user);
+    q9_rbf_put32(os9k_format(pd), fd, 0xfdb0b0fdU);
+    q9_rbf_put32(os9k_format(pd), fd + 8U, OS9K_FD_SMALL | OS9K_FD_PERMS | (is_dir ? OS9K_FD_DIRECTORY : 0U));
+    q9_rbf_put16(os9k_format(pd), fd + 18U, is_dir ? 2U : 1U);
+    q9_rbf_put16(os9k_format(pd), fd + OS9K_FD_REV, OS9K_EDITION);
+    q9_rbf_put16(os9k_format(pd), fd + OS9K_FD_GROUP, pd->com.owner.gu.group);
+    q9_rbf_put16(os9k_format(pd), fd + OS9K_FD_OWNER, pd->com.owner.gu.user);
     {
         uint32_t now = os9k_now(pd);
-        q9_putle32(fd, OS9K_FD_CTIME, now);
-        q9_putle32(fd, OS9K_FD_ATIME, now);
-        q9_putle32(fd, OS9K_FD_MTIME, now);
-        q9_putle32(fd, OS9K_FD_UTIME, now);
+        q9_rbf_put32(os9k_format(pd), fd + OS9K_FD_CTIME, now);
+        q9_rbf_put32(os9k_format(pd), fd + OS9K_FD_ATIME, now);
+        q9_rbf_put32(os9k_format(pd), fd + OS9K_FD_MTIME, now);
+        q9_rbf_put32(os9k_format(pd), fd + OS9K_FD_UTIME, now);
     }
     if (is_dir) {
         fd[48U] = '.'; fd[49U] = '.';
-        q9_putle32(fd, 48U + 60U, parent);
+        q9_rbf_put32(os9k_format(pd), fd + 48U + 60U, parent);
         fd[112U] = '.';
-        q9_putle32(fd, 112U + 60U, lsn);
-        q9_putle32(fd, 20U, 128U);
+        q9_rbf_put32(os9k_format(pd), fd + 112U + 60U, lsn);
+        q9_rbf_put32(os9k_format(pd), fd + 20U, 128U);
     }
-    q9_putle32(fd, Q9RBF_SEC_SIZE - 8U, lsn);       /* link_prev: only descriptor block */
-    q9_putle32(fd, Q9RBF_SEC_SIZE - 4U, lsn);       /* link_next */
+    q9_rbf_put32(os9k_format(pd), fd + Q9RBF_SEC_SIZE - 8U, lsn);       /* link_prev: only descriptor block */
+    q9_rbf_put32(os9k_format(pd), fd + Q9RBF_SEC_SIZE - 4U, lsn);       /* link_next */
     err = os9k_store_fd(pd, lsn, fd);
     if (err != Q9_ERR_OK) {
         (void)os9k_bitmap_change(pd, lsn, 0);
@@ -480,8 +480,8 @@ static uint32_t os9k_new_fd(Q9RBFX_PathDesc *pd, int is_dir, uint32_t parent, ui
     return Q9_ERR_OK;
 }
 
-/* Give the data blocks and descriptor blocks of a file back to the bitmap. */
-static uint32_t os9k_free_file(Q9RBFX_PathDesc *pd, uint32_t fd_lsn)
+/* Check the complete chain before unlinking, then walk it again to release blocks. */
+static uint32_t os9k_file_blocks(Q9RBFX_PathDesc *pd, uint32_t fd_lsn, int release)
 {
     q9_rbf_volume volume = os9k_volume(pd);
     q9_rbf_fd info;
@@ -491,20 +491,25 @@ static uint32_t os9k_free_file(Q9RBFX_PathDesc *pd, uint32_t fd_lsn)
     if (err != Q9_ERR_OK) return err;
     if (q9_rbf_decode_fd(&volume, fd, sizeof(fd), &info)) return Q9_ERR_PARAM;
     for (;;) {
-        uint32_t next = q9_getle32(fd, Q9RBF_SEC_SIZE - 4U);
         if (!info.inline_data) {
-            for (i = 0U; i < (Q9RBF_SEC_SIZE - 56U) / 8U; ++i) {
+            for (i = 0U; i < OS9K_SEGMENTS; ++i) {
                 uint32_t start, count;
                 if (q9_rbf_decode_segment(&volume, fd, sizeof(fd), i, &start, &count)) return Q9_ERR_PARAM;
                 if (!count) break;
-                for (k = 0U; k < count; ++k) (void)os9k_bitmap_change(pd, start + k, 0);
+                if (!release) continue;
+                for (k = 0U; k < count; ++k) {
+                    err = os9k_bitmap_change(pd, start + k, 0);
+                    if (err != Q9_ERR_OK) return err;
+                }
             }
+        } else if (q9_rbf_u32(volume.format, fd + OS9K_LINK_NEXT) != fd_lsn) return Q9_ERR_PARAM;
+        if (release) {
+            err = os9k_bitmap_change(pd, current, 0);
+            if (err != Q9_ERR_OK) return err;
         }
-        (void)os9k_bitmap_change(pd, current, 0);
-        if (!next || next == fd_lsn) return Q9_ERR_OK;
-        if (next >= volume.blocks || ++chain >= volume.blocks) return Q9_ERR_PARAM;
-        current = next;
-        err = sec_read(pd->com.dev, current, fd);
+        if (++chain > volume.blocks) return Q9_ERR_PARAM;
+        err = os9k_next_fd(pd, fd_lsn, &current, fd);
+        if (err == Q9_ERR_EOF) return Q9_ERR_OK;
         if (err != Q9_ERR_OK) return err;
     }
 }
@@ -557,16 +562,20 @@ static uint32_t os9k_delete(Q9RBFX_PathDesc *pd, uint32_t parent, const char *le
                 return Q9_ERR_DNE;
         }
     }
+    if (info.directory || info.links <= 1U) {
+        err = os9k_file_blocks(pd, child, 0);
+        if (err != Q9_ERR_OK) return err;
+    }
     zero_mem(entry, sizeof(entry));
     err = os9k_write_at(pd, parent, where, entry, sizeof(entry), &actual);
     if (err != Q9_ERR_OK) return err;
     (void)os9k_touch(pd, parent);
     if (info.directory) {
         (void)os9k_links(pd, parent, -1);
-        return os9k_free_file(pd, child);
+        return os9k_file_blocks(pd, child, 1);
     }
     if (info.links > 1U) return os9k_links(pd, child, -1);   /* other hard links remain */
-    return os9k_free_file(pd, child);
+    return os9k_file_blocks(pd, child, 1);
 }
 
 /* SS_Size on an open file. Shrinking only sets the size, as on classic volumes: the blocks stay
@@ -586,7 +595,7 @@ static uint32_t os9k_set_size(Q9RBFX_PathDesc *pd, uint32_t size)
         if (size == info.size) return Q9_ERR_OK;
         if (info.inline_data)                           /* no stale bytes in the descriptor */
             for (i = 48U + size; i < 48U + info.size; ++i) fd[i] = 0U;
-        q9_putle32(fd, 20U, size);
+        q9_rbf_put32(os9k_format(pd), fd + 20U, size);
         err = os9k_store_fd(pd, pd->fd_lsn, fd);
         if (err != Q9_ERR_OK) return err;
         pd->file_size = size;
@@ -627,7 +636,7 @@ static uint32_t os9k_rename(Q9RBFX_PathDesc *pd, const uint8_t *names)
     if (err != Q9_ERR_OK && err != Q9_ERR_PNNF) return err;
     zero_mem(entry, sizeof(entry));
     for (i = 0U; i < len[1]; ++i) entry[i] = names[64U + i];
-    q9_putle32(entry, 60U, child);
+    q9_rbf_put32(os9k_format(pd), entry + 60U, child);
     err = os9k_write_at(pd, pd->fd_lsn, where, entry, sizeof(entry), &actual);
     if (err != Q9_ERR_OK) return err;
     if (actual != sizeof(entry)) return Q9_ERR_PARAM;

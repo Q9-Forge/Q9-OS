@@ -22,4 +22,4 @@ path options that programs read with `SS_Opt`. The driver interface and the disk
 
 Test: `manager/tests/run_io_chain_test.sh` (emulator, together with scf and the drivers).
 
-The 32-bit manager also recognizes OS-9000 RBF with 512-byte blocks: it reads, creates, writes, renames and deletes files and directories there (SetStat: SS_Size and SS_Rename). Directory entries keep their native 64-byte format, which Q9-Tools `dir` supports. The 68k manager refuses OS-9000 volumes with error 249 (bad type). Details and host tests: [common/README.md](common/README.md).
+The 32-bit manager also recognizes little- and big-endian OS-9000 RBF with 512-byte blocks: it reads, creates, writes, renames and deletes files and directories there (SetStat: SS_Size and SS_Rename). Directory entries keep their native 64-byte format, which Q9-Tools `dir` supports. The 68k manager refuses OS-9000 volumes with error 249 (bad type). Details and host tests: [common/README.md](common/README.md).
