@@ -320,7 +320,8 @@ q9wm benutzt das Tastaturgerät nur über einen Systempfad und öffentliche I/O-
 Treiber ruft es nicht direkt auf.
 
 1. Ist ein Tastaturgerät angehängt: als abgehängt markieren (`$1CE` = -1) und seinen Pfad
-   schließen.
+   schließen. Mit `cA0` = 0 hängt q9wm nur ab, weckt den Leser (er endet, Abschnitt 10) und
+   kehrt zurück.
 2. Das neue Gerät im Update-Modus öffnen (`Q$Open` im Systemzustand liefert eine
    Systempfadnummer; sie kommt nach `$1CE`).
 3. Pfadoptionen des Tastaturpfads (`QSS_Opt`): Echo, Großschreibung, Auto-LF, Nullbytes,

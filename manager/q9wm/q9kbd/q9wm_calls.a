@@ -1,0 +1,104 @@
+*--------------------------------------------------------------------------------------------------
+* File:         q9wm_calls.a
+*
+* Description:  I/O calls with full register blocks for the programs around q9wm (q9kbd and the
+*               tests): GetStat and SetStat with D2/D3, ReadLn and WritLn. The C library passes
+*               only a parameter block in A0.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-12-15| 0.10| Initial version                                                          | cla
+*---------+-----+--------------------------------------------------------------------------+------
+*
+* C prototype: int32_t wm_<call>(uint32_t *r), r = D0, D1, D2, D3, A0 (register convention:
+* argument in D0, result in D0, every other register kept).
+
+        psect   q9wm_calls,0,0,0,0,0
+
+*--------------------------------------------------------------------------------------------------
+* Function:     wm_getstt
+* Description:  Q$GetStt with a register block.
+* Parameter:    D0 = address of the block D0, D1, D2, D3, A0
+* Return:       D0 = 0 with the block updated, or the error number
+*--------------------------------------------------------------------------------------------------
+wm_getstt:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        movea.l d0,a3
+        movem.l (a3),d0-d3/a0
+        trap    #0
+        dc.w    $008D
+        bra     WmCallDone
+
+*--------------------------------------------------------------------------------------------------
+* Function:     wm_setstt
+* Description:  Q$SetStt with a register block.
+* Parameter:    D0 = address of the block D0, D1, D2, D3, A0
+* Return:       D0 = 0 with the block updated, or the error number
+*--------------------------------------------------------------------------------------------------
+wm_setstt:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        movea.l d0,a3
+        movem.l (a3),d0-d3/a0
+        trap    #0
+        dc.w    $008E
+        bra     WmCallDone
+
+*--------------------------------------------------------------------------------------------------
+* Function:     wm_readln
+* Description:  Q$ReadLn with a register block.
+* Parameter:    D0 = address of the block D0, D1, D2, D3, A0
+* Return:       D0 = 0 with the block updated, or the error number
+*--------------------------------------------------------------------------------------------------
+wm_readln:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        movea.l d0,a3
+        movem.l (a3),d0-d3/a0
+        trap    #0
+        dc.w    $008B
+        bra     WmCallDone
+
+*--------------------------------------------------------------------------------------------------
+* Function:     wm_writln
+* Description:  Q$WritLn with a register block.
+* Parameter:    D0 = address of the block D0, D1, D2, D3, A0
+* Return:       D0 = 0 with the block updated, or the error number
+*--------------------------------------------------------------------------------------------------
+wm_writln:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        movea.l d0,a3
+        movem.l (a3),d0-d3/a0
+        trap    #0
+        dc.w    $008C
+        bra     WmCallDone
+
+*--------------------------------------------------------------------------------------------------
+* Function:     WmCallDone
+* Description:  Common end: on success the registers go back into the block. movea keeps the
+*               flags of the call.
+* Parameter:    (sp) = address of the block, below it the saved registers
+* Return:       D0 = 0 or the error number
+*--------------------------------------------------------------------------------------------------
+WmCallDone:
+        movea.l (sp)+,a3
+        bcs     WmCallErr
+        movem.l d0-d3/a0,(a3)
+        moveq   #0,d0
+        bra     WmCallOut
+WmCallErr:
+        moveq   #0,d0
+        move.w  d1,d0
+WmCallOut:
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+        endsect

@@ -313,7 +313,8 @@ focus mode (< 0 fixed on, 0 off, > 0 on); `$212`/`$213` become `$FFFF`, `$0000` 
 q9wm uses the keyboard device only through a system path and public I/O calls; it does not
 call its driver directly.
 
-1. If a keyboard device is attached: mark it detached (`$1CE` = -1) and close its path.
+1. If a keyboard device is attached: mark it detached (`$1CE` = -1) and close its path. With
+   `cA0` = 0 q9wm only detaches, wakes the reader (it ends, section 10) and returns.
 2. Open the new device in update mode (`Q$Open` in system state gives a system path number,
    stored at `$1CE`).
 3. Path options of the keyboard path (`QSS_Opt`): echo, upper case, auto line feed, nulls, page

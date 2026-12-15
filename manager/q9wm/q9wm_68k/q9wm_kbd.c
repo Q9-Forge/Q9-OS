@@ -133,10 +133,26 @@ static void handle_key(uint32_t stat, uint32_t ch)
 }
 
 //-------------------------------------------------------------------------------------------------
+// Function:     wake_reader
+// Description:  Wake the keyboard reader, so that it sees a new or detached keyboard device.
+// Parameter:    uint32_t stat                    device static storage
+// Return:       -
+//-------------------------------------------------------------------------------------------------
+static void wake_reader(uint32_t stat)
+{
+    uint32_t rd;
+
+    rd = gs_reader(stat);
+    if (rd != 0) {
+        wm_send(W(rd + P_ID), Q9_SIG_WAKE);
+    }
+}
+
+//-------------------------------------------------------------------------------------------------
 // Function:     kbd_setkey
-// Description:  SetStat QSS_SetKey: attach a keyboard device (spec 8.2).
-// Parameter:    struct wm_ctx *c                 call context (cA0 = device name, cD2 = switch
-//                                                character, cD3 = focus mode)
+// Description:  SetStat QSS_SetKey: attach a keyboard device (spec 8.2); cA0 = 0 only detaches.
+// Parameter:    struct wm_ctx *c                 call context (cA0 = device name or 0, cD2 =
+//                                                switch character, cD3 = focus mode)
 //               uint32_t stat                    device static storage
 // Return:       int32_t                          0 or error code
 //-------------------------------------------------------------------------------------------------
@@ -144,8 +160,8 @@ int32_t kbd_setkey(struct wm_ctx *c, uint32_t stat)
 {
     uint32_t path;
     uint32_t table;
+    uint32_t opt;
     uint32_t r[K_REGS];
-    uint8_t opt[OPT_BLOCK];
     int16_t mode;
     int32_t e;
 
@@ -165,6 +181,10 @@ int32_t kbd_setkey(struct wm_ctx *c, uint32_t stat)
         r[K_D0] = path;
         q9wm_k_close(r);
     }
+    if (L(c->regs + R_A0) == 0) {
+        wake_reader(stat);
+        return 0;
+    }
 
     r[K_D0] = MODE_UPDATE;
     r[K_A0] = L(c->regs + R_A0);
@@ -174,19 +194,29 @@ int32_t kbd_setkey(struct wm_ctx *c, uint32_t stat)
     }
     path = r[K_D0] & 0xFFFF;
 
-    e = path_call(path, SS_OPT, 0, (uint32_t)opt, 0, 0);
+    // The option block is not put on the system stack: the calls below already nest a second
+    // I/O call into this one.
+    r[K_D0] = OPT_BLOCK;
+    e = q9wm_k_srqmem(r);
     if (e == 0) {
-        opt[OPT_UPC] = 0;
-        opt[OPT_EKO] = 0;
-        opt[OPT_ALF] = 0;
-        opt[OPT_NUL] = 0;
-        opt[OPT_PAU] = 0;
-        opt[OPT_PSC] = 0;
-        opt[OPT_INT] = 0;
-        opt[OPT_QUT] = 0;
-        opt[OPT_XON] = 0;
-        opt[OPT_XOFF] = 0;
-        e = path_call(path, SS_OPT, 0, (uint32_t)opt, 1, 0);
+        opt = r[K_A2];
+        e = path_call(path, SS_OPT, 0, opt, 0, 0);
+        if (e == 0) {
+            B(opt + OPT_UPC) = 0;
+            B(opt + OPT_EKO) = 0;
+            B(opt + OPT_ALF) = 0;
+            B(opt + OPT_NUL) = 0;
+            B(opt + OPT_PAU) = 0;
+            B(opt + OPT_PSC) = 0;
+            B(opt + OPT_INT) = 0;
+            B(opt + OPT_QUT) = 0;
+            B(opt + OPT_XON) = 0;
+            B(opt + OPT_XOFF) = 0;
+            e = path_call(path, SS_OPT, 0, opt, 1, 0);
+        }
+        r[K_D0] = OPT_BLOCK;
+        r[K_A2] = opt;
+        q9wm_k_srtmem(r);
     }
     if (e != 0) {
         r[K_D0] = path;
@@ -199,9 +229,7 @@ int32_t kbd_setkey(struct wm_ctx *c, uint32_t stat)
     if (path_call(path, SS_KBDLNK, gs_focus_addr(stat), 0, 1, &table) == 0) {
         gs_set_fkeys(stat, table);
     }
-    if (gs_reader(stat) != 0) {
-        wm_send(W(gs_reader(stat) + P_ID), Q9_SIG_WAKE);
-    }
+    wake_reader(stat);
     return 0;
 }
 
