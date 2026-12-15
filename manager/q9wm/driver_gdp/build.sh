@@ -19,7 +19,7 @@ QDEFS=${QDEFS:-$Q9SDK/Q9/68K/DEFS/QCC}
 OUT=${OUT:-$here/build}
 mkdir -p "$OUT"
 
-"$Q9CMDS/qcpp" -I"$QDEFS" -I"$here" "$here/q9gdp.c" "$OUT/q9gdp.i"
+"$Q9CMDS/qcpp" -I"$QDEFS" -I"$here" -I"$here/../include" "$here/q9gdp.c" "$OUT/q9gdp.i"
 "$Q9CMDS/qcir" "@$OUT/q9gdp.i" > "$OUT/q9gdp.ir"
 "$Q9CMDS/qir68k" "$OUT/q9gdp.ir" "$OUT/q9gdp.s68" -native -part
 "$Q9CMDS/qo68k" "$OUT/q9gdp.s68" "$OUT/q9gdp_o.s68"
