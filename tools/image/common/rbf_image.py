@@ -117,13 +117,15 @@ class RbfImage:
         self._add_dir_entry(parent_fd, name, fd_lsn)
         return fd_lsn
 
-    def add_file(self, parent_fd: int, name: str, content: bytes, att: int = 0x3F, data_lsn: int = None) -> int:
+    def add_file(self, parent_fd: int, name: str, content: bytes, att: int = 0x3F,
+                 data_lsn: int = None, *, reserve_bytes: int = 0) -> int:
+        """Reserve at least reserve_bytes while recording the actual file length."""
         fd_lsn = self._alloc_sector()
         fd = bytearray(SEC_SIZE)
         fd[0] = att
         fd[8] = 1
         struct.pack_into(">I", fd, 0x09, len(content))
-        nsecs = (len(content) + SEC_SIZE - 1) // SEC_SIZE
+        nsecs = (max(len(content), reserve_bytes) + SEC_SIZE - 1) // SEC_SIZE
         if nsecs > 0:
             if data_lsn is None:
                 sectors = [self._alloc_sector() for _ in range(nsecs)]

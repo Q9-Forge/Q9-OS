@@ -30,10 +30,12 @@ static void reset(void)
 }
 static uint32_t write_sector(void *context,uint32_t lba,const uint8_t *data)
 {
-    if(lba>=8064 || !data || !context)return 0xe1;
+    if(lba>=Q9E_SECTORS || !data || !context)return 0xe1;
+    /* Neither a stale path nor a second update may erase executing code. */
+    if(lba-Q9E_HANDOFF->boot_lsn<Q9E_BANK_SIZE/512U)return 0xd6;
     struct state *state=context;
-    uint32_t address=0x10000U+(lba/8)*4096;
-    const uint8_t *mapped=(const void *)(uintptr_t)(address+0x3f3f0000U);
+    uint32_t address=Q9E_VOLUME_OFFSET+(lba/8)*4096;
+    const uint8_t *mapped=(const void *)(uintptr_t)(Q9E_VOLUME_BASE+address-Q9E_VOLUME_OFFSET);
     uint8_t *copy=(void *)state->erase_block;
     uint32_t ps;__asm__ volatile("rsil %0, 15":"=a"(ps)::"memory");
     unsigned offset=(lba%8)*512;int changed=0;

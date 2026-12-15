@@ -2,6 +2,7 @@
 import sys,os,subprocess,struct,json
 from relocations import relocation_table
 from pathlib import Path
+from flash_layout import VOLUME_BASE, SECTORS
 from sync_config import COMMAND_ORIGIN, COMMAND_LIMIT, BLOCK_SIZE
 from build import ROOT,HERE,OUT,CC,FLAGS,run
 TOOLS=Path(os.environ.get('Q9_TOOLS_ROOT', ROOT.parent/'Q9-Tools')).resolve()
@@ -118,9 +119,9 @@ block_bytes=48
 build('rbesp32',[ROOT/'driver/block/common/block_adapter.c',ROOT/'driver/block/mapped/mapped.c',
                  HERE/'ramflash.c'],kind=14,data=block_bytes,
       extra=['-Dq9_block_init=mod_entry','-DQ9_BLOCK_BIND=q9_mapped_bind',f'-DQ9_BLOCK_BYTES={block_bytes}',
-             '-DQ9_MAPPED_SECTORS=8064','-DQ9_MAPPED_BASE=0x3f400000','-DQ9_MAPPED_COMMIT=flash_commit'])
+             f'-DQ9_MAPPED_SECTORS={SECTORS}',f'-DQ9_MAPPED_BASE={VOLUME_BASE}','-DQ9_MAPPED_COMMIT=flash_commit'])
 flash_name='f0'
-build(flash_name,[ROOT/'tools/image/common/desc_dd.S'],config=True,extra=[f'-DQ9_DD_NAME="{flash_name}"','-DQ9_DD_PORT=0x3f400000','-DQ9_DD_DRIVER="rbesp32"'])
+build(flash_name,[ROOT/'tools/image/common/desc_dd.S'],config=True,extra=[f'-DQ9_DD_NAME="{flash_name}"',f'-DQ9_DD_PORT={VOLUME_BASE}','-DQ9_DD_DRIVER="rbesp32"'])
 build('pipeman',[ROOT/'manager/pipe/pipe_esp32/entry.c',ROOT/'manager/pipe/pipe_common/q9pipe.c',ROOT/'manager/pipe/pipe_common/pipe.c',ROOT/'kernel/core/q9k_string.c'],kind=13,data=2560,extra=['-I'+str(ROOT/'manager/pipe/pipe_common')])
 build('pipe',[ROOT/'tools/image/common/desc_pipe.S'],config=True)
 # Only sysgo resides in Q9Boot; the shell and session programs load from disk.
@@ -149,7 +150,7 @@ build('runtimecheck',[ROOT/'lib/q9rt/esp32/tools_entry.S',SYSCALL,ROOT/'lib/q9rt
 shared = esp32_programs()
 for name,data,flags in [
  ('reboot',256,['-DQ9_PARAMBLOCK',f"-DQ9_POWER_OPERATION={power_operations()['reboot']}"]),
- ('ddsync',2*COMMAND_LIMIT+4100,['-DQ9_SYNC_FIXED_BOOT',f'-DQ9_SYNC_LIMIT={COMMAND_LIMIT}',f'-DQ9_SYNC_BLOCK={BLOCK_SIZE}']),
+ ('ddsync',2*COMMAND_LIMIT+4100,['-DQ9_SYNC_FIXED_BOOT','-DQ9_SYNC_BOOT_ADAPTER="boot_update.h"',f'-DQ9_SYNC_LIMIT={COMMAND_LIMIT}',f'-DQ9_SYNC_BLOCK={BLOCK_SIZE}']),
 ]:
  build(name,[ROOT/'lib/q9rt/esp32/entry.S',SYSCALL,ROOT/'lib/q9rt/q9rt.c',TOOLS/shared[name]],
        data=data,stack=8192,extra=['-I'+str(ROOT/'lib/q9rt'),*flags])

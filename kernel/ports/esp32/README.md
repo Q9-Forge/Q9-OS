@@ -48,10 +48,10 @@ process tests. QEMU additionally covers malformed relocation tables and
 rejection of missing/corrupt Q9Boot or platform modules. `porttest` checks that a
 CPU-bound child can be preempted, killed, and reaped, plus child exit status.
 
-## Update installed commands
+## Update commands and Q9Boot
 
-Install a full image containing the reset-capable platform module, `reboot`
-and `ddsync` once. For later command updates, rebuild, close the serial
+Install the dual-bank image once. This replaces the volume, so save any
+files you need before migrating from the original single-bank image. For later command updates, rebuild, close the serial
 terminal and run the sender from the Q9-OS root with the shell idle.
 
 ```sh
@@ -61,8 +61,8 @@ python3 tools/image/ddsync.py esp32 --port /dev/cu.usbserial-0001 --reboot
 
 The sender checks each disk command's module type, name, length and CRC,
 then sends only changed content. `S` means unchanged and `W` means installed
-after readback. The receiver only accepts direct children of `/dd/CMDS`
-up to 24 KiB each. It never prunes other files. If a previous update left
+after readback. Command updates accept direct children of `/dd/CMDS`
+up to 28 KiB each. The sender never prunes other files. If a previous update left
 a matching `.new` or `.old` sibling, inspect it before retrying. Publication
 uses two renames, so avoid disconnecting power while a write is in progress.
 
@@ -70,13 +70,37 @@ Omit `--reboot` to skip the final software reset. Some serial adapters
 reset the board when a connection opens. A running program such as `q9sh`
 continues using its loaded code until restarted.
 
-The loader finds `/f0/Q9Boot` through the RBF root and requires its first
-sector to be 128 (flash offset `0x20000`). Check it with `ident /dd/Q9Boot`.
-Changes to resident modules or the loader require a separate full flash,
-which replaces the volume. Save any files you want to retain first.
+To include a rebuilt resident stream, use the following command. It
+checks the commands first and reboots even if nothing changed.
 
-With `Q9E_QEMU` set, run `python3 kernel/ports/esp32/tests/sync_test.py`
-to exercise the protocol, failed transfers, reset and persistence on a snapshot.
+```sh
+python3 tools/image/ddsync.py esp32 --port /dev/cu.usbserial-0001 --boot
+```
+
+The sender compares `build/Q9Boot` with the kernel and resident modules
+before opening the port. The receiver skips an identical primary. Otherwise
+it streams the bootfile into the inactive extent under `Q9Boot.new`, reusing
+the earlier backup if present. It checks CRC32, every module's parity and
+CRC24, the linked addresses and the running inventory before renaming
+`Q9Boot` to `Q9Boot.old` and publishing `Q9Boot.new` as `Q9Boot`.
+A failed transfer may leave `Q9Boot.new` for the next attempt. Keep both
+reserved files in place. Deleting or copying them can lose their allocation.
+
+At startup, `Q9:P 0080` or `Q9:P 0180` identifies the primary's RBF sector
+in hex. `Q9:B` means the primary was missing or invalid and the loader chose
+`Q9Boot.old`. A subsequent update can repair a damaged primary if both
+extents remain allocated. Run `ident /dd/Q9Boot` or `ident /dd/Q9Boot.old`
+to inspect the streams. There is no watchdog rollback after kernel entry.
+A change to the ROM-loaded bootstrap or the bank layout still requires
+a full flash.
+
+With `Q9E_QEMU` set, run these tests from the repository root.
+
+```sh
+python3 kernel/ports/esp32/tests/sync_test.py
+python3 kernel/ports/esp32/tests/boot_update_test.py
+python3 kernel/ports/esp32/tests/storage_test.py
+```
 
 ## Command sources
 
@@ -169,25 +193,25 @@ part of the kernel.
 
 `/term` is UART0, `/null` is the null device, `/pipe` uses Q9's pipe manager, and
 SYSGo aliases `/dd` to `/f0`. The `f0` descriptor uses Q9's RBF manager
-over a persistent 3.9375 MiB flash volume.
+over a persistent 3.8125 MiB flash volume.
 The kernel writes complete 4 KiB erase blocks from a RAM buffer, preserving
 adjacent sectors, flushing caches and verifying the result. Writes are synchronous;
 there is no 16 KiB overlay limit. This simple backend has no wear leveling or
 power-failure transaction journal.
 
-The root contains `Q9Boot`, `CMDS` and `SYS`. The ROM-loaded bootstrap locates
-`Q9Boot` through the RBF root directory, validates the kernel CRC and enters the
+The root contains two boot extents, `CMDS` and `SYS`. The ROM-loaded bootstrap locates
+`Q9Boot` through the RBF root directory, validates the full module stream and enters the
 kernel entry recorded in its module header. The kernel copies its IRAM code from
 the bootfile before enabling its vectors. All 16 bootstrap modules come from that
 file; utilities in `/dd/CMDS` are absent from the initial module scan and load on
 demand through Q$Load. The loader passes the common versioned RAM block list;
 the kernel no longer supplies a board RAM map.
 
-Q9Boot is a contiguous module stream at flash 0x20000: the kernel followed
-immediately by platform, configuration and device modules, ending with `sysgo`. Boot modules are
-linked consecutively; there are no 64 KiB gaps. `ident /dd/Q9Boot` walks every
-module normally. Q9Boot itself remains linked to this flash address; movable
-command loading does not make the bootfile relocatable.
+Each bootfile has a contiguous, 64 KiB-aligned 128 KiB extent. The
+bootstrap maps the RBF volume linearly at `0x3f430000`. The selected
+extent also maps at `0x3f410000` for data and `0x400e0000` for instructions.
+The MMU preserves the linked addresses of all resident modules when the
+physical file moves. The platform rejects writes to the executing extent.
 
 The loader also reports the instruction-only RAM after the kernel vectors.
 The kernel's instruction allocator consumes that bank separately from byte RAM;
@@ -204,8 +228,8 @@ resumes by updating the saved EPC, restoring saved `a1` and `a2`, and jumping
 to the saved EPC. Other unsupported service slots are disabled in
 `Q9E_FilterServices`. `tmode` rejects unsupported page/delete-echo settings
 instead of reporting success without changing behavior. Flash layout: ROM loader
-at 0x1000 (reserved through 0x10000), RBF volume at 0x10000, Q9Boot extent
-at 0x20000; command files use ordinary RBF allocation. Kernel headers map at 0x3f410000.
+at 0x1000 (reserved through 0x10000), RBF volume at 0x10000, boot extents
+at 0x20000 and 0x40000. Command files use ordinary RBF allocation.
 
 Regression coverage includes a boot-time kernel call0 argument/return test,
 process allocation accounting, Q$Strap fault/resume, crowded module directories,

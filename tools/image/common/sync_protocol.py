@@ -47,12 +47,12 @@ def checked_files(files):
     return files
 
 
-def send_files(link, files, report, progress=None, *, block_size=4096):
+def send_files(link, files, report, progress=None, *, block_size=4096, uncompressed=()):
     """Start at the first header request. Return payload bytes and writes."""
     total = changed = 0
     for name, data in files:
         path = name.encode('ascii')
-        raw = compress(data)
+        raw = data if name in uncompressed else compress(data)
         last = frame(struct.pack('<III96s', len(data), zlib.crc32(data), len(raw), path))
         link.send(last)
         pos = 0
