@@ -25,6 +25,17 @@ static void prompt_handler(int enable)
 int32_t q9_ready(uint32_t path)
 { return (int32_t)call(Q9A_I_GETSTT, path, Q9A_SS_READY).value; }
 
+int32_t q9_getstat(uint32_t path, uint16_t code, void *param)
+{
+    if (code == Q9A_SS_WSIZE || code == Q9A_SS_READY) {
+        struct result r = call(Q9A_I_GETSTT, path, code);
+        if (r.value < 0) return (int32_t)r.value;
+        if (param) *(uint32_t *)param = (uint32_t)r.value;
+        return 0;
+    }
+    return (int32_t)call4(Q9A_I_GETSTT, path, code, (uintptr_t)param, 0).value;
+}
+
 int32_t q9_readkey(uint32_t path, void *buf, uint32_t count)
 {
     prompt_handler(1);
