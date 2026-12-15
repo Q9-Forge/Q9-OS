@@ -19,8 +19,8 @@ python3 kernel/ports/arm32/test.py
 The distribution is staged in `kernel/ports/arm32/build/rootfs/DD/`.
 Its manifest is `build/rootfs/distribution.json` relative to this directory.
 Copy the contents of DD to the root of a prepared Pi Zero FAT32 boot
-partition. Preserve the firmware, device trees and config.txt. The ARM32
-group is named `q9boot.a32` to distinguish it from the ARM64 `q9boot`.
+partition. Preserve the firmware, device trees and config.txt. The firmware
+loads `q9zero.img`. The Zero loader reads `q9boot` from the root of /dd.
 The default build uses the root of the partition as /dd. To share a card
 with the Pi 400, build a separate payload from the Q9-OS root with
 
@@ -29,13 +29,26 @@ Q9_DD_SUBDIR=ZERO Q9_ARM32_OUT=build/shared sh kernel/ports/arm32/build.sh
 ```
 
 Copy the contents of `build/shared/rootfs/DD/` from this port to the
-partition root. Only q9zero.img and q9boot.a32 go directly in the root.
+partition root. Only `q9zero.img` goes directly in the root. The complete
+ARM32 bootfile is `ZERO/q9boot`. The Pi 400 keeps its own root `q9boot`.
 FATFM uses ZERO as /dd, leaving the Pi 400 commands and startup untouched.
 Keep the matching bootfile and directory together. The subdirectory
 is a layout choice, not a security boundary.
 
-At power-up, the kernel mounts partition 1 and checks the module group
-before entering the shared cold-start sequence. IOMan attaches /term
+At power-up the loader mounts FAT32 partition 1 and validates the complete
+boot stream before jumping to the first module's entry point. The file starts
+with `kernel.mod` and includes all startup modules. On a bad or missing
+primary it tries `q9boot.old` in the same directory, then the embedded
+recovery group. It ignores uncommitted staging files. The old modules-only
+`q9boot.a32` is obsolete. Upgrade the loader and bootfile together.
+
+The loader places the stream at 1 MiB. The CPU maps that section read-only
+to programs and uses separate privileged memory for mutable kernel globals
+and the stack. The kernel scans the stream in place and links the first
+module to process 1. `system.elf` contains the kernel debug symbols and
+`kernel.elf` is the firmware loader used by QEMU.
+
+IOMan attaches /term
 through SCF. The SD adapter exposes only the boot partition to FATFM
 as /dd. The user process sysgo runs /dd/startup through q9sh, then opens
 an interactive shell. The root startup procedure loads the shared GP
@@ -44,6 +57,8 @@ through normal path and process services. Try the following at `q9$`.
 
 ```text
 mdir
+ident -m kernel
+ident -q /dd/q9boot
 mfree
 procs
 devs
@@ -57,7 +72,7 @@ window. A window showing redirected output has no shell of its own.
 Run `q9sh <>>>/w2 &` for a second shell.
 
 If the SD card or group is missing, incomplete or fails integrity checks,
-the diagnostic monitor remains available at `zero>`. Boot with the group
+the diagnostic monitor remains available at `zero>`. Boot with both boot slots
 renamed to enter this recovery environment deliberately. The monitor
 commands described below apply to this mode.
 
@@ -219,7 +234,7 @@ board, bad CRC, cancelled boot and a full restart of the transferred image.
 
 ## Scope
 
-The ARM1176 identity map caches the kernel and the 1–63 MiB arena. The
+The ARM1176 identity map caches the kernel and the 2–63 MiB arena. The
 update area, mailbox buffers and GPU framebuffer stay uncached. A RAM boot
 drains and disables caches before overwriting the running image.
 

@@ -96,6 +96,7 @@ static inline void Q9X_OsGlobalsPut16(uint32_t offset, uint16_t value)
 }
 
 /* Allocate zeroed system memory; NULL when the arena is exhausted. */
+uint32_t Q9X_BindKernel(uintptr_t address);
 void *Q9X_KAlloc(size_t size);
 
 /* Parse the Multiboot information: RAM regions and boot module ranges. */

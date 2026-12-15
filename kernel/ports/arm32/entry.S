@@ -1,8 +1,18 @@
 .syntax unified
 .arm
 .section .text.boot,"ax"
-.global _start
-_start:
+.global q9a_kernel_entry
+q9a_kernel_entry:
+    /* r0 is the boot stream length, r1 selects normal or recovery mode. */
+    mov r4, r0
+    mov r5, r1
+    ldr r0, =__data_load
+    ldr r1, =__data_start
+    ldr r2, =__data_end
+0:  cmp r1, r2
+    ldrlo r3, [r0], #4
+    strlo r3, [r1], #4
+    blo 0b
     cpsid if, #0x1f
     ldr sp, =__stack_top
     ldr r0, =__bss_start
@@ -11,6 +21,8 @@ _start:
 1:  cmp r0, r1
     strlo r2, [r0], #4
     blo 1b
+    mov r0, r4
+    mov r1, r5
     bl zero_boot
 halt:
     b halt

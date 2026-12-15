@@ -49,7 +49,7 @@ void Q9X_PlatformBanner(void);
 static inline uint32_t Q9X_PortMemoryInit(const struct q9_boot_memory *m)
 { (void)m; return Q9_ERR_OK; }
 uint32_t Q9X_PlatformBindModules(void);
-static inline uint32_t Q9X_PlatformBindSystem(void) { return Q9_ERR_OK; }
+uint32_t Q9X_PlatformBindSystem(void);
 static inline void Q9X_FilterServices(void) {}
 static inline int Q9X_NativeReadable(uint32_t address, uint32_t size)
 { (void)address; (void)size; return 0; }

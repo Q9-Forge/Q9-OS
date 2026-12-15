@@ -27,42 +27,54 @@ sd=../../../driver/block/sd
 build_module sdpi 0x0e01 -Iinclude -DQ9_SD_READ_ONLY="${Q9_SD_READ_ONLY:-0}" driver_entry.S "$sd/pi_zero/device.c" "$sd/common/sdhost.c" ../../core/q9k_string.c
 cat "$out/sdpi.mod" "$out/picprobe.mod" "$out/vidpi.mod" "$out/winman.mod" > "$out/bootmods"
 cp "$video/winman/fonts/console.fnt" "$out/console.fnt"
-for asset in bootmods console.fnt; do
-    (cd "$out" && "${prefix}objcopy" -I binary -O elf32-littlearm -B arm \
+(cd "$out" && "${prefix}objcopy" -I binary -O elf32-littlearm -B arm \
         --rename-section .data=.rodata.boot,alloc,load,readonly,data,contents \
-        --set-section-alignment .data=8 "$asset" "$asset.o")
-done
+        --set-section-alignment .data=8 console.fnt console.fnt.o)
 set -- -mcpu=arm1176jzf-s -marm -mfloat-abi=soft -mno-unaligned-access \
     -ffreestanding -fno-builtin -fno-stack-protector -ffunction-sections -fdata-sections \
     -I"$out" -I../../../lib/q9rt/paramblock -I../../native -I"$tools/SYSTEM" \
     -Wall -Wextra -Werror -Os -g -I. -I../../core -I../../paramblock -I../../../include \
     -DQ9X_FRAME_WORDS=32U -DQ9X_MODULE_SYNC=$sync
-for dir in ../../core ../../paramblock; do
-    for unit in $(cat "$dir/sources.txt"); do
-        set -- "$@" "$dir/$unit.c"
-    done
-done
 fat=../../../manager/fatfm
-set -- "$@" -DZEPHYR_CONFIG_OVERRIDE=fatfs_config.h "$fat/vendor/ff.c" "$fat/string.c" sd.c
-usb=../../../driver/usb/bcm
-tiny=${Q9_TINYUSB_ROOT:-../../../../../q9-tinyusb}
-revision=$(cat "$usb/tinyusb.rev")
-if [ "$(git -C "$tiny" rev-parse HEAD 2>/dev/null || true)" != "$revision" ]; then
-    echo "Set Q9_TINYUSB_ROOT to a TinyUSB checkout at $revision" >&2
-    exit 1
-fi
-set -- "$@" -fno-strict-aliasing -Iinclude -I"$usb" -I"$tiny/src" "$usb/device.c" -Wl,--wrap=dcd_event_handler
-# QEMU exposes a fixed device ID pin and models host transfers through DMA.
-# Never package the emulator host profile as an installable USB update.
-if [ "${Q9_TEST_USB_HOST:-0}" = 1 ]; then
-    set -- "$@" -DQ9_USB_TEST_HOST -DCFG_TUH_DWC2_DMA_ENABLE=1
-fi
-set -- "$@" -DQ9_USB_OTG "$usb/host.c" "$usb/../host/hid.c"
-for source in $(cat "$usb/sources.txt") host/usbh.c host/hub.c class/hid/hid_host.c portable/synopsys/dwc2/hcd_dwc2.c; do
-    set -- "$@" "$tiny/src/$source"
-done
-"${prefix}gcc" "$@" "$out/bootmods.o" "$out/console.fnt.o" windows.c entry.S cpu.c zero.c console.c selftest.c -nostdlib -Wl,--gc-sections -T kernel.ld \
-    -Wl,-Map,"$out/kernel.map" -lgcc -o "$out/kernel.elf"
+build_loader() {
+    "${prefix}gcc" "$@" -Iinclude -I../../../driver/usb/bcm -DQ9_SD_READ_ONLY=1 -DZEPHYR_CONFIG_OVERRIDE=fatfs_config.h \
+        "-DQ9_BOOT_DIRECTORY=\"${Q9_DD_SUBDIR:+$Q9_DD_SUBDIR/}\"" -Wa,-I"$out" \
+        boot.S boot.c zero.c "$sd/pi_zero/device.c" "$sd/common/sdhost.c" \
+        "$fat/vendor/ff.c" "$fat/string.c" ../../core/q9k_string.c ../../core/q9k_module.c \
+        ../../core/q9k_moddir.c ../../paramblock/q9k_fmt.c -nostdlib -Wl,--gc-sections \
+        -T boot.ld -Wl,-Map,"$out/loader.map" -lgcc -o "$out/kernel.elf"
+}
+build_system() {
+    for dir in ../../core ../../paramblock; do
+        for unit in $(cat "$dir/sources.txt"); do
+            set -- "$@" "$dir/$unit.c"
+        done
+    done
+    set -- "$@" -DZEPHYR_CONFIG_OVERRIDE=fatfs_config.h "$fat/vendor/ff.c" "$fat/string.c" sd.c
+    usb=../../../driver/usb/bcm
+    tiny=${Q9_TINYUSB_ROOT:-../../../../../q9-tinyusb}
+    revision=$(cat "$usb/tinyusb.rev")
+    if [ "$(git -C "$tiny" rev-parse HEAD 2>/dev/null || true)" != "$revision" ]; then
+        echo "Set Q9_TINYUSB_ROOT to a TinyUSB checkout at $revision" >&2
+        exit 1
+    fi
+    set -- "$@" -fno-strict-aliasing -Iinclude -I"$usb" -I"$tiny/src" "$usb/device.c" -Wl,--wrap=dcd_event_handler
+    # QEMU exposes a fixed device ID pin and models host transfers through DMA.
+    # Never package the emulator host profile as an installable USB update.
+    if [ "${Q9_TEST_USB_HOST:-0}" = 1 ]; then
+        set -- "$@" -DQ9_USB_TEST_HOST -DCFG_TUH_DWC2_DMA_ENABLE=1
+    fi
+    set -- "$@" -DQ9_USB_OTG "$usb/host.c" "$usb/../host/hid.c"
+    for source in $(cat "$usb/sources.txt") host/usbh.c host/hub.c class/hid/hid_host.c portable/synopsys/dwc2/hcd_dwc2.c; do
+        set -- "$@" "$tiny/src/$source"
+    done
+    "${prefix}gcc" "$@" ../../native/kernel_header.S "$out/console.fnt.o" windows.c entry.S cpu.c zero.c console.c selftest.c -nostdlib -Wl,--gc-sections -T kernel.ld \
+        -Wl,-Map,"$out/kernel.map" -lgcc -o "$out/system.elf"
+    "${prefix}objcopy" -O binary "$out/system.elf" "$out/kernel.mod"
+    PYTHONPATH=../../../tools python3 package_kernel.py "$out" "${prefix}nm"
+}
+build_system "$@"
+build_loader "$@"
 [ "${Q9_TEST_USB_HOST:-0}" != 1 ] || exit 0
 "${prefix}objcopy" -O binary "$out/kernel.elf" "$out/kernel.img"
 "${prefix}size" "$out/kernel.elf"

@@ -110,6 +110,7 @@ def boot(work, exercise, *, snapshot=True):
 def check_shell(vm, execute, expect):
     startup = expect(vm, b'q9$ ')
     assert b'Q9 Pi Zero ready' in startup and b'q9sh ready' in startup
+    assert b'ARM32 /q9boot:' in startup and b'Raspberry Pi Disk' in startup
     assert b'USB hubs ' in startup and b' keyboards ' in startup
 
     def command(line, marker=b''):
@@ -125,11 +126,24 @@ def check_shell(vm, execute, expect):
         time.sleep(.15)
     else:
         raise AssertionError('USB hub did not enumerate at the shell')
-    for key in ('m','d','i','r','ret'):
+    for key in ('m','d','x','backspace','i','r','ret'):
         execute('human-monitor-command', **{'command-line': 'sendkey '+key})
         time.sleep(.16)
     reply = expect(vm,b'q9$ ')
+    assert b'kernel    sdpi' in reply
     assert b'Module Directory' in reply and b'ioman' in reply and b'fatfm' in reply
+    assert b'mdx\b \bir' in reply and reply.count(b'q9$ ') == 1, reply
+    for typed, result in [(b'echo axb\x02\x08', b'ab'),
+                          (b'echo axb\x02\x02\x04', b'ab'),
+                          (b'echo ac\x02b', b'abc'),
+                          (b'echo '+b'a'*70+b'x\x7fZ', b'a'*70+b'Z')]:
+        reply = command(typed, b'\r\n'+result+b'\r\n')
+        assert reply.count(b'q9$ ') == 1 and b'\x1b[K' not in reply, reply
+    header = command(b'ident -m kernel',b'Sys mod, ARM32 obj')
+    assert b'Good CRC' in header and b'Good parity' in header
+    assert b'Edition:         $2 #2' in header, header
+    stream = command(b'ident -q /dd/q9boot', b'kernel')
+    assert b'?' not in stream and b'q9sh' in stream
     command(b'mfree',b'Current total free RAM')
     command(b'procs',b'sysgo')
     command(b'dir /dd',b'SCRIPTS')
@@ -153,18 +167,40 @@ def check_hid(expect, image, root):
             disk.write(fragmented_image(b'Q9ZERO  IMG', image))
             disk.truncate(4 << 30)  # sparse SDHC
         boot(work, lambda vm, execute: exercise(vm, execute, expect, image))
-        damaged = bytearray((root/'q9boot.a32').read_bytes())
-        damaged[-6] ^= 1
-        with (work/'sd.img').open('wb') as disk:
-            disk.write(fragmented_image(b'Q9BOOT  A32', damaged))
-            disk.truncate(4 << 30)
+        from q9build.module_format import seal
+        stream = bytearray((work/'q9boot').read_bytes())
+        kernel = (work/'kernel.mod').read_bytes()
+        assert stream.startswith(kernel)
+        # Distinguish the executing SD image from the firmware rescue copy.
+        banner = b'Q9-OS/ARM32 Raspberry Pi Zero'
+        assert banner in kernel
+        stream[:len(kernel)] = kernel.replace(banner, banner[:-4]+b'Disk')
+        stream[22:24] = (2).to_bytes(2,'little')
+        stream[:len(kernel)] = seal(stream[:len(kernel)])
+        prefix = os.environ.get('Q9_DD_SUBDIR','')
+        dest = '::/'+(prefix+'/' if prefix else '')
+        disk = work/'sd.img'
+        with disk.open('wb') as f:
+            f.write(disk_image())
+            f.truncate(4 << 30)
+        def copy(files, location):
+            subprocess.run(['mcopy','-o','-s','-i',f'{disk}@@{first*512}',*files,location],
+                           check=True, env=dict(os.environ, MTOOLS_SKIP_CHECK='1'))
+        copy(sorted(root.iterdir()),'::/')
+        def install(data, name='q9boot'):
+            (work/name).write_bytes(data)
+            copy([work/name],dest)
         def rejected(vm, execute):
             assert b'Rejected ARM32 bootfile' in expect(vm, b'zero> ')
-            print('PASS corrupt SD group falls back to monitor')
-        boot(work, rejected)
-        with (work/'sd.img').open('wb') as disk:
-            disk.write(disk_image())
-            disk.truncate(4 << 30)
-        subprocess.run(['mcopy','-s','-i',f'{work}/sd.img@@{first*512}',*sorted(root.iterdir()),'::/'],
-                       check=True, env=dict(os.environ, MTOOLS_SKIP_CHECK='1'))
+        for pos in (len(kernel)-6, len(stream)-6):
+            damaged = stream.copy()
+            damaged[pos] ^= 1
+            install(damaged)
+            boot(work, rejected)
+        print('PASS damaged kernel or trailing module falls back to monitor')
+        def backup(vm, execute):
+            assert b'ARM32 /q9boot.old:' in expect(vm,b'q9$ ')
+        install(stream,'q9boot.old')
+        boot(work,backup)
+        install(stream)
         boot(work, lambda vm, execute: check_shell(vm,execute,expect))

@@ -40,7 +40,8 @@ static void identity_map(void)
                          : address < 0x04000000    ? NORMAL_NC
                          : address < 0x20000000    ? NORMAL_NC | XN
                                                    : DEVICE | SHARED | XN;
-        table[i] = i < 0x210 ? address | attrs | SECTION | ((i && address < Q9_UPDATE_STAGE) ? 3U<<10 : PRIV_RW) : 0;
+        table[i] = i < 0x210 ? address | attrs | SECTION | (address == ZERO_BOOT_BASE ? 2U<<10 :
+                  (i && address < Q9_UPDATE_STAGE) ? 3U<<10 : PRIV_RW) : 0;
     }
     uint32_t control;
     __asm__ volatile("mcr p15,0,%1,c7,c10,4\n"
@@ -61,14 +62,18 @@ static void identity_map(void)
                      : "memory");
 }
 
-void zero_boot(void)
+int zero_system_boot;
+void zero_boot(unsigned size, unsigned system)
 {
     extern void Q9X_KernelMain(uint32_t, uint32_t);
     static struct q9x_boot_handoff boot;
     identity_map();
+    zero_system_boot = system;
+    boot.ranges[0] = (struct q9x_boot_range){ZERO_BOOT_BASE, size};
+    boot.range_count = 1;
     /* Reserve the last MiB of our 64 MiB window for RAM updates. */
     q9_boot_memory_init(&boot.memory);
-    q9_boot_memory_add(&boot.memory, 0, 0x100000, 0, Q9_UPDATE_STAGE - 0x100000,
+    q9_boot_memory_add(&boot.memory, 0, 0x200000, 0, Q9_UPDATE_STAGE - 0x200000,
                        Q9_BOOT_RAM_BYTE | Q9_BOOT_RAM_EXEC, Q9_BOOT_RAM_FREE);
     Q9X_KernelMain(Q9X_LOADER_MAGIC, (uintptr_t)&boot);
 }

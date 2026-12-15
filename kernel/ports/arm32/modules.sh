@@ -49,4 +49,4 @@ program() {
 program merge "$tools/SYSTEM/merge/merge.c"
 program sysgo -DQ9_WINDOW_CONSOLE '-DQ9_STARTUP_PATH="/dd/startup"' '-DQ9_PLATFORM_NAME="Pi Zero"' '-DQ9_SYSTEM_BANNER="Q9-OS/ARM32"' ../../../cmds/sysgo/sysgo.c
 program q9sh -DQ9SH_Q9_RUNTIME -DQ9SH_NO_NATIVE_MAIN '-DQ9SH_PLATFORM_NAME="Pi Zero"' "$rt/q9param.c" ../../../cmds/q9sh/q9sh.c
-for m in init ioman scf sczero term w $windows sdbind fatfm dd sysgo q9sh; do cat "$out/$m.mod"; done > "$out/q9boot.a32"
+for m in init ioman scf sczero term w $windows sdbind fatfm dd sysgo q9sh; do cat "$out/$m.mod"; done > "$out/startup.mods"

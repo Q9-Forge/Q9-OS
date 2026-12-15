@@ -1846,6 +1846,26 @@ static void hist_add(Q9SH_State *st, char *line)
     }
 }
 
+// Keep the prompt and unchanged prefix in place. A CR can advance a
+// record-oriented console, and WinMan handles BS across soft wraps.
+static void edit_tail(char *line, long start, long length, long cursor, int erase)
+{
+    char output[2 * LINE_MAX + 2];
+    long i, n = 0;
+    for (i = start; i < length; ++i) output[n++] = line[i];
+    if (erase) output[n++] = ' ';
+    for (i = length + erase; i > cursor; --i) output[n++] = '\b';
+    if (n) q9_write(PATH_STDOUT, output, n);
+}
+
+static void delete_at(char *line, long *length, long cursor)
+{
+    long i;
+    for (i = cursor; i < *length; ++i) line[i] = line[i + 1];
+    --*length;
+    edit_tail(line, cursor, *length, cursor, 1);
+}
+
 static void redraw_line(char *prompt, char *buf, long length, long cursor)
 {
     long i;
@@ -2329,11 +2349,7 @@ static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
                 return 0;
             }
             if (cursor < length) {
-                for (i = cursor; i < length; i = i + 1) {
-                    line[i] = line[i + 1];
-                }
-                length = length - 1;
-                redraw_line(prompt, line, length, cursor);
+                delete_at(line, &length, cursor);
             }
             continue;
         }
@@ -2343,12 +2359,9 @@ static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
         }
         if (ch == 8U || ch == 127U) {   // Backspace / DEL
             if (cursor > 0) {
-                for (i = cursor - 1; i < length; i = i + 1) {
-                    line[i] = line[i + 1];
-                }
-                cursor = cursor - 1;
-                length = length - 1;
-                redraw_line(prompt, line, length, cursor);
+                --cursor;
+                put(PATH_STDOUT, "\b");
+                delete_at(line, &length, cursor);
             }
             continue;
         }
@@ -2477,11 +2490,7 @@ static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
                             cursor = length;
                             redraw_line(prompt, line, length, cursor);
                         } else if (s2 == '3' && cursor < length) {
-                            for (i = cursor; i < length; i = i + 1) {
-                                line[i] = line[i + 1];
-                            }
-                            length = length - 1;
-                            redraw_line(prompt, line, length, cursor);
+                            delete_at(line, &length, cursor);
                         }
                     }
                 }
@@ -2502,7 +2511,7 @@ static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
                 line[cursor] = (char)ch;
                 length = length + 1;
                 cursor = cursor + 1;
-                redraw_line(prompt, line, length, cursor);
+                edit_tail(line, cursor - 1, length, cursor, 0);
             }
         }
     }

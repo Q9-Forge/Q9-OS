@@ -53,3 +53,20 @@ def check_command(target, name, data, expected_sync):
             or not data.startswith(name.encode('ascii')+b'\0', offset)
             or crc24(data)!=CRC_RESIDUE):
         raise ValueError(f'{target} invalid module header, name or CRC in CMDS/{name}')
+
+
+def fixed_kernel(image, symbols, sync, *, state_base=None, stack_base=None):
+    """Seal a fixed-address kernel with separate mutable state and stack."""
+    base = symbols["q9a_kernel_module"]
+    if state_base is None:
+        state_base = symbols["__bss_start"]
+    if stack_base is None:
+        stack_base = symbols["__data_end"]
+    image[:HEADER_SIZE] = bytes(HEADER_SIZE)
+    struct.pack_into("<HHI", image, 0, sync, FORMAT_REVISION, len(image))
+    struct.pack_into("<I", image, 0x0c, symbols["q9a_kernel_name"] - base)
+    struct.pack_into("<HHHH", image, 0x10, 0x555, 0x0c01, 0xa000, 1)
+    struct.pack_into("<I", image, 0x24, symbols["q9a_kernel_entry"] - base)
+    struct.pack_into("<I", image, 0x2c, symbols["__bss_end"] - state_base)
+    struct.pack_into("<I", image, 0x30, symbols["__stack_top"] - stack_base)
+    return seal(image)

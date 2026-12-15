@@ -29,10 +29,9 @@ if not sys.argv[3:]:
     files = desktop(names)
     files['startup'] = startup(font=False,serial=False,after=b'echo Q9 Pi Zero ready\r')
     staged = manifest(files.items(),(('CMDS/'+n,out/(n+'.mod')) for n in names),
-                      boot=[('q9boot.a32',out/'q9boot.a32'),('q9zero.img',out/'kernel.img')],
-                      boot_name='q9boot.a32')
+                      boot=[('q9boot',out/'q9boot'),('q9zero.img',out/'kernel.img')])
     if subdir := os.environ.get('Q9_DD_SUBDIR'):
-        staged = {name if name in ('q9boot.a32','q9zero.img') else f'{subdir}/{name}': source
+        staged = {name if name == 'q9zero.img' else f'{subdir}/{name}': source
                   for name, source in staged.items()}
     stage(out/'rootfs/DD',staged)
     print(f'ARM32 distribution: {len(names)} commands, {len(staged)} files')
