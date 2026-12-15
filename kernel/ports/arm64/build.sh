@@ -138,15 +138,15 @@ else
         name=$(basename "$source" .c)
         "$cc" --target=aarch64-none-elf -mcpu=cortex-a72 -O2 -ffreestanding -fno-builtin \
             -fno-stack-protector -mgeneral-regs-only -mstrict-align -I"$here" -I"$here/../../native" -I"$here/boot" \
-            -DZEPHYR_CONFIG_OVERRIDE=fatfs_config.h -c "$source" -o "$out/boot_sd_$name.o"
+            -I"$here/../../core" -I"$here/pi400/native/include" -DZEPHYR_CONFIG_OVERRIDE=fatfs_config.h -c "$source" -o "$out/boot_sd_$name.o"
         set -- "$@" "$out/boot_sd_$name.o"
     done
 fi
 if [ "${Q9A_BOARD:-virt}" = pi400 ]; then
     "$cc" --target=aarch64-none-elf -mcpu=cortex-a72 -O2 -ffreestanding -fno-builtin -mgeneral-regs-only \
-        -DQ9A_PI_DEBUG=${Q9A_PI_DEBUG:-0} -c "$here/../../../driver/video/pi400/display.c" -o "$out/boot_pi_video.o"
+        -DQ9A_PI_DEBUG=${Q9A_PI_DEBUG:-0} -c "$here/../../../driver/video/bcm/display.c" -o "$out/boot_pi_video.o"
     "$cc" --target=aarch64-none-elf -mcpu=cortex-a72 -O2 -ffreestanding -fno-builtin -mgeneral-regs-only \
-        -c "$here/../../../driver/video/pi400/framebuffer.c" -o "$out/boot_pi_framebuffer.o"
+        -c "$here/../../../driver/video/bcm/framebuffer.c" -o "$out/boot_pi_framebuffer.o"
     set -- "$@" "$out/boot_pi_video.o" "$out/boot_pi_framebuffer.o"
 fi
 "$ld" -m aarch64elf -T "$boot_script" --build-id=none -o "$out/q9boot.elf" "$@"

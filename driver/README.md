@@ -23,7 +23,7 @@ drivers in [block/](block/) even when only one file manager currently uses them.
 | --- | --- | --- |
 | [AHCI](block/ahci/README.md) | [SATA](block/ahci/ahci.c), [Q9](block/ahci/rbahci.c) | [PCI, DMA](../kernel/ports/x86/port/ahci_host.h) |
 | ATA | [PIO](block/ata/pio.h), [Q9](block/ata/ata.c) | [Port I/O](../kernel/ports/x86/port/ata_bus.h) |
-| SD | SDHCI transfers in `sd/common/` | `sd/pi400/` supplies register access and firmware calls |
+| SD | SDHCI transfers in `sd/common/` | `sd/bcm/` shares firmware and register access. `sd/pi400/` and `sd/pi_zero/` supply board setup |
 | RAM, Flash | [mapped.c](block/mapped/mapped.c) | [ESP32 Flash](../kernel/ports/esp32/ramflash.c) |
 | [QATA](block/qata/README.md) | Separate 68K implementation | `qata/` retains the QCC module and its tests |
 

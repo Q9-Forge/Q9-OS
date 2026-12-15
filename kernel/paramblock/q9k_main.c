@@ -40,6 +40,19 @@
 /* The system globals. */
 Q9X_SysGlobals Q9X_g;
 
+uint32_t Q9X_BindKernel(uintptr_t address)
+{
+    Q9X_ModDirEntry *entry=0;
+    uint32_t error=Q9X_ModDirLink(&Q9X_g.moddir,"kernel",Q9X_MT_SYSTEM,&entry);
+    if(error)return error;
+    if((uintptr_t)entry->module!=address)return Q9_ERR_BMID;
+    Q9X_Process *system=Q9X_g.sched.idle;
+    system->module_entry=entry;
+    system->name=Q9X_ModDirName(entry);
+    Q9X_PbPut32(system->os_data,Q9X_PDA_MODULE,(uintptr_t)entry->module);
+    return Q9_ERR_OK;
+}
+
 //-------------------------------------------------------------------------------------------------
 // Function:     Q9X_KAlloc
 // Description:  Allocate zero-filled system memory from the arena.

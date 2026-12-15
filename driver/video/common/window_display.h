@@ -130,6 +130,14 @@ static int blit_cells(const struct wm_span *s)
         uint32_t colors[4] = {next.bg, shade(next.fg, next.bg), shade(next.bg, next.fg), next.fg};
         for (unsigned y = 0; y < h; y++) {
             uint64_t bits = coverage(next, y, w, h, &s->font);
+            if (!same && cell_width == w && cell_height == h) {
+                /* A new palette or a revealed surface replaces the whole row.
+                 * Walk the pixels in order without scanning for changed bits. */
+                volatile uint32_t *row = dst + y * screen.pitch;
+                for (unsigned x = 0; x < w; ++x, bits >>= 2)
+                    row[x] = colors[bits & 3];
+                continue;
+            }
             uint64_t changed = same ? bits ^ coverage(*old, y, w, h, &s->font) : (UINT64_C(1) << (2 * w)) - 1;
             /* Collapse each pair to one dirty bit. Never read video memory. */
             changed = (changed | (changed >> 1)) & UINT64_C(0x555555555555);
@@ -183,17 +191,35 @@ static int raster_cells_span(const struct wm_raster *s)
         return 0;
     for (unsigned i = 0; i < s->count; ++i)
         shadow[s->y + s->row][s->x + s->left + i].cursor = UINT16_MAX;
+    /* Compute the horizontal nearest-neighbor sequence with one quotient
+     * and a remainder. Restart at the absolute clip edge, so split spans
+     * sample the same columns as a whole frame, even when shrinking. */
+    unsigned left = first < ox ? ox : first;
+    unsigned right = end > ox + vw ? ox + vw : end;
+    unsigned column = (left - ox) * WM_WIDTH;
+    unsigned src0 = column / vw, phase0 = column % vw;
+    unsigned step = WM_WIDTH / vw, remainder = WM_WIDTH % vw;
     for (unsigned y = top; y < bottom; ++y) {
         volatile uint32_t *dst = screen.pixels + (offset_y + s->y * cell_height + y) * screen.pitch +
                                  offset_x + s->x * cell_width;
-        if (y - oy >= vh) {
+        if (y - oy >= vh || left >= right) {
             for (unsigned x = first; x < end; ++x)
                 dst[x] = 0;
             continue;
         }
         const uint8_t *src = s->pixels + ((y - oy) * WM_HEIGHT / vh) * WM_WIDTH;
-        for (unsigned x = first; x < end; ++x)
-            dst[x] = x - ox < vw ? pixel_color(s->palette[src[(x - ox) * WM_WIDTH / vw]]) : 0;
+        for (unsigned x = first; x < left; ++x) dst[x] = 0;
+        unsigned sx = src0, phase = phase0;
+        for (unsigned x = left; x < right; ++x) {
+            dst[x] = pixel_color(s->palette[src[sx]]);
+            sx += step;
+            phase += remainder;
+            if (phase >= vw) {
+                phase -= vw;
+                ++sx;
+            }
+        }
+        for (unsigned x = right; x < end; ++x) dst[x] = 0;
     }
     return 0;
 }

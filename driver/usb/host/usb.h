@@ -53,6 +53,9 @@ struct q9_usb_bus {
 int q9_usb_init(struct q9_usb_bus *,const struct q9_usb_controller *);
 void q9_usb_poll(struct q9_usb_bus *);
 /* -1 empty, 0 disconnected, otherwise bit 32 plus buttons, dx, dy, wheel (low byte first). */
+void q9_usb_mouse_attach(struct q9_usb_bus *);
+void q9_usb_mouse_detach(struct q9_usb_bus *,struct q9_usb_mouse *);
+void q9_usb_mouse_report(struct q9_usb_bus *,struct q9_usb_mouse *,const uint8_t *,unsigned);
 int64_t q9_usb_mouse_event(struct q9_usb_bus *);
 int q9_usb_getchar(struct q9_usb_bus *);
 void q9_usb_shutdown(struct q9_usb_bus *);

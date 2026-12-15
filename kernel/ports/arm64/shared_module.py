@@ -3,7 +3,7 @@ import struct
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
-from q9build.elf64 import ELF64, initialized_pointer, pack_program, private_area
+from q9build.elf import ELF64, initialized_pointer, pack_program, private_area
 from q9build.module_format import MODULE_SYNC
 
 

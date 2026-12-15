@@ -1,5 +1,4 @@
 """Boot the PC image under QEMU, exercise the shared HID and WINMAN paths."""
-import json
 from pathlib import Path
 import socket
 import sys
@@ -9,6 +8,7 @@ import time
 from sync_dd import Link, sync
 from test_q9_volume import GUID, machine, prepare
 from test_usb import exchange
+from q9_qmp import qmp, mouse_controls
 
 
 def exercise(vm, work):
@@ -16,37 +16,18 @@ def exercise(vm, work):
         sock.settimeout(5)
         sock.connect(str(work/'qmp'))
         with sock.makefile('rwb') as stream:
-            assert "QMP" in json.loads(stream.readline())
-
-            def execute(name, **arguments):
-                stream.write(json.dumps(dict(execute=name, arguments=arguments)).encode()+b'\n')
-                stream.flush()
-                while True:
-                    reply = json.loads(stream.readline())
-                    if 'event' not in reply:
-                        assert 'return' in reply, reply
-                        return reply['return']
+            execute = qmp(stream)
 
             def window(args, expected=b''):
                 reply = exchange(vm, '/h0/CMDS/window '+args)
                 assert expected in reply and b'error ' not in reply, reply
 
-            def move(dx, dy, expected):
-                execute('human-monitor-command', **{'command-line': f'mouse_move {dx} {dy}'})
-                time.sleep(.15)
-                window('/w1 mouse', expected)
-
-            def button(down):
-                execute('input-send-event', events=[
-                    {'type':'btn', 'data':{'button':'left', 'down':down}}])
-                time.sleep(.15)
-                window('/w1 mouse', b'buttons 1' if down else b'buttons 0')
+            move, button = mouse_controls(execute, window)
 
             def frame():
                 execute('screendump', filename=str(work/'display.ppm'))
                 return (work/'display.ppm').read_bytes().split(b'\n', 3)[3]
 
-            execute('qmp_capabilities')
             window('/w1 mouse', b'Mouse 480,384')
             before = frame()
             move(20, 30, b'Mouse 500,414')

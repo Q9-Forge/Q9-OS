@@ -36,7 +36,7 @@ def desktop(names, *, after=b''):
     }
 
 
-def manifest(*groups, boot):
+def manifest(*groups, boot, boot_name="q9boot"):
     """Merge selected entries, rejecting FAT aliases and shell shadowing."""
     files = {}
     destinations = set()
@@ -61,8 +61,8 @@ def manifest(*groups, boot):
                 if not data.endswith(b'\r') or b'\n' in data:
                     raise ValueError('Expected CR records in '+path)
             files[path] = source
-    if 'startup' not in files or 'q9boot' not in files:
-        raise ValueError('Missing root startup or q9boot')
+    if 'startup' not in files or boot_name not in files:
+        raise ValueError('Missing root startup or '+boot_name)
     return files
 
 

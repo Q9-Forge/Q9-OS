@@ -33,7 +33,7 @@
 
 #pragma GCC visibility push(hidden)
 
-#if defined(Q9_DEFAULT_DISK) || defined(Q9_SATA_ROOT)
+#if defined(Q9_DEFAULT_DISK) || defined(Q9_SATA_ROOT) || defined(Q9_WINDOW_CONSOLE)
 #include "q9iosvc_32.h"
 #include "q9boot_devices.h"
 #include "q9endian.h"
@@ -69,7 +69,6 @@ static int available(const char *name, const char *expected)
 /* Use the recovery volume unless a complete installation can start a shell. */
 static unsigned choose_root(void)
 {
-    alias("/w1", "/term");
 #ifndef Q9_RECOVERY_ONLY
     if (available(Q9_SATA_VOLUME "/SYS/q9ready", "Q9ROOT1\r") &&
         available(Q9_SATA_VOLUME "/startup", 0) && available(Q9_SATA_VOLUME "/CMDS/ddsync", 0) &&
@@ -91,6 +90,9 @@ static int32_t sysgo_run(int run_once)
 {
     if (Q9_SYSTEM_BANNER[0] != '\0')
         q9_putln(Q9_PATH_STDOUT, Q9_SYSTEM_BANNER);
+#if defined(Q9_WINDOW_CONSOLE) || defined(Q9_SATA_ROOT)
+    alias("/w1", "/term");
+#endif
 #ifdef Q9_SATA_ROOT
     if (choose_root()) return 1;
 #elif defined(Q9_DEFAULT_DISK)

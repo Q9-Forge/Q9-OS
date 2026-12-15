@@ -65,15 +65,7 @@ void Q9E_FilterServices(void)
 
 uint32_t Q9E_BindKernel(void)
 {
-    Q9X_ModDirEntry *entry=0;
-    uint32_t error=Q9X_ModDirLink(&Q9X_g.moddir,"kernel",Q9X_MT_ANY,&entry);
-    if(error)return error;
-    if((uintptr_t)entry->module!=0x3f410000U)return Q9_ERR_BMID;
-    Q9X_Process *system=Q9X_g.sched.idle;
-    system->module_entry=entry;
-    system->name=Q9X_ModDirName(entry);
-    Q9X_PbPut32(system->os_data,Q9X_PDA_MODULE,(uintptr_t)entry->module);
-    return Q9_ERR_OK;
+    return Q9X_BindKernel(0x3f410000U);
 }
 
 int Q9X_NativeModuleAddressValid(const uint8_t *module,uint32_t entry_address)

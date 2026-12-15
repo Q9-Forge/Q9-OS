@@ -384,7 +384,7 @@ static void arrange(unsigned mode)
         if (mode == MOSAIC) {
             if (i>=units) { w->hidden=1; continue; }
             unsigned col = i % count, row = i / count;
-            unsigned x = col * cols / WM_ACROSS, y = row * rows / WM_DOWN_COUNT;
+            unsigned x = col * cols / count, y = row * rows / WM_DOWN_COUNT;
             w->hidden = w->ended = w->detached;
             place(w, (struct rect){x, y, (col+1)*cols/count-x, (row+1)*rows/WM_DOWN_COUNT-y});
             continue;
@@ -1201,6 +1201,13 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
     }
     if (!started)
         return -1;
+    if (op == Q9D_STATUS) {
+        if (!a || b != sizeof(struct wm_status)) return -225;
+        *(struct wm_status *)a = (struct wm_status){
+            focus, width(&windows[focus]), height(&windows[focus]), surfaces[focus].mode
+        };
+        return 0;
+    }
     if (op == Q9D_MOUSE) {
         if (!a || b != sizeof(mouse))
             return -225;
@@ -1304,6 +1311,11 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
         /* Record-oriented consoles accept CR alone as well as cooked CRLF.
          * Never translate an escape parameter, GP upload or raster byte. */
         uint8_t c = a;
+        /* The optional serial mirror is for primary console text only.
+         * A full raster would block a 115200 baud terminal for seconds. */
+        if (!b && devices.mirror.entry && !surfaces[b].mode && !surfaces[b].remaining &&
+            !transfers[b].remaining && !w->prefix && c != 27)
+            q9a_driver_call(&devices.mirror, Q9D_WRITE, c, 0);
         unsigned paired = w->after_cr && c == 10;
         w->after_cr = 0;
         if (paired) return 0;

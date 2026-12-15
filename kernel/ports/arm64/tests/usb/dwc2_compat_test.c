@@ -1,6 +1,6 @@
 #include <assert.h>
 #include <stdio.h>
-#include "../../../../../driver/usb/pi400/dwc2_compat.h"
+#include "../../../../../driver/usb/bcm/dwc2_compat.h"
 int main(void)
 {
     uint32_t registers[1024]={0};

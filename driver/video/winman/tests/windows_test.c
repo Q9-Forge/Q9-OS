@@ -13,7 +13,7 @@ static void gp_free(void *ptr, size_t size) { gp_live -= size; free(ptr); }
 #include <stdio.h>
 #include <string.h>
 #include "../../../usb/host/usb.h"
-#include "../../../video/pi400/framebuffer.h"
+#include "../../../video/bcm/framebuffer.h"
 #include "../../../video/winman/winman.c"
 static struct q9_framebuffer screen;
 #include "../../../video/common/window_display.h"
@@ -548,6 +548,63 @@ static void blink_test(void)
     SEND(0, "\014");
     puts("PASS 500 ms cursor, key reset, custom glyph, hide/show, wrap and sparse text blink");
 }
+/* Compare clipped fragments with the direct nearest-neighbor definition.
+ * Exercise fractional upscaling, shrinking and both letterbox axes. */
+static void check_scaled_spans(void)
+{
+    static uint8_t source[WM_WIDTH * WM_HEIGHT];
+    static uint32_t colors[256];
+    for (unsigned i=0; i<256; ++i) colors[i]=0x123400+i;
+    for (unsigned i=0; i<sizeof source; ++i) source[i]=(uint8_t)(i*7+i/WM_WIDTH);
+    grid(0);
+    for (unsigned width=5; width<=125; width+=15) {
+        unsigned height=width%17+11, bw=width*cell_width, bh=height*cell_height;
+        unsigned vw, vh;
+        wm_fit_canvas(bw,bh,&vw,&vh);
+        unsigned ox=(bw-vw)/2, oy=(bh-vh)/2;
+        for (unsigned row=0; row<height; ++row) {
+            for (unsigned left=0; left<width; left+=7) {
+                unsigned count=width-left<7 ? width-left : 7;
+                struct wm_raster part = {0,0,width,height,left,row,count,source,colors,
+                                         0,0,WM_WIDTH,WM_HEIGHT};
+                assert(!raster_cells_span(&part));
+            }
+        }
+        for (unsigned y=0; y<bh; ++y)
+            for (unsigned x=0; x<bw; ++x) {
+                uint32_t expected=0;
+                if (x-ox<vw && y-oy<vh)
+                    expected=colors[source[((y-oy)*WM_HEIGHT/vh)*WM_WIDTH+(x-ox)*WM_WIDTH/vw]];
+                assert(pixels[y][x]==expected);
+            }
+    }
+    grid(80);
+    redraw();
+    puts("PASS clipped raster spans match nearest-neighbor reference");
+}
+
+static void check_expanded_grid(void)
+{
+    struct q9a_window_defaults d = {0};
+    wm_grid_fallback(&d,WM_COUNT-1);
+    assert(!q9a_driver_dispatch(0,Q9D_WINDOW_DEFAULTS,(uintptr_t)&d,WM_COUNT-1));
+    action(WM_MOSAIC);
+    for (unsigned row=0; row<4; ++row) {
+        unsigned x=0;
+        for (unsigned col=0; col<6; ++col) {
+            struct rect b=windows[row*6+col].box;
+            assert(b.x==x && b.w>=4);
+            x+=b.w;
+        }
+        assert(x==cols);
+    }
+    struct wm_status status;
+    assert(!q9a_driver_dispatch(0,Q9D_STATUS,(uintptr_t)&status,sizeof status));
+    assert(status.focus==focus && status.columns==width(&windows[focus]));
+    assert(q9a_driver_dispatch(0,Q9D_STATUS,(uintptr_t)&status,sizeof status-1)<0);
+    puts("PASS 24 windows across six contiguous columns and focus query");
+}
+
 int main(int argc, char **argv)
 {
     check_defaults();
@@ -557,6 +614,7 @@ int main(int argc, char **argv)
     keyboard.window_keys = 1;
     assert(!q9a_driver_dispatch(0, Q9D_START, (uintptr_t)&dev, sizeof dev));
     check_size(80, 24);
+    check_scaled_spans();
     blink_test();
     assert(argc > 4);
     for (unsigned i = 0; i < 5; ++i) {
@@ -755,6 +813,7 @@ int main(int argc, char **argv)
     pointer_overlap_test();
     desktop_test();
     gp_test();
+    check_expanded_grid();
     assert(!q9a_driver_dispatch(0, Q9D_STOP, 0, 0) && !gp_live && !gp_used);
     for (unsigned y = 0; y < 768; y++)
         for (unsigned x = 1024; x < 1032; x++)

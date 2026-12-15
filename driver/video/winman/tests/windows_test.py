@@ -8,8 +8,8 @@ drivers=repo/'driver'
 with tempfile.TemporaryDirectory() as tmp:
     exe=Path(tmp)/'windows'
     subprocess.run([os.getenv('Q9A_HOST_CC','cc'),'-std=c11','-O2','-Wall','-Wextra','-Werror',
-        '-fsanitize=address,undefined','-I'+str(repo/'kernel/ports/arm64'),'-I'+str(repo/'kernel'/'native'),'-I'+str(repo/'kernel'/'core'),'-I'+str(repo/'lib/q9rt/native'),'-I'+str(tools/'SYSTEM'),tests/'windows_test.c',
-        drivers/'video/pi400/framebuffer.c',drivers/'usb/host/keyboard.c',drivers/'usb/host/bus.c',
+        '-fsanitize=address,undefined','-I'+str(repo/'kernel/ports/arm64'),'-I'+str(repo/'kernel'/'native'),'-I'+str(repo/'kernel'/'core'),'-I'+str(repo/'lib/q9rt/paramblock'),'-I'+str(tools/'SYSTEM'),tests/'windows_test.c',
+        drivers/'video/bcm/framebuffer.c',drivers/'usb/host/hid.c',drivers/'usb/host/bus.c',
         '-o',exe],check=True)
     scripts=repo/'tools/image/common/windows'
     staged=Path(sys.argv[1])/'rootfs/DD/SCRIPTS' if len(sys.argv)>1 else scripts

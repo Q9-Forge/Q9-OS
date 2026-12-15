@@ -1,0 +1,7 @@
+#pragma once
+#define Q9_UPDATE_BOARD 0U
+#define Q9_UPDATE_FIRST 0xf10e00dfU /* cpsid if, #0x1f */
+#define Q9_UPDATE_DEST 0x8000U
+#define Q9_UPDATE_LIMIT (0xf0000U - Q9_UPDATE_DEST)
+#define Q9_UPDATE_STAGE 0x3f00000U
+#define Q9_UPDATE_JUMP (Q9_UPDATE_STAGE + Q9_UPDATE_LIMIT)

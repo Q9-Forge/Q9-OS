@@ -1,15 +1,21 @@
-/* BCM2711 native CDC console. TinyUSB owns EP0/CDC; no Linux services. */
+/* Broadcom DWC2 CDC console. TinyUSB owns EP0/CDC; no Linux services. */
 #include "tusb.h"
+#include "bcm_board.h"
+#define USB_REG(offset) REG32(USB_OTG_GLOBAL_BASE + (offset))
 #include "device/dcd.h"
 #include <stdint.h>
 #define REG32(a) (*(volatile uint32_t *)(uintptr_t)(a))
 #include "../../../include/q9driver.h"
 #include "dwc2_compat.h"
+#if CFG_TUH_ENABLED
+#include "host.h"
+static int host;
+int q9_pi_usb_host(void) { return host; }
+#endif
 static struct q9a_driver_services services;
 static void q9_pi_video_put(unsigned char c) { if(services.diagnostic) services.diagnostic(c); }
 static unsigned char output[8192];
 static unsigned int head,tail,initialized,polling,quiet;
-static uint64_t frequency;
 static uint32_t reset_events,enumeration_events,descriptor_requests,rx_events,last_rx,setup_events;
 static uint32_t setup_words[2];
 extern void __real_dcd_event_handler(dcd_event_t const *,bool);
@@ -32,9 +38,7 @@ static void debug_hex(uint32_t value)
 #endif
 uint32_t tusb_time_millis_api(void)
 {
-    uint64_t now;
-    __asm__ volatile("mrs %0,cntpct_el0":"=r"(now));
-    return (uint32_t)(now/(frequency/1000));
+    return q9_bcm_millis();
 }
 static void poll(void)
 {
@@ -46,28 +50,28 @@ static void poll(void)
     if(!debug_shown && ms-debug_last>2000) {
         debug_shown=1;
         const char *label="USB ";while(*label) q9_pi_video_put((unsigned char)*label++);
-        debug_hex(REG32(0xfe980014));q9_pi_video_put(' ');
-        debug_hex(REG32(0xfe980018));q9_pi_video_put(' ');
-        debug_hex(REG32(0xfe98000c));q9_pi_video_put(' ');
-        debug_hex(REG32(0xfe980804));q9_pi_video_put(' ');
+        debug_hex(USB_REG(0x0014));q9_pi_video_put(' ');
+        debug_hex(USB_REG(0x0018));q9_pi_video_put(' ');
+        debug_hex(USB_REG(0x000c));q9_pi_video_put(' ');
+        debug_hex(USB_REG(0x0804));q9_pi_video_put(' ');
 q9_pi_video_put('\r');q9_pi_video_put('\n');
         label="PHY ";while(*label) q9_pi_video_put((unsigned char)*label++);
-        debug_hex(REG32(0xfe980000));q9_pi_video_put(' ');
-        debug_hex(REG32(0xfe980808));q9_pi_video_put(' ');
-        debug_hex(REG32(0xfe980e00));q9_pi_video_put(' ');
-        debug_hex(REG32(0xfe980008));q9_pi_video_put(' ');
-        debug_hex(REG32(0xfe980040));q9_pi_video_put('\r');q9_pi_video_put('\n');
+        debug_hex(USB_REG(0x0000));q9_pi_video_put(' ');
+        debug_hex(USB_REG(0x0808));q9_pi_video_put(' ');
+        debug_hex(USB_REG(0x0e00));q9_pi_video_put(' ');
+        debug_hex(USB_REG(0x0008));q9_pi_video_put(' ');
+        debug_hex(USB_REG(0x0040));q9_pi_video_put('\r');q9_pi_video_put('\n');
     }
 
 #endif
-    uint32_t events=REG32(0xfe980014)&REG32(0xfe980018);
+    uint32_t events=USB_REG(0x0014)&USB_REG(0x0018);
     if(events&(1U<<12)) reset_events++;
     if(events&(1U<<13)) enumeration_events++;
-    if(events&(1U<<4)) { rx_events++;last_rx=REG32(0xfe98001c); }
+    if(events&(1U<<4)) { rx_events++;last_rx=USB_REG(0x001c); }
     tusb_int_handler(0,false);
     if(events&(1U<<13)) {
-        (void)q9_dwc2_prime_ep0((volatile uint32_t *)(uintptr_t)0xfe980000);
-        __asm__ volatile("dsb sy":::"memory");
+        (void)q9_dwc2_prime_ep0((volatile uint32_t *)(uintptr_t)USB_OTG_GLOBAL_BASE);
+        q9_bcm_barrier();
     }
     tud_task_ext(0,false);
     if(tud_cdc_connected()) {
@@ -98,18 +102,30 @@ static int read_byte(void)
 void q9_pi_usb_init(void)
 {
     if(initialized) return;
-    __asm__ volatile("mrs %0,cntfrq_el0":"=r"(frequency));
+    q9_bcm_clock_init();
     volatile uint32_t power[8] __attribute__((aligned(16)))={32,0,0x28001,8,8,3,3,0};
     if(!services.mailbox(power)) return;
 
+#if CFG_TUH_ENABLED
+    /* GOTGCTL.ConIDSts is low with the grounded ID pin of an OTG adapter. */
+#ifdef Q9_USB_TEST_HOST
+    host = 1;
+#else
+    host = !(USB_REG(0) & (1U << 16));
+#endif
+    if (host) {
+        initialized = q9_pi_host_start();
+        return;
+    }
+#endif
     const tusb_rhport_init_t config={.role=TUSB_ROLE_DEVICE,.speed=TUSB_SPEED_HIGH};
     initialized=tusb_init(0,&config);
     if(initialized) {
         /* A warm firmware boot can leave the host tracking the old gadget.
            Hold soft disconnect long enough for the hub to observe removal. */
-        REG32(0xfe980804) |= 1U<<1;
+        USB_REG(0x0804) |= 1U<<1;
         uint32_t start=tusb_time_millis_api();
-        while((uint32_t)(tusb_time_millis_api()-start)<250) __asm__ volatile("yield");
+        while((uint32_t)(tusb_time_millis_api()-start)<250) {}
         /* Keep detached until slow PCIe/xHCI bring-up has finished. */
     }
 #if Q9A_PI_DEBUG
@@ -120,7 +136,7 @@ void q9_pi_usb_init(void)
     if(initialized) {
         /* EP0 must be serviced promptly once the Mac observes connection.
          * PCIe setup above can take seconds and cannot service TinyUSB. */
-        REG32(0xfe980804) &= ~(1U<<1);
+        USB_REG(0x0804) &= ~(1U<<1);
         uint32_t start=tusb_time_millis_api();
         while(!tud_mounted() && (uint32_t)(tusb_time_millis_api()-start)<1500) poll();
 #if Q9A_PI_DEBUG
@@ -158,7 +174,7 @@ uint8_t const *tud_descriptor_other_speed_configuration_cb(uint8_t index)
 uint16_t const *tud_descriptor_string_cb(uint8_t index,uint16_t language)
 {
     static uint16_t buffer[64];(void)language;
-    const char *strings[]={"","Q9 Forge","Q9 Pi 400 standalone","Q9PI400","Q9 console"};
+    const char *strings[]={"","Q9 Forge",Q9_USB_PRODUCT,Q9_USB_SERIAL,"Q9 console"};
     unsigned int n=0;
     if(!index) { buffer[1]=0x0409;n=1; }
     else {
@@ -187,6 +203,18 @@ void q9_pi_usb_quiet(int enabled)
 int64_t q9a_driver_dispatch(void *data,uint64_t operation,uintptr_t a,uintptr_t b)
 {
     (void)data;
+#if CFG_TUH_ENABLED
+    if (host && initialized) {
+        switch (operation) {
+        case Q9D_POLL: q9_pi_host_poll(); return 0;
+        case Q9D_READ: return q9_pi_host_key();
+        case Q9D_MOUSE: return q9_pi_host_mouse();
+        case Q9D_CONNECTED: return 0;
+        case Q9D_STOP: tusb_deinit(0); initialized = 0; return 0;
+        default: return -1;
+        }
+    }
+#endif
     switch(operation) {
     case Q9D_START:
         if(!a || ((const struct q9a_driver_services *)a)->abi!=Q9A_DRIVER_ABI) return -1;
@@ -196,7 +224,7 @@ int64_t q9a_driver_dispatch(void *data,uint64_t operation,uintptr_t a,uintptr_t 
     case Q9D_READ:return read_byte();
     case Q9D_WRITE:q9_pi_put((unsigned char)a);return 0;
     case Q9D_POLL:poll();return 0;
-    case Q9D_STOP:tud_disconnect();REG32(0xfe980008)=0;initialized=0;return 0;
+    case Q9D_STOP:tud_disconnect();USB_REG(0x0008)=0;initialized=0;return 0;
     case Q9D_CONNECTED:return tud_cdc_connected();
     case Q9D_RX_COUNT:return tud_cdc_available();
     case Q9D_RX_READ:return tud_cdc_read((void *)a,(uint32_t)b);
@@ -217,11 +245,11 @@ int64_t q9a_driver_dispatch(void *data,uint64_t operation,uintptr_t a,uintptr_t 
         poll();
         *(struct q9a_usb_status *)a=(struct q9a_usb_status){
             initialized,tud_mounted(),tud_cdc_connected(),reset_events,enumeration_events,descriptor_requests,
-            REG32(0xfe980000),REG32(0xfe980014),REG32(0xfe980018),REG32(0xfe98000c),
-            REG32(0xfe980008),REG32(0xfe980804),REG32(0xfe980808),REG32(0xfe980e00),
-            REG32(0xfe980040),REG32(0xfe980048),REG32(0xfe980050),
-            rx_events,last_rx,setup_events,REG32(0xfe980b00),REG32(0xfe980b10),REG32(0xfe980b08),REG32(0xfe980800),
-            setup_words[0],setup_words[1],REG32(0xfe980900),REG32(0xfe980028),REG32(0xfe980024),REG32(0xfe98004c)};
+            USB_REG(0x0000),USB_REG(0x0014),USB_REG(0x0018),USB_REG(0x000c),
+            USB_REG(0x0008),USB_REG(0x0804),USB_REG(0x0808),USB_REG(0x0e00),
+            USB_REG(0x0040),USB_REG(0x0048),USB_REG(0x0050),
+            rx_events,last_rx,setup_events,USB_REG(0x0b00),USB_REG(0x0b10),USB_REG(0x0b08),USB_REG(0x0800),
+            setup_words[0],setup_words[1],USB_REG(0x0900),USB_REG(0x0028),USB_REG(0x0024),USB_REG(0x004c)};
         return 0;
     default:return -1;
     }

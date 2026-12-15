@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Real Mac protocol + receiver + FAT manager, with independent disk verification."""
 from pathlib import Path
-import importlib.util, os, shutil, struct, subprocess, sys, tempfile, zlib
+import os, shutil, struct, subprocess, sys, tempfile, zlib
 here=Path(__file__).resolve().parents[2];root=here.parents[2]
 sys.path.insert(0,str(here/'pi400/native'))
 tools=Path(os.environ.get('Q9_TOOLS_ROOT',root.parent/'Q9-Tools')).resolve()
@@ -11,8 +11,8 @@ from common.sync_protocol import frame
 from functools import partial
 install=partial(install_tool.install,start=False)
 from update_tool import package
-spec=importlib.util.spec_from_file_location('fixture',here/'tests/fatfm/manager_test.py')
-fixture=importlib.util.module_from_spec(spec);spec.loader.exec_module(fixture)
+sys.path.insert(0,str(root/'kernel/tests'))
+import fat_fixture as fixture
 first,total,fatsz=fixture.first,fixture.total,fixture.fatsz
 base=(first+32+2*fatsz)*512
 sys.path.insert(0,str(root/'tools'))

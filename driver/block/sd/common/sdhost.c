@@ -126,6 +126,7 @@ int q9_sd_sync(struct q9_sd *s)
     } while((uint32_t)(now(s)-start)<1000);
     return fail(s,Q9_SD_TIMEOUT);
 }
+#if !Q9_SD_READ_ONLY
 int q9_sd_write(struct q9_sd *s,uint64_t sector,const void *buffer)
 {
     if(!s->ready || !buffer || sector>=s->sectors || sector>UINT32_MAX) return Q9_SD_RANGE;
@@ -139,3 +140,4 @@ int q9_sd_write(struct q9_sd *s,uint64_t sector,const void *buffer)
     if(interrupt(s,2)) return s->error;
     return q9_sd_sync(s);
 }
+#endif
