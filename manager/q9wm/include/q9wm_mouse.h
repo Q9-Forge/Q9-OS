@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
 // File:         q9wm_mouse.h
 //
-// Description:  Q9-Forge mouse button flags and event state structure for q9wm / q9gdp.
+// Description:  Q9-Forge mouse button flags and event state structure for q9wm / q9wdrv.
 // Owner:        afoe
 // Version:      0.10
 //

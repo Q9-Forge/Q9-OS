@@ -1,10 +1,9 @@
 //-------------------------------------------------------------------------------------------------
-// File:         q9gdp.c
+// File:         q9wdrv.c
 //
-// Description:  Portable C implementation of the Q9 GDP-compatible framebuffer driver.
-//               Replaces the 68k assembly driver gdp.a (5.29) with clean, target-agnostic C
-//               supporting all 7 video modes (INDEXED1/2/4/8, RGB565, RGB555I, RGB888) and
-//               GDP plotter primitives (Move, MvRel, Point, Line, Line_OE, Rect, Fill, Circle,
+// Description:  Portable C implementation of the Q9 window/framebuffer graphics driver (q9wdrv).
+//               Clean, target-agnostic C supporting all 7 video modes (INDEXED1/2/4/8, RGB565, RGB555I, RGB888) and
+//               Q9 graphics plotter primitives (Move, MvRel, Point, Line, Line_OE, Rect, Fill, Circle,
 //               Color, Log_Op, Clip, FBGetPx).
 // Owner:        afoe
 // Version:      0.10
@@ -12,9 +11,9 @@
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //-------------------------------------------------------------------------------------------------
 
-#include "q9gdp.h"
+#include "q9wdrv.h"
 
-#ifndef Q9GDP_HOST_TEST
+#ifndef Q9WDRV_HOST_TEST
 #define B(a) *(uint8_t *)(a)
 #define W(a) *(uint16_t *)(a)
 #define L(a) *(uint32_t *)(a)
@@ -50,17 +49,17 @@ static uint32_t div3_u32(uint32_t n)
 }
 
 //-------------------------------------------------------------------------------------------------
-// Function:     q9gdp_mode_width
+// Function:     q9wdrv_mode_width
 // Description:  Return display width in pixels derived from scanline stride and video mode.
 //-------------------------------------------------------------------------------------------------
-uint32_t q9gdp_mode_width(uint32_t stride, uint32_t mode)
+uint32_t q9wdrv_mode_width(uint32_t stride, uint32_t mode)
 {
-    if (mode == Q9GDP_MODE_INDEXED1) return stride << 3;
-    if (mode == Q9GDP_MODE_INDEXED2) return stride << 2;
-    if (mode == Q9GDP_MODE_INDEXED4) return stride << 1;
-    if (mode == Q9GDP_MODE_INDEXED8) return stride;
-    if (mode == Q9GDP_MODE_RGB565 || mode == Q9GDP_MODE_RGB555I) return stride >> 1;
-    if (mode == Q9GDP_MODE_RGB888) return div3_u32(stride);
+    if (mode == Q9WDRV_MODE_INDEXED1) return stride << 3;
+    if (mode == Q9WDRV_MODE_INDEXED2) return stride << 2;
+    if (mode == Q9WDRV_MODE_INDEXED4) return stride << 1;
+    if (mode == Q9WDRV_MODE_INDEXED8) return stride;
+    if (mode == Q9WDRV_MODE_RGB565 || mode == Q9WDRV_MODE_RGB555I) return stride >> 1;
+    if (mode == Q9WDRV_MODE_RGB888) return div3_u32(stride);
     return 0U;
 }
 
@@ -68,11 +67,11 @@ static uint32_t apply_lop(uint32_t dst, uint32_t src, uint32_t bmsk, uint16_t lo
 {
     uint32_t res;
 
-    if (lop == Q9GDP_LOP_AND) {
+    if (lop == Q9WDRV_LOP_AND) {
         res = dst & src;
-    } else if (lop == Q9GDP_LOP_XOR) {
+    } else if (lop == Q9WDRV_LOP_XOR) {
         res = dst ^ src;
-    } else if (lop == Q9GDP_LOP_OR) {
+    } else if (lop == Q9WDRV_LOP_OR) {
         res = dst | src;
     } else {
         res = src;
@@ -84,11 +83,11 @@ static uint32_t apply_lop(uint32_t dst, uint32_t src, uint32_t bmsk, uint16_t lo
 }
 
 //-------------------------------------------------------------------------------------------------
-// Function:     q9gdp_get_pixel
+// Function:     q9wdrv_get_pixel
 // Description:  Read a single pixel at absolute coordinates (x, y). Returns 0 on success or
-//               -Q9GDP_ERR_PARAM if (x, y) is outside the active geometry or mode is invalid.
+//               -Q9WDRV_ERR_PARAM if (x, y) is outside the active geometry or mode is invalid.
 //-------------------------------------------------------------------------------------------------
-int32_t q9gdp_get_pixel(const struct q9gdp_fb *fb, int32_t x, int32_t y, uint32_t *out)
+int32_t q9wdrv_get_pixel(const struct q9wdrv_fb *fb, int32_t x, int32_t y, uint32_t *out)
 {
     uint32_t width;
     uint32_t ux;
@@ -99,38 +98,38 @@ int32_t q9gdp_get_pixel(const struct q9gdp_fb *fb, int32_t x, int32_t y, uint32_
     uint32_t val;
 
     if (!fb || !fb->vram || x < 0 || y < 0) {
-        return -(int32_t)Q9GDP_ERR_PARAM;
+        return -(int32_t)Q9WDRV_ERR_PARAM;
     }
     uy = (uint32_t)y;
     ux = (uint32_t)x;
     if (uy >= fb->height) {
-        return -(int32_t)Q9GDP_ERR_PARAM;
+        return -(int32_t)Q9WDRV_ERR_PARAM;
     }
-    width = q9gdp_mode_width(fb->stride, fb->mode);
+    width = q9wdrv_mode_width(fb->stride, fb->mode);
     if (width == 0U || ux >= width) {
-        return -(int32_t)Q9GDP_ERR_PARAM;
+        return -(int32_t)Q9WDRV_ERR_PARAM;
     }
     row = fb->vram + mul_u32(uy, fb->stride);
 
-    if (fb->mode == Q9GDP_MODE_INDEXED1) {
+    if (fb->mode == Q9WDRV_MODE_INDEXED1) {
         shift = 7U - (ux & 7U);
         val = (uint32_t)((row[ux >> 3] >> shift) & 1U);
-    } else if (fb->mode == Q9GDP_MODE_INDEXED2) {
+    } else if (fb->mode == Q9WDRV_MODE_INDEXED2) {
         shift = (3U - (ux & 3U)) << 1;
         val = (uint32_t)((row[ux >> 2] >> shift) & 3U);
-    } else if (fb->mode == Q9GDP_MODE_INDEXED4) {
+    } else if (fb->mode == Q9WDRV_MODE_INDEXED4) {
         shift = (1U - (ux & 1U)) << 2;
         val = (uint32_t)((row[ux >> 1] >> shift) & 0x0FU);
-    } else if (fb->mode == Q9GDP_MODE_INDEXED8) {
+    } else if (fb->mode == Q9WDRV_MODE_INDEXED8) {
         val = (uint32_t)row[ux];
-    } else if (fb->mode == Q9GDP_MODE_RGB565 || fb->mode == Q9GDP_MODE_RGB555I) {
+    } else if (fb->mode == Q9WDRV_MODE_RGB565 || fb->mode == Q9WDRV_MODE_RGB555I) {
         off = ux << 1;
         val = ((uint32_t)row[off] << 8) | (uint32_t)row[off + 1U];
-    } else if (fb->mode == Q9GDP_MODE_RGB888) {
+    } else if (fb->mode == Q9WDRV_MODE_RGB888) {
         off = (ux << 1) + ux;
         val = ((uint32_t)row[off] << 16) | ((uint32_t)row[off + 1U] << 8) | (uint32_t)row[off + 2U];
     } else {
-        return -(int32_t)Q9GDP_ERR_PARAM;
+        return -(int32_t)Q9WDRV_ERR_PARAM;
     }
 
     if (out) {
@@ -140,11 +139,11 @@ int32_t q9gdp_get_pixel(const struct q9gdp_fb *fb, int32_t x, int32_t y, uint32_
 }
 
 //-------------------------------------------------------------------------------------------------
-// Function:     q9gdp_plot_pixel
+// Function:     q9wdrv_plot_pixel
 // Description:  Plot a single pixel with clipping and optional logic op / bitmask. Coordinates
 //               outside the display or active clip rectangle are silently discarded.
 //-------------------------------------------------------------------------------------------------
-void q9gdp_plot_pixel(const struct q9gdp_fb *fb, const struct q9gdp_plotter *st,
+void q9wdrv_plot_pixel(const struct q9wdrv_fb *fb, const struct q9wdrv_plotter *st,
                       int32_t x, int32_t y, uint32_t color)
 {
     uint32_t width;
@@ -171,13 +170,13 @@ void q9gdp_plot_pixel(const struct q9gdp_fb *fb, const struct q9gdp_plotter *st,
     if (uy >= fb->height) {
         return;
     }
-    width = q9gdp_mode_width(fb->stride, fb->mode);
+    width = q9wdrv_mode_width(fb->stride, fb->mode);
     if (width == 0U || ux >= width) {
         return;
     }
-    if (st && (st->lop != Q9GDP_LOP_REPLACE || st->bmsk != 0U)) {
+    if (st && (st->lop != Q9WDRV_LOP_REPLACE || st->bmsk != 0U)) {
         dst = 0U;
-        if (q9gdp_get_pixel(fb, x, y, &dst) != 0) {
+        if (q9wdrv_get_pixel(fb, x, y, &dst) != 0) {
             return;
         }
         out = apply_lop(dst, color, st->bmsk, st->lop);
@@ -186,25 +185,25 @@ void q9gdp_plot_pixel(const struct q9gdp_fb *fb, const struct q9gdp_plotter *st,
     }
 
     row = fb->vram + mul_u32(uy, fb->stride);
-    if (fb->mode == Q9GDP_MODE_INDEXED1) {
+    if (fb->mode == Q9WDRV_MODE_INDEXED1) {
         shift = 7U - (ux & 7U);
         mask = 1U << shift;
         row[ux >> 3] = (uint8_t)((row[ux >> 3] & ~mask) | ((out & 1U) << shift));
-    } else if (fb->mode == Q9GDP_MODE_INDEXED2) {
+    } else if (fb->mode == Q9WDRV_MODE_INDEXED2) {
         shift = (3U - (ux & 3U)) << 1;
         mask = 3U << shift;
         row[ux >> 2] = (uint8_t)((row[ux >> 2] & ~mask) | ((out & 3U) << shift));
-    } else if (fb->mode == Q9GDP_MODE_INDEXED4) {
+    } else if (fb->mode == Q9WDRV_MODE_INDEXED4) {
         shift = (1U - (ux & 1U)) << 2;
         mask = 0x0FU << shift;
         row[ux >> 1] = (uint8_t)((row[ux >> 1] & ~mask) | ((out & 0x0FU) << shift));
-    } else if (fb->mode == Q9GDP_MODE_INDEXED8) {
+    } else if (fb->mode == Q9WDRV_MODE_INDEXED8) {
         row[ux] = (uint8_t)(out & 0xFFU);
-    } else if (fb->mode == Q9GDP_MODE_RGB565 || fb->mode == Q9GDP_MODE_RGB555I) {
+    } else if (fb->mode == Q9WDRV_MODE_RGB565 || fb->mode == Q9WDRV_MODE_RGB555I) {
         off = ux << 1;
         row[off] = (uint8_t)((out >> 8) & 0xFFU);
         row[off + 1U] = (uint8_t)(out & 0xFFU);
-    } else if (fb->mode == Q9GDP_MODE_RGB888) {
+    } else if (fb->mode == Q9WDRV_MODE_RGB888) {
         off = (ux << 1) + ux;
         row[off] = (uint8_t)((out >> 16) & 0xFFU);
         row[off + 1U] = (uint8_t)((out >> 8) & 0xFFU);
@@ -213,11 +212,11 @@ void q9gdp_plot_pixel(const struct q9gdp_fb *fb, const struct q9gdp_plotter *st,
 }
 
 //-------------------------------------------------------------------------------------------------
-// Function:     q9gdp_do_line
+// Function:     q9wdrv_do_line
 // Description:  Bresenham line from (draw_x, draw_y) by relative (dx, dy). Updates position to the
 //               endpoint even if clipped. When omit_end != 0 (SS_Line_OE), skips the last pixel.
 //-------------------------------------------------------------------------------------------------
-void q9gdp_do_line(const struct q9gdp_fb *fb, struct q9gdp_plotter *st,
+void q9wdrv_do_line(const struct q9wdrv_fb *fb, struct q9wdrv_plotter *st,
                    int32_t dx, int32_t dy, int omit_end)
 {
     int32_t x = (int32_t)st->draw_x;
@@ -253,7 +252,7 @@ void q9gdp_do_line(const struct q9gdp_fb *fb, struct q9gdp_plotter *st,
     steps = (dx_abs >= dy_abs ? dx_abs : dy_abs) + (omit_end ? 0 : 1);
 
     while (steps > 0) {
-        q9gdp_plot_pixel(fb, st, x, y, st->fg_col);
+        q9wdrv_plot_pixel(fb, st, x, y, st->fg_col);
         steps = steps - 1;
         if (steps == 0) break;
         e2 = err + err;
@@ -269,11 +268,11 @@ void q9gdp_do_line(const struct q9gdp_fb *fb, struct q9gdp_plotter *st,
 }
 
 //-------------------------------------------------------------------------------------------------
-// Function:     q9gdp_do_rect
+// Function:     q9wdrv_do_rect
 // Description:  Draw a rectangle outline (filled == 0) or filled rectangle (filled != 0) from
 //               (draw_x, draw_y) by relative (dx, dy). Updates position to (draw_x+dx, draw_y+dy).
 //-------------------------------------------------------------------------------------------------
-void q9gdp_do_rect(const struct q9gdp_fb *fb, struct q9gdp_plotter *st,
+void q9wdrv_do_rect(const struct q9wdrv_fb *fb, struct q9wdrv_plotter *st,
                    int32_t dx, int32_t dy, int filled)
 {
     int32_t x0 = (int32_t)st->draw_x;
@@ -293,32 +292,32 @@ void q9gdp_do_rect(const struct q9gdp_fb *fb, struct q9gdp_plotter *st,
     if (filled) {
         for (y = y0; y <= y1; y = y + 1) {
             for (x = x0; x <= x1; x = x + 1) {
-                q9gdp_plot_pixel(fb, st, x, y, st->fg_col);
+                q9wdrv_plot_pixel(fb, st, x, y, st->fg_col);
             }
         }
         return;
     }
 
     for (x = x0; x <= x1; x = x + 1) {
-        q9gdp_plot_pixel(fb, st, x, y0, st->fg_col);
+        q9wdrv_plot_pixel(fb, st, x, y0, st->fg_col);
         if (y1 != y0) {
-            q9gdp_plot_pixel(fb, st, x, y1, st->fg_col);
+            q9wdrv_plot_pixel(fb, st, x, y1, st->fg_col);
         }
     }
     for (y = y0 + 1; y < y1; y = y + 1) {
-        q9gdp_plot_pixel(fb, st, x0, y, st->fg_col);
+        q9wdrv_plot_pixel(fb, st, x0, y, st->fg_col);
         if (x1 != x0) {
-            q9gdp_plot_pixel(fb, st, x1, y, st->fg_col);
+            q9wdrv_plot_pixel(fb, st, x1, y, st->fg_col);
         }
     }
 }
 
 //-------------------------------------------------------------------------------------------------
-// Function:     q9gdp_do_circle
+// Function:     q9wdrv_do_circle
 // Description:  Midpoint circle centered at (draw_x, draw_y) with 8-way symmetry. Does NOT
-//               modify (draw_x, draw_y), matching the VCS OS-9 Windows V3.3 GDP specification.
+//               modify (draw_x, draw_y), matching the OS-9 Windows Q9 window/graphics specification.
 //-------------------------------------------------------------------------------------------------
-void q9gdp_do_circle(const struct q9gdp_fb *fb, const struct q9gdp_plotter *st, int32_t radius)
+void q9wdrv_do_circle(const struct q9wdrv_fb *fb, const struct q9wdrv_plotter *st, int32_t radius)
 {
     int32_t cx = (int32_t)st->draw_x;
     int32_t cy = (int32_t)st->draw_y;
@@ -328,14 +327,14 @@ void q9gdp_do_circle(const struct q9gdp_fb *fb, const struct q9gdp_plotter *st, 
 
     if (radius < 0) return;
     while (x <= y) {
-        q9gdp_plot_pixel(fb, st, cx + x, cy + y, st->fg_col);
-        q9gdp_plot_pixel(fb, st, cx - x, cy + y, st->fg_col);
-        q9gdp_plot_pixel(fb, st, cx + x, cy - y, st->fg_col);
-        q9gdp_plot_pixel(fb, st, cx - x, cy - y, st->fg_col);
-        q9gdp_plot_pixel(fb, st, cx + y, cy + x, st->fg_col);
-        q9gdp_plot_pixel(fb, st, cx - y, cy + x, st->fg_col);
-        q9gdp_plot_pixel(fb, st, cx + y, cy - x, st->fg_col);
-        q9gdp_plot_pixel(fb, st, cx - y, cy - x, st->fg_col);
+        q9wdrv_plot_pixel(fb, st, cx + x, cy + y, st->fg_col);
+        q9wdrv_plot_pixel(fb, st, cx - x, cy + y, st->fg_col);
+        q9wdrv_plot_pixel(fb, st, cx + x, cy - y, st->fg_col);
+        q9wdrv_plot_pixel(fb, st, cx - x, cy - y, st->fg_col);
+        q9wdrv_plot_pixel(fb, st, cx + y, cy + x, st->fg_col);
+        q9wdrv_plot_pixel(fb, st, cx - y, cy + x, st->fg_col);
+        q9wdrv_plot_pixel(fb, st, cx + y, cy - x, st->fg_col);
+        q9wdrv_plot_pixel(fb, st, cx - y, cy - x, st->fg_col);
         if (d >= 0) {
             d = d + ((x - y) << 1) + 5;
             y = y - 1;
@@ -346,20 +345,20 @@ void q9gdp_do_circle(const struct q9gdp_fb *fb, const struct q9gdp_plotter *st, 
     }
 }
 
-#ifndef Q9GDP_HOST_TEST
+#ifndef Q9WDRV_HOST_TEST
 
 static uint8_t read_crtc(uint8_t reg)
 {
-    B(Q9GDP_CRTC_BASE) = reg;
-    return B(Q9GDP_CRTC_BASE + 1U);
+    B(Q9WDRV_CRTC_BASE) = reg;
+    return B(Q9WDRV_CRTC_BASE + 1U);
 }
 
-static void load_fb(uint32_t stat, struct q9gdp_fb *fb)
+static void load_fb(uint32_t stat, struct q9wdrv_fb *fb)
 {
-    fb->vram = (uint8_t *)L(stat + Q9GDP_V_PORT);
-    fb->stride = (uint32_t)read_crtc((uint8_t)Q9GDP_R_HDISP);
-    fb->height = (uint32_t)read_crtc((uint8_t)Q9GDP_R_VDISP);
-    fb->mode = (uint32_t)read_crtc((uint8_t)Q9GDP_R_VIDEOMODE);
+    fb->vram = (uint8_t *)L(stat + Q9WDRV_V_PORT);
+    fb->stride = (uint32_t)read_crtc((uint8_t)Q9WDRV_R_HDISP);
+    fb->height = (uint32_t)read_crtc((uint8_t)Q9WDRV_R_VDISP);
+    fb->mode = (uint32_t)read_crtc((uint8_t)Q9WDRV_R_VIDEOMODE);
 }
 
 static int16_t reg_s16(uint32_t regs, uint32_t off)
@@ -374,14 +373,14 @@ static uint32_t reg_u32(uint32_t regs, uint32_t off)
 
 static int32_t do_getstat(uint32_t stat, uint32_t code, uint32_t regs)
 {
-    struct q9gdp_fb fb;
+    struct q9wdrv_fb fb;
     uint32_t val = 0U;
     uint32_t out_ptr;
     int32_t rc;
 
-    if ((code & 0xFFFFU) == Q9GDP_SS_FBGETPX) {
+    if ((code & 0xFFFFU) == Q9WDRV_SS_FBGETPX) {
         load_fb(stat, &fb);
-        rc = q9gdp_get_pixel(&fb, (int32_t)reg_s16(regs, R_D2),
+        rc = q9wdrv_get_pixel(&fb, (int32_t)reg_s16(regs, R_D2),
                              (int32_t)reg_s16(regs, R_D3), &val);
         if (rc < 0) return rc;
         out_ptr = reg_u32(regs, R_D4);
@@ -391,13 +390,13 @@ static int32_t do_getstat(uint32_t stat, uint32_t code, uint32_t regs)
         L(regs + R_D1) = val;
         return 0;
     }
-    return -(int32_t)Q9GDP_ERR_UNKSVC;
+    return -(int32_t)Q9WDRV_ERR_UNKSVC;
 }
 
 static int32_t do_setstat(uint32_t stat, uint32_t code, uint32_t regs)
 {
-    struct q9gdp_plotter *st = (struct q9gdp_plotter *)(stat + Q9GDP_STATE_OFF);
-    struct q9gdp_fb fb;
+    struct q9wdrv_plotter *st = (struct q9wdrv_plotter *)(stat + Q9WDRV_STATE_OFF);
+    struct q9wdrv_fb fb;
     uint32_t sc = code & 0xFFFFU;
     int32_t d2 = (int32_t)reg_s16(regs, R_D2);
     int32_t d3 = (int32_t)reg_s16(regs, R_D3);
@@ -408,27 +407,27 @@ static int32_t do_setstat(uint32_t stat, uint32_t code, uint32_t regs)
     int16_t y1;
     int16_t t;
 
-    if (sc == Q9GDP_SS_MOVE) {
+    if (sc == Q9WDRV_SS_MOVE) {
         st->draw_x = (int16_t)d2;
         st->draw_y = (int16_t)d3;
         return 0;
     }
-    if (sc == Q9GDP_SS_MVREL) {
+    if (sc == Q9WDRV_SS_MVREL) {
         st->draw_x = (int16_t)(st->draw_x + d2);
         st->draw_y = (int16_t)(st->draw_y + d3);
         return 0;
     }
-    if (sc == Q9GDP_SS_COLOR) {
+    if (sc == Q9WDRV_SS_COLOR) {
         st->fg_col = reg_u32(regs, R_D2);
         st->bg_col = reg_u32(regs, R_D3);
         return 0;
     }
-    if (sc == Q9GDP_SS_LOG_OP) {
+    if (sc == Q9WDRV_SS_LOG_OP) {
         st->bmsk = reg_u32(regs, R_D2);
         st->lop = (uint16_t)(reg_u32(regs, R_D3) & 0xFFFFU);
         return 0;
     }
-    if (sc == Q9GDP_SS_CLIP) {
+    if (sc == Q9WDRV_SS_CLIP) {
         d4 = reg_u32(regs, R_D4);
         if (d4 == 0U) {
             st->clip_on = 0U;
@@ -449,59 +448,59 @@ static int32_t do_setstat(uint32_t stat, uint32_t code, uint32_t regs)
     }
 
     load_fb(stat, &fb);
-    if (sc == Q9GDP_SS_POINT) {
+    if (sc == Q9WDRV_SS_POINT) {
         st->draw_x = (int16_t)(st->draw_x + d2);
         st->draw_y = (int16_t)(st->draw_y + d3);
-        q9gdp_plot_pixel(&fb, st, (int32_t)st->draw_x, (int32_t)st->draw_y, st->fg_col);
+        q9wdrv_plot_pixel(&fb, st, (int32_t)st->draw_x, (int32_t)st->draw_y, st->fg_col);
         return 0;
     }
-    if (sc == Q9GDP_SS_LINE) {
-        q9gdp_do_line(&fb, st, d2, d3, 0);
+    if (sc == Q9WDRV_SS_LINE) {
+        q9wdrv_do_line(&fb, st, d2, d3, 0);
         return 0;
     }
-    if (sc == Q9GDP_SS_LINE_OE) {
-        q9gdp_do_line(&fb, st, d2, d3, 1);
+    if (sc == Q9WDRV_SS_LINE_OE) {
+        q9wdrv_do_line(&fb, st, d2, d3, 1);
         return 0;
     }
-    if (sc == Q9GDP_SS_RECT) {
-        q9gdp_do_rect(&fb, st, d2, d3, 0);
+    if (sc == Q9WDRV_SS_RECT) {
+        q9wdrv_do_rect(&fb, st, d2, d3, 0);
         return 0;
     }
-    if (sc == Q9GDP_SS_FILL) {
-        q9gdp_do_rect(&fb, st, d2, d3, 1);
+    if (sc == Q9WDRV_SS_FILL) {
+        q9wdrv_do_rect(&fb, st, d2, d3, 1);
         return 0;
     }
-    if (sc == Q9GDP_SS_CIRCLE) {
-        q9gdp_do_circle(&fb, st, d2);
+    if (sc == Q9WDRV_SS_CIRCLE) {
+        q9wdrv_do_circle(&fb, st, d2);
         return 0;
     }
-    return -(int32_t)Q9GDP_ERR_UNKSVC;
+    return -(int32_t)Q9WDRV_ERR_UNKSVC;
 }
 
 //-------------------------------------------------------------------------------------------------
-// Function:     q9gdp_entry
-// Description:  Main C entry called from q9gdp_68k_entry.a for all 6 OS-9 driver entries.
+// Function:     q9wdrv_entry
+// Description:  Main C entry called from q9wdrv_68k_entry.a for all 6 OS-9 driver entries.
 //-------------------------------------------------------------------------------------------------
-int32_t q9gdp_entry(uint32_t op, uint32_t pd, uint32_t stat, uint32_t code,
+int32_t q9wdrv_entry(uint32_t op, uint32_t pd, uint32_t stat, uint32_t code,
                     uint32_t proc, uint32_t regs, uint32_t glob)
 {
     (void)pd;
     (void)proc;
     (void)glob;
 
-    if (op == Q9GDP_OP_INIT || op == Q9GDP_OP_WRITE || op == Q9GDP_OP_TERM) {
+    if (op == Q9WDRV_OP_INIT || op == Q9WDRV_OP_WRITE || op == Q9WDRV_OP_TERM) {
         return 0;
     }
-    if (op == Q9GDP_OP_READ) {
-        return -(int32_t)Q9GDP_ERR_EOF;
+    if (op == Q9WDRV_OP_READ) {
+        return -(int32_t)Q9WDRV_ERR_EOF;
     }
-    if (op == Q9GDP_OP_GETSTAT) {
+    if (op == Q9WDRV_OP_GETSTAT) {
         return do_getstat(stat, code, regs);
     }
-    if (op == Q9GDP_OP_SETSTAT) {
+    if (op == Q9WDRV_OP_SETSTAT) {
         return do_setstat(stat, code, regs);
     }
-    return -(int32_t)Q9GDP_ERR_UNKSVC;
+    return -(int32_t)Q9WDRV_ERR_UNKSVC;
 }
 
 #endif

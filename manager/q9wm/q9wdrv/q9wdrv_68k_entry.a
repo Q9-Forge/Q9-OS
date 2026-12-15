@@ -1,8 +1,8 @@
 *--------------------------------------------------------------------------------------------------
-* File:         q9gdp_68k_entry.a
+* File:         q9wdrv_68k_entry.a
 *
-* Description:  Module header and OS-9 68k driver entry table for the C GDP framebuffer driver
-*               (module q9gdp, C implementation in q9gdp.c).
+* Description:  Module header and OS-9 68k driver entry table for the C Q9 window/framebuffer graphics driver
+*               (module q9wdrv, C implementation in q9wdrv.c).
 * Owner:        afoe
 * Version:      0.10
 *
@@ -13,48 +13,48 @@ Q9_MT_DRIVR     equ     14              module type: device driver
 Q9_ML_OBJECT    equ     1               language: object code
 Q9_MA_REENT     equ     $80             attribute: re-entrant
 Q9_MA_SUPER     equ     $20             attribute: runs in system state
-STATIC_SIZE     equ     $100            device static storage (header + struct q9gdp_plotter)
-ARGS_ENTRY      equ     20              q9gdp_entry: arguments 3-7 on the stack
-GDP_TYLAN       equ     (Q9_MT_DRIVR<<8)!Q9_ML_OBJECT
-GDP_ATTREV      equ     ((Q9_MA_REENT!Q9_MA_SUPER)<<8)!0
+STATIC_SIZE     equ     $100            device static storage (header + struct q9wdrv_plotter)
+ARGS_ENTRY      equ     20              q9wdrv_entry: arguments 3-7 on the stack
+WDRV_TYLAN       equ     (Q9_MT_DRIVR<<8)!Q9_ML_OBJECT
+WDRV_ATTREV      equ     ((Q9_MA_REENT!Q9_MA_SUPER)<<8)!0
 
-        psect   q9gdp,GDP_TYLAN,GDP_ATTREV,1,0,GdpEntTab
+        psect   q9wdrv,WDRV_TYLAN,WDRV_ATTREV,1,0,WdrvEntTab
 
         vsect
-GdpStatic:      ds.b    STATIC_SIZE
+WdrvStatic:      ds.b    STATIC_SIZE
         ends
 
 *--------------------------------------------------------------------------------------------------
 * Entry table: Init, Read, Write, GetStat, SetStat, Term, no trap handler.
 *--------------------------------------------------------------------------------------------------
-GdpEntTab:
-        dc.w    GdpInit
-        dc.w    GdpRead
-        dc.w    GdpWrite
-        dc.w    GdpGetStat
-        dc.w    GdpSetStat
-        dc.w    GdpTerm
+WdrvEntTab:
+        dc.w    WdrvInit
+        dc.w    WdrvRead
+        dc.w    WdrvWrite
+        dc.w    WdrvGetStat
+        dc.w    WdrvSetStat
+        dc.w    WdrvTerm
         dc.w    0
 
-GdpInit:        moveq   #0,d1
-                bra     GdpCommon
-GdpRead:        moveq   #1,d1
-                bra     GdpCommon
-GdpWrite:       moveq   #2,d1
-                bra     GdpCommon
-GdpGetStat:     moveq   #3,d1
-                bra     GdpCommon
-GdpSetStat:     moveq   #4,d1
-                bra     GdpCommon
-GdpTerm:        moveq   #5,d1
+WdrvInit:        moveq   #0,d1
+                bra     WdrvCommon
+WdrvRead:        moveq   #1,d1
+                bra     WdrvCommon
+WdrvWrite:       moveq   #2,d1
+                bra     WdrvCommon
+WdrvGetStat:     moveq   #3,d1
+                bra     WdrvCommon
+WdrvSetStat:     moveq   #4,d1
+                bra     WdrvCommon
+WdrvTerm:        moveq   #5,d1
 
 *--------------------------------------------------------------------------------------------------
-* Function:     GdpCommon
-* Description:  Calls q9gdp_entry(op, a1, stat, d0, proc, regs, glob).
+* Function:     WdrvCommon
+* Description:  Calls q9wdrv_entry(op, a1, stat, d0, proc, regs, glob).
 * Parameter:    D1 = entry number; A1, A2, D0, A4, A5, A6 as passed by IOMan / file manager
 * Return:       Carry clear on success; carry set and D1.w = error number on error
 *--------------------------------------------------------------------------------------------------
-GdpCommon:
+WdrvCommon:
         movem.l d2-d7/a0-a6,-(sp)
         move.l  a6,-(sp)                arguments 3-7 right to left
         move.l  a5,-(sp)
@@ -63,15 +63,15 @@ GdpCommon:
         move.l  a2,-(sp)
         move.l  d1,d0                   arg 1: op (D0)
         move.l  a1,d1                   arg 2: pd (D1)
-        bsr     q9gdp_entry
+        bsr     q9wdrv_entry
         lea     ARGS_ENTRY(sp),sp
         movem.l (sp)+,d2-d7/a0-a6
         tst.l   d0
-        bmi     GdpCommonErr
+        bmi     WdrvCommonErr
         moveq   #0,d1
         andi    #$fe,ccr
         rts
-GdpCommonErr:
+WdrvCommonErr:
         neg.l   d0
         move.w  d0,d1
         ori     #1,ccr

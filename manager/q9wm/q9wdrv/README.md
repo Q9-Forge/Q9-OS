@@ -1,8 +1,8 @@
-# `q9gdp` — Preliminary C Graphics Driver for `q9wm`
+# `q9wdrv` — Preliminary C Graphics Driver for `q9wm`
 
 > **Status: Early Preliminary C Prototype (Discussion Draft)**
 >
-> This directory contains an initial, portable C port (`q9gdp.c` / `q9gdp.h`) of the Q9-Forge 68k assembly framebuffer driver (`gdp.a`). It compiles cleanly into a standalone 68k driver module via QCC and passes host unit tests for all 7 video modes and drawing primitives, **but it has not yet been tested on target hardware or in the full `q9wm` runtime stack**.
+> This directory contains an initial, portable C port (`q9wdrv.c` / `q9wdrv.h`) of the Q9-Forge 68k assembly framebuffer driver (`legacy_68k_asm/gdp.a`). It compiles cleanly into a standalone 68k driver module via QCC and passes host unit tests for all 7 video modes and drawing primitives, **but it has not yet been tested on target hardware or in the full `q9wm` runtime stack**.
 >
 > Please treat this code and document as a **basis for architectural discussion** before integrating it into `main` or building the compositor on top of it.
 
@@ -33,7 +33,7 @@ Following the classic OS-9 / Q9-OS I/O architecture, graphics and windowing are 
         │  Driver entry table (Init / Read / Write / GetStat / SetStat / Term)
         ▼
   ┌─────────────────────────────────────────────────────────────────────┐
-  │  q9gdp  (Graphics / Framebuffer Driver — display-side)              │
+  │  q9wdrv  (Graphics / Framebuffer Driver — display-side)              │
   │  • Owns framebuffer / VRAM access and video-mode pixel packing      │
   │  • Maintains plotter state (DrawX/Y, colors, logic op, clip rect)   │
   │  • Executes drawing primitives (Point, Line, Rect, Fill, Circle…)   │
@@ -50,19 +50,19 @@ Following the classic OS-9 / Q9-OS I/O architecture, graphics and windowing are 
 `q9wm` (see [`../README.md`](../README.md) and [`../docs/spec.md`](../docs/spec.md)) is an **SCF-like file manager** extended with named bitmaps (windows):
 - Every bitmap behaves like its own terminal path (`/<dev>/<bitmap>`), with its own owner, input queue, line editor, and pseudo-FD metadata so standard tools like `dir /g` work naturally.
 - `q9wm` **never touches pixels or display hardware**. All rendering, bitmap memory management, and compositing belong to the driver underneath.
-- For compatibility with existing OS-9/68k graphics software (VCS OS-9 Windows V3.3 / GDP protocol), `q9wm` preserves the status code numbers, error codes, and bitmap descriptor layout.
+- For compatibility with existing OS-9/68k graphics software (OS-9 Windows / Q9 window/graphics protocol), `q9wm` preserves the status code numbers, error codes, and bitmap descriptor layout.
 
-### What the Device Driver (`q9gdp`) Does
-`q9gdp` is the **device driver** that implements the actual graphics operations:
-- **Core engine (`q9gdp.c` / `q9gdp.h`):** Pure, target-agnostic ANSI C with zero external library dependencies. All pixel packing, clipping, logic operations, and geometric primitives operate on a `struct q9gdp_fb` (VRAM pointer, stride, height, mode) and a `struct q9gdp_plotter` state struct.
-- **68k OS-9 glue (`q9gdp_68k_entry.a` + `q9gdp_entry()`):** Thin assembly module header and entry branch table (`Init`, `Read`, `Write`, `GetStat`, `SetStat`, `Term`) that forwards register arguments into `q9gdp_entry()`. On 68k, geometry and mode are read from the Q9 CRTC register pair (`0xFFFFA000`) and VRAM base from `V_PORT` in device static storage.
-- **Reference assembly (`gdp.a`):** Kept in this directory as the original 68k assembly reference from which `q9gdp.c` was ported.
+### What the Device Driver (`q9wdrv`) Does
+`q9wdrv` is the **device driver** that implements the actual graphics operations:
+- **Core engine (`q9wdrv.c` / `q9wdrv.h`):** Pure, target-agnostic ANSI C with zero external library dependencies. All pixel packing, clipping, logic operations, and geometric primitives operate on a `struct q9wdrv_fb` (VRAM pointer, stride, height, mode) and a `struct q9wdrv_plotter` state struct.
+- **68k OS-9 glue (`q9wdrv_68k_entry.a` + `q9wdrv_entry()`):** Thin assembly module header and entry branch table (`Init`, `Read`, `Write`, `GetStat`, `SetStat`, `Term`) that forwards register arguments into `q9wdrv_entry()`. On 68k, geometry and mode are read from the Q9 CRTC register pair (`0xFFFFA000`) and VRAM base from `V_PORT` in device static storage.
+- **Reference assembly (`legacy_68k_asm/gdp.a`):** Kept in this directory as the original 68k assembly reference from which `q9wdrv.c` was ported.
 
 ---
 
 ## 2. How the Plotter Protocol Works
 
-`q9gdp` follows the **GDP plotter model** (compatible with the VCS OS-9 Windows V3.3 `SS_*` status codes):
+`q9wdrv` follows the **Q9 graphics plotter model** (compatible with the OS-9 Windows `SS_*` status codes):
 
 - `SS_Move` (`0x141`) / `SS_MvRel` (`0x155`) set or shift the current plotter cursor `(draw_x, draw_y)`.
 - `SS_Color` (`0x148`) sets foreground and background color.
@@ -83,12 +83,12 @@ Supported pixel formats (all 7 Q9 video modes):
 Tests all 7 video modes, pixel round-trips, `Line`, `Line_OE`, `Rect`, `Fill`, `Circle`, clipping, logic ops, and out-of-bounds error handling:
 
 ```sh
-cc -Wall -Wextra -Werror -O2 -DQ9GDP_HOST_TEST q9gdp.c test_q9gdp.c -o /tmp/test_q9gdp
-/tmp/test_q9gdp
+cc -Wall -Wextra -Werror -O2 -DQ9WDRV_HOST_TEST q9wdrv.c test_q9wdrv.c -o /tmp/test_q9wdrv
+/tmp/test_q9wdrv
 ```
 
 ### 68k Module Build (QCC Toolchain)
-Builds the standalone 68k OS-9 driver module (`build/q9gdp`, ~10.5 KiB, zero external C-library dependencies):
+Builds the standalone 68k OS-9 driver module (`build/q9wdrv`, ~10.5 KiB, zero external C-library dependencies):
 
 ```sh
 Q9SDK=/path/to/Q9SDK sh build.sh
@@ -99,8 +99,8 @@ Q9SDK=/path/to/Q9SDK sh build.sh
 ## 4. What Is Still Missing / Needs Testing
 
 Because this is a **preliminary prototype**, the following items are intentionally not finished yet:
-1. **Target & emulator testing:** `q9gdp` has not yet been loaded and exercised inside `Q9-Flux-68k` or connected to `q9wm` on a running target.
-2. **Bitmap & window management:** `SS_CrBm`, `SS_RmBm`, `SS_OWnd`, `SS_CWnd`, `SS_TWnd`, `SS_BWnd`, `SS_MWnd`, etc. (currently `q9gdp` draws directly onto a single framebuffer; `q9wm`'s RAM test driver `tests/q9wmtd` handles the bitmap table separately).
+1. **Target & emulator testing:** `q9wdrv` has not yet been loaded and exercised inside `Q9-Flux-68k` or connected to `q9wm` on a running target.
+2. **Bitmap & window management:** `SS_CrBm`, `SS_RmBm`, `SS_OWnd`, `SS_CWnd`, `SS_TWnd`, `SS_BWnd`, `SS_MWnd`, etc. (currently `q9wdrv` draws directly onto a single framebuffer; `q9wm`'s RAM test driver `tests/q9wmtd` handles the bitmap table separately).
 3. **Compositor & display backends:** Combining per-bitmap offscreen buffers with window stacking and dirty-rectangle updates onto a framebuffer (or hardware display processor like the i82786).
 4. **Palette, text, and blits:** `SS_clut` / `SS_clutall`, font/string rendering (`SS_String`), arcs, and block transfers (`SS_Blt_EO` / `SS_Blt_ET`).
 
@@ -108,6 +108,6 @@ Because this is a **preliminary prototype**, the following items are intentional
 
 ## 5. Open Questions for Discussion (with Boisy)
 
-1. **Relationship to `driver/video/winman/`:** How should `q9wm` + `q9gdp` (OS-9/68k VCS GDP-compatible file manager + driver) and `driver/video/winman/` (cross-platform CoCo/Level-2-style WinMan on Pi 400 / Pi Zero / x86) relate going forward? Should they share a common low-level display/framebuffer backend (`driver/video/bcm/`, `driver/video/common/`) or a common compositor layer?
-2. **Driver ABI boundary:** On 68k, `q9wm` currently mirrors the legacy VCS static-storage offsets so existing binary drivers (`gdp`) still work. For cross-platform C targets (ARM64, ARM32, x86, RV64), what clean C interface should connect `q9wm` and `q9gdp`?
-3. **Next milestone:** Should we first validate `q9gdp` standalone on `Q9-Flux-68k`, or merge `q9wmtd`'s bitmap table into `q9gdp` so `q9wm` + `q9gdp` can be tested end-to-end as a pair?
+1. **Relationship to `driver/video/winman/`:** How should `q9wm` + `q9wdrv` (OS-9/68k OS-9 Windows-compatible file manager + driver) and `driver/video/winman/` (cross-platform CoCo/Level-2-style WinMan on Pi 400 / Pi Zero / x86) relate going forward? Should they share a common low-level display/framebuffer backend (`driver/video/bcm/`, `driver/video/common/`) or a common compositor layer?
+2. **Driver ABI boundary:** On 68k, `q9wm` currently mirrors the legacy 68k static-storage offsets so existing 68k graphics drivers still work. For cross-platform C targets (ARM64, ARM32, x86, RV64), what clean C interface should connect `q9wm` and `q9wdrv`?
+3. **Next milestone:** Should we first validate `q9wdrv` standalone on `Q9-Flux-68k`, or merge `q9wmtd`'s bitmap table into `q9wdrv` so `q9wm` + `q9wdrv` can be tested end-to-end as a pair?

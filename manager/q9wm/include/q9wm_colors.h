@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
 // File:         q9wm_colors.h
 //
-// Description:  Standard Q9-Forge palette indices and RGB color helper macros for q9wm / q9gdp.
+// Description:  Standard Q9-Forge palette indices and RGB color helper macros for q9wm / q9wdrv.
 // Owner:        afoe
 // Version:      0.10
 //

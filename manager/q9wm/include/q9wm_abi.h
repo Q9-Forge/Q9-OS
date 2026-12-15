@@ -2,9 +2,9 @@
 // File:         q9wm_abi.h
 //
 // Description:  Public Q9-Forge protocol header for the window file manager (q9wm), keyboard
-//               reader (q9kbd), graphics driver (q9gdp), and user-space graphics programs.
-//               Clean-room Q9-Forge header binary-compatible with the VCS OS-9 Windows V3.3 /
-//               GDP status code numbers and descriptor conventions.
+//               reader (q9kbd), graphics driver (q9wdrv), and user-space graphics programs.
+//               Clean-room Q9-Forge header binary-compatible with the OS-9 Windows /
+//               Q9 window/graphics status code numbers and descriptor conventions.
 // Owner:        afoe
 // Version:      0.10
 //
@@ -70,35 +70,35 @@
 #define Q9WM_SS_SHUTTIME        0x011BU     // set screen blank timeout
 
 //-------------------------------------------------------------------------------------------------
-// GDP plotter / drawing SetStat codes (0x140 block)
+// Q9 graphics plotter / drawing SetStat codes (0x140 block)
 //-------------------------------------------------------------------------------------------------
-#define Q9GDP_SS_EXEC           0x0140U     // execute command list
-#define Q9GDP_SS_MOVE           0x0141U     // D2=x, D3=y (absolute move)
-#define Q9GDP_SS_POINT          0x0142U     // D2=dx, D3=dy (relative point, updates pos)
-#define Q9GDP_SS_LINE           0x0143U     // D2=dx, D3=dy (Bresenham line, updates pos)
-#define Q9GDP_SS_RECT           0x0144U     // D2=dx, D3=dy (outline rect, updates pos)
-#define Q9GDP_SS_CIRCLE         0x0145U     // D2=radius (center at DrawX/Y, pos unchanged)
-#define Q9GDP_SS_ARC_IN         0x0146U     // inclusive arc
-#define Q9GDP_SS_ARC_EX         0x0147U     // exclusive arc
-#define Q9GDP_SS_COLOR          0x0148U     // D2=fg, D3=bg
-#define Q9GDP_SS_TEXTURE        0x0149U     // fill texture
-#define Q9GDP_SS_LOG_OP         0x014AU     // D2=bitmask, D3=lop (2=AND, 6=XOR, 7=OR, else Replace)
-#define Q9GDP_SS_TMVABS         0x014BU     // text cursor absolute position
-#define Q9GDP_SS_FILL           0x014CU     // D2=dx, D3=dy (filled rect, updates pos)
-#define Q9GDP_SS_CLIP           0x014DU     // D2=x0, D3=y0, D4=&{int16_t x1, y1} (0=off)
-#define Q9GDP_SS_TBCOL          0x014EU     // text background color
-#define Q9GDP_SS_TFCOL          0x014FU     // text foreground color
-#define Q9GDP_SS_TCCOL          0x0150U     // text clear color
-#define Q9GDP_SS_TORIENT        0x0151U     // text orientation
-#define Q9GDP_SS_TSPACE         0x0152U     // character spacing
-#define Q9GDP_SS_STRING         0x0153U     // draw string
-#define Q9GDP_SS_ENPICK         0x0154U     // enable pick mode
-#define Q9GDP_SS_MVREL          0x0155U     // D2=dx, D3=dy (relative move)
-#define Q9GDP_SS_CHLOP          0x0156U     // text logic op
-#define Q9GDP_SS_BLT_EO         0x0157U     // opaque block transfer
-#define Q9GDP_SS_BLT_ET         0x0158U     // transparent block transfer
-#define Q9GDP_SS_LINE_OE        0x0159U     // D2=dx, D3=dy (line omitting final pixel)
-#define Q9GDP_SS_FSTRING        0x015AU     // fast string draw
+#define Q9WDRV_SS_EXEC           0x0140U     // execute command list
+#define Q9WDRV_SS_MOVE           0x0141U     // D2=x, D3=y (absolute move)
+#define Q9WDRV_SS_POINT          0x0142U     // D2=dx, D3=dy (relative point, updates pos)
+#define Q9WDRV_SS_LINE           0x0143U     // D2=dx, D3=dy (Bresenham line, updates pos)
+#define Q9WDRV_SS_RECT           0x0144U     // D2=dx, D3=dy (outline rect, updates pos)
+#define Q9WDRV_SS_CIRCLE         0x0145U     // D2=radius (center at DrawX/Y, pos unchanged)
+#define Q9WDRV_SS_ARC_IN         0x0146U     // inclusive arc
+#define Q9WDRV_SS_ARC_EX         0x0147U     // exclusive arc
+#define Q9WDRV_SS_COLOR          0x0148U     // D2=fg, D3=bg
+#define Q9WDRV_SS_TEXTURE        0x0149U     // fill texture
+#define Q9WDRV_SS_LOG_OP         0x014AU     // D2=bitmask, D3=lop (2=AND, 6=XOR, 7=OR, else Replace)
+#define Q9WDRV_SS_TMVABS         0x014BU     // text cursor absolute position
+#define Q9WDRV_SS_FILL           0x014CU     // D2=dx, D3=dy (filled rect, updates pos)
+#define Q9WDRV_SS_CLIP           0x014DU     // D2=x0, D3=y0, D4=&{int16_t x1, y1} (0=off)
+#define Q9WDRV_SS_TBCOL          0x014EU     // text background color
+#define Q9WDRV_SS_TFCOL          0x014FU     // text foreground color
+#define Q9WDRV_SS_TCCOL          0x0150U     // text clear color
+#define Q9WDRV_SS_TORIENT        0x0151U     // text orientation
+#define Q9WDRV_SS_TSPACE         0x0152U     // character spacing
+#define Q9WDRV_SS_STRING         0x0153U     // draw string
+#define Q9WDRV_SS_ENPICK         0x0154U     // enable pick mode
+#define Q9WDRV_SS_MVREL          0x0155U     // D2=dx, D3=dy (relative move)
+#define Q9WDRV_SS_CHLOP          0x0156U     // text logic op
+#define Q9WDRV_SS_BLT_EO         0x0157U     // opaque block transfer
+#define Q9WDRV_SS_BLT_ET         0x0158U     // transparent block transfer
+#define Q9WDRV_SS_LINE_OE        0x0159U     // D2=dx, D3=dy (line omitting final pixel)
+#define Q9WDRV_SS_FSTRING        0x015AU     // fast string draw
 
 //-------------------------------------------------------------------------------------------------
 // Query GetStat codes (0x200 block) and Q9-specific extensions
@@ -113,23 +113,23 @@
 #define Q9WM_SS_MAXBPP          0x020CU     // maximum supported bits per pixel
 #define Q9WM_SS_GETFKEYS        0x020DU     // read function-key table
 #define Q9WM_SS_KBDRUN          0x0225U     // q9kbd keyboard reader loop (Q9 extension)
-#define Q9GDP_SS_FBGETPX        0x1000U     // Q9 extension: read pixel at (D2, D3) -> *(uint32_t *)D4
+#define Q9WDRV_SS_FBGETPX        0x1000U     // Q9 extension: read pixel at (D2, D3) -> *(uint32_t *)D4
 
 //-------------------------------------------------------------------------------------------------
 // Video modes, logic operations, and focus modes
 //-------------------------------------------------------------------------------------------------
-#define Q9GDP_MODE_INDEXED1     0U
-#define Q9GDP_MODE_INDEXED2     1U
-#define Q9GDP_MODE_INDEXED4     2U
-#define Q9GDP_MODE_INDEXED8     3U
-#define Q9GDP_MODE_RGB565       4U
-#define Q9GDP_MODE_RGB555I      5U
-#define Q9GDP_MODE_RGB888       6U
+#define Q9WDRV_MODE_INDEXED1     0U
+#define Q9WDRV_MODE_INDEXED2     1U
+#define Q9WDRV_MODE_INDEXED4     2U
+#define Q9WDRV_MODE_INDEXED8     3U
+#define Q9WDRV_MODE_RGB565       4U
+#define Q9WDRV_MODE_RGB555I      5U
+#define Q9WDRV_MODE_RGB888       6U
 
-#define Q9GDP_LOP_REPLACE       0U
-#define Q9GDP_LOP_AND           2U
-#define Q9GDP_LOP_XOR           6U
-#define Q9GDP_LOP_OR            7U
+#define Q9WDRV_LOP_REPLACE       0U
+#define Q9WDRV_LOP_AND           2U
+#define Q9WDRV_LOP_XOR           6U
+#define Q9WDRV_LOP_OR            7U
 
 #define Q9WM_FOCUS_FIXED        (-1)        // keyboard focus permanently enabled
 #define Q9WM_FOCUS_OFF          0           // switch character toggles, initially off
