@@ -87,13 +87,106 @@ The first target should exercise the same shared network service on both a QEMU 
 4. Port the same service sources to a second hardware profile and verify there is no duplicated protocol implementation.
 5. Add DNS/DHCP clients, NFM, PKMAN, or IPv6 only as their consumers and compatibility requirements are selected.
 
-## Decisions to settle before implementation
+## First implementation proposal
 
-- Which first application drives the API: socket-based client/server tools, path-stacked protocols, or both?
-- Whether socket operations use Q9 file-manager service codes, a user library over those codes, or both.
-- First NIC and QEMU machine profile, including interrupt and DMA constraints.
-- Whether the first release is IPv4-only and which TCP options, UDP behaviors, and ICMP messages are required.
-- Whether network endpoints are privileged by owner/group permissions and how unprivileged processes bind low ports or use raw protocols.
+### Start with the tools already in Q9-Tools
+
+Use SOCKMAN first. The existing `NETWORK/ifconfig` opens a datagram socket
+and queries `enet0` by default. It asks for the IPv4 address, flags and MTU.
+`NETWORK/beam` sends numbered UDP datagrams. These two programs give us
+observable milestones before TCP or DNS. Their existing build depends on
+SPF/BSD headers and socket and NetDB libraries. Inventory those interfaces
+before assigning any new service numbers. Compiling the tools alone does
+not establish that native Q9 provides those services.
+
+| Component | Responsibility in the first build |
+| --- | --- |
+| Shared C runtime | Map the existing socket, ioctl, sendto, recvfrom and close calls onto Q9 paths. Parse numeric IPv4 addresses locally so the first tests can run without a name server. |
+| Proposed `/sock` descriptor and `sockman` file manager | Open an endpoint, validate requests, implement path operations and report Q9 errors. |
+| Shared network service | Own interface registration, routes, ARP entries, queues, timers and endpoint state. Keep one instance across all opens and NICs. |
+| NIC driver | Discover its controller, handle DMA and interrupts, report link changes and exchange frames. |
+
+The descriptor names the manager through normal device attachment. Use a
+single service binding for the socket device. The service selects a registered
+interface by route or explicit binding. `enet0` is an interface name inside
+the service. Opening a second socket must never initialize a second stack.
+IOMan only resolves descriptors, forwards path operations and manages path
+references. Keep NIC names, protocol selection and socket state out of IOMan.
+
+### Path and data contracts
+
+1. Open a fresh system path for each socket. Configure family, type and protocol
+   once with SetStat. If configuration fails, the C wrapper closes the path
+   before returning the error. Dup and fork retain the same endpoint using
+   the [shared path rules](../../ioman/core/paths.h). Last close cancels
+   pending work and releases the binding after outstanding references drain.
+2. Use GetStat for interface information, local and peer addresses, readiness
+   and pending errors. Use SetStat for binding, peer selection and options.
+   Connected UDP reads consume one datagram. A short buffer discards the
+   excess and reports truncation. A zero-length datagram is valid data.
+   A write either queues one complete datagram or fails. For unconnected
+   send and receive, carry the peer address and payload together in one
+   request so users of a duplicated path cannot race on the current peer.
+3. Define one public request layout with a version, byte size and fixed-width
+   fields. Keep IPv4 addresses and ports in network byte order. Use bounded
+   offsets within the request for variable data. Validate every range and
+   copy into owned storage before waiting. Test identical byte fixtures on
+   32-bit and 64-bit builds. Reserve operation numbers only after checking
+   existing runtime definitions and GetStat/SetStat marshalling on both ABIs.
+4. Start with static IPv4, a connected subnet, Ethernet, ARP, ICMP echo
+   replies and unicast UDP. Reject oversized sends before queuing. Count
+   and discard unsupported fragments. Keep raw sockets disabled initially.
+   Test echo from the peer because the current Q9-Tools ping opens a raw
+   ICMP socket and lacks a bounded receive timeout.
+
+### Interface lifetime and scheduling
+
+Use a versioned driver contract with start, stop, transmit and receive
+polling operations plus link and completion notifications. Each attachment
+gets an interface ID and generation. A receive interrupt queues work for
+scheduled execution. The first driver copies received bytes into a bounded
+service pool and immediately recycles its receive descriptor. A successful
+transmit retains its packet until one completion or cancellation. A rejected
+submission leaves ownership with the caller. On detach, stop new submissions,
+quiesce DMA, drain completions and wake waiters before recycling storage.
+Discard stale notifications using the generation and transaction ID.
+
+Use monotonic deadlines for ARP retries and blocked operations. Register a
+waiter and recheck readiness before sleeping with all shared locks released.
+Limit frames per scheduled pass so the console and timers remain responsive.
+Map malformed requests to `Q9_ERR_PARAM`, an unavailable interface to
+`Q9_ERR_NOTRDY` and exhausted allocation budgets to `Q9_ERR_MEMFUL`.
+Keep timeout and would-block distinct in the endpoint result. Confirm their
+native error mappings before freezing the ABI.
+
+### Acceptance tests
+
+- Start with a deterministic frame fixture and fake clock. Exercise duplicate
+  paths, final close during a wait, failed retain, malformed input, ARP expiry,
+  pool exhaustion and late completions after detach. All buffers must return
+  to the initial free count.
+- Run ARM64 QEMU virt with a virtio-net device. Audit the existing
+  [dwio transport](../../driver/remote/dwio/README.md) for reusable MMIO
+  discovery and queue code. Keep console framing in dwio. Test the two
+  devices together and boot with the network device absent.
+- Check the three interface queries against the configured `enet0`. Use an
+  isolated peer to verify ARP and ICMP echo, then receive UDP from beam with
+  count 3. Its loop emits four 1,000-byte datagrams numbered 0 through 3.
+  Send a reply to a bound Q9 endpoint and check source address and payload.
+- Repeat on a physical NIC after identifying its controller and verifying
+  interrupt and DMA support. Reuse the same service and application binaries
+  where the CPU ABI permits. Require a second architecture build before
+  declaring the request layout portable.
+- Follow with the existing tcpsend and tcprecv programs. Specify accept path
+  allocation, stream EOF, partial writes and retransmission limits before
+  enabling TCP. Verify a file transfer byte for byte.
+
+### Decisions still open
+
+Confirm the first physical NIC, the native timeout and permission mappings,
+and the per-profile memory limits. Before enabling privileged operations,
+specify who may configure interfaces, bind low ports or create raw endpoints.
+Keep the first interface queries read-only.
 
 ## OS-9 reference
 
