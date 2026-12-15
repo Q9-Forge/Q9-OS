@@ -1,0 +1,624 @@
+ nam gdp
+ ttl Q9 Framebuffer-Treiber -- GDP-kompatible Grundfunktionen (5.29)
+
+* Q9-Forge / Q9-Flux -- eigener Treiber, kein Microware-Copyright-Code.
+*
+* VRAM-Fenster ($FD000000, s. Q9-Flux src/kernel/framebuf.h) ist wie das
+* MC6845-Registerpaar (5.28) nur aus dem Supervisor-State erreichbar -- daher
+* auch hier: kein I$Read/I$Write (Read/Write liefern sofort einen Fehler,
+* Vorbild MWOS/OS9/SRC/IO/SCF/DRVR/NULL/null.a). Kompletter Zugriff ueber
+* GetStt/SetStt.
+*
+* **Kompatibilitaet zum echten historischen Microware/VCS-GDP-Protokoll**
+* (Andreas' Fund 2026-08-03 aus einem realen OS-9-Windows-V3.3-Disk-Image,
+* "(C)1989 by VCS/HV"): dieselben SS_xxx-Codes und dieselbe Registerbelegung
+* wie die reale C-Library-Quelle ss_gdp.a derselben Diskette (dort verifiziert,
+* kein Raten -- s. defsfile fuer die Herleitung D0=Pfad->A1=Pfaddeskriptor,
+* D1=Code->D0.w beim Treiber, D2/D3/D4/D5/A0 laufen durch). Das reale GDP war
+* fuer einen HRG-82786-Grafikprozessor (viel maechtiger als unser MC6845) --
+* wir implementieren dieselben Aufrufe rein in Software auf Basis von
+* PlotPixel, da unsere Hardware keine Beschleunigung kennt.
+*
+* **Plotter-Modell (wie im echten GDP):** SS_Move/SS_MvRel setzen die
+* "aktuelle Position" (DrawX/DrawY, Static Storage), SS_Point/SS_Line/
+* SS_Rect/SS_Fill zeichnen RELATIV dazu und aktualisieren die Position auf
+* den Linien-/Rechteck-Endpunkt (SS_Circle NICHT -- nimmt nur einen Radius,
+* zeichnet um die aktuelle Position ohne sie zu veraendern). SS_Color setzt
+* Vorder-/Hintergrundfarbe (FgCol/BgCol).
+*
+* Bit-Packungslogik fuer alle 7 Video-Modi 1:1 uebernommen aus der bereits
+* gegen den echten r68-Assembler verifizierten Routine
+* Q9-Ink/tests/q9ink_set_pixel_asm_test.s (BFINS/BFEXTU fuer INDEXED1/2/4,
+* direkter Byte/Wort/Dreifachbyte-Zugriff fuer INDEXED8/RGB565/RGB555I/
+* RGB888) -- PlotPixel liest Geometrie/Modus bei JEDEM Aufruf frisch direkt
+* vom MC6845-Registerpaar (kein Cache, Direktzugriff auf CRTC_BASE statt
+* Umweg ueber den mc6845-Treiber, s. mc6845.a-Vorgaenger-Kommentar).
+*
+* PlotPixel ist bewusst ein "schwarzer Kasten": sichert/restauriert ALLE
+* von ihm benutzten Register (inkl. der Eingabe-Register D1/D2/D3) -- Line/
+* Circle brauchen sonst zu viele gleichzeitig lebende Werte fuer die wenigen
+* freien Datenregister. PlotPixel verwirft Punkte ausserhalb der Geometrie
+* STILL (kein Fehler) -- passend zum Clipping-Verhalten eines Plotters, im
+* Gegensatz zu einem direkten Einzel-Set (das war 5.29s allererster Entwurf,
+* jetzt durch SS_Point/etc. ersetzt).
+*
+* Eigene Q9-Erweiterung SS.FBGetPx (GetStt, absolute Koordinaten, mit
+* Fehlerrueckgabe bei ungueltigem Index) bleibt bestehen -- kein Teil des
+* echten GDP-Protokolls, aber praktisch zum Testen/Debuggen.
+*
+* Bewusst NICHT Teil dieses Wurfs: Rect/Fill/Clip (Registerbelegung bereits
+* im defsfile dokumentiert, Umsetzung folgt), CLUT (SS_clut/SS_clutall --
+* braucht noch ein echtes Paletten-Geraet auf Host-Seite, s. ARBEITSPLAN
+* 5.27), Font/Text (Font-Quelle noch zu klaeren), Kreis-Bogen/Pick/Blit.
+* Cursor entfaellt komplett (Design-Entscheidung Andreas, 5.30).
+*
+* Edition History
+*  #   date     comments                                                   by
+* -- -------- ------------------------------------------------------------ ---
+* 01 26-08-03 5.29: Erster Wurf -- Clear/SetPixel/GetPixel (eigenes Schema)  Ada
+* 02 26-08-03 5.29: Umgestellt auf echte GDP-Codes (Andreas' Diskettenfund) -- Ada
+*    Move/MvRel/Point/Color/Line/Circle, Plotter-Zustand in Static Storage
+*
+Edition equ 2 current Edition number
+
+Typ_Lang set (Drivr<<8)+Objct
+Attr_Rev set ((ReEnt+SupStat)<<8)+0
+
+ psect FBDrvr,Typ_Lang,Attr_Rev,Edition,0,FBEnt
+
+ use defsfile
+
+CRTC_BASE equ $FFFFA000 MC6845/VideoClk-Registerpaar, s. systype.d _MC6845Base
+
+********************************
+* Static Storage (Plotter-Zustand) -- vom Kernel beim ersten Oeffnen
+* nullinitialisiert (DrawX/DrawY=0, FgCol/BgCol=0); reale GDP-Programme
+* setzen Farbe/Position vor dem ersten Zeichnen ohnehin explizit selbst
+* (s. Beispielprogramme mal.c/c.c: erster Aufruf ist immer _ss_color/
+* _ss_mvabs), daher kein expliziter Init-Code noetig.
+*
+ vsect
+DrawX ds.w 1 aktuelle Plotter-Position X (signed)
+DrawY ds.w 1 aktuelle Plotter-Position Y (signed)
+FgCol ds.w 1 aktuelle Vordergrundfarbe (SS_Color)
+BgCol ds.w 1 aktuelle Hintergrundfarbe (SS_Color, aktuell ungenutzt)
+ ends
+
+********************************
+* Entry branch table (Reihenfolge fest, s. MWOS/OS9/SRC/DEFS/sysio.a D$INIT..)
+*
+FBEnt dc.w Init
+ dc.w Read
+ dc.w Write
+ dc.w GetStat
+ dc.w PutStat
+ dc.w Term
+ dc.w 0 kein Trap-Handler
+
+********************************
+* Init/Write/Term: nichts zu tun -- kein Ressourcen-Setup noetig (s.o.).
+*
+Init
+Write
+Term
+Return moveq #0,d1 Carry loeschen, Erfolg melden
+ rts
+
+********************************
+* Read: kein Zeichenstrom -- sofort Fehler (analog null.a/mc6845.a).
+*
+Read move.w #E$EOF,d1
+Abort ori.b #Carry,ccr Carry setzen = Fehler melden
+ rts
+
+********************************
+* ReadCRTC: liest ein MC6845-Register direkt (kein GetStt-Rundweg, s.o.).
+* In:  d0.b = Registerindex
+* Out: d0.b = Wert (obere 24 Bit von d0 NICHT genullt -- Aufrufer maskiert
+*      per and.l #$FF,d0, falls d0 danach als .l weiterverwendet wird)
+* Clobbers: a3
+*
+ReadCRTC movem.l a3,-(a7)
+ lea CRTC_BASE,a3
+ move.b d0,(a3) Registerindex waehlen (Adressregister, +0)
+ move.b 1(a3),d0 Wert lesen (Datenregister, +1)
+ movem.l (a7)+,a3
+ rts
+
+********************************
+* PlotPixel: setzt genau ein Pixel, unter Beruecksichtigung des aktuellen
+* Video-Modus (7 Modi, wie Q9-Ink). Punkte ausserhalb der aktuellen Geometrie
+* werden STILL verworfen (kein Fehler -- Plotter-/Clipping-Verhalten).
+*
+* In:  d1.w=x (signed), d2.w=y (signed), d3.w=Farbe/Index
+* "Schwarzer Kasten": sichert/restauriert ALLE benutzten Register (auch
+* D1/D2/D3) -- fuer den Aufrufer aendert sich NICHTS ausser dem VRAM-Inhalt.
+*
+PlotPixel movem.l d0-d2/d4-d6/a1/a3,-(a7)
+
+ and.l #$FFFF,d2 Y sauber als Long (obere 16 Bit koennten Muell sein)
+ move.b #R_VDISP,d0
+ bsr ReadCRTC
+ and.l #$FF,d0
+ cmp.l d0,d2
+ bcc PPDone Y >= Hoehe -> ausserhalb, still verwerfen
+
+ move.b #R_HDISP,d0
+ bsr ReadCRTC
+ and.l #$FF,d0
+ move.l d0,d4 d4 = Stride
+ move.b #R_VIDEOMODE,d0
+ bsr ReadCRTC
+ and.l #$FF,d0
+ move.l d0,d5 d5 = Modus
+
+ movea.l V_PORT(a2),a1 Zeilenanfang: V_PORT + Y*Stride
+ move.l d2,d6
+ mulu.l d4,d6
+ adda.l d6,a1
+
+ and.l #$FFFF,d1 X sauber als Long
+
+ cmp.l #MODE_INDEXED1,d5
+ beq PPidx1
+ cmp.l #MODE_INDEXED2,d5
+ beq PPidx2
+ cmp.l #MODE_INDEXED4,d5
+ beq PPidx4
+ cmp.l #MODE_INDEXED8,d5
+ beq PPidx8
+ cmp.l #MODE_RGB565,d5
+ beq PPrgb16
+ cmp.l #MODE_RGB555I,d5
+ beq PPrgb16
+ cmp.l #MODE_RGB888,d5
+ beq PPrgb888
+ bra PPDone unbekannter Modus (ungueltiger R18-Wert) -- still verwerfen
+
+PPidx1 move.l d4,d6
+ lsl.l #3,d6 Breite in Pixeln = Stride*8
+ cmp.l d6,d1
+ bcc PPDone
+ move.l d1,d2
+ lsr.l #3,d1
+ and.l #7,d2
+ bfins d3,(a1,d1.l){d2:1}
+ bra PPDone
+
+PPidx2 move.l d4,d6
+ lsl.l #2,d6 Stride*4
+ cmp.l d6,d1
+ bcc PPDone
+ move.l d1,d2
+ lsr.l #2,d1
+ and.l #3,d2
+ lsl.l #1,d2
+ bfins d3,(a1,d1.l){d2:2}
+ bra PPDone
+
+PPidx4 move.l d4,d6
+ lsl.l #1,d6 Stride*2
+ cmp.l d6,d1
+ bcc PPDone
+ move.l d1,d2
+ lsr.l #1,d1
+ and.l #1,d2
+ lsl.l #2,d2
+ bfins d3,(a1,d1.l){d2:4}
+ bra PPDone
+
+PPidx8 cmp.l d4,d1 Breite in Pixeln = Stride (1 Byte/Pixel)
+ bcc PPDone
+ move.b d3,(a1,d1.l)
+ bra PPDone
+
+PPrgb16 move.l d4,d6
+ lsr.l #1,d6 Stride/2 = Breite in Pixeln
+ cmp.l d6,d1
+ bcc PPDone
+ lsl.l #1,d1
+ move.w d3,(a1,d1.l)
+ bra PPDone
+
+PPrgb888 move.l d4,d6
+ divu.l #3,d6 Stride/3 = Breite in Pixeln
+ cmp.l d6,d1
+ bcc PPDone
+ move.l d1,d6
+ add.l d1,d6
+ add.l d1,d6 d6 = X*3
+ move.l d3,d0
+ lsr.l #8,d0
+ lsr.l #8,d0
+ move.b d0,(a1,d6.l) Byte0 = R
+ move.l d3,d0
+ lsr.l #8,d0
+ move.b d0,1(a1,d6.l) Byte1 = G
+ move.b d3,2(a1,d6.l) Byte2 = B
+
+PPDone movem.l (a7)+,d0-d2/d4-d6/a1/a3
+ rts
+
+********************************
+* GetStat: d0.w = Funktionscode
+*
+* SS.FBGetPx (eigene Erweiterung): d1.w=x, d2.w=y rein (absolut); d1.l=
+* Pixelwert raus. Anders als PlotPixel: ungueltige Koordinaten sind hier ein
+* echter Fehler (E$Param), da es sich um eine direkte Einzelabfrage handelt,
+* kein Plotter-Zeichenbefehl.
+*
+GetStat cmpi.w #SS.FBGetPx,d0
+ bne.s GSErr
+ bra GetPixel Tail-Call: GetPixel liefert direkt an GetStats Aufrufer zurueck
+GSErr move.w #E$UnkSvc,d1
+ bra.s Abort
+GSParm move.w #E$Param,d1
+ bra.s Abort
+
+********************************
+* PutStat: d0.w = Funktionscode (echte GDP-Codes, s. defsfile)
+*
+PutStat cmpi.w #SS_Move,d0
+ beq DoMove
+ cmpi.w #SS_MvRel,d0
+ beq DoMvRel
+ cmpi.w #SS_Point,d0
+ beq DoPoint
+ cmpi.w #SS_Color,d0
+ beq DoColor
+ cmpi.w #SS_Line,d0
+ beq DoLine
+ cmpi.w #SS_Circle,d0
+ beq DoCircle
+ bra.s GSErr
+
+********************************
+* SS_Move (d2=x, d3=y): absolute Position setzen.
+*
+DoMove move.w d2,DrawX(a2)
+ move.w d3,DrawY(a2)
+ bra Return
+
+********************************
+* SS_MvRel (d2=dx, d3=dy): relative Position setzen.
+*
+DoMvRel move.w DrawX(a2),d0
+ add.w d2,d0
+ move.w d0,DrawX(a2)
+ move.w DrawY(a2),d0
+ add.w d3,d0
+ move.w d0,DrawY(a2)
+ bra Return
+
+********************************
+* SS_Color (d2=fcol, d3=bcol): Vorder-/Hintergrundfarbe setzen.
+*
+DoColor move.w d2,FgCol(a2)
+ move.w d3,BgCol(a2)
+ bra Return
+
+********************************
+* SS_Point (d2=dx, d3=dy): Position um (dx,dy) verschieben, dort mit der
+* aktuellen Vordergrundfarbe einen Punkt zeichnen.
+*
+DoPoint move.w DrawX(a2),d0
+ add.w d2,d0
+ move.w d0,DrawX(a2)
+ move.w DrawY(a2),d0
+ add.w d3,d0
+ move.w d0,DrawY(a2)
+ move.w DrawX(a2),d1
+ move.w DrawY(a2),d2
+ move.w FgCol(a2),d3
+ bsr PlotPixel
+ bra Return
+
+********************************
+* SS_Line (d2=dx, d3=dy): Linie von der aktuellen Position zu
+* (aktuelleX+dx, aktuelleY+dy) zeichnen (Bresenham, alle Oktanten -- Wikipedia-
+* Variante), Position auf den Endpunkt setzen. Konstanten liegen bewusst auf
+* dem Stack statt in Registern -- PlotPixel braucht D1/D2/D3 als Argumente,
+* zu viele gleichzeitig lebende Werte fuer die restlichen Datenregister.
+*
+* Stack-Rahmen (12 Byte): 0(a7)=dxAbs 2(a7)=dyNeg 4(a7)=sx 6(a7)=sy
+*                         8(a7)=err  10(a7)=steps
+*
+DoLine movem.l d4-d7,-(a7)
+ sub.w #12,a7
+
+ move.w DrawX(a2),d4 x (laufend)
+ move.w DrawY(a2),d5 y (laufend)
+
+ move.w d4,d6
+ add.w d2,d6 d6 = x1 (Linienende)
+ move.w d5,d7
+ add.w d3,d7 d7 = y1
+ move.w d6,DrawX(a2) Position sofort auf das Ende setzen (auch bei Clipping)
+ move.w d7,DrawY(a2)
+
+ moveq #1,d6 sx (default 1)
+ tst.w d2
+ bge.s LN_dxok
+ neg.w d2 d2 = |dx|
+ moveq #-1,d6
+LN_dxok move.w d2,0(a7) dxAbs
+ move.w d6,4(a7) sx
+
+ moveq #1,d6 sy (default 1)
+ tst.w d3
+ bge.s LN_dyok
+ neg.w d3 d3 = |dy|
+ moveq #-1,d6
+LN_dyok move.w d3,d7
+ neg.w d7 d7 = -|dy|
+ move.w d7,2(a7) dyNeg
+ move.w d6,6(a7) sy
+
+ move.w 0(a7),d6 err = dxAbs+dyNeg
+ add.w 2(a7),d6
+ move.w d6,8(a7)
+
+ move.w 0(a7),d6 steps = max(dxAbs,dyAbs)+1
+ move.w 2(a7),d7
+ neg.w d7 d7 = dyAbs (positiv)
+ cmp.w d7,d6
+ bge.s LN_stepsdx
+ move.w d7,d6
+LN_stepsdx addq.w #1,d6
+ move.w d6,10(a7)
+
+LNloop move.w d4,d1 x fuer PlotPixel
+ move.w d5,d2 y
+ move.w FgCol(a2),d3 Farbe
+ bsr PlotPixel
+
+ move.w 10(a7),d6
+ subq.w #1,d6
+ move.w d6,10(a7)
+ beq LN_done
+
+ move.w 8(a7),d6 err
+ add.w d6,d6 e2 = 2*err
+ move.w d6,d7 e2 zwischenspeichern
+
+ cmp.w 2(a7),d7 e2 >= dyNeg ?
+ blt.s LN_skipx
+ move.w 8(a7),d6
+ add.w 2(a7),d6
+ move.w d6,8(a7) err += dyNeg
+ move.w 4(a7),d6
+ add.w d6,d4 x += sx
+LN_skipx move.w d7,d6 e2 zurueckholen
+ cmp.w 0(a7),d6 e2 <= dxAbs ?
+ bgt.s LN_skipy
+ move.w 8(a7),d6
+ add.w 0(a7),d6
+ move.w d6,8(a7) err += dxAbs
+ move.w 6(a7),d6
+ add.w d6,d5 y += sy
+LN_skipy bra LNloop
+
+LN_done add.w #12,a7
+ movem.l (a7)+,d4-d7
+ bra Return
+
+********************************
+* SS_Circle (d2=r): Kreis um die AKTUELLE Position (Radius r) zeichnen --
+* Position wird NICHT veraendert (anders als Point/Line, echtes GDP-
+* Verhalten: _ss_circle(path,r) kennt kein dx/dy). Midpoint-Kreis-Algorithmus,
+* 8-fache Symmetrie. DrawX/DrawY werden bei jedem der acht Plotpunkte frisch
+* aus der Static Storage gelesen (kein Register dafuer reserviert -- so bleibt
+* genug Platz fuer x/y/Entscheidungsvariable waehrend der Schleife).
+*
+DoCircle movem.l d4-d7,-(a7)
+ moveq #0,d4 x = 0
+ move.w d2,d5 y = r
+ moveq #1,d6
+ sub.w d2,d6 d = 1-r
+
+CIRloop cmp.w d5,d4
+ bgt CIRdone x > y -> fertig
+
+ move.w DrawX(a2),d1
+ add.w d4,d1
+ move.w DrawY(a2),d2
+ add.w d5,d2
+ move.w FgCol(a2),d3
+ bsr PlotPixel (cx+x, cy+y)
+
+ move.w DrawX(a2),d1
+ sub.w d4,d1
+ move.w DrawY(a2),d2
+ add.w d5,d2
+ move.w FgCol(a2),d3
+ bsr PlotPixel (cx-x, cy+y)
+
+ move.w DrawX(a2),d1
+ add.w d4,d1
+ move.w DrawY(a2),d2
+ sub.w d5,d2
+ move.w FgCol(a2),d3
+ bsr PlotPixel (cx+x, cy-y)
+
+ move.w DrawX(a2),d1
+ sub.w d4,d1
+ move.w DrawY(a2),d2
+ sub.w d5,d2
+ move.w FgCol(a2),d3
+ bsr PlotPixel (cx-x, cy-y)
+
+ move.w DrawX(a2),d1
+ add.w d5,d1
+ move.w DrawY(a2),d2
+ add.w d4,d2
+ move.w FgCol(a2),d3
+ bsr PlotPixel (cx+y, cy+x)
+
+ move.w DrawX(a2),d1
+ sub.w d5,d1
+ move.w DrawY(a2),d2
+ add.w d4,d2
+ move.w FgCol(a2),d3
+ bsr PlotPixel (cx-y, cy+x)
+
+ move.w DrawX(a2),d1
+ add.w d5,d1
+ move.w DrawY(a2),d2
+ sub.w d4,d2
+ move.w FgCol(a2),d3
+ bsr PlotPixel (cx+y, cy-x)
+
+ move.w DrawX(a2),d1
+ sub.w d5,d1
+ move.w DrawY(a2),d2
+ sub.w d4,d2
+ move.w FgCol(a2),d3
+ bsr PlotPixel (cx-y, cy-x)
+
+ tst.w d6
+ blt.s CIR_ifneg d<0 -> if-Zweig
+
+* d>=0: d += 2(x-y)+5; y -= 1
+ move.w d4,d7
+ sub.w d5,d7
+ add.w d7,d7
+ addq.w #5,d7
+ add.w d7,d6
+ subq.w #1,d5
+ bra.s CIR_next
+
+* d<0: d += 2x+3
+CIR_ifneg move.w d4,d7
+ add.w d4,d7
+ addq.w #3,d7
+ add.w d7,d6
+
+CIR_next addq.w #1,d4 x += 1
+ bra CIRloop
+
+CIRdone movem.l (a7)+,d4-d7
+ bra Return
+
+********************************
+* GetPixel (SS.FBGetPx, eigene Erweiterung): d1.w=x, d2.w=y rein (absolut);
+* d1.l=Wert raus. Mit Fehlerrueckgabe (E$Param) bei ungueltigen Koordinaten
+* (im Gegensatz zu PlotPixel) -- direkte Einzelabfrage, kein Plotter-Befehl.
+*
+GetPixel movem.l d4-d6/a1,-(a7)
+ and.l #$FFFF,d2
+ move.b #R_VDISP,d0
+ bsr ReadCRTC
+ and.l #$FF,d0
+ cmp.l d0,d2
+ bcc GPParm
+
+ move.b #R_HDISP,d0
+ bsr ReadCRTC
+ and.l #$FF,d0
+ move.l d0,d4
+ move.b #R_VIDEOMODE,d0
+ bsr ReadCRTC
+ and.l #$FF,d0
+ move.l d0,d5
+
+ movea.l V_PORT(a2),a1
+ move.l d2,d6
+ mulu.l d4,d6
+ adda.l d6,a1
+
+ and.l #$FFFF,d1
+
+ cmp.l #MODE_INDEXED1,d5
+ beq GPidx1
+ cmp.l #MODE_INDEXED2,d5
+ beq GPidx2
+ cmp.l #MODE_INDEXED4,d5
+ beq GPidx4
+ cmp.l #MODE_INDEXED8,d5
+ beq GPidx8
+ cmp.l #MODE_RGB565,d5
+ beq GPrgb16
+ cmp.l #MODE_RGB555I,d5
+ beq GPrgb16
+ cmp.l #MODE_RGB888,d5
+ beq GPrgb888
+ bra GPParm
+
+GPidx1 move.l d4,d6
+ lsl.l #3,d6
+ cmp.l d6,d1
+ bcc GPParm
+ move.l d1,d2
+ lsr.l #3,d1
+ and.l #7,d2
+ bfextu (a1,d1.l){d2:1},d1
+ bra GPOk
+
+GPidx2 move.l d4,d6
+ lsl.l #2,d6
+ cmp.l d6,d1
+ bcc GPParm
+ move.l d1,d2
+ lsr.l #2,d1
+ and.l #3,d2
+ lsl.l #1,d2
+ bfextu (a1,d1.l){d2:2},d1
+ bra GPOk
+
+GPidx4 move.l d4,d6
+ lsl.l #1,d6
+ cmp.l d6,d1
+ bcc GPParm
+ move.l d1,d2
+ lsr.l #1,d1
+ and.l #1,d2
+ lsl.l #2,d2
+ bfextu (a1,d1.l){d2:4},d1
+ bra GPOk
+
+GPidx8 cmp.l d4,d1
+ bcc GPParm
+ clr.l d6
+ move.b (a1,d1.l),d6
+ move.l d6,d1
+ bra GPOk
+
+GPrgb16 move.l d4,d6
+ lsr.l #1,d6
+ cmp.l d6,d1
+ bcc GPParm
+ lsl.l #1,d1
+ clr.l d6
+ move.w (a1,d1.l),d6
+ move.l d6,d1
+ bra GPOk
+
+GPrgb888 move.l d4,d6
+ divu.l #3,d6
+ cmp.l d6,d1
+ bcc GPParm
+ move.l d1,d6
+ add.l d1,d6
+ add.l d1,d6 d6 = X*3
+ clr.l d1
+ move.b (a1,d6.l),d1 Byte0 = R
+ lsl.l #8,d1
+ clr.l d0
+ move.b 1(a1,d6.l),d0 Byte1 = G
+ or.l d0,d1
+ lsl.l #8,d1
+ clr.l d0
+ move.b 2(a1,d6.l),d0 Byte2 = B
+ or.l d0,d1 d1 = (R<<16)|(G<<8)|B
+ bra GPOk
+
+GPOk andi.b #$FE,ccr Carry explizit loeschen (Erfolg) -- d1 traegt den Pixelwert,
+ movem.l (a7)+,d4-d6/a1 KEIN moveq (wuerde den Wert ueberschreiben)
+ rts
+
+GPParm move.w #E$Param,d1
+ ori.b #Carry,ccr
+ movem.l (a7)+,d4-d6/a1
+ rts
+
+ ends
