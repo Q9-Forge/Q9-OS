@@ -8,14 +8,14 @@
 
 ---
 
-## 1. Manager vs. Driver: Separation of Concerns
+## 1. The Three Components: Manager (`q9wm`), Driver (`q9wdrv`), and Keyboard Reader (`q9kbd`)
 
-Following the classic OS-9 / Q9-OS I/O architecture, graphics and windowing are split cleanly into **two distinct modules** below IOMan:
+Following the classic OS-9 / Q9-OS I/O architecture, graphics and windowing are split cleanly into **three cooperating modules** below IOMan:
 
 ```text
-  Application (shell, tools, graphics programs)
-        │  Q$Open / Q$Read / Q$ReadLn / Q$Write / Q$GetStt / Q$SetStt
-        ▼
+  Application (shell, tools, graphics programs)         q9kbd (background helper)
+        │  Q$Open / Q$ReadLn / Q$Write / Get/SetStt           │  QSS_SetKey + QSS_KbdRun
+        ▼                                                     ▼
   ┌─────────────────────────────────────────────────────────────────────┐
   │  IOMan                                                              │
   └─────────────────────────────────────────────────────────────────────┘
@@ -56,7 +56,13 @@ Following the classic OS-9 / Q9-OS I/O architecture, graphics and windowing are 
 `q9wdrv` is the **device driver** that implements the actual graphics operations:
 - **Core engine (`q9wdrv.c` / `q9wdrv.h`):** Pure, target-agnostic ANSI C with zero external library dependencies. All pixel packing, clipping, logic operations, and geometric primitives operate on a `struct q9wdrv_fb` (VRAM pointer, stride, height, mode) and a `struct q9wdrv_plotter` state struct.
 - **68k OS-9 glue (`q9wdrv_68k_entry.a` + `q9wdrv_entry()`):** Thin assembly module header and entry branch table (`Init`, `Read`, `Write`, `GetStat`, `SetStat`, `Term`) that forwards register arguments into `q9wdrv_entry()`. On 68k, geometry and mode are read from the Q9 CRTC register pair (`0xFFFFA000`) and VRAM base from `V_PORT` in device static storage.
-- **Reference assembly (`legacy_68k_asm/gdp.a`):** Kept in this directory as the original 68k assembly reference from which `q9wdrv.c` was ported.
+- **Reference assembly (`legacy_68k_asm/gdp.a`):** Kept in `legacy_68k_asm/` as the original 68k assembly reference from which `q9wdrv.c` was ported.
+
+### What the Keyboard Reader (`q9kbd`) Does
+`q9kbd` (see [`../q9kbd/q9kbd.c`](../q9kbd/q9kbd.c)) is a tiny **background helper process** (e.g. `q9kbd /g /term &`) that feeds keyboard input into `q9wm`:
+- In the classic 68k OS-9 window manager, the file manager internally forged a kernel process descriptor (`F$AllPrc`/`F$AProc`) to poll the keyboard — which relied on internal 68k kernel offsets and is not portable across CPUs.
+- Instead, `q9kbd` opens the graphics console (`/<dev>`), attaches the keyboard device (`QSS_SetKey`) with an optional focus-switch key and focus mode, and calls `QSS_KbdRun` to lend its process context to `q9wm`.
+- Inside `QSS_KbdRun`, `q9wm` continuously reads keys from the keyboard device using public syscalls only, handles focus switching, and routes characters (as well as interrupt/quit signals such as `Ctrl-C`) to the input buffer of the currently focused window — working identically on 68k, x86, ARM64, and ESP32.
 
 ---
 
