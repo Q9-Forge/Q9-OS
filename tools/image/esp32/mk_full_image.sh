@@ -11,7 +11,7 @@
 #               default output: $Q9SDK/DIST/ESP32/QEMU (q9esp32-flash.bin, DD/, DD.manifest)
 #               Check: tools/image/esp32/test_full_image.py <out>, kernel/ports/esp32/tests/system_test.py
 # Owner:        afoe
-# Version:      0.11
+# Version:      0.12
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -21,6 +21,7 @@
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-12-12| 0.10| Initial version                                                          | afoe
 # 26-12-13| 0.11| Kernel build in kernel/ports/esp32                                       | cla
+# 26-12-16| 0.12| Flash volume written by write_volume.py (also used by the SDK BSP)       | cla
 #---------+-----+--------------------------------------------------------------------------+------
 # Environment: Q9SDK (required), Q9E_CC (Espressif xtensa-esp32-elf-gcc), Q9_TOOLS (default
 #              ../Q9-Tools), Q9_QCC (default ../Q9-QCC), esptool 4.8.1 in kernel/ports/esp32/build/venv
@@ -63,29 +64,6 @@ PUT=(--put "$K/build/Q9Boot:Q9Boot" --put "$W/startup:SYS/startup")
 [ -d "$Q9_QCC/Q9-DEFS/include" ] && PUT+=(--put "$Q9_QCC/Q9-DEFS/include:DEFS/Q9")
 python3 "$ROOT/tools/image/q9tree.py" --out "$OUT/DD" --cpu ESP32 --sdk "$Q9SDK" --cmds "$W/cmds" \
     ${PUT[@]+"${PUT[@]}"} --errno "$ROOT/include/q9errno.h" --man "$Q9_TOOLS" --text-cr || die "q9tree.py"
-PYTHONPATH="$K:$ROOT/tools/image/common" python3 - "$K/build/q9esp32-flash.bin" "$OUT" <<'PYTHON' || die "flash image"
-from pathlib import Path
-import sys
-from flash_layout import VOLUME_OFFSET, boot_volume
-
-out = Path(sys.argv[2])
-root = out/'DD'
-disk = boot_volume((root/'Q9Boot').read_bytes())
-
-def populate(folder, parent):
-    for path in sorted(folder.iterdir()):
-        if folder == root and path.name == 'Q9Boot':
-            continue
-        if len(path.name.encode('ascii')) > 28:
-            raise ValueError(f'RBF name too long: {path}')
-        if path.is_dir():
-            populate(path, disk.mkdir(parent, path.name))
-        else:
-            disk.add_file(parent, path.name, path.read_bytes(), att=0x2d if folder == root/'CMDS' else 0x3f)
-
-populate(root, disk.root_fd)
-flash = bytearray(Path(sys.argv[1]).read_bytes())
-flash[VOLUME_OFFSET:VOLUME_OFFSET+len(disk.img)] = disk.img
-(out/'q9esp32-flash.bin').write_bytes(flash)
-PYTHON
+python3 "$ROOT/tools/image/esp32/write_volume.py" "$K/build/q9esp32-flash.bin" "$OUT/DD" "$OUT/q9esp32-flash.bin" \
+    || die "flash image"
 echo "done: $OUT (q9esp32-flash.bin, DD/)"
