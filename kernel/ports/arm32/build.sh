@@ -52,10 +52,18 @@ build_system() {
     done
     set -- "$@" -DZEPHYR_CONFIG_OVERRIDE=fatfs_config.h "$fat/vendor/ff.c" "$fat/string.c" sd.c
     usb=../../../driver/usb/bcm
-    tiny=${Q9_TINYUSB_ROOT:-../../../../../q9-tinyusb}
+    # TinyUSB at the revision of tinyusb.rev, fetched once into the build folder like the
+    # ARM64 build does; Q9_TINYUSB_ROOT selects an existing checkout instead.
+    tiny=${Q9_TINYUSB_ROOT:-$out/deps/tinyusb}
     revision=$(cat "$usb/tinyusb.rev")
+    if [ ! -f "$tiny/src/tusb.c" ]; then
+        mkdir -p "$tiny"
+        git -C "$tiny" init -q
+        git -C "$tiny" fetch -q --depth 1 https://github.com/hathach/tinyusb.git "$revision"
+        git -C "$tiny" checkout -q --detach FETCH_HEAD
+    fi
     if [ "$(git -C "$tiny" rev-parse HEAD 2>/dev/null || true)" != "$revision" ]; then
-        echo "Set Q9_TINYUSB_ROOT to a TinyUSB checkout at $revision" >&2
+        echo "TinyUSB in $tiny is not at $revision (driver/usb/bcm/tinyusb.rev)" >&2
         exit 1
     fi
     set -- "$@" -fno-strict-aliasing -Iinclude -I"$usb" -I"$tiny/src" "$usb/device.c" -Wl,--wrap=dcd_event_handler
