@@ -4,10 +4,11 @@ This port boots the Q9 parameter-block kernel on the original ARM1176 Pi Zero an
 It builds the Q9 core and parameter-block kernel from their shared source
 lists. Run from the Q9-OS root with Arm GNU Toolchain installed.
 The integration suite also uses QEMU and the mtools `mcopy` utility.
-Set `Q9_TINYUSB_ROOT` to the absolute path of a TinyUSB checkout at the
-revision in `driver/usb/bcm/tinyusb.rev`. The default is a checkout named
-`q9-tinyusb` one level above the Q9 workspace. The Pi 400 uses the same
-USB device sources and revision. Set `Q9_TOOLS_ROOT` to the Q9-Tools checkout
+The build fetches TinyUSB at the revision in `driver/usb/bcm/tinyusb.rev`
+once into `build/deps/tinyusb` (network needed the first time), as the
+Pi 400 build does; set `Q9_TINYUSB_ROOT` to the absolute path of an existing
+checkout at that revision to use it instead. The Pi 400 uses the same USB
+device sources and revision. Set `Q9_TOOLS_ROOT` to the Q9-Tools checkout
 if it is not next to Q9-OS. The monitor builds the same `window`, `display`
 and `gplist` sources that ship with Q9.
 
