@@ -14,7 +14,7 @@ Following the classic OS-9 / Q9-OS I/O architecture, graphics and windowing are 
 
 ```text
   Application (shell, tools, graphics programs)         q9kbd (background helper)
-        │  Q$Open / Q$ReadLn / Q$Write / Get/SetStt           │  QSS_SetKey + QSS_KbdRun
+        │  Q$Open / Q$ReadLn / Q$Write / Get/SetStt           │  QSS_KbdPath + QSS_KeyIn
         ▼                                                     ▼
   ┌─────────────────────────────────────────────────────────────────────┐
   │  IOMan                                                              │
@@ -61,8 +61,8 @@ Following the classic OS-9 / Q9-OS I/O architecture, graphics and windowing are 
 ### What the Keyboard Reader (`q9kbd`) Does
 `q9kbd` (see [`../q9kbd/q9kbd.c`](../q9kbd/q9kbd.c)) is a tiny **background helper process** (e.g. `q9kbd /g /term &`) that feeds keyboard input into `q9wm`:
 - In the classic 68k OS-9 window manager, the file manager internally forged a kernel process descriptor (`F$AllPrc`/`F$AProc`) to poll the keyboard — which relied on internal 68k kernel offsets and is not portable across CPUs.
-- Instead, `q9kbd` opens the graphics console (`/<dev>`), attaches the keyboard device (`QSS_SetKey`) with an optional focus-switch key and focus mode, and calls `QSS_KbdRun` to lend its process context to `q9wm`.
-- Inside `QSS_KbdRun`, `q9wm` continuously reads keys from the keyboard device using public syscalls only, handles focus switching, and routes characters (as well as interrupt/quit signals such as `Ctrl-C`) to the input buffer of the currently focused window — working identically on 68k, x86, ARM64, and ESP32.
+- Instead, `q9kbd` opens the graphics console (`/<dev>`) and the keyboard device in user state, clears the keyboard's path options and hands the path to `q9wm` (`QSS_KbdPath`) with an optional focus-switch key and focus mode. `q9wm` keeps the path (via `Q$Dup`) for console output; it never opens a device itself, because a nested `Q$Open` inside a manager call overruns the caller's system stack.
+- `q9kbd` then waits for keys (`SS_Ready`, else `SS_SSig` and sleep, so it never blocks the device with a pending read) and passes each one with `QSS_KeyIn`; `q9wm` handles focus switching and routes characters (as well as interrupt/quit signals such as `Ctrl-C`) to the input buffer of the currently focused window — using public syscalls only and working identically on 68k, x86, ARM64, and ESP32.
 
 ---
 

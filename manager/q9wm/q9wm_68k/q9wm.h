@@ -6,7 +6,7 @@
 //               q9wm_68k_entry.a and the interfaces between q9wm.c, q9wm_kbd.c and q9wm_gs.c.
 //               Behaviour and offsets: docs/spec.md.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,8 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-15| 0.10| Initial version                                                          | cla
+// 26-12-17| 0.11| Keyboard path from q9kbd (QSS_KbdPath, QSS_KeyIn, Q$Dup) instead of a    | cla
+//         |     | nested Q$Open; QSS_KbdRun removed                                        |
 //---------+-----+--------------------------------------------------------------------------+------
 
 #ifndef Q9WM_H
@@ -30,6 +32,7 @@
 
 // Error codes (spec section 12)
 #define Q9_ERR_BMODE        0x00CB      // bad mode
+#define Q9_ERR_BPNUM        0x00C9      // bad path number
 #define Q9_ERR_UNKSVC       0x00D0      // unknown service or status code
 #define Q9_ERR_EOF          0x00D3      // end of file
 #define Q9_ERR_BPNAM        0x00D7      // bad path name
@@ -60,6 +63,7 @@
 #define P_PATH              0x168       // path table: 32 words, system path numbers
 #define P_PATH_BYTES        64          // size of the path table
 #define P_PATH_MASK         0x7FFF      // path table entry without its flag bit
+#define P_NPATHS            32          // entries of the path table
 
 // Device table entry
 #define V_DRIV              0           // driver module
@@ -164,7 +168,8 @@
 #define SS_AUXRDY           0x222       // characters in the auxiliary buffer
 #define SS_AUXSSIG          0x223       // signal on auxiliary input
 #define SS_AUXPUT           0x224       // put a character back
-#define SS_KBDRUN           0x225       // run the keyboard input (q9wm only)
+#define SS_KBDPATH          0x226       // attach the keyboard path of the caller (q9kbd)
+#define SS_KEYIN            0x227       // one key from the keyboard reader (q9kbd)
 #define SS_KBDLNK           1234        // keyboard link to the keyboard driver
 
 // Directory entry and file descriptor (spec 4.3, 7.1)
@@ -235,6 +240,7 @@ int32_t q9wm_k_sleep(uint32_t *r);
 int32_t q9wm_k_time(uint32_t *r);
 int32_t q9wm_k_open(uint32_t *r);
 int32_t q9wm_k_close(uint32_t *r);
+int32_t q9wm_k_dup(uint32_t *r);
 int32_t q9wm_k_read(uint32_t *r);
 int32_t q9wm_k_write(uint32_t *r);
 int32_t q9wm_k_getstt(uint32_t *r);
@@ -245,10 +251,12 @@ void q9wm_irq_restore(uint32_t sr);
 // q9wm.c: services for q9wm_kbd.c
 void wm_send(uint32_t pid, uint32_t sig);
 int32_t wm_sleep(struct wm_ctx *c);
+int32_t wm_has_path(uint32_t proc, uint32_t pdnum);
 
 // q9wm_kbd.c
 int32_t kbd_setkey(struct wm_ctx *c, uint32_t stat);
-int32_t kbd_run(struct wm_ctx *c, uint32_t stat);
+int32_t kbd_path(struct wm_ctx *c, uint32_t stat);
+int32_t kbd_keyin(struct wm_ctx *c, uint32_t stat);
 int32_t kbd_aux(struct wm_ctx *c, uint32_t stat, uint32_t code);
 int32_t kbd_conout(struct wm_ctx *c, uint32_t stat, uint32_t ch);
 

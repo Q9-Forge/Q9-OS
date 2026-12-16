@@ -8,7 +8,7 @@
 //                      wmtest kbd            ReadLn of keys from q9kbd (run "q9kbd /g /term &"
 //                                            first), then detach the keyboard
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -17,6 +17,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-15| 0.10| Initial version                                                          | cla
+// 26-12-17| 0.11| setkey: name refused, QSS_KbdPath with a path of the test, busy, detach  | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include <stdio.h>
@@ -30,12 +31,15 @@
 #define SS_FDINF            0x20
 #define SS_CRBM             0x100
 #define SS_SETKEY           0x10A
+#define SS_KBDPATH          0x226
 #define SS_TWND             0x104       // test driver: the path's bitmap gets the focus
 #define SS_AUXRDY           0x222
 #define SS_AUXPUT           0x224
 #define SS_TDLOG            0x2F0       // test driver: output log of the path's target
+#define ERR_UNKSVC          0xD0
 #define ERR_BNAM            0xEB
 #define ERR_NOTRDY          0xF6
+#define ERR_DEVBSY          0xFA
 #define ERR_BM_EXISTS       0x4100
 #define ERR_BM_NOTFOUND     0x4102
 #define R_D0                0           // register block of q9wm_calls.a
@@ -354,6 +358,7 @@ static void test_kbd(void)
 static void test_setkey(int wait)
 {
     path_id p0;
+    path_id kb;
     int32_t e;
     uint32_t ticks;
 
@@ -365,7 +370,18 @@ static void test_setkey(int wait)
     check("open console path", e == 0, e);
     if (!wait) {
         e = stat_call(p0, SS_SETKEY, 0, 0, "/term", 1, 0);
-        check("attach /term", e == 0, e);
+        check("QSS_SetKey with a device name gives UnkSvc", e == ERR_UNKSVC, e);
+        e = _os_open("/term", S_IREAD | S_IWRITE, &kb);
+        check("open /term in user state", e == 0, e);
+        e = stat_call(p0, SS_KBDPATH, 0, (uint32_t)-1, (void *)(uint32_t)kb, 1, 0);
+        check("QSS_KbdPath with the path of /term", e == 0, e);
+        e = stat_call(p0, SS_KBDPATH, 0, (uint32_t)-1, (void *)(uint32_t)kb, 1, 0);
+        check("second QSS_KbdPath while the reader runs gives DevBsy", e == ERR_DEVBSY, e);
+        e = stat_call(p0, SS_SETKEY, 0, 0, 0, 1, 0);
+        check("detach the keyboard (the reader itself)", e == 0, e);
+        e = stat_call(p0, SS_KBDPATH, 0, (uint32_t)-1, (void *)(uint32_t)kb, 1, 0);
+        check("QSS_KbdPath again after detaching", e == 0, e);
+        _os_close(kb);
     }
     e = stat_call(p0, SS_SETKEY, 0, 0, 0, 1, 0);
     check("detach the keyboard", e == 0, e);

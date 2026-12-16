@@ -6,7 +6,7 @@
 //               input and output, GetStat and SetStat. Entered through q9wm_68k_entry.a as
 //               q9wm_dispatch(). Behaviour: docs/spec.md.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-15| 0.10| Initial version                                                          | cla
+// 26-12-17| 0.11| QSS_KbdPath and QSS_KeyIn instead of QSS_KbdRun; wm_has_path            | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Design:
@@ -876,13 +877,13 @@ static int32_t do_open(struct wm_ctx *c)
 }
 
 //-------------------------------------------------------------------------------------------------
-// Function:     has_path
+// Function:     wm_has_path
 // Description:  Tell whether a process still holds a system path.
 // Parameter:    uint32_t proc                    process descriptor
 //               uint32_t pdnum                   system path number
 // Return:       int32_t                          1 if one of its path slots holds it, else 0
 //-------------------------------------------------------------------------------------------------
-static int32_t has_path(uint32_t proc, uint32_t pdnum)
+int32_t wm_has_path(uint32_t proc, uint32_t pdnum)
 {
     uint32_t i;
 
@@ -915,7 +916,7 @@ static void pass_owner(struct wm_ctx *c, uint32_t t)
     if (W(c->pd + PD_COUNT) != 0) {
         parent = W(c->proc + P_PID);
         r[K_D0] = parent;
-        if (q9wm_k_gprocp(r) == 0 && has_path(r[K_A1], W(c->pd + PD_PD)) != 0) {
+        if (q9wm_k_gprocp(r) == 0 && wm_has_path(r[K_A1], W(c->pd + PD_PD)) != 0) {
             next = parent;
         }
     }
@@ -932,7 +933,7 @@ static int32_t do_close(struct wm_ctx *c)
 {
     uint32_t dv2;
 
-    if (has_path(c->proc, W(c->pd + PD_PD)) == 0) {
+    if (wm_has_path(c->proc, W(c->pd + PD_PD)) == 0) {
         drv_code(c, SS_RELEA);
         drv_code(c, SS_CLOSE);
         pass_owner(c, target(c));
@@ -1154,8 +1155,11 @@ static int32_t do_setstat(struct wm_ctx *c)
     if (code == SS_SETKEY) {
         return kbd_setkey(c, dev_stat(c));
     }
-    if (code == SS_KBDRUN) {
-        return kbd_run(c, dev_stat(c));
+    if (code == SS_KBDPATH) {
+        return kbd_path(c, dev_stat(c));
+    }
+    if (code == SS_KEYIN) {
+        return kbd_keyin(c, dev_stat(c));
     }
     if (code == SS_OPT) {
         src = L(c->regs + R_A0);

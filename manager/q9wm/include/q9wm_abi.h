@@ -56,7 +56,7 @@
 #define Q9WM_SS_MWND            0x0107U     // move / resize window
 #define Q9WM_SS_SCRF            0x0108U     // set scroll frame
 #define Q9WM_SS_FONT            0x0109U     // define font
-#define Q9WM_SS_SETKEY          0x010AU     // attach / detach keyboard device
+#define Q9WM_SS_SETKEY          0x010AU     // detach keyboard device (A0 = 0); a name: UnkSvc
 
 // Driver configuration SetStat codes (0x10B block)
 #define Q9WM_SS_MCMODE          0x010BU     // mouse cursor mode / pattern
@@ -112,7 +112,8 @@
 #define Q9WM_SS_MOUSE           0x0206U     // poll mouse state
 #define Q9WM_SS_MAXBPP          0x020CU     // maximum supported bits per pixel
 #define Q9WM_SS_GETFKEYS        0x020DU     // read function-key table
-#define Q9WM_SS_KBDRUN          0x0225U     // q9kbd keyboard reader loop (Q9 extension)
+#define Q9WM_SS_KBDPATH         0x0226U     // q9kbd hands over its keyboard path (Q9 extension)
+#define Q9WM_SS_KEYIN           0x0227U     // q9kbd passes one key in D2 (Q9 extension)
 #define Q9WDRV_SS_FBGETPX        0x1000U     // Q9 extension: read pixel at (D2, D3) -> *(uint32_t *)D4
 
 //-------------------------------------------------------------------------------------------------

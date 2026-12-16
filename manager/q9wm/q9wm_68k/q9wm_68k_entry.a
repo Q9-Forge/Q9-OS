@@ -5,7 +5,7 @@
 *               (q9wm) between the file manager interface and the C code in q9wm.c, q9wm_kbd.c
 *               and q9wm_gs.c. Holds no logic of its own.
 * Owner:        cla / afoe
-* Version:      0.10
+* Version:      0.11
 *
 * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 *
@@ -14,6 +14,7 @@
 * Date    | Ver.| Description                                                              | By
 *---------+-----+--------------------------------------------------------------------------+------
 * 26-12-15| 0.10| Initial version                                                          | cla
+* 26-12-17| 0.11| q9wm_k_dup (Q$Dup) for the keyboard path of q9kbd                        | cla
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * Calling convention of QCC (register convention, Q9-QCC docs/ABI_68K.md): the first two 4-byte
@@ -34,6 +35,7 @@ Q9_SVC_SLEEP    equ     $000A           Q$Sleep
 Q9_SVC_TIME     equ     $0015           Q$Time
 Q9_IO_OPEN      equ     $0084           Q$Open
 Q9_IO_CLOSE     equ     $008F           Q$Close
+Q9_IO_DUP       equ     $0082           Q$Dup
 Q9_IO_READ      equ     $0089           Q$Read
 Q9_IO_WRITE     equ     $008A           Q$Write
 Q9_IO_GETSTT    equ     $008D           Q$GetStt
@@ -357,6 +359,21 @@ q9wm_k_close:
         movem.l (a3),d0-d3/a0-a2
         trap    #0
         dc.w    Q9_IO_CLOSE
+        bra     WmKDone
+*--------------------------------------------------------------------------------------------------
+* Function:     q9wm_k_dup
+* Description:  Q$Dup with the register block of the C caller; in system state D0.w is a system
+*               path number and stays the same, the path gets one more user.
+* Parameter:    D0 = address of the block D0, D1, D2, D3, A0, A1, A2
+* Return:       D0 = 0 with the block updated, or the error number (block unchanged)
+*--------------------------------------------------------------------------------------------------
+q9wm_k_dup:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        movea.l d0,a3
+        movem.l (a3),d0-d3/a0-a2
+        trap    #0
+        dc.w    Q9_IO_DUP
         bra     WmKDone
 *--------------------------------------------------------------------------------------------------
 * Function:     q9wm_k_read

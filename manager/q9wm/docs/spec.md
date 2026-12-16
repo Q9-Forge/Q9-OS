@@ -19,7 +19,7 @@ are hexadecimal.
 | bitmap path | `/<dev>/<bitmap>`: input and output through the graphics driver |
 | directory path | `/<dev>` opened in directory mode: one entry per bitmap |
 | target | the bitmap block of a bitmap path, else the device static storage |
-| keyboard device | a character device attached with `QSS_SetKey`; its keys go to the window with the focus |
+| keyboard device | a character device that `q9kbd` opens and hands over with `QSS_KbdPath`; its keys go to the window with the focus |
 
 ## 2. Entry points
 
@@ -198,7 +198,7 @@ interrupts of the device with the SR value at `$282` of the device static storag
 
 | Offset | Size | Content |
 | --- | --- | --- |
-| `$176` | 4 | keyboard reader: descriptor of the process inside `QSS_KbdRun`, 0 = none |
+| `$176` | 4 | keyboard reader: descriptor of the process that handed over the keyboard path (`QSS_KbdPath`), 0 = none |
 | `$17A` | 84 | not used by q9wm (kept free) |
 | `$1CE` | 2 | system path number of the keyboard device, -1 = none |
 | `$1D0` | 4 | not used by q9wm (kept free) |
@@ -291,8 +291,9 @@ On a bitmap path the calling process first becomes owner of the bitmap (`V_LPRC`
 | --- | --- | --- |
 | `$00` | `QSS_Opt` | copy 28 bytes from `cA0` into the options, the special characters into the target (as in 3.5), then to the driver; `QErr$UnkSvc` is no error |
 | `$100` | `QSS_CrBm` | create a bitmap (8.1) |
-| `$10A` | `QSS_SetKey` | attach a keyboard device (8.2) |
-| `$225` | `QSS_KbdRun` | new, q9wm only: run the keyboard input in the caller's context (section 10) |
+| `$10A` | `QSS_SetKey` | detach the keyboard device; a device name gives `QErr$UnkSvc` (8.2) |
+| `$226` | `QSS_KbdPath` | new, q9wm only: take the keyboard path of the caller (8.2) |
+| `$227` | `QSS_KeyIn` | new, q9wm only: one key from the keyboard reader (section 10) |
 | others | | to the driver (SetStat entry); this includes the window, font, plot and driver codes `$101`–`$109`, `$10B`–`$13F`, `$140`– |
 
 ### 8.1 `QSS_CrBm`
@@ -305,25 +306,34 @@ On a bitmap path the calling process first becomes owner of the bitmap (`V_LPRC`
   low byte of the user of the path, creation date and time from `Q$Time` (Gregorian, year
   modulo 100).
 
-### 8.2 `QSS_SetKey`
+### 8.2 `QSS_SetKey` and `QSS_KbdPath`
 
-Parameters: `cA0` → name of the keyboard device, `cD2` = switch character (low byte), `cD3` =
-focus mode (< 0 fixed on, 0 off, > 0 on); `$212`/`$213` become `$FFFF`, `$0000` or `$00FF`.
+q9wm opens no device inside a manager call: a nested `Q$Open` overruns the system stack of the
+calling process. The keyboard reader `q9kbd` (section 10) opens the keyboard device in user
+state and hands its path over. q9wm then uses the device only through that system path and
+public I/O calls; it does not call its driver directly.
 
-q9wm uses the keyboard device only through a system path and public I/O calls; it does not
-call its driver directly.
+`QSS_SetKey`: with `cA0` = 0 detach the keyboard device. With a device name in `cA0` (the
+older form) q9wm answers `QErr$UnkSvc`. Detaching marks it detached (`$1CE` = -1), clears the
+reader (`$176`), closes the path of q9wm and sends `QS$Abort` to a running reader unless the
+reader is the caller; the reader ends.
 
-1. If a keyboard device is attached: mark it detached (`$1CE` = -1) and close its path. With
-   `cA0` = 0 q9wm only detaches, wakes the reader (it ends, section 10) and returns.
-2. Open the new device in update mode (`Q$Open` in system state gives a system path number,
-   stored at `$1CE`).
-3. Path options of the keyboard path (`QSS_Opt`): echo, upper case, auto line feed, nulls, page
-   pause and the pause, interrupt, quit, X-ON and X-OFF characters become 0, so that every key
-   arrives unchanged and section 9 alone acts on them.
+`QSS_KbdPath`: `cA0` = path number of the keyboard device in the caller's path table, `cD2` =
+switch character (low byte), `cD3` = focus mode (< 0 fixed on, 0 off, > 0 on); `$212`/`$213`
+become `$FFFF`, `$0000` or `$00FF`.
+
+1. The caller has opened the device in update mode and set its path options (`QSS_Opt`): echo,
+   upper case, auto line feed, nulls, page pause and the pause, interrupt, quit, X-ON and X-OFF
+   characters are 0, so that every key arrives unchanged and section 9 alone acts on them.
+2. A path number of 32 or more or an unused entry: `QErr$BPNum`. A reader that runs and still
+   holds the keyboard path (`Q$GProcP`, path table): `QErr$DevBsy`. An attached device of a
+   reader that ended is detached first, without a signal.
+3. q9wm takes the system path number from the path table (`P$Path`) and adds itself as a user
+   with `Q$Dup` in system state; so the path stays open for the console output (section 5)
+   when the reader ends. It is stored at `$1CE`, the caller at `$176`.
 4. Keyboard link: SetStat 1234 on the keyboard path, `D2` = address of `$20E`. If the driver
    knows it, it returns its default function key table in `D0`: store it at `$7F4C` and
    `$198` at `$214`. A driver without it is no error.
-5. Wake the keyboard reader (section 10) if it runs.
 
 ## 9. Keyboard input
 
@@ -358,28 +368,28 @@ must not build such a process by hand (descriptor from `Q$AllPrc`, own register 
 the saved frame holds d0–d7/a0–a6 (60 bytes) followed by SR and PC, `Q$AProc` expects a stack
 and frame made by `Q$Fork`, and the descriptor area from `$2C0` belongs to the debugger.
 
-Decision: the small program **`q9kbd`** lends its process to the keyboard input.
+Decision: the small program **`q9kbd`** reads the keyboard in user state and passes the keys
+to q9wm.
 
-1. `q9kbd` opens the console path `/<dev>`, attaches the keyboard device with `QSS_SetKey`
-   (arguments: keyboard device, switch character, focus mode) and calls SetStat `QSS_KbdRun` on
-   the same path.
-2. `QSS_KbdRun` does not return while a keyboard device is attached: q9wm runs section 9 in the
-   context of the caller: `Q$GetStt` `QSS_Ready` on the keyboard path, then `Q$Read` of one
-   key. When no key is ready, it asks for `QS$Wake` (`Q$SetStt` `QSS_SSig`) and sleeps with
-   `Q$Sleep`; `QSS_SetKey` wakes it as well.
-3. The call ends without error when the keyboard device is detached, and with the signal code
-   when the process receives another signal than `QS$Wake`; `q9kbd` then ends.
-4. Only one reader at a time: a second `QSS_KbdRun` returns `QErr$DevBsy`.
-5. `QSS_SetKey` while the reader runs: the reader switches to the new device at its next
-   wakeup. Without a reader `QSS_SetKey` only attaches the device; keys are read once
-   `q9kbd` runs.
-6. The startup file starts `q9kbd` in the background. Its options are fixed in its own manual
+1. `q9kbd` opens the console path `/<dev>` and the keyboard device, sets the path options of
+   8.2 and hands the keyboard path over with `QSS_KbdPath` (arguments: path number, switch
+   character, focus mode).
+2. It reads only when `QSS_Ready` says a key waits; otherwise it asks for a signal with
+   `QSS_SSig` and sleeps (at most a quarter of a second, against a lost signal). A waiting
+   `Q$Read` would hold the device and block the output of every other process on it.
+3. Each key goes to q9wm with SetStat `QSS_KeyIn` on the console path (`cD2` = key); q9wm runs
+   section 9 in the context of `q9kbd`, which needs no nested I/O call.
+4. Only one reader at a time (8.2). `QSS_KeyIn` from another process, or after detaching,
+   returns `QErr$EOF`; `q9kbd` then ends. `QSS_SetKey` 0 sends it `QS$Abort`.
+5. The startup file starts `q9kbd` in the background. Its options are fixed in its own manual
    page.
 
 This needs only public services and works the same on 68k, x86 and ESP32. Other ways were
 considered: the reading process fetches keys itself (interrupt and quit would not arrive while
 a program only writes), the keyboard driver delivers keys into q9wm (new driver interface;
-possible later with the compositor), a new kernel service for system processes (kernel change).
+possible later with the compositor), a new kernel service for system processes (kernel change), and q9wm opening and reading the
+device inside `QSS_SetKey`/`QSS_KbdRun` (the first version: the nested `Q$Open` overran the
+system stack of the caller).
 
 ## 11. Driver interface
 
@@ -408,7 +418,8 @@ Besides those: `QErr$BMode`, `QErr$BPNam`, `QErr$BNam`, `QErr$DevBsy`, `QErr$EOF
 
 - The link count in a file descriptor is always 1 (7.1).
 - A directory read copies at most `cD1` bytes (4.3).
-- Keyboard reader `q9kbd` with `QSS_KbdRun` (section 10).
+- Keyboard reader `q9kbd` in user state with `QSS_KbdPath` and `QSS_KeyIn` (8.2, section 10);
+  q9wm opens no device itself.
 
 ## 14. Tests for step 1
 
@@ -421,5 +432,6 @@ bitmap table, serves its Read entry from the input buffer and logs its Write ent
 4. Write/WritLn with tabs, upper case, page pause; Read/ReadLn with every editing character.
 5. Keyboard: start `q9kbd` with a terminal as keyboard device, focus switch, interrupt to the
    owner, X-ON/X-OFF on the console path, auxiliary mode with all five codes; `QSS_SetKey`
-   while `q9kbd` runs, a second `QSS_KbdRun`, `q9kbd` ended by a signal.
+   with a name (`QErr$UnkSvc`), a second `QSS_KbdPath` (`QErr$DevBsy`), detaching while
+   `q9kbd` runs.
 6. Two processes on the same bitmap (claiming, `Q$IOQu`), close with inherited paths.
