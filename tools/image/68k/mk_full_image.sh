@@ -6,7 +6,9 @@
 #               ROM: the start code of the given board ROM (everything before its first module) is
 #               kept; the embedded modules are replaced by the Q9 ones: kernel (module name
 #               "kernel", which the start code searches), init, os9p2, ioman, scf, rbf, pipeman,
-#               sc68681, qata, null, the descriptors term, pipe, nil, dd, c0 and sysgo.
+#               sc68681, qata, null, the descriptors term, pipe, nil, dd, c0 and sysgo. A ROM
+#               without modules (the own start code of Q9-Boot, make rom-cb030) gets them behind
+#               its last byte, 16-byte aligned.
 #               Disk (classic RBF, 512- or 256-byte sectors, Q9-Tools rbf): the commands of cmds/,
 #               every Q9-Tools command QCC builds for 68k, the native compiler (stages, qcc, qmake,
 #               /dd/DEFS/Q9, /dd/LIBS/Q9, /dd/SYS/qcc.conf, empty /dd/CMDS_QCC) and the SYS data
@@ -16,7 +18,7 @@
 #               Start:  q9.exe --rom <out>/q9rom.bin --cf <out>/disk.img
 #               Check:  tools/image/68k/test_full_image.sh <out>
 # Owner:        afoe
-# Version:      0.11
+# Version:      0.12
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -26,8 +28,10 @@
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-12-12| 0.10| Initial version                                                          | afoe
 # 26-12-13| 0.11| qata from driver/block/qata                                              | cla
+# 26-12-17| 0.12| Board ROM may be start code only (Q9-Boot q9boot_cb030.bin)             | cla
 #---------+-----+--------------------------------------------------------------------------+------
-# Environment: Q9SDK (required), Q9_ROM_IMAGE (board ROM whose start code is kept, required),
+# Environment: Q9SDK (required), Q9_ROM_IMAGE (board ROM whose start code is kept, required: the
+#              Microware ROM or Q9-Boot build/q9boot_cb030.bin),
 #              MWOS (the kernel build still uses the reference compiler, see kernel_68k/README),
 #              Q9_TOOLS (default ../Q9-Tools), Q9_QCC (default ../Q9-QCC), Q9_DISK_SIZE (64M),
 #              Q9_RBF (RBF image tool: rbf on PATH, else $Q9_TOOLS/DEVELOPMENT/rbf/rbf),
@@ -90,7 +94,9 @@ def is_module(d, i):
     for k in range(0, 0x30, 2):
         par ^= struct.unpack('>H', d[i + k:i + k + 2])[0]
     return par == 0xffff
-start = next(i for i in range(0, len(rom) - 0x30, 2) if is_module(rom, i))
+start = next((i for i in range(0, len(rom) - 0x30, 2) if is_module(rom, i)), None)
+if start is None:       # start code only (Q9-Boot): it searches the module chain behind itself
+    start = (len(rom.rstrip(b'\xff')) + 15) & ~15
 kernel = bytearray(open(f'{w}/kb/q9kernel', 'rb').read())   # the start code searches "kernel"
 name = struct.unpack('>I', kernel[0x0c:0x10])[0]
 assert kernel[name:name + 9] == b'q9kernel\0'
