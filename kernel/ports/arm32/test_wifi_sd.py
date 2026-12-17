@@ -58,6 +58,50 @@ def run():
         def mtool(cmd,*args):
             subprocess.run([cmd,'-i',f'{disk}@@{first*512}',*args],env=env,check=True)
         mtool('mcopy','-s',root/'ZERO',root/'Q9LOCAL','::/')
+        # Exercise the optional command with the stock drivers and no
+        # identity. No real TCP connections or RNG reads in this fixture.
+        if os.getenv('Q9_TEST_SSH_DIR'):
+            arm=Path(os.environ['Q9_TEST_SSH_DIR']).resolve()
+            for name,directory in [('q9ssh','CMDS'),('rng','MODULES'),('bcmrng','MODULES')]:
+                mtool('mcopy',arm/(name+'.mod'),'::/ZERO/'+directory+'/'+name)
+            script=work/'procedure'
+            script.write_bytes(b'echo starting\r')
+            mtool('mcopy','-o',script,'::/ZERO/startup')
+            def toggle(enable):
+                def exercise(vm,execute):
+                    initial=expect(vm,b'q9$ ')
+                    if not enable and b'SSH service ready' not in initial:
+                        expect(vm,b'SSH service ready')
+                    for i in range(2):
+                        vm.stdin.write(b'q9ssh '+(b'enable' if enable else b'disable')+b'\r')
+                        vm.stdin.flush()
+                        response=expect(vm,b'q9$ ')
+                        assert b'ended with status' not in response
+                        assert (b'SSH startup' in response)==(i==0)
+                boot(work,exercise,snapshot=False)
+                mtool('mcopy','-o','::/ZERO/startup',work/'checked')
+                assert (work/'checked').read_bytes()==script.read_bytes()+(
+                    b'q9ssh daemon &\r' if enable else b'')
+            toggle(True)
+            # Drop the link after the first listener starts. Both workers
+            # must leave stale paths and the parent must rebind after DHCP.
+            path.write_bytes(wifi_profile.encode(b'DROP',b'password'))
+            profile='::/'+wifi_profile.RELATIVE.as_posix()
+            mtool('mcopy','-o',path,profile)
+            def loss(vm,execute):
+                expect(vm,b'SSH service ready')
+                expect(vm,b'Synthetic link lost')
+                reply=expect(vm,b'PASS synthetic reassociation',timeout=15)
+                if b'PASS SSH listener SYN ACK' not in reply:
+                    expect(vm,b'PASS SSH listener SYN ACK',timeout=15)
+                vm.stdin.write(b'ping\r')
+                vm.stdin.flush()
+                assert b'Gateway reply' in expect(vm,b'q9$ ')
+            boot(work,loss)
+            path.write_bytes(raw)
+            mtool('mcopy','-o',path,profile)
+            toggle(False)
+            print('PASS opt-in SSH startup across cold boot, idempotence and restoration')
         sys.path.insert(0,str(repo/'tools'))
         from q9build.module_format import seal
         old=bytearray((work/'kernel.mod').read_bytes())
@@ -82,6 +126,29 @@ def run():
             mtool('mcopy','::/ZERO/'+name,readback)
             assert readback.read_bytes()==data
         print('PASS RAM setup, exact base, saved old bootfile, standalone command and repeat')
+        # Migrate the older base that predates PKMAN, without copying
+        # any of the temporary RAM-only programs into the SD bootfile.
+        legacy=original
+        for name in ('pkman','pkdvr','pty0','tty0','pty1','tty1'):
+            legacy=legacy.replace((work/(name+'.mod')).read_bytes(),b'',1)
+        assert len(legacy)<len(original)
+        (work/'legacy').write_bytes(legacy)
+        mtool('mcopy','-o',work/'legacy','::/ZERO/q9boot')
+        missing=['MODULES/sockman','MODULES/sock','CMDS/ifconfig','CMDS/netstat','CMDS/tcpecho']
+        for f in missing: mtool('mdel','::/ZERO/'+f)
+        def upgrade(vm,execute):
+            assert b'ARM32 RAM q9boot' in expect(vm,b'q9$ ')
+            for _ in range(2):
+                vm.stdin.write(b'socksetup\r')
+                vm.stdin.flush()
+                reply=expect(vm,b'q9$ ')
+                assert b'Verified socket base' in reply,reply
+        boot(work,upgrade,snapshot=False,loader='terminal.elf')
+        for f in missing+['q9boot','q9boot.old']:
+            path=work/('installed-'+Path(f).name)
+            mtool('mcopy','::/ZERO/'+f,path)
+            assert path.read_bytes()==(legacy if f=='q9boot.old' else (root/'ZERO'/f).read_bytes())
+        print('PASS serial socket upgrade, legacy backup and repeat')
         def check(valid, missing=False, edition=1):
             def exercise(vm,execute):
                 output=expect(vm,b'q9$ ')

@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include "../common/service.c"
+#include "../common/recovery.h"
 
 #define PEER_CHECK(x) assert(x)
 #include "peer.h"
@@ -16,9 +17,63 @@ static int exchange(struct q9_net_service *s)
     while(s->result==1) q9_net_step(s);
     return s->result;
 }
+static unsigned joins,leases;
+static unsigned bad_read,bad_write,connected=1;
+static int64_t flaky(void *ctx,uint64_t op,uintptr_t a,uintptr_t n)
+{
+    if(op==Q9D_RECONNECT) {
+        if(++joins==1) return -1;
+        connected=1;
+        return 0;
+    }
+    if(op==Q9D_CONNECTED) return connected;
+    if(op==Q9D_READ && bad_read) { bad_read--;return -1; }
+    if(op==Q9D_WRITE && bad_write) { bad_write--;return -1; }
+    return simulated_peer(ctx,op,a,n);
+}
+static int acquire(void *ctx,unsigned abi,struct q9_net_link *link,struct q9_net_job *job)
+{
+    assert(connected && abi==Q9_NET_ABI && !job);
+    assert(!link->lease && !link->address && !link->prefix);
+    if(++leases==1) return -1;
+    struct q9_net_service *s=ctx;
+    if(exchange(s)) return -1;
+    link->lease=s->lease;
+    return 0;
+}
+static void losses(void)
+{
+    struct q9_net_service s={.dev.entry=flaky,.mac={2,0,0,0,0,1},.millis=ms};
+    assert(!exchange(&s));
+    bad_read=bad_write=1;
+    assert(!q9_net_ping(&s));
+    for(unsigned i=0;i<400 && s.result==1;i++) q9_net_step(&s);
+    assert(!s.result && s.lease && !s.read_errors && !s.write_errors);
+    bad_read=4;
+    for(int i=0;i<4;i++) q9_net_step(&s);
+    assert(s.phase==OFFLINE && !s.lease);
+    assert(!exchange(&s));
+    connected=0;bad_read=1;q9_net_step(&s);
+    assert(s.phase==OFFLINE);
+    struct q9_net_link link={.dev=s.dev,.lease=1,.address=1,.prefix=1};
+    s.streams[0].handle=21;
+    s.generation=5;
+    assert(q9_net_recover(&link,acquire,&s)<0 && !leases);
+    assert(q9_net_recover(&link,acquire,&s)<0 && joins==2 && leases==1);
+    assert(!q9_net_recover(&link,acquire,&s) && joins==2 && leases==2);
+    assert(link.lease==3600 && !s.streams[0].handle && s.generation==5);
+    unsigned delay=1;
+    for(unsigned i=0;i<12;i++) {
+        assert(delay==(i<5?(1U<<i):30));
+        delay=q9_net_backoff(delay);
+    }
+    puts("PASS reassociation, failed DHCP retry, stale stream cleanup and gateway reply");
+    puts("PASS transient frame loss, repeated failure and disconnected link");
+}
 int main(void)
 {
     struct q9_net_service s={.dev.entry=simulated_peer,.mac={2,0,0,0,0,1},.millis=ms};
+    losses();
     clock_ms=UINT32_MAX-25;
     assert(!exchange(&s) && s.lease==3600 && s.tx==4 && s.rx==4 && s.rtt);
     assert(s.phase==IDLE && s.sequence==1 && s.dns==server);

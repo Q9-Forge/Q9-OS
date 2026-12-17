@@ -5,7 +5,9 @@ static const uint8_t broadcast[6]={255,255,255,255,255,255};
 static int receive(struct q9_net_service *s,uint8_t *f,unsigned cap)
 {
     int n=q9a_driver_call(&s->dev,Q9D_READ,(uintptr_t)f,cap);
-    if(n<0 || (unsigned)n>cap) return -1;
+    if(n<0) return lost_frame(s,&s->read_errors);
+    if((unsigned)n>cap) return -1;
+    s->read_errors=0;
     if(n<14) return 0;
     s->rx++;
     if(memcmp(f,s->mac,6) && memcmp(f,broadcast,6)) return 0;
@@ -171,8 +173,12 @@ static void offline(struct q9_net_service *s,int result)
 void q9_net_start(struct q9_net_service *s)
 {
     q9_tcp_disconnect(s);
+    /* No endpoint from a previous lease survives a restart. Keep the
+     * handle generation so stale descriptors cannot alias new streams. */
+    memset(s->streams,0,sizeof s->streams);
     s->iface=(struct q9_net_interface){.id=1,.link_up=1};
     s->xid=s->millis()^rd32(s->mac+2)^0x51394e54U;
+    s->read_errors=s->write_errors=0;
     s->tx=s->rx=s->dns=s->lease=s->rtt=s->attempts=s->renewing=0;
     s->sequence=0;
     s->phase=DISCOVER;

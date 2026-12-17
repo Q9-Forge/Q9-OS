@@ -38,6 +38,17 @@ int32_t q9_main(void *state,const Q9X_ForkParam *fp)
         uint32_t status=1;
         CHECK(q9_wait(&status)>0 && status==0);
     }
+    /* Dropping a remote client closes the master while q9sh is
+     * blocked for input. Ensure EOF retires it before the fallback kill. */
+    int shell;
+    int master=q9_pty_shell(0,&shell);
+    CHECK(master>=0);
+    q9_sleep(20);
+    CHECK(!q9_close(master));
+    q9_sleep(0x80000040U);
+    CHECK(q9_send(shell,0)<0);
+    uint32_t status=1;
+    CHECK(q9_wait(&status)==shell && !status);
     q9_putln(1,"PTY verified");
     return 0;
 }

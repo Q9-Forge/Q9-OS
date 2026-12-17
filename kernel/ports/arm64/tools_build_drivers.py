@@ -51,6 +51,7 @@ flags=['--target=aarch64-none-elf','-mcpu=cortex-a72','-std=c11','-O2','-g','-ff
 fat=repo/'manager/fatfm'
 maintenance=repo/'driver/system/pi400'
 groups={
+ 'genet':[repo/'driver/network/genet/pi400.c',repo/'driver/network/genet/probe.c',common],
  'sndfm':[repo/'manager/sound/sndfm.c',common],
  'sndmix':[repo/'manager/sound/sndmix.c',common],
  'sndnull':[repo/'driver/sound/null/sndnull.c',common],

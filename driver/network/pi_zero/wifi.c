@@ -11,6 +11,7 @@ static struct q9a_driver_services services;
 static struct q9_sd host;
 static struct brcm_boot boot;
 static int station_ready;
+static struct q9_wifi_join profile;
 static struct brcm_scan scan;
 static volatile uint32_t *const gpio=(void *)0x20200000;
 static void wait_ms(unsigned ms)
@@ -153,6 +154,9 @@ static int probe(const struct q9_firmware_source *source)
 int64_t q9a_driver_dispatch(void *data,uint64_t op,uintptr_t a,uintptr_t b)
 {
     (void)data;
+    if(op==Q9D_STOP || op==Q9D_START || op==Q9D_PROBE)
+        q9_clear_private(&profile,sizeof profile);
+    if(op==Q9D_STOP) { station_ready=0;return 0; }
     if(op==Q9D_START && a && b==sizeof services) {
         const struct q9a_driver_services *s=(const void *)a;
         if(s->abi!=Q9A_DRIVER_ABI || !s->mailbox || !s->diagnostic) return -1;
@@ -170,8 +174,13 @@ int64_t q9a_driver_dispatch(void *data,uint64_t op,uintptr_t a,uintptr_t b)
         return 0;
     }
     if(op==Q9D_STATUS && !a && !b) return 1;
+    if(op==Q9D_NET_MTU) return 480;
     if(op==Q9D_CONNECTED) return boot.link && boot.keyed;
     if(op==Q9D_CONTROL && a && b==sizeof(struct q9_wifi_join)) {
+        const struct q9_wifi_join *join=(const void *)a;
+        q9_clear_private(&profile,sizeof profile);
+        if(join->binary_pmk && join->key_len==32 && join->ssid_len && join->ssid_len<=32)
+            profile=*join;
         int rc=brcm_join(&boot,(void *)a);
         if(rc) {
             text("Wi-Fi: failed at ");text(boot.stage);text(" error ");decimal(-rc);
@@ -179,6 +188,10 @@ int64_t q9a_driver_dispatch(void *data,uint64_t op,uintptr_t a,uintptr_t b)
             text(" link ");decimal(boot.link);text("\r\n");
         } else text("Wi-Fi: WPA2 authenticated\r\n");
         return rc;
+    }
+    if(op==Q9D_RECONNECT && profile.binary_pmk) {
+        struct q9_wifi_join retry=profile;
+        return brcm_join(&boot,&retry);
     }
     if(op==Q9D_READ && a) return brcm_receive(&boot,(void *)a,b);
     if(op==Q9D_WRITE && a) return brcm_send(&boot,(const void *)a,b);

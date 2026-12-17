@@ -423,13 +423,15 @@ static void pair_test_peer(void)
 static void connect_station(struct q9a_driver_instance *wifi,struct q9_wifi_join *join)
 {
     Q9X_KPrintf("\nJoining...\n");
+    int automatic=join->binary_pmk;
     int rc=q9a_driver_call(wifi,Q9D_CONTROL,(uintptr_t)join,sizeof *join);
     q9_clear_private(join,sizeof *join);
-    if(rc) return;
+    if(rc && !automatic) return;
     uint32_t lease=0;
-    Q9X_KPrintf("WPA2 authenticated. Requesting DHCP lease...\n");
+    if(!rc) Q9X_KPrintf("WPA2 authenticated. Requesting DHCP lease...\n");
     rc=q9_net_attach(*wifi,q9_bcm_millis,&lease);
     if(rc) net_report("Network startup failed, error %d\n",rc);
+    else if(!lease) net_report("Network offline. Retrying in background.\n");
     else {
         net_report("DHCP ACK, lease %u seconds. netd ready. Type ping.\n",lease);
 #ifdef Q9_NETCHECK_SERIAL
@@ -444,11 +446,8 @@ static void net_test(struct q9a_driver_instance *wifi)
 #ifdef Q9_WIFI_SD_PROFILE
     extern int zero_wifi_profile(struct q9_wifi_join *);
     if(zero_wifi_profile(&join)) {
-        if(q9a_driver_call(wifi,Q9D_STATUS,(uintptr_t)&join,sizeof join)==1) {
-            connect_station(wifi,&join);
-            return;
-        }
-        q9_clear_private(&join,sizeof join);
+        connect_station(wifi,&join);
+        return;
     }
 #endif
 #ifdef Q9_WIFI_TEST
@@ -587,7 +586,7 @@ static int network_module(const char *path,const char *name,unsigned type,Q9X_Mo
 void zero_after_io(void)
 {
     Q9X_ModDirEntry *driver=NULL,*protocol=NULL;
-    if(Q9X_LoadSystemFile("/dd/MODULES/wifipi","wifipi",Q9X_MT_DRIVER,&driver) ||
+    if(network_module("/dd/MODULES/wifipi","wifipi",Q9X_MT_DRIVER,&driver) ||
        network_module("/dd/MODULES/netip","netip",Q9X_MT_SYSTEM,&protocol))
         Q9X_KPrintf("Network unavailable: check /dd/MODULES\n");
     else {

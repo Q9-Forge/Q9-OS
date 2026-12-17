@@ -6,7 +6,7 @@ static uint32_t now;
 static uint32_t ms(void) {return now;}
 static const uint32_t addr=0xc0000202,server=0xc0000203;
 static const uint8_t peer[6]={2,0,0,0,0,3};
-static uint8_t tx[494],rx[512];
+static uint8_t tx[1514],rx[512];
 static unsigned count,rxlen;
 static int64_t driver(void *ctx,uint64_t op,uintptr_t a,uintptr_t n)
 {
@@ -83,6 +83,32 @@ static int connect_stream(void)
     assert(q9_stream_status(&s,h)==1);
     return h;
 }
+static void sliding(void)
+{
+    int h=connect_stream();
+    struct q9_tcp *t=&s.streams[0];
+    char data[40]="abcdefghijklmnopqrstuvwxyz";
+    segment(UINT32_MAX-1,101,TCP_ACK,40,"");
+    assert(q9_stream_write(&s,h,data,35)==35);
+    segment(UINT32_MAX-1,101,TCP_ACK,40,"");
+    q9_net_step(&s);
+    assert(t->flight==10 && rd32(tx+38)==106 && !memcmp(tx+54,"fghij",5));
+    segment(UINT32_MAX-1,111,TCP_ACK,40,"");
+    q9_net_step(&s);q9_net_step(&s);
+    assert(t->cwnd==15 && t->flight==15);
+    for(unsigned i=0;i<3;i++) segment(UINT32_MAX-1,111,TCP_ACK,40,"");
+    assert(t->recover==15 && rd32(tx+38)==111 && !memcmp(tx+54,"klmno",5));
+    segment(UINT32_MAX-1,116,TCP_ACK,40,"");
+    assert(t->recover==10 && rd32(tx+38)==116 && !memcmp(tx+54,"pqrst",5));
+    segment(UINT32_MAX-1,126,TCP_ACK,40,"");
+    assert(!t->recover && t->cwnd==10);
+    q9_net_step(&s);now+=t->rto;q9_net_step(&s);
+    assert(t->flight==10 && t->cwnd==5 && rd32(tx+38)==126);
+    segment(UINT32_MAX-1,136,TCP_ACK,40,"");
+    assert(!t->flight && !t->tx.used);
+    assert(!q9_stream_release(&s,h));
+    puts("PASS sliding send window, growth, fast retransmit, partial recovery and timeout");
+}
 static void streams(void)
 {
     int h=connect_stream();
@@ -91,7 +117,7 @@ static void streams(void)
     assert(q9_stream_write(&s,h,"abcdefgh",8)==8);
     q9_net_step(&s);
     assert(rd16(tx+16)==43 && !memcmp(tx+54,"abc",3));
-    segment(UINT32_MAX-1,102,TCP_ACK,10,"");
+    segment(UINT32_MAX-1,102,TCP_ACK,2,"");
     now+=1000;q9_net_step(&s);
     assert(rd32(tx+38)==102 && rd16(tx+16)==42 && !memcmp(tx+54,"bc",2));
     segment(UINT32_MAX-1,104,TCP_ACK,0,"");
@@ -99,8 +125,10 @@ static void streams(void)
     assert(rd16(tx+16)==41 && tx[54]=='d');
     segment(UINT32_MAX-1,104,TCP_ACK,10,"abc");
     assert(rd32(tx+42)==1 && tx[54]=='d');
+    q9_net_step(&s);
+    assert(rd32(tx+38)==105 && rd16(tx+16)==44 && !memcmp(tx+54,"efgh",4));
     segment(0,105,TCP_ACK,10,"cdef");
-    assert(rd32(tx+42)==4 && rd16(tx+16)==44 && !memcmp(tx+54,"efgh",4));
+    assert(rd32(tx+42)==4 && rd32(tx+38)==109 && rd16(tx+16)==40);
     segment(0,105,TCP_ACK,10,"cdef");
     assert(q9_stream_read(&s,h,buffer,sizeof buffer)==6 && !memcmp(buffer,"abcdef",6));
     segment(4,109,TCP_ACK,10,"");
@@ -298,6 +326,7 @@ int main(void)
     start();
     for(unsigned delay=1000;delay<=4000;delay*=2) { now+=delay;q9_net_step(&s); }
     assert(s.phase==IDLE && s.result==-4 && s.lease);
+    sliding();
     streams();
     boundaries();
     passive();

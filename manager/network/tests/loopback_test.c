@@ -42,11 +42,11 @@ static int64_t driver(void *ctx,uint64_t op,uintptr_t a,uintptr_t n)
 {
     (void)ctx;
     if(op==Q9D_WRITE) {
-        assert(n<=494);
+        assert(n<=1514);
         /* Lose one full data segment on the wire. The second connection
          * must still progress while the first waits for retransmission. */
         const uint8_t *frame=(const void *)a;
-        if(!dropped && n==54+Q9_TCP_MSS && frame[23]==6) { dropped=1;return 0; }
+        if(!dropped && n==54+Q9_TCP_LAN_MSS && frame[23]==6) { dropped=1;return 0; }
         slirp_input(bridge,(void *)a,(int)n);
         return 0;
     }
@@ -209,6 +209,7 @@ int main(void)
         .register_poll_socket=reg_socket,.unregister_poll_socket=reg_socket,.notify=noop};
     bridge=slirp_new(&cfg,&cb,NULL);assert(bridge);
     net.dev.entry=driver;net.millis=millis;net.mac[0]=2;net.mac[5]=1;
+    net.mtu=1500;
     q9_net_start(&net);
     uint32_t started=millis();
     while(net.phase!=IDLE && net.phase!=OFFLINE && millis()-started<8000) step();
@@ -228,7 +229,7 @@ int main(void)
         step();
         for(unsigned i=0;i<CLIENTS;i++) {
             if(!id[i]) continue;
-            uint8_t buf[997];
+            uint8_t buf[Q9_TCP_LAN_MSS];
             if(sent[i]<TOTAL) {
                 unsigned size=TOTAL-sent[i];
                 if(size>sizeof buf) size=sizeof buf;

@@ -38,7 +38,7 @@ static int stream_request(struct q9_net_job *job)
         q9_be_put(info.address,4,net.iface.address);
         q9_be_put(info.gateway,4,net.iface.gateway);
         q9_be_put(info.mask,4,UINT32_MAX<<(32-net.iface.prefix));
-        q9_be_put(info.mtu,2,Q9_TCP_MSS+40);
+        q9_be_put(info.mtu,2,net.mtu?net.mtu:Q9_TCP_MSS+40);
         if(job->op==NET_ENDPOINT) {
             int status=q9_stream_status(&net,h);
             if(status<0) { rc=status;break; }
@@ -88,6 +88,8 @@ int netip_entry(void *private,unsigned abi,struct q9_net_link *link,struct q9_ne
     if(link) {
         net.dev=link->dev;
         net.millis=link->millis;
+        int64_t mtu=q9a_driver_call(&net.dev,Q9D_NET_MTU,0,0);
+        net.mtu=mtu>=480 && mtu<=1500?(unsigned)mtu:0;
         if(q9a_driver_call(&net.dev,Q9D_STATUS,(uintptr_t)net.mac,sizeof net.mac)) return -1;
         q9_net_start(&net);
         while(net.phase==DISCOVER || net.phase==REQUEST) q9_net_step(&net);

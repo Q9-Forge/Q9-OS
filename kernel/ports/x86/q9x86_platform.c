@@ -24,6 +24,12 @@ static void report_controllers(void)
             uint32_t id = pci_config(addr);
             if ((id & 0xffff) == 0xffff) continue;
             uint32_t code = pci_config(addr + 8) >> 8;
+            if (code >> 8 == 0x0200) {
+                Q9X_KPrintf("Q9X: Ethernet PCI 00:%02x.%u %04x:%04x BAR0 %08x cmd %04x\n",
+                            device, fn, id & 0xffff, id >> 16,
+                            pci_config(addr + 16), pci_config(addr + 4) & 0xffff);
+                continue;
+            }
             if (code >> 8 == 0x0c03) {
                 Q9X_KPrintf("Q9X: USB PCI 00:%02x.%u %04x:%04x %s BAR0 %08x cmd %04x\n",
                             device, fn, id & 0xffff, id >> 16,

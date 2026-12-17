@@ -13,6 +13,8 @@ struct q9_net_service {
     struct q9_net_interface iface;
     uint32_t xid,server,dns,lease,rtt;
     unsigned tx,rx;
+    unsigned read_errors,write_errors;
+    unsigned mtu; /* zero selects the short-frame radio limit */
     enum net_phase phase;
     uint32_t started,clock,age,renew,rebind,retry;
     unsigned attempts,sequence,renewing;

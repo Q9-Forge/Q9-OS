@@ -20,13 +20,18 @@ _start:
 recovery:
 #ifdef Q9_RAM_SYSTEM
     .incbin "q9boot"
-#ifdef Q9_RAM_SOCKETS
+#ifdef Q9_RAM_SSH
+    .incbin "wifipi.mod"
+    .incbin "netip.mod"
+    .incbin "q9ssh.mod"
+#elif defined(Q9_RAM_SOCKETS)
     .incbin "netip.mod"
     .incbin "sockman.mod"
     .incbin "sock.mod"
     .incbin "ifconfig.mod"
     .incbin "netstat.mod"
     .incbin "tcpecho.mod"
+    .incbin "socksetup.mod"
     .incbin "q9term.mod"
 #elif defined(Q9_RAM_NETGET)
     /* Bootstrap the installer for cards made before netget existed. */

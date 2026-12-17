@@ -125,12 +125,39 @@ static int test_server(const uint8_t *f,unsigned n)
 #include "test_terminal.h"
 int64_t synthetic_station(void *ctx,uint64_t op,uintptr_t a,uintptr_t n)
 {
+    extern void Q9X_KPrintf(const char *,...);
+    static unsigned drop,down,recovered;
+    if(op==Q9D_CONNECTED) return !down;
+    if(op==Q9D_RECONNECT && down) {
+        down=0;recovered=1;
+        Q9X_KPrintf("PASS synthetic reassociation\n");
+        return 0;
+    }
+    /* Verify rebind with an actual SYN, independent of console output.
+     * Leave this test connection half-open. No real keys or entropy. */
+    if(op==Q9D_READ && recovered && !size && !(++recovered%40)) {
+        incoming(TCP_SYN,300,0,0);
+        uint8_t *p=pending+34;
+        wr16(p+2,2222);wr16(p+16,0);
+        wr16(p+16,transport_sum(pending+14,p,20));
+    }
+    if(op==Q9D_READ && drop && !size && !--drop) {
+        down=1;
+        Q9X_KPrintf("Synthetic link lost\n");
+        return -1;
+    }
     if(op==Q9D_READ && !size && connection && connection<=3 && next_seq<=301 && !(++attempts%10))
         terminal_frame(TCP_SYN,300,0,0);
     if(op==Q9D_READ && !size && client && client<=2 && !(++tries%20))
         incoming(TCP_SYN,300,0,0);
     if(op==Q9D_WRITE && n>=42) {
         const uint8_t *f=(const void *)a;
+        if(n>=54 && rd16(f+12)==0x800 && f[23]==6 && rd16(f+34)==2222) {
+            PEER_CHECK((f[47]&(TCP_SYN|TCP_ACK))==(TCP_SYN|TCP_ACK) && rd32(f+42)==301);
+            if(recovered) Q9X_KPrintf("PASS SSH listener SYN ACK after recovery\n");
+            recovered=0;
+            return 0;
+        }
         if(rd16(f+12)==0x800 && f[23]==6 && rd16(f+34)==19010) return terminal_client(f,n);
         if(rd16(f+12)==0x800 && f[23]==6 && rd16(f+34)==19009) return echo_client(f,n);
         if(rd16(f+12)==0x800 && (f[23]==6 || (f[23]==17 && rd16(f+36)!=67)))
@@ -149,7 +176,10 @@ int64_t synthetic_station(void *ctx,uint64_t op,uintptr_t a,uintptr_t n)
     static const uint8_t key[32]={
         0xf4,0x2c,0x6f,0xc5,0x2d,0xf0,0xeb,0xef,0x9e,0xbb,0x4b,0x90,0xb3,0x8a,0x5f,0x90,
         0x2e,0x83,0xfe,0x1b,0x13,0x5a,0x70,0xe2,0x3a,0xed,0x76,0x2e,0x97,0x10,0xa1,0x2e};
-    extern void Q9X_KPrintf(const char *,...);
+    if(j->ssid_len==4 && !memcmp(j->ssid,"DROP",4)) {
+        drop=150;
+        return 0;
+    }
     if(j->binary_pmk && j->key_len==32 && !memcmp(j->key,key,32)) {
         Q9X_KPrintf("PASS synthetic station profile accepted\n");
         return 0;

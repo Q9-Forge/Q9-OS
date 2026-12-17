@@ -69,9 +69,9 @@ def exercise(vm, execute, expect, image):
     print('PASS DWC2 hub, keyboard commands, focus, pointer, resize and hotplug')
 
 
-def expect(vm, marker):
+def expect(vm, marker, timeout=6):
     data = bytearray()
-    end = time.monotonic() + 6
+    end = time.monotonic() + timeout
     with selectors.DefaultSelector() as selector:
         selector.register(vm.stdout, selectors.EVENT_READ)
         while marker not in data:
@@ -100,11 +100,15 @@ def boot(work, exercise, *, snapshot=True, adapter=None, loader='kernel.elf'):
         try:
             with socket.socket(socket.AF_UNIX) as sock:
                 sock.settimeout(5)
-                for _ in range(100):
-                    if (work/'qmp').exists():
+                # QEMU can create the Unix socket before it starts listening.
+                for attempt in range(100):
+                    try:
+                        sock.connect(str(work/'qmp'))
                         break
-                    time.sleep(.02)
-                sock.connect(str(work/'qmp'))
+                    except (FileNotFoundError, ConnectionRefusedError):
+                        if vm.poll() is not None or attempt==99:
+                            raise
+                        time.sleep(.02)
                 with sock.makefile('rwb') as stream:
                     exercise(vm, qmp(stream))
         finally:

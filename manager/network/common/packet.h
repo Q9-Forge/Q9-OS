@@ -21,9 +21,20 @@ static inline void ip_header(uint8_t *p,unsigned len,unsigned proto,uint32_t fro
     p[0]=0x45;wr16(p+2,len);p[8]=64;p[9]=proto;
     wr32(p+12,from);wr32(p+16,to);wr16(p+10,checksum(p,20,0));
 }
+/* One failed NIC transfer need not invalidate a lease. Only tolerate
+ * isolated losses on a device that explicitly confirms a live link.
+ * Never replay a possibly transmitted frame here. TCP owns retries. */
+static inline int lost_frame(struct q9_net_service *s,unsigned *consecutive)
+{
+    if(!s->lease || ++*consecutive>=4 || q9a_driver_call(&s->dev,Q9D_CONNECTED,0,0)!=1)
+        return -1;
+    return 0;
+}
 static inline int transmit(struct q9_net_service *s,const uint8_t *p,unsigned n)
 {
-    if(q9a_driver_call(&s->dev,Q9D_WRITE,(uintptr_t)p,n)) return -1;
+    if(q9a_driver_call(&s->dev,Q9D_WRITE,(uintptr_t)p,n))
+        return lost_frame(s,&s->write_errors);
+    s->write_errors=0;
     s->tx++;
     return 0;
 }

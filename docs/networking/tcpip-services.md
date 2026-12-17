@@ -129,12 +129,13 @@ finds `ping` and `netcheck` in `/dd/CMDS`. These files can be replaced
 independently of the bootfile while their interfaces remain compatible.
 
 The [parameter-block binding](../../manager/network/paramblock/net.c)
-acquires the initial lease before starting a 16 KiB-stack system task.
+attempts DHCP before starting a 16 KiB-stack system task.
 The task owns the interface, polls up to eight frames per tick, answers
 ARP from on-link peers and tracks the lease using elapsed seconds. It
 requests renewal at T1 and broadcasts at T2 if needed. Expiry, a DHCP
-NAK or driver failure takes the interface offline. Rejoining requires
-another join at boot. The binding currently targets a single core
+NAK or persistent driver failure takes the interface offline. The task
+discards pending requests and retries DHCP, requesting driver reassociation
+if the link is down. Only the opt-in SD profile supplies a reusable key. The binding currently targets a single core
 and one interface. A guest gateway that drops ICMP need not be offline.
 
 The optional user service `Q9_SVC_Q9_PING` uses an inline ticket and
@@ -182,8 +183,15 @@ all connections, even with a query or DHCP renewal in progress. There
 are four client slots, each with 1,760 bytes of receive space and 1,760
 bytes of transmit space. A full receive ring advertises a zero window.
 Reads reopen it. A sender probes a closed window and accepts partial
-acknowledgments. Each flight is capped at the smaller of 440 bytes, the
-peer MSS and the peer window. Gaps require retransmission. The receiver
+acknowledgments. The sender initially permits two segments outstanding,
+bounded by the peer's advertised window and local ring capacity. Slow
+start grows the window by at most one MSS per advancing ACK. Congestion
+avoidance adds one MSS per window acknowledged. Three duplicate ACKs
+trigger fast retransmission. A timeout reduces the window to one MSS.
+Each segment respects the peer MSS and the network driver's MTU. The
+short-frame radio allows 440 bytes of TCP payload. Ethernet can use
+1,460 bytes with an MTU of 1,500. A missing MTU operation selects the
+short-frame limit. Gaps require retransmission. The receiver
 trims duplicate prefixes and delivers contiguous bytes only.
 
 The retransmission timer uses smoothed round-trip time and variation,
@@ -566,3 +574,113 @@ OS-9 documentation describes SOCKMAN, protocol handlers, and IFMAN as separate I
 
 - [OS-9/68K Internet overview](https://oldcomputers.dyndns.org/public/pub/manuals/os9/allen_bradley/17716411.pdf#page=22)
 - [Microware OS-9 FAQ: SPF and DAVID](https://microware.com/index.php/support?faqid=3&view=faq)
+
+### Installing the socket base from RAM
+
+On a Zero card with the USB update loader, `/dd/MODULES/wifipi`, a working
+station profile and the existing network base, boot the serial image built
+with `Q9_RAM_SOCKETS=1` and `Q9_NETCHECK_SERIAL=1`. Run `socksetup` as
+the system user. It checks the loaded module sequence against the SD
+base, accepting the exact six-module PKMAN insertion on legacy cards.
+It installs netip, sockman and sock under MODULES and ifconfig, netstat
+and tcpecho under CMDS before replacing q9boot. Each changed file is
+staged, read back, renamed and checked again. Changed primaries get an
+.old backup. A repeat with identical files leaves the backups alone.
+Publication is per file. A power failure can leave a mix of editions.
+If setup reports a failure, check .new and .old files before rebooting.
+The loader, local Wi-Fi profile, firmware and startup are untouched.
+
+### Optional SSH prototype
+
+The ARM32 target uses a separate user command, SOCKMAN and a PKMAN
+pseudo-terminal. The remote shell runs with **system privileges**.
+Only start this on a trusted development network. Run `q9ssh` locally
+for one connection. The command exits after the session. Rerun it
+for another shell or one upload, or run `q9ssh daemon &` for up to two
+simultaneous sessions on TCP port 2222. The shell accepts no remote exec
+requests. The server verifies the username `q9` and one public key.
+There is no password login, forwarding or general file browsing. The existing lab q9term protocol remains unencrypted.
+
+Autostart is opt-in. On a provisioned development system, use
+`q9ssh enable` to append `q9ssh daemon &` to the CR-terminated
+`/dd/startup` procedure. Use `q9ssh disable` to remove that line.
+Both operations take effect next boot, verify the staged file and rotate
+the previous procedure to `/dd/startup.old`. Disabling autostart leaves
+current sessions running. The supervisor replaces workers after disconnect
+and reads authorization for each accepted connection. Sessions share the
+system, so serialize updates and finish all writes before running `reboot`.
+
+The following files are provisioned separately and must stay outside
+build artifacts, version control and ordinary distribution sync.
+
+| Location | Contents |
+| --- | --- |
+| /dd/SYS/sshhost.der | Pi private ECDSA P-256 host key in DER with named curve |
+| /dd/SYS/sshuser.bin | Authorized client's decoded SSH public-key blob |
+| ~/.ssh/q9-zero | Mac private client key, mode 0600 |
+| ~/.ssh/q9-zero.known_hosts | Pinned host public key under alias q9-zero |
+
+FAT provides no key isolation. Local programs and anyone holding the
+card can read the host key and replace the authorization file. Protect
+the card, and replace both identities after any suspected exposure.
+Remove sshuser.bin to disable new sessions. End an active session
+separately. The keys and the Wi-Fi profile serve different purposes.
+
+The local helper runs the installed OpenSSH clients. Enter the Zero's
+address at its hidden prompt. Use `exit` to finish a shell. For example,
+from Q9-OS with the daemon running, use the following commands.
+
+```sh
+python3 tools/image/q9ssh.py
+python3 tools/image/q9ssh.py --send kernel/ports/arm32/build/resident/netip.mod --reboot
+```
+
+Repeat `--send` to install multiple files sequentially. Each successful
+installation stands even if a later upload fails. A failed upload stops
+the batch and skips the requested reboot. The helper sends `reboot`
+once through a fresh authenticated shell. Reconnect to confirm the new
+boot. The request itself cannot prove that the system restarted.
+
+To test optional startup on disposable QEMU media, set `Q9_TEST_SSH_DIR`
+to the absolute build directory containing q9ssh.mod, rng.mod and bcmrng.mod
+before running `kernel/ports/arm32/test_wifi_sd.py`. No identity is required.
+
+The upload protocol implements only the sequential SFTP v3 writes used
+by modern scp. Use a bare destination name. The receiver maps names to
+fixed paths in `manager/network/paramblock/net_install.h`, validates the
+module sequence, type, embedded names and checksums, and compares the
+staged and published bytes against the authenticated upload. Network
+updates can only replace existing valid files. A bootfile must match
+the installed module layout exactly. The transfer limit is 1 MiB.
+A changed resident service or bootfile needs a reboot to take effect.
+The update channel authenticates the admin. It does not establish
+independent publisher signatures or protect against an authorized
+administrator installing an older version.
+
+For a private test build, point Q9_WOLFSSL and Q9_WOLFSSH at separate
+clean upstream checkouts of wolfSSL v5.9.4-stable and wolfSSH
+v1.6.0-stable. The build checks commit IDs and fetches nothing.
+Use the same Q9_TOOLS_ROOT as for the base build.
+
+```sh
+Q9_ARM32_OUT=build/ssh sh kernel/ports/arm32/build.sh ssh
+python3 kernel/ports/arm32/build_ssh.py --out /tmp/q9-ssh-test \
+    --wolfssl "$Q9_WOLFSSL" --wolfssh "$Q9_WOLFSSH" --tools "$Q9_TOOLS_ROOT" --test
+```
+
+The first command builds three files. Place bcmrng and rng in MODULES
+and q9ssh in CMDS, stripping .mod. The second command runs a host-only
+loopback test with disposable keys. A full serial build with Q9_RAM_SSH=1
+embeds wifipi, netip and q9ssh for a single RAM trial. It still needs the two RNG
+files and identity files on the card. The normal image excludes SSH.
+Review the upstream GPL/commercial terms before distributing linked
+binaries. No upstream source or private key is vendored here.
+
+### Wired discovery
+
+The optional ARM64 genet module exposes a GENET v5 revision and PHY
+probe. Its test exercises the MDIO timeout, missing PHY and latched
+link status. The PC startup inventory reports the bus-zero Ethernet
+class, vendor/device ID, BAR0 and command bits without enabling DMA.
+These discovery paths still require physical verification and packet
+drivers before either machine can obtain a lease using this stack.

@@ -77,7 +77,12 @@ files together. With the same build environment, run `sh build.sh network`
 in this directory to rebuild just these files under `$Q9_ARM32_OUT/rootfs/DD`
 (default `build/rootfs/DD`). For `Q9_DD_SUBDIR=ZERO`, copy the changed files
 under `ZERO/MODULES` and `ZERO/CMDS` on the card. A RAM boot also reads
-these files from the card. Reboot to activate a replaced resident module.
+these files from the card unless an explicit test payload supplies a
+module in RAM. Reboot to activate a replaced resident module.
+
+The optional [SSH prototype](../../../docs/networking/tcpip-services.md#optional-ssh-prototype)
+supports verified module uploads and remote reboot on provisioned boards.
+It requires separate identity files and is excluded from the default image.
 The running netd keeps its existing links. Changes to the kernel binding
 or module ABI still require a matching base bootfile.
 
@@ -267,8 +272,8 @@ Q9 clears the input buffers and does not save a profile. The radio retains
 session state while connected.
 
 After the firmware confirms association and key negotiation, the shared
-IPv4 service requests a DHCP lease. On success it starts the resident
-`netd` kernel task. At the shell, run `ping` with no arguments. Each call
+IPv4 service requests a DHCP lease. The resident `netd` kernel task
+retries failed lease acquisition with backoff. At the shell, run `ping` with no arguments. Each call
 asks netd to resolve the assigned on-link gateway and send a fresh echo.
 The reply number identifies the request. Time is measured from the ICMP
 transmit attempt, including driver and polling delays. Gateways can block
@@ -277,7 +282,8 @@ ICMP even if DHCP works. Rebooting loses the session. No profile is saved.
 The optional [SD profile reader](../../../docs/networking/bench-profile.md)
 is disabled by default. Its emulator test uses disposable media and a fake
 station. The separate hardware build requires an isolated ZERO root and
-explicit opt-in. Do not include a profile in a distribution or serial image.
+explicit opt-in. With this profile, the driver keeps a copy of the binary
+key in RAM for automatic reassociation. Do not include a profile in a distribution or serial image.
 
 Set `Q9_TEST_BRCM_DIR` to the host directory containing
 the files to include simulated upload and mailbox tests in the shared suite.

@@ -129,9 +129,11 @@ def test_uart_boot(vm, execute):
     link.write(b'update\r')
     update_tool.transfer(link, (out/'system.q9u').read_bytes())
     size=(out/'q9boot').stat().st_size
-    if os.getenv('Q9_RAM_SOCKETS')=='1':
+    if os.getenv('Q9_RAM_SSH')=='1':
+        size+=(out/'wifipi.mod').stat().st_size+(out/'q9ssh.mod').stat().st_size+(out/'netip.mod').stat().st_size
+    elif os.getenv('Q9_RAM_SOCKETS')=='1':
         size+=sum((out/(name+'.mod')).stat().st_size for name in
-                  ('netip','sockman','sock','ifconfig','netstat','tcpecho','q9term'))
+                  ('netip','sockman','sock','ifconfig','netstat','tcpecho','socksetup','q9term'))
     elif os.getenv('Q9_NETCHECK_SERIAL')=='1':
         size+=sum((out/name).stat().st_size for name in ('netget.mod','netsetup.mod'))
     link.expect(b'ARM32 RAM q9boot: %d bytes' % size)

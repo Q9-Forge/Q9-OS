@@ -15,6 +15,8 @@ check manager/scf/tests/stream_test.c
 check manager/scf/tests/null_test.c driver/scf/null/q9null.c
 check driver/scf/sc16550/tests/uart_test.c
 check driver/scf/sc16550/tests/uart_test.c -DTEST_IRQ
+check driver/scf/bcmrng/test.c -Iinclude
+check driver/network/genet/test.c driver/network/genet/probe.c
 check manager/rbf/tests/volume_test.c
 check manager/pipe/tests/pipe_common_test.c manager/pipe/pipe_common/pipe.c
 check driver/block/ata/tests/pio_test.c
@@ -24,6 +26,10 @@ check driver/block/sd/tests/sdhost_test.c driver/block/sd/common/sdhost.c
 check driver/block/sd/tests/firmware_test.c
 check manager/network/tests/terminal_test.c -Iinclude
 check manager/network/tests/publish_test.c
+if [ -n "${Q9_TEST_ZERO_BOOT:-}" ]; then
+    check manager/network/tests/boot_layout_test.c -Iinclude -Ilib/q9rt -Ikernel/paramblock \
+        -Ikernel/core -Imanager/network/paramblock -DQ9X_MODULE_SYNC=0x4132 -Wno-unused-function < "$Q9_TEST_ZERO_BOOT"
+fi
 check manager/network/tests/route_test.c manager/network/common/route.c -Iinclude
 check manager/network/tests/service_test.c manager/network/common/route.c manager/network/common/tcp.c -Iinclude
 check manager/network/tests/udp_test.c manager/network/common/route.c manager/network/common/tcp.c -Iinclude

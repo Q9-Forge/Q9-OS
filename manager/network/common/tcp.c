@@ -12,10 +12,11 @@ static void append(struct q9_tcp_queue *q,const uint8_t *p,unsigned n)
     if(n>first) memcpy(q->data,p+first,n-first);
     q->used+=n;
 }
-static void peek(const struct q9_tcp_queue *q,uint8_t *p,unsigned n)
+static void peek(const struct q9_tcp_queue *q,uint8_t *p,unsigned n,unsigned offset)
 {
-    unsigned first=minimum(n,Q9_TCP_BUFFER-q->head);
-    memcpy(p,q->data+q->head,first);
+    unsigned at=(q->head+offset)%Q9_TCP_BUFFER;
+    unsigned first=minimum(n,Q9_TCP_BUFFER-at);
+    memcpy(p,q->data+at,first);
     if(n>first) memcpy(p+first,q->data,n-first);
 }
 static void consume(struct q9_tcp_queue *q,unsigned n)
@@ -62,22 +63,27 @@ static void retire(struct q9_net_service *s,struct q9_tcp *t)
         return;
     }
 }
-static int emit(struct q9_net_service *s,struct q9_tcp *t,unsigned flags,unsigned bytes)
+static unsigned local_mss(struct q9_net_service *s,struct q9_tcp *t)
 {
-    uint8_t frame[54+Q9_TCP_MSS]={0},*ip=frame+14,*seg=ip+20;
+    if(t==&s->tcp || !s->mtu) return Q9_TCP_MSS;
+    return s->mtu>40?minimum(s->mtu-40,Q9_TCP_LAN_MSS):1;
+}
+static int emit_at(struct q9_net_service *s,struct q9_tcp *t,unsigned flags,unsigned bytes,unsigned offset)
+{
+    uint8_t frame[54+Q9_TCP_LAN_MSS]={0},*ip=frame+14,*seg=ip+20;
     unsigned len=20;
     ethernet(frame,t->peer,s->mac,0x800);
     wr16(seg,t->local_port);wr16(seg+2,t->remote_port);
     unsigned next=!(flags&(TCP_FIN|TCP_SYN)) && !bytes;
-    wr32(seg+4,t->seq+(next?t->flight:0));
+    wr32(seg+4,t->seq+(next?t->flight:offset));
     if(flags&TCP_ACK) wr32(seg+8,t->ack);
     seg[12]=0x50;seg[13]=flags;
     if(flags&TCP_SYN) {
         seg[12]=0x60;
-        seg[20]=2;seg[21]=4;wr16(seg+22,Q9_TCP_MSS);
+        seg[20]=2;seg[21]=4;wr16(seg+22,local_mss(s,t));
         len+=4;
     } else if(bytes) {
-        peek(&t->tx,seg+20,bytes);
+        peek(&t->tx,seg+20,bytes,offset);
         len+=bytes;
     }
     wr16(seg+14,room(s,t));
@@ -86,19 +92,30 @@ static int emit(struct q9_net_service *s,struct q9_tcp *t,unsigned flags,unsigne
     t->update=0;
     return transmit(s,frame,len+34<60?60:len+34);
 }
+static int emit(struct q9_net_service *s,struct q9_tcp *t,unsigned flags,unsigned bytes)
+{
+    return emit_at(s,t,flags,bytes,0);
+}
 static int send_flight(struct q9_net_service *s,struct q9_tcp *t)
 {
     if(t->phase==TCP_SYN_RCVD) return emit(s,t,TCP_SYN|TCP_ACK,0);
     if(t->phase==TCP_OPEN) return emit(s,t,TCP_SYN,0);
     if(closing(t)) return emit(s,t,TCP_ACK|TCP_FIN,0);
-    return emit(s,t,TCP_ACK|TCP_PSH,t->flight);
+    return emit(s,t,TCP_ACK|TCP_PSH,minimum(t->flight,t->mss));
 }
 static int flush(struct q9_net_service *s,struct q9_tcp *t,uint32_t now)
 {
-    if(!t->flight && (t->phase==TCP_ESTABLISHED || t->phase==TCP_CLOSE_WAIT)) {
-        if(t->tx.used && t->window) {
-            t->flight=minimum(t->tx.used,minimum(t->mss,t->window));
-        } else if(!t->tx.used && t->shutdown && t->window) {
+    if(t->phase==TCP_ESTABLISHED || t->phase==TCP_CLOSE_WAIT) {
+        /* One new segment per poll keeps other sockets responsive. */
+        unsigned limit=minimum(t->tx.used,minimum(t->cwnd,t->window));
+        if(!t->recover && !t->probing && limit>t->flight) {
+            unsigned offset=t->flight,bytes=minimum(limit-offset,t->mss);
+            if(!offset) { t->started=now;t->retries=0;t->sampling=1; }
+            t->flight+=bytes;
+            return emit_at(s,t,TCP_ACK|TCP_PSH,bytes,offset);
+        }
+        if(t->flight) return t->update?emit(s,t,TCP_ACK,0):0;
+        if(!t->tx.used && t->shutdown && t->window) {
             t->phase=t->eof?TCP_LAST_ACK:TCP_FIN_WAIT_1;
             t->flight=1;
         } else if(!t->window && (t->tx.used || t->shutdown)) {
@@ -123,9 +140,9 @@ static int flush(struct q9_net_service *s,struct q9_tcp *t,uint32_t now)
     }
     return t->update?emit(s,t,TCP_ACK,0):0;
 }
-static int options(struct q9_tcp *t,const uint8_t *p,unsigned n)
+static int options(struct q9_net_service *s,struct q9_tcp *t,const uint8_t *p,unsigned n)
 {
-    unsigned mss=Q9_TCP_MSS;
+    unsigned limit=local_mss(s,t),mss=minimum(limit,536);
     for(unsigned i=20;i<n;) {
         unsigned kind=p[i++];
         if(!kind) break;
@@ -133,11 +150,13 @@ static int options(struct q9_tcp *t,const uint8_t *p,unsigned n)
         if(i>=n || p[i]<2 || p[i]>n-i+1) return 0;
         if(kind==2) {
             if(p[i]!=4 || !rd16(p+i+1)) return 0;
-            mss=minimum(mss,rd16(p+i+1));
+            mss=minimum(limit,rd16(p+i+1));
         }
         i+=p[i]-1;
     }
     t->mss=mss;
+    t->threshold=Q9_TCP_BUFFER;
+    t->cwnd=minimum(Q9_TCP_BUFFER,2*mss);
     return 1;
 }
 static int active(const struct q9_tcp *t)
@@ -236,7 +255,7 @@ static int passive_open(struct q9_net_service *s,const uint8_t *f,const uint8_t 
     }
     if(!t || pending>=l->backlog) return 0;
     memset(t,0,sizeof *t);
-    if(!options(t,p,header)) return 0;
+    if(!options(s,t,p,header)) return 0;
     t->phase=TCP_SYN_RCVD;t->parent=l->id;
     t->remote=remote;t->local_port=l->port;t->remote_port=rd16(p);
     memcpy(t->peer,f+6,6);
@@ -245,6 +264,14 @@ static int passive_open(struct q9_net_service *s,const uint8_t *f,const uint8_t 
     t->ack=rd32(p+4)+1;t->window=rd16(p+14);
     t->flight=t->sampling=1;t->rto=1000;
     return send_flight(s,t);
+}
+static void loss(struct q9_tcp *t,int timeout)
+{
+    unsigned half=t->flight/2;
+    t->threshold=half>2U*t->mss?half:2U*t->mss;
+    t->cwnd=timeout?t->mss:t->threshold;
+    t->recover=t->flight;
+    t->credit=t->duplicates=t->sampling=0;
 }
 static int tick(struct q9_net_service *s,struct q9_tcp *t,uint32_t now)
 {
@@ -267,6 +294,7 @@ static int tick(struct q9_net_service *s,struct q9_tcp *t,uint32_t now)
     if(t->flight && now-t->started>=timeout) {
         t->sampling=0;
         if(!t->probing && t->retries==2) { fail(t,Q9_STREAM_TIMEOUT);return 0; }
+        if(!t->probing && t->tx.used && t->phase>=TCP_ESTABLISHED) loss(t,1);
         if(t->retries<2) t->retries++;
         t->started=now;
         return send_flight(s,t);
@@ -337,7 +365,7 @@ static int accept_segment(struct q9_net_service *s,struct q9_tcp *t,
     if(!(flags&TCP_ACK) || (flags&32)) return 0;
     if(t->phase==TCP_OPEN) {
         if(!t->flight || !(flags&TCP_SYN) || (flags&TCP_FIN) || bytes ||
-           ack!=t->seq+1 || !options(t,p,header)) return 0;
+           ack!=t->seq+1 || !options(s,t,p,header)) return 0;
         sample(t,now);
         t->seq=ack;t->ack=seq+1;t->window=rd16(p+14);
         t->flight=t->retries=0;t->activity=now;
@@ -362,6 +390,7 @@ static int accept_segment(struct q9_net_service *s,struct q9_tcp *t,
     int resend=0;
     uint32_t progress=ack-t->seq;
     if(progress>t->flight) return emit(s,t,TCP_ACK,0);
+    unsigned prior=t->window;
     t->window=rd16(p+14);
     if(progress) {
         sample(t,now);
@@ -370,10 +399,29 @@ static int accept_segment(struct q9_net_service *s,struct q9_tcp *t,
         if(t->phase==TCP_LAST_ACK) { t->phase=TCP_DONE;return 0; }
         if(t->phase==TCP_CLOSING) { t->phase=TCP_TIME_WAIT;return 0; }
         if(t->phase==TCP_FIN_WAIT_1) t->phase=TCP_FIN_WAIT_2;
-        else consume(&t->tx,progress);
+        else {
+            consume(&t->tx,progress);
+            t->duplicates=0;
+            if(t->recover) {
+                t->recover-=minimum(progress,t->recover);
+                if(t->recover && t->window) resend=1;
+            } else if(t->cwnd<t->threshold) {
+                t->cwnd=minimum(Q9_TCP_BUFFER,t->cwnd+minimum(progress,t->mss));
+            } else {
+                t->credit+=progress;
+                if(t->credit>=t->cwnd) {
+                    t->credit-=t->cwnd;
+                    t->cwnd=minimum(Q9_TCP_BUFFER,t->cwnd+t->mss);
+                }
+            }
+        }
     } else if(t->probing && t->window) {
         t->probing=0;t->retries=0;
         if(t->flight) { t->started=now;resend=1; }
+    }
+    if(!progress && !bytes && flags==TCP_ACK && t->flight && t->tx.used &&
+       !t->recover && !t->probing && prior==t->window && prior && ++t->duplicates==3) {
+        loss(t,0);t->started=now;resend=1;
     }
     if(t!=&s->tcp && bytes>=room(s,t)) {
         if(!room(s,t) && (flags&TCP_FIN)) t->update=1;
@@ -466,7 +514,7 @@ int q9_stream_read(struct q9_net_service *s,int handle,void *p,unsigned n)
     if(!n) return 0;
     if(!t->rx.used) return t->eof?0:Q9_STREAM_AGAIN;
     n=minimum(n,t->rx.used);
-    peek(&t->rx,p,n);
+    peek(&t->rx,p,n,0);
     consume(&t->rx,n);
     if(!t->eof) t->update=1;
     return (int)n;

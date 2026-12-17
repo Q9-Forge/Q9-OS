@@ -2,6 +2,7 @@
 #include <stdint.h>
 
 #define Q9_TCP_MSS 440U
+#define Q9_TCP_LAN_MSS 1460U
 #define Q9_TCP_BUFFER (4U*Q9_TCP_MSS)
 #define Q9_TCP_SLOTS 4U
 #define Q9_TCP_LINGER 32U
@@ -31,10 +32,12 @@ struct q9_tcp_queue {
 struct q9_tcp {
     enum tcp_phase phase;
     /* seq is the oldest unacknowledged byte, ack is the next byte expected.
-     * At most one segment is in flight, including SYN or FIN. */
+     * flight counts sent bytes (or one SYN or FIN). */
     uint32_t seq,ack,remote,started,activity,handle;
     uint32_t parent,order;
     uint32_t srtt,variance,rto;
+    uint16_t cwnd,threshold,credit,recover;
+    uint8_t duplicates;
     uint16_t local_port,remote_port,mss,window,flight;
     uint8_t peer[6],retries,shutdown,eof,update,probing,sampling;
     int error;

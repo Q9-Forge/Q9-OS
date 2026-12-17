@@ -44,6 +44,14 @@ resident() {
     mod=$1 kind=$2 start=$3; shift 3
     build_module "$mod" "$kind" -DQ9_START="$start" -DQ9_STATE=1024 -Wl,--defsym=state_size=1024 -I. -I../../paramblock -I../../core -DQ9X_MODULE_SYNC="$sync" -fno-builtin system_entry.S "$@"
 }
+if [ "${1:-}" = ssh ]; then
+    common=../../../tools/image/common
+    python3 "$common/scf_options.py" "$out/scf_options.inc"
+    config rng "$common/desc_term.S" -DQ9_TERM_PORT=0x20104000 '-DQ9_TERM_NAME="rng"' '-DQ9_TERM_DRIVER="bcmrng"'
+    resident bcmrng 0xe01 rng_driver -DQ9_RNG_BASE=0x20104000 ../../../driver/scf/bcmrng/bcmrng.c
+    python3 build_ssh.py --out "$out" --tools "$tools" --wolfssl "${Q9_WOLFSSL:?}" --wolfssh "${Q9_WOLFSSH:?}"
+    exit 0
+fi
 config sock ../../../tools/image/common/desc_sock.S
 resident sockman 0xd01 start_manager -DQ9_SOCKMAN manager_entry.c ../../../manager/network/paramblock/sockman.c ../../core/q9k_string.c
 build_module wifipi 0x0e01 -Iinclude driver_entry.S ../../../driver/network/pi_zero/wifi.c \
@@ -61,6 +69,7 @@ if [ "${Q9_TEST_WIFI_SD:-0}" = 1 ]; then
     program streamtest ../../../manager/network/tests/stream_program.c
 fi
 if [ "${Q9_RAM_SOCKETS:-0}" = 1 ] || [ "${Q9_TEST_WIFI_SD:-0}" = 1 ]; then
+    program socksetup ../../../manager/network/paramblock/socksetup.c
     program q9term ../../../manager/network/paramblock/q9term.c
 fi
 program tcpecho ../../../manager/network/paramblock/tcpecho.c
@@ -177,7 +186,10 @@ fi
 "${prefix}size" "$out/kernel.elf"
 python3 ../../../tools/image/update_tool.py pack --board 0 "$out/kernel.img" "$out/q9zero.q9u"
 if [ "${Q9_UART_UPDATE:-0}" = 1 ] || [ -n "${Q9_USB_SERIAL_ID:-}" ]; then
-    if [ "${Q9_RAM_SOCKETS:-0}" = 1 ]; then
+    if [ "${Q9_RAM_SSH:-0}" = 1 ]; then
+        python3 build_ssh.py --out "$out" --tools "$tools" --wolfssl "${Q9_WOLFSSL:?}" --wolfssh "${Q9_WOLFSSH:?}"
+        set -- "$@" -DQ9_RAM_SSH
+    elif [ "${Q9_RAM_SOCKETS:-0}" = 1 ]; then
         set -- "$@" -DQ9_RAM_SOCKETS
     elif [ "${Q9_NETCHECK_SERIAL:-0}" = 1 ]; then set -- "$@" -DQ9_RAM_NETGET; fi
     build_loader ram "$@" -DQ9_RAM_SYSTEM

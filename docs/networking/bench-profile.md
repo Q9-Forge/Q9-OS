@@ -48,16 +48,21 @@ backups and images intended for sharing. Never list or log its contents.
    `Q9_DD_SUBDIR=ZERO Q9_WIFI_SD_PROFILE=1`, keeping the prior bootfile as
    `ZERO/q9boot.old` and retaining the serial receiver. Validate loader
    compatibility first. Safely eject and return the card to the Zero.
-4. The boot driver reads the record after a successful scan, checks the
-   exact name and attempts a single binary-key join before DHCP. A missing,
-   corrupt or unmatched profile skips auto-join. Hidden keyboard entry
+4. The boot driver reads the record after a successful scan, validates it
+   and tries the configured SSID even if the initial scan missed it. A
+   missing or corrupt profile skips auto-join. Hidden keyboard entry
    remains a separate development option. Test two cold boots and run
    `ping` on each. No Mac or sender is needed for normal profile boots.
 
 The present serial RAM image disappears on reset. Its embedded bootfile
 does not overwrite either SD slot. An installed compatible SD bootfile
-and a separate profile are both needed for standalone operation. The driver
-does not retry after link loss during a running session.
+and a separate profile are both needed for standalone operation. The Zero driver holds a copy of the authorized binary profile in RAM
+for reassociation until stop, reconfiguration or reset. It does not retain
+manual passphrases. After link loss netd invalidates outstanding requests
+and sockets. It asks the driver to reconnect if necessary and restarts DHCP.
+Retries wait 1, 2, 4, 8, 16 and then 30 seconds between attempts. Programs
+must reopen their sockets. The SSH supervisor rebinds its listener. A failed
+initial firmware probe or scan still requires a restart.
 
 ## Removal
 

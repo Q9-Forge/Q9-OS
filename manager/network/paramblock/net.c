@@ -8,6 +8,7 @@
 #include "q9net.h"
 #include "../common/socket.h"
 #include "../common/tcp.h"
+#include "../common/recovery.h"
 #include "q9k_string.h"
 
 static struct q9_net_link net;
@@ -266,10 +267,32 @@ int q9_socket_path(struct q9_net_job *r,void *param)
     Q9X_IrqRestore(flags);
     return rc;
 }
+static uint32_t worker_sleep(unsigned ticks)
+{
+    uint8_t pb[Q9X_PB_MAXSIZE]={0};
+    Q9X_PbPut16(pb,Q9X_PB_CODE,Q9_SVC_SLEEP);
+    Q9X_PbPut16(pb,Q9X_PB_EDITION,Q9X_SVC_EDITION);
+    Q9X_PbPut32(pb,Q9X_PB_PARAMSIZE,sizeof pb);
+    Q9X_PbPut32(pb,Q9X_SLEEP_TICKS,ticks);
+    return Q9X_SvcFromSystem(pb);
+}
 static uint32_t worker(void *arg)
 {
     (void)arg;
+    unsigned delay=1;
     for(;;) {
+        if(state==Q9_PING_OFFLINE) {
+            /* Sleep with the service offline. Never hold IRQ exclusion
+             * during association or DHCP. */
+            uint32_t error=worker_sleep(0x80000000U | (delay<<8));
+            if(error) return error;
+            if(q9_net_recover(&net,dispatch,instance)) {
+                delay=q9_net_backoff(delay);
+                continue;
+            }
+            delay=1;
+            state=Q9_PING_DONE;
+        }
         polling=1;
         drain_closes();
         service_streams();
@@ -279,19 +302,23 @@ static uint32_t worker(void *arg)
         polling=0;
         if(result==Q9_PING_OFFLINE) {
             state=Q9_PING_OFFLINE;
+            memset(slots,0,sizeof slots);
+            memset(&job,0,sizeof job);
+            memset(closing,0,sizeof closing);
+            memset(unbinding,0,sizeof unbinding);
+#ifdef Q9_NETCHECK_SERIAL
+            bench=pinned=0;
+            terminal_server=NULL;
+            memset(terminal_key,0,sizeof terminal_key);
+#endif
             Q9X_IrqRestore(flags);
-            return 0;
+            continue;
         }
         if(active && result!=Q9_PING_PENDING) {
             rtt=job.rtt;
             state=result;
         }
-        uint8_t pb[Q9X_PB_MAXSIZE]={0};
-        Q9X_PbPut16(pb,Q9X_PB_CODE,Q9_SVC_SLEEP);
-        Q9X_PbPut16(pb,Q9X_PB_EDITION,Q9X_SVC_EDITION);
-        Q9X_PbPut32(pb,Q9X_PB_PARAMSIZE,sizeof pb);
-        Q9X_PbPut32(pb,Q9X_SLEEP_TICKS,1);
-        uint32_t error=Q9X_SvcFromSystem(pb);
+        uint32_t error=worker_sleep(1);
         Q9X_IrqRestore(flags);
         if(error) { state=Q9_PING_OFFLINE;return error; }
     }
@@ -305,8 +332,7 @@ int q9_net_attach(struct q9a_driver_instance dev,uint32_t (*millis)(void),uint32
     dispatch=(q9_net_entry)pc;
     net.dev=dev;
     net.millis=millis;
-    error=dispatch(instance,Q9_NET_ABI,&net,NULL);
-    if(error) return error;
+    int startup=dispatch(instance,Q9_NET_ABI,&net,NULL);
     uint32_t flags=Q9X_IrqSave();
     state=Q9_PING_OFFLINE;
     error=Q9X_SvcSet(&Q9X_g.svc,Q9X_SVC_USER,Q9_SVC_Q9_PING,
@@ -314,7 +340,7 @@ int q9_net_attach(struct q9a_driver_instance dev,uint32_t (*millis)(void),uint32
     if(!error) error=Q9X_SvcSet(&Q9X_g.svc,Q9X_SVC_USER,Q9_SVC_Q9_QUERY,
         (uint32_t)exchange,0,Q9X_KERNEL_SERVICE_TAG,Q9X_SVC_EDITION,Q9X_SVC_EDITION);
     if(!error) error=Q9X_TaskCreateKernel(worker,0,128,16384,"netd",0);
-    if(!error) {
+    if(!error && !startup) {
         *lease=net.lease;
         state=Q9_PING_DONE;
     }
