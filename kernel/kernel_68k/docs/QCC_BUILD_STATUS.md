@@ -2,57 +2,55 @@
 
 German version: [QCC_BUILD_STATUS_de.md](QCC_BUILD_STATUS_de.md)
 
-As of 2026-12-01. Goal: the kernel builds with the QCC chain through qmake like the managers and
-drivers, and the foreign tool chain leaves `build.sh` (item 1 of
-[REFERENCE_BLOCKLIST.md](REFERENCE_BLOCKLIST.md)).
+As of 2026-12-17. The kernel and its 28 test modules build with QCC: `Q9M_TOOLCHAIN=qcc ./build.sh`.
+No Wine and no reference installation are needed. The full regression passes, and the
+68k image (`tools/image/68k/mk_full_image.sh`) uses the QCC kernel by default. The reference tool
+chain stays available as `Q9M_TOOLCHAIN=mw`.
 
-## Probe
+## Build
 
-`tools/qcc_probe.sh` runs every kernel C file through `qcpp`, `qcir`, `qir68k -native -part`,
-`qo68k` and `qr68k`, and assembles `q9m68k_entry.a` and the test modules with `qr68k`. There is no
-link step yet.
+`build.sh` uses the same sources, defines and source checks for both tool chains. With `qcc`:
 
-| QCC build | C files | `q9m68k_entry.a` | Test modules |
-|---|---|---|---|
-| SDK `DEVTOOLS/MACOS_ARM64/BIN` (2026-11-11) | 21 of 35 | ok | 28 of 28 |
-| Q9-QCC `main`, local builds (2026-11-30) | 26 of 35 | ok | 28 of 28 |
-| Q9-QCC branch `fix/qcir-kernel-constructs` (`bde3d87`, not yet in `main`), local builds (2026-12-01) | 35 of 35 | ok | 28 of 28 |
+| Part | Tools | Notes |
+|---|---|---|
+| C files | `qcpp` (`-D_OSK` plus the variant defines), `qcir`, `qir68k -native -part -cpu=<cpu>`, `qo68k`, `qr68k -m<n>` | the first file gets `-runtime` (shared helpers `tc_mul_i32` …); a file without content in the variant is left out (`q9m68k_dbg.c` in the atomic kernel) |
+| Entry, test modules | `qr68k` with the `-m` of the reference build, `ql68k` | the 28 test modules are byte-identical to the reference build |
+| Runtime stub | `q9m68k_qccrt.a` | `_os_write` for the console output of the runtime part; never called |
+| Link | `ql68k q9m68k_entry.r <C objects> q9m68k_qccrt.r` | no C library, no data area: QCC addresses statics PC-relative |
 
-The gaps Q1 to Q7 below were found with the builds of 2026-11-30. With the branch of 2026-12-01
-every file passes the probe; whether the generated code is correct only the full regression of a
-linked QCC kernel shows (step 3 below).
+Size: about 199 KB (development) and 183 KB (atomic) against 75 KB with the reference compiler.
+Calls between the C files therefore need `bsr.l`, and QCC code for the kernel needs a 68020 or
+later (`Q9M_QCC_CPU`, default 68030). The C defines still follow `Q9M_CPU_TYPE`.
 
-The SDK tools are behind the compiler repository: the newer builds already handle repeated
-`extern` prototypes and hex or suffixed `case` labels. Note: the newer `qir68k` names the option
-`-native` (was `-os9`); `manager/*/build.sh` still pass `-os9`.
+## Tests (2026-12-17)
 
-## Requests for Q9-QCC
+| Test | Result |
+|---|---|
+| `tools/qcc_probe.sh` | 36 of 36 C files, entry and 28 test modules |
+| `tools/kernel_regress.sh` with `Q9M_TOOLCHAIN=qcc` | all 21 stages (host tests, login tests of both variants, long and parallel runs with memory balance, interrupt injection with a 1 ms tick, Q$TLink, debugger, semaphores, alarms, own I/O manager, probes) |
+| `tools/image/68k/mk_full_image.sh` + `test_full_image.sh` (own CB030 ROM, without `MWOS`) | 10/10, both variants |
 
-Each reproducer is a complete file; `qcir` fails on it with the 2026-11-30 builds.
+## Changes in Q9-QCC that made it possible
 
-| # | Construct | Reproducer | Message | Kernel files |
-|---|---|---|---|---|
-| Q1 | Parenthesized variable before `*` or `-` is read as a cast | `unsigned long f(unsigned long s) { return (s) * 32UL; }` (also `(s) - 8UL`) | `unknown type name 's'` | event, icpt, sysmem (address macros `(base + (i) * size)`) |
-| Q2 | `sizeof` of an expression | `struct S { char n[8]; }; int f(struct S *p) { return sizeof(p->n); }`, `sizeof(b[0])`, `sizeof x` | `unknown function 'sizeof'` | ringbuf, exctable, dbg |
-| Q3 | Array typedef | `typedef char Chk[4]; int f(void) { return 0; }` | silent `FAIL` | alarm, dbg (compile-time size checks) |
-| Q4 | `extern` array declaration | `extern unsigned long T[]; int f(void) { return 0; }` (also `T[4]`) | silent `FAIL` | cinit |
-| Q5 | Array size in parentheses in a structure field | `struct S { char a[(2 + 3)]; }; int f(void) { return 0; }` | silent `FAIL` | dbg |
-| Q6 | Initializer list over several lines | `static const unsigned short T[] = {` newline `2,` newline `5` newline `}; int f(int i) { return T[i]; }` | `bad or oversized array initializer` | exctable |
-| Q7 | String initializer of a static local array | `int f(int i) { static const unsigned char m[] = "abc"; return m[i]; }` | `static local array initializers are not supported` | iopath (Q9-QCC KNOWN_BUGS #5 covers only number lists) |
+- #115: `qir68k -cpu=<cpu>` and `qr68k -m<n>`. From the 68020 on, calls between files are
+  `bsr.l` and addresses `(name,pc)`. Neither `ql68k -a` (jump table in the data area) nor
+  `-largedata` (calls within one file only) fits a system module of 200 KB.
+- #116:
+  - Stack arguments of external and signature calls are placed on the stack instead of through
+    the static buffer `tc_extcall_tmp`. The buffer was not reentrant, and the kernel is
+    preemptive inside service calls.
+  - `ql68k` gives a trap library (type 11) the program header with the name after the code
+    (`trapfail` made `Q$TLink` hang).
+  - `qcc --cpu` for the 68k.
+- Before (2026-12-01): the frontend gaps Q1 to Q7 of the first probe (parenthesized variable
+  before `*`, `sizeof` of an expression, array typedef, `extern` arrays, parenthesized array size,
+  multi-line initializer, string initializer of a static local array) and the `U` suffix
+  (KNOWN_BUGS #4).
 
-Also relevant: Q9-QCC KNOWN_BUGS #4 (a `U`/`UL` suffix leaves the type `int`; `-1 < 0U` gives 1).
-The kernel uses unsigned constants and comparisons everywhere, so a QCC kernel can compile and
-still compute wrong values. The full regression must pass before the QCC kernel replaces the
-current one.
+## Open points
 
-Apart from the parts hit by Q1 to Q7, every function and declaration of the 9 files passes
-`qcir`; further problems may still show up in the backend and in the link.
-
-## Next steps
-
-1. Q9-QCC fixes Q1 to Q7 (and KNOWN_BUGS #4) and publishes the tools into the SDK.
-2. Kernel: QCC build script (C parts with `-native -part`, entry with `qr68k`, link with `ql68k`)
-   and a `q9makefile` (all/test/clean calling the script); `kernel` into the `SUBDIRS` of the
-   repository root.
-3. Full regression with the QCC kernel (`tools/kernel_regress.sh`).
-4. Remove the foreign tool chain from `build.sh`; item 1 of the blocklist is done.
+- `Q9M_SRCDEBUG` (line maps) and the link map `q9m68k_debug.map` exist only with `mw`; `ql68k` has
+  no map output yet.
+- A QCC kernel for the 68000/68010 would need far-call veneers in the linker (no `bsr.l` there).
+- Code size: QCC code is about 2.6 times the reference build (stack IR, full register save per
+  function).

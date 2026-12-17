@@ -11,7 +11,7 @@
 #               Q$Read(N,16) returns 16 bytes "ABCDEFGH...", Q$Close(N) frees path[N], and no
 #               exception (vector 0).
 # Owner:        cla / afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -20,6 +20,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+# 26-12-17| 0.11| Copy ../core beside the kernel copy (build.sh takes boot_memory.h there) | cla
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: tools/mgrpath_probe_test.sh
@@ -40,6 +41,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 # 1. Build the kernel with the probe on (copy).
 cp -R "$KDIR" "$WORK/src"
+cp -R "$KDIR/../core" "$WORK/core"      # build.sh reads ../core/boot_memory.h
 rm -rf "$WORK/src/build"
 ENTRY="$WORK/src/q9m68k_entry.a"
 sed -i.bak 's/^Q9M_TestMgrPathProbe equ 0/Q9M_TestMgrPathProbe equ 1/' "$ENTRY"
