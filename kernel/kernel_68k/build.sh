@@ -7,7 +7,7 @@
 #               runtime is linked: the assembler entry in q9m68k_entry.a starts the kernel and
 #               provides the runtime symbols the compiler expects.
 # Owner:        cla / afoe
-# Version:      0.11
+# Version:      0.12
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -18,6 +18,8 @@
 # 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
 # 26-12-17| 0.11| Q9M_TOOLCHAIN=qcc: kernel and test modules with QCC (qcpp, qcir, qir68k   | cla
 #         |     | -cpu, qo68k, qr68k -m, ql68k), no Wine and no reference installation     |
+# 26-12-17| 0.12| qcc is the default; with qcc also the link map (ql68k -s=) and           | cla
+#         |     | Q9M_SRCDEBUG (qcpp -lines, ql68k -g, per-file .lines at Q9M_SYMBOL_BASE) |
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: ./build.sh [output directory]   (default: ./build)
@@ -28,9 +30,10 @@
 #   Q9M_MMU_MODE        flat (default) or hardware
 #   Q9M_BOOT            test (default: test process A) or sysgo (real start process)
 #   Q9M_TRACEBOOT       1 = service trace on from the start (development kernel only)
-#   Q9M_SRCDEBUG        "file.c ...": compile these files with -g and write .lines maps
-#   MWOS                Microware installation (default /Volumes/SSD1TB/projects/MWOS)
-#   Q9M_TOOLCHAIN       mw (default: reference tool chain under Wine) or qcc (QCC from the SDK)
+#   Q9M_SRCDEBUG        "file.c ...": compile these files with line information and write
+#                       <file>.lines maps (addresses from Q9M_SYMBOL_BASE, default 0x7100)
+#   Q9M_TOOLCHAIN       qcc (default: QCC from the SDK) or mw (reference tool chain under Wine)
+#   MWOS                mw only: Microware installation (default /Volumes/SSD1TB/projects/MWOS)
 #   Q9M_QCC_CPU         qcc only: code generation CPU, 68020 or later (default: Q9M_CPU_TYPE if
 #                       that is 68020 or later, else 68030). QCC code is about 2.6 times the size
 #                       of the reference build; calls between the C files need bsr.l.
@@ -125,7 +128,7 @@ fi
 cp "$SRCDIR/../core/boot_memory.h" q9_boot_memory.h
 cp "$SRCDIR"/q9m68k_entry.a "$SRCDIR"/q9m68k_*.c "$SRCDIR"/q9m68k_*.h .
 
-TOOLCHAIN="${Q9M_TOOLCHAIN:-mw}"
+TOOLCHAIN="${Q9M_TOOLCHAIN:-qcc}"
 case "$TOOLCHAIN" in
     mw) source "$MWOS_DIR/tools/macos/env/os9-toolchain.sh" ;;
     qcc) ;;
@@ -219,7 +222,6 @@ FPU_STATE=off; [ -n "$FPU_DEF" ] && FPU_STATE=on
 # test modules come out byte-identical). _os_write of the runtime part comes from
 # q9m68k_qccrt.a. Every tool stops with an exit code on an error; qcir also reports FAIL.
 if [ "$TOOLCHAIN" = qcc ]; then
-    [ -z "${Q9M_SRCDEBUG:-}" ] || { echo "ERROR: Q9M_SRCDEBUG is not supported with Q9M_TOOLCHAIN=qcc" >&2; exit 2; }
     Q="${Q9CMDS:-${Q9SDK:?set Q9SDK or Q9CMDS for Q9M_TOOLCHAIN=qcc}/DEVTOOLS/MACOS_ARM64/BIN}"
     for t in qcpp qcir qir68k qo68k qr68k ql68k; do
         [ -x "$Q/$t" ] || { echo "ERROR: $Q/$t missing" >&2; exit 2; }
@@ -241,7 +243,11 @@ if [ "$TOOLCHAIN" = qcc ]; then
     QOBJS=""
     rt=-runtime
     for f in $CFILES; do
-        "$Q/qcpp" $QDEFS -I. "$f.c" "$f.i" > "$f.log" 2>&1 || { cat "$f.log"; echo "ERROR: qcpp $f.c" >&2; exit 1; }
+        # Q9M_SRCDEBUG: "-lines" keeps the line markers; qcir turns them into @Q9SRC records
+        # that qr68k puts into the debug section and ql68k -g into q9kernel.lines.
+        LINES=""
+        case " ${Q9M_SRCDEBUG:-} " in *" $f.c "*) LINES=-lines ;; esac
+        "$Q/qcpp" $LINES $QDEFS -I. "$f.c" "$f.i" > "$f.log" 2>&1 || { cat "$f.log"; echo "ERROR: qcpp $f.c" >&2; exit 1; }
         if ! "$Q/qcir" "@$f.i" > "$f.ir" 2>> "$f.log" || grep -q '^FAIL' "$f.ir"; then
             cat "$f.log"; echo "ERROR: qcir $f.c" >&2; exit 1
         fi
@@ -265,7 +271,32 @@ if [ "$TOOLCHAIN" = qcc ]; then
     "$Q/qr68k" "$R68_CPU_OPT" q9m68k_qccrt.a q9m68k_qccrt.r || { echo "ERROR: qr68k q9m68k_qccrt.a" >&2; exit 1; }
     echo "== Link (no C library, own assembler entry) =="
     # shellcheck disable=SC2086
-    "$Q/ql68k" q9m68k_entry.r $QOBJS q9m68k_qccrt.r -O=q9kernel -n=q9kernel || { echo "ERROR: ql68k" >&2; exit 1; }
+    QLG=""
+    [ -n "${Q9M_SRCDEBUG:-}" ] && QLG=-g
+    "$Q/ql68k" q9m68k_entry.r $QOBJS q9m68k_qccrt.r -O=q9kernel -n=q9kernel -s=q9m68k_debug.map $QLG \
+        || { echo "ERROR: ql68k" >&2; exit 1; }
+    [ -s q9m68k_debug.map ] || { echo "ERROR: link map q9m68k_debug.map missing" >&2; exit 1; }
+    # Q9M_SRCDEBUG: q9kernel.lines holds module offsets of every file with line information;
+    # each requested file gets its own <file>.lines with run-time addresses (Q9_LINE_MAP of
+    # Q9-Flux), as in the build with the reference tool chain.
+    if [ -n "${Q9M_SRCDEBUG:-}" ]; then
+        echo "== Write source line maps =="
+        for f in $Q9M_SRCDEBUG; do
+            python3 - q9kernel.lines "$f" "${Q9M_SYMBOL_BASE:-0x7100}" > "${f%.c}.lines" <<'PYLINES' || true
+import sys
+path, src, base = sys.argv[1], sys.argv[2], int(sys.argv[3], 0)
+for line in open(path, encoding="latin-1"):
+    parts = line.split()
+    if len(parts) == 2 and parts[1].split(":")[0] == src:
+        print(f"0x{int(parts[0], 16) + base:08x} {parts[1]}")
+PYLINES
+            if [ ! -s "${f%.c}.lines" ]; then
+                echo "WARNING: no line records for $f" >&2
+            else
+                echo "  ${f%.c}.lines ($(wc -l < "${f%.c}.lines" | tr -d ' ') lines)"
+            fi
+        done
+    fi
     gap=$(xxd -s 0x3ac -l 4 -p q9kernel)
     echo "== Layout note: bytes at file offset \$3ac = $gap (dead area target: 00000000) =="
     echo "== Done: $OUTDIR/q9kernel =="
@@ -274,7 +305,11 @@ if [ "$TOOLCHAIN" = qcc ]; then
         echo "== Build test module $m =="
         cp "$SRCDIR/tests/modules/$m.a" .
         "$Q/qr68k" "$R68_CPU_OPT" -a=Q9M_DEBUG=$QDEBUG "$m.a" "$m.r" || { echo "ERROR: qr68k $m.a" >&2; exit 1; }
-        "$Q/ql68k" "$m.r" -O="$m" || { echo "ERROR: ql68k $m" >&2; exit 1; }
+        if [ "$m" = trace ]; then
+            "$Q/ql68k" "$m.r" -O="$m" -s=trace.map || { echo "ERROR: ql68k $m" >&2; exit 1; }
+        else
+            "$Q/ql68k" "$m.r" -O="$m" || { echo "ERROR: ql68k $m" >&2; exit 1; }
+        fi
     done
     for f in q9kernel $TESTMODS; do
         [ -s "$f" ] || { echo "ERROR: result $f is missing or empty" >&2; exit 1; }

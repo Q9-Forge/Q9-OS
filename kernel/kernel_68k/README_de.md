@@ -9,7 +9,7 @@ Englische Hauptfassung: [README.md](README.md)
 | Ordner / Datei | Inhalt |
 |---|---|
 | `q9m68k_*.c/.h`, `q9m68k_entry.a` | Kernelquellen |
-| `build.sh` | Bau mit der Werkzeugkette xcc/r68/l68 (Wine für r68/l68) oder mit QCC (`Q9M_TOOLCHAIN=qcc`) |
+| `build.sh` | Bau mit QCC (Standard) oder mit der Werkzeugkette xcc/r68/l68 unter Wine (`Q9M_TOOLCHAIN=mw`) |
 | `q9m68k_qccrt.a` | Laufzeit-Stub für den QCC-Bau (`_os_write`) |
 | `install.sh` | installiert die gebauten Module (siehe unten) |
 | `tests/` | Hosttests `test_q9m68k_*.c` (30 Reihen) und `run_hosttests.sh` |
@@ -20,9 +20,9 @@ Englische Hauptfassung: [README.md](README.md)
 ## Bauen
 
 ```sh
-./build.sh [Ausgabeverzeichnis]        # Standard: ./build
+./build.sh [Ausgabeverzeichnis]        # Standard: ./build, mit QCC aus dem SDK
 Q9M_KERNEL_VARIANT=atomic ./build.sh   # Kernel ohne Debug-Code und Testprozesse
-Q9M_TOOLCHAIN=qcc ./build.sh           # mit QCC aus dem SDK: ohne Wine, ohne Referenzinstallation
+Q9M_TOOLCHAIN=mw ./build.sh            # mit der Referenz-Werkzeugkette unter Wine (MWOS)
 ```
 
 | Variable | Bedeutung |
@@ -34,8 +34,9 @@ Q9M_TOOLCHAIN=qcc ./build.sh           # mit QCC aus dem SDK: ohne Wine, ohne Re
 | `Q9M_BOOT` | `test` (Testprozess A) oder `sysgo` (echter Startprozess) |
 | `Q9M_TRACEBOOT` | `1` = Trace der Dienstaufrufe ab dem Start (development-Kernel) |
 | `Q9M_SRCDEBUG` | `"datei.c ..."`: diese Dateien mit `-g` übersetzen und Zeilenkarten schreiben |
+| `Q9M_SYMBOL_BASE` | Ladeadresse für die `.lines`-Karten von `Q9M_SRCDEBUG` (Standard `0x7100`) |
+| `Q9M_TOOLCHAIN` | `qcc` (Standard: QCC aus dem SDK) oder `mw` (Referenz-Werkzeugkette unter Wine) |
 | `MWOS` | Installation der Referenz-Werkzeugkette (`Q9M_TOOLCHAIN=mw`) |
-| `Q9M_TOOLCHAIN` | `mw` (Standard: Referenz-Werkzeugkette unter Wine) oder `qcc` (QCC aus dem SDK) |
 | `Q9M_QCC_CPU` | nur `qcc`: CPU der Codeerzeugung, ab `68020` (Standard `Q9M_CPU_TYPE` ab `68020`, sonst `68030`) |
 | `Q9CMDS` | nur `qcc`: Verzeichnis von `qcpp qcir qir68k qo68k qr68k ql68k` (Standard `$Q9SDK/DEVTOOLS/MACOS_ARM64/BIN`) |
 
@@ -43,8 +44,9 @@ Mit `Q9M_TOOLCHAIN=qcc` ist der Kernel rund 200 KB statt 75 KB groß. Aufrufe zw
 C-Dateien sind deshalb `bsr.l` (`qir68k -cpu`, `qr68k -m<n>`), der Code braucht also einen 68020
 oder neuer; die C-Defines richten sich weiter nach `Q9M_CPU_TYPE`. `q9m68k_qccrt.a` liefert
 `_os_write` für den Laufzeitteil von QCC, und eine Datei ohne Inhalt in der gewählten Variante
-(`q9m68k_dbg.c` im atomic-Kernel) entfällt. `Q9M_SRCDEBUG` und die Link-Map gibt es dort noch
-nicht. Stand und Tests: [QCC-Baustatus](docs/QCC_BUILD_STATUS_de.md).
+(`q9m68k_dbg.c` im atomic-Kernel) entfällt. Die Link-Map `q9m68k_debug.map` kommt von
+`ql68k -s=`; `Q9M_SRCDEBUG` übersetzt die genannten Dateien mit Zeileninformation (`qcpp -lines`)
+und teilt `ql68k -g` in je eine `.lines`-Karte pro Datei auf. Stand und Tests: [QCC-Baustatus](docs/QCC_BUILD_STATUS_de.md).
 
 Vor dem Übersetzen prüft der Bau die Quellen: kein `bsr` aus `q9m68k_entry.a` auf eine C-Funktion
 (`Q9M_FARCALL`), keine überlappenden Kernelzellen oder Deskriptorfelder, jede `Q$SetSys`-Variable
