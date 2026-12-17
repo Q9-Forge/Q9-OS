@@ -170,7 +170,8 @@ int q9a_picns_start(void *ctx,size_t size,const struct q9a_device_config *config
                 s->cycles_per_ms=hz>=1000?hz/1000:1;
                 if(environment->alias) memcpy(environment->alias,"/w1",4);
             }
-            struct q9a_control_config control_config={environment->boot_context,s->devices,s,quiesce};
+            struct q9a_control_config control_config={environment->boot_context,s->devices,s,quiesce,
+                    s->control,environment->context,environment->acquire};
             error=(int)q9a_driver_call(instances[i],Q9D_START,(uintptr_t)&control_config,sizeof(control_config));
         } else error=(int)q9a_driver_call(instances[i],Q9D_START,(uintptr_t)&environment->services,0);
         if(error) return error;

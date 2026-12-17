@@ -1,7 +1,7 @@
 #pragma once
 #include "q9rt.h"
 #include "q9k_svcnum.h"
-#include "q9net.h"
+#include "q9query_wait.h"
 
 /* Synchronous parameter-block client. DNS returns a numeric address,
  * UDP/TCP return bytes in the same buffer. A UDP request must be safe
@@ -20,7 +20,7 @@ static inline int q9_query_ex(unsigned kind,uint32_t *address,uint16_t port,
     q9_putle16(b,Q9_NET_PORT,port);
     q9_putle16(b,Q9_NET_LENGTH,length);
     for(unsigned i=0;i<length;i++) b[Q9_NET_DATA+i]=data[i];
-    for(unsigned i=0;i<1800;i++) {
+    for(unsigned i=0;;i++) {
         unsigned error=q9rt_syscall(b);
         if(error) return -(int)error;
         unsigned state=q9_getle32(b,Q9_NET_STATE);
@@ -32,7 +32,7 @@ static inline int q9_query_ex(unsigned kind,uint32_t *address,uint16_t port,
             *address=q9_getle32(b,Q9_NET_ADDRESS);
             return (int)n;
         }
-        if(state!=Q9_PING_PENDING || q9_sleep(2)<0) break;
+        if(!q9_query_wait(state,i)) break;
     }
     return -Q9_ERR_NOTRDY;
 }

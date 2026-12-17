@@ -198,6 +198,21 @@ static void offline(struct q9_net_service *s,int result)
     invalidate_dns(s);
     s->result=result;
 }
+int q9_net_configure(struct q9_net_service *s,struct q9a_driver_instance dev,uint32_t (*millis)(void))
+{
+    s->dev=dev;
+    s->millis=millis;
+    int64_t mtu=q9a_driver_call(&s->dev,Q9D_NET_MTU,0,0);
+    s->mtu=mtu>=480 && mtu<=1500?(unsigned)mtu:0;
+    int64_t burst=q9a_driver_call(&s->dev,Q9D_NET_RX_BURST,0,0);
+    s->rx_burst=burst>0 && burst<=Q9_TCP_BUFFER?(unsigned)burst:0;
+    if(q9a_driver_call(&s->dev,Q9D_STATUS,(uintptr_t)s->mac,sizeof s->mac)) return -1;
+    s->stats.monitor_link=q9a_driver_call(&s->dev,Q9D_CONNECTED,0,0)==1;
+    q9_net_start(s);
+    while(s->phase==DISCOVER || s->phase==REQUEST) q9_net_step(s);
+    if(s->phase!=IDLE) return s->result ? s->result : -1;
+    return 0;
+}
 void q9_net_start(struct q9_net_service *s)
 {
     q9_tcp_disconnect(s);

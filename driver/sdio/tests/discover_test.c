@@ -4,6 +4,7 @@
 struct model {
     uint32_t regs[16],ms,tries,reads;
     unsigned step;
+    unsigned device,functions;
     int silicon,no_ready,no_clock,no_data,no_complete,wrong_chip,bad_r5;
     int absent,slow,bad,range,short_tuple,missing;
 };
@@ -38,7 +39,7 @@ static void write_reg(void *p,unsigned offset,uint32_t value)
         assert(arg==0x15000004 && r[1]==0x10004);
         assert(value==0x353a0010);
         r[4]=m->bad_r5?0x100:0;
-        r[8]=m->wrong_chip?0xffffffff:0x1541a9a6;
+        r[8]=m->wrong_chip?0xffffffff:m->device?0x15294345:0x1541a9a6;
         if(!m->no_data) r[12]|=32;
         if(!m->no_complete) r[12]|=2;
         m->step++;
@@ -95,10 +96,10 @@ static int chip_probe(struct model *m)
 {
     m->silicon=1;
     struct q9_sd host={.io={m,reg,write_reg,ticks}};
-    struct q9_sdio_id id={0x02d0,0xa9a6,2,0x32};
+    struct q9_sdio_id id={0x02d0,m->device?m->device:0xa9a6,m->functions?m->functions:2,0x32};
     uint32_t chip=0;
     int e=q9_brcm_chip(&host,&id,&chip);
-    if(!e) assert(chip==0x1541a9a6 && m->step==10);
+    if(!e) assert(chip==(m->device?0x15294345:0x1541a9a6) && m->step==10);
     else assert(!chip);
     return e;
 }
@@ -110,6 +111,12 @@ int main(void)
     assert(q9_sdio_read32(&host,1,0x1fffe,&value)==Q9_SD_RANGE);
     assert(q9_sdio_write8(&host,8,0,0)==Q9_SD_RANGE);
     assert(!chip_probe(&(struct model){.ms=UINT32_MAX-12}));
+    assert(!chip_probe(&(struct model){.device=BRCM_SDIO_43455}));
+    assert(!chip_probe(&(struct model){.device=BRCM_SDIO_4345}));
+    assert(!chip_probe(&(struct model){.device=BRCM_SDIO_43430,.functions=3}));
+    assert(chip_probe(&(struct model){.device=BRCM_SDIO_43430})==Q9_SD_RESPONSE);
+    assert(chip_probe(&(struct model){.device=BRCM_SDIO_43455,.wrong_chip=1})==Q9_SD_RESPONSE);
+    assert(chip_probe(&(struct model){.device=0xffff})==Q9_SD_UNSUPPORTED);
     assert(chip_probe(&(struct model){.no_ready=1})==Q9_SD_TIMEOUT);
     assert(chip_probe(&(struct model){.no_clock=1})==Q9_SD_TIMEOUT);
     assert(chip_probe(&(struct model){.no_data=1})==Q9_SD_TIMEOUT);

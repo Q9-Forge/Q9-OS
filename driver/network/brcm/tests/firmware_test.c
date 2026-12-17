@@ -4,7 +4,8 @@
 #include <string.h>
 #include <stdlib.h>
 
-static uint8_t scratch[524288],ram[524288];
+static uint8_t scratch[BRCM_43456_SCRATCH],ram[0xc8000];
+static unsigned r4,ioctrl,vector,bank;
 static unsigned window,ticks,corrupt,silent,started,ack;
 static unsigned station,event;
 static unsigned pending,fault,received,offset;
@@ -62,8 +63,16 @@ int q9_sdio_read32(struct q9_sd *s,unsigned fn,uint32_t a,uint32_t *v)
         0x4bf82a01,1,0x181000c5,0x4bf80e01,1,0x18004005,0x18101085,
         0x4bf81201,1,0x181020c5,0x4bf82901,1,0x18002005,15
     };
+    static const unsigned r4rom[]={
+        0x4bf83e01,1,0x18003005,0x18005005,0x181000c5,0x181050c5,
+        0x4bf81201,1,0x181020c5,0x4bf82901,1,0x18002005,15
+    };
     unsigned x=addr(fn,a,4);
     if(x==0x180000fc) *v=0x18109000;
+    else if(r4 && x>=0x18109000 && x<0x18109000+sizeof r4rom) *v=r4rom[(x-0x18109000)/4];
+    else if(r4 && x==0x18100408) *v=ioctrl;
+    else if(r4 && x==0x18003004) *v=0x11;
+    else if(r4 && x==0x18003044) *v=bank?0x21f:95;
     else if(x>=0x18109000 && x<0x18109000+sizeof rom) *v=rom[(x-0x18109000)/4];
     else if(x==0x18004000) *v=8<<4;
     else if(x==0x18004040) *v=7;
@@ -76,14 +85,22 @@ int q9_sdio_write(struct q9_sd *s,unsigned fn,uint32_t a,const uint8_t *p,unsign
 {
     (void)s;
     unsigned x=addr(fn,a,n);
-    if(x<sizeof ram) {
+    if(r4 && x>=0x198000 && x<0x198000+sizeof ram) {
+        assert(ioctrl==0x21 && !reset[0] && x-0x198000+n<=sizeof ram);
+        memcpy(ram+(x-0x198000),p,n);
+    } else if(r4 && !x) {
+        assert(n==4 && !memcmp(p,scratch,4));
+        vector=1;
+    } else if(r4 && x==0x18100408) ioctrl=p[0];
+    else if(r4 && x==0x18003040) bank=p[0];
+    else if(x<sizeof ram) {
         assert(reset[0] && x+n<=sizeof ram);
         memcpy(ram+x,p,n);
     } else {
         assert(n==4);
         if(x>=0x18100800 && x<=0x18102800 && (x&4095)==0x800) {
             reset[(x>>12)&3]=p[0];
-            if(x==0x18100800 && !p[0]) started++;
+            if(x==0x18100800 && !p[0] && !(ioctrl&32)) started++;
         }
         if(x==0x18002040 && p[0]==2) ack++;
     }
@@ -93,6 +110,7 @@ int q9_sdio_read(struct q9_sd *s,unsigned fn,uint32_t a,uint8_t *p,unsigned n)
 {
     (void)s;
     unsigned x=addr(fn,a,n);
+    if(r4) x-=0x198000;
     assert(x+n<=sizeof ram);
     memcpy(p,ram+x,n);
     if(corrupt && x==32768) p[0]^=1;
@@ -113,7 +131,12 @@ int q9_sdio_fifo_write(struct q9_sd *s,unsigned fn,uint32_t a,const uint8_t *p,u
     assert(p[22]==p[4]+1 && !p[23]);
     memset(response,0,sizeof response);
     memcpy(response,p,28);
-    if(station) {
+    if(fault==7 && station==2) {
+        assert(p[12]==6 && p[13]==1 && !memcmp(p+28,"sup_wpa",8));
+        response[20]|=1;
+        response[24]=0xe9;
+        response[25]=response[26]=response[27]=255;
+    } else if(station) {
         static const unsigned cmds[]={262,262,263,134,263,263,263,268,20,22,165,26};
         assert(station<=sizeof cmds/sizeof *cmds);
         assert(p[12]+256U*p[13]==cmds[station-1]);
@@ -137,8 +160,8 @@ int q9_sdio_fifo_write(struct q9_sd *s,unsigned fn,uint32_t a,const uint8_t *p,u
         if(fault==3 && received==400) return Q9_SD_TIMEOUT;
         assert(p[37]==16 && p[38]==2 && p[39]==0);
         unsigned count=p[40]+256*p[41];
-        assert(count==total-48 && count<=400 && count+received<=4733);
-        assert(p[36]==(received==0?2:received+count==4733?4:0));
+        assert(count==total-48 && count<=400 && count+received<=(r4?7163U:4733U));
+        assert(p[36]==(received==0?2:received+count==(r4?7163U:4733U)?4:0));
         assert(!memcmp(p+48,scratch+received,count));
         received+=count;
         response[0]=28;response[1]=0;response[2]=227;response[3]=255;
@@ -185,6 +208,10 @@ int main(void)
     fault=2;
     assert(brcm_control(&b,&src)==Q9_SD_RESPONSE && !b.version[0]);
     fault=0;
+    station=1;fault=7;b.cr4=1;
+    assert(brcm_prepare_station(&b)==Q9_SD_UNSUPPORTED);
+    assert(!b.prepared && b.detail==(uint32_t)-23 && station==2);
+    b.cr4=0;
     struct q9_wifi_join j,empty={0};
     for(fault=4;fault<=5;fault++) {
         station=1;
@@ -205,6 +232,21 @@ int main(void)
     assert(brcm_receive(&b,rx,sizeof rx)==60 && !memcmp(tx,rx,sizeof tx));
     station=fault=0;
     puts("PASS simulated WPA2 events, failed key transfer, input clearing and Ethernet");
+    assert(brcm_start_chip(&b,&src,0x15284345)==Q9_SD_UNSUPPORTED);
+    src.capacity=524288;
+    assert(brcm_start_chip(&b,&src,BRCM_43456_ID)==Q9_SD_RANGE);
+    dir=getenv("Q9_TEST_BRCM43456_DIR");
+    if(dir) {
+        src.capacity=sizeof scratch;
+        r4=1;
+        assert(!brcm_start_chip(&b,&src,BRCM_43456_ID));
+        assert(b.base==0x198000 && b.bytes==sizeof ram && vector && started==1 && ack==1);
+        assert(!memcmp(ram,scratch,593869) && !ram[593869]);
+        assert(!brcm_control(&b,&src) && b.clm==7163 && received==7163);
+        puts("PASS BCM43456 multi-port ROM, halted TCM, vector, mailbox and CLM");
+        r4=ioctrl=started=ack=received=0;
+        memset(reset,0,sizeof reset);
+    }
     dir=getenv("Q9_TEST_BRCM_DIR");
     if(!dir) return 0;
     corrupt=1;

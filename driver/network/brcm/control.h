@@ -8,6 +8,7 @@
 #define PAYLOAD (SDPCM_HEADER+BCDC_HEADER)
 #define FRAME_MAX 2048
 #define WLC_UP 2U
+#define GET_BSSID 23U
 #define GET_VAR 262U
 #define SET_VAR 263U
 

@@ -1,6 +1,12 @@
 /* One native-width file operation. Buffer ownership stays with the caller. */
 #ifndef Q9_FILE_JOB_H
 #define Q9_FILE_JOB_H
+#include "q9driver.h"
+#define Q9_LOCAL_MANAGER_ABI 1U
+struct q9_local_manager_config {
+    uint32_t abi;
+    struct q9a_driver_instance driver;
+};
 #include <stddef.h>
 #include <stdint.h>
 enum q9a_remote_operation { Q9R_OPEN,Q9R_CLOSE,Q9R_READ,Q9R_READLN,Q9R_WRITE,Q9R_WRITLN,

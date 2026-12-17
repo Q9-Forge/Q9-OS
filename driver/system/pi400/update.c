@@ -11,7 +11,7 @@ extern int q9_pi_usb_ready(void);
 extern void q9_pi_usb_quiet(int);
 extern int q9_pi_keyboard_getchar(void);
 extern int q9_pi_keyboard_stop(void);
-extern uint32_t q9_pi_millis(void);
+extern uint32_t q9_pi_millis(void) __attribute__((visibility("hidden")));
 extern const unsigned char q9_update_jump_start[] __attribute__((visibility("hidden")));
 extern const unsigned char q9_update_jump_end[] __attribute__((visibility("hidden")));
 static const void *saved_tree;
@@ -45,9 +45,8 @@ static int available(const struct q9_memory_map *map,uint64_t base,uint64_t size
         if(base>=map->range[i].start && base+size<=map->range[i].end) return 1;
     return 0;
 }
-int q9_pi_update(void)
+static int staging_ready(void)
 {
-    unsigned char *stage=(void *)(uintptr_t)Q9_UPDATE_STAGE;
     const unsigned char *tree=saved_tree;
     if(!q9_pi_usb_ready() || !tree || tree[0]!=0xd0 || tree[1]!=0x0d || tree[2]!=0xfe || tree[3]!=0xed) {
         say("Update unavailable: USB or firmware tree missing.\r\n");return -1;
@@ -62,6 +61,47 @@ int q9_pi_update(void)
        !available(&map,Q9_UPDATE_DTB,256*1024) || !available(&map,Q9_UPDATE_JUMP,4096)) {
         say("Update unavailable: staging RAM is reserved or absent.\r\n");return -1;
     }
+    return (int)tree_size;
+}
+#ifdef Q9A_WIFI_PROBE
+#include "../../network/pi400/trial.h"
+static unsigned read_trial(const char *path,void *dst,unsigned cap)
+{
+    if(!send("\nQ9WIFI ") || !send(path) || !send("\n")) return 0;
+    unsigned char header[4];
+    if(!receive(header,4)) return 0;
+    unsigned n=update_le32(header);
+    return n && n<=cap && q9_update_blocks(dst,n,send,receive)?n:0;
+}
+int64_t q9_trial_transport(uint64_t op,uintptr_t a,uintptr_t n)
+{
+    if(op==Q9D_READ) { q9_pi_usb_update_poll();return q9_pi_keyboard_getchar(); }
+    if(op==Q9D_WRITE) { q9_pi_put((unsigned char)a);return 0; }
+    if(op==Q9D_RX_READ && a && n==sizeof(struct trial_read)) {
+        const struct trial_read *r=(void *)a;
+        return read_trial(r->name,r->dst,r->capacity);
+    }
+    if(op==Q9D_TX_FLUSH) return send(a?"\nQ9UPDATE ERROR\n":"\nQ9WIFI COMPLETE\n");
+    return -208;
+}
+int q9_pi_radio_trial(const struct q9a_control_config *config,int join)
+{
+    struct q9a_driver_instance radio;
+    if(staging_ready()<0 || !q9_pi_cdc_connected() || !config->acquire ||
+       config->acquire(config->module_context,"wifipi",14,0,&radio)) return -1;
+    struct radio_trial trial={config->self,(void *)(uintptr_t)Q9_UPDATE_STAGE,Q9_UPDATE_LIMIT,join};
+    q9_pi_cdc_read_flush();
+    int rc=(int)q9a_driver_call(&radio,Q9D_PROBE,(uintptr_t)&trial,sizeof trial);
+    q9_pi_cdc_read_flush();
+    return rc;
+}
+#endif
+int q9_pi_update(void)
+{
+    unsigned char *stage=(void *)(uintptr_t)Q9_UPDATE_STAGE;
+    const unsigned char *tree=saved_tree;
+    int tree_size=staging_ready();
+    if(tree_size<0) return -1;
     say("USB RAM update: start the Mac sender. Escape cancels; waiting 60 seconds.\r\n");
     q9_pi_usb_quiet(1);
     if(!q9_pi_cdc_connected()) q9_pi_usb_reconnect();

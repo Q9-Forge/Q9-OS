@@ -317,39 +317,12 @@ static void poll_console(void)
 extern int q9_net_attach(struct q9a_driver_instance,uint32_t (*)(void),uint32_t *);
 
 #ifdef Q9_WIFI_TEST
-/* Read the physical USB keyboard directly. No terminal echo, shell
- * history, UART input or timeout into the shell while entering a secret. */
+#include "q9private_line.h"
+static int private_key(void) { zero_usb_poll();return q9_pi_host_key(); }
+static void private_notice(const char *s) { Q9X_KPrintf("%s",s); }
 static int private_line(uint8_t *p,unsigned min,unsigned max)
 {
-    unsigned n=0;
-    for(;;) {
-        zero_usb_poll();
-        int c=q9_pi_host_key();
-        if(c<0) continue;
-        if(c==27 || c==3) return -1;
-        if(c==8 || c==127) { if(n) p[--n]=0;continue; }
-        if(c=='\r' || c=='\n') {
-            if(!n) continue;
-            if(n>=min) return (int)n;
-            q9_clear_private(p,max);
-            n=0;
-            Q9X_KPrintf("\nToo short. Re-enter this field (hidden):\n");
-        } else if(c>=32 && c<=126) {
-            if(n<max) p[n++]=(uint8_t)c;
-            else {
-                q9_clear_private(p,max);
-                Q9X_KPrintf("\nToo long. Press Return to clear.\n");
-                for(;;) {
-                    zero_usb_poll();
-                    c=q9_pi_host_key();
-                    if(c==27 || c==3) return -1;
-                    if(c=='\r' || c=='\n') break;
-                }
-                n=0;
-                Q9X_KPrintf("Re-enter this field (hidden):\n");
-            }
-        }
-    }
+    return q9_private_line(p,min,max,private_key,private_notice);
 }
 #endif
 static void net_char(void *ctx,char c)

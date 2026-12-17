@@ -940,3 +940,64 @@ link status. The PC startup inventory reports the bus-zero Ethernet
 class, vendor/device ID, BAR0 and command bits without enabling DMA.
 These discovery paths still require physical verification and packet
 drivers before either machine can obtain a lease using this stack.
+
+## Pi 400 Wi-Fi RAM trial
+
+The Pi 400 SD1 driver controls the radio through GPIO34–39 and the firmware
+GPIO expander. EMMC2 stays available for the SD card. The pre-boot CIS can
+report the same product code as the Zero. ChipCommon 0x15294345 selects
+the BCM43456 profile. The shared Broadcom driver uses the first R4 register
+and wrapper descriptors, halts the core, checks the 800 KiB TCM layout,
+verifies the image and board settings by readback, and sets the reset vector.
+After the SDPCM mailbox handshake it queries the version, loads CLM data
+and runs a passive scan. The diagnostic displays only a count of access points.
+
+Build the Pi 400 SD-based RAM trial with `Q9A_WIFI_PROBE=1` and the resident
+`update` command. After the normal USB RAM boot, run
+`python3 tools/image/update_tool.py wifi-trial DIRECTORY` on the Mac and
+`wifiprobe` at the Pi prompt. Use a directory containing these files from
+[RPi-Distro firmware-nonfree revision 323b1ec](https://github.com/RPi-Distro/firmware-nonfree/tree/323b1ec66b69c7b8f0f5cfa47e282d085b2e129e/debian/added-firmware/brcm).
+
+- `brcmfmac43456-sdio.bin`
+- `brcmfmac43456-sdio.txt` (Pi 400 board settings)
+- `brcmfmac43456-sdio.clm_blob`
+
+The host verifies SHA-256 before sending. The trial borrows the existing
+update staging area and block transfer protocol. Each file is length-limited
+and checked against its size and CRC on the Pi. No boot handoff or SD write
+occurs during the radio test. Rebooting discards the trial. The passive
+command requests no credentials.
+
+For WPA2 Personal, also set `Q9_WOLFSSL` to a clean local checkout of the
+revision pinned in `tools/q9build/wolf.py` when building. The pinned BCM43456
+firmware reports unsupported (-23) on `sup_wpa`. The shared host supplicant
+handles the initial WPA2-PSK/CCMP exchange with wolfCrypt. Without wolfSSL
+this radio can scan but cannot join. The Pi Zero retains its firmware path.
+
+Run the same host command and start `wifijoin` on the Pi. The host confirms
+the scan only. Enter the SSID and passphrase on the Pi keyboard at the
+hidden prompts. Escape cancels. The SSID must appear in the scan. The
+driver clears the input and handshake buffers. The connection stays up
+when the command exits. Rebooting loses the RAM image and the connection.
+The trial has no saved profile, background reassociation, or group rekey
+support. It is intended for short development sessions.
+
+### Native resident service
+
+The `/net` descriptor binds the `netip` file manager to `wifipi`. The generic
+native local manager attachment (kind 0x8001) supplies a driver instance,
+owned path requests and a poll callback. IOMAN contains no protocol or
+board logic. The ARM64 manager uses the same module entry, DHCP, ARP,
+IPv4, ICMP, UDP, DNS and TCP engine as the parameter-block port. The
+current native path exposes one outstanding query per interface.
+The manager continues polling between commands and across path closes.
+It obtains a lease on the first request after association.
+
+- `ping` sends a gateway echo. `ping hostname` resolves a name and sends a host echo.
+- `dnslookup hostname` checks name resolution without printing the address.
+- `netstat` and `netstat -s` show receive, transmit, drop and retransmission counters.
+
+The trial does not expose a native socket API or start a network listener.
+For host tests, set `Q9_TEST_BRCM43456_DIR` to the absolute firmware
+directory and `Q9_WOLFSSL` to the local checkout before running
+`sh manager/tests/run_shared_io_tests.sh`.

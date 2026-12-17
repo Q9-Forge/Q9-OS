@@ -73,6 +73,12 @@ subprocess.run([cc, *flags, '-I'+str(here), '-I'+str(here.parents[2]/'include'),
 power_operations = catalog.power_operations()
 native_sources = {name:tools_root/source for name,source in
                   catalog.programs('shared','native','pi400','graphical').items()}
+network_commands={}
+if pi400 and os.environ.get('Q9A_WIFI_PROBE')=='1':
+    network_commands={'wifiprobe':-31,'wifijoin':-32,'ping':-33,'netstat':-34,'dnslookup':-35}
+    for name,number in network_commands.items():
+        programs.append((name,number))
+        native_sources[name]=here.parents[2]/'manager/network/native/command.c'
 diagnostics = here.parents[2]/'kernel/tests/programs/diagnostics.c'
 for name, command in programs:
     if not re.fullmatch('[a-z][a-z0-9]*', name): raise SystemExit('module names must be lowercase')
@@ -107,6 +113,7 @@ for name, command in programs:
     if source is None: raise SystemExit('Missing command source for '+name)
     if source == diagnostics or name in native_sources:
         extra = ['-I'+str(here.parents[1]/'native')]
+    if name in network_commands: extra += ['-I'+str(q9rt)]
     if name in power_operations: extra += ['-I'+str(q9rt), '-DQ9_POWER_OPERATION='+str(power_operations[name])]
     if name in ('version','uptime'): extra.append('-DQ9_NATIVE_PROGRAM')
     if name == 'ddsync': extra += ['-I'+str(q9rt), '-DQ9_INSTALL_IMAGE="q9pi400.img"']
@@ -141,7 +148,12 @@ for name, command in programs:
         linked += [native_entry, runtime, params]
     if name in ('sysgo','merge','ddsync'):
         linked.append(runtime)
-    if name in power_operations:
+    if name in network_commands:
+        strings=folder/'net_strings.o'
+        if name==next(iter(network_commands)):
+            subprocess.run([cc,*flags,'-ffunction-sections','-c',str(here.parents[1]/'core/q9k_string.c'),'-o',str(strings)],check=True)
+        linked.append(strings)
+    if name in power_operations or name in network_commands:
         linked += [native_entry, runtime]
     if name == 'sysgo':
         linked.append(native_entry)
@@ -193,6 +205,10 @@ for name, command in programs:
 if pi400:
     driver_env=dict(os.environ,Q9_TOOLS_ROOT=str(tools_root))
     subprocess.run([sys.executable,str(here/'tools_build_drivers.py'),str(out),cc,ld],check=True,env=driver_env)
+    if network_commands:
+        from q9build.device_descriptor import build_local_descriptor
+        (folder/'net.mod').write_bytes(build_local_descriptor('net','netip','wifipi'))
+        programs += [('net',-36),('netip',-37),('wifipi',-38)]
     from q9build.device_descriptor import build_sound_descriptor
     sink=os.environ.get('Q9A_SOUND_DRIVER','sndpi')
     (folder/'snd.mod').write_bytes(build_sound_descriptor(sink))

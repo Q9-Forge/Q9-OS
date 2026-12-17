@@ -63,6 +63,7 @@ int q9_udp_recv(struct q9_net_service *,unsigned,struct q9_udp_packet *);
 int q9_udp_poll(struct q9_net_service *,unsigned);
 void q9_udp_close(struct q9_net_service *,unsigned);
 int q9_udp_sending(const struct q9_net_service *);
+int q9_net_configure(struct q9_net_service *,struct q9a_driver_instance,uint32_t (*)(void));
 void q9_net_start(struct q9_net_service *);
 void q9_net_step(struct q9_net_service *);
 int q9_net_echo(struct q9_net_service *,uint32_t);

@@ -183,15 +183,6 @@ uint16_t const *tud_descriptor_string_cb(uint8_t index,uint16_t language)
     }
     buffer[0]=(uint16_t)(0x0300|((n+1)*2));return buffer;
 }
-/* Freestanding support not supplied by Q9's small shared string runtime. */
-void *memmove(void *dst,const void *src,size_t n)
-{
-    unsigned char *d=dst;const unsigned char *s=src;
-    if(d<s) while(n--) *d++=*s++;
-    else while(n) { n--;d[n]=s[n]; }
-    return dst;
-}
-
 int q9_pi_usb_ready(void) { return initialized; }
 void q9_pi_usb_update_poll(void) { poll(); }
 void q9_pi_usb_quiet(int enabled)

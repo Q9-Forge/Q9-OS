@@ -1,6 +1,10 @@
 /* Optional descriptor-selected maintenance service. The kernel does not know
  * this module's name, USB transport, input source or diagnostic device. */
 #include "maintenance.h"
+#ifdef Q9A_WIFI_PROBE
+extern int64_t q9_trial_transport(uint64_t,uintptr_t,uintptr_t);
+extern int q9_pi_radio_trial(const struct q9a_control_config *,int);
+#endif
 static struct q9a_control_config config;
 static int64_t invoke_serial(uint64_t op,uintptr_t a,uintptr_t b)
 { return q9a_driver_call(&config.console.mirror,op,a,b); }
@@ -66,6 +70,15 @@ int64_t q9a_driver_dispatch(void *data,uint64_t op,uintptr_t a,uintptr_t b)
     if(op==Q9D_CONTROL) {
         if(a==2) return q9_pi_update();
         if(a==3) return q9_pi_usb_status();
+#ifdef Q9A_WIFI_PROBE
+        if(a==5 || a==6) {
+            return q9_pi_radio_trial(&config,a==6);
+        }
+#endif
     }
+#ifdef Q9A_WIFI_PROBE
+    return q9_trial_transport(op,a,b);
+#else
     return -208;
+#endif
 }

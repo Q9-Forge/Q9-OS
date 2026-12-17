@@ -6,15 +6,15 @@ from pathlib import Path
 import subprocess as sp
 from program_builder import ProgramBuilder, here, root, package, ARM32_MODULE_SYNC, check_command
 
+from q9build.wolf import checkout
+
 parser=argparse.ArgumentParser()
 for item in ('wolfssl','roots','tools','out'):
     parser.add_argument('--'+item,type=Path,required=True)
 parser.add_argument('--test',action='store_true')
 args=parser.parse_args()
 ssl,roots,tools,out=(p.resolve() for p in (args.wolfssl,args.roots,args.tools,args.out))
-if sp.check_output(['git','rev-parse','HEAD'],cwd=ssl,text=True).strip()!='3c5eead44904df64e6a5a1f4ebdce377d35a849a':
-    parser.error('unexpected wolfSSL revision')
-sp.run(['git','diff','--quiet','HEAD'],cwd=ssl,check=True)
+checkout(ssl)
 builder=ProgramBuilder(out,tools)
 src=root/'manager/network/tls'
 lib=root/'lib/q9rt/paramblock'

@@ -1,6 +1,10 @@
-/* BCM43430 A1, Cortex-M3 with separate SOCRAM. No board MMIO here. */
-#include "firmware.h"
+/* BCM43430 A1 (M3/SOCRAM) and BCM43456 (R4/TCM). No board MMIO here. */
+#include "control.h"
 #include "q9crc32.h"
+#ifdef Q9_HOST_WPA
+#include "supplicant.h"
+#include <string.h>
+#endif
 
 #define CC 0x18000000U
 #define WINDOW 0x8000U
@@ -34,6 +38,7 @@ static int select_window(struct brcm_boot *b,uint32_t a)
 }
 static int get(struct brcm_boot *b,uint32_t a,uint32_t *v)
 {
+    b->detail=a;
     TRY(select_window(b,a));
     return q9_sdio_read32(b->host,1,WINDOW|(a&(WINDOW-1)),v);
 }
@@ -41,6 +46,7 @@ static int set(struct brcm_boot *b,uint32_t a,uint32_t v)
 {
     uint8_t data[4];
     put32(data,v);
+    b->detail=a;
     TRY(select_window(b,a));
     return q9_sdio_write(b->host,1,WINDOW|(a&(WINDOW-1)),data,4);
 }
@@ -66,23 +72,27 @@ static int cores(struct brcm_boot *b)
             uint32_t a=v&0xfffff000,kind=v&0xc0;
             if(kind==0 && !(v&0xf00)) {
                 if(core==0x829) b->sdio=a;
-                if(core==0x80e) b->ram=a;
+                if(core==0x80e && !b->base) b->ram=a;
+                /* The R4 has multiple descriptors. Keep its first register
+                 * aperture and first wrapper, not the secondary ports. */
+                if(core==0x83e && b->base && !b->cr4) b->cr4=a;
             } else if(kind==0x80 || kind==0xc0) {
-                if(core==0x82a) b->arm=a;
+                if(!b->arm && core==(b->base?0x83e:0x82a)) b->arm=a;
                 if(core==0x80e) b->ramctl=a;
                 if(core==0x812) b->d11=a;
             }
         }
     }
     b->detail=(!!b->arm)|((!!b->ram)<<1)|((!!b->ramctl)<<2)|((!!b->sdio)<<3)|((!!b->d11)<<4);
+    if(b->base) return b->arm && b->cr4 && b->sdio && b->d11?0:Q9_SD_UNSUPPORTED;
     return b->detail==31?0:Q9_SD_UNSUPPORTED;
 }
-static int hold(struct brcm_boot *b,uint32_t ctl)
+static int hold(struct brcm_boot *b,uint32_t ctl,uint32_t flags)
 {
     uint32_t v;
     TRY(get(b,ctl+RESET,&v));
     if(!(v&1)) {
-        TRY(set(b,ctl+IOCTRL,3));
+        TRY(set(b,ctl+IOCTRL,flags|3));
         settle(b);
         TRY(set(b,ctl+RESET,1));
         settle(b);
@@ -102,10 +112,31 @@ static int release(struct brcm_boot *b,uint32_t ctl,uint32_t flags)
 }
 static int passive(struct brcm_boot *b)
 {
-    TRY(hold(b,b->arm));
-    TRY(hold(b,b->d11));
+    if(b->cr4) {
+        /* Keep the R4 halted while its TCM is accessible on the backplane. */
+        uint32_t info;
+        TRY(get(b,b->arm+IOCTRL,&info));
+        TRY(hold(b,b->arm,info&0x20));
+        TRY(release(b,b->arm,0x20));
+        settle(b);
+        TRY(get(b,b->arm+IOCTRL,&info));
+        if((info&0x21)!=0x21) return Q9_SD_RESPONSE;
+        TRY(get(b,b->cr4+4,&info));
+        unsigned banks=(info&15)+((info>>4)&15);
+        for(unsigned i=0;i<banks;i++) {
+            TRY(set(b,b->cr4+0x40,i));
+            TRY(get(b,b->cr4+0x44,&info));
+            b->bytes+=((info&127)+1)*((info&0x200)?1024:8192);
+        }
+        TRY(hold(b,b->d11,0x24));
+        TRY(set(b,b->d11+IOCTRL,0x05));
+        b->detail=b->bytes;
+        return b->bytes==0xc8000?0:Q9_SD_UNSUPPORTED;
+    }
+    TRY(hold(b,b->arm,0));
+    TRY(hold(b,b->d11,0));
     TRY(release(b,b->d11,0x20)); /* D11 PHY held in reset */
-    TRY(hold(b,b->ramctl));
+    TRY(hold(b,b->ramctl,0));
     TRY(release(b,b->ramctl,0));
     uint32_t info;
     TRY(get(b,b->ram,&info));
@@ -156,6 +187,7 @@ static int upload(struct brcm_boot *b,uint32_t a,const uint8_t *p,unsigned n)
 {
     uint8_t verify[F1_MAX];
     if(a>b->bytes || n>b->bytes-a) return Q9_SD_RANGE;
+    a+=b->base;
     while(n) {
         unsigned offset=a&(WINDOW-1),size=WINDOW-offset;
         if(size>sizeof verify) size=sizeof verify;
@@ -213,21 +245,29 @@ static int handshake(struct brcm_boot *b)
 
 int brcm_start(struct brcm_boot *b,const struct q9_firmware_source *src)
 {
+    return brcm_start_chip(b,src,0x1541a9a6);
+}
+
+int brcm_start_chip(struct brcm_boot *b,const struct q9_firmware_source *src,uint32_t chip)
+{
     struct q9_sd *host=b->host;
+    int r4=chip==BRCM_43456_ID;
     *b=(struct brcm_boot){.host=host,.window=UINT32_MAX,.stage="scratch"};
-    if(!src || !src->read || !src->scratch || src->capacity<512*1024) return Q9_SD_RANGE;
-    uint8_t *fw=src->scratch,*nv=fw+480*1024;
-    /* Pin to the verified Debian 20250410-2 pair. The CLM data belongs
-     * to a later control transaction, never to the RAM image. */
+    if(!r4 && chip!=0x1541a9a6) return Q9_SD_UNSUPPORTED;
+    unsigned capacity=r4?BRCM_43456_SCRATCH:512*1024,limit=capacity-32768;
+    if(!src || !src->read || !src->scratch || src->capacity<capacity) return Q9_SD_RANGE;
+    uint8_t *fw=src->scratch,*nv=fw+limit;
+    b->base=r4?0x198000:0;
     b->stage="firmware";
-    unsigned n=src->read("SYS/WIFI/brcmfmac43430-sdio.bin",fw,480*1024);
+    unsigned n=src->read(r4?"SYS/WIFI/brcmfmac43456-sdio.bin":"SYS/WIFI/brcmfmac43430-sdio.bin",fw,limit);
     b->detail=n;
-    if(n!=419798 || q9_crc32(fw,n)!=0x6e78f897) return Q9_SD_RESPONSE;
+    if(n!=(r4?593869U:419798U) || q9_crc32(fw,n)!=(r4?0xb8be1a37U:0x6e78f897U)) return Q9_SD_RESPONSE;
     while(n&3) fw[n++]=0;
     b->stage="board settings";
-    unsigned m=src->read("SYS/WIFI/brcmfmac43430-sdio.raspberrypi,model-zero-w.txt",nv,32768);
+    unsigned m=src->read(r4?"SYS/WIFI/brcmfmac43456-sdio.txt":
+        "SYS/WIFI/brcmfmac43430-sdio.raspberrypi,model-zero-w.txt",nv,32768);
     b->detail=m;
-    if(m!=874 || q9_crc32(nv,m)!=0xb3eb4622) return Q9_SD_RESPONSE;
+    if(m!=(r4?2053U:874U) || q9_crc32(nv,m)!=(r4?0xc7d8b27aU:0xb3eb4622U)) return Q9_SD_RESPONSE;
     m=brcm_nvram(nv,m,32768);
     if(!m) return Q9_SD_RESPONSE;
     b->stage="enumeration";
@@ -236,19 +276,22 @@ int brcm_start(struct brcm_boot *b,const struct q9_firmware_source *src)
     TRY(q9_sdio_write8(host,0,0x111,0));
     TRY(q9_sdio_default_speed(host));
     TRY(cores(b));
-    b->stage="SOCRAM";
+    b->stage=r4?"R4 TCM":"SOCRAM";
     TRY(passive(b));
     b->stage="firmware readback";
     TRY(upload(b,0,fw,n));
     b->stage="NVRAM readback";
     TRY(upload(b,b->bytes-m,nv,m));
-    b->stage="M3 start";
+    b->stage=r4?"R4 start":"M3 start";
     TRY(set(b,b->sdio+0x20,0xffffffff));
+    if(r4) {
+        TRY(set(b,0,le32(fw)));
+        TRY(hold(b,b->arm,0x20));
+    }
     TRY(release(b,b->arm,0));
     return handshake(b);
 }
 
-#include "control.h"
 #include "scan.h"
 static int receive_frame(struct brcm_boot *b,uint8_t *p,unsigned *size)
 {
@@ -293,6 +336,9 @@ static void station_event(struct brcm_boot *b,const uint8_t *p,unsigned n)
         b->link=!status && (p[27]&1);
         if(!b->link) b->keyed=0;
     } else if(type==46) {
+#ifdef Q9_HOST_WPA
+        if(b->supplicant) return;
+#endif
         b->auth_status=status;
         b->keyed=status==6;
     } else if(type==0) b->join_status=status;
@@ -308,7 +354,7 @@ static int transaction(struct brcm_boot *b,uint8_t *p,unsigned size,uint32_t cmd
     put32(p+8,0);
     put32(p+12,cmd);
     put32(p+16,size);
-    put32(p+20,(++b->sequence<<16)|(cmd==GET_VAR?0:2));
+    put32(p+20,(++b->sequence<<16)|((cmd==GET_VAR || cmd==GET_BSSID)?0:2));
     put32(p+24,0);
     TRY(select_window(b,CC));
     TRY(q9_sdio_fifo_write(b->host,2,WINDOW,p,(total+3)&~3U));
@@ -342,9 +388,9 @@ int brcm_control(struct brcm_boot *b,const struct q9_firmware_source *src)
     b->version[i]=0;
     if(!i) return Q9_SD_RESPONSE;
     b->stage="CLM file";
-    unsigned size=src->read("SYS/WIFI/brcmfmac43430-sdio.clm_blob",src->scratch,src->capacity);
+    unsigned size=src->read(b->cr4?"SYS/WIFI/brcmfmac43456-sdio.clm_blob":"SYS/WIFI/brcmfmac43430-sdio.clm_blob",src->scratch,src->capacity);
     b->detail=size;
-    if(size!=4733 || q9_crc32(src->scratch,size)!=0x42c0c073) return Q9_SD_RESPONSE;
+    if(size!=(b->cr4?7163U:4733U) || q9_crc32(src->scratch,size)!=(b->cr4?0x7ae72ab7U:0x42c0c073U)) return Q9_SD_RESPONSE;
     b->stage="CLM upload";
     for(unsigned at=0;at<size;) {
         unsigned n=size-at;
@@ -419,16 +465,16 @@ static int setting(struct brcm_boot *b,uint8_t *p,const char *name,uint32_t valu
     unsigned i=0;
     while(name[i]) { p[PAYLOAD+i]=name[i];i++; }
     p[PAYLOAD+i++]=0;
-    put32(p+PAYLOAD+i,0); /* bsscfg index */
-    put32(p+PAYLOAD+i+4,value);
-    for(unsigned j=i+8;j&3;j++) p[PAYLOAD+j]=0;
-    return issue(b,p,SET_VAR,i+8);
+    if(!b->cr4) {
+        put32(p+PAYLOAD+i,0); /* bsscfg index */
+        i+=4;
+    }
+    put32(p+PAYLOAD+i,value);
+    for(unsigned j=i+4;j&3;j++) p[PAYLOAD+j]=0;
+    return issue(b,p,SET_VAR,i+4);
 }
-static int associate(struct brcm_boot *b,uint8_t *p,struct q9_wifi_join *j)
+static int prepare_station(struct brcm_boot *b,uint8_t *p)
 {
-    if(!j->ssid_len || j->ssid_len>32 || j->binary_pmk>1 ||
-       (j->binary_pmk ? j->key_len!=32 : (j->key_len<8 || j->key_len>63)))
-        return Q9_SD_RANGE;
     uint8_t *out=p+PAYLOAD,*reply;
     unsigned n;
     b->stage="station address";
@@ -439,6 +485,25 @@ static int associate(struct brcm_boot *b,uint8_t *p,struct q9_wifi_join *j)
     for(unsigned i=0;i<6;i++) { b->mac[i]=reply[i];any|=reply[i]; }
     if(!any) return Q9_SD_RESPONSE;
 
+    if(b->cr4) {
+        /* Check firmware supplicant support before prompting for a key. */
+        b->stage="sup_wpa query";
+        for(unsigned i=0;i<8;i++) out[i]="sup_wpa"[i];
+        int rc=transaction(b,p,8,GET_VAR,&reply,&n);
+        if(rc==Q9_SD_RESPONSE && b->detail==(uint32_t)-23) {
+#ifdef Q9_HOST_WPA
+            if(b->supplicant) goto host_wpa;
+#endif
+            b->stage="firmware WPA offload unsupported";
+            return Q9_SD_UNSUPPORTED;
+        }
+        if(rc) return rc;
+        if(n<4) return Q9_SD_RESPONSE;
+    }
+#ifdef Q9_HOST_WPA
+    b->supplicant=NULL;
+host_wpa:
+#endif
     b->stage="station events";
     for(unsigned i=0;i<11;i++) out[i]="event_msgs"[i];
     TRY(transaction(b,p,128,GET_VAR,&reply,&n));
@@ -452,18 +517,122 @@ static int associate(struct brcm_boot *b,uint8_t *p,struct q9_wifi_join *j)
     TRY(issue(b,p,SET_VAR,27));
     b->stage="CCMP";
     put32(out,4);TRY(issue(b,p,134,4));
-    TRY(setting(b,p,"bsscfg:sup_wpa",1));
-    TRY(setting(b,p,"bsscfg:sup_wpa2_eapver",UINT32_MAX));
-    TRY(setting(b,p,"bsscfg:sup_wpa_tmo",5000));
+#ifdef Q9_HOST_WPA
+    if(b->supplicant) {
+        b->stage="WPA2 RSN element";
+        memcpy(out,"wpaie",6);
+        memcpy(out+6,q9_wpa_rsn,22);
+        TRY(issue(b,p,SET_VAR,28));
+        return 0;
+    }
+#endif
+    if(b->cr4) {
+        TRY(setting(b,p,"sup_wpa",1));
+    } else {
+        TRY(setting(b,p,"bsscfg:sup_wpa",1));
+        TRY(setting(b,p,"bsscfg:sup_wpa2_eapver",UINT32_MAX));
+        TRY(setting(b,p,"bsscfg:sup_wpa_tmo",5000));
+    }
     settle(b);
-    b->stage="supplicant key";
-    /* WSEC_PASSPHRASE is clear for a raw 256-bit PMK. */
-    put32(out,(j->binary_pmk?0U:0x10000U)|j->key_len);
-    for(unsigned i=0;i<64;i++) out[4+i]=i<j->key_len?j->key[i]:0;
-    q9_clear_private(j->key,sizeof j->key);
-    int rc=issue(b,p,268,68);
-    q9_clear_private(p,FRAME_MAX);
-    if(rc) return rc;
+    return 0;
+}
+int brcm_prepare_station(struct brcm_boot *b)
+{
+    uint8_t frame[FRAME_MAX]={0};
+    b->prepared=0;
+    int rc=prepare_station(b,frame);
+    if(!rc) b->prepared=1;
+    return rc;
+}
+static int send_frame(struct brcm_boot *,const uint8_t *,unsigned);
+#ifdef Q9_HOST_WPA
+static int install_key(struct brcm_boot *b,uint8_t *frame,int group)
+{
+    struct q9_wpa *s=b->supplicant;
+    uint8_t *out=frame+PAYLOAD,*k=out+9;
+    b->stage=group?"group key":"pairwise key";
+    memcpy(out,"wsec_key",9);
+    memset(k,0,167);
+    put32(k,group?s->gtk_index:0);
+    put32(k+4,16);
+    memcpy(k+8,group?s->gtk:s->ptk+32,16);
+    put32(k+112,4); /* AES-CCMP */
+    if(group) {
+        put32(k+116,2); /* primary */
+        put32(k+132,1);
+        memcpy(k+140,s->rsc+2,4);
+        memcpy(k+144,s->rsc,2);
+    } else memcpy(k+156,s->ap,6);
+    int rc=issue(b,frame,SET_VAR,9+164);
+    q9_clear_private(frame,FRAME_MAX);
+    return rc;
+}
+static int eapol(struct brcm_boot *b,uint8_t *frame,unsigned size)
+{
+    struct q9_wpa *s=b->supplicant;
+    uint8_t *bdc=frame+frame[7];
+    unsigned n=size-frame[7];
+    if(n<4 || (bdc[0]>>4)!=2) return 0;
+    unsigned offset=4+4U*bdc[3];
+    if(n<offset+113) return 0;
+    uint8_t *f=bdc+offset;
+    if(f[12]!=0x88 || f[13]!=0x8e || memcmp(f,b->mac,6)) return 0;
+    if(s->phase==WPA_WAIT_M1) {
+        /* Bind the exchange to the actual association, even on a multi-AP SSID. */
+        uint8_t *reply;
+        unsigned len;
+        if(n-offset>sizeof s->plain) return 0;
+        memcpy(s->plain,f,n-offset);
+        b->stage="associated AP";
+        memset(frame+PAYLOAD,0,8);
+        TRY(transaction(b,frame,6,GET_BSSID,&reply,&len));
+        if(len<6 || (reply[0]&1)) return Q9_SD_RESPONSE;
+        memcpy(s->ap,reply,6);
+        f=s->plain;
+    }
+    b->stage=s->phase==WPA_WAIT_M1?"WPA2 M1":"WPA2 M3";
+    int reply=q9_wpa_input(s,f,n-offset);
+    if(reply<0) return Q9_SD_RESPONSE;
+    if(!reply) return 0;
+    b->stage=s->phase==WPA_COMPLETE?"WPA2 M4":"WPA2 M2";
+    TRY(send_frame(b,s->response,reply));
+    if(s->phase==WPA_COMPLETE) {
+        TRY(install_key(b,frame,0));
+        TRY(install_key(b,frame,1));
+        b->keyed=1;
+    } else b->stage="waiting for WPA2 M3";
+    return 0;
+}
+#endif
+static int associate(struct brcm_boot *b,uint8_t *p,struct q9_wifi_join *j)
+{
+    if(!j->ssid_len || j->ssid_len>32 || j->binary_pmk>1 ||
+       (j->binary_pmk ? j->key_len!=32 : (j->key_len<8 || j->key_len>63)))
+        return Q9_SD_RANGE;
+    if(!b->prepared) TRY(prepare_station(b,p));
+    b->prepared=0;
+    uint8_t *out=p+PAYLOAD;
+    unsigned n;
+#ifdef Q9_HOST_WPA
+    if(b->supplicant) {
+        b->stage="WPA2 key derivation";
+        uint8_t nonce[32];
+        memcpy(nonce,b->supplicant->snonce,32);
+        int rc=q9_wpa_init(b->supplicant,j,b->mac,nonce);
+        q9_clear_private(nonce,32);
+        if(rc) return Q9_SD_RESPONSE;
+    } else
+#endif
+    {
+        b->stage="supplicant key";
+        /* WSEC_PASSPHRASE is clear for a raw 256-bit PMK. */
+        put32(out,(j->binary_pmk?0U:0x10000U)|j->key_len);
+        for(unsigned i=0;i<64;i++) out[4+i]=i<j->key_len?j->key[i]:0;
+        q9_clear_private(j->key,sizeof j->key);
+        int rc=issue(b,p,268,68);
+        q9_clear_private(p,FRAME_MAX);
+        if(rc) return rc;
+    }
     b->stage="station mode";
     put32(out,1);TRY(issue(b,p,20,4)); /* SET_INFRA */
     put32(out,0);TRY(issue(b,p,22,4)); /* SET_AUTH */
@@ -483,6 +652,11 @@ static int associate(struct brcm_boot *b,uint8_t *p,struct q9_wifi_join *j)
         TRY(receive_frame(b,p,&n));
         if(!n) settle(b);
         else if((p[5]&15)==1) station_event(b,p+p[7],n-p[7]);
+#ifdef Q9_HOST_WPA
+        else if((p[5]&15)==2 && b->supplicant) TRY(eapol(b,p,n));
+        if(b->supplicant && b->link && b->supplicant->phase==WPA_WAIT_M1)
+            b->stage="waiting for WPA2 M1";
+#endif
     } while((uint32_t)(time_ms(b)-start)<18000);
     return Q9_SD_TIMEOUT;
 }
@@ -493,6 +667,10 @@ int brcm_join(struct brcm_boot *b,struct q9_wifi_join *j)
     int rc=associate(b,frame,j);
     q9_clear_private(frame,sizeof frame);
     q9_clear_private(j,sizeof *j);
+#ifdef Q9_HOST_WPA
+    if(b->supplicant) q9_clear_private(b->supplicant,sizeof *b->supplicant);
+    b->supplicant=NULL;
+#endif
     b->joining=0;
     if(rc) b->link=b->keyed=0;
     return rc;
@@ -502,7 +680,12 @@ int brcm_join(struct brcm_boot *b,struct q9_wifi_join *j)
  * after the SDPCM header align the IPv4 header to a word boundary. */
 int brcm_send(struct brcm_boot *b,const uint8_t *data,unsigned n)
 {
-    if(!b->keyed || !b->link || n<14 || n>494) return Q9_SD_RANGE;
+    if(!b->keyed || !b->link) return Q9_SD_RESPONSE;
+    return send_frame(b,data,n);
+}
+static int send_frame(struct brcm_boot *b,const uint8_t *data,unsigned n)
+{
+    if(n<14 || n>494) return Q9_SD_RANGE;
     uint8_t p[512]={0};
     unsigned size=18+n;
     put32(p,size|(~size<<16));

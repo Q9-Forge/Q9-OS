@@ -115,8 +115,29 @@ static void routed_echo(void)
     assert(s.phase==IDLE && !s.result);
     puts("PASS routed host echo uses gateway MAC and remote IPv4 destination");
 }
+static int64_t trial_peer(void *ctx,uint64_t op,uintptr_t a,uintptr_t n)
+{
+    if(op==Q9D_NET_MTU) return 480;
+    if(op==Q9D_NET_RX_BURST || op==Q9D_CONNECTED) return 1;
+    if(op==Q9D_STATUS && n==6) {
+        memcpy((void *)a,(uint8_t[]){2,0,0,0,0,1},6);
+        return 0;
+    }
+    return simulated_peer(ctx,op,a,n);
+}
+static void trial(void)
+{
+    struct q9_net_service s={0};
+    struct q9a_driver_instance dev={.entry=trial_peer};
+    assert(!q9_net_configure(&s,dev,ms));
+    assert(s.lease && s.mtu==480 && s.rx_burst==1 && s.stats.monitor_link);
+    assert(!q9_net_ping(&s));
+    while(s.phase==RESOLVE || s.phase==ECHO) q9_net_step(&s);
+    assert(s.phase==IDLE && !s.result && s.rtt);
+}
 int main(void)
 {
+    trial();
     struct q9_net_service s={.dev.entry=simulated_peer,.mac={2,0,0,0,0,1},.millis=ms};
     losses();
     routed_echo();

@@ -136,7 +136,7 @@ build_system() {
         echo "Set Q9_TINYUSB_ROOT to a TinyUSB checkout at $revision" >&2
         exit 1
     fi
-    set -- "$@" -fno-strict-aliasing -Iinclude -I"$usb" -I"$tiny/src" "$usb/device.c" -Wl,--wrap=dcd_event_handler
+    set -- "$@" -fno-strict-aliasing -Iinclude -I"$usb" -I"$tiny/src" "$usb/device.c" ../../core/q9k_memmove.c -Wl,--wrap=dcd_event_handler
     if [ "${Q9_NETCHECK_SERIAL:-0}" = 1 ]; then
         [ -n "${Q9_USB_SERIAL_ID:-}" ] && [ "${Q9_WIFI_SD_PROFILE:-0}" = 1 ] || exit 1
         set -- "$@" -DQ9_NETCHECK_SERIAL

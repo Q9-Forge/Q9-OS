@@ -26,6 +26,7 @@
 /* Kernel implementations live in q9k_string.c (standard C semantics). */
 void *memset(void *destination, int value, size_t count);
 void *memcpy(void *destination, const void *source, size_t count);
+void *memmove(void *,const void *,size_t);
 int memcmp(const void *left, const void *right, size_t count);
 size_t strlen(const char *text);
 #endif

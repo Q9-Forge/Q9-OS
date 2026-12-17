@@ -144,17 +144,8 @@ int netip_entry(void *private,unsigned abi,struct q9_net_link *link,struct q9_ne
     }
     if(abi!=Q9_NET_ABI) return -1;
     if(link) {
-        net.dev=link->dev;
-        net.millis=link->millis;
-        int64_t mtu=q9a_driver_call(&net.dev,Q9D_NET_MTU,0,0);
-        net.mtu=mtu>=480 && mtu<=1500?(unsigned)mtu:0;
-        int64_t burst=q9a_driver_call(&net.dev,Q9D_NET_RX_BURST,0,0);
-        net.rx_burst=burst>0 && burst<=Q9_TCP_BUFFER?(unsigned)burst:0;
-        if(q9a_driver_call(&net.dev,Q9D_STATUS,(uintptr_t)net.mac,sizeof net.mac)) return -1;
-        net.stats.monitor_link=q9a_driver_call(&net.dev,Q9D_CONNECTED,0,0)==1;
-        q9_net_start(&net);
-        while(net.phase==DISCOVER || net.phase==REQUEST) q9_net_step(&net);
-        if(net.phase!=IDLE) return net.result ? net.result : -1;
+        int rc=q9_net_configure(&net,link->dev,link->millis);
+        if(rc) return rc;
         link->lease=net.lease;
         link->address=net.iface.address;
         link->prefix=net.iface.prefix;

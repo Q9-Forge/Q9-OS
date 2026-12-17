@@ -147,17 +147,19 @@ static inline int q9a_remote_descriptor_parse(const struct q9a_module_view *v, s
 
 /* Q9 native block descriptor: dd_com + explicit primary partition number. */
 struct q9a_block_descriptor { char manager[32],driver[32];uint32_t partition,mode; };
-static inline int q9a_block_descriptor_parse(const struct q9a_module_view *v,struct q9a_block_descriptor *d)
+static inline int q9a_local_descriptor_parse(const struct q9a_module_view *v,struct q9a_block_descriptor *d,unsigned kind)
 {
     if(!v || v->size<92 || v->size>UINT32_MAX || !q9a_desc_range(v->entry,72,v->name) || v->name>=v->size-4) return 0;
     const uint8_t *m=v->image,*c=m+v->entry;
-    if(q9a_read64(c) || q9a_read16(c+8) || q9a_read16(c+10)!=40 || q9a_read16(c+12)!=1 ||
+    if(q9a_read64(c) || q9a_read16(c+8) || q9a_read16(c+10)!=40 || q9a_read16(c+12)!=kind ||
        q9a_read16(c+24)!=3 || q9a_read16(c+26) || q9a_read32(c+28) || q9a_read32(c+32) ||
        q9a_read32(c+36) || q9a_read32(c+40)!=3 || q9a_read32(c+44)!=72 ||
        q9a_read32(c+52) || q9a_read32(c+56) || q9a_read32(c+60) || q9a_read32(c+64) || q9a_read32(c+68)) return 0;
     d->mode=q9a_read16(c+14);d->partition=q9a_read32(c+48);
-    return d->mode && d->mode<=3 && d->partition>=1 && d->partition<=4 &&
+    return d->mode && d->mode<=3 && (kind==1?(d->partition>=1 && d->partition<=4):(kind==0x8001 && !d->partition)) &&
         q9a_desc_name(d->manager,m,q9a_read32(c+16),v->entry+72,v->name) &&
         q9a_desc_name(d->driver,m,q9a_read32(c+20),v->entry+72,v->name);
 }
+static inline int q9a_block_descriptor_parse(const struct q9a_module_view *v,struct q9a_block_descriptor *d)
+{ return q9a_local_descriptor_parse(v,d,1); }
 #endif

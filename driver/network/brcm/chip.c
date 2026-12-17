@@ -18,7 +18,8 @@ static uint32_t millis(struct q9_sd *s)
 
 int q9_brcm_chip(struct q9_sd *s,const struct q9_sdio_id *id,uint32_t *chip)
 {
-    if(id->vendor!=BRCM_SDIO_VENDOR || id->device!=BRCM_SDIO_43430 ||
+    int family45=id->device==BRCM_SDIO_4345 || id->device==BRCM_SDIO_43455;
+    if(id->vendor!=BRCM_SDIO_VENDOR || (!family45 && id->device!=BRCM_SDIO_43430) ||
        id->functions<2) return Q9_SD_UNSUPPORTED;
     if(q9_sdio_enable(s,1) ||
        q9_sdio_write8(s,1,CHIPCLKCSR,CLOCK_MANUAL|REQUEST_ALP)) return s->error;
@@ -37,7 +38,9 @@ int q9_brcm_chip(struct q9_sd *s,const struct q9_sdio_id *id,uint32_t *chip)
         if(q9_sdio_write8(s,1,WINDOW_LOW+i,CHIPCOMMON>>(8+8*i))) return s->error;
     uint32_t value;
     if(q9_sdio_read32(s,1,ACCESS_32,&value)) return s->error;
-    if((value&0xffff)!=43430) return Q9_SD_RESPONSE;
+    /* Some radios share the same pre-firmware CIS product code. */
+    unsigned part=value&0xffff;
+    if(part==0x4345 ? (!family45 && id->functions!=3) : (part!=43430 || family45)) return Q9_SD_RESPONSE;
     *chip=value;
     return 0;
 }

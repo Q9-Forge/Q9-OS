@@ -3,6 +3,7 @@
 import argparse
 import fcntl
 import glob
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -170,14 +171,38 @@ class Serial:
                 raise ValueError('unexpected serial data; check the selected USB device')
 
 
-def transfer(link, packet):
-    image = validate(packet)
-    link.expect(b'Q9UPDATE READY 1', 60)
-    link.write(packet[:HEADER.size])
+def send_blocks(link, image):
     link.expect(b'Q9UPDATE SEND')
     for at in range(0, len(image), 4096):
         link.write(image[at:at+4096])
         link.expect(b'Q9UPDATE NEXT')
+
+
+def wifi_trial(link, directory):
+    # Fixed allowlist. No device-supplied pathname is opened on the host.
+    files = []
+    for suffix, digest in (
+        ('bin', 'dc4429f13b59f8c271e940c28b2a197455a8e02270fcc7a2f9036aa1e4c739fb'),
+        ('txt', '44e0bb322dc1f39a4b0a89f30ffdd28bc93f7d7aaf534d06d229fe56f6198194'),
+        ('clm_blob', '2dbd7d22fc9af0eb560ceab45b19646d211bc7b34a1dd00c6bfac5dd6ba25e8a'),
+    ):
+        name = 'brcmfmac43456-sdio.' + suffix
+        image = (directory / name).read_bytes()
+        if hashlib.sha256(image).hexdigest() != digest:
+            raise ValueError('unexpected firmware file ' + name)
+        files.append((name, image))
+    for name, image in files:
+        link.expect(b'Q9WIFI SYS/WIFI/' + name.encode(), 60)
+        link.write(struct.pack('<I', len(image)))
+        send_blocks(link, image)
+    link.expect(b'Q9WIFI COMPLETE', 30)
+
+
+def transfer(link, packet):
+    image = validate(packet)
+    link.expect(b'Q9UPDATE READY 1', 60)
+    link.write(packet[:HEADER.size])
+    send_blocks(link, image)
     link.expect(b'Q9UPDATE VERIFIED')
     link.write(b'BOOT\n')
     link.expect(b'Q9UPDATE BOOTING')
@@ -199,7 +224,18 @@ def main():
                       help='use the Zero USB host serial update window on an explicit Mac port')
     mode.add_argument('--uart-boot', action='store_true',
                       help='wait for the Pi Zero development boot window on an explicit UART')
+    wifi = sub.add_parser('wifi-trial', help='serve Pi 400 radio files in RAM only')
+    wifi.add_argument('directory', type=Path)
     args = parser.parse_args()
+    if args.command == 'wifi-trial':
+        link = Serial(usb_port(400))
+        try:
+            print('Run wifiprobe at the Pi 400 prompt.', flush=True)
+            wifi_trial(link, args.directory)
+        finally:
+            link.close()
+        print('Pi 400 radio firmware and passive scan passed.')
+        return
     if args.command == 'pack':
         args.output.write_bytes(package(args.image.read_bytes(), args.board))
         print(f'Packaged {args.output}')

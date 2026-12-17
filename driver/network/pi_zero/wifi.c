@@ -1,7 +1,7 @@
 /* BCM2835 Zero W board binding. Identify the SDIO card and silicon. */
 #include "bcm_board.h"
 #include "q9driver.h"
-#include "../brcm/firmware.h"
+#include "../brcm/station.h"
 #include "../brcm/scan.h"
 #include "../../block/sd/bcm/firmware.h"
 #define SD_BASE 0x20300000U
@@ -169,15 +169,6 @@ int64_t q9a_driver_dispatch(void *data,uint64_t op,uintptr_t a,uintptr_t b)
         const struct q9_wifi_join *j=(const void *)a;
         return brcm_scan_contains(&scan,j->ssid,j->ssid_len);
     }
-    if(op==Q9D_STATUS && a && b==6 && boot.keyed && boot.link) {
-        for(unsigned i=0;i<6;i++) ((uint8_t *)a)[i]=boot.mac[i];
-        return 0;
-    }
-    if(op==Q9D_STATUS && !a && !b) return 1;
-    if(op==Q9D_NET_MTU) return 480;
-    /* Pace inbound bursts while the polled SDIO FIFO is being drained. */
-    if(op==Q9D_NET_RX_BURST) return 1;
-    if(op==Q9D_CONNECTED) return boot.link && boot.keyed;
     if(op==Q9D_CONTROL && a && b==sizeof(struct q9_wifi_join)) {
         const struct q9_wifi_join *join=(const void *)a;
         q9_clear_private(&profile,sizeof profile);
@@ -195,7 +186,5 @@ int64_t q9a_driver_dispatch(void *data,uint64_t op,uintptr_t a,uintptr_t b)
         struct q9_wifi_join retry=profile;
         return brcm_join(&boot,&retry);
     }
-    if(op==Q9D_READ && a) return brcm_receive(&boot,(void *)a,b);
-    if(op==Q9D_WRITE && a) return brcm_send(&boot,(const void *)a,b);
-    return -1;
+    return brcm_station_io(&boot,op,a,b);
 }

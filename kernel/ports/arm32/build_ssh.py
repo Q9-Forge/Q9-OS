@@ -5,17 +5,16 @@ import sys
 import subprocess as sp
 from program_builder import ProgramBuilder, here, root, package, ARM32_MODULE_SYNC, check_command
 
+from q9build.wolf import checkout
+
 parser=argparse.ArgumentParser()
 for item in ('wolfssl','wolfssh','tools','out'):
     parser.add_argument('--'+item,type=Path,required=True)
 parser.add_argument('--test',action='store_true')
 args=parser.parse_args()
 ssl,ssh,tools,out=(p.resolve() for p in (args.wolfssl,args.wolfssh,args.tools,args.out))
-for directory,revision in ((ssl,'3c5eead44904df64e6a5a1f4ebdce377d35a849a'),
-                           (ssh,'8221e4ee48c93da6cea3325a91de2ecc00ae5f56')):
-    if sp.check_output(['git','rev-parse','HEAD'],cwd=directory,text=True).strip()!=revision:
-        parser.error('unexpected upstream revision')
-    sp.run(['git','diff','--quiet','HEAD'],cwd=directory,check=True)
+checkout(ssl)
+checkout(ssh,'wolfssh')
 builder=ProgramBuilder(out,tools)
 src=root/'manager/network/ssh'
 # Keep the freestanding ARM C headers ahead of any Q9-Tools libc shims
