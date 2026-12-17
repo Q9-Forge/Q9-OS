@@ -5,7 +5,7 @@
 # Description:  Builds the user-state programs of the Q9-System with the QCC chain and the Q9 C
 #               library only: sysgo, q9sh, tsmon, login, su, tmode, xmode, mkdatmod.
 # Owner:        cla / afoe
-# Version:      0.11
+# Version:      0.12
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -15,6 +15,8 @@
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-26| 0.10| Initial version in Q9-OS                                                 | cla
 # 26-12-06| 0.11| Replace obsolete qir68k -os9 flag with -native                           | gud
+# 26-12-17| 0.12| q9sh with -largedata (its code exceeds the 32 KB of PC-relative data;   | cla
+#         |     | needs qr68 0.34 for far bsr calls, Q9-OS #111)                           |
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: sh build.sh [program ...]   (default: all programs)
@@ -48,8 +50,8 @@ compile() {
 }
 
 # program <name> <source> [define] [param]: links a program; param = 1 adds the argument builder
-program() {
-    compile "$2" "$1" "" "$3"
+program() {     # name, source, define, with q9param (1), qir68k flags
+    compile "$2" "$1" "$5" "$3"
     extra=""
     [ "$4" = 1 ] && extra="$OUT/q9param.r"
     "$Q9CMDS/ql68k" -a "$LIBS/q9_start.r" "$OUT/$1.r" $extra "$OUT/q9os.r" -l="$LIBS/qclib.l" \
@@ -64,7 +66,7 @@ progs=${*:-"sysgo q9sh tsmon login su tmode xmode mkdatmod"}
 for p in $progs; do
     case $p in
         sysgo)    program sysgo    "$here/sysgo/68k/sysgo.c"       ""       1 ;;
-        q9sh)     program q9sh     "$here/q9sh/q9sh.c"         ""       1 ;;
+        q9sh)     program q9sh     "$here/q9sh/q9sh.c"         ""       1 -largedata ;;
         tsmon)    program tsmon    "$here/tsmon/68k/tsmon.c" ;;
         login)    program login    "$here/login/68k/login.c"       ""       1 ;;
         su)       program su       "$here/login/68k/login.c"       Q9_SU    1 ;;
