@@ -1,7 +1,7 @@
 #pragma once
 /* Same in-memory DHCP/ARP/ICMP peer for native tests and QEMU. */
 #include "../common/packet.h"
-enum mode {OK,SILENT,XID,MAC,BAD_UDP,BAD_OPTION,NAK,REMOTE,BAD_ECHO};
+enum mode {OK,SILENT,XID,MAC,BAD_UDP,BAD_OPTION,NAK,REMOTE,BAD_ECHO,NEW_ADDRESS};
 static enum mode mode;
 static uint8_t pending[512];
 static unsigned size;
@@ -41,11 +41,12 @@ static int64_t simulated_peer(void *ctx,uint64_t op,uintptr_t a,uintptr_t n)
         wr16(r+34,67);wr16(r+36,68);wr16(r+38,308);
         uint8_t *d=r+42;
         d[0]=2;d[1]=1;d[2]=6;
-        wr32(d+4,rd32(f+46)^(mode==XID));wr32(d+16,addr);
+        wr32(d+4,rd32(f+46)^(mode==XID));wr32(d+16,mode==NEW_ADDRESS?addr+4:addr);
         memcpy(d+28,f+6,6);d[28]^=mode==MAC;
         wr32(d+236,0x63825363);
         uint8_t opts[]={53,1,req?(mode==NAK?6:5):2,54,4,192,0,2,1,
-            1,4,255,255,255,0,3,4,192,0,mode==REMOTE?3:2,1,51,4,0,0,14,16,6,4,192,0,2,1,255};
+            1,4,255,255,255,0,3,4,192,0,mode==REMOTE?3:2,1,51,4,0,0,14,16,6,20,
+            192,0,2,1,192,0,2,1,0,0,0,0,192,0,2,3,192,0,2,4,255};
         if(mode==BAD_OPTION) opts[1]=255;
         memcpy(d+240,opts,sizeof opts);
         wr16(r+40,checksum(r+34,308,17+308+0xc000+0x201+2*65535)^(mode==BAD_UDP));

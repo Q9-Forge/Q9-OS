@@ -13,7 +13,9 @@ enum q9a_driver_operation {
     Q9D_PROBE, Q9D_BLOCK_READ, Q9D_BLOCK_WRITE, Q9D_BLOCK_INFO, Q9D_BLOCK_SYNC,
     Q9D_FILE_JOB, Q9D_CONTROL, Q9D_GRID, Q9D_BLIT, Q9D_RASTER, Q9D_WRITE_SPAN,
     Q9D_MOUSE, Q9D_VIEWPORT, Q9D_POINTER, Q9D_GP_LIST, Q9D_WINDOW_DEFAULTS, Q9D_SESSION, Q9D_WINDOW_END, Q9D_GP_GROUP, Q9D_CANVAS_MOUSE,
-    Q9D_WRITE_RECORD, Q9D_NET_MTU
+    Q9D_WRITE_RECORD, Q9D_NET_MTU,
+    /* Optional receive burst hint in full frames. Nonpositive means unspecified. */
+    Q9D_NET_RX_BURST
 };
 struct q9a_session {
     const char *program;

@@ -72,13 +72,50 @@ uint32_t sock_dispatch(void *state,unsigned op,uint8_t *b,void *arg)
     if(op!=Q9_FM_GETSTAT && op!=Q9_FM_SETSTAT) return Q9_ERR_UNKSVC;
     unsigned code=q9_getle16(b,Q9_IO_GETSTAT_CODE);
     void *param=(void *)(uintptr_t)q9_getle32(b,Q9_IO_GETSTAT_PARAM);
-    if(code<Q9_SS_SOCKET || code>Q9_SS_ENDPOINT) return Q9_ERR_UNKSVC;
+    if(code==Q9_SS_SENDTO || code==Q9_SS_RECVFROM) {
+        if(p->type!=Q9_SOCK_DGRAM) return Q9_ERR_BMODE;
+        r.op=NET_CHECK_PACKET;
+        if(sock_request(&r,param)) return Q9_ERR_PARAM;
+        struct q9_datagram *d=param;
+        if(code==Q9_SS_SENDTO && op==Q9_FM_SETSTAT) {
+            r.op=NET_UDP_SEND;
+            r.address=q9_be_get(d->address,4);r.port=q9_be_get(d->port,2);
+            r.length=q9_be_get(d->length,2);
+            if(r.length>Q9_NET_CAP) return Q9_ERR_PARAM;
+            memcpy(r.bytes,d->data,r.length);
+            int rc=sock_request(&r,NULL);
+            if(rc>=0) p->bound=1;
+            return rc<0?-rc:0;
+        }
+        if(code!=Q9_SS_RECVFROM || op!=Q9_FM_GETSTAT) return Q9_ERR_BMODE;
+        r.op=NET_UDP_RECV;
+        int rc=sock_request(&r,NULL);
+        if(rc<0) return -rc;
+        if(r.length>Q9_NET_CAP) return Q9_ERR_NOTRDY;
+        q9_be_put(d->address,4,r.rtt);q9_be_put(d->port,2,r.port);
+        q9_be_put(d->length,2,r.length);
+        memcpy(d->data,r.bytes,r.length);
+        return 0;
+    }
+    if(code==Q9_SS_NETSTATS || code==Q9_SS_TCPSTATS) {
+        if(op!=Q9_FM_GETSTAT || p->type!=Q9_SOCK_CONTROL) return Q9_ERR_BMODE;
+        if(sock_request(NULL,param)) return Q9_ERR_PARAM;
+        r.op=code==Q9_SS_NETSTATS?NET_STATS:NET_TCP_STATS;
+        int rc=sock_request(&r,NULL);
+        if(rc<0) return -rc;
+        if(r.length!=sizeof(struct q9_socket_stats)) return Q9_ERR_NOTRDY;
+        memcpy(param,r.bytes,r.length);
+        return 0;
+    }
+    if(code<Q9_SS_SOCKET || code>Q9_SS_POLL) return Q9_ERR_UNKSVC;
     if(sock_request(NULL,param)) return Q9_ERR_PARAM;
     struct q9_socket_info a;
     if(op==Q9_FM_GETSTAT) {
-        if(!p->type || (code!=Q9_SS_IFINFO && code!=Q9_SS_ENDPOINT)) return Q9_ERR_BMODE;
+        if(!p->type || (code!=Q9_SS_IFINFO && code!=Q9_SS_ENDPOINT && code!=Q9_SS_POLL)) return Q9_ERR_BMODE;
         if(code==Q9_SS_ENDPOINT && !p->handle) return Q9_ERR_BMODE;
-        r.op=code==Q9_SS_IFINFO?NET_IFINFO:NET_ENDPOINT;
+        if(code==Q9_SS_POLL && p->type!=Q9_SOCK_DGRAM && !p->handle && !p->bound) return Q9_ERR_BMODE;
+        r.op=code==Q9_SS_POLL?NET_POLL:code==Q9_SS_IFINFO?NET_IFINFO:NET_ENDPOINT;
+        if(code==Q9_SS_POLL && p->type==Q9_SOCK_DGRAM) r.op=NET_UDP_POLL;
         int rc=sock_request(&r,NULL);
         if(rc<0) return -rc;
         if(r.length!=sizeof a) return Q9_ERR_NOTRDY;
@@ -88,8 +125,15 @@ uint32_t sock_dispatch(void *state,unsigned op,uint8_t *b,void *arg)
     memcpy(&a,param,sizeof a);
     if(a.version!=1 || a.size!=sizeof a) return Q9_ERR_PARAM;
     if(code==Q9_SS_SOCKET) {
-        if(p->type || (a.type!=Q9_SOCK_STREAM && a.type!=Q9_SOCK_CONTROL)) return Q9_ERR_PARAM;
+        if(p->type || (a.type!=Q9_SOCK_STREAM && a.type!=Q9_SOCK_CONTROL && a.type!=Q9_SOCK_DGRAM)) return Q9_ERR_PARAM;
         p->type=a.type;
+        return 0;
+    }
+    if(p->type==Q9_SOCK_DGRAM && code==Q9_SS_BIND && !p->bound && !a.flags) {
+        r.op=NET_UDP_BIND;r.address=q9_be_get(a.address,4);r.port=q9_be_get(a.port,2);
+        int rc=sock_request(&r,NULL);
+        if(rc<0) return -rc;
+        p->bound=1;
         return 0;
     }
     if(p->type!=Q9_SOCK_STREAM) return Q9_ERR_BMODE;

@@ -24,6 +24,8 @@ check driver/block/mapped/tests/block_test.c -Iinclude
 check driver/block/ahci/tests/test_ahci.c driver/block/ahci/ahci.c -Iinclude
 check driver/block/sd/tests/sdhost_test.c driver/block/sd/common/sdhost.c
 check driver/block/sd/tests/firmware_test.c
+check manager/network/tests/http_test.c
+check manager/network/tests/sntp_test.c -Iinclude
 check manager/network/tests/terminal_test.c -Iinclude
 check manager/network/tests/publish_test.c
 if [ -n "${Q9_TEST_ZERO_BOOT:-}" ]; then

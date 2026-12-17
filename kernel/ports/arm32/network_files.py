@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import sys
 
-commands = ('ping', 'netcheck', 'netget', 'ifconfig', 'netstat', 'tcpecho')
+commands = ('ping', 'sntp', 'wget', 'netcheck', 'netget', 'ifconfig', 'netstat', 'tcpecho')
 modules = ('wifipi', 'netip', 'sockman', 'sock')
 
 if __name__ == '__main__':
@@ -13,9 +13,10 @@ if __name__ == '__main__':
     from program_builder import ProgramBuilder
     tools=Path(sys.argv[2]).resolve()
     builder=ProgramBuilder(out,tools)
+    lib=Path(__file__).resolve().parents[3]/'lib/q9rt/paramblock'
     for name in ('ifconfig','netstat'):
         builder.build(name,[tools/'NETWORK'/name/(name+'.c'),
-                            Path(__file__).resolve().parents[3]/'lib/q9rt/paramblock/net_tools.c'],
+                            lib/'net_tools.c',lib/'sockets.c',lib/'resolver.c'],
                       ['-fno-strict-aliasing'],state=4096)
     prefix = os.environ.get('Q9_DD_SUBDIR', '')
     if prefix and not (prefix.isascii() and prefix.replace('_','a').isalnum()):

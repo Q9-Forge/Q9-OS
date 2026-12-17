@@ -31,6 +31,9 @@ recovery:
     .incbin "ifconfig.mod"
     .incbin "netstat.mod"
     .incbin "tcpecho.mod"
+    .incbin "ping.mod"
+    .incbin "netcheck.mod"
+    .incbin "wget.mod"
     .incbin "socksetup.mod"
     .incbin "q9term.mod"
 #elif defined(Q9_RAM_NETGET)

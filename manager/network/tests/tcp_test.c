@@ -83,6 +83,82 @@ static int connect_stream(void)
     assert(q9_stream_status(&s,h)==1);
     return h;
 }
+static void burst_limit(void)
+{
+    s.mtu=480;s.rx_burst=1;
+    int h=connect_stream();
+    assert(rd16(tx+48)==440);
+    char msg[441],out[440];
+    memset(msg,'a',440);msg[440]=0;
+    uint32_t seq=s.streams[0].ack;
+    segment(seq,101,TCP_ACK,20,msg);
+    unsigned prior=count;
+    assert(q9_stream_read(&s,h,out,440)==440);
+    q9_net_step(&s);
+    assert(count==prior);
+    for(unsigned i=1;i<=4;i++) {
+        segment(seq+i*440,101,TCP_ACK,20,msg);
+        assert(rd16(tx+48)==(i==4?0:440));
+    }
+    assert(q9_stream_read(&s,h,out,440)==440);
+    q9_net_step(&s);
+    assert(rd16(tx+48)==440);
+    assert(!q9_stream_release(&s,h));
+    s.mtu=s.rx_burst=0;
+    puts("PASS bounded receive bursts, redundant ACK suppression and zero-window reopen");
+}
+static void reorder(void)
+{
+    int h=connect_stream();
+    char buf[Q9_TCP_BUFFER];
+    struct q9_tcp *t=&s.streams[0];
+    uint32_t base=t->ack;
+    t->rx.head=Q9_TCP_BUFFER-5;
+    segment(base+7,101,TCP_ACK|TCP_FIN,20,"hij");
+    segment(base+4,100,TCP_ACK,0,"ef");
+    segment(base+4,101,TCP_ACK,20,"XX");
+    segment(base+Q9_TCP_BUFFER,101,TCP_ACK,20,"X");
+    assert(t->buffered==5 && rd32(tx+42)==base);
+    assert(q9_stream_read(&s,h,buf,sizeof buf)==Q9_STREAM_AGAIN);
+    segment(base,100,TCP_ACK,0,"ab");
+    assert(t->window==3);
+    assert(q9_stream_read(&s,h,buf,2)==2 && !memcmp(buf,"ab",2));
+    segment(base+2,101,TCP_ACK,20,"cdX");
+    assert(t->ack==base+6 && t->buffered==3 && !t->eof);
+    segment(base+6,101,TCP_ACK,20,"g");
+    assert(rd32(tx+42)==base+11 && !t->buffered && t->eof);
+    assert(q9_stream_read(&s,h,buf,sizeof buf)==8 && !memcmp(buf,"cdefghij",8));
+    assert(!q9_stream_read(&s,h,buf,sizeof buf));
+    assert(!q9_stream_release(&s,h));
+    puts("PASS TCP gap recovery, duplicate overlap, wrapped ring and deferred FIN");
+}
+static void reordered_download(void)
+{
+    int h=connect_stream();
+    char data[4][441],buf[439];
+    uint32_t base=s.streams[0].ack;
+    for(unsigned block=0;block<64;block++) {
+        for(unsigned part=0;part<4;part++) {
+            for(unsigned j=0;j<440;j++) data[part][j]='A'+(block+part+j)%26;
+            data[part][440]=0;
+        }
+        for(unsigned part=3;part;part--) {
+            segment(base+part*440,101,TCP_ACK,20,data[part]);
+            assert(rd32(tx+42)==base);
+            assert(q9_stream_read(&s,h,buf,sizeof buf)==Q9_STREAM_AGAIN);
+        }
+        segment(base,101,TCP_ACK,20,data[0]);
+        base+=1760;
+        assert(rd32(tx+42)==base && !rd16(tx+48));
+        for(unsigned i=0;i<1760;) {
+            int n=q9_stream_read(&s,h,buf,sizeof buf);
+            assert(n>0);
+            for(int j=0;j<n;j++,i++) assert(buf[j]==data[i/440][i%440]);
+        }
+    }
+    assert(!q9_stream_release(&s,h));
+    puts("PASS 112640 bytes in reversed receive windows without retransmission");
+}
 static void sliding(void)
 {
     int h=connect_stream();
@@ -286,6 +362,31 @@ static void passive(void)
     q9_stream_unbind(&s,8);
     puts("PASS passive TCP, source filter, duplicate SYN, invalid ACK, timeout and listener lifetime");
 }
+static void repeated_close(void)
+{
+    q9_tcp_disconnect(&s);
+    for(unsigned i=0;i<Q9_TCP_LINGER;i++) {
+        int h=connect_stream();
+        assert(!q9_stream_shutdown(&s,h));
+        q9_net_step(&s);
+        segment(UINT32_MAX-1,102,TCP_ACK|TCP_FIN,40,"");
+        assert(!q9_stream_release(&s,h));
+        assert(s.linger[i].local_port==s.local_port);
+        for(unsigned j=0;j<i;j++) assert(s.linger[j].local_port!=s.local_port);
+    }
+    int h=connect_stream();
+    assert(!q9_stream_shutdown(&s,h));
+    q9_net_step(&s);
+    segment(UINT32_MAX-1,102,TCP_ACK|TCP_FIN,40,"");
+    assert(!q9_stream_release(&s,h) && s.streams[0].phase==TCP_TIME_WAIT);
+    now+=119999;q9_net_step(&s);
+    assert(s.linger[0].local_port);
+    now+=1000;q9_net_step(&s);
+    for(unsigned i=0;i<Q9_TCP_LINGER;i++) assert(!s.linger[i].local_port);
+    h=connect_stream();
+    assert(!q9_stream_release(&s,h));
+    puts("PASS TIME_WAIT capacity, safe overflow, expiry and reuse");
+}
 int main(void)
 {
     now=UINT32_MAX-100;
@@ -297,9 +398,11 @@ int main(void)
     unsigned first=count;
     now+=999;q9_net_step(&s);assert(first==count);
     now++;q9_net_step(&s);assert(count==first+1 && tx[47]==TCP_SYN);
+    assert(s.stats.retransmits==1 && s.stats.syn==1);
     reply(30,0,TCP_SYN|TCP_ACK,"");q9_net_step(&s);
     assert(s.tcp.phase==TCP_OPEN);
     reply(30,UINT32_MAX,TCP_SYN|TCP_ACK,"");rx[50]^=1;q9_net_step(&s);
+    assert(s.stats.drops==1);
     assert(s.tcp.phase==TCP_OPEN);
     reply(30,UINT32_MAX,TCP_SYN|TCP_ACK,"");q9_net_step(&s);
     assert(s.tcp.phase==TCP_ESTABLISHED && s.tcp.flight==4 && tx[47]==(TCP_PSH|TCP_ACK));
@@ -326,9 +429,16 @@ int main(void)
     start();
     for(unsigned delay=1000;delay<=4000;delay*=2) { now+=delay;q9_net_step(&s); }
     assert(s.phase==IDLE && s.result==-4 && s.lease);
+    burst_limit();
+    reorder();
+    reordered_download();
     sliding();
     streams();
     boundaries();
     passive();
+    assert(s.stats.syn && s.stats.fin && s.stats.data && s.stats.fast && s.stats.duplicate_syn);
+    assert(s.stats.retransmits==s.stats.syn+s.stats.fin+s.stats.data+s.stats.fast+
+           s.stats.duplicate_syn+s.stats.duplicate_fin);
+    repeated_close();
     puts("PASS TCP handshake, retransmit, sequence wrap, reordering, duplicate, FIN, reset and timeout");
 }

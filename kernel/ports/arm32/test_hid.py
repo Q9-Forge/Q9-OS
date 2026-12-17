@@ -157,7 +157,9 @@ def check_shell(vm, execute, expect):
     assert b'Edition:         $2 #2' in header, header
     command(b'ident /dd/CMDS/ping', b'Good CRC')
     command(b'ping', b'Network unavailable')
-    command(b'ping invalid', b'Usage: ping')
+    command(b'ping invalid', b'Host lookup failed')
+    command(b'ping too many', b'Usage: ping')
+    command(b'wget invalid', b'Usage: wget')
     command(b'ident -m reboot', b'Good CRC')
     command(b'reboot invalid', b'(reboot) ended with status 225')
     stream = command(b'ident -q /dd/q9boot', b'kernel')

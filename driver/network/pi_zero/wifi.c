@@ -175,6 +175,8 @@ int64_t q9a_driver_dispatch(void *data,uint64_t op,uintptr_t a,uintptr_t b)
     }
     if(op==Q9D_STATUS && !a && !b) return 1;
     if(op==Q9D_NET_MTU) return 480;
+    /* Pace inbound bursts while the polled SDIO FIFO is being drained. */
+    if(op==Q9D_NET_RX_BURST) return 1;
     if(op==Q9D_CONNECTED) return boot.link && boot.keyed;
     if(op==Q9D_CONTROL && a && b==sizeof(struct q9_wifi_join)) {
         const struct q9_wifi_join *join=(const void *)a;

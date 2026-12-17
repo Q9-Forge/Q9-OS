@@ -143,7 +143,11 @@ result block. The `ping` command submits a request and sleeps between
 status checks. It never receives the driver's address or a credential.
 The task resolves the next hop on each request, makes up to three attempts
 per phase and verifies echo contents. Only one request may be active.
-The diagnostic supports neither arbitrary targets nor general sockets.
+Without arguments `ping` still uses the gateway call. With a name or
+IPv4 address it uses the shared resolver and the new `Q9_ECHO_HOST`
+query. The IP destination and source checks use the target, while ARP
+resolves the next hop selected by the route table. This requires a matching
+kernel binding and netip. User programs never construct raw ICMP packets.
 On the physical Zero W, two separate shell invocations each received a
 gateway reply in 10 ms after a serial RAM boot. The later
 [opt-in SD profile](bench-profile.md) also passed the gateway test on the
@@ -164,10 +168,20 @@ the separate SOCKMAN socket interface.
   It accepts checksummed replies up to 452 bytes. This fits the current
   driver's short-frame transmit path. Tests cover every size from zero
   through 452, both direct and routed.
-* `q9_dns_start` and `q9_dns_finish` use the first DHCP resolver for a
-  single A question. The caller supplies the request ID. The parser
-  validates the question and owner, including compressed names. No
-  search list, CNAME chasing, cache or TCP fallback is provided.
+* `q9_dns_start` and `q9_dns_finish` use up to three distinct IPv4 DNS
+  servers from DHCP option 6, in order. A timeout, unusable response or
+  server failure advances to the next configured server. NXDOMAIN and
+  valid empty answers end the lookup. No public fallback is added.
+  The worker polls until completion, including across follow-up questions.
+  Each exchange uses a fresh port and transaction ID. Only the resolver
+  accepts UDP replies up to 512 bytes. The public UDP limit stays at 452.
+* The resolver follows up to eight CNAME links in the answer section.
+  It can resolve a chain in one packet regardless of answer order or
+  ask again for the canonical name. It rejects loops and unrelated
+  addresses. Eight positive results are cached by normalized original
+  name until the shortest TTL in the chain expires, capped at one hour.
+  A zero TTL bypasses storage. The cache uses monotonic time and is
+  cleared on reconnect, route changes or a changed DNS server list.
 * `q9_net_tcp_query` uses a reserved slot in the same TCP engine for
   one request and a FIN-delimited reply of at most 440 bytes each.
   The existing `netcheck` protocol and module ABI 1 remain available.
@@ -191,8 +205,23 @@ trigger fast retransmission. A timeout reduces the window to one MSS.
 Each segment respects the peer MSS and the network driver's MTU. The
 short-frame radio allows 440 bytes of TCP payload. Ethernet can use
 1,460 bytes with an MTU of 1,500. A missing MTU operation selects the
-short-frame limit. Gaps require retransmission. The receiver
-trims duplicate prefixes and delivers contiguous bytes only.
+short-frame limit.
+
+A driver can report its preferred receive burst in frames through
+`Q9D_NET_RX_BURST`. For a positive hint, the advertised stream window
+is bounded by the hint times the interface's local MSS and the space
+left in the ring. Unsupported or zero hints keep the full window.
+A read triggers a window update only when it increases advertised space.
+The Zero's polled SDIO driver requests one frame, so the sender can
+advance by up to 440 bytes per ACK while the application still has the
+full receive ring. This setting applies to each connection separately.
+
+Each stream tracks reordered bytes in the existing
+receive ring with a 220-byte bitmap. It acknowledges the first gap and
+releases contiguous data as soon as the missing bytes arrive. Duplicate
+bytes cannot overwrite buffered data. A FIN beyond a gap waits for the
+preceding bytes. The bounded query interface still requires retransmission
+of data beyond a gap.
 
 The retransmission timer uses smoothed round-trip time and variation,
 with a one-second floor, exponential backoff and a 60-second ceiling.
@@ -200,7 +229,7 @@ Retransmitted data produces no timing sample. A normal flight gets two
 retries. Persist probes can continue while the peer has no receive room.
 Applications should impose their own deadline. A released connection
 in TIME_WAIT retains a compact record for 120 seconds to handle a repeated
-FIN. There are 32 such records. If full, a stream slot retains its own
+FIN. There are 128 such records, checked once per second. If full, a stream slot retains its own
 record until expiry or until a record becomes available.
 
 The [Q9 runtime wrappers](../../lib/q9rt/q9stream.h) use the existing
@@ -230,14 +259,15 @@ changes can be deployed by replacing `/dd/MODULES/netip` alone.
 
 The ticket interface supports outgoing IPv4 connections. The same engine
 serves incoming and outgoing socket paths. It remains experimental with
-one outstanding segment per stream, predictable initial sequence numbers,
-no out-of-order queue and no congestion window growth.
+predictable initial sequence numbers and no selective acknowledgments.
 
 **Test coverage**
 
 * `sh manager/tests/run_shared_io_tests.sh` exercises small peer windows,
   delayed and partial ACKs, persist probes, sequence rollover, stale
-  handles, resets, retransmission and simultaneous connections. With
+  handles, resets, retransmission and simultaneous connections. The
+  reorder test delivers 64 windows of four segments each in reverse
+  order, then checks all 112,640 bytes without retransmission. With
   libslirp 4.9 or later available via pkg-config, the suite also runs
   two 65,539-byte binary echoes through a virtual Ethernet interface
   and a loopback-only listener while dropping one data segment. Two
@@ -299,6 +329,116 @@ on Wi-Fi. The effective IPv4 transmit MTU is 480 bytes. The route listing
 shows the connected subnet and optional default gateway. This subset
 does not supply general BSD datagram sockets. The paired echo program
 uses Q9 paths directly. See the [RAM test procedure](../../kernel/ports/arm32/README.md#test-tcp-sockets-in-ram).
+
+### Network statistics and recovery
+
+Run `netstat -s` to read address-free counters. The Q9-Tools command
+uses `getnetstats` when the runtime provides it. SOCKMAN accepts
+`Q9_SS_NETSTATS` on a control socket and returns a versioned 32-byte
+snapshot. A second read, `Q9_SS_TCPSTATS`, breaks retries down into
+SYN, data and FIN timeouts, replies to duplicate SYNs or FINs, and
+fast recovery. Persist probes are counted separately. The two samples
+can differ slightly when packets arrive between reads. NETIP owns the counters. Existing socket status codes and the
+kernel's validated status buffer size stay unchanged.
+
+| Field | Meaning |
+| --- | --- |
+| Frames | Driver frames received and successfully submitted since NETIP started |
+| Bytes/sec | Frame bytes including link headers over the last completed sample of at least one second |
+| TCP, UDP | Occupied TCP stream slots and bound UDP paths |
+| TIME_WAIT | Compact records for recently closed connections |
+| TCP retransmits | Retransmission attempts, including handshake and close retries, excluding persist probes |
+| Drops | Driver I/O failures, invalid TCP lengths or checksums, full UDP queues and passive TCP capacity refusals |
+| Recoveries | Successful DHCP acquisitions after the first lease, excluding normal renewals |
+
+Totals wrap at 32 bits and survive media recovery. Drops count local
+events visible to the stack. They cannot measure all losses on the wire.
+A driver that reports a connected link at startup gets a periodic status
+check even during idle periods. On link loss or a changed renewal address,
+netd reacquires a lease and retires the old endpoints. Applications must
+reconnect. The SSH supervisor reopens its listener automatically.
+
+Run the following test on an idle, paired board with a writable
+`/dd/scripts`. It copies random bytes both ways, checks the contents,
+removes the disposable file, runs simultaneous commands and checks ping.
+Reported KiB/s includes SSH negotiation and file I/O. The optional
+`--block 4096` selects smaller SFTP requests for comparison.
+
+```sh
+python3 tools/image/tests/ssh_stress.py --discover "$NIC" --kib 256 --rounds 2 --pairs 8
+```
+
+### BSD TCP and HTTP
+
+For parameter-block applications, add `lib/q9rt/paramblock/SPF/BSD` to
+the header search path and link `lib/q9rt/paramblock/sockets.c` and
+`resolver.c` with q9rt. The existing SPF include paths also work. See
+[the guest example](../../manager/network/tests/bsd_program.c). No board
+registers or radio operations are exposed in the C API.
+
+- `socket(AF_INET, SOCK_STREAM, 0)`, `connect`, `bind`, `listen`, `accept`,
+  `send`, `recv`, `shutdown(fd, SHUT_WR)` and `close` use ordinary Q9 paths.
+  Listen ports range from 1024 through 49151. Handle partial transfers.
+  A receive result of zero indicates EOF. Use write shutdown to drain
+  queued output before closing. Failures return -1 and set Q9 errno.
+- `socket(AF_INET, SOCK_DGRAM, 0)` supports IPv4 unicast with `sendto`,
+  `recvfrom`, optional `bind` and `select`. An explicit bind accepts the
+  local address or INADDR_ANY and ports 1024 through 49151, or zero for
+  automatic allocation. The first successful send also binds an unused
+  port if needed. Four paths can each queue two datagrams up to 452 bytes.
+  Full queues drop new arrivals. A short read discards the remainder of
+  that datagram. A zero-length datagram is valid. Connected UDP and
+  multicast are unsupported. Bind INADDR_BROADCAST explicitly to receive
+  limited broadcasts from the local subnet only. An ordinary INADDR_ANY
+  bind continues to receive unicast traffic only. Send success indicates local acceptance.
+  The application must handle packet loss. `netcheck HOST` exercises this
+  API before testing the TCP peer and the image checksum.
+- `select` polls socket paths using `Q9_SS_POLL`. Listener readability
+  means that accept can take a connection. Stream readability includes
+  EOF. Exceptional readiness reports a failed stream. The timeout uses
+  Q9 clock ticks. `MSG_DONTWAIT` enables per-call nonblocking transfers.
+- `gethostbyname` accepts dotted IPv4 or asks netd for one IPv4 address.
+  The shared resolver handles aliases and caching. The next lookup
+  replaces the static result. IPv6, search lists and TCP fallback for
+  truncated DNS replies remain unsupported.
+- `wget [-O newfile] http://host[:port]/path` streams a 200 response to
+  an exclusively created file. `-O -` writes to standard output. It reads
+  content lengths, simple chunked bodies and close-delimited responses.
+  Header fields and trailers share a 16 KiB budget. Long values for
+  unrelated fields are streamed past. Framing fields must fit 1,023 bytes.
+  Redirects, compression and chunk extensions are unsupported.
+  An optional wolfSSL build adds `https://` with TLS 1.2 and 1.3, SNI,
+  hostname and certificate verification. It requires a working entropy
+  device and UTC clock. See the [Zero build instructions](../../kernel/ports/arm32/README.md#verified-https).
+  HTTP does not authenticate the source. Use SSH for system updates.
+  Failed downloads attempt to remove the partial file.
+
+### Synchronize UTC with SNTP
+
+Run `sntp` as the system user for one IPv4 time sample from
+`time.google.com`, or `sntp HOST` to use a local server for one request.
+The command uses the shared BSD resolver and UDP socket API on port 123.
+The server must reply within three seconds of sending the request.
+DNS resolution runs before this timeout. A successful sample sets UTC
+through the privileged Q9 time service, which also writes the RTC on
+ports that have one. Run `date` to check the result.
+
+`sntp enable` appends the CR-terminated line `sntp &` to `/dd/startup`.
+`sntp disable` removes that exact line. The command verifies the staged
+and published script and saves the previous version as `startup.old`.
+The startup editor accepts CR-terminated scripts up to 16 KiB including
+the added line. The background command exits after one attempt. If it
+fails or the network was unavailable at boot, run `sntp` again.
+
+SNTP is unauthenticated. The client checks source address and port,
+version, mode, leap status, stratum, echoed request timestamp, server
+processing time and timestamp order. It uses server transmit time plus
+half the estimated network delay, rounded to whole seconds. It accepts
+2024 through 2099, including the 2036 NTP rollover. When the current
+clock already reads 2024 or later, it refuses corrections over five
+minutes. A false time during initial setup can affect TLS certificate
+validation. Use a trusted network and verify UTC independently when
+needed. This is a boot-time clock setting, with no periodic drift control.
 
 ### Paired terminal service
 
@@ -410,8 +550,8 @@ confidentiality, peer authentication or guaranteed delivery.
    for five minutes on TCP and UDP port 9000. The address filter does not
    authenticate clients. Use only a shareable, credential-free package.
 3. At the shell of a build with the new command, run
-   `netcheck HOST` using a numeric IPv4 address or a name with a direct
-   DNS A record. The argument is visible on the console. Do not include
+   `netcheck HOST` using a numeric IPv4 address or a name resolving to an
+   IPv4 address. The argument is visible on the console. Do not include
    secrets or record the session. The command checks UDP and TCP, then
    requests image ranges and computes CRC32 incrementally. It discards
    each range. No command in this test installs, writes or executes an image.
@@ -582,8 +722,8 @@ station profile and the existing network base, boot the serial image built
 with `Q9_RAM_SOCKETS=1` and `Q9_NETCHECK_SERIAL=1`. Run `socksetup` as
 the system user. It checks the loaded module sequence against the SD
 base, accepting the exact six-module PKMAN insertion on legacy cards.
-It installs netip, sockman and sock under MODULES and ifconfig, netstat
-and tcpecho under CMDS before replacing q9boot. Each changed file is
+It installs netip, sockman and sock under MODULES and ifconfig, netstat,
+tcpecho, ping, netcheck and wget under CMDS before replacing q9boot. Each changed file is
 staged, read back, renamed and checked again. Changed primaries get an
 .old backup. A repeat with identical files leaves the backups alone.
 Publication is per file. A power failure can leave a mix of editions.
@@ -597,8 +737,7 @@ pseudo-terminal. The remote shell runs with **system privileges**.
 Only start this on a trusted development network. Run `q9ssh` locally
 for one connection. The command exits after the session. Rerun it
 for another shell or one upload, or run `q9ssh daemon &` for up to two
-simultaneous sessions on TCP port 2222. The shell accepts no remote exec
-requests. The server verifies the username `q9` and one public key.
+simultaneous sessions on TCP port 2222. The server verifies the username `q9` and one public key.
 There is no password login, forwarding or general file browsing. The existing lab q9term protocol remains unencrypted.
 
 Autostart is opt-in. On a provisioned development system, use
@@ -626,6 +765,26 @@ the card, and replace both identities after any suspected exposure.
 Remove sshuser.bin to disable new sessions. End an active session
 separately. The keys and the Wi-Fi profile serve different purposes.
 
+The Mac can discover an idle SSH daemon on a selected LAN interface.
+Use the interface that reaches the Zero. For example, with the interface
+name in `NIC`, run these commands from Q9-OS.
+
+```sh
+python3 tools/image/q9ssh.py --discover "$NIC" --check
+python3 tools/image/q9ssh.py --discover "$NIC"
+```
+
+The helper sends a 24-byte limited broadcast to UDP 2222. A waiting
+daemon worker echoes a fresh 16-byte nonce with the reply marker. It
+returns no hostname, keys or device identifier. Any host on that subnet
+can learn that a Q9 SSH daemon is waiting. One-shot sessions do not
+participate. Discovery reserves one UDP socket while a worker waits.
+The reply supplies an address only. OpenSSH must verify the existing
+host key before a shell, upload or reboot. Multiple responding addresses
+in a discovery round cause an error. Use the manual prompt on networks
+with client isolation, blocked broadcasts or multiple Q9 daemons.
+Discovery runs afresh on each invocation and does not store addresses.
+
 The local helper runs the installed OpenSSH clients. Enter the Zero's
 address at its hidden prompt. Use `exit` to finish a shell. For example,
 from Q9-OS with the daemon running, use the following commands.
@@ -634,6 +793,12 @@ from Q9-OS with the daemon running, use the following commands.
 python3 tools/image/q9ssh.py
 python3 tools/image/q9ssh.py --send kernel/ports/arm32/build/resident/netip.mod --reboot
 ```
+
+The Mac helper uses one outstanding 16 KiB SFTP request and lets TCP
+control the transfer rate. When upgrading a Zero using the older radio
+driver, update both `wifipi` and `netip` and reboot before testing sustained
+uploads. For --send the receiver compares each complete file before publishing.
+Repeating an identical upload checks the file without replacing the backup.
 
 Repeat `--send` to install multiple files sequentially. Each successful
 installation stands even if a later upload fails. A failed upload stops
@@ -645,17 +810,108 @@ To test optional startup on disposable QEMU media, set `Q9_TEST_SSH_DIR`
 to the absolute build directory containing q9ssh.mod, rng.mod and bcmrng.mod
 before running `kernel/ports/arm32/test_wifi_sd.py`. No identity is required.
 
-The upload protocol implements only the sequential SFTP v3 writes used
-by modern scp. Use a bare destination name. The receiver maps names to
+For general file copies, use an explicit remote filename and an existing
+parent directory. For example, from the Mac run
+
+```sh
+python3 tools/image/q9ssh.py --discover "$NIC" --put demo /dd/scripts/demo
+python3 tools/image/q9ssh.py --discover "$NIC" --get /dd/scripts/demo demo.copy
+```
+
+The helper runs modern OpenSSH scp over the wolfSSH connection. Q9
+implements the SFTP v3 requests for one regular file per connection.
+Use lowercase directory prefixes `/dd/scripts/`, `/dd/games/`,
+`/dd/files/` or `/dd/cmds/`. The service does not create directories.
+Paths are under 128 bytes. Each component can contain up to 63 ASCII
+letters, digits, underscores, hyphens or dots, with no leading or trailing
+dot. Remote globbing, recursive copies, legacy scp -O and metadata
+preservation are unsupported. Copies preserve bytes, including CR endings.
+
+Use a new destination on either end. The Mac publishes downloads by hard
+linking a completed private file in the destination filesystem. The Zero
+streams data to a temporary file in the target directory and renames it
+on successful close after checking the size. A broken session discards
+the partial file. Power loss may leave a reserved `q9scp0.tmp` or
+`q9scp1.tmp` for local cleanup after stopping the service. Regular data
+uses 32-bit file offsets. A new command goes directly under `/dd/cmds/`
+and must be a single valid program module of at most 1 MiB whose embedded
+name matches the destination. Installer targets remain reserved.
+The file namespace excludes SYS, MODULES and the boot directory root.
+These safeguards prevent accidental copies. The authenticated shell
+still has administrative access.
+
+For verified updates, `--send` uses a bare destination name. The receiver maps names to
 fixed paths in `manager/network/paramblock/net_install.h`, validates the
 module sequence, type, embedded names and checksums, and compares the
-staged and published bytes against the authenticated upload. Network
-updates can only replace existing valid files. A bootfile must match
+staged and published bytes against the authenticated upload. The receiver
+allows initial creation of the validated `sntp` command on older cards.
+All other targets must already exist and pass validation. A bootfile must match
 the installed module layout exactly. The transfer limit is 1 MiB.
 A changed resident service or bootfile needs a reboot to take effect.
 The update channel authenticates the admin. It does not establish
 independent publisher signatures or protect against an authorized
 administrator installing an older version.
+
+#### Remote commands and incremental deployment
+
+Use the same pinned identity and discovery interface as the shell. Put
+`--exec` last. The SSH exec request carries one Q9 program name and a
+parameter string. These commands run on the Zero and return the program's
+low eight exit-status bits to the local caller.
+
+```sh
+python3 tools/image/q9ssh.py --discover "$NIC" --exec mdir
+python3 tools/image/q9ssh.py --discover "$NIC" --exec mfree
+python3 tools/image/q9ssh.py --discover "$NIC" --exec netstat -r -n
+```
+
+The service uses the same PKMAN terminal and Q9 fork/load path as the
+interactive service. Output and diagnostics share a stream. Use an
+interactive shell for input, shell built-ins, redirection and pipelines.
+The exec request allows up to 511 printable ASCII bytes and rejects
+shell operators. Access is still system-level. Keep secrets out of
+command arguments.
+
+Use `--sync LOCAL REMOTE` for each selected file. The preview reads only
+the remote inventory. An ordinary destination needs an existing parent
+and the same filename rules as `--put`. A bare installer name uses
+the same validation and recovery path as `--send`.
+
+```sh
+python3 tools/image/q9ssh.py --discover "$NIC" --dry-run --sync demo /dd/scripts/demo
+python3 tools/image/q9ssh.py --discover "$NIC" --sync demo /dd/scripts/demo
+python3 tools/image/q9ssh.py --discover "$NIC" --sync build/netip.mod netip --reboot
+```
+
+To build and deploy selected Zero components together, set `Q9_TOOLS_ROOT`
+to the absolute Q9-Tools source directory. SSH builds require the local
+wolfSSH and wolfSSL paths below. Select `wget` only with `Q9_TLS_ROOTS`
+and `Q9_WOLFSSL` configured. The temporary build excludes the bootfile.
+
+```sh
+python3 tools/image/ddsync.py zero --discover "$NIC" --dry-run ping netip wifipi
+python3 tools/image/ddsync.py zero --discover "$NIC" --reboot ping netip wifipi
+```
+
+The reserved SSH exec operation `q9sum` returns the disk SHA-256 or 64
+dashes for a missing file. The final flag is `-` for data or an unloaded
+module, `L` for a matching linked module, `S` for a different resident
+image and `B` for a bootfile. The service releases only its own inspection
+link. Unloaded commands load from disk on the next invocation. No running
+process is replaced. With sync, `--reboot` requests one restart for a
+changed bootfile or resident module, or a previously staged module.
+After reconnecting, the helper authenticates and checks the results again.
+An unchanged bootfile cannot establish which bootfile started the system.
+Use a standalone `--reboot` if a prior bootfile update still needs activation.
+
+For ordinary sync writes the SFTP path contains the old and desired hashes
+after a reserved `/sync/` prefix. The worker checks the staged contents
+and rechecks the current destination before renaming. The old file is
+temporarily held as `q9scp0.bak` or `q9scp1.bak` in the same directory.
+After an interrupted rename inspect that file for recovery before cleanup.
+Successful ordinary sync removes the temporary backup. Serialize writers.
+A batch stops at the first failure and keeps completed updates. Only
+inventory queries retry automatically after an SSH disconnect.
 
 For a private test build, point Q9_WOLFSSL and Q9_WOLFSSH at separate
 clean upstream checkouts of wolfSSL v5.9.4-stable and wolfSSH

@@ -9,7 +9,7 @@ static int receive(struct q9_net_service *s,uint8_t *f,unsigned cap)
     if((unsigned)n>cap) return -1;
     s->read_errors=0;
     if(n<14) return 0;
-    s->rx++;
+    s->rx++;s->stats.rx++;s->stats.rx_bytes+=n;
     if(memcmp(f,s->mac,6) && memcmp(f,broadcast,6)) return 0;
     return n;
 }
@@ -57,6 +57,12 @@ static int unicast(uint32_t v)
 {
     return (v>>24) && (v>>24)!=127 && (v>>28)<14;
 }
+static void invalidate_dns(struct q9_net_service *s)
+{
+    memset(s->cache,0,sizeof s->cache);
+    s->cache_next=0;
+    s->dns_generation++;
+}
 static int dhcp_reply(struct q9_net_service *s,const uint8_t *f,unsigned n,int request)
 {
     const uint8_t *udp=udp_input(f,n,67,68);
@@ -65,8 +71,9 @@ static int dhcp_reply(struct q9_net_service *s,const uint8_t *f,unsigned n,int r
     const uint8_t *d=udp+8;
     if(d[0]!=2 || d[1]!=1 || d[2]!=6 || rd32(d+4)!=s->xid ||
        memcmp(d+28,s->mac,6) || rd32(d+236)!=0x63825363) return 0;
-    uint32_t address=rd32(d+16),server=0,mask=0,router=0,dns=0,lease=0,t1=0,t2=0;
-    unsigned type=0,ended=0;
+    uint32_t address=rd32(d+16),server=0,mask=0,router=0,lease=0,t1=0,t2=0;
+    uint32_t dns[Q9_DNS_SERVERS]={0};
+    unsigned type=0,ended=0,servers=0;
     for(unsigned i=240;i<len-8;) {
         unsigned opt=d[i++];
         if(opt==255) { ended=1;break; }
@@ -78,7 +85,15 @@ static int dhcp_reply(struct q9_net_service *s,const uint8_t *f,unsigned n,int r
         if(opt==54 && count==4) server=rd32(d+i);
         if(opt==1 && count==4) mask=rd32(d+i);
         if(opt==3 && count>=4 && !(count&3)) router=rd32(d+i);
-        if(opt==6 && count>=4 && !(count&3)) dns=rd32(d+i);
+        if(opt==6 && !(count&3)) {
+            for(unsigned j=0;j<count && servers<Q9_DNS_SERVERS;j+=4) {
+                uint32_t ip=rd32(d+i+j);
+                if(!unicast(ip) || ip==address) continue;
+                unsigned k=0;
+                while(k<servers && dns[k]!=ip) k++;
+                if(k==servers) dns[servers++]=ip;
+            }
+        }
         if(opt==51 && count==4) lease=rd32(d+i);
         if(opt==58 && count==4) t1=rd32(d+i);
         if(opt==59 && count==4) t2=rd32(d+i);
@@ -87,7 +102,7 @@ static int dhcp_reply(struct q9_net_service *s,const uint8_t *f,unsigned n,int r
     if(!ended || !unicast(server) || (request && request!=3 && server!=s->server)) return 0;
     if(request && type==6) return -2;
     if(type!=(request?5U:2U) || !unicast(address) ||
-       (request && (address!=s->iface.address || !lease))) return 0;
+       (request && !lease)) return 0;
     if(mask && (~mask&(~mask+1U))) return 0;
     if(request) {
         /* Some servers omit unchanged configuration at renewal. */
@@ -96,16 +111,27 @@ static int dhcp_reply(struct q9_net_service *s,const uint8_t *f,unsigned n,int r
             if(!router) router=s->iface.gateway;
         }
         if(!mask) return 0;
+        /* Never keep using an old address after the server changes it.
+         * Reacquire through netd so paths and cached routes are reset. */
+        if(address!=s->iface.address) return request>=2?-5:0;
         unsigned prefix=0;
         for(uint32_t bit=0x80000000;bit && (mask&bit);bit>>=1) prefix++;
         if(request>=2 && (prefix!=s->iface.prefix || router!=s->iface.gateway)) {
             q9_tcp_disconnect(s);
+            invalidate_dns(s);
             s->phase=IDLE;
             s->result=-3;
         }
         s->iface.prefix=prefix;
         s->iface.gateway=router;
-        if(unicast(dns)) s->dns=dns;
+        if(servers && memcmp(s->dns,dns,sizeof dns)) {
+            memcpy(s->dns,dns,sizeof dns);
+            invalidate_dns(s);
+        }
+        if(request==1) {
+            if(s->stats.had_lease) s->stats.recoveries++;
+            s->stats.had_lease=1;
+        }
         s->lease=lease;
         s->clock=s->millis();
         s->age=s->renewing=0;
@@ -147,7 +173,7 @@ static int echo(struct q9_net_service *s,unsigned seq)
 {
     uint8_t f[60]={0},*p=f+34;
     ethernet(f,s->peer,s->mac,0x800);
-    ip_header(f+14,36,1,s->iface.address,s->iface.gateway);
+    ip_header(f+14,36,1,s->iface.address,s->target);
     p[0]=8;wr16(p+4,s->xid);wr16(p+6,seq);
     wr32(p+8,s->xid);wr32(p+12,~s->xid);
     wr16(p+2,checksum(p,16,0));
@@ -156,7 +182,7 @@ static int echo(struct q9_net_service *s,unsigned seq)
 static int echoed(struct q9_net_service *s,const uint8_t *f,unsigned n,unsigned seq)
 {
     unsigned h=ipv4(f,n,1);
-    if(!h || rd16(f+16)!=h+16 || rd32(f+26)!=s->iface.gateway ||
+    if(!h || rd16(f+16)!=h+16 || rd32(f+26)!=s->target ||
        rd32(f+30)!=s->iface.address || memcmp(f+6,s->peer,6)) return 0;
     const uint8_t *p=f+14+h;
     return !rd16(p) && !checksum(p,16,0) && rd16(p+4)==(s->xid&65535) &&
@@ -167,7 +193,9 @@ static void offline(struct q9_net_service *s,int result)
     q9_tcp_disconnect(s);
     s->phase=OFFLINE;
     s->iface.link_up=0;
-    s->iface.address=s->iface.gateway=s->dns=s->lease=0;
+    s->iface.address=s->iface.gateway=s->lease=0;
+    memset(s->dns,0,sizeof s->dns);
+    invalidate_dns(s);
     s->result=result;
 }
 void q9_net_start(struct q9_net_service *s)
@@ -176,10 +204,15 @@ void q9_net_start(struct q9_net_service *s)
     /* No endpoint from a previous lease survives a restart. Keep the
      * handle generation so stale descriptors cannot alias new streams. */
     memset(s->streams,0,sizeof s->streams);
+    memset(s->udp,0,sizeof s->udp);
     s->iface=(struct q9_net_interface){.id=1,.link_up=1};
     s->xid=s->millis()^rd32(s->mac+2)^0x51394e54U;
+    s->stats.sample=s->millis();
+    s->stats.rx_bytes=s->stats.tx_bytes=s->stats.rx_rate=s->stats.tx_rate=0;
     s->read_errors=s->write_errors=0;
-    s->tx=s->rx=s->dns=s->lease=s->rtt=s->attempts=s->renewing=0;
+    memset(s->dns,0,sizeof s->dns);
+    invalidate_dns(s);
+    s->tx=s->rx=s->lease=s->rtt=s->attempts=s->renewing=0;
     s->sequence=0;
     s->phase=DISCOVER;
     s->result=0;
@@ -201,22 +234,123 @@ static int resolve(struct q9_net_service *s,uint32_t dst)
 }
 int q9_net_ping(struct q9_net_service *s)
 {
-    int rc=resolve(s,s->iface.gateway);
+    return q9_net_echo(s,s->iface.gateway);
+}
+int q9_net_echo(struct q9_net_service *s,uint32_t dst)
+{
+    int rc=resolve(s,dst);
     if(!rc) s->after_arp=ECHO;
     return rc;
 }
 int q9_net_udp_query(struct q9_net_service *s,uint32_t dst,uint16_t port,
                      const void *data,unsigned n)
 {
-    if(!port || n>sizeof s->data || (!data && n)) return -3;
+    if(!port || n>Q9_NET_CAP || (!data && n)) return -3;
     int rc=resolve(s,dst);
     if(rc) return rc;
     s->after_arp=DATAGRAM;
+    s->reply_limit=Q9_NET_CAP;
     s->remote_port=port;
     s->local_port=49152+((++s->sequence+s->xid)&16383);
     if(n) memcpy(s->data,data,n);
     s->length=n;
     return 0;
+}
+/* Keep bound ports disjoint from the ephemeral DNS/query range. */
+static struct q9_udp_path *udp_path(struct q9_net_service *s,unsigned owner)
+{
+    for(unsigned i=0;i<Q9_UDP_SLOTS;i++) if(s->udp[i].owner==owner) return s->udp+i;
+    return NULL;
+}
+void q9_udp_close(struct q9_net_service *s,unsigned owner)
+{
+    struct q9_udp_path *p=udp_path(s,owner);
+    if(p) memset(p,0,sizeof *p);
+}
+static int port_used(struct q9_net_service *s,unsigned port)
+{
+    for(unsigned i=0;i<Q9_UDP_SLOTS;i++) if(s->udp[i].port==port) return 1;
+    return 0;
+}
+int q9_udp_bind(struct q9_net_service *s,unsigned owner,uint32_t addr,unsigned port)
+{
+    if(!owner || !s->lease || (addr && addr!=UINT32_MAX && addr!=s->iface.address) || udp_path(s,owner) ||
+       (port && port<1024) || port>=49152) return Q9_STREAM_BAD;
+    struct q9_udp_path *p=udp_path(s,0);
+    if(!p || (port && port_used(s,port))) return Q9_STREAM_FULL;
+    if(!port) {
+        port=32768+((s->xid+(++s->sequence))&16383U);
+        while(port_used(s,port)) port=32768+((port+1)&16383U);
+    }
+    p->owner=owner;p->port=port;p->broadcast_only=addr==UINT32_MAX;
+    return 0;
+}
+int q9_udp_sending(const struct q9_net_service *s)
+{
+    return s->phase==UDP_SEND || (s->phase==RESOLVE && s->after_arp==UDP_SEND);
+}
+int q9_udp_send(struct q9_net_service *s,unsigned owner,uint32_t dst,unsigned port,
+                const void *data,unsigned n)
+{
+    if(!port || port>65535 || n>Q9_NET_CAP || (!data && n)) return Q9_STREAM_BAD;
+    if(!s->lease) return Q9_STREAM_ROUTE;
+    if(s->phase!=IDLE) return Q9_STREAM_AGAIN;
+    struct q9_udp_path *p=udp_path(s,owner);
+    if(resolve(s,dst)) return Q9_STREAM_ROUTE;
+    if(!p) {
+        int rc=q9_udp_bind(s,owner,0,0);
+        if(rc) { s->phase=IDLE;return rc; }
+        p=udp_path(s,owner);
+    }
+    s->after_arp=UDP_SEND;
+    s->local_port=p->port;s->remote_port=port;
+    s->length=n;
+    if(n) memcpy(s->data,data,n);
+    return (int)n;
+}
+int q9_udp_poll(struct q9_net_service *s,unsigned owner)
+{
+    struct q9_udp_path *p=udp_path(s,owner);
+    return (p && p->count?Q9_SOCK_READABLE:0) |
+           (s->phase==IDLE && (p || udp_path(s,0))?Q9_SOCK_WRITABLE:0);
+}
+int q9_udp_recv(struct q9_net_service *s,unsigned owner,struct q9_udp_packet *out)
+{
+    struct q9_udp_path *p=udp_path(s,owner);
+    if(!p || !p->count) return Q9_STREAM_AGAIN;
+    *out=p->queue[p->head];
+    p->head=(p->head+1)%Q9_UDP_DEPTH;
+    p->count--;
+    return out->size;
+}
+static void udp_deliver(struct q9_net_service *s,const uint8_t *f,unsigned n)
+{
+    unsigned h=ipv4(f,n,17);
+    if(!h || !unicast(rd32(f+26))) return;
+    /* Only explicit INADDR_BROADCAST binds receive local broadcasts. */
+    uint32_t src=rd32(f+26),dst=rd32(f+30);
+    int local=dst==UINT32_MAX;
+    if(local) {
+        if(!s->iface.prefix || s->iface.prefix>30 || memcmp(f,broadcast,6) ||
+           src==s->iface.address || (f[6]&1)) return;
+        uint32_t hosts=UINT32_MAX>>s->iface.prefix;
+        if(((src^s->iface.address)&~hosts) || !(src&hosts) || (src&hosts)==hosts) return;
+    } else if(dst!=s->iface.address || memcmp(f,s->mac,6)) return;
+    const uint8_t *u=f+14+h;
+    unsigned port=rd16(u+2);
+    if(!rd16(u) || !udp_input(f,n,rd16(u),port)) return;
+    unsigned len=rd16(u+4)-8;
+    if(len>Q9_NET_CAP) return;
+    for(unsigned i=0;i<Q9_UDP_SLOTS;i++) {
+        struct q9_udp_path *p=s->udp+i;
+        if(!p->owner || p->broadcast_only!=local || p->port!=port) continue;
+        if(p->count==Q9_UDP_DEPTH) { s->stats.drops++;return; }
+        struct q9_udp_packet *d=&p->queue[(p->head+p->count)%Q9_UDP_DEPTH];
+        d->from=rd32(f+26);d->port=rd16(u);d->size=len;
+        memcpy(d->bytes,u+8,len);
+        p->count++;
+        return;
+    }
 }
 static int open_tcp(struct q9_net_service *s,struct q9_tcp *t,uint32_t dst,
                     uint16_t port,uint32_t isn)
@@ -295,7 +429,7 @@ static int datagram_reply(struct q9_net_service *s,const uint8_t *f,unsigned n)
     if(!udp || !rd16(udp+6) || rd32(f+26)!=s->target || rd32(f+30)!=s->iface.address ||
        memcmp(f,s->mac,6) || memcmp(f+6,s->peer,6)) return 0;
     unsigned len=rd16(udp+4)-8;
-    if(len>sizeof s->data) return 0;
+    if(len>s->reply_limit || len>sizeof s->data) return 0;
     memcpy(s->data,udp+8,len);
     s->length=len;
     return 1;
@@ -304,6 +438,20 @@ static int datagram_reply(struct q9_net_service *s,const uint8_t *f,unsigned n)
 /* Track seconds incrementally across millisecond timer wraps. */
 static int maintain(struct q9_net_service *s,uint32_t now)
 {
+    uint32_t ms=now-s->stats.sample;
+    if(ms>=1000) {
+        s->stats.rx_rate=(uint32_t)((uint64_t)s->stats.rx_bytes*1000/ms);
+        s->stats.tx_rate=(uint32_t)((uint64_t)s->stats.tx_bytes*1000/ms);
+        s->stats.rx_bytes=s->stats.tx_bytes=0;
+        s->stats.sample=now;
+        if(s->lease && s->stats.monitor_link && q9a_driver_call(&s->dev,Q9D_CONNECTED,0,0)==0)
+            return -1;
+    }
+    /* Retire entries even on an idle LAN, before the millisecond clock wraps. */
+    for(unsigned i=0;i<Q9_DNS_CACHE;i++) {
+        struct q9_dns_record *r=&s->cache[i];
+        if(r->lifetime && now-r->started>=r->lifetime) r->lifetime=0;
+    }
     if(!s->lease || s->lease==UINT32_MAX) return 0;
     uint32_t elapsed=(now-s->clock)/1000;
     s->clock+=elapsed*1000;
@@ -326,6 +474,11 @@ void q9_net_step(struct q9_net_service *s)
     int rc=maintain(s,now);
     if(rc) { offline(s,rc);return; }
     if(s->lease && q9_tcp_poll(s,now)) { offline(s,-1);return; }
+    if(s->phase==UDP_SEND) {
+        /* Only ARP is retried. A queued datagram goes on the wire once. */
+        if(datagram(s)) { offline(s,-1);return; }
+        s->phase=IDLE;s->result=0;
+    }
     if(s->phase!=IDLE && s->phase!=STREAM) {
         int dhcp=s->phase==DISCOVER || s->phase==REQUEST;
         unsigned wait=dhcp?2500U:1200U;
@@ -361,6 +514,7 @@ void q9_net_step(struct q9_net_service *s)
             }
         }
         if(!s->lease) continue;
+        if(n>=42 && f[23]==17 && rd16(f+12)==0x800) udp_deliver(s,f,n);
         rc=arp_reply(s,f,n);
         if(rc<0) { offline(s,rc);return; }
         if(rc && s->phase==RESOLVE && s->attempts) {

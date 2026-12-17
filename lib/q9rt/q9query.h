@@ -6,8 +6,8 @@
 /* Synchronous parameter-block client. DNS returns a numeric address,
  * UDP/TCP return bytes in the same buffer. A UDP request must be safe
  * to repeat. TCP expects a short reply followed by a peer FIN. */
-static inline int q9_query(unsigned kind,uint32_t *address,uint16_t port,
-                           void *buffer,unsigned length,unsigned capacity)
+static inline int q9_query_ex(unsigned kind,uint32_t *address,uint16_t port,
+                           void *buffer,unsigned length,unsigned capacity,uint32_t *rtt)
 {
     if(!address || (!buffer && capacity) || length>capacity || length>Q9_NET_CAP)
         return -Q9_ERR_PARAM;
@@ -28,10 +28,17 @@ static inline int q9_query(unsigned kind,uint32_t *address,uint16_t port,
             unsigned n=q9_getle16(b,Q9_NET_LENGTH);
             if(n>capacity || n>Q9_NET_CAP) return -Q9_ERR_FULL;
             for(unsigned j=0;j<n;j++) data[j]=b[Q9_NET_DATA+j];
+            if(rtt) *rtt=q9_getle32(b,Q9_NET_RTT);
             *address=q9_getle32(b,Q9_NET_ADDRESS);
             return (int)n;
         }
         if(state!=Q9_PING_PENDING || q9_sleep(2)<0) break;
     }
     return -Q9_ERR_NOTRDY;
+}
+
+static inline int q9_query(unsigned kind,uint32_t *address,uint16_t port,
+                           void *buffer,unsigned length,unsigned capacity)
+{
+    return q9_query_ex(kind,address,port,buffer,length,capacity,0);
 }

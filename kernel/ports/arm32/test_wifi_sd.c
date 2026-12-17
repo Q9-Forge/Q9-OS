@@ -62,11 +62,23 @@ static int test_server(const uint8_t *f,unsigned n)
     ethernet(r,f+6,peer,0x800);
     wr16(out,rd16(in+2));wr16(out+2,rd16(in));
     if(proto==6) {
-        PEER_CHECK(len>=20 && (rd16(in+2)==9000 || rd16(in+2)==9001));
+        PEER_CHECK(len>=20 && (rd16(in+2)==80 || rd16(in+2)==9000 || rd16(in+2)==9001));
         uint32_t seq=rd32(in+4);
         out[12]=0x50;out[13]=TCP_ACK;wr16(out+14,1024);
         if(in[13]&TCP_SYN) {
             wr32(out+4,30);wr32(out+8,seq+1);out[13]|=TCP_SYN;len=20;
+        } else if(rd16(in+2)==80) {
+            if((in[13]&TCP_RST) || (len==20 && !(in[13]&TCP_FIN))) return 0;
+            wr32(out+4,rd32(in+8));
+            wr32(out+8,seq+len-20+(in[13]&TCP_FIN));
+            if(!(in[13]&TCP_FIN)) {
+                static const char request[]="GET /file HTTP/1.0\r\nHost: peer.test\r\n";
+                static const char response[]="HTTP/1.0 200 OK\r\nContent-Length: 5\r\n\r\nA\0B\r\n";
+                PEER_CHECK(len>=20+sizeof request-1 && !memcmp(in+20,request,sizeof request-1));
+                len=20+sizeof response-1;
+                memcpy(out+20,response,sizeof response-1);
+                out[13]|=TCP_FIN;
+            }
         } else if(rd16(in+2)==9001) {
             if((in[13]&TCP_RST) || (len==20 && !(in[13]&TCP_FIN))) return 0;
             PEER_CHECK(len<=20+Q9_TCP_MSS);
@@ -82,13 +94,28 @@ static int test_server(const uint8_t *f,unsigned n)
             wr32(out+4,31);wr32(out+8,seq+8);out[13]|=TCP_FIN;
             memcpy(out+20,"Q9READY1",8);
         }
+    } else if(rd16(in+2)==123) {
+        PEER_CHECK(len==56 && in[8]==0x23);
+        out[8]=0x24;out[9]=2;
+        memcpy(out+32,in+48,8);
+        wr32(out+40,2208988800U+1767225600U);
+        wr32(out+48,2208988800U+1767225600U);
     } else if(rd16(in+2)==53) {
         PEER_CHECK(len>=24 && len<400);
         memcpy(out+8,in+8,len-8);
         wr16(out+10,0x8180);wr16(out+14,1);
         const uint8_t answer[]={192,12,0,1,0,1,0,0,0,30,0,4,192,0,2,1};
-        memcpy(out+len,answer,sizeof answer);
-        len+=sizeof answer;
+        if(len==36 && !memcmp(in+20,"\005alias\004test",12)) {
+            /* Deliberately answer this name only once to prove caching. */
+            static int asked;
+            if(asked++) return 0;
+            const uint8_t alias[]={192,12,0,5,0,1,0,0,0,60,0,7,4,'n','e','x','t',192,18};
+            memcpy(out+len,alias,sizeof alias);
+            len+=sizeof alias;
+        } else {
+            memcpy(out+len,answer,sizeof answer);
+            len+=sizeof answer;
+        }
     } else if(len==16) {
         PEER_CHECK(!memcmp(in+8,"Q9CHECK1",8));
         memcpy(out+8,"Q9READY1",8);
@@ -128,6 +155,8 @@ int64_t synthetic_station(void *ctx,uint64_t op,uintptr_t a,uintptr_t n)
     extern void Q9X_KPrintf(const char *,...);
     static unsigned drop,down,recovered;
     if(op==Q9D_CONNECTED) return !down;
+    if(op==Q9D_NET_MTU) return 480;
+    if(op==Q9D_NET_RX_BURST) return 1;
     if(op==Q9D_RECONNECT && down) {
         down=0;recovered=1;
         Q9X_KPrintf("PASS synthetic reassociation\n");
@@ -154,6 +183,7 @@ int64_t synthetic_station(void *ctx,uint64_t op,uintptr_t a,uintptr_t n)
         const uint8_t *f=(const void *)a;
         if(n>=54 && rd16(f+12)==0x800 && f[23]==6 && rd16(f+34)==2222) {
             PEER_CHECK((f[47]&(TCP_SYN|TCP_ACK))==(TCP_SYN|TCP_ACK) && rd32(f+42)==301);
+            PEER_CHECK(rd16(f+48)==440);
             if(recovered) Q9X_KPrintf("PASS SSH listener SYN ACK after recovery\n");
             recovered=0;
             return 0;

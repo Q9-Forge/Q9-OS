@@ -7,7 +7,7 @@
 #include "q9k_task.h"
 #include "q9net.h"
 #include "../common/socket.h"
-#include "../common/tcp.h"
+#include "../common/service.h"
 #include "../common/recovery.h"
 #include "q9k_string.h"
 
@@ -150,7 +150,8 @@ static uint32_t exchange(uint8_t *pb,void *context)
         return 0;
     }
 #endif
-    if(query && Q9X_PbGet32(pb,Q9_NET_OP)>=Q9_CONN_OPEN)
+    if(query && Q9X_PbGet32(pb,Q9_NET_OP)>=Q9_CONN_OPEN &&
+       Q9X_PbGet32(pb,Q9_NET_OP)<=Q9_CONN_RELEASE)
         return stream_exchange(pb,caller,id,Q9X_PbGet32(pb,Q9_NET_OP));
 #ifdef Q9_NETCHECK_SERIAL
     /* Out-of-band trust anchor. Never supplied by a network packet. */
@@ -168,7 +169,10 @@ static uint32_t exchange(uint8_t *pb,void *context)
         if(state==Q9_PING_OFFLINE) return Q9_ERR_NOTRDY;
         uint32_t op=query?Q9X_PbGet32(pb,Q9_NET_OP):Q9_GATEWAY;
         unsigned len=query?Q9X_PbGet16(pb,Q9_NET_LENGTH):0;
-        if(query && (!op || op>Q9_RESOLVE || len>Q9_NET_CAP ||
+        if(query && op==Q9_ECHO_HOST) {
+            if(len || !Q9X_PbGet32(pb,Q9_NET_ADDRESS) || Q9X_PbGet16(pb,Q9_NET_PORT))
+                return Q9_ERR_PARAM;
+        } else if(query && (!op || op>Q9_RESOLVE || len>Q9_NET_CAP ||
            (op==Q9_RESOLVE && (!len || len>253)) ||
            (op==Q9_STREAM && (!len || len>Q9_TCP_MSS)) ||
            (op!=Q9_RESOLVE && !Q9X_PbGet16(pb,Q9_NET_PORT)))) return Q9_ERR_PARAM;
@@ -207,7 +211,8 @@ static uint32_t exchange(uint8_t *pb,void *context)
 /* Single-core gate. Path operations only move bounded data and update
  * state. Never poll the NIC or wait for netd from a file manager call. */
 static volatile int polling;
-static uint32_t closing[Q9_TCP_SLOTS],unbinding[Q9_LISTENERS];
+#define Q9_BOUND_SLOTS (Q9_LISTENERS+Q9_UDP_SLOTS)
+static uint32_t closing[Q9_TCP_SLOTS],unbinding[Q9_BOUND_SLOTS];
 
 static int path_call(struct q9_net_job *r)
 {
@@ -216,7 +221,7 @@ static int path_call(struct q9_net_job *r)
 }
 static void drain_closes(void)
 {
-    for(unsigned i=0;i<Q9_TCP_SLOTS+Q9_LISTENERS;i++) {
+    for(unsigned i=0;i<Q9_TCP_SLOTS+Q9_BOUND_SLOTS;i++) {
         uint32_t *entry=i<Q9_TCP_SLOTS?closing+i:unbinding+(i-Q9_TCP_SLOTS);
         uint32_t flags=Q9X_IrqSave();
         uint32_t id=*entry;
@@ -232,14 +237,16 @@ int q9_socket_path(struct q9_net_job *r,void *param)
 {
     uint32_t flags=Q9X_IrqSave();
     int rc=-Q9_ERR_NOTRDY;
-    if(param && !Q9X_ProcessOwns(Q9X_g.sched.current,(uintptr_t)param,sizeof(struct q9_socket_info))) {
+    if(r && r->op==NET_CHECK_PACKET) {
+        rc=param && Q9X_ProcessOwns(Q9X_g.sched.current,(uintptr_t)param,sizeof(struct q9_datagram))?0:-Q9_ERR_PARAM;
+    } else if(param && !Q9X_ProcessOwns(Q9X_g.sched.current,(uintptr_t)param,sizeof(struct q9_socket_info))) {
         rc=-Q9_ERR_PARAM;
     } else if(!r) {
         rc=param?0:-Q9_ERR_PARAM;
     } else if(state!=Q9_PING_OFFLINE && dispatch) {
         if(r->op==Q9_CONN_RELEASE || r->op==NET_UNBIND) {
             int stream=r->op==Q9_CONN_RELEASE;
-            unsigned count=stream?Q9_TCP_SLOTS:Q9_LISTENERS;
+            unsigned count=stream?Q9_TCP_SLOTS:Q9_BOUND_SLOTS;
             uint32_t *queue=stream?closing:unbinding;
             rc=-Q9_ERR_FULL;
             for(unsigned i=0;i<count;i++) if(!queue[i]) {
@@ -249,8 +256,9 @@ int q9_socket_path(struct q9_net_job *r,void *param)
         } else if(polling) rc=-Q9_ERR_EAGAIN;
         else {
             /* A just-closed system path number may already be reused. */
-            if(r->op==NET_BIND || r->op==NET_ACCEPT || r->op==NET_LISTEN)
-                for(unsigned i=0;i<Q9_LISTENERS;i++) if(unbinding[i]==r->owner) {
+            if(r->op==NET_BIND || r->op==NET_ACCEPT || r->op==NET_LISTEN ||
+               (r->op>=NET_UDP_BIND && r->op<=NET_UDP_POLL))
+                for(unsigned i=0;i<Q9_BOUND_SLOTS;i++) if(unbinding[i]==r->owner) {
                     Q9X_IrqRestore(flags);return -Q9_ERR_EAGAIN;
                 }
             if(r->op==NET_BIND && r->rtt) {

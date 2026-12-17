@@ -3,25 +3,40 @@
 #include "update.h"
 #include "../../../driver/system/bcm/ram_update.h"
 
-static int numeric(const uint8_t *p,uint32_t *address)
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#include <sys/select.h>
+#include <unistd.h>
+
+static int udp_probe(uint32_t ip,uint8_t *data)
 {
-    uint32_t ip=0;
-    for(unsigned i=0;i<4;i++) {
-        unsigned n=0,digits=0;
-        while(*p>='0' && *p<='9') {
-            if(++digits>3) return 0;
-            n=10*n+*p++-'0';
+    struct sockaddr_in peer={.sin_family=AF_INET,.sin_port=htons(9000)};
+    peer.sin_addr.s_addr=htonl(ip);
+    int fd=socket(AF_INET,SOCK_DGRAM,0);
+    if(fd<0) return -1;
+    int n=-1;
+    for(unsigned i=0;i<3;i++) {
+        if(sendto(fd,"Q9CHECK1",8,0,(struct sockaddr *)&peer,sizeof peer)!=8) break;
+        fd_set reads;
+        FD_ZERO(&reads);FD_SET(fd,&reads);
+        struct timeval timeout={2,0};
+        if(select(fd+1,&reads,NULL,NULL,&timeout)!=1) continue;
+        struct sockaddr_in from;
+        socklen_t len=sizeof from;
+        int count=recvfrom(fd,data,16,MSG_DONTWAIT,(struct sockaddr *)&from,&len);
+        if(count>=0 && from.sin_addr.s_addr==peer.sin_addr.s_addr && from.sin_port==peer.sin_port) {
+            n=count;
+            break;
         }
-        if(!digits || n>255 || *p++!=(i==3?0:'.')) return 0;
-        ip=(ip<<8)|n;
     }
-    *address=ip;
-    return 1;
+    close(fd);
+    return n;
 }
+
 static int probe(unsigned kind,uint32_t ip)
 {
     uint8_t data[16]="Q9CHECK1";
-    int n=q9_query(kind,&ip,9000,data,8,sizeof data);
+    int n=kind==Q9_DATAGRAM && ip?udp_probe(ip,data):q9_query(kind,&ip,9000,data,8,sizeof data);
     if(n!=8) return 0;
     for(unsigned i=0;i<8;i++) if(data[i]!="Q9READY1"[i]) return 0;
     return 1;
@@ -60,7 +75,9 @@ int32_t q9_main(void *state,const Q9X_ForkParam *fp)
     if(!n) goto usage;
 #endif
     b[n]=0;
-    if(n && !numeric(b,&ip)) {
+    struct in_addr addr;
+    if(n && inet_pton(AF_INET,(char *)b,&addr)==1) ip=ntohl(addr.s_addr);
+    else if(n) {
         if(q9_query(Q9_RESOLVE,&ip,0,b,n,sizeof b)<0) {
             q9_putln(2,"DNS failed");return Q9_ERR_NOTRDY;
         }

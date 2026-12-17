@@ -26,6 +26,7 @@ static inline void ip_header(uint8_t *p,unsigned len,unsigned proto,uint32_t fro
  * Never replay a possibly transmitted frame here. TCP owns retries. */
 static inline int lost_frame(struct q9_net_service *s,unsigned *consecutive)
 {
+    s->stats.drops++;
     if(!s->lease || ++*consecutive>=4 || q9a_driver_call(&s->dev,Q9D_CONNECTED,0,0)!=1)
         return -1;
     return 0;
@@ -35,7 +36,7 @@ static inline int transmit(struct q9_net_service *s,const uint8_t *p,unsigned n)
     if(q9a_driver_call(&s->dev,Q9D_WRITE,(uintptr_t)p,n))
         return lost_frame(s,&s->write_errors);
     s->write_errors=0;
-    s->tx++;
+    s->tx++;s->stats.tx++;s->stats.tx_bytes+=n;
     return 0;
 }
 static inline unsigned ipv4(const uint8_t *f,unsigned n,unsigned proto)

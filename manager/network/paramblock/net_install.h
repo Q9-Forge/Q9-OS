@@ -1,5 +1,5 @@
 #pragma once
-#include "install_file.h"
+#include "publish_file.h"
 
 /* Only these leaf names are ever interpreted as destinations. A bootfile
  * replacement must also match the installed layout. */
@@ -9,18 +9,16 @@
     X("/dd/MODULES","sock",0xf00) \
     X("/dd/CMDS","ifconfig",0x101) \
     X("/dd/CMDS","netstat",0x101) \
-    X("/dd/CMDS","tcpecho",0x101)
-struct destination {
-    const char *dir,*leaf,*path,*stage,*backup;
-    unsigned type;
-};
+    X("/dd/CMDS","tcpecho",0x101) \
+    X("/dd/CMDS","ping",0x101) \
+    X("/dd/CMDS","netcheck",0x101) \
+    X("/dd/CMDS","wget",0x101)
 #define TARGET(d,n,t) {d,n,d "/" n,d "/" n ".new",d "/" n ".old",t},
 static const struct destination targets[]={
     Q9_NET_COMPONENTS(TARGET)
+    TARGET("/dd/CMDS","sntp",0x101)
     TARGET("/dd/CMDS","q9ssh",0x101)
-    TARGET("/dd/CMDS","ping",0x101)
     TARGET("/dd/CMDS","netget",0x101)
-    TARGET("/dd/CMDS","netcheck",0x101)
     TARGET("/dd/MODULES","bcmrng",0xe01)
     TARGET("/dd/MODULES","rng",0xf00)
     TARGET("/dd/MODULES","wifipi",0xe01)
@@ -28,21 +26,6 @@ static const struct destination targets[]={
 };
 #undef TARGET
 #define COUNT(a) (sizeof(a)/sizeof((a)[0]))
-static uint8_t verify_buffer[Q9_BOOT_LIMIT];
-static int read_installed(const char *path)
-{
-    int fd=q9_open(path,Q9_READ);
-    if(fd<0) return fd;
-    uint32_t size=0,done=0;
-    int ok=!q9_getstat(fd,Q9A_SS_SIZE,&size) && size && size<=sizeof verify_buffer;
-    while(ok && done<size) {
-        unsigned n=size-done;
-        if(n>16384) n=16384;
-        ok=q9_read(fd,verify_buffer+done,n)==(int)n;
-        done+=n;
-    }
-    return q9_close(fd) || !ok ? -Q9_ERR_NOTRDY : (int)size;
-}
 static int named(const uint8_t *b,unsigned n,const char *name,unsigned kind)
 {
     unsigned pos=q9a_read32(b+12),len=q9_strlen(name)+1;
@@ -74,31 +57,6 @@ static int layout(const uint8_t *a,unsigned n,const uint8_t *b,unsigned m,int mi
         a+=x;n-=x;b+=y;m-=y;index++;
     }
     return index && !n && !m;
-}
-static int publish_verified(const struct destination *d,const uint8_t *src,unsigned n,int old)
-{
-    if(!n || n>sizeof verify_buffer) return Q9_ERR_PARAM;
-    if(old==(int)n && equal(src,verify_buffer,n)) return 0;
-    int dir=q9_open(d->dir,Q9_READ|Q9_DIR);
-    if(dir<0) return -dir;
-    unsigned off=q9_strlen(d->dir)+1;
-    /* The RAM boot group spans modules, so stage from owned storage. */
-    memcpy(verify_buffer,src,n);
-    int rc=stage_file(d->stage,verify_buffer,n);
-    if(!rc) {
-        if(read_installed(d->stage)!=(int)n || !equal(src,verify_buffer,n)) {
-            remove_file(d->stage);rc=Q9_ERR_BMCRC;
-        } else if(old<0 ? move(dir,d->stage+off,d->leaf) :
-                  q9_publish_staged(dir,1,d->leaf,d->stage+off,d->backup+off,
-                                    d->path,d->backup,remove_file,move)) {
-            rc=Q9_ERR_NOTRDY;
-        } else if(read_installed(d->path)!=(int)n || !equal(src,verify_buffer,n)) {
-            if(!move(dir,d->leaf,d->stage+off) && old>0) move(dir,d->backup+off,d->leaf);
-            rc=Q9_ERR_BMCRC;
-        }
-    }
-    int closed=q9_close(dir);
-    return rc?rc:-closed;
 }
 static int install_target(const struct destination *d,const uint8_t *src,unsigned n,int setup)
 {

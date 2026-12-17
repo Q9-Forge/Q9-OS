@@ -59,13 +59,21 @@ build_module wifipi 0x0e01 -Iinclude driver_entry.S ../../../driver/network/pi_z
 net=../../../manager/network/common
 build_module netip 0x0c01 -DQ9_START=netip_entry -I../../core -fno-builtin system_entry.S \
     "$net/module.c" "$net/service.c" "$net/tcp.c" "$net/dns.c" "$net/route.c" ../../core/q9k_string.c
-program ping ../../../manager/network/paramblock/ping.c
+bsd="$rt/paramblock"
+program sntp -I"$bsd/SPF/BSD" "$bsd/resolver.c" "$bsd/sockets.c" ../../../manager/network/paramblock/sntp.c
+program ping -I"$bsd/SPF/BSD" "$bsd/resolver.c" ../../../manager/network/paramblock/ping.c
+if [ -n "${Q9_TLS_ROOTS:-}" ]; then
+    python3 build_tls.py --out "$out" --tools "$tools" --wolfssl "${Q9_WOLFSSL:?}" --roots "$Q9_TLS_ROOTS"
+else
+    program wget -I"$bsd/SPF/BSD" "$bsd/resolver.c" "$bsd/sockets.c" ../../../manager/network/paramblock/wget.c
+fi
 peer_flag=
 if [ "${Q9_NETCHECK_SERIAL:-0}" = 1 ]; then peer_flag=-DQ9_NETCHECK_SERIAL; fi
-program netcheck $peer_flag -I. ../../../manager/network/paramblock/netcheck.c
+program netcheck -I"$bsd/SPF/BSD" "$bsd/resolver.c" "$bsd/sockets.c" $peer_flag -I. ../../../manager/network/paramblock/netcheck.c
 program netget ../../../manager/network/paramblock/netget.c ../../core/q9k_module.c
 if [ "${Q9_TEST_WIFI_SD:-0}" = 1 ]; then
     program ptytest ../../../manager/pkman/tests/pty_program.c
+    program bsdtest -I"$bsd/SPF/BSD" "$bsd/resolver.c" "$bsd/sockets.c" ../../../manager/network/tests/bsd_program.c
     program streamtest ../../../manager/network/tests/stream_program.c
 fi
 if [ "${Q9_RAM_SOCKETS:-0}" = 1 ] || [ "${Q9_TEST_WIFI_SD:-0}" = 1 ]; then

@@ -29,10 +29,11 @@ def run():
         subprocess.run(['sh','build.sh','network'],cwd=here,env=env,check=True)
         assert (work/'q9boot').read_bytes()==original
         assert {p.name for p in (root/'ZERO/MODULES').iterdir()}=={'netip','wifipi','sockman','sock'}
-        assert {p.name for p in (root/'ZERO/CMDS').iterdir()}=={'ping','netcheck','netget','ifconfig','netstat','tcpecho'}
+        assert {p.name for p in (root/'ZERO/CMDS').iterdir()}=={'ping','sntp','wget','netcheck','netget','ifconfig','netstat','tcpecho'}
         tools=env.get('Q9_TOOLS_ROOT','../../../../Q9-Tools')
         subprocess.run([sys.executable,'build_tools.py',folder,tools,'ident','echo'],
                        cwd=here,env=env,check=True)
+        (root/'ZERO/CMDS/bsdtest').write_bytes((work/'bsdtest.mod').read_bytes())
         (root/'ZERO/CMDS/ptytest').write_bytes((work/'ptytest.mod').read_bytes())
         (root/'ZERO/CMDS/streamtest').write_bytes((work/'streamtest.mod').read_bytes())
         (root/'ZERO/CMDS/echo').write_bytes((work/'echo.mod').read_bytes())
@@ -82,6 +83,15 @@ def run():
                 mtool('mcopy','-o','::/ZERO/startup',work/'checked')
                 assert (work/'checked').read_bytes()==script.read_bytes()+(
                     b'q9ssh daemon &\r' if enable else b'')
+            def clock_toggle(vm,execute):
+                expect(vm,b'q9$ ')
+                for action in (b'enable',b'enable',b'disable',b'disable'):
+                    vm.stdin.write(b'sntp '+action+b'\r')
+                    vm.stdin.flush()
+                    assert b'SNTP startup '+action+b'd' in expect(vm,b'q9$ ')
+            boot(work,clock_toggle,snapshot=False)
+            mtool('mcopy','-o','::/ZERO/startup',work/'checked')
+            assert (work/'checked').read_bytes()==script.read_bytes()
             toggle(True)
             # Drop the link after the first listener starts. Both workers
             # must leave stale paths and the parent must rebind after DHCP.
@@ -102,6 +112,26 @@ def run():
             mtool('mcopy','-o',path,profile)
             toggle(False)
             print('PASS opt-in SSH startup across cold boot, idempotence and restoration')
+        def internet(vm,execute):
+            expect(vm,b'q9$ ')
+            def command(line,marker):
+                vm.stdin.write(line+b'\r')
+                vm.stdin.flush()
+                assert marker in expect(vm,b'q9$ ',timeout=15)
+            command(b'ping alias.test',b'Host reply')
+            command(b'ping ALIAS.test.',b'Host reply')
+            print('PASS guest CNAME follow-up and cached repeat')
+            command(b'sntp peer.test',b'UTC synchronized')
+            command(b'ping peer.test',b'Host reply')
+            command(b'ping 192.0.2.1',b'Host reply')
+            command(b'ping 300.2.0.1',b'Host lookup failed')
+            command(b'wget http://peer.test/file',b'Saved 5 bytes')
+            command(b'wget http://peer.test/file',b'Cannot create')
+            command(b'bsdtest',b'BSD sockets verified')
+        boot(work,internet,snapshot=False)
+        mtool('mcopy','::/ZERO/file',work/'download')
+        assert (work/'download').read_bytes()==b'A\0B\r\n'
+        print('PASS BSD client, listener, select, host ping and binary HTTP download')
         sys.path.insert(0,str(repo/'tools'))
         from q9build.module_format import seal
         old=bytearray((work/'kernel.mod').read_bytes())
@@ -134,7 +164,7 @@ def run():
         assert len(legacy)<len(original)
         (work/'legacy').write_bytes(legacy)
         mtool('mcopy','-o',work/'legacy','::/ZERO/q9boot')
-        missing=['MODULES/sockman','MODULES/sock','CMDS/ifconfig','CMDS/netstat','CMDS/tcpecho']
+        missing=['MODULES/sockman','MODULES/sock','CMDS/ifconfig','CMDS/netstat','CMDS/tcpecho','CMDS/ping','CMDS/netcheck','CMDS/wget']
         for f in missing: mtool('mdel','::/ZERO/'+f)
         def upgrade(vm,execute):
             assert b'ARM32 RAM q9boot' in expect(vm,b'q9$ ')
@@ -198,7 +228,8 @@ def run():
                 vm.stdin.flush()
                 assert b'Image CRC matched, 513 bytes' in expect(vm,b'q9$ ')
                 print('PASS serial pairing and argument-free netcheck')
-                for cmd,marker in [(b'ifconfig',b'enet0 mtu 480'),(b'netstat',b'255.255.255.0')]:
+                for cmd,marker in [(b'ifconfig',b'enet0 mtu 480'),(b'netstat',b'255.255.255.0'),
+                                   (b'netstat -s',b'Fast recovery')]:
                     vm.stdin.write(cmd+b'\r')
                     vm.stdin.flush()
                     reply=expect(vm,b'q9$ ')

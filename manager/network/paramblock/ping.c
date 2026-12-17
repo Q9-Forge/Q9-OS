@@ -1,13 +1,32 @@
 #include "q9rt.h"
 #include "q9k_svcnum.h"
-#include "q9net.h"
+#include "q9query.h"
+#include <netdb.h>
+#include "q9sock.h"
 
 int32_t q9_main(void *state,const Q9X_ForkParam *fp)
 {
     (void)state;
-    if(!fp || (fp->param_size && (!fp->params || (*fp->params && *fp->params!='\r')))) {
-        q9_putln(2,"Usage: ping");
-        return Q9_ERR_PARAM;
+    if(!fp || (fp->param_size && !fp->params)) return Q9_ERR_PARAM;
+    char name[254];
+    unsigned n=0;
+    while(n<fp->param_size && fp->params[n] && fp->params[n]!='\r') {
+        if(n>=sizeof name-1 || fp->params[n]<=' ') {
+            q9_putln(2,"Usage: ping [host]");
+            return Q9_ERR_PARAM;
+        }
+        name[n]=fp->params[n];n++;
+    }
+    if(n) {
+        name[n]=0;
+        struct hostent *h=gethostbyname(name);
+        if(!h) { q9_putln(2,"Host lookup failed");return Q9_ERR_NOTRDY; }
+        uint32_t addr=q9_be_get((const uint8_t *)h->h_addr,4),ms=0;
+        if(q9_query_ex(Q9_ECHO_HOST,&addr,0,NULL,0,0,&ms)<0) {
+            q9_putln(2,"Host ping failed");return Q9_ERR_NOTRDY;
+        }
+        q9_puts(1,"Host reply in ");q9_putu32(1,ms);q9_putln(1," ms");
+        return 0;
     }
     uint8_t b[Q9_NET_SIZE]={0};
     q9_putle16(b,Q9X_PB_CODE,Q9_SVC_Q9_PING);

@@ -1,8 +1,10 @@
 /* One-shot or opt-in supervised SSH service. Each worker owns one PTY. */
 #include "session.h"
+#include <wolfssl/wolfcrypt/hash.h>
 #include "q9socket.h"
 #include "q9pty.h"
 #include "../paramblock/net_install.h"
+#include "../paramblock/startup_line.h"
 
 static byte received[Q9_BOOT_LIMIT];
 static int socket_fd,interactive,client_left;
@@ -16,28 +18,198 @@ static int load(const char *name,byte *p,unsigned limit)
     int ok=!q9_getstat(fd,Q9A_SS_SIZE,&n) && n && n<=limit && q9_read(fd,p,n)==(int)n;
     return q9_close(fd) || !ok ? 0:(int)n;
 }
-int q9_seed(unsigned char *dst,unsigned n)
-{
-    /* Require an OS entropy device. No clock, MAC or constant fallback. */
-    int fd=q9_open("/rng",Q9_READ);
-    if(fd<0) return -1;
-    char raw[32]={0};
-    /* Library allocations can be outside the initial user data block. */
-    int rc=n>sizeof io || q9_setopt(fd,raw)?-1:q9_read(fd,io,n);
-    if(rc==(int)n) memcpy(dst,io,n);
-    memset(io,0,sizeof io);
-    return q9_close(fd) || rc!=(int)n ? -1:0;
-}
 static int commit(const char *name,const byte *data,unsigned n)
 {
     for(unsigned i=0;i<COUNT(targets);i++) {
         const struct destination *d=&targets[i];
         unsigned len=q9_strlen(name);
         if(len==q9_strlen(d->leaf) && equal(name,d->leaf,len))
-            return install_target(d,data,n,0);
+            return install_target(d,data,n,q9_streq(name,"sntp"));
     }
     return -1;
 }
+/* Hash files in bounded chunks. Only the fixed installer list and the
+ * ordinary copy namespace are eligible for inventory requests. */
+static void format_digest(const byte hash[32],char hex[65])
+{
+    for(unsigned i=0;i<64;i++)
+        hex[i]="0123456789abcdef"[(hash[i/2]>>(i%2?0:4))&15];
+    hex[64]=0;
+}
+static int digest(const char *path,char hex[65])
+{
+    int fd=q9_open(path,Q9_READ);
+    if(fd<0) return -fd;
+    unsigned left=0;
+    byte hash[32];
+    wc_Sha256 sha;
+    int rc=wc_InitSha256(&sha);
+    if(!rc) {
+        rc=q9_getstat(fd,Q9A_SS_SIZE,&left);
+        while(!rc && left) {
+            unsigned n=left>16384?16384:left;
+            rc=q9_read(fd,verify_buffer,n)!=(int)n || wc_Sha256Update(&sha,verify_buffer,n);
+            left-=n;
+        }
+        if(!rc) rc=wc_Sha256Final(&sha,hash);
+        wc_Sha256Free(&sha);
+    }
+    if(q9_close(fd) || rc) return Q9_ERR_NOTRDY;
+    format_digest(hash,hex);
+    return 0;
+}
+static int inventory(WOLFSSH *ssh,const char *path)
+{
+    char line[67];
+    const char *module=NULL;
+    unsigned type=0;
+    int kind=q9_path_type(path,q9_strlen(path));
+    if(kind<0) return Q9_ERR_PARAM;
+    if(!kind) {
+        const struct destination *d=NULL;
+        for(unsigned i=0;i<COUNT(targets);i++)
+            if(q9_streq(path,targets[i].leaf)) d=&targets[i];
+        if(!d) return Q9_ERR_PARAM;
+        path=d->path;module=d->leaf;type=d->type;
+    } else if(!memcmp(path,"/dd/cmds/",9)) {
+        module=path+9;type=0x101;
+    }
+    int rc=digest(path,line);
+    if(rc && rc!=Q9_ERR_PNNF) return rc;
+    if(rc) memset(line,'-',64);
+    line[64]=' ';
+    line[65]='-';
+    if(module && !type) line[65]='B';
+    if(type) {
+        const void *head=NULL;
+        int err=q9_link(module,type,&head);
+        if(!err) {
+            /* A previous install may still be waiting for a reboot. Compare
+             * the linked module image, never the process's private data. */
+            unsigned n=q9a_read32((const byte*)head+4);
+            byte hash[32];
+            char live[65];
+            int failed=n<Q9A_MODULE_HEADER || n>Q9_BOOT_LIMIT || wc_Sha256Hash(head,n,hash);
+            if(q9_unlink(head) || failed) return Q9_ERR_NOTRDY;
+            format_digest(hash,live);
+            line[65]=equal(live,line,64)?'L':'S';
+        } else if(err!=-Q9_ERR_MNF) return -err;
+    }
+    line[66]='\n';
+    return wolfSSH_stream_send(ssh,(byte*)line,sizeof line)==sizeof line?0:-1;
+}
+/* Each worker handles one session. Stage beside the destination so
+ * FATFM can publish with a single non-replacing directory rename. */
+static struct {
+    int fd,writing,replace;
+    const char *hashes,*path;
+    char parent[128],stage[144],leaf[64];
+    unsigned offset;
+} file;
+static int file_stat(const char *path,unsigned *size)
+{
+    int fd=q9_open(path,Q9_READ);
+    if(fd<0) return -1;
+    int rc=q9_getstat(fd,Q9A_SS_SIZE,size);
+    return q9_close(fd) || rc;
+}
+static int file_open(const char *path,int writing,unsigned *size,const char *hashes)
+{
+    file.path=path;file.hashes=hashes;
+    file.replace=hashes && hashes[0]!='-';
+    file.writing=writing;
+    file.offset=*size=0;
+    if(!writing) {
+        file.fd=q9_open(path,Q9_READ);
+        if(file.fd<0) return -1;
+        if(!q9_getstat(file.fd,Q9A_SS_SIZE,size)) return 0;
+        q9_close(file.fd);
+        return -1;
+    }
+    int fd=q9_open(path,Q9_READ);
+    if(fd>=0) {
+        if(q9_close(fd) || !file.replace) return -1;
+    } else if(fd!=-Q9_ERR_PNNF || file.replace) return -1;
+    unsigned len=q9_strlen(path),off=len;
+    while(off && path[off-1]!='/') off--;
+    if(!off || len-off>=sizeof file.leaf) return -1;
+    memcpy(file.parent,path,off-1);file.parent[off-1]=0;
+    memcpy(file.leaf,path+off,len-off+1);
+    if(!memcmp(path,"/dd/cmds/",9)) {
+        if(off!=9) return -1;
+        for(unsigned i=0;i<COUNT(targets);i++)
+            if(q9_strieq(file.leaf,targets[i].leaf) ||
+               q9_strieq(path,targets[i].backup) || q9_strieq(path,targets[i].stage)) return -1;
+    }
+    memcpy(file.stage,path,off);
+    memcpy(file.stage+off,"q9scp0.tmp",11);
+    file.stage[off+5]='0'+unit;
+    file.fd=q9_create(file.stage,Q9_WRITE|Q9A_MODE_EXCL,Q9A_PERM_DEFAULT);
+    return file.fd<0;
+}
+static int file_read(unsigned offset,byte *data,unsigned n)
+{
+    if(offset!=file.offset && q9_seek(file.fd,offset)) return -1;
+    while(n) {
+        unsigned chunk=n>16384?16384:n;
+        if(q9_read(file.fd,data,chunk)!=(int)chunk) return -1;
+        data+=chunk;offset+=chunk;n-=chunk;
+    }
+    file.offset=offset;
+    return 0;
+}
+static int file_write(const byte *data,unsigned n)
+{
+    while(n) {
+        unsigned chunk=n>16384?16384:n;
+        if(q9_write(file.fd,data,chunk)!=(int)chunk) return -1;
+        data+=chunk;file.offset+=chunk;n-=chunk;
+    }
+    return 0;
+}
+static int publish_copy(int dir)
+{
+    const char *stage=file.stage+q9_strlen(file.parent)+1;
+    if(!file.replace) return move(dir,stage,file.leaf);
+    /* FATFM refuses an existing backup. Never delete a recovery file
+     * left by a failed or interrupted transaction. */
+    char backup[144],hex[65];
+    unsigned n=q9_strlen(file.stage);
+    memcpy(backup,file.stage,n-3);
+    memcpy(backup+n-3,"bak",4);
+    const char *old=backup+q9_strlen(file.parent)+1;
+    if(digest(file.path,hex) || !equal(hex,file.hashes,64) ||
+       move(dir,file.leaf,old)) return -1;
+    if(move(dir,stage,file.leaf)) {
+        move(dir,old,file.leaf);
+        return -1;
+    }
+    return remove_file(backup);
+}
+static int file_finish(int publish)
+{
+    int rc=q9_close(file.fd);
+    if(!file.writing) return rc;
+    unsigned size;
+    if(!rc && publish && !file_stat(file.stage,&size) && size==file.offset) {
+        char hex[65];
+        if(file.hashes && (digest(file.stage,hex) || !equal(hex,file.hashes+64,64))) goto discard;
+        if(q9_streq(file.parent,"/dd/cmds") &&
+           (!size || size>sizeof verify_buffer || read_installed(file.stage)!=(int)size ||
+            q9_boot_module(verify_buffer,size,Q9X_MODULE_SYNC)!=size ||
+            !named(verify_buffer,size,file.leaf,0x101))) goto discard;
+        int dir=q9_open(file.parent,Q9_READ|Q9_DIR);
+        if(dir>=0) {
+            rc=publish_copy(dir);
+            int closed=q9_close(dir);
+            if(!rc) return closed;
+        }
+    }
+discard:
+    remove_file(file.stage);
+    return -1;
+}
+static const struct q9_files files={file_stat,file_open,file_read,file_write,file_finish};
 static int receive(WOLFSSH *ssh,void *p,word32 n,void *ctx)
 {
     (void)ssh;(void)ctx;
@@ -63,15 +235,17 @@ static int transmit(WOLFSSH *ssh,void *p,word32 n,void *ctx)
     }
     return WS_CBIO_ERR_TIMEOUT;
 }
-static int shell(WOLFSSH *ssh)
+static int shell(WOLFSSH *ssh,const char *name,const char *args)
 {
-    int pid=0,master=q9_pty_shell(unit,&pid);
+    if(name && q9_streq(name,"q9sum")) return inventory(ssh,args);
+    int pid=0,master=name?q9_pty_program(unit,&pid,name,args):q9_pty_shell(unit,&pid);
+    if(name && master<0) return -master;
     if(master<0) { q9_putln(2,"SSH PTY unavailable");return -1; }
     interactive=1;
     byte in[256],out[256];
     int total=0,at=0,rc=-1;
     for(unsigned idle=0;idle<45000;idle++) {
-        if(at==total) {
+        if(!name && at==total) {
             int r=wolfSSH_stream_read(ssh,in,sizeof in);
             if(r>0) { total=r;at=0; }
             else if(wolfSSH_get_error(ssh)!=WS_WANT_READ) break;
@@ -91,6 +265,10 @@ static int shell(WOLFSSH *ssh)
     }
     interactive=0;
     q9_close(master);
+    if(name && !rc) {
+        uint32_t status=0;
+        return q9_wait(&status)==pid?(int)(status&255):-1;
+    }
     if(rc && pid>0) {
         /* Closing the controller makes SCF return EOF. An idle shell
          * can exit normally. Its PID stays reserved until we reap it.
@@ -119,9 +297,10 @@ static int serve(int resident)
     wolfSSH_SetIOSend(ctx,transmit);
     int rc=Q9_ERR_NOTRDY;
     WOLFSSH *ssh=wolfSSH_new(ctx);
-    struct q9_upload up={received,sizeof received,commit};
-    if(ssh && !q9_ssh_session(ssh,&id,shell,&up)) {
-        wolfSSH_stream_exit(ssh,0);
+    struct q9_upload up={received,sizeof received,&files,commit};
+    int result=ssh?q9_ssh_session(ssh,&id,shell,&up):-1;
+    if(result>=0) {
+        wolfSSH_stream_exit(ssh,result);
         rc=0;
     }
     if(resident && client_left) rc=0;
@@ -131,6 +310,14 @@ static int serve(int resident)
         q9_puts(2," IO ");q9_putu32(2,io_error);q9_putln(2,"");
     }
     if(ssh) wolfSSH_free(ssh);
+    /* OpenSSH answers CHANNEL_CLOSE with final transport records. Allow
+     * the client to finish first, keeping receive credit available while
+     * its disconnect drains. Never wait indefinitely for a silent peer. */
+    for(unsigned i=0;!rc && !client_left && i<24;i++) {
+        int n=q9_read(socket_fd,io,sizeof io);
+        if(n==-Q9_ERR_EAGAIN) q9_sleep(2);
+        else if(n<=0) break;
+    }
     for(unsigned i=0;i<100;i++) {
         if(q9_shutdown(socket_fd)!=-Q9_ERR_EAGAIN) break;
         q9_sleep(2);
@@ -160,13 +347,36 @@ static int listen_ssh(unsigned backlog)
     return fd;
 }
 
+/* Idle daemon workers share one discovery port by exclusive bind. The
+ * reply echoes only a nonce. The client still authenticates the host. */
+static void discover(int *path)
+{
+    if(*path<0) {
+        int fd=q9_socket(Q9_SOCK_DGRAM);
+        if(fd<0) return;
+        if(q9_bind(fd,UINT32_MAX,2222)) { q9_close(fd);return; }
+        *path=fd;
+    }
+    struct q9_datagram packet;
+    int rc=q9_getstat(*path,Q9_SS_RECVFROM,&packet);
+    if(rc==-Q9_ERR_EAGAIN) return;
+    if(rc<0) { q9_close(*path);*path=-1;return; }
+    if(q9_be_get(packet.length,2)!=24 || q9_be_get(packet.port,2)<1024 ||
+       !equal(packet.data,"Q9SSH?01",8)) return;
+    packet.data[5]='!';
+    q9_setstat(*path,Q9_SS_SENDTO,&packet);
+}
+
 static int session(int fd,int resident)
 {
+    int discovery=-1;
     for(unsigned i=0;resident || i<3000;i++) {
         socket_fd=q9_accept(fd);
         if(socket_fd!=-Q9_ERR_EAGAIN) break;
+        if(resident && !(i%(discovery<0?50:10))) discover(&discovery);
         q9_sleep(2);
     }
+    if(discovery>=0) q9_close(discovery);
     q9_close(fd);
     if(socket_fd<0) return resident?0:Q9_ERR_NOTRDY;
     /* Reread authorization after accept, even for an already waiting worker. */
@@ -216,29 +426,9 @@ static int supervise(void)
 
 static int startup(int enable)
 {
-    static const struct destination d={"/dd","startup","/dd/startup",
-        "/dd/startup.new","/dd/startup.old",0};
-    static const char line[]="q9ssh daemon &\r";
-    unsigned len=sizeof line-1;
-    int old=read_installed(d.path);
-    if(old<0) return -old;
-    unsigned n=old,at=0;
-    if(verify_buffer[n-1]!='\r' || n>sizeof received-len) return Q9_ERR_PARAM;
-    while(at<n) {
-        if(n-at>=len && equal(verify_buffer+at,line,len)) break;
-        while(at<n && verify_buffer[at++]!='\r') {}
-    }
-    if((at<n)==enable) return 0;
-    memcpy(received,verify_buffer,at);
-    if(enable) {
-        memcpy(received+n,line,len);
-        n+=len;
-    } else {
-        n-=len;
-        memcpy(received+at,verify_buffer+at+len,n-at);
-    }
-    int rc=publish_verified(&d,received,n,old);
-    if(!rc) q9_putln(1,enable?"SSH startup enabled":"SSH startup disabled");
+    int changed;
+    int rc=startup_line(enable,"q9ssh daemon &\r",received,&changed);
+    if(changed) q9_putln(1,enable?"SSH startup enabled":"SSH startup disabled");
     return rc;
 }
 
@@ -258,12 +448,7 @@ static int run(const char *arg,unsigned n)
     return Q9_ERR_PARAM;
 }
 
-static int require(const char *name,const char *file,unsigned type,const void **head)
-{
-    int rc=q9_link(name,type,head);
-    if(rc==-Q9_ERR_MNF) rc=q9_load_module(file,Q9_READ,head);
-    return rc;
-}
+#include "../common/entropy.h"
 int32_t q9_main(void *state,const Q9X_ForkParam *fp)
 {
     (void)state;

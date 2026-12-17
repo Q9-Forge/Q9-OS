@@ -2,7 +2,7 @@
 
 /* The same TCP engine serves persistent streams and bounded queries.
  * The owner serializes calls. A peer that sends beyond the advertised window
- * gets a cumulative ACK. Gaps are recovered by retransmission. */
+ * gets a cumulative ACK. Streams retain reordered bytes within the receive window. */
 static unsigned minimum(unsigned a,unsigned b) { return a<b?a:b; }
 static void append(struct q9_tcp_queue *q,const uint8_t *p,unsigned n)
 {
@@ -68,6 +68,15 @@ static unsigned local_mss(struct q9_net_service *s,struct q9_tcp *t)
     if(t==&s->tcp || !s->mtu) return Q9_TCP_MSS;
     return s->mtu>40?minimum(s->mtu-40,Q9_TCP_LAN_MSS):1;
 }
+/* Keep the full ring for scheduling gaps, but avoid inviting a burst
+ * larger than a constrained interface can drain. This limits only the
+ * advertised window. A segment already in flight still fits the ring. */
+static unsigned advertised(struct q9_net_service *s,struct q9_tcp *t)
+{
+    unsigned free=room(s,t);
+    if(!s->rx_burst || t==&s->tcp) return free;
+    return minimum(free,s->rx_burst*local_mss(s,t));
+}
 static int emit_at(struct q9_net_service *s,struct q9_tcp *t,unsigned flags,unsigned bytes,unsigned offset)
 {
     uint8_t frame[54+Q9_TCP_LAN_MSS]={0},*ip=frame+14,*seg=ip+20;
@@ -86,7 +95,7 @@ static int emit_at(struct q9_net_service *s,struct q9_tcp *t,unsigned flags,unsi
         peek(&t->tx,seg+20,bytes,offset);
         len+=bytes;
     }
-    wr16(seg+14,room(s,t));
+    wr16(seg+14,advertised(s,t));
     ip_header(ip,20+len,6,s->iface.address,t->remote);
     wr16(seg+16,transport_sum(ip,seg,len));
     t->update=0;
@@ -121,6 +130,7 @@ static int flush(struct q9_net_service *s,struct q9_tcp *t,uint32_t now)
         } else if(!t->window && (t->tx.used || t->shutdown)) {
             if(!t->probing) { t->probing=1;t->started=now; }
             if(now-t->started>=1000U) {
+                s->stats.probes++;
                 t->started=now;
                 if(t->tx.used) {
                     t->flight=1;
@@ -209,16 +219,27 @@ int q9_stream_listen(struct q9_net_service *s,unsigned id,unsigned backlog)
     l->backlog=backlog;
     return 0;
 }
-int q9_stream_accept(struct q9_net_service *s,unsigned id)
+static struct q9_tcp *pending_client(struct q9_net_service *s,unsigned id)
 {
-    struct q9_listener *l=listener(s,id);
-    if(!l || !l->backlog) return Q9_STREAM_BAD;
     struct q9_tcp *oldest=NULL;
     for(unsigned i=0;i<Q9_TCP_SLOTS;i++) {
         struct q9_tcp *t=&s->streams[i];
         if(t->parent!=id || (t->phase!=TCP_ESTABLISHED && t->phase!=TCP_CLOSE_WAIT)) continue;
         if(!oldest || (int32_t)(t->order-oldest->order)<0) oldest=t;
     }
+    return oldest;
+}
+int q9_stream_pending(struct q9_net_service *s,unsigned id)
+{
+    struct q9_listener *l=listener(s,id);
+    if(!l || !l->backlog) return Q9_STREAM_BAD;
+    return pending_client(s,id)!=NULL;
+}
+int q9_stream_accept(struct q9_net_service *s,unsigned id)
+{
+    struct q9_listener *l=listener(s,id);
+    if(!l || !l->backlog) return Q9_STREAM_BAD;
+    struct q9_tcp *oldest=pending_client(s,id);
     if(!oldest) return Q9_STREAM_AGAIN;
     oldest->parent=0;
     return q9_stream_assign(s,oldest);
@@ -253,7 +274,7 @@ static int passive_open(struct q9_net_service *s,const uint8_t *f,const uint8_t 
         if(v->parent==l->id) pending++;
         if(!v->handle && !v->parent && !active(v) && v->phase!=TCP_RESOLVING && !t) t=v;
     }
-    if(!t || pending>=l->backlog) return 0;
+    if(!t || pending>=l->backlog) { s->stats.drops++;return 0; }
     memset(t,0,sizeof *t);
     if(!options(s,t,p,header)) return 0;
     t->phase=TCP_SYN_RCVD;t->parent=l->id;
@@ -276,7 +297,7 @@ static void loss(struct q9_tcp *t,int timeout)
 static int tick(struct q9_net_service *s,struct q9_tcp *t,uint32_t now)
 {
     if(!active(t)) return 0;
-    if(t->parent && now-t->activity>=30000U) { fail(t,Q9_STREAM_TIMEOUT);return 0; }
+    if((t->parent || (t!=&s->tcp && !t->handle && t->shutdown && t->phase!=TCP_TIME_WAIT)) && now-t->activity>=30000U) { fail(t,Q9_STREAM_TIMEOUT);return 0; }
     if(t->phase==TCP_TIME_WAIT) {
         if(now-t->activity>=120000U) t->phase=TCP_DONE;
         else if(!t->handle) retire(s,t);
@@ -294,6 +315,13 @@ static int tick(struct q9_net_service *s,struct q9_tcp *t,uint32_t now)
     if(t->flight && now-t->started>=timeout) {
         t->sampling=0;
         if(!t->probing && t->retries==2) { fail(t,Q9_STREAM_TIMEOUT);return 0; }
+        if(t->probing) s->stats.probes++;
+        else {
+            s->stats.retransmits++;
+            if(t->phase==TCP_OPEN || t->phase==TCP_SYN_RCVD) s->stats.syn++;
+            else if(closing(t)) s->stats.fin++;
+            else s->stats.data++;
+        }
         if(!t->probing && t->tx.used && t->phase>=TCP_ESTABLISHED) loss(t,1);
         if(t->retries<2) t->retries++;
         t->started=now;
@@ -310,9 +338,14 @@ static void finish(struct q9_net_service *s)
 }
 int q9_tcp_poll(struct q9_net_service *s,uint32_t now)
 {
-    for(unsigned i=0;i<Q9_TCP_LINGER;i++) {
-        struct q9_tcp_linger *l=&s->linger[i];
-        if(l->local_port && now-l->activity>=120000U) l->local_port=0;
+    /* TIME_WAIT lives for two minutes. Scan at most once per second
+     * instead of walking the whole table for every packet. */
+    if(now-s->linger_sweep>=1000U) {
+        s->linger_sweep=now;
+        for(unsigned i=0;i<Q9_TCP_LINGER;i++) {
+            struct q9_tcp_linger *l=&s->linger[i];
+            if(l->local_port && now-l->activity>=120000U) l->local_port=0;
+        }
     }
     if(s->phase==STREAM && tick(s,&s->tcp,now)) return -1;
     finish(s);
@@ -341,6 +374,50 @@ void q9_tcp_resolved(struct q9_net_service *s,int success)
     t->phase=TCP_OPEN;
     if(t!=&s->tcp) { s->phase=IDLE;s->result=0; }
 }
+/* The ring tail is RCV.NXT. Application reads move head and reduce used
+ * equally, so bytes above a gap stay in place. The advertised right edge
+ * includes those bytes. Only contiguous data contributes to rx.used. */
+static void receive_stream(struct q9_tcp *t,unsigned gap,const uint8_t *p,
+                           unsigned n,unsigned *flags)
+{
+    struct q9_tcp_queue *q=&t->rx;
+    unsigned space=Q9_TCP_BUFFER-q->used;
+    if((*flags&TCP_FIN) && gap+n<space && !t->fin_distance)
+        t->fin_distance=gap+n+1;
+    *flags&=~TCP_FIN;
+    if(t->fin_distance) space=t->fin_distance-1;
+    if(gap>space) return;
+    n=minimum(n,space-gap);
+    if(!gap && !t->buffered) {
+        append(q,p,n);
+    } else {
+        unsigned tail=(q->head+q->used)%Q9_TCP_BUFFER;
+        for(unsigned i=0;i<n;i++) {
+            unsigned at=(tail+gap+i)%Q9_TCP_BUFFER;
+            unsigned mask=1U<<(at%8);
+            if(t->pending[at/8]&mask) continue;
+            t->pending[at/8]|=mask;
+            q->data[at]=p[i];
+            t->buffered++;
+        }
+        n=0;
+        while(t->buffered && n<space) {
+            unsigned at=(tail+n)%Q9_TCP_BUFFER;
+            unsigned mask=1U<<(at%8);
+            if(!(t->pending[at/8]&mask)) break;
+            t->pending[at/8]&=~mask;
+            t->buffered--;
+            n++;
+        }
+        q->used+=n;
+    }
+    t->ack+=n;
+    if(t->fin_distance) {
+        t->fin_distance-=n;
+        if(t->fin_distance==1) { *flags|=TCP_FIN;t->fin_distance=0; }
+    }
+}
+
 static int accept_segment(struct q9_net_service *s,struct q9_tcp *t,
                           const uint8_t *p,unsigned header,unsigned bytes)
 {
@@ -354,7 +431,7 @@ static int accept_segment(struct q9_net_service *s,struct q9_tcp *t,
     }
     if(t->phase==TCP_SYN_RCVD) {
         if((flags&0x3f)==TCP_SYN && seq+1==t->ack) {
-            t->sampling=0;
+            t->sampling=0;s->stats.retransmits++;s->stats.duplicate_syn++;
             return send_flight(s,t);
         }
         if(!(flags&TCP_ACK) || (flags&(TCP_SYN|32)) || seq!=t->ack || ack!=t->seq+1) return 0;
@@ -373,12 +450,27 @@ static int accept_segment(struct q9_net_service *s,struct q9_tcp *t,
         return flush(s,t,now);
     }
     if(flags&TCP_SYN) return emit(s,t,TCP_ACK,0);
+    /* Delayed data may acknowledge a previous flight. Ignore that ACK
+     * and its stale window, but still accept the in-window payload. */
+    uint32_t gap=seq-t->ack;
+    int stale=t->seq-ack>0 && t->seq-ack<=UINT16_MAX;
+    if(gap && gap<room(s,t) && t!=&s->tcp && !t->eof &&
+       t->phase!=TCP_TIME_WAIT && (bytes || (flags&TCP_FIN)) &&
+       (stale || ack-t->seq<=t->flight)) {
+        receive_stream(t,gap,p+header,bytes,&flags);
+        return emit(s,t,TCP_ACK,0);
+    }
     if(seq!=t->ack) {
         /* Trim a retransmitted prefix, including across sequence wrap. */
         uint32_t skip=t->ack-seq;
         if(skip>bytes || (skip==bytes && !(flags&TCP_FIN))) {
             if((flags&TCP_FIN) && seq+bytes+1==t->ack) {
-                if(t->phase==TCP_LAST_ACK) { t->sampling=0;return send_flight(s,t); }
+                if(t->phase==TCP_LAST_ACK) {
+                    t->sampling=0;
+                    s->stats.retransmits++;
+                    s->stats.duplicate_fin++;
+                    return send_flight(s,t);
+                }
                 if(t->phase==TCP_TIME_WAIT) t->activity=now;
             }
             return emit(s,t,TCP_ACK,0);
@@ -388,10 +480,10 @@ static int accept_segment(struct q9_net_service *s,struct q9_tcp *t,
     if(t->phase==TCP_TIME_WAIT || (t->eof && (bytes || (flags&TCP_FIN))))
         return emit(s,t,TCP_ACK,0);
     int resend=0;
-    uint32_t progress=ack-t->seq;
+    uint32_t progress=stale?0:ack-t->seq;
     if(progress>t->flight) return emit(s,t,TCP_ACK,0);
     unsigned prior=t->window;
-    t->window=rd16(p+14);
+    if(!stale) t->window=rd16(p+14);
     if(progress) {
         sample(t,now);
         t->seq=ack;t->flight-=progress;t->retries=t->probing=0;
@@ -419,24 +511,20 @@ static int accept_segment(struct q9_net_service *s,struct q9_tcp *t,
         t->probing=0;t->retries=0;
         if(t->flight) { t->started=now;resend=1; }
     }
-    if(!progress && !bytes && flags==TCP_ACK && t->flight && t->tx.used &&
+    if(!stale && !progress && !bytes && flags==TCP_ACK && t->flight && t->tx.used &&
        !t->recover && !t->probing && prior==t->window && prior && ++t->duplicates==3) {
         loss(t,0);t->started=now;resend=1;
     }
-    if(t!=&s->tcp && bytes>=room(s,t)) {
-        if(!room(s,t) && (flags&TCP_FIN)) t->update=1;
-        flags&=~TCP_FIN;
-    }
-    if(bytes) {
-        unsigned take=minimum(bytes,room(s,t));
-        if(t==&s->tcp) {
-            if(s->length+bytes>Q9_TCP_MSS) { fail(t,Q9_STREAM_FULL);return 0; }
-            memcpy(s->data+s->length,p+header,take);
-            s->length+=take;
-        } else append(&t->rx,p+header,take);
-        t->ack+=take;t->update=1;
-        if(take) t->activity=now;
-        if(take!=bytes) flags&=~TCP_FIN;
+    if(t!=&s->tcp && (bytes || (flags&TCP_FIN))) {
+        uint32_t before=t->ack;
+        receive_stream(t,0,p+header,bytes,&flags);
+        t->update=1;
+        if(t->ack!=before) t->activity=now;
+    } else if(bytes) {
+        if(s->length+bytes>Q9_TCP_MSS) { fail(t,Q9_STREAM_FULL);return 0; }
+        memcpy(s->data+s->length,p+header,bytes);
+        s->length+=bytes;
+        t->ack+=bytes;t->update=1;t->activity=now;
     }
     if(flags&TCP_FIN) {
         t->eof=t->update=1;t->ack++;t->activity=now;
@@ -445,6 +533,7 @@ static int accept_segment(struct q9_net_service *s,struct q9_tcp *t,
         else t->phase=TCP_CLOSE_WAIT;
         if(t==&s->tcp) t->shutdown=1;
     }
+    if(resend) { s->stats.retransmits++;s->stats.fast++; }
     return resend?send_flight(s,t):flush(s,t,now);
 }
 int q9_tcp_input(struct q9_net_service *s,const uint8_t *f,unsigned n)
@@ -453,7 +542,7 @@ int q9_tcp_input(struct q9_net_service *s,const uint8_t *f,unsigned n)
     if(!h || rd32(f+30)!=s->iface.address || memcmp(f,s->mac,6)) return 0;
     const uint8_t *p=f+14+h;
     unsigned len=rd16(f+16)-h;
-    if(len<20 || transport_sum(f+14,p,len)) return 0;
+    if(len<20 || transport_sum(f+14,p,len)) { s->stats.drops++;return 0; }
     unsigned header=(p[12]>>4)*4;
     if(header<20 || header>len) return 0;
     if((p[13]&(TCP_ACK|TCP_FIN|TCP_RST|TCP_SYN))==(TCP_ACK|TCP_FIN)) {
@@ -515,8 +604,9 @@ int q9_stream_read(struct q9_net_service *s,int handle,void *p,unsigned n)
     if(!t->rx.used) return t->eof?0:Q9_STREAM_AGAIN;
     n=minimum(n,t->rx.used);
     peek(&t->rx,p,n,0);
+    unsigned prior=advertised(s,t);
     consume(&t->rx,n);
-    if(!t->eof) t->update=1;
+    if(!t->eof && advertised(s,t)>prior) t->update=1;
     return (int)n;
 }
 int q9_stream_shutdown(struct q9_net_service *s,int handle)
@@ -535,6 +625,9 @@ int q9_stream_release(struct q9_net_service *s,int handle)
     t->handle=0;
     if(t->phase==TCP_TIME_WAIT) { retire(s,t);return 0; }
     if(t->phase==TCP_LAST_ACK || t->phase==TCP_CLOSING) return 0;
+    /* A deliberate write shutdown must finish draining after last close. */
+    if(t->shutdown && (t->phase==TCP_ESTABLISHED || t->phase==TCP_CLOSE_WAIT ||
+                       t->phase==TCP_FIN_WAIT_1 || t->phase==TCP_FIN_WAIT_2)) return 0;
     int rc=0;
     if(active(t) && t->phase!=TCP_OPEN) rc=emit(s,t,TCP_RST|TCP_ACK,0);
     t->phase=TCP_UNUSED;

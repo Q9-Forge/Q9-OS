@@ -28,6 +28,16 @@ int32_t q9_main(void *state,const Q9X_ForkParam *fp)
     int fd=q9_socket(Q9_SOCK_STREAM);
     CHECK(fd>=0);
     struct q9_socket_info info={0};
+    struct q9_socket_stats stats;
+    CHECK(q9_getstat(fd,Q9_SS_NETSTATS,&stats)==-Q9_ERR_BMODE);
+    int ctrl=q9_socket(Q9_SOCK_CONTROL);
+    CHECK(ctrl>=0 && q9_getstat(ctrl,Q9_SS_NETSTATS,NULL)==-Q9_ERR_PARAM);
+    CHECK(!q9_getstat(ctrl,Q9_SS_NETSTATS,&stats) && stats.version==1);
+    CHECK(q9_be_get(stats.rx,4)>0 && q9_be_get(stats.tx,4)>0);
+    struct q9_tcp_stats tcp;
+    CHECK(q9_getstat(ctrl,Q9_SS_TCPSTATS,NULL)==-Q9_ERR_PARAM);
+    CHECK(!q9_getstat(ctrl,Q9_SS_TCPSTATS,&tcp) && tcp.version==1);
+    CHECK(!q9_close(ctrl));
     CHECK(q9_getstat(fd,Q9_SS_IFINFO,NULL)==-Q9_ERR_PARAM);
     CHECK(q9_setstat(fd,Q9_SS_BIND,&info)==-Q9_ERR_PARAM);
     CHECK(q9_accept(fd)==-Q9_ERR_PARAM);

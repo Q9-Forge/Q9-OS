@@ -7,23 +7,11 @@
 #include <SPF/BSD/sys/sockio.h>
 #include "q9socket.h"
 
-int socket(int family,int type,int protocol)
-{
-    if(family!=AF_INET || type!=SOCK_DGRAM || protocol) return -1;
-    return q9_socket(Q9_SOCK_CONTROL);
-}
 static void address(struct sockaddr *dst,const uint8_t *ip)
 {
     struct sockaddr_in in={.sin_family=AF_INET};
     memcpy(in.sin_addr.bytes,ip,4);
     memcpy(dst,&in,sizeof in);
-}
-char *inet_ntoa(struct in_addr addr)
-{
-    static char text[16];
-    const uint8_t *p=addr.bytes;
-    snprintf(text,sizeof text,"%u.%u.%u.%u",p[0],p[1],p[2],p[3]);
-    return text;
 }
 int ioctl(int fd,int op,char *ptr)
 {
@@ -61,3 +49,37 @@ struct rtreq *getroutent(void)
     return &route;
 }
 void endroutent(void) { index_route=0; }
+
+static int snapshot(int fd,unsigned code,void *info)
+{
+    int rc;
+    for(unsigned i=0;i<50;i++) {
+        rc=q9_getstat(fd,code,info);
+        if(rc!=-Q9_ERR_EAGAIN || q9_sleep(2)) break;
+    }
+    return rc;
+}
+int getnetstats(struct netstats *out)
+{
+    if(!out) return -1;
+    int fd=q9_socket(Q9_SOCK_CONTROL);
+    if(fd<0) return -1;
+    struct q9_socket_stats a;
+    struct q9_tcp_stats t;
+    int rc=snapshot(fd,Q9_SS_NETSTATS,&a);
+    out->has_tcp=!rc && !snapshot(fd,Q9_SS_TCPSTATS,&t) && t.version==1;
+    if(q9_close(fd) || rc || a.version!=1) return -1;
+    if(out->has_tcp) {
+        out->syn=q9_be_get(t.syn,4);out->duplicate_syn=q9_be_get(t.duplicate_syn,4);
+        out->data=q9_be_get(t.data,4);out->fast=q9_be_get(t.fast,4);
+        out->fin=q9_be_get(t.fin,4);out->duplicate_fin=q9_be_get(t.duplicate_fin,4);
+        out->probes=q9_be_get(t.probes,4);
+    }
+    out->streams=a.streams;out->datagrams=a.datagrams;out->linger=a.linger;
+    out->rx=q9_be_get(a.rx,4);out->tx=q9_be_get(a.tx,4);
+    out->rx_rate=q9_be_get(a.rx_rate,4);out->tx_rate=q9_be_get(a.tx_rate,4);
+    out->retransmits=q9_be_get(a.retransmits,4);
+    out->drops=q9_be_get(a.drops,4);
+    out->recoveries=q9_be_get(a.recoveries,4);
+    return 0;
+}

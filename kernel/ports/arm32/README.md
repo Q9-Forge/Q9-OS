@@ -62,9 +62,11 @@ forks sysgo. IOMAN has no networking-specific logic.
 | `/dd/MODULES/sockman` | Socket file manager |
 | `/dd/MODULES/sock` | Driverless socket path descriptor |
 | `/dd/CMDS/ifconfig` | Interface address, flags and effective MTU |
-| `/dd/CMDS/netstat` | IPv4 routes |
+| `/dd/CMDS/netstat` | IPv4 routes and network statistics (`-s`) |
 | `/dd/CMDS/tcpecho` | Serial-paired TCP echo test |
-| `/dd/CMDS/ping` | Shell command for gateway echo |
+| `/dd/CMDS/ping` | Gateway, hostname or IPv4 echo |
+| `/dd/CMDS/sntp` | Set UTC once or enable background sync at boot |
+| `/dd/CMDS/wget` | HTTP and optional HTTPS to a new file or standard output |
 | `/dd/CMDS/netcheck` | Shell command for test transfers |
 | `/dd/CMDS/netget` | Install one pinned networking module |
 
@@ -81,20 +83,56 @@ these files from the card unless an explicit test payload supplies a
 module in RAM. Reboot to activate a replaced resident module.
 
 The optional [SSH prototype](../../../docs/networking/tcpip-services.md#optional-ssh-prototype)
-supports verified module uploads and remote reboot on provisioned boards.
+supports remote commands, file copies, verified module uploads and reboot.
+Use [incremental deployment](../../../docs/networking/tcpip-services.md#remote-commands-and-incremental-deployment)
+to build and compare selected components with a provisioned Zero.
 It requires separate identity files and is excluded from the default image.
+For burst control, deploy matching `wifipi` and `netip` modules and
+reboot. The radio requests a single-frame receive window. The shared
+TCP implementation applies that limit to each stream.
 The running netd keeps its existing links. Changes to the kernel binding
 or module ABI still require a matching base bootfile.
 
 The [persistent TCP client calls](../../../docs/networking/tcpip-services.md#persistent-tcp-clients)
 require the extended base binding and a matching `netip`. The existing
-ping, short queries and module installer still use the original interface.
+gateway ping, short queries and module installer still use the original interface.
+Hostname ping needs the extended kernel query and netip. The
+[BSD TCP API](../../../docs/networking/tcpip-services.md#bsd-tcp-and-http)
+uses the corresponding sockman and netip readiness interface.
 The `streamtest` command is built only for synthetic Wi-Fi tests in QEMU.
 
 Compare `ident -q /dd/q9boot` with `ident -m netip` after connection.
 The former lists the base image. The latter shows the loaded edition.
 
-### Test TCP sockets in RAM
+### Verified HTTPS
+
+The default `wget` supports HTTP. For HTTPS set `Q9_WOLFSSL` to a clean
+local wolfSSL 5.9.4 checkout and `Q9_TLS_ROOTS` to an absolute public PEM
+CA bundle path before running `build.sh`. The build checks the pinned
+revision and embeds length-prefixed DER certificates in `wget`. It does
+not fetch dependencies. Review the library and CA bundle distribution
+terms before shipping. Rebuild the command to refresh trust roots.
+
+Install the `bcmrng` driver and `rng` descriptor in `/dd/MODULES`.
+On a Zero without a backed clock, run `sntp` for UTC and `sntp enable`
+for one background attempt per boot using `time.google.com`. Run
+`sntp disable` to remove the startup entry. See the
+[SNTP checks and limitations](../../../docs/networking/tcpip-services.md#synchronize-utc-with-sntp).
+For offline use set UTC with `setime YY MM DD HH MM SS`. The client rejects an unset clock, drops
+unusable roots and requires a verified peer certificate for the hostname.
+There is no insecure override. Use `wget -O - https://www.cloudflare.com/.well-known/security.txt`
+to display a response without writing a file.
+
+Run the optional local TLS tests from this directory with an existing
+OpenSSL CLI, Python and C compiler. They use disposable certificates
+and a socket pair. No live network or hardware is needed.
+
+```sh
+python3 build_tls.py --wolfssl "$Q9_WOLFSSL" --roots "$Q9_TLS_ROOTS" \
+    --tools "$Q9_TOOLS_ROOT" --out build --test
+```
+
+### Test TCP and UDP sockets in RAM
 
 Use a Zero W with the modular SD layout, a working Wi-Fi profile and the
 dedicated serial update link. Build with `Q9_RAM_SOCKETS=1` in addition to
@@ -102,7 +140,7 @@ dedicated serial update link. Build with `Q9_RAM_SOCKETS=1` in addition to
 and `Q9_DD_SUBDIR=ZERO`. This selects the socket demo in place of the
 installer for the RAM packet only. The normal SD bootfile still excludes
 network modules. The RAM loader supplies the new base, `netip`, `sockman`,
-`sock`, `ifconfig`, `netstat` and `tcpecho`. It uses the installed Wi-Fi
+`sock`, `ifconfig`, `netstat`, `tcpecho`, `ping`, `netcheck` and `wget`. It uses the installed Wi-Fi
 driver and reads the existing local profile.
 
 From Q9-OS on the Mac, use the verified serial device and LAN interface.
@@ -119,6 +157,7 @@ half-closes, compares all 4,099 and 8,193 bytes and checks EOF. The server
 exits after both clients or about two minutes. Source filtering provides
 no cryptographic authentication. Use a trusted test LAN.
 
+Run [`netstat -s`](../../../docs/networking/tcpip-services.md#network-statistics-and-recovery) for traffic rates, socket usage, drops and retransmissions.
 Run `ifconfig` and `netstat -r -n` locally to inspect the interface and routes. The host
 test prints no network addresses. A normal reboot returns to the installed
 SD system.

@@ -5,7 +5,7 @@
 #define Q9_TCP_LAN_MSS 1460U
 #define Q9_TCP_BUFFER (4U*Q9_TCP_MSS)
 #define Q9_TCP_SLOTS 4U
-#define Q9_TCP_LINGER 32U
+#define Q9_TCP_LINGER 128U
 
 /* After active close, only the tuple and final ACK are needed for 2MSL. */
 struct q9_tcp_linger {
@@ -42,6 +42,9 @@ struct q9_tcp {
     uint8_t peer[6],retries,shutdown,eof,update,probing,sampling;
     int error;
     struct q9_tcp_queue rx,tx;
+    /* Physical ring indices of bytes waiting behind a gap. */
+    uint8_t pending[(Q9_TCP_BUFFER+7)/8];
+    uint16_t buffered,fin_distance; /* zero or distance to FIN plus one */
 };
 #define Q9_LISTENERS 2
 struct q9_listener { uint32_t id,peer; uint16_t port,backlog; };
@@ -49,6 +52,7 @@ struct q9_net_service;
 int q9_stream_assign(struct q9_net_service *,struct q9_tcp *);
 int q9_stream_bind(struct q9_net_service *,unsigned id,uint32_t addr,unsigned port,uint32_t peer);
 int q9_stream_listen(struct q9_net_service *,unsigned id,unsigned backlog);
+int q9_stream_pending(struct q9_net_service *,unsigned);
 int q9_stream_accept(struct q9_net_service *,unsigned id);
 void q9_stream_unbind(struct q9_net_service *,unsigned id);
 

@@ -3,7 +3,7 @@
 
 /* Fork with exactly the three standard paths on one SCF endpoint.
  * Keep the controller, listener and any other session private to the parent. */
-static inline int q9_pty_shell(unsigned unit,int *pid)
+static inline int q9_pty_program(unsigned unit,int *pid,const char *name,const char *args)
 {
     if(unit>1) return -Q9_ERR_PARAM;
     char master[]="/pty0",slave[]="/tty0";
@@ -20,7 +20,7 @@ static inline int q9_pty_shell(unsigned unit,int *pid)
         q9_close(count);
         if(q9_dup(t)!=(int)count) { count++;goto restore; }
     }
-    rc=q9_fork("q9sh","",1,3);
+    rc=q9_fork_load(name,args,q9_strlen(args)+1,3);
 restore:
     for(unsigned i=0;i<count;i++) {
         q9_close(i);
@@ -31,4 +31,9 @@ restore:
     if(rc<0) { q9_close(m);return rc; }
     *pid=rc;
     return m;
+}
+
+static inline int q9_pty_shell(unsigned unit,int *pid)
+{
+    return q9_pty_program(unit,pid,"q9sh","");
 }

@@ -49,6 +49,7 @@ static void losses(void)
     assert(!q9_net_ping(&s));
     for(unsigned i=0;i<400 && s.result==1;i++) q9_net_step(&s);
     assert(!s.result && s.lease && !s.read_errors && !s.write_errors);
+    assert(s.stats.drops==2 && s.stats.rx==s.rx && s.stats.tx==s.tx);
     bad_read=4;
     for(int i=0;i<4;i++) q9_net_step(&s);
     assert(s.phase==OFFLINE && !s.lease);
@@ -62,6 +63,21 @@ static void losses(void)
     assert(q9_net_recover(&link,acquire,&s)<0 && joins==2 && leases==1);
     assert(!q9_net_recover(&link,acquire,&s) && joins==2 && leases==2);
     assert(link.lease==3600 && !s.streams[0].handle && s.generation==5);
+    assert(s.stats.recoveries==2);
+    s.stats.monitor_link=1;
+    clock_ms+=1000;
+    q9_net_step(&s);
+    assert(s.stats.rx_rate && s.stats.tx_rate);
+    connected=0;clock_ms+=1000;
+    q9_net_step(&s);
+    assert(s.phase==OFFLINE && !s.stats.rx_rate && !s.stats.tx_rate);
+    assert(!q9_net_recover(&link,acquire,&s) && s.stats.recoveries==3);
+    mode=NEW_ADDRESS;clock_ms+=1800000;
+    q9_net_step(&s);
+    assert(s.phase==OFFLINE && !s.iface.address);
+    mode=OK;
+    assert(!q9_net_recover(&link,acquire,&s) && s.stats.recoveries==4);
+    puts("PASS idle link loss, changed DHCP address, traffic rates and recovery totals");
     unsigned delay=1;
     for(unsigned i=0;i<12;i++) {
         assert(delay==(i<5?(1U<<i):30));
@@ -70,13 +86,45 @@ static void losses(void)
     puts("PASS reassociation, failed DHCP retry, stale stream cleanup and gateway reply");
     puts("PASS transient frame loss, repeated failure and disconnected link");
 }
+/* Off-subnet ICMP must use the gateway MAC but the remote IP. */
+static const uint32_t destination=0xcb007109U;
+static int64_t routed(void *ctx,uint64_t op,uintptr_t a,uintptr_t n)
+{
+    const uint8_t *f=(const void *)a;
+    if(op!=Q9D_WRITE || n!=60 || rd16(f+12)!=0x800 || f[23]!=1)
+        return simulated_peer(ctx,op,a,n);
+    assert(!size && !memcmp(f,peer,6) && rd32(f+30)==destination);
+    assert(ipv4(f,n,1)==20 && !checksum(f+34,16,0));
+    memset(pending,0,60);
+    ethernet(pending,f+6,peer,0x800);
+    ip_header(pending+14,36,1,destination,addr);
+    memcpy(pending+38,f+38,12);
+    wr16(pending+36,checksum(pending+34,16,0));
+    size=60;
+    return 0;
+}
+static void routed_echo(void)
+{
+    struct q9_net_service s={.dev.entry=simulated_peer,.mac={2,0,0,0,0,1},.millis=ms};
+    assert(!exchange(&s));
+    s.dev.entry=routed;
+    assert(q9_net_echo(&s,s.iface.address)<0);
+    assert(q9_net_echo(&s,UINT32_MAX)<0);
+    assert(!q9_net_echo(&s,destination) && s.next_hop==server);
+    q9_net_step(&s);q9_net_step(&s);
+    assert(s.phase==IDLE && !s.result);
+    puts("PASS routed host echo uses gateway MAC and remote IPv4 destination");
+}
 int main(void)
 {
     struct q9_net_service s={.dev.entry=simulated_peer,.mac={2,0,0,0,0,1},.millis=ms};
     losses();
+    routed_echo();
     clock_ms=UINT32_MAX-25;
     assert(!exchange(&s) && s.lease==3600 && s.tx==4 && s.rx==4 && s.rtt);
-    assert(s.phase==IDLE && s.sequence==1 && s.dns==server);
+    assert(s.phase==IDLE && s.sequence==1 && s.dns[0]==server);
+    assert(s.dns[1]==0xc0000203 && s.dns[2]==0xc0000204);
+    s.cache[0].lifetime=3600000;s.cache[0].started=clock_ms;
     for(int i=0;i<100;i++) q9_net_step(&s);
     assert(s.tx==4 && !q9_net_ping(&s) && q9_net_ping(&s)<0);
     q9_net_step(&s);q9_net_step(&s);
@@ -84,6 +132,11 @@ int main(void)
     clock_ms+=1800000;
     q9_net_step(&s);
     assert(s.tx==7 && !s.age && !s.renewing && s.lease==3600);
+    assert(s.cache[0].lifetime);
+    s.cache[0].started=clock_ms;
+    s.dns[1]=0xc0000205;
+    clock_ms+=1800000;q9_net_step(&s);
+    assert(!s.cache[0].lifetime && s.dns[1]==0xc0000203);
     mode=SILENT;
     clock_ms+=1800000;q9_net_step(&s);
     assert(s.renewing==2);
