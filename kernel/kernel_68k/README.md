@@ -9,7 +9,8 @@ German version: [README_de.md](README_de.md)
 | Folder / file | Contents |
 |---|---|
 | `q9m68k_*.c/.h`, `q9m68k_entry.a` | kernel sources |
-| `build.sh` | build with the xcc/r68/l68 tool chain (Wine for r68/l68) |
+| `build.sh` | build with the xcc/r68/l68 tool chain (Wine for r68/l68) or with QCC (`Q9M_TOOLCHAIN=qcc`) |
+| `q9m68k_qccrt.a` | runtime stub for the QCC build (`_os_write`) |
 | `install.sh` | installs the built modules (see below) |
 | `tests/` | host tests `test_q9m68k_*.c` (30 suites) and `run_hosttests.sh` |
 | `tests/modules/` | test programs and modules for the emulator (28, assembler) |
@@ -21,6 +22,7 @@ German version: [README_de.md](README_de.md)
 ```sh
 ./build.sh [output directory]          # default: ./build
 Q9M_KERNEL_VARIANT=atomic ./build.sh   # kernel without debug code and test processes
+Q9M_TOOLCHAIN=qcc ./build.sh           # with QCC from the SDK: no Wine, no reference installation
 ```
 
 | Variable | Meaning |
@@ -32,7 +34,17 @@ Q9M_KERNEL_VARIANT=atomic ./build.sh   # kernel without debug code and test proc
 | `Q9M_BOOT` | `test` (test process A) or `sysgo` (real start process) |
 | `Q9M_TRACEBOOT` | `1` = service call trace on from the start (development kernel) |
 | `Q9M_SRCDEBUG` | `"file.c ..."`: compile these files with `-g` and write line maps |
-| `MWOS` | installation of the tool chain |
+| `MWOS` | installation of the reference tool chain (`Q9M_TOOLCHAIN=mw`) |
+| `Q9M_TOOLCHAIN` | `mw` (default: reference tool chain under Wine) or `qcc` (QCC of the SDK) |
+| `Q9M_QCC_CPU` | `qcc` only: code generation CPU, `68020` or later (default `Q9M_CPU_TYPE` from `68020` on, else `68030`) |
+| `Q9CMDS` | `qcc` only: directory of `qcpp qcir qir68k qo68k qr68k ql68k` (default `$Q9SDK/DEVTOOLS/MACOS_ARM64/BIN`) |
+
+With `Q9M_TOOLCHAIN=qcc` the kernel is about 200 KB instead of 75 KB. Calls between the C files
+are therefore `bsr.l` (`qir68k -cpu`, `qr68k -m<n>`), so the code needs a 68020 or later; the C
+defines still follow `Q9M_CPU_TYPE`. `q9m68k_qccrt.a` provides `_os_write` for the runtime part of
+QCC, and a file without content in the chosen variant (`q9m68k_dbg.c` in the atomic kernel) is
+left out. `Q9M_SRCDEBUG` and the link map are not available there yet. Status and tests:
+[QCC build status](docs/QCC_BUILD_STATUS.md).
 
 Before compiling, the build checks the sources: no `bsr` from `q9m68k_entry.a` to a C function
 (`Q9M_FARCALL`), no overlapping kernel cells or descriptor fields, every `Q$SetSys` variable

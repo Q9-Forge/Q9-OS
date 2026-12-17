@@ -1,58 +1,57 @@
-# Den 68k-Kernel mit QCC bauen (Stand)
+# Bau des 68k-Kernels mit QCC (Stand)
 
-Englische Hauptfassung: [QCC_BUILD_STATUS.md](QCC_BUILD_STATUS.md)
+Englische Fassung: [QCC_BUILD_STATUS.md](QCC_BUILD_STATUS.md)
 
-Stand 2026-12-01. Ziel: Der Kernel baut wie die Manager und Treiber mit der QCC-Kette über qmake,
-und die fremde Werkzeugkette verschwindet aus `build.sh` (Punkt 1 der
-[REFERENCE_BLOCKLIST_de.md](REFERENCE_BLOCKLIST_de.md)).
+Stand 17.12.2026. Der Kernel und seine 28 Testmodule bauen mit QCC: `Q9M_TOOLCHAIN=qcc ./build.sh`.
+Wine und eine Referenzinstallation sind nicht nötig. Die volle Regression besteht, und das
+68k-Abbild (`tools/image/68k/mk_full_image.sh`) nimmt standardmäßig den QCC-Kernel. Die
+Referenz-Werkzeugkette bleibt als `Q9M_TOOLCHAIN=mw` verfügbar.
 
-## Probelauf
+## Bau
 
-`tools/qcc_probe.sh` schickt jede C-Datei des Kernels durch `qcpp`, `qcir`, `qir68k -native -part`,
-`qo68k` und `qr68k` und übersetzt `q9m68k_entry.a` und die Testmodule mit `qr68k`. Gebunden wird
-noch nicht.
+`build.sh` benutzt für beide Werkzeugketten dieselben Quellen, Defines und Quellprüfungen. Mit `qcc`:
 
-| QCC-Stand | C-Dateien | `q9m68k_entry.a` | Testmodule |
-|---|---|---|---|
-| SDK `DEVTOOLS/MACOS_ARM64/BIN` (2026-11-11) | 21 von 35 | ok | 28 von 28 |
-| Q9-QCC `main`, lokale Builds (2026-11-30) | 26 von 35 | ok | 28 von 28 |
-| Q9-QCC-Zweig `fix/qcir-kernel-constructs` (`bde3d87`, noch nicht in `main`), lokale Builds (2026-12-01) | 35 von 35 | ok | 28 von 28 |
+| Teil | Werkzeuge | Hinweise |
+|---|---|---|
+| C-Dateien | `qcpp` (`-D_OSK` plus die Defines der Variante), `qcir`, `qir68k -native -part -cpu=<cpu>`, `qo68k`, `qr68k -m<n>` | die erste Datei bekommt `-runtime` (gemeinsame Helfer `tc_mul_i32` …); eine Datei ohne Inhalt in der Variante entfällt (`q9m68k_dbg.c` im atomic-Kernel) |
+| Einstieg, Testmodule | `qr68k` mit dem `-m` des Referenzbaus, `ql68k` | die 28 Testmodule sind byte-gleich mit dem Referenzbau |
+| Laufzeit-Stub | `q9m68k_qccrt.a` | `_os_write` für die Konsolenausgabe des Laufzeitteils; wird nie aufgerufen |
+| Link | `ql68k q9m68k_entry.r <C-Objekte> q9m68k_qccrt.r` | keine C-Bibliothek, kein Datenbereich: QCC adressiert Statics PC-relativ |
 
-Die Lücken Q1 bis Q7 unten stammen von den Builds vom 2026-11-30. Mit dem Zweig vom 2026-12-01
-kommt jede Datei durch die Probe; ob der erzeugte Code stimmt, zeigt erst die volle Regression
-eines gebundenen QCC-Kernels (Schritt 3 unten).
+Größe: rund 199 KB (development) und 183 KB (atomic) gegenüber 75 KB mit dem Referenz-Compiler.
+Aufrufe zwischen den C-Dateien brauchen deshalb `bsr.l`, und QCC-Code für den Kernel braucht einen
+68020 oder neuer (`Q9M_QCC_CPU`, Standard 68030). Die C-Defines richten sich weiter nach
+`Q9M_CPU_TYPE`.
 
-Die Werkzeuge im SDK hinken dem Compiler-Repo hinterher: Die neueren Builds können schon
-wiederholte `extern`-Prototypen und `case`-Marken mit Hex-Zahlen oder Suffix. Achtung: Das neuere
-`qir68k` nennt die Option `-native` (vorher `-os9`); `manager/*/build.sh` übergeben noch `-os9`.
+## Tests (17.12.2026)
 
-## Anforderungen an Q9-QCC
+| Test | Ergebnis |
+|---|---|
+| `tools/qcc_probe.sh` | 36 von 36 C-Dateien, Einstieg und 28 Testmodule |
+| `tools/kernel_regress.sh` mit `Q9M_TOOLCHAIN=qcc` | alle 21 Stufen (Hosttests, Login-Tests beider Varianten, Lang- und Parallelläufe mit Speicherbilanz, Interrupt-Injektion mit 1-ms-Takt, Q$TLink, Debugger, Semaphoren, Alarme, eigener I/O-Manager, Proben) |
+| `tools/image/68k/mk_full_image.sh` + `test_full_image.sh` (eigenes CB030-ROM, ohne `MWOS`) | 10/10, beide Varianten |
 
-Jeder Testfall ist eine vollständige Datei; `qcir` scheitert daran mit den Builds vom 2026-11-30.
+## Änderungen in Q9-QCC, die das möglich machten
 
-| # | Konstrukt | Testfall | Meldung | Kerneldateien |
-|---|---|---|---|---|
-| Q1 | Variable in Klammern vor `*` oder `-` wird als Typumwandlung gelesen | `unsigned long f(unsigned long s) { return (s) * 32UL; }` (ebenso `(s) - 8UL`) | `unknown type name 's'` | event, icpt, sysmem (Adressmakros `(base + (i) * size)`) |
-| Q2 | `sizeof` eines Ausdrucks | `struct S { char n[8]; }; int f(struct S *p) { return sizeof(p->n); }`, `sizeof(b[0])`, `sizeof x` | `unknown function 'sizeof'` | ringbuf, exctable, dbg |
-| Q3 | Array-Typedef | `typedef char Chk[4]; int f(void) { return 0; }` | stilles `FAIL` | alarm, dbg (Größenprüfungen zur Übersetzungszeit) |
-| Q4 | `extern`-Array-Deklaration | `extern unsigned long T[]; int f(void) { return 0; }` (ebenso `T[4]`) | stilles `FAIL` | cinit |
-| Q5 | Arraygröße in Klammern in einem Strukturfeld | `struct S { char a[(2 + 3)]; }; int f(void) { return 0; }` | stilles `FAIL` | dbg |
-| Q6 | Initialisierungsliste über mehrere Zeilen | `static const unsigned short T[] = {` Zeilenwechsel `2,` Zeilenwechsel `5` Zeilenwechsel `}; int f(int i) { return T[i]; }` | `bad or oversized array initializer` | exctable |
-| Q7 | Zeichenketten-Initialisierung eines statischen lokalen Arrays | `int f(int i) { static const unsigned char m[] = "abc"; return m[i]; }` | `static local array initializers are not supported` | iopath (Q9-QCC KNOWN_BUGS #5 deckt nur Zahlenlisten ab) |
+- #115: `qir68k -cpu=<cpu>` und `qr68k -m<n>`. Ab dem 68020 sind Aufrufe zwischen Dateien `bsr.l`
+  und Adressen `(name,pc)`. Weder `ql68k -a` (Sprungtabelle im Datenbereich) noch `-largedata`
+  (nur Aufrufe innerhalb einer Datei) passen zu einem Systemmodul von 200 KB.
+- #116:
+  - Stack-Argumente externer und signierter Aufrufe liegen auf dem Stack statt im statischen
+    Puffer `tc_extcall_tmp`. Der Puffer war nicht reentrant, und der Kernel ist auch in
+    Systemaufrufen preemptiv.
+  - `ql68k` gibt einer Trap-Bibliothek (Typ 11) den Programmkopf mit dem Namen hinter dem Code
+    (`trapfail` ließ `Q$TLink` hängen).
+  - `qcc --cpu` für den 68k.
+- Vorher (01.12.2026): die Frontend-Lücken Q1 bis Q7 der ersten Probe (geklammerte Variable vor
+  `*`, `sizeof` eines Ausdrucks, Array-Typedef, `extern`-Arrays, geklammerte Arraygröße,
+  mehrzeiliger Initialisierer, String-Initialisierer eines statischen lokalen Arrays) und das
+  Suffix `U` (KNOWN_BUGS #4).
 
-Ebenfalls wichtig: Q9-QCC KNOWN_BUGS #4 (ein Suffix `U`/`UL` lässt den Typ `int`; `-1 < 0U` ergibt
-1). Der Kernel rechnet überall mit vorzeichenlosen Konstanten und Vergleichen; ein QCC-Kernel kann
-also fehlerfrei übersetzen und trotzdem falsch rechnen. Die volle Regression muss bestehen, bevor
-der QCC-Kernel den heutigen ersetzt.
+## Offene Punkte
 
-Abgesehen von den Stellen, die Q1 bis Q7 treffen, kommt jede Funktion und Deklaration der 9 Dateien
-durch `qcir`; weitere Probleme können sich noch im Backend und beim Binden zeigen.
-
-## Nächste Schritte
-
-1. Q9-QCC behebt Q1 bis Q7 (und KNOWN_BUGS #4) und stellt die Werkzeuge ins SDK.
-2. Kernel: QCC-Bauskript (C-Teile mit `-native -part`, Einstieg mit `qr68k`, Binden mit `ql68k`)
-   und ein `q9makefile` (all/test/clean ruft das Skript); `kernel` in die `SUBDIRS` der
-   Repo-Wurzel.
-3. Volle Regression mit dem QCC-Kernel (`tools/kernel_regress.sh`).
-4. Die fremde Werkzeugkette aus `build.sh` entfernen; Punkt 1 der Sperrliste ist erledigt.
+- `Q9M_SRCDEBUG` (Zeilenkarten) und die Link-Map `q9m68k_debug.map` gibt es nur mit `mw`; `ql68k`
+  hat noch keine Map-Ausgabe.
+- Ein QCC-Kernel für 68000/68010 bräuchte Fernsprung-Stücke im Linker (dort gibt es kein `bsr.l`).
+- Codegröße: QCC-Code ist rund 2,6-mal so groß wie der Referenzbau (Stack-IR, volle
+  Registersicherung je Funktion).

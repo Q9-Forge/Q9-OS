@@ -18,7 +18,7 @@
 #               Start:  q9.exe --rom <out>/q9rom.bin --cf <out>/disk.img
 #               Check:  tools/image/68k/test_full_image.sh <out>
 # Owner:        afoe
-# Version:      0.12
+# Version:      0.13
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -29,10 +29,13 @@
 # 26-12-12| 0.10| Initial version                                                          | afoe
 # 26-12-13| 0.11| qata from driver/block/qata                                              | cla
 # 26-12-17| 0.12| Board ROM may be start code only (Q9-Boot q9boot_cb030.bin)             | cla
+# 26-12-17| 0.13| Kernel with QCC by default (Q9M_TOOLCHAIN=qcc); MWOS only for mw         | cla
 #---------+-----+--------------------------------------------------------------------------+------
 # Environment: Q9SDK (required), Q9_ROM_IMAGE (board ROM whose start code is kept, required: the
 #              Microware ROM or Q9-Boot build/q9boot_cb030.bin),
-#              MWOS (the kernel build still uses the reference compiler, see kernel_68k/README),
+#              Q9M_TOOLCHAIN (kernel tool chain: qcc, the default, or mw = reference compiler under
+#              Wine, then MWOS is needed; see kernel_68k/README), Q9CMDS (QCC tools of the kernel
+#              build, default the SDK),
 #              Q9_TOOLS (default ../Q9-Tools), Q9_QCC (default ../Q9-QCC), Q9_DISK_SIZE (64M),
 #              Q9_RBF (RBF image tool: rbf on PATH, else $Q9_TOOLS/DEVELOPMENT/rbf/rbf),
 #              Q9_SECTOR_SIZE (logical sector size of the disk, 512 or 256; qata reads 256 through
@@ -60,8 +63,8 @@ export PATH="$T:$PATH" Q9SDK
 
 # --- 1. kernel and system modules -----------------------------------------------------------------
 echo "kernel and system modules"
-Q9M_KERNEL_VARIANT=${Q9M_KERNEL_VARIANT:-development} Q9M_BOOT=sysgo Q9M_TRACEBOOT=0 \
-    sh "$ROOT/kernel/kernel_68k/build.sh" "$W/kb" > "$W/kernel.log" 2>&1 || { tail -5 "$W/kernel.log"; die "kernel"; }
+Q9M_TOOLCHAIN=${Q9M_TOOLCHAIN:-qcc} Q9M_KERNEL_VARIANT=${Q9M_KERNEL_VARIANT:-development} Q9M_BOOT=sysgo \
+    Q9M_TRACEBOOT=0 bash "$ROOT/kernel/kernel_68k/build.sh" "$W/kb" > "$W/kernel.log" 2>&1 || { tail -5 "$W/kernel.log"; die "kernel"; }
 ( cd "$ROOT/ioman" && make clean > /dev/null && make module Q9_SDK="$Q9SDK" ) > "$W/ioman.log" 2>&1 \
     || { tail -3 "$W/ioman.log"; die "ioman"; }
 cp "$ROOT/ioman/build/ioman" "$W/ioman"

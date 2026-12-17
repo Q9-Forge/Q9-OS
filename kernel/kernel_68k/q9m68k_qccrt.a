@@ -1,0 +1,32 @@
+*--------------------------------------------------------------------------------------------------
+* File:         q9m68k_qccrt.a
+*
+* Description:  Runtime stub for the kernel build with QCC (build.sh, Q9M_TOOLCHAIN=qcc). The
+*               shared runtime part of qir68k (-runtime: tc_mul_i32 ..., tc_putint, tc_io_write)
+*               references _os_write for its console output; the kernel never calls it, so the
+*               stub only returns an error. Not used by the build with the reference tool chain.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-12-17| 0.10| Initial version                                                          | cla
+*---------+-----+--------------------------------------------------------------------------+------
+        nam     q9m68k_qccrt
+        psect   q9m68k_qccrt,0,0,0,0,0
+
+*--------------------------------------------------------------------------------------------------
+* Function:     _os_write
+* Description:  Console output of the QCC runtime; never used by the kernel.
+* Parameter:    D0 path, D1 count, A0 buffer (unused)
+* Return:       D0 = -1
+*--------------------------------------------------------------------------------------------------
+_os_write:
+        moveq   #-1,d0
+        rts
+
+        ends

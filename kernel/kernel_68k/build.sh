@@ -7,7 +7,7 @@
 #               runtime is linked: the assembler entry in q9m68k_entry.a starts the kernel and
 #               provides the runtime symbols the compiler expects.
 # Owner:        cla / afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -16,6 +16,8 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+# 26-12-17| 0.11| Q9M_TOOLCHAIN=qcc: kernel and test modules with QCC (qcpp, qcir, qir68k   | cla
+#         |     | -cpu, qo68k, qr68k -m, ql68k), no Wine and no reference installation     |
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Usage: ./build.sh [output directory]   (default: ./build)
@@ -28,6 +30,12 @@
 #   Q9M_TRACEBOOT       1 = service trace on from the start (development kernel only)
 #   Q9M_SRCDEBUG        "file.c ...": compile these files with -g and write .lines maps
 #   MWOS                Microware installation (default /Volumes/SSD1TB/projects/MWOS)
+#   Q9M_TOOLCHAIN       mw (default: reference tool chain under Wine) or qcc (QCC from the SDK)
+#   Q9M_QCC_CPU         qcc only: code generation CPU, 68020 or later (default: Q9M_CPU_TYPE if
+#                       that is 68020 or later, else 68030). QCC code is about 2.6 times the size
+#                       of the reference build; calls between the C files need bsr.l.
+#   Q9CMDS              qcc only: directory with qcpp qcir qir68k qo68k qr68k ql68k
+#                       (default $Q9SDK/DEVTOOLS/MACOS_ARM64/BIN)
 #
 # The build starts from a clean output directory and scans every tool output for errors, so an
 # old .r can never make a broken source "build".
@@ -55,7 +63,7 @@ TESTMODS="forkchild trace hellosvc chaintgt nproctgt evsigtgt icptsleep openleak
           tlinkerr dbgchild dbgtest semchild semtest alarmtest os9p2 p2test setsystest timetest
           irqtest sysdbgtest icptrte waitkid icptwait iattachsvc cmemtest uaccttest iomvtest"
 
-rm -f ./*.r ./*.map ./*.lines makefile q9kernel $TESTMODS
+rm -f ./*.r ./*.map ./*.lines ./*.i ./*.ir ./*.s68 ./*.log makefile q9kernel $TESTMODS
 rm -rf srcdebug
 
 # scan_log <mode> <what> <log>: 0 = no error message found. A narrow pattern per tool (a plain
@@ -117,7 +125,12 @@ fi
 cp "$SRCDIR/../core/boot_memory.h" q9_boot_memory.h
 cp "$SRCDIR"/q9m68k_entry.a "$SRCDIR"/q9m68k_*.c "$SRCDIR"/q9m68k_*.h .
 
-source "$MWOS_DIR/tools/macos/env/os9-toolchain.sh"
+TOOLCHAIN="${Q9M_TOOLCHAIN:-mw}"
+case "$TOOLCHAIN" in
+    mw) source "$MWOS_DIR/tools/macos/env/os9-toolchain.sh" ;;
+    qcc) ;;
+    *) echo "ERROR: Q9M_TOOLCHAIN must be mw or qcc" >&2; exit 2 ;;
+esac
 
 # Kernel variant: one switch for C and assembler. development -> C "-dQ9M_DEBUG", r68
 # "-a=Q9M_DEBUG=1"; atomic -> both off (r68 gets Q9M_DEBUG=0 so "ifne Q9M_DEBUG" is defined).
@@ -194,7 +207,81 @@ esac
 CDEFS="$CDEFS -dQ9M_ALLOC_STANDARD -dQ9M_BOOT_STARTUP $CPU_DEF $MMU_DEF $FPU_DEF $MMU_MODE_DEF -tp=$XCC_TARGET"
 MMU_STATE=off; [ -n "$MMU_DEF" ] && MMU_STATE=on
 FPU_STATE=off; [ -n "$FPU_DEF" ] && FPU_STATE=on
-echo "== Target CPU: $CPU_TYPE (r68 $R68_CPU_OPT, xcc -tp=$XCC_TARGET, MMU=$MMU_STATE/$MMU_MODE, FPU=$FPU_STATE) =="
+[ "$TOOLCHAIN" = mw ] && echo "== Target CPU: $CPU_TYPE (r68 $R68_CPU_OPT, xcc -tp=$XCC_TARGET, MMU=$MMU_STATE/$MMU_MODE, FPU=$FPU_STATE) =="
+
+# --- QCC tool chain (Q9M_TOOLCHAIN=qcc) ---------------------------------------------------------
+# Same sources, defines and checks as the reference build. The C files go through qcpp, qcir,
+# qir68k (-native -part, the first one with -runtime: the shared helpers tc_mul_i32 ...), qo68k
+# and qr68k; a file without a function or global in this variant (q9m68k_dbg.c in the atomic
+# kernel) is left out. The kernel needs no data area: QCC addresses its statics PC-relative.
+# Calls between the C files are bsr.l (qir68k -cpu, from the 68020 on), the entry and the test
+# modules are assembled with the CPU level of the reference build (r68 -m from Q9M_CPU_TYPE; the
+# test modules come out byte-identical). _os_write of the runtime part comes from
+# q9m68k_qccrt.a. Every tool stops with an exit code on an error; qcir also reports FAIL.
+if [ "$TOOLCHAIN" = qcc ]; then
+    [ -z "${Q9M_SRCDEBUG:-}" ] || { echo "ERROR: Q9M_SRCDEBUG is not supported with Q9M_TOOLCHAIN=qcc" >&2; exit 2; }
+    Q="${Q9CMDS:-${Q9SDK:?set Q9SDK or Q9CMDS for Q9M_TOOLCHAIN=qcc}/DEVTOOLS/MACOS_ARM64/BIN}"
+    for t in qcpp qcir qir68k qo68k qr68k ql68k; do
+        [ -x "$Q/$t" ] || { echo "ERROR: $Q/$t missing" >&2; exit 2; }
+    done
+    case "$CPU_TYPE" in 68020|68030|68040|68060|CPU32) QCPU_DEF="$CPU_TYPE" ;; *) QCPU_DEF=68030 ;; esac
+    QCC_CPU="${Q9M_QCC_CPU:-$QCPU_DEF}"
+    case "$QCC_CPU" in
+        68020) QLEVEL=2 ;; 68030) QLEVEL=3 ;; 68040) QLEVEL=4 ;; 68060) QLEVEL=6 ;;
+        CPU32|cpu32) QCC_CPU=cpu32; QLEVEL=2 ;;
+        *) echo "ERROR: Q9M_QCC_CPU must be 68020, 68030, 68040, 68060 or CPU32 (the kernel needs bsr.l)" >&2; exit 2 ;;
+    esac
+    # xcc spelling to qcpp: -dNAME -> -DNAME; the target option -tp= is the reference compiler's
+    QDEFS="-D_OSK"
+    for d in $CDEFS; do
+        case "$d" in -d*) QDEFS="$QDEFS -D${d#-d}" ;; esac
+    done
+    echo "== Target CPU: $CPU_TYPE (C defines), QCC code for $QCC_CPU (qir68k -cpu=$QCC_CPU, qr68k -m$QLEVEL), MMU=$MMU_STATE/$MMU_MODE, FPU=$FPU_STATE =="
+    echo "== Compile C files with QCC ($KERNEL_VARIANT variant) =="
+    QOBJS=""
+    rt=-runtime
+    for f in $CFILES; do
+        "$Q/qcpp" $QDEFS -I. "$f.c" "$f.i" > "$f.log" 2>&1 || { cat "$f.log"; echo "ERROR: qcpp $f.c" >&2; exit 1; }
+        if ! "$Q/qcir" "@$f.i" > "$f.ir" 2>> "$f.log" || grep -q '^FAIL' "$f.ir"; then
+            cat "$f.log"; echo "ERROR: qcir $f.c" >&2; exit 1
+        fi
+        if ! grep -q '^FUNC \|^GLOBAL\|^GARRAY\|^GINIT' "$f.ir"; then
+            echo "  $f.c: nothing in this variant, left out"
+            continue
+        fi
+        "$Q/qir68k" "$f.ir" "$f.s68" -native -part $rt -cpu="$QCC_CPU" >> "$f.log" 2>&1 \
+            || { cat "$f.log"; echo "ERROR: qir68k $f" >&2; exit 1; }
+        "$Q/qo68k" "$f.s68" "${f}_o.s68" >> "$f.log" 2>&1 || { cat "$f.log"; echo "ERROR: qo68k $f" >&2; exit 1; }
+        "$Q/qr68k" -m"$QLEVEL" "${f}_o.s68" "$f.r" >> "$f.log" 2>&1 \
+            || { cat "$f.log"; echo "ERROR: qr68k $f" >&2; exit 1; }
+        rt=""
+        QOBJS="$QOBJS $f.r"
+    done
+    echo "== Assemble the entry and the runtime stub =="
+    QDEBUG=0; [ "$KERNEL_VARIANT" = development ] && QDEBUG=1
+    "$Q/qr68k" "$R68_CPU_OPT" -a=Q9M_DEBUG=$QDEBUG -a=Q9M_TRACEBOOT="${Q9M_TRACEBOOT:-0}" \
+        q9m68k_entry.a q9m68k_entry.r || { echo "ERROR: qr68k q9m68k_entry.a" >&2; exit 1; }
+    cp "$SRCDIR/q9m68k_qccrt.a" .
+    "$Q/qr68k" "$R68_CPU_OPT" q9m68k_qccrt.a q9m68k_qccrt.r || { echo "ERROR: qr68k q9m68k_qccrt.a" >&2; exit 1; }
+    echo "== Link (no C library, own assembler entry) =="
+    # shellcheck disable=SC2086
+    "$Q/ql68k" q9m68k_entry.r $QOBJS q9m68k_qccrt.r -O=q9kernel -n=q9kernel || { echo "ERROR: ql68k" >&2; exit 1; }
+    gap=$(xxd -s 0x3ac -l 4 -p q9kernel)
+    echo "== Layout note: bytes at file offset \$3ac = $gap (dead area target: 00000000) =="
+    echo "== Done: $OUTDIR/q9kernel =="
+    file q9kernel || true
+    for m in $TESTMODS; do
+        echo "== Build test module $m =="
+        cp "$SRCDIR/tests/modules/$m.a" .
+        "$Q/qr68k" "$R68_CPU_OPT" -a=Q9M_DEBUG=$QDEBUG "$m.a" "$m.r" || { echo "ERROR: qr68k $m.a" >&2; exit 1; }
+        "$Q/ql68k" "$m.r" -O="$m" || { echo "ERROR: ql68k $m" >&2; exit 1; }
+    done
+    for f in q9kernel $TESTMODS; do
+        [ -s "$f" ] || { echo "ERROR: result $f is missing or empty" >&2; exit 1; }
+    done
+    echo "== BUILD OK (QCC): all results freshly built, no tool errors =="
+    exit 0
+fi
 
 ROBJS=""
 for f in $CFILES; do ROBJS="$ROBJS $f.r"; done
