@@ -148,6 +148,8 @@ static unsigned staged_read(const char *name,void *dst,unsigned capacity)
     }
     return 0;
 }
+static void quiet_probe(unsigned char c) { (void)c; }
+
 int pi400_stage(struct pi400_station *station,const struct q9a_driver_services *services,
                 const struct q9_wifi_chunk *c)
 {
@@ -171,7 +173,11 @@ int pi400_stage(struct pi400_station *station,const struct q9a_driver_services *
 #ifdef Q9_HOST_WPA
     clock_host=&station->host;
 #endif
-    int rc=q9_pi400_wifi_probe(services,station,&src);
+    /* WinMan owns the screen during wifijoin. The boot diagnostic writer
+     * bypasses its window buffer. Keep it available for explicit probes. */
+    struct q9a_driver_services local=*services;
+    local.diagnostic=quiet_probe;
+    int rc=q9_pi400_wifi_probe(&local,station,&src);
     if(!rc) armed=1;
     else finish_trial(station,services,1);
     return rc;
