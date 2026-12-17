@@ -1,0 +1,7 @@
+ nam vram0
+ ttl Q9 Framebuffer device descriptor
+ use defsfile
+ use <scfdesc.a>
+
+ vram0
+ ends

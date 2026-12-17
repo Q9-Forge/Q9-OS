@@ -1,0 +1,154 @@
+*--------------------------------------------------------------------------------------------------
+* File:         q9wmtd_68k_entry.a
+*
+* Description:  Module header, entry table and register adapters of the q9wm test driver
+*               (module q9wmtd) for q9wmtd.c.
+* Owner:        cla / afoe
+* Version:      0.10
+*
+* This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
+*
+* Edition History
+*---------+-----+--------------------------------------------------------------------------+------
+* Date    | Ver.| Description                                                              | By
+*---------+-----+--------------------------------------------------------------------------+------
+* 26-12-15| 0.10| Initial version                                                          | cla
+*---------+-----+--------------------------------------------------------------------------+------
+
+Q9_MT_DRIVR     equ     14              module type: device driver
+Q9_ML_OBJECT    equ     1               language: object code
+Q9_MA_REENT     equ     $80             attribute: re-entrant
+Q9_MA_SUPER     equ     $20             attribute: runs in system state
+Q9_SVC_SLEEP    equ     $000A           Q$Sleep
+Q9_SVC_SEND     equ     $0008           Q$Send
+Q9_SVC_SRQMEM   equ     $0028           Q$SRqMem
+STATIC_SIZE     equ     $8000           static storage (spec 6.2 - 6.4 and the test log)
+ARGS_ENTRY      equ     20              q9wmtd_entry: arguments 3-7 on the stack
+TD_TYLAN        equ     (Q9_MT_DRIVR<<8)!Q9_ML_OBJECT           type and language
+TD_ATTREV       equ     ((Q9_MA_REENT!Q9_MA_SUPER)<<8)!0        attributes and revision
+
+        psect   q9wmtd,TD_TYLAN,TD_ATTREV,1,0,TdEntTab
+
+        vsect
+TdStatic:       ds.b    STATIC_SIZE
+        ends
+
+*--------------------------------------------------------------------------------------------------
+* Entry table: Init, Read, Write, GetStat, SetStat, Term, no trap handler. Each entry loads its
+* number (OP_* in q9wmtd.c) into D1 and goes to TdCommon.
+*--------------------------------------------------------------------------------------------------
+TdEntTab:
+        dc.w    TdInit
+        dc.w    TdRead
+        dc.w    TdWrite
+        dc.w    TdGetStat
+        dc.w    TdSetStat
+        dc.w    TdTerm
+        dc.w    0
+
+TdInit:         moveq   #0,d1
+                bra     TdCommon
+TdRead:         moveq   #1,d1
+                bra     TdCommon
+TdWrite:        moveq   #2,d1
+                bra     TdCommon
+TdGetStat:      moveq   #3,d1
+                bra     TdCommon
+TdSetStat:      moveq   #4,d1
+                bra     TdCommon
+TdTerm:         moveq   #5,d1
+
+*--------------------------------------------------------------------------------------------------
+* Function:     TdCommon
+* Description:  Calls q9wmtd_entry(op, a1, stat, d0, proc, regs, glob).
+* Parameter:    D1 = entry number; A1, A2, D0, A4, A5, A6 as passed by the file manager
+* Return:       D0 = result (Read: the character); carry and D1.w = error number on error
+*--------------------------------------------------------------------------------------------------
+TdCommon:
+        movem.l d2-d7/a0-a6,-(sp)
+        move.l  a6,-(sp)                arguments 3-7 from right to left
+        move.l  a5,-(sp)
+        move.l  a4,-(sp)
+        move.l  d0,-(sp)
+        move.l  a2,-(sp)
+        move.l  d1,d0                   op (D0)
+        move.l  a1,d1                   argument 2 (D1)
+        bsr     q9wmtd_entry
+        lea     ARGS_ENTRY(sp),sp
+        movem.l (sp)+,d2-d7/a0-a6
+        tst.l   d0
+        bmi     TdCommonErr
+        moveq   #0,d1
+        andi    #$fe,ccr
+        rts
+TdCommonErr:
+        neg.l   d0
+        move.w  d0,d1
+        ori     #1,ccr
+        rts
+
+*--------------------------------------------------------------------------------------------------
+* Function:     wmtd_k_sleep
+* Description:  Q$Sleep with the register block of the C caller.
+* Parameter:    D0 = address of the block D0, D1, A2
+* Return:       D0 = 0 with the block updated, or the error number
+*--------------------------------------------------------------------------------------------------
+wmtd_k_sleep:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        movea.l d0,a3
+        movem.l (a3),d0-d1/a2
+        trap    #0
+        dc.w    Q9_SVC_SLEEP
+        bra     TdKDone
+
+*--------------------------------------------------------------------------------------------------
+* Function:     wmtd_k_send
+* Description:  Q$Send with the register block of the C caller.
+* Parameter:    D0 = address of the block D0, D1, A2
+* Return:       D0 = 0 with the block updated, or the error number
+*--------------------------------------------------------------------------------------------------
+wmtd_k_send:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        movea.l d0,a3
+        movem.l (a3),d0-d1/a2
+        trap    #0
+        dc.w    Q9_SVC_SEND
+        bra     TdKDone
+
+*--------------------------------------------------------------------------------------------------
+* Function:     wmtd_k_srqmem
+* Description:  Q$SRqMem with the register block of the C caller.
+* Parameter:    D0 = address of the block D0, D1, A2
+* Return:       D0 = 0 with the block updated, or the error number
+*--------------------------------------------------------------------------------------------------
+wmtd_k_srqmem:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  d0,-(sp)
+        movea.l d0,a3
+        movem.l (a3),d0-d1/a2
+        trap    #0
+        dc.w    Q9_SVC_SRQMEM
+        bra     TdKDone
+
+*--------------------------------------------------------------------------------------------------
+* Function:     TdKDone
+* Description:  Common end of the kernel adapters (movea keeps the flags of the service).
+* Parameter:    (sp) = address of the block, below it the saved registers
+* Return:       D0 = 0 or the error number
+*--------------------------------------------------------------------------------------------------
+TdKDone:
+        movea.l (sp)+,a3
+        bcs     TdKErr
+        movem.l d0-d1/a2,(a3)
+        moveq   #0,d0
+        bra     TdKOut
+TdKErr:
+        moveq   #0,d0
+        move.w  d1,d0
+TdKOut:
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+        endsect

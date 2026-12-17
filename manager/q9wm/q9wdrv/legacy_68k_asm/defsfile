@@ -1,0 +1,313 @@
+    use <oskdefs.d>
+    use ../systype.d
+
+********************
+* OXC16954 board layout
+*
+OXC_BASE_DEFAULT equ $FFFFC000
+OXC_PORT_STRIDE  equ $08
+OXC_IRQ_LEVEL    equ 4
+
+********************
+* 16550-compatible register offsets (per port)
+*
+OXC_RBR equ $00
+OXC_THR equ $00
+OXC_DLL equ $00
+OXC_IER equ $01
+OXC_DLM equ $01
+OXC_IIR equ $02
+OXC_FCR equ $02
+OXC_LCR equ $03
+OXC_MCR equ $04
+OXC_LSR equ $05
+OXC_MSR equ $06
+OXC_SCR equ $07
+
+********************
+* IER bits
+*
+IER_RDA  equ %00000001
+IER_THRE equ %00000010
+IER_RLS  equ %00000100
+IER_MST  equ %00001000
+
+********************
+* IIR bits / IDs
+*
+IIR_NOPEND_B equ 0
+IIR_ID_MASK  equ %00001110
+IIR_MST      equ %00000000
+IIR_THRE     equ %00000010
+IIR_RDA      equ %00000100
+IIR_RLS      equ %00000110
+IIR_CTI      equ %00001100
+
+********************
+* FCR bits
+*
+FCR_ENA    equ %00000001
+FCR_CLR_RX equ %00000010
+FCR_CLR_TX equ %00000100
+FCR_TRIG14 equ %11000000
+
+********************
+* LCR bits
+*
+LCR_WLS0  equ %00000001
+LCR_WLS1  equ %00000010
+LCR_STB   equ %00000100
+LCR_PEN   equ %00001000
+LCR_EPS   equ %00010000
+LCR_SBRK  equ %01000000
+LCR_DLAB  equ %10000000
+LCR_8N1   equ %00000011
+
+********************
+* MCR bits
+*
+MCR_DTR      equ %00000001
+MCR_RTS      equ %00000010
+MCR_OUT1     equ %00000100
+MCR_OUT2     equ %00001000
+MCR_LOOP     equ %00010000
+MCR_PRESCALE equ %10000000
+
+********************
+* LSR bits
+*
+LSR_DR    equ %00000001
+LSR_OE    equ %00000010
+LSR_PE    equ %00000100
+LSR_FE    equ %00001000
+LSR_BI    equ %00010000
+LSR_THRE  equ %00100000
+LSR_TEMT  equ %01000000
+LSR_FIFOE equ %10000000
+
+********************
+* Q9 MC6845-CRT-Controller + VideoClk (Emulator-Peripherie, 5.24/5.25/5.27/5.28)
+*
+* Registerpaar Index/Daten bei _MC6845Base(systype.d)/+1. Register R0-R15 wie
+* echter MC6845 (Timing/Geometrie/Cursor), R16/R17 = VideoClk High/Low (kHz,
+* Si5351A-Ersatz), R18 = Video-Modus (Q9VideoMode 0-6), R19 = Netz-Update-Rate
+* (Hz). Quelle der Wahrheit: Q9-Flux src/kernel/mc6845.h.
+*
+R_HTOTAL     equ 0
+R_HDISP      equ 1  Bytes/Zeile (Stride)
+R_HSYNCPOS   equ 2
+R_SYNCWIDTH  equ 3
+R_VTOTAL     equ 4
+R_VTOTALADJ  equ 5
+R_VDISP      equ 6  Hoehe in Pixeln
+R_VSYNCPOS   equ 7
+R_INTERLACE  equ 8
+R_MAXSCAN    equ 9
+R_CURSTART   equ 10
+R_CUREND     equ 11
+R_STARTADRH  equ 12
+R_STARTADRL  equ 13
+R_CURPOSH    equ 14
+R_CURPOSL    equ 15
+R_VIDEOCLKH  equ 16 VideoClk High-Byte (kHz)
+R_VIDEOCLKL  equ 17 VideoClk Low-Byte (kHz)
+R_VIDEOMODE  equ 18 Q9VideoMode 0-6
+R_NETHZ      equ 19 Netz-Update-Rate (Hz), 0=Default
+
+NUM_REGS     equ 20 Anzahl Register (R0-R19)
+
+* Video-Modus-Werte (identisch zu Q9VideoMode, Q9-Frame src/framebuffer.h)
+MODE_INDEXED1 equ 0
+MODE_INDEXED2 equ 1
+MODE_INDEXED4 equ 2
+MODE_INDEXED8 equ 3
+MODE_RGB565   equ 4
+MODE_RGB555I  equ 5
+MODE_RGB888   equ 6
+
+* Eigene Custom-Status-Codes fuer GetStt/SetStt (5.28). Codes $00-$FF sind laut
+* MWOS/OS9/SRC/DEFS/funcs.a fuer Microware reserviert -- eigene Codes muessen
+* ab $100 beginnen (Konvention, s. dortige Edition-History-Notiz zu SS_2070).
+*
+* KORRIGIERT 2026-08-04 (per echtem Boot-Test gefunden): D1 traegt beim Sprung
+* in den Treiber IMMER NOCH den SS-Code selbst (Kernel kopiert D1->D0, loescht
+* D1 dabei nicht) -- Parameter muessen deshalb in D2/D3/... liegen, nicht D1
+* (analog zur echten, empirisch verifizierten GDP-Konvention unten).
+*
+* WICHTIGE STANDING-KONVENTION (2026-08-04, per Boot-Test + C-seitigem
+* Emulator-Trace bestaetigt, s. ARBEITSPLAN.md 5.29): D1 wird bei I$GetStt
+* vom Treiber NICHT zum Aufrufer zurueckgegeben (Aufrufer sieht weiterhin
+* seinen eigenen Vor-Trap-D1-Wert) -- das ist zweifelsfrei bestaetigt und
+* dauerhaft. (Ein zeitweise vermuteter, generellerer Bug -- dass auch A0/A1/
+* A2 beim Sprung in den Treiber nicht durchgereicht werden -- hat sich bei
+* einem spaeteren Instruktions-Trace NICHT bestaetigt: A1/A2/V_PORT(a2) waren
+* dort echte, gueltige Zeiger. Der urspruengliche Befund war vermutlich ein
+* Artefakt der damaligen Testbedingungen -- zwei gleichzeitig geladene
+* Custom-Geraete + fehlendes `iniz`.) JEDER eigene GetStt-Code, der Daten
+* zurueckgeben will, MUSS das daher ueber einen Pufferzeiger tun, der in
+* einem DATENregister (Konvention hier: D4) uebergeben wird -- NIE ueber D1.
+*
+* NACHTRAG (2026-08-04, SS_Clip-Boot-Test): D5 ist ebenfalls NICHT
+* zuverlaessig (kam als SS_Clip-Parameter konsequent als 0 an, unabhaengig
+* vom gesendeten Wert) -- bestaetigt zuverlaessig sind nur D0/D2/D3/D4.
+* JEDER eigene Aufruf mit mehr als 3 echten Parametern MUSS die restlichen
+* Werte daher ueber einen in D4 uebergebenen Zeiger auf eine kleine Struktur
+* im Speicher uebergeben (s. SS_Clip als Vorbild) -- skaliert unbegrenzt,
+* unabhaengig davon ob sich noch mehr Register als unzuverlaessig erweisen.
+SS.RegRd equ $100 GetStt: d2.w=Registerindex (0..NUM_REGS-1), d4.l=Pufferzeiger fuer Ergebnisbyte
+SS.RegWr equ $101 SetStt: d2.w=Registerindex, d3.b=neuer Wert
+
+* ECHTE Microware/VCS-GDP-Statuscodes (gdp.a, 5.29) -- 1:1 Wertebereich aus
+* dem historischen GDP.d ("(C)1989 by VCS/HV", Fund Andreas 2026-08-03 aus
+* einem realen OS-9-Windows-V3.3-Disk-Image, s. ARBEITSPLAN 5.29) uebernommen,
+* damit unser Treiber dieselben Aufrufnummern/Registerkonvention akzeptiert
+* wie echte historische GDP-Programme (verifiziert gegen die reale C-Library-
+* Quelle ss_gdp.a derselben Diskette -- KEIN Raten). Reihenfolge/org-Bloecke
+* exakt wie im Original, damit die berechneten Werte identisch bleiben; auch
+* NICHT selbst implementierte Codes bleiben stehen (sonst verschieben sich
+* die Nummern der spaeteren Codes).
+*
+* Aufrufkonvention (aus ss_gdp.a rekonstruiert): der C-Aufrufer legt den
+* Pfad in D0 (bleibt unberuehrt bis zum Trap) und den SS-Code in D1 ab, dazu
+* Parameter in D2/D3/D4/D5/A0 bzw. auf dem Stack. Der Kernel wandelt das fuer
+* den TREIBER-Aufruf um: D0.w=SS-Code (aus D1), A1=Pfad-Deskriptor (aus D0);
+* D2/D3/D4/D5/A0 laufen unveraendert durch. Bei uns (ein einziger impliziter
+* Framebuffer statt Bitmap/Fenster-Verwaltung): SS_Move/SS_Point/SS_Line/
+* SS_Rect/SS_Fill sind relativ zur "aktuellen Position" (Plotter-Prinzip,
+* s. gdp.a-Kopf), SS_Color setzt Vorder-/Hintergrundfarbe, SS_Clip die
+* Clipping-Grenzen, SS_clut/SS_clutall die Palette.
+*
+			org	$100
+* Bitmap-/Fenster-Kommandos (SetStt) -- NACHTRAG 2026-08-04: fehlten hier
+* zunaechst komplett, dadurch war unsere gesamte SS_MCMode..SS_ShutTime-
+* Nummerierung um 11 Codes gegenueber dem echten gdp.d verschoben (im
+* echten Original stehen genau diese 11 Bitmap-/Fenster-Kommandos VOR den
+* Treiber-Kommandos, s. "first_SS_wm"/"last_SS_wm"-Marker im Original).
+* Bewusst noch nicht implementiert -- kommt erst mit der Fenster-/Bitmap-
+* Verwaltung (aktuell: ein einziger impliziter Framebuffer ohne Fenster-
+* Manager, s. gdp.a-Kopf). Reale Konvention (aus ss_gdp.a): SS_CrBm/SS_OWnd
+* nehmen einen Parameter-Struktur-Zeiger ueber A0 entgegen -- bei uns muesste
+* das wegen der A0-Unzuverlaessigkeit (s. ARBEITSPLAN 5.29) auf D4 umgestellt
+* werden, wenn es soweit ist.
+SS_CrBm		do.b	1		Bitmap erstellen (nicht implementiert)
+SS_RmBm		do.b	1		Bitmap entfernen (nicht implementiert)
+SS_OWnd		do.b	1		Fenster oeffnen (nicht implementiert)
+SS_CWnd		do.b	1		Fenster schliessen (nicht implementiert)
+SS_TWnd		do.b	1		Fenster in Vordergrund holen (nicht implementiert)
+SS_BWnd		do.b	1		Fenster in Hintergrund schieben (nicht implementiert)
+SS_RWnd		do.b	1		Hintergrundfenster rotieren (nicht implementiert)
+SS_MWnd		do.b	1		Fenster verschieben/Groesse aendern (nicht implementiert)
+SS_Scrf		do.b	1		Scroll-Rahmen setzen (nicht implementiert)
+SS_Font		do.b	1		Font definieren (nicht implementiert)
+SS_SetKey	do.b	1		Tastatur-Geraet zuweisen (nicht implementiert)
+
+* Treiber-Kommandos (SetStt) -- SS_clut/SS_clutall NOCH NICHT implementiert
+* (Host-Paletten-Geraet fehlt, s. 5.27-Luecke in ARBEITSPLAN.md); Kommentare
+* unten beschreiben die ECHTE Aufrufkonvention aus ss_gdp.a als Vorlage fuer
+* die spaetere Umsetzung, nicht den aktuellen Ist-Zustand.
+SS_MCMode	do.b	1		Maus-Cursor-Modus/Muster (nicht implementiert)
+SS_CMode	do.b	1		Text-Cursor-Modus/Muster (nicht implementiert)
+SS_MSens	do.b	1		Maus-Empfindlichkeit (nicht implementiert)
+SS_DCTime	do.b	1		Doppelklick-Zeit (nicht implementiert)
+SS_clut		do.b	1		einzelnen CLUT-Wert setzen: D2.b=Index, D3.l=RGB (0x00RRGGBB)
+SS_clutall	do.b	1		komplette CLUT setzen: D4.l=Zeiger auf 768-Byte-Puffer (256x R,G,B) -- NICHT A0 (unzuverlaessig, s. Standing-Konvention oben)
+SS_Pad1		do.b	1		Pad-Wert 1 Bpp (nicht implementiert)
+SS_Pad2		do.b	1		Pad-Wert 2 Bpp (nicht implementiert)
+SS_Pad4		do.b	1		Pad-Wert 4 Bpp (nicht implementiert)
+SS_UnLock	do.b	1		Speichersystem entsperren (nicht implementiert)
+SS_BlinkT	do.b	1		CLUT-Blink-Timer (nicht implementiert)
+SS_ClMask	do.b	1		CLUT-Blink-Maske (nicht implementiert)
+SS_SwBack	do.b	1		Cursor-Switch-Back-Zeit (nicht implementiert)
+SS_MSig		do.b	1		Signal bei Mausereignis (nicht implementiert)
+SS_GDPMem	do.b	1		GDP-Speicher anfordern/zurueckgeben (nicht implementiert)
+SS_SetFkeys	do.b	1		Funktionstasten setzen (nicht implementiert)
+SS_ShutTime	do.b	1		Abschaltzeit setzen (nicht implementiert)
+
+			org	$140
+* Plot-Kommandos (SetStt) -- Move/Point/Line/Circle/Rect/Fill/Color/Clip/
+* MvRel/Line_OE/Log_Op implementiert, Rest (Bogen/Text/Pick/Blit) nicht
+SS_Exec		do.b	1		Kommandoliste ausfuehren (nicht implementiert)
+SS_Move		do.b	1		absolute Position setzen: D2.w=x, D3.w=y
+SS_Point	do.b	1		Punkt relativ zeichnen: D2.w=dx, D3.w=dy
+SS_Line		do.b	1		Linie relativ zeichnen: D2.w=dx, D3.w=dy
+SS_Rect		do.b	1		Rechteck relativ zeichnen: D2.w=dx, D3.w=dy
+SS_Circle	do.b	1		Kreis um aktuelle Position: D2.w=Radius
+SS_Arc_in	do.b	1		Bogen einschliessend (nicht implementiert)
+SS_Arc_ex	do.b	1		Bogen ausschliessend (nicht implementiert)
+SS_Color	do.b	1		Farben setzen: D2.w=Vordergrund, D3.w=Hintergrund
+SS_Texture	do.b	1		Textur (nicht implementiert)
+SS_Log_Op	do.b	1		Farbmaske+Operator setzen: D2.w=bmsk, D3.w=lop (2=AND,6=XOR,7=OR,sonst=Replace)
+SS_Tmvabs	do.b	1		Text-Cursor-Position (nicht implementiert)
+SS_Fill		do.b	1		Rechteck gefuellt: D2.w=dx, D3.w=dy
+SS_Clip		do.b	1		Clip-Rechteck: D2=x0,D3=y0,D4=Zeiger auf {x1.w,y1.w} (D5 unzuverlaessig, s. mc6845.a Edition 9)
+SS_TbCol	do.b	1		Text-Hintergrundfarbe (nicht implementiert)
+SS_TfCol	do.b	1		Text-Vordergrundfarbe (nicht implementiert)
+SS_TcCol	do.b	1		Text-Clear-Farbe (nicht implementiert)
+SS_TOrient	do.b	1		Zeichenorientierung (nicht implementiert)
+SS_TSpace	do.b	1		Zeichenabstand (nicht implementiert)
+SS_String	do.b	1		Text ausgeben (nicht implementiert -- Font-Frage offen)
+SS_EnPick	do.b	1		Pick-Modus ein (nicht implementiert)
+SS_ExPick	do.b	1		Pick-Modus aus (nicht implementiert)
+SS_MvRel	do.b	1		relative Position setzen: D2.w=dx, D3.w=dy
+SS_ChLop	do.b	1		Text-Logikoperator (nicht implementiert)
+SS_Blt_EO	do.b	1		Block-Transfer opak (nicht implementiert)
+SS_Blt_ET	do.b	1		Block-Transfer transparent (nicht implementiert)
+SS_Line_OE	do.b	1		Linie relativ ohne Endpunkt: D2.w=dx, D3.w=dy (wie SS_Line)
+SS_FString	do.b	1		Fast-String-Ausgabe (nicht implementiert)
+
+			org	$200
+* GetStt-Funktionen (NACHTRAG 2026-08-04, fehlte komplett -- echte Codes aus
+* gdp.d, org $200-Block). Bewusst noch nicht implementiert, kommt erst mit
+* Fenster-/Bitmap-/Maus-Unterstuetzung.
+SS_BmInfo	do.b	1		Bitmap-Deskriptor holen (nicht implementiert)
+SS_WdInfo	do.b	1		Fenster-Deskriptor holen (nicht implementiert)
+SS_GetWid	do.b	1		Fenster-ID zu Koordinate holen (nicht implementiert)
+SS_ComInfo	do.b	1		Allgemeine Info holen (nicht implementiert)
+SS_GetBmId	do.b	1		Bitmap-ID zu Fenster holen (nicht implementiert)
+SS_MRead	do.b	1		Auf Tastatur-/Mausdaten warten (nicht implementiert)
+SS_Mouse	do.b	1		Mausdaten ohne Warten holen (nicht implementiert)
+SS_GetPick	do.b	1		Pick-Status holen (nicht implementiert)
+SS_MaxMem	do.b	1		Groesse des groessten Speicherblocks holen (nicht implementiert)
+SS_OWInfo	do.b	1		OS-9-Windows-Info-Daten holen (nicht implementiert)
+SS_RelGlob	do.b	1		Globalen Maus-Modus sofort freigeben (nicht implementiert)
+SS_Strip	do.b	1		Kopie der aktiven Striplist holen (nicht implementiert)
+SS_MaxBpp	do.b	1		Maximal verfuegbaren Bpp-Wert holen (nicht implementiert)
+SS_GetFkeys	do.b	1		Aktuelle Fkeys lesen (nicht implementiert)
+
+			org	0
+
+* Eigene Q9-Erweiterung (KEIN Teil des echten GDP-Protokolls) -- bewusst weit
+* ausserhalb des realen $100-$224-Bereichs, um nie mit einem echten/spaeter
+* nachgezogenen GDP-Code zu kollidieren.
+SS.FBGetPx	equ	$1000	GetStt: D2.w=x, D3.w=y rein (absolut), D4.l=Pufferzeiger
+*		fuer das Ergebnis (4 Byte) -- NICHT D1.l (D1 kommt bei I$GetStt beim
+*		Aufrufer nicht an, s. ARBEITSPLAN 5.29 / D4-Pufferkonvention oben).
+
+* SS.FontBlit (eigene Erweiterung, NICHT das echte SS_Font) -- SetStt: D4.l=
+* Zeiger auf {string_ptr:long, font_ptr:long} (8 Byte), zeichnet ab der
+* aktuellen Plotter-Position in FgCol. Unterliegt einer evtl. aktiven
+* SS_Clip-Region wie jeder PlotPixel-Aufruf (kein Bug, s. mc6845.a).
+SS.FontBlit	equ	$1003
+
+********************
+* Q9 YM2151-Soundchip (Treiber ym2151.a, Deskriptor snd). Einzelne Register
+* schreibt SS.RegWr wie beim MC6845 (D2.b=Register, D3.b=Wert), SS.RegRd liefert
+* hier das Statusregister (Bit 0 Timer A, Bit 1 Timer B; D2 egal, D4.l =
+* Pufferzeiger fuer ein Byte) -- die Register des YM2151 sind nicht lesbar.
+*
+SS.RegBlk	equ	$1100	SetStt: D2.w=Anzahl Paare, D4.l=Zeiger auf Paare (Register, Wert, Register, Wert, ...)
+SS.TmrSig	equ	$1101	SetStt: D2.w=Signal bei jedem Timer-Interrupt an den Aufrufer, 0 = aus
+
+********************
+* Q9 VS1053b-Decoder (Treiber vs1053.a, Deskriptor mp3): SCI-Register mit
+* SS.RegWr (D2.b=Register, D3.w=Wert) und SS.RegRd (D2.b=Register, D4.l=Zeiger
+* auf ein Wort); Datenstrom mit I$Write oder blockweise:
+*
+SS.DatBlk	equ	$1102	SetStt: D2.w Bytes ab D4.l in den Datenstrom (wartet auf DREQ)
+
+********************
+* Q9 Gravis UltraSound GF1 (Treiber gf1.a, Deskriptor gus): SS.RegWr/SS.RegRd
+* mit D2.w = Stimme*256 + Register, SS.RegBlk mit Eintraegen {Stimme, Register,
+* Wert.w}, SS.TmrSig wie beim YM2151, dazu:
+*
+SS.DramWr	equ	$1103	SetStt: D2.w Bytes ab D4.l in den GF1-Speicher ab Adresse D3.l
