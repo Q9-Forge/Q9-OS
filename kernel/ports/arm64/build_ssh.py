@@ -21,7 +21,7 @@ def build(build_dir, tools, ssl, ssh):
              '-ffreestanding', '-fno-builtin', '-fno-stack-protector', '-fpie',
              '-fvisibility=hidden', '-fno-jump-tables', '-mgeneral-regs-only',
              '-mstrict-align', '-ffixed-x28', '-ffunction-sections', '-fdata-sections',
-             '-DWOLFSSL_USER_SETTINGS', '-DQ9_NATIVE_SSH']
+             '-DWOLFSSL_USER_SETTINGS', '-DQ9_NATIVE_SSH', '-DQ9_WOLFSSH_CLIENT']
     flags += ['-I'+str(p) for p in (src, ssl, ssh, root/'include', root/'lib/q9rt',
                                     root/'kernel/native', root/'kernel/core',
                                     port/'include', here, root/'lib/q9rt/native')]
@@ -29,7 +29,7 @@ def build(build_dir, tools, ssl, ssh):
     name = out / 'name.S'
     name.write_text('.section .rodata.module_name,"a"\n.global q9a_module_name\n'
                     'q9a_module_name: .asciz "q9ssh"\n')
-    for source in [*ssh_sources(ssl, ssh), src/'session.c', src/'q9ssh.c',
+    for source in [*ssh_sources(ssl, ssh), src/'session.c', src/'client.c', src/'q9ssh.c',
                    port/'native_runtime.c', name]:
         obj = out / (source.stem+'.o')
         extra = ['-D__Q9_NATIVE64__=1', '-I'+str(port/'include')] if source.parent == port else []

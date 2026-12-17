@@ -18,10 +18,10 @@ src=root/'manager/network/ssh'
 # Keep the freestanding ARM C headers ahead of any Q9-Tools libc shims
 # when compiling upstream code. Only the runtime uses the tools headers.
 flags=[v for v in builder.flags if not v.startswith('-I') and v not in ('-Wall','-Wextra','-Werror')]
-library=['-DWOLFSSL_USER_SETTINGS',f'-I{src}',f'-I{ssl}',f'-I{ssh}']
+library=['-DWOLFSSL_USER_SETTINGS','-DQ9_WOLFSSH_CLIENT',f'-I{src}',f'-I{ssl}',f'-I{ssh}']
 flags+=['-DQ9_RNG_DRIVER="bcmrng"',*library,
         f'-I{root}/include',f'-I{root}/lib/q9rt',f'-I{root}/kernel/paramblock',f'-I{root}/kernel/core']
-files=[src/'session.c',src/'q9ssh.c']
+files=[src/'session.c',src/'q9ssh.c',src/'client.c']
 files.extend(ssh_sources(ssl,ssh))
 elf=out/'q9ssh.elf'
 sp.run([builder.cc,*flags,'-Wl,--gc-sections,--emit-relocs,--defsym=state_size=16384',

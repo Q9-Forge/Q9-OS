@@ -1,7 +1,9 @@
 #pragma once
 #include "../common/wolf_settings.h"
 #define WOLFCRYPT_ONLY
+#ifndef Q9_WOLFSSH_CLIENT
 #define NO_WOLFSSH_CLIENT
+#endif
 #define WOLFSSH_USER_IO
 #define NO_WOLFSSH_DIR
 #define NO_RSA

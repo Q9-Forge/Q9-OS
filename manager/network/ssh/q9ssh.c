@@ -1,5 +1,6 @@
 /* One-shot or opt-in supervised SSH service. Each worker owns one PTY. */
 #include "session.h"
+#include "client.h"
 #include <wolfssl/wolfcrypt/hash.h>
 #include "q9socket.h"
 #include "q9pty.h"
@@ -447,6 +448,7 @@ static int startup(int enable)
 
 static int run(const char *arg,unsigned n)
 {
+    if(n>=8 && equal(arg,"connect ",8)) return q9_ssh_client(arg+8,n-8);
     if(!n) {
         int fd=listen_ssh(1);
         if(fd<0) return -fd;
@@ -465,8 +467,9 @@ static int run(const char *arg,unsigned n)
 #ifdef Q9_NATIVE_SSH
 int32_t q9_main_native(const char *arg,uint32_t n)
 {
-    if(!q9_is_system_user()) return Q9_ERR_PERMIT;
     while(n && (!arg[n-1] || arg[n-1]=='\r' || arg[n-1]==' ')) n--;
+    if(n>=8 && equal(arg,"connect ",8)) return q9_ssh_client(arg+8,n-8);
+    if(!q9_is_system_user()) return Q9_ERR_PERMIT;
     if(n==6 && equal(arg,"enable",6)) return startup(1);
     if(n==7 && equal(arg,"disable",7)) return startup(0);
     return run(arg,n);
@@ -475,12 +478,23 @@ int32_t q9_main_native(const char *arg,uint32_t n)
 int32_t q9_main(void *state,const Q9X_ForkParam *fp)
 {
     (void)state;
-    if(!fp || fp->owner) return Q9_ERR_PERMIT;
+    if(!fp) return Q9_ERR_PARAM;
     unsigned n=0;
     const char *arg=fp->params;
     if(!arg && fp->param_size) return Q9_ERR_PARAM;
     while(n<fp->param_size && arg[n] && arg[n]!='\r') n++;
     while(n && arg[n-1]==' ') n--;
+    int outbound=n>=8 && equal(arg,"connect ",8);
+    if(fp->owner && !outbound) return Q9_ERR_PERMIT;
+    if(outbound) {
+        const void *driver=NULL,*descriptor=NULL;
+        int rc=require(Q9_RNG_DRIVER,"/dd/MODULES/" Q9_RNG_DRIVER,0xe01,&driver);
+        if(!rc) rc=require("rng","/dd/MODULES/rng",0xf00,&descriptor);
+        int result=rc?-rc:q9_ssh_client(arg+8,n-8);
+        if(descriptor) q9_unlink(descriptor);
+        if(driver) q9_unlink(driver);
+        return result;
+    }
     if(n==6 && equal(arg,"enable",6)) return startup(1);
     if(n==7 && equal(arg,"disable",7)) return startup(0);
     const void *driver=NULL,*descriptor=NULL;

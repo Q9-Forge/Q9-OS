@@ -1087,6 +1087,24 @@ Access grants a system shell. Local programs and card holders can read or
 replace files on FAT. Remove the daemon line to disable autostart, and
 remove the authorized blob to block new logins. Reboot to end live sessions.
 
+The shared `q9ssh` program also has an outbound client on the ARM32 and ARM64
+socket-enabled builds. Connect to an IPv4 host that allows SSH password
+authentication with:
+
+```sh
+q9ssh connect 192.168.1.10 22 username SHA256:HOST_FINGERPRINT
+```
+
+The client asks for the password without echoing it and checks the host key
+against the supplied OpenSSH SHA-256 fingerprint before authentication. On a
+Mac, obtain the ECDSA host fingerprint with
+`ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub -E sha256`. This first client
+version uses IPv4 literals and password authentication; it does not save
+credentials or support key-only remote accounts. Its protocol and terminal
+code live in `manager/network/ssh` and are shared across ports. Other ports
+can build the same client when they provide the Q9 socket and console APIs;
+they do not currently include those network services.
+
 For the enrolled Mac identity, the private key, public key and pin file
 are `~/.ssh/q9-pi400`, `~/.ssh/q9-pi400.pub` and
 `~/.ssh/q9-pi400.known_hosts`. Use `q9-pi400` as the host alias. Run

@@ -55,6 +55,7 @@
 #ifdef Q9SH_Q9_RUNTIME
 #include "../../lib/q9rt/q9rt.h"
 #include "../../include/q9io_abi.h"
+#include "../../include/q9scf_options.h"
 #include "../../kernel/core/module_format.h"
 extern long q9_mkparam(char *buf, long size, char *prog, char *args, char **env, long envc);
 typedef uint32_t q9sh_status_t;
@@ -2575,7 +2576,11 @@ int q9sh_run(void *state, int argc, char **argv, char **inherited, long inherite
 {
     Q9SH_State *st = (Q9SH_State *)state;
     char *bytes = (char *)st;
+#ifdef Q9SH_Q9_RUNTIME
+    struct q9a_scf_path_options opt;
+#else
     char opt[OPT_BUF];
+#endif
     long i;
     long n;
 
@@ -2601,7 +2606,7 @@ int q9sh_run(void *state, int argc, char **argv, char **inherited, long inherite
     if (env_find(st, "TERM") < 0) env_set(st, "TERM", "/term");
     if (env_find(st, "LANGDEFAULT") < 0) env_set(st, "LANGDEFAULT", "EN");
     cwd_refresh(st);
-    st->tty = (q9_getopt(PATH_STDIN, opt) == 0 && opt[0] == 0) ? 1 : 0;
+    st->tty = q9_getopt(PATH_STDIN, (char *)&opt) == 0;
 
     // parameters: options, then a command line to run
     i = 1;

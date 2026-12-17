@@ -8,6 +8,7 @@
 #include "q9wifi_files.h"
 static unsigned status_size(unsigned code)
 {
+    if(code==Q9A_SS_PATHOPT) return sizeof(struct q9a_scf_path_options);
     if(code==Q9_SS_WIFI_CHUNK) return sizeof(struct q9_wifi_chunk);
     if(code==Q9A_SS_RENAME) return sizeof(struct q9a_rename);
     return code==Q9_SS_WIFI_PROFILE?Q9_PROFILE_SIZE:q9_sock_size(code);
@@ -102,8 +103,14 @@ int32_t q9_getopt(uint32_t path, char *buffer)
     struct q9a_scf_path_options options;
     struct result result=call4(Q9A_I_GETSTT,path,Q9A_SS_PATHOPT,
                                (uintptr_t)&options,sizeof(options));
-    buffer[0]=0;
+    if(result.value>=0 && buffer) memcpy(buffer,&options,sizeof options);
     return (int32_t)result.value;
+}
+int32_t q9_setopt(uint32_t path,char *buffer)
+{
+    if(!buffer) return -(int32_t)Q9_ERR_BNAM;
+    return (int32_t)call4(Q9A_I_SETSTT,path,Q9A_SS_PATHOPT,
+                           (uintptr_t)buffer,sizeof(struct q9a_scf_path_options)).value;
 }
 int32_t q9_fork(const char *name, const char *params, uint32_t size, uint16_t paths)
 {
