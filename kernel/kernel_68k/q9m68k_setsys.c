@@ -26,7 +26,7 @@
 //   service). A clear failure is safer than a guessed value.
 // - Only a super user (group 0) may write ($A4 otherwise). Writable are the minimum priority,
 //   the maximum age and the three Q9 values below; another known variable gives $E1.
-// - The list of variables and their state is in docs/KERNEL_SETSYS_VARIABLES.md.
+// - The list of variables and their state is in docs/KERNEL_SETSYS_VARS.md.
 
 #include "q9m68k_config.h"
 

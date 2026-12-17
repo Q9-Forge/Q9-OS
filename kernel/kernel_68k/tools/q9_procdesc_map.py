@@ -6,7 +6,7 @@
 #               bytes (D_ProcSz / Q9M_PROCDESC_SIZE) with the standard fields and the Q9 extensions
 #               (allocation bounds, sleep ticks, trap table, debugger cells). The tool checks that
 #               no field overlaps another and that all fields lie inside the $400 window, and keeps
-#               docs/KERNEL_PROCESS_DESCRIPTOR.md up to date.
+#               docs/KERNEL_PROCDESC.md up to date.
 # Owner:        cla / afoe
 # Version:      0.10
 #
@@ -160,7 +160,7 @@ def generate_doc(fields, problems):
 def main():
     parser = argparse.ArgumentParser(description="Check and document the process descriptor layout.")
     parser.add_argument("--check", action="store_true", help="check the layout")
-    parser.add_argument("--doc", help="document to compare (docs/KERNEL_PROCESS_DESCRIPTOR.md)")
+    parser.add_argument("--doc", help="document to compare (docs/KERNEL_PROCDESC.md)")
     parser.add_argument("--write", help="document to write")
     parser.add_argument("--list", action="store_true", help="table to stdout")
     args = parser.parse_args()
