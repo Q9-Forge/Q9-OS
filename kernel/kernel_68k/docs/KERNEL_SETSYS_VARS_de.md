@@ -1,7 +1,7 @@
 # Q$SetSys: Einordnung der Systemglobals
 
 Englische Hauptfassung mit der vollständigen Tabelle:
-[KERNEL_SETSYS_VARIABLES.md](KERNEL_SETSYS_VARIABLES.md)
+[KERNEL_SETSYS_VARS.md](KERNEL_SETSYS_VARS.md)
 
 `Q$SetSys` liest und ändert Systemglobals über ihren Offset (`D0.w`, `D1` = Größe 1/2/4 plus Bit 31
 zum Lesen, `D2` = neuer Wert; Ausgabe `D2` = vorheriger Wert). Ändern darf nur ein Super-User
@@ -11,7 +11,7 @@ Dieser Kernel führt nur einen Teil der Globals an den Standardoffsets; die übr
 Speicher andere Daten. `Q$SetSys` liefert deshalb nur Werte, die der Kernel wirklich führt, und sonst
 den Fehler „unbekannter Dienst“: ein geratener Wert ist gefährlicher als ein klarer Fehler.
 
-Die Tabelle wird von `tools/setsys_table.py --write docs/KERNEL_SETSYS_VARIABLES.md` erzeugt und bei
+Die Tabelle wird von `tools/setsys_table.py --write docs/KERNEL_SETSYS_VARS.md` erzeugt und bei
 jedem Bau geprüft (`--check --doc`): jede Variable aus `q9m68k_sysglob.h` ist eingeordnet (lesbar,
 lesbar und schreibbar, oder offen mit Begründung A–H), und jede als umgesetzt markierte Variable steht
 mit ihrem Offset in `q9m68k_setsys.c`. Die Spalte „Header“ zeigt den Prüfstatus der Offsetangabe im

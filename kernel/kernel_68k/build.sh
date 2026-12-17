@@ -105,13 +105,13 @@ if [ -f "$SRCDIR/tools/q9_scratch_map.py" ] && [ -f "$SRCDIR/docs/KERNEL_MEMORY_
     python3 "$SRCDIR/tools/q9_scratch_map.py" --check --doc "$SRCDIR/docs/KERNEL_MEMORY_MAP.md" || {
         echo "== BUILD ABORTED: scratch cell map (docs/KERNEL_MEMORY_MAP.md) =="; exit 1; }
 fi
-if [ -f "$SRCDIR/tools/q9_procdesc_map.py" ] && [ -f "$SRCDIR/docs/KERNEL_PROCESS_DESCRIPTOR.md" ]; then
-    python3 "$SRCDIR/tools/q9_procdesc_map.py" --check --doc "$SRCDIR/docs/KERNEL_PROCESS_DESCRIPTOR.md" || {
-        echo "== BUILD ABORTED: process descriptor map (docs/KERNEL_PROCESS_DESCRIPTOR.md) =="; exit 1; }
+if [ -f "$SRCDIR/tools/q9_procdesc_map.py" ] && [ -f "$SRCDIR/docs/KERNEL_PROCDESC.md" ]; then
+    python3 "$SRCDIR/tools/q9_procdesc_map.py" --check --doc "$SRCDIR/docs/KERNEL_PROCDESC.md" || {
+        echo "== BUILD ABORTED: process descriptor map (docs/KERNEL_PROCDESC.md) =="; exit 1; }
 fi
-if [ -f "$SRCDIR/tools/setsys_table.py" ] && [ -f "$SRCDIR/docs/KERNEL_SETSYS_VARIABLES.md" ]; then
-    python3 "$SRCDIR/tools/setsys_table.py" --check --doc "$SRCDIR/docs/KERNEL_SETSYS_VARIABLES.md" || {
-        echo "== BUILD ABORTED: Q\$SetSys variables (docs/KERNEL_SETSYS_VARIABLES.md) =="; exit 1; }
+if [ -f "$SRCDIR/tools/setsys_table.py" ] && [ -f "$SRCDIR/docs/KERNEL_SETSYS_VARS.md" ]; then
+    python3 "$SRCDIR/tools/setsys_table.py" --check --doc "$SRCDIR/docs/KERNEL_SETSYS_VARS.md" || {
+        echo "== BUILD ABORTED: Q\$SetSys variables (docs/KERNEL_SETSYS_VARS.md) =="; exit 1; }
 fi
 
 cp "$SRCDIR/../core/boot_memory.h" q9_boot_memory.h
