@@ -19,6 +19,7 @@
 
 #include "../../../include/q9errno.h"
 #include "q9scf.h"
+#include "q9io_abi.h"
 #include "terminal.h"
 #include "q9endian.h"
 #include "q9iosvc_32.h"
@@ -70,7 +71,8 @@ static Q9_ScfDrvDispatch *drv_dispatch(Q9_DevList *dev)
     if (dev == 0 || dev->drv_static == 0)
         return 0;
     d = (Q9_ScfDrvDispatch *)dev->drv_static;
-    if (d->magic != Q9_SCFDRV_MAGIC && d->magic != Q9_SCFDRV_STATUS_MAGIC)
+    if (d->magic != Q9_SCFDRV_MAGIC && d->magic != Q9_SCFDRV_STATUS_MAGIC &&
+        d->magic != Q9_SCFDRV_EXCLUSIVE_MAGIC)
         return 0;
     return d;
 }
@@ -96,7 +98,8 @@ static uint32_t scf_attach(Q9_DevList *dev)
     if (dev == 0 || dev->drv_module == 0 || dev->drv_static == 0)
         return Q9_ERR_UNKSVC;
     drv = (Q9_ScfDrvDispatch *)dev->drv_static;
-    if (drv->magic != Q9_SCFDRV_MAGIC && drv->magic != Q9_SCFDRV_STATUS_MAGIC) {
+    if (drv->magic != Q9_SCFDRV_MAGIC && drv->magic != Q9_SCFDRV_STATUS_MAGIC &&
+        drv->magic != Q9_SCFDRV_EXCLUSIVE_MAGIC) {
         err = q9scfx_drv_initcall((uint8_t *)dev->drv_module + dev->drv_module->exec,
                                   (void *)(uintptr_t)dev->drv_globals);
         if (err != Q9_ERR_OK)
@@ -105,6 +108,8 @@ static uint32_t scf_attach(Q9_DevList *dev)
     drv = drv_dispatch(dev);
     if (drv == 0)
         return Q9_ERR_UNKSVC;
+    if (dev->intended_users > 1U && drv->magic == Q9_SCFDRV_EXCLUSIVE_MAGIC)
+        return Q9_ERR_DEVBSY;
     if (dev->intended_users == 1U && drv->init != 0)
         return drv->init((void *)(uintptr_t)dev->drv_globals, dev);
     return Q9_ERR_OK;
@@ -278,7 +283,7 @@ static uint32_t scf_getstat(uint8_t *block, Q9SCFX_PathDesc *pd)
         param[i] = 0U;
         return Q9_ERR_OK;
     }
-    if (drv && drv->magic == Q9_SCFDRV_STATUS_MAGIC)
+    if (drv && (drv->magic == Q9_SCFDRV_STATUS_MAGIC || drv->magic == Q9_SCFDRV_EXCLUSIVE_MAGIC))
         return ((Q9_ScfDrvStatus *)drv)->getstat((void *)(uintptr_t)dev->drv_globals,
                                                  dev, code, param);
     return Q9_ERR_UNKSVC;
@@ -361,13 +366,13 @@ uint32_t q9scfx_dispatch(Q9SCFX_State *st, uint32_t index, uint8_t *block, void 
         /* The current process owns the request. Validate the entire option
          * record before copying any bytes, including the legacy SS.Opt form. */
         uint16_t code = q9_getle16(block,Q9_IO_GETSTAT_CODE);
-        if (code == SS_OPT || code == Q9A_SS_SCFOPT) {
+        if (code == SS_OPT || code == Q9A_SS_SCFOPT || code == Q9A_SS_WSIZE) {
             uint8_t check[Q9X_PB_MAXSIZE] = {0};
             q9_putle16(check,Q9_PB_CODE,Q9_SVC_CHKMEM);
             q9_putle16(check,Q9_PB_EDITION,1);
             q9_putle32(check,Q9_PB_PARAM_SIZE,sizeof(check));
             q9_putle32(check,Q9X_CHKMEM_SIZE,code == SS_OPT ? OPT_BLOCK_LEN :
-                       sizeof(struct q9a_scf_path_options));
+                       code == Q9A_SS_WSIZE ? 4U : sizeof(struct q9a_scf_path_options));
             q9_putle16(check,Q9X_CHKMEM_MODE,index == Q9_FM_GETSTAT ? 3 : 1);
             q9_putle32(check,Q9X_CHKMEM_ADDR,q9_getle32(block,Q9_IO_GETSTAT_PARAM));
             unsigned error = q9scfx_kcall(check);

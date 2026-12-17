@@ -27,6 +27,7 @@ recovery:
     .incbin "ifconfig.mod"
     .incbin "netstat.mod"
     .incbin "tcpecho.mod"
+    .incbin "q9term.mod"
 #elif defined(Q9_RAM_NETGET)
     /* Bootstrap the installer for cards made before netget existed. */
     .incbin "netget.mod"

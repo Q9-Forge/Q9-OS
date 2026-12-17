@@ -1,6 +1,9 @@
 #include "system.h"
 #include "q9fman_32.h"
-#ifdef Q9_SOCKMAN
+#ifdef Q9_PKMAN
+extern uint32_t pk_dispatch(void *,unsigned,uint8_t *,void *);
+#define DISPATCH pk_dispatch
+#elif defined(Q9_SOCKMAN)
 extern uint32_t sock_dispatch(void *,unsigned,uint8_t *,void *);
 uint32_t sock_kcall(void *pb) { return arm_services()->call(pb); }
 int sock_request(struct q9_net_job *r,void *p) { return arm_services()->socket_path(r,p); }

@@ -292,6 +292,53 @@ shows the connected subnet and optional default gateway. This subset
 does not supply general BSD datagram sockets. The paired echo program
 uses Q9 paths directly. See the [RAM test procedure](../../kernel/ports/arm32/README.md#test-tcp-sockets-in-ram).
 
+### Paired terminal service
+
+[PKMAN](../../manager/pkman/paramblock/pkman.c) manages the binary
+controller path and [pkdvr](../../driver/scf/pkdvr/pkdvr.c) connects
+the other end to the existing SCF line discipline. IOMan already shares
+logical-unit storage for descriptors specifying the same driver, port
+and unit. Each pair has two 4 KiB queues. The master owner opens the
+terminal once. Dup and fork retain that SCF path. The driver reports an
+80×24 grid through GetStat so a cursor-position probe cannot consume the
+first character. Last close on either side signals EOF to the other.
+The [fork helper](../../lib/q9rt/q9pty.h) passes only three terminal
+paths to a new `q9sh`. The shell never inherits the TCP controller.
+
+The [lab server](../../manager/network/paramblock/q9term.c) uses the
+existing SOCKMAN paths. It binds TCP 19010 only when run locally and
+accepts the serial-paired IPv4 source. The [Mac client](../../tools/image/q9term.py)
+generates a random 32-byte key for each RAM run. The dedicated serial
+`term` operation transfers that key separately from module digests.
+Only the resident server module may claim it, once. The Mac transfers
+socket descriptors, key and counters to each window over a local Unix
+socket in a private temporary directory. The key is absent from the SD
+profile, update packet, terminal launch commands and files. The two
+clients share one trust domain. Q9 does not isolate these shells as
+different user accounts.
+
+Each record consists of a channel byte (slot 0 or 1 with bit 7 set for
+server output), a kind byte (open, data or close), a 32-bit sequence and
+a 16-bit length in network order, up to 400 payload bytes and a 32-byte
+HMAC-SHA-256 tag covering the entire header and payload. Each direction
+starts at sequence zero. The server must authenticate the opening record
+before starting a shell. Bad tags, unexpected counters or reused slots
+cannot start another session. This provides integrity and authentication
+on a trusted test network. It provides no confidentiality, user account
+authentication or general SSH or Telnet compatibility.
+
+Run `sh manager/tests/run_shared_io_tests.sh` for the independent HMAC
+vector and rejection cases, `python3 tools/image/tests/test_terminal.py`
+for fragmented records and descriptor transfer, and the ARM32 Wi-Fi SD
+test for duplicate-open rejection, two local shells, the bad-tag case,
+two signed sessions and refusal to reuse the credential. See the
+[Zero procedure](../../kernel/ports/arm32/README.md#paired-shell-demo).
+
+On the physical Zero W, a 484,328-byte RAM update passed the serial
+checksum and reboot handshake. The Mac verified distinct `echo` results
+from two simultaneously running Q9 shells before handing each live
+connection to its own Terminal window. No SD installation was performed.
+
 ### Simulated image staging
 
 Set `Q9_TEST_ZERO_PACKET` to a locally built `system.q9u` when running
@@ -379,7 +426,7 @@ SPF and SOCKMAN should share endpoint, transport, and packet state through the n
 
 **NFM** is deferred. If Q9 needs remote file access, define its remote filesystem protocol and security model separately, then have NFM consume the shared transport service. Do not bake remote files into TCP/IP or make local RBF/FAT managers network-aware.
 
-**PKMAN** is deferred and independent. Add pseudo-terminal support if Q9 needs a remote interactive shell to appear as an SCF device. Keep terminal emulation out of the network protocol service.
+**PKMAN** provides local pseudo-terminal pairs independently of networking. The paired console program connects those pairs to socket paths.
 
 ### Protocol and hardware boundaries
 

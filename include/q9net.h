@@ -21,3 +21,6 @@ enum q9_query_kind { Q9_GATEWAY, Q9_DATAGRAM, Q9_STREAM, Q9_RESOLVE, Q9_MODULE_D
 /* Connection operations use ADDRESS for the destination on open, otherwise
  * the handle. PORT holds the destination port or receive capacity. The
  * signed return value replaces ADDRESS. Only receive returns inline bytes. */
+
+/* One-shot development credential for the preloaded terminal server. */
+#define Q9_TERM_CLAIM 0x100U

@@ -18,6 +18,17 @@ static volatile uint32_t ticket,state,rtt;
 static uint32_t bench;
 static uint8_t digest[32];
 static int pinned;
+static uint8_t terminal_key[32];
+static Q9X_ModDirEntry *terminal_server;
+
+void q9_net_terminal_key(const uint8_t *key)
+{
+    Q9X_ModDirEntry *entry=NULL;
+    if(!bench || Q9X_ModDirFind(&Q9X_g.moddir,"q9term",Q9X_MT_PROGRAM,&entry) ||
+       entry->group) return;
+    terminal_server=entry;
+    memcpy(terminal_key,key,sizeof terminal_key);
+}
 uint32_t q9_net_bench(uint32_t peer,const uint8_t *pin)
 {
     uint32_t addr=net.address;
@@ -126,6 +137,18 @@ static uint32_t exchange(uint8_t *pb,void *context)
     if(!Q9X_ProcessOwns(caller,(uintptr_t)pb,need) ||
        Q9X_PbGet32(pb,Q9X_PB_PARAMSIZE)<need) return Q9_ERR_PARAM;
     uint32_t id=Q9X_PbGet32(pb,Q9_NET_TICKET);
+#ifdef Q9_NETCHECK_SERIAL
+    if(query && !id && Q9X_PbGet32(pb,Q9_NET_OP)==Q9_TERM_CLAIM) {
+        if(!terminal_server || caller->module_entry!=terminal_server ||
+           state==Q9_PING_OFFLINE) return Q9_ERR_PERMIT;
+        terminal_server=NULL;
+        memcpy(pb+Q9_NET_DATA,terminal_key,sizeof terminal_key);
+        memset(terminal_key,0,sizeof terminal_key);
+        Q9X_PbPut32(pb,Q9_NET_STATE,Q9_PING_DONE);
+        Q9X_PbPut16(pb,Q9_NET_LENGTH,32);
+        return 0;
+    }
+#endif
     if(query && Q9X_PbGet32(pb,Q9_NET_OP)>=Q9_CONN_OPEN)
         return stream_exchange(pb,caller,id,Q9X_PbGet32(pb,Q9_NET_OP));
 #ifdef Q9_NETCHECK_SERIAL

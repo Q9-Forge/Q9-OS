@@ -118,6 +118,42 @@ Run `ifconfig` and `netstat -r -n` locally to inspect the interface and routes. 
 test prints no network addresses. A normal reboot returns to the installed
 SD system.
 
+### Paired shell demo
+
+The ARM32 build includes two local pseudo-terminal pairs, `/pty0` and
+`/tty0`, and `/pty1` and `/tty1`. The remote server is opt-in. Use the
+same build flags as [the socket RAM demo](#test-tcp-sockets-in-ram).
+The RAM payload includes `q9term`. Neither startup nor the default SD
+distribution launches a listener. The new base adds six local modules,
+so the older layout-preserving `netsetup` migration cannot install it over
+a base without PKMAN. A RAM test needs no change to the card.
+
+**Use a trusted LAN and trusted serial cable.** This is a development
+console with the same access as a local shell. It authenticates records
+with HMAC-SHA-256. Terminal text is plaintext. Keep passwords and other
+sensitive data out of these sessions.
+
+From Q9-OS on the Mac, run the following with the same `OUT`, `DEVICE`
+and `NIC` settings as the socket test.
+
+```sh
+python3 -u tools/image/q9term.py --ram "$OUT/system.q9u" --port "$DEVICE" --interface "$NIC" --windows
+```
+
+1. Type `reboot` on the Zero. The sender waits for the USB serial update
+   window, transfers the RAM image, then pairs during the next window.
+2. When the Zero reports terminal pairing, run `q9term` at its shell.
+   The Mac checks both prompts and two independent `echo` responses.
+   With `--windows`, it passes the live sockets to separate Terminal
+   windows. Without it, the check sends `exit` to both shells.
+3. Use `exit` for normal logout, or Ctrl-] to disconnect. Each session
+   can be opened once per pairing. The foreground service returns to the
+   local shell when both sessions finish. The acceptance window is about
+   two minutes. An inactive session expires after about 15 minutes.
+
+The [terminal protocol and tests](../../../docs/networking/tcpip-services.md#paired-terminal-service)
+describe the trust boundary. A regular reboot restores the SD installation.
+
 ### Install one networking module over Wi-Fi
 
 `netget` is an opt-in development tool. The Zero needs a working network

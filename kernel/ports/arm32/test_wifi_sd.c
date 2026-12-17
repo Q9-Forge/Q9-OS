@@ -122,12 +122,16 @@ static int test_server(const uint8_t *f,unsigned n)
     size=len+34;
     return 0;
 }
+#include "test_terminal.h"
 int64_t synthetic_station(void *ctx,uint64_t op,uintptr_t a,uintptr_t n)
 {
+    if(op==Q9D_READ && !size && connection && connection<=3 && next_seq<=301 && !(++attempts%10))
+        terminal_frame(TCP_SYN,300,0,0);
     if(op==Q9D_READ && !size && client && client<=2 && !(++tries%20))
         incoming(TCP_SYN,300,0,0);
     if(op==Q9D_WRITE && n>=42) {
         const uint8_t *f=(const void *)a;
+        if(rd16(f+12)==0x800 && f[23]==6 && rd16(f+34)==19010) return terminal_client(f,n);
         if(rd16(f+12)==0x800 && f[23]==6 && rd16(f+34)==19009) return echo_client(f,n);
         if(rd16(f+12)==0x800 && (f[23]==6 || (f[23]==17 && rd16(f+36)!=67)))
             return test_server(f,n);

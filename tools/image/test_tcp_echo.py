@@ -42,12 +42,7 @@ def verify(connect):
     print('PASS two concurrent TCP connections, 4099 and 8193 bytes, exact echo and EOF')
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--port', required=True, help='confirmed Pi Zero serial port')
-    parser.add_argument('--interface', required=True, help='Mac network interface')
-    parser.add_argument('--ram', type=Path, required=True, help='Zero RAM packet with socket demo')
-    args = parser.parse_args()
+def bootstrap(args,port,terminal_key=None):
     packet = peer.load(args.ram)
     host = peer.local_address(subprocess.check_output(
         ['/usr/sbin/ipconfig', 'getifaddr', args.interface],
@@ -59,8 +54,8 @@ def main():
         print('Sending RAM image',flush=True)
         update_tool.transfer(link,packet)
         print('RAM checksum and boot acknowledged',flush=True)
-        target = peer.local_address(peer.pair(link,host,120))
-    print('Paired. Run tcpecho at the Zero shell.',flush=True)
+        target = peer.local_address(peer.pair(link,host,120,terminal_key=terminal_key))
+    print('Paired. Run '+('q9term' if terminal_key else 'tcpecho')+' at the Zero shell.',flush=True)
     deadline = time.monotonic()+600
 
     def connect():
@@ -70,7 +65,7 @@ def main():
                 peer.bind_interface(sock,args.interface)
                 sock.bind((str(host),0))
                 sock.settimeout(3)
-                sock.connect((str(target),19009))
+                sock.connect((str(target),port))
                 return sock
             except (TimeoutError, ConnectionRefusedError):
                 sock.close()
@@ -79,6 +74,16 @@ def main():
                 sock.close()
                 raise
         raise TimeoutError()
+    return connect
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--port', required=True, help='confirmed Pi Zero serial port')
+    parser.add_argument('--interface', required=True, help='Mac network interface')
+    parser.add_argument('--ram', type=Path, required=True, help='Zero RAM packet with socket demo')
+    args = parser.parse_args()
+    connect = bootstrap(args,19009)
     verify(connect)
 
 

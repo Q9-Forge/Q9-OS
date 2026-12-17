@@ -27,10 +27,17 @@ def frame(tag, address):
     return data + struct.pack('<I', zlib.crc32(data))
 
 
-def pair(link, host, timeout=60, module=None):
+def pair(link, host, timeout=60, module=None, *, terminal_key=None):
     """Exchange test addresses only on the dedicated Zero bench cable."""
     link.expect(b'Q9 Pi Zero USB serial update window', timeout)
-    if module is None:
+    if terminal_key is not None:
+        if module is not None or len(terminal_key)!=32:
+            raise ValueError('Invalid terminal pairing')
+        link.write(b'term\r')
+        link.expect(b'Q9NET TERM 1')
+        data = struct.pack('<4sI', b'TRM1', int(host)) + terminal_key
+        link.write(data + struct.pack('<I', zlib.crc32(data)))
+    elif module is None:
         link.write(b'peer\r')
         link.expect(b'Q9NET PEER 2')
         link.write(frame(b'PEER', host))

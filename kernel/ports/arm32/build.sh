@@ -57,7 +57,11 @@ if [ "${Q9_NETCHECK_SERIAL:-0}" = 1 ]; then peer_flag=-DQ9_NETCHECK_SERIAL; fi
 program netcheck $peer_flag -I. ../../../manager/network/paramblock/netcheck.c
 program netget ../../../manager/network/paramblock/netget.c ../../core/q9k_module.c
 if [ "${Q9_TEST_WIFI_SD:-0}" = 1 ]; then
+    program ptytest ../../../manager/pkman/tests/pty_program.c
     program streamtest ../../../manager/network/tests/stream_program.c
+fi
+if [ "${Q9_RAM_SOCKETS:-0}" = 1 ] || [ "${Q9_TEST_WIFI_SD:-0}" = 1 ]; then
+    program q9term ../../../manager/network/paramblock/q9term.c
 fi
 program tcpecho ../../../manager/network/paramblock/tcpecho.c
 python3 network_files.py "$out" "$tools"
@@ -165,6 +169,7 @@ build_loader kernel "$@"
 if [ "${Q9_TEST_USB_HOST:-0}" = 1 ]; then
     if [ "${Q9_TEST_WIFI_SD:-0}" = 1 ] && [ "${Q9_NETCHECK_SERIAL:-0}" = 1 ]; then
         build_loader ram "$@" -DQ9_RAM_SYSTEM -DQ9_RAM_NETGET
+        build_loader terminal "$@" -DQ9_RAM_SYSTEM -DQ9_RAM_SOCKETS
     fi
     exit 0
 fi

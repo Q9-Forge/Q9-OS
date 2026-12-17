@@ -110,6 +110,7 @@ def boot(work, exercise, *, snapshot=True, adapter=None, loader='kernel.elf'):
         finally:
             vm.terminate()
             vm.communicate(timeout=3)
+            (work/'qmp').unlink(missing_ok=True)
 
 
 def check_shell(vm, execute, expect):

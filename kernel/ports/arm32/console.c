@@ -368,24 +368,28 @@ static void net_report(const char *fmt,...)
 /* Collect the address during the existing USB update window, while the
  * host is polled continuously. Never retain it across a restart. */
 static uint32_t test_peer;
-static uint8_t module_digest[32];
-static int have_digest;
-static void receive_test_peer(int module)
+static uint8_t pairing_data[32];
+static int have_digest,have_terminal;
+static void receive_test_peer(int request)
 {
     uint8_t msg[44];
-    unsigned length=module?sizeof msg:12;
-    if(!host_send(module?"Q9NET MODULE 1\n":"Q9NET PEER 2\n")) return;
+    int terminal=request=='t',module=request=='m';
+    unsigned length=module||terminal?sizeof msg:12;
+    if(!host_send(terminal?"Q9NET TERM 1\n":module?"Q9NET MODULE 1\n":"Q9NET PEER 2\n")) return;
     update_usb=UPDATE_HOST;
     int ok=receive(msg,length);
     update_usb=0;
-    if(!ok || memcmp(msg,module?"MOD1":"PEER",4) ||
+    if(!ok || memcmp(msg,terminal?"TRM1":module?"MOD1":"PEER",4) ||
        q9_crc32(msg,length-4)!=update_le32(msg+length-4)) {
+        q9_clear_private(msg,sizeof msg);
         host_send("Q9NET FRAME ERROR\n");
         return;
     }
     test_peer=update_le32(msg+4);
     have_digest=module;
-    if(module) memcpy(module_digest,msg+8,sizeof module_digest);
+    have_terminal=terminal;
+    if(module || terminal) memcpy(pairing_data,msg+8,sizeof pairing_data);
+    q9_clear_private(msg,sizeof msg);
     host_send("Q9NET FRAME OK\n");
 }
 static void pair_test_peer(void)
@@ -393,7 +397,16 @@ static void pair_test_peer(void)
     extern uint32_t q9_net_bench(uint32_t,const uint8_t *);
     if(!test_peer || q9_pi_host_serial()<0) return;
     uint8_t msg[12];
-    uint32_t address=q9_net_bench(test_peer,have_digest?module_digest:NULL);
+    extern void q9_net_terminal_key(const uint8_t *);
+    uint32_t address=q9_net_bench(test_peer,have_digest?pairing_data:NULL);
+    if(address && have_terminal) {
+        q9_net_terminal_key(pairing_data);
+#ifdef Q9_TEST_WIFI_SD
+        extern void test_terminal_start(void);
+        test_terminal_start();
+#endif
+    }
+    q9_clear_private(pairing_data,sizeof pairing_data);
     test_peer=0;
     if(!address) { host_send("Q9NET DIFFERENT SUBNET\n");return; }
     memcpy(msg,"ZERO",4);
@@ -404,7 +417,7 @@ static void pair_test_peer(void)
     usb(Q9D_TX_FLUSH,0);
     uint32_t start=q9_bcm_millis();
     while(q9_bcm_millis()-start<80) zero_usb_poll();
-    net_report(have_digest?"Module peer configured. Type netget with module name.\n":"Test peer configured. Type netcheck.\n");
+    net_report(have_terminal?"Terminal paired. Type q9term for two lab shells.\n":have_digest?"Module peer configured. Type netget with module name.\n":"Test peer configured. Type netcheck.\n");
 }
 #endif
 static void connect_station(struct q9a_driver_instance *wifi,struct q9_wifi_join *join)
@@ -541,6 +554,7 @@ void zero_system_console(void)
         if(c<0) continue;
 #ifdef Q9_NETCHECK_SERIAL
         if(!matched && transport==UPDATE_HOST) {
+            if(c=='t') request="term\r";
             if(c=='p') request="peer\r";
             if(c=='m') request="module\r";
         }
@@ -548,7 +562,7 @@ void zero_system_console(void)
         if(c!=request[matched++]) break;
         if(!request[matched]) {
 #ifdef Q9_NETCHECK_SERIAL
-            if(request[0]!='u') receive_test_peer(request[0]=='m');
+            if(request[0]!='u') receive_test_peer(request[0]);
             else
 #endif
                 update(transport);

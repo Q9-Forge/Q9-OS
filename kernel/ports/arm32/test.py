@@ -131,7 +131,7 @@ def test_uart_boot(vm, execute):
     size=(out/'q9boot').stat().st_size
     if os.getenv('Q9_RAM_SOCKETS')=='1':
         size+=sum((out/(name+'.mod')).stat().st_size for name in
-                  ('netip','sockman','sock','ifconfig','netstat','tcpecho'))
+                  ('netip','sockman','sock','ifconfig','netstat','tcpecho','q9term'))
     elif os.getenv('Q9_NETCHECK_SERIAL')=='1':
         size+=sum((out/name).stat().st_size for name in ('netget.mod','netsetup.mod'))
     link.expect(b'ARM32 RAM q9boot: %d bytes' % size)

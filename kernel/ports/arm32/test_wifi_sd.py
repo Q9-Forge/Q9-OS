@@ -31,9 +31,11 @@ def run():
         assert {p.name for p in (root/'ZERO/MODULES').iterdir()}=={'netip','wifipi','sockman','sock'}
         assert {p.name for p in (root/'ZERO/CMDS').iterdir()}=={'ping','netcheck','netget','ifconfig','netstat','tcpecho'}
         tools=env.get('Q9_TOOLS_ROOT','../../../../Q9-Tools')
-        subprocess.run([sys.executable,'build_tools.py',folder,tools,'ident'],
+        subprocess.run([sys.executable,'build_tools.py',folder,tools,'ident','echo'],
                        cwd=here,env=env,check=True)
+        (root/'ZERO/CMDS/ptytest').write_bytes((work/'ptytest.mod').read_bytes())
         (root/'ZERO/CMDS/streamtest').write_bytes((work/'streamtest.mod').read_bytes())
+        (root/'ZERO/CMDS/echo').write_bytes((work/'echo.mod').read_bytes())
         (root/'ZERO/CMDS/ident').write_bytes((work/'ident.mod').read_bytes())
         (root/'ZERO/q9boot').write_bytes(original)
         (root/'q9zero.img').touch()
@@ -135,6 +137,13 @@ def run():
                     reply=expect(vm,b'q9$ ')
                     assert marker in reply,reply
                 print('PASS socket path, Q9-Tools ifconfig and netstat')
+                vm.stdin.write(b'ptytest\r')
+                vm.stdin.flush()
+                reply=expect(vm,b'PTY verified')
+                assert b"can't execute" not in reply
+                assert b'\nSESSION0\r' in reply and b'\nSESSION1\r' in reply
+                if not reply.endswith(b'q9$ '): expect(vm,b'q9$ ')
+                print('PASS two SCF pseudo-terminal shells and exit')
                 old=b'0'
                 for _ in range(6):
                     vm.stdin.write(b'streamtest l'+old+b'\r')
@@ -153,6 +162,26 @@ def run():
                 assert reply.count(b'Echoed 389 bytes')==2 and b'TCP echo complete' in reply,reply
                 print('PASS SOCKMAN two accepted paths and byte-exact TCP echoes')
             boot(work,pairing,adapter=adapter)
+        sender,adapter=socket.socketpair()
+        with sender,adapter:
+            def terminal(vm,execute):
+                link=update_tool.Serial.__new__(update_tool.Serial)
+                link.fd=sender.fileno()
+                link.buffer=bytearray()
+                netcheck_peer.pair(link,ipaddress.IPv4Address('192.0.2.1'),15,
+                                   terminal_key=bytes([1])+bytes(31))
+                assert b'Terminal paired' in expect(vm,b'q9$ ')
+                vm.stdin.write(b'q9term\r')
+                vm.stdin.flush()
+                reply=expect(vm,b'q9$ ')
+                for marker in (b'Rejected invalid terminal authenticator',b'Verified remote shell 0',
+                               b'Verified remote shell 1',b'Terminal service closed'):
+                    assert marker in reply,reply
+                vm.stdin.write(b'q9term\r')
+                vm.stdin.flush()
+                assert b'pairing required' in expect(vm,b'q9$ ')
+                print('PASS one-shot pairing, bad authenticator, two signed shell sessions')
+            boot(work,terminal,adapter=adapter,loader='terminal.elf')
         check(True)
         module=root/'ZERO/MODULES/netip'
         changed=bytearray(module.read_bytes())
