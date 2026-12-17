@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package/send a native Pi 400 or Pi Zero RAM update over Q9's USB CDC port (no dependencies)."""
+"""Package/send a native Pi 400 or Pi Zero RAM update over USB CDC or the Zero development UART (no dependencies)."""
 import argparse
 import fcntl
 import glob
@@ -194,6 +194,11 @@ def main():
     send = sub.add_parser('send')
     send.add_argument('packet', type=Path)
     send.add_argument('--port')
+    mode = send.add_mutually_exclusive_group()
+    mode.add_argument('--hub-boot', action='store_true',
+                      help='use the Zero USB host serial update window on an explicit Mac port')
+    mode.add_argument('--uart-boot', action='store_true',
+                      help='wait for the Pi Zero development boot window on an explicit UART')
     args = parser.parse_args()
     if args.command == 'pack':
         args.output.write_bytes(package(args.image.read_bytes(), args.board))
@@ -203,6 +208,8 @@ def main():
     validate(packet)
     board = HEADER.unpack_from(packet)[2]
     port = args.port
+    if (args.uart_boot or args.hub_boot) and (not port or board != 0):
+        parser.error('serial boot needs a Zero packet and --port')
     if port is None:
         print('Waiting up to 10 seconds for the Q9 USB device...', flush=True)
         deadline = time.monotonic() + 10
@@ -220,7 +227,12 @@ def main():
     link = Serial(port)
     try:
         if board == 0:
-            link.expect(b'Q9-OS/ARM32 Pi Zero | kernel test PASS', 5)
+            if args.hub_boot:
+                link.expect(b'Q9 Pi Zero USB serial update window', 120)
+            elif args.uart_boot:
+                link.expect(b'Q9 Pi Zero UART update window', 120)
+            else:
+                link.expect(b'Q9-OS/ARM32 Pi Zero | kernel test PASS', 5)
             link.write(b'update\r')
         transfer(link, packet)
     finally:

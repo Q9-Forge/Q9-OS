@@ -23,6 +23,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9k_load.h"
+#include "../core/module_format.h"
 #include "q9_port.h"
 #include "q9k_console.h"
 #include "q9errno.h"
@@ -200,8 +201,8 @@ static uint32_t enter_modules(uint8_t *data, uint32_t size,
 //               Q9X_ModDirEntry **first          receives the first module, linked
 // Return:       uint32_t                         Q9_ERR_OK or an error code
 //-------------------------------------------------------------------------------------------------
-uint32_t Q9X_LoadModuleFile(const char *path, uint16_t mode,
-                            Q9X_ModDirEntry **first)
+static uint32_t load_file(const char *path, uint16_t mode,
+                          Q9X_ModDirEntry **first, const char *expected, uint16_t type)
 {
     uint8_t block[OPEN_SIZE];
     uint8_t header[Q9X_MODULE_HEADER_SIZE];
@@ -252,6 +253,23 @@ uint32_t Q9X_LoadModuleFile(const char *path, uint16_t mode,
         return error;
     }
 
+    /* Automatic system bindings must match a single complete module.
+     * Check before directory insertion so a misnamed file cannot replace
+     * another resident module. Q$Load still accepts ordinary groups. */
+    if (expected != NULL) {
+        Q9X_ModuleInfo info;
+        size_t length = strlen(expected) + 1U;
+        if (Q9X_ValidateModule(memory, size, &info) != Q9X_MODULE_OK ||
+            info.size != size || info.type != type ||
+            info.language != (type == Q9X_MT_DESCRIPTOR ? 0U : 1U) ||
+            info.exec_offset < Q9A_MODULE_HEADER || info.exec_offset >= size - 4U ||
+            length > size - info.name_offset ||
+            memcmp((uint8_t *)memory + info.name_offset, expected, length) ||
+            !q9_module_integrity(memory, size, Q9X_MODULE_SYNC)) {
+            (void)Q9X_ArenaFree(&Q9X_g.arena, memory, granted);
+            return Q9_ERR_BMID;
+        }
+    }
     if ((Q9X_PbGet16(memory, Q9X_MH_TYLAN) & 255U) == 1U &&
         Q9X_PortLoadNative(memory, size, (uint32_t)granted, first, &error))
         return error;
@@ -270,6 +288,18 @@ uint32_t Q9X_LoadModuleFile(const char *path, uint16_t mode,
     if (*first == NULL)
         return Q9_ERR_BMID;
     return Q9X_ModDirLinkEntry(&Q9X_g.moddir, *first);
+}
+
+uint32_t Q9X_LoadModuleFile(const char *path, uint16_t mode,
+                            Q9X_ModDirEntry **first)
+{
+    return load_file(path, mode, first, NULL, 0U);
+}
+
+uint32_t Q9X_LoadSystemFile(const char *path, const char *name, uint16_t type,
+                            Q9X_ModDirEntry **entry)
+{
+    return load_file(path, Q9X_FAM_READ, entry, name, type);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -1,0 +1,529 @@
+/* BCM43430 A1, Cortex-M3 with separate SOCRAM. No board MMIO here. */
+#include "firmware.h"
+#include "q9crc32.h"
+
+#define CC 0x18000000U
+#define WINDOW 0x8000U
+#define CLOCK 0x1000e
+#define F1_MAX 64U
+#define IOCTRL 0x408
+#define RESET 0x800
+#define TRY(op) do { int result=(op); if(result) return result; } while(0)
+
+static uint32_t time_ms(struct brcm_boot *b)
+{
+    return b->host->io.millis(b->host->io.context);
+}
+static void settle(struct brcm_boot *b)
+{
+    uint32_t t=time_ms(b);
+    while((uint32_t)(time_ms(b)-t)<2) {}
+}
+static void put32(uint8_t *p,uint32_t x)
+{
+    for(unsigned i=0;i<4;i++) p[i]=(uint8_t)(x>>(8*i));
+}
+static int select_window(struct brcm_boot *b,uint32_t a)
+{
+    uint32_t w=a&~(WINDOW-1);
+    if(w==b->window) return 0;
+    for(unsigned i=0;i<3;i++)
+        TRY(q9_sdio_write8(b->host,1,0x1000a+i,w>>(8+8*i)));
+    b->window=w;
+    return 0;
+}
+static int get(struct brcm_boot *b,uint32_t a,uint32_t *v)
+{
+    TRY(select_window(b,a));
+    return q9_sdio_read32(b->host,1,WINDOW|(a&(WINDOW-1)),v);
+}
+static int set(struct brcm_boot *b,uint32_t a,uint32_t v)
+{
+    uint8_t data[4];
+    put32(data,v);
+    TRY(select_window(b,a));
+    return q9_sdio_write(b->host,1,WINDOW|(a&(WINDOW-1)),data,4);
+}
+
+/* Discover register and wrapper bases from the AI enumeration ROM.
+ * Only accept 4 KiB aligned addresses in the chip's core aperture. */
+static int cores(struct brcm_boot *b)
+{
+    uint32_t rom,core=0;
+    TRY(get(b,CC+0xfc,&rom));
+    b->detail=rom;
+    if((rom&0xff000fff)!=CC) return Q9_SD_RESPONSE;
+    for(unsigned i=0;i<256;i++) {
+        uint32_t v;
+        TRY(get(b,rom+4*i,&v));
+        if((v&15)==15) break;
+        if((v&15)==1) {
+            core=(v>>8)&0xfff;
+            if(++i>=256) return Q9_SD_RESPONSE;
+            TRY(get(b,rom+4*i,&v));
+            if((v&15)!=1) return Q9_SD_RESPONSE;
+        } else if((v&7)==5 && (v&0xff000000)==CC) {
+            uint32_t a=v&0xfffff000,kind=v&0xc0;
+            if(kind==0 && !(v&0xf00)) {
+                if(core==0x829) b->sdio=a;
+                if(core==0x80e) b->ram=a;
+            } else if(kind==0x80 || kind==0xc0) {
+                if(core==0x82a) b->arm=a;
+                if(core==0x80e) b->ramctl=a;
+                if(core==0x812) b->d11=a;
+            }
+        }
+    }
+    b->detail=(!!b->arm)|((!!b->ram)<<1)|((!!b->ramctl)<<2)|((!!b->sdio)<<3)|((!!b->d11)<<4);
+    return b->detail==31?0:Q9_SD_UNSUPPORTED;
+}
+static int hold(struct brcm_boot *b,uint32_t ctl)
+{
+    uint32_t v;
+    TRY(get(b,ctl+RESET,&v));
+    if(!(v&1)) {
+        TRY(set(b,ctl+IOCTRL,3));
+        settle(b);
+        TRY(set(b,ctl+RESET,1));
+        settle(b);
+        TRY(get(b,ctl+RESET,&v));
+    }
+    return (v&1)?0:Q9_SD_RESPONSE;
+}
+static int release(struct brcm_boot *b,uint32_t ctl,uint32_t flags)
+{
+    TRY(set(b,ctl+IOCTRL,flags|3));
+    TRY(set(b,ctl+RESET,0));
+    settle(b);
+    uint32_t v;
+    TRY(get(b,ctl+RESET,&v));
+    if(v&1) return Q9_SD_RESPONSE;
+    return set(b,ctl+IOCTRL,flags|1);
+}
+static int passive(struct brcm_boot *b)
+{
+    TRY(hold(b,b->arm));
+    TRY(hold(b,b->d11));
+    TRY(release(b,b->d11,0x20)); /* D11 PHY held in reset */
+    TRY(hold(b,b->ramctl));
+    TRY(release(b,b->ramctl,0));
+    uint32_t info;
+    TRY(get(b,b->ram,&info));
+    unsigned banks=(info>>4)&15;
+    for(unsigned i=0;i<banks;i++) {
+        TRY(set(b,b->ram+0x10,i));
+        TRY(get(b,b->ram+0x40,&info));
+        b->bytes+=8192*((info&63)+1);
+    }
+    b->detail=b->bytes;
+    if(banks<4 || b->bytes!=512*1024) return Q9_SD_UNSUPPORTED;
+    /* Disable retention on bank 3 for this chip revision. */
+    TRY(set(b,b->ram+0x10,3));
+    return set(b,b->ram+0x44,0);
+}
+
+/* Collapse board text in place to NUL-terminated key=value records,
+ * one extra NUL, word padding, then the word count and its complement. */
+unsigned brcm_nvram(uint8_t *p,unsigned n,unsigned cap)
+{
+    if(n>cap) return 0;
+    unsigned at=0,out=0;
+    while(at<n) {
+        unsigned first=at;
+        while(at<n && p[at]!='\n' && p[at]!='\r') at++;
+        unsigned end=at;
+        if(at<n) at++;
+        while(first<end && (p[first]==' ' || p[first]=='\t')) first++;
+        while(end>first && (p[end-1]==' ' || p[end-1]=='\t')) end--;
+        if(first==end || p[first]=='#') continue;
+        int eq=0;
+        for(unsigned i=first;i<end;i++) {
+            if(p[i]<32 || p[i]>126) return 0;
+            if(p[i]=='=' && i>first) eq=1;
+            p[out++]=p[i];
+        }
+        if(!eq || out>=cap) return 0;
+        p[out++]=0;
+    }
+    if(!out || cap-out<8 || out>=0x3fffc) return 0;
+    do { p[out++]=0; } while(out&3);
+    uint32_t words=out/4;
+    put32(p+out,words|(~words<<16));
+    return out+4;
+}
+
+static int upload(struct brcm_boot *b,uint32_t a,const uint8_t *p,unsigned n)
+{
+    uint8_t verify[F1_MAX];
+    if(a>b->bytes || n>b->bytes-a) return Q9_SD_RANGE;
+    while(n) {
+        unsigned offset=a&(WINDOW-1),size=WINDOW-offset;
+        if(size>sizeof verify) size=sizeof verify;
+        if(size>n) size=n;
+        b->detail=a;
+        TRY(select_window(b,a));
+        TRY(q9_sdio_write(b->host,1,WINDOW|offset,p,size));
+        TRY(q9_sdio_read(b->host,1,WINDOW|offset,verify,size));
+        for(unsigned i=0;i<size;i++) if(verify[i]!=p[i]) {
+            b->detail=a+i;
+            return Q9_SD_RESPONSE;
+        }
+        p+=size;a+=size;n-=size;
+    }
+    return 0;
+}
+
+static int handshake(struct brcm_boot *b)
+{
+    b->stage="HT clock";
+    TRY(q9_sdio_write8(b->host,1,CLOCK,0x10));
+    uint32_t t=time_ms(b);
+    for(;;) {
+        uint8_t v;
+        TRY(q9_sdio_read8(b->host,1,CLOCK,&v));
+        b->detail=v;
+        if((v&0xc0)==0xc0) break;
+        if((uint32_t)(time_ms(b)-t)>=1500) return Q9_SD_TIMEOUT;
+    }
+    TRY(q9_sdio_write8(b->host,1,CLOCK,0x12));
+    b->stage="function 2";
+    TRY(set(b,b->sdio+0x48,4U<<16)); /* SDPCM host version */
+    TRY(q9_sdio_write8(b->host,0,0x210,0));
+    TRY(q9_sdio_write8(b->host,0,0x211,2));
+    TRY(q9_sdio_enable(b->host,2));
+    TRY(set(b,b->sdio+0x24,0x200000f0));
+    b->stage="mailbox";
+    t=time_ms(b);
+    do {
+        uint32_t status;
+        TRY(get(b,b->sdio+0x20,&status));
+        b->detail=status;
+        if(status&0x80) {
+            TRY(get(b,b->sdio+0x4c,&b->mail));
+            TRY(set(b,b->sdio+0x20,0x80));
+            TRY(set(b,b->sdio+0x40,2));
+            if(b->mail&0x10) return Q9_SD_RESPONSE;
+            if(b->mail&0x0a)
+                return ((b->mail>>16)&255)==4?0:Q9_SD_UNSUPPORTED;
+        }
+        settle(b);
+    } while((uint32_t)(time_ms(b)-t)<3000);
+    return Q9_SD_TIMEOUT;
+}
+
+int brcm_start(struct brcm_boot *b,const struct q9_firmware_source *src)
+{
+    struct q9_sd *host=b->host;
+    *b=(struct brcm_boot){.host=host,.window=UINT32_MAX,.stage="scratch"};
+    if(!src || !src->read || !src->scratch || src->capacity<512*1024) return Q9_SD_RANGE;
+    uint8_t *fw=src->scratch,*nv=fw+480*1024;
+    /* Pin to the verified Debian 20250410-2 pair. The CLM data belongs
+     * to a later control transaction, never to the RAM image. */
+    b->stage="firmware";
+    unsigned n=src->read("SYS/WIFI/brcmfmac43430-sdio.bin",fw,480*1024);
+    b->detail=n;
+    if(n!=419798 || q9_crc32(fw,n)!=0x6e78f897) return Q9_SD_RESPONSE;
+    while(n&3) fw[n++]=0;
+    b->stage="board settings";
+    unsigned m=src->read("SYS/WIFI/brcmfmac43430-sdio.raspberrypi,model-zero-w.txt",nv,32768);
+    b->detail=m;
+    if(m!=874 || q9_crc32(nv,m)!=0xb3eb4622) return Q9_SD_RESPONSE;
+    m=brcm_nvram(nv,m,32768);
+    if(!m) return Q9_SD_RESPONSE;
+    b->stage="enumeration";
+    /* F1 has a smaller byte-count limit than the F2 network FIFO. */
+    TRY(q9_sdio_write8(host,0,0x110,F1_MAX));
+    TRY(q9_sdio_write8(host,0,0x111,0));
+    TRY(q9_sdio_default_speed(host));
+    TRY(cores(b));
+    b->stage="SOCRAM";
+    TRY(passive(b));
+    b->stage="firmware readback";
+    TRY(upload(b,0,fw,n));
+    b->stage="NVRAM readback";
+    TRY(upload(b,b->bytes-m,nv,m));
+    b->stage="M3 start";
+    TRY(set(b,b->sdio+0x20,0xffffffff));
+    TRY(release(b,b->arm,0));
+    return handshake(b);
+}
+
+#include "control.h"
+#include "scan.h"
+static int receive_frame(struct brcm_boot *b,uint8_t *p,unsigned *size)
+{
+    *size=0;
+    uint32_t status;
+    TRY(get(b,b->sdio+0x20,&status));
+    b->detail=status;
+    if(status&0x40) TRY(set(b,b->sdio+0x20,0x40));
+    else if(!b->drain) return 0;
+    TRY(select_window(b,CC));
+    TRY(q9_sdio_fifo_read(b->host,2,WINDOW,p,64));
+    b->detail=le32(p);
+    if(!b->detail) { b->drain=0;return 0; }
+    unsigned n=frame_length(p);
+    if(!n) return Q9_SD_RESPONSE;
+    unsigned padded=(n+3)&~3U;
+    for(unsigned at=64;at<padded;) {
+        unsigned amount=padded-at;
+        if(amount>512) amount=512;
+        TRY(q9_sdio_fifo_read(b->host,2,WINDOW,p+at,amount));
+        at+=amount;
+    }
+    b->drain=(p[5]&15)!=0;
+    *size=n;
+    return 0;
+}
+
+/* BDC event frames can arrive before the SET_SSID command reply. */
+static uint32_t be32(const uint8_t *p)
+{
+    return (uint32_t)p[0]<<24|(uint32_t)p[1]<<16|(uint32_t)p[2]<<8|p[3];
+}
+static void station_event(struct brcm_boot *b,const uint8_t *p,unsigned n)
+{
+    if(n<4 || (p[0]>>4)!=2) return;
+    unsigned off=4+4U*p[3];
+    if(n<off+72) return;
+    p+=off;
+    if(p[12]!=0x88 || p[13]!=0x6c || p[19] || p[20]!=16 || p[21]!=24) return;
+    uint32_t type=be32(p+28),status=be32(p+32);
+    if(type==16) {
+        b->link=!status && (p[27]&1);
+        if(!b->link) b->keyed=0;
+    } else if(type==46) {
+        b->auth_status=status;
+        b->keyed=status==6;
+    } else if(type==0) b->join_status=status;
+}
+
+static int transaction(struct brcm_boot *b,uint8_t *p,unsigned size,uint32_t cmd,
+                       uint8_t **reply,unsigned *length)
+{
+    unsigned total=PAYLOAD+size;
+    if(total>512) return Q9_SD_RANGE;
+    put32(p,total|(~total<<16));
+    put32(p+4,(b->sequence&255)|(SDPCM_HEADER<<24));
+    put32(p+8,0);
+    put32(p+12,cmd);
+    put32(p+16,size);
+    put32(p+20,(++b->sequence<<16)|(cmd==GET_VAR?0:2));
+    put32(p+24,0);
+    TRY(select_window(b,CC));
+    TRY(q9_sdio_fifo_write(b->host,2,WINDOW,p,(total+3)&~3U));
+    uint32_t start=time_ms(b);
+    do {
+        unsigned n;
+        TRY(receive_frame(b,p,&n));
+        if(!n) { settle(b);continue; }
+        if((p[5]&15)!=0) {
+            if(b->joining && (p[5]&15)==1) station_event(b,p+p[7],n-p[7]);
+            continue;
+        }
+        return control_reply(b,p,n,cmd,reply,length);
+    } while((uint32_t)(time_ms(b)-start)<1500);
+    return Q9_SD_TIMEOUT;
+}
+
+int brcm_control(struct brcm_boot *b,const struct q9_firmware_source *src)
+{
+    uint8_t frame[FRAME_MAX]={0},*out=frame+PAYLOAD,*reply;
+    unsigned len;
+    b->stage="version query";
+    TRY(q9_sdio_write8(b->host,1,0x10008,8));
+    out[0]='v';out[1]='e';out[2]='r';
+    TRY(transaction(b,frame,320,GET_VAR,&reply,&len));
+    unsigned i=0;
+    while(i<len && reply[i]>=32 && reply[i]<127 && i<sizeof b->version-1) {
+        b->version[i]=(char)reply[i];
+        i++;
+    }
+    b->version[i]=0;
+    if(!i) return Q9_SD_RESPONSE;
+    b->stage="CLM file";
+    unsigned size=src->read("SYS/WIFI/brcmfmac43430-sdio.clm_blob",src->scratch,src->capacity);
+    b->detail=size;
+    if(size!=4733 || q9_crc32(src->scratch,size)!=0x42c0c073) return Q9_SD_RESPONSE;
+    b->stage="CLM upload";
+    for(unsigned at=0;at<size;) {
+        unsigned n=size-at;
+        if(n>400) n=400;
+        unsigned flags=0x1000|(at==0?2:0)|(at+n==size?4:0);
+        for(unsigned j=0;j<8;j++) out[j]=(uint8_t)"clmload"[j];
+        put32(out+8,flags|(2U<<16));
+        put32(out+12,n);
+        put32(out+16,0);
+        for(unsigned j=0;j<n;j++) out[20+j]=src->scratch[at+j];
+        for(unsigned j=n;j%4;j++) out[20+j]=0;
+        TRY(transaction(b,frame,20+n,SET_VAR,&reply,&len));
+        at+=n;
+        b->clm=at;
+    }
+    return 0;
+}
+
+int brcm_passive_scan(struct brcm_boot *b,struct brcm_scan *scan)
+{
+    uint8_t frame[FRAME_MAX]={0},*out=frame+PAYLOAD,*reply;
+    unsigned len;
+    *scan=(struct brcm_scan){.sync=0x5139};
+    b->stage="event mask";
+    for(unsigned i=0;i<11;i++) out[i]="event_msgs"[i];
+    TRY(transaction(b,frame,128,GET_VAR,&reply,&len));
+    if(len<16) return Q9_SD_RESPONSE;
+    uint8_t mask[16];
+    for(unsigned i=0;i<16;i++) mask[i]=reply[i];
+    mask[BRCM_ESCAN_EVENT/8]|=1U<<(BRCM_ESCAN_EVENT%8);
+    for(unsigned i=0;i<11;i++) out[i]="event_msgs"[i];
+    for(unsigned i=0;i<16;i++) out[11+i]=mask[i];
+    out[27]=0;
+    TRY(transaction(b,frame,27,SET_VAR,&reply,&len));
+    b->stage="interface up";
+    put32(out,0);
+    TRY(transaction(b,frame,4,WLC_UP,&reply,&len));
+    b->stage="passive scan";
+    for(unsigned i=0;i<80;i++) out[i]=0;
+    for(unsigned i=0;i<6;i++) out[i]="escan"[i];
+    put32(out+6,1); /* escan version 1 */
+    put32(out+10,1U|((uint32_t)scan->sync<<16));
+    uint8_t *params=out+14;
+    for(unsigned i=36;i<42;i++) params[i]=255;
+    params[42]=2; /* any BSS */
+    params[43]=1; /* passive only */
+    for(unsigned i=44;i<60;i++) params[i]=255; /* firmware dwell defaults */
+    TRY(transaction(b,frame,78,SET_VAR,&reply,&len));
+    b->stage="scan events";
+    uint32_t start=time_ms(b);
+    do {
+        unsigned n;
+        TRY(receive_frame(b,frame,&n));
+        if(!n) { settle(b);continue; }
+        if((frame[5]&15)!=1) continue;
+        TRY(brcm_scan_event(scan,frame+frame[7],n-frame[7]));
+        if(scan->complete) return 0;
+    } while((uint32_t)(time_ms(b)-start)<8000);
+    return Q9_SD_TIMEOUT;
+}
+
+/* Keep all credential-bearing transactions in one caller-owned buffer. */
+static int issue(struct brcm_boot *b,uint8_t *p,unsigned cmd,unsigned n)
+{
+    uint8_t *reply;
+    unsigned length;
+    return transaction(b,p,n,cmd,&reply,&length);
+}
+static int setting(struct brcm_boot *b,uint8_t *p,const char *name,uint32_t value)
+{
+    b->stage=name;
+    unsigned i=0;
+    while(name[i]) { p[PAYLOAD+i]=name[i];i++; }
+    p[PAYLOAD+i++]=0;
+    put32(p+PAYLOAD+i,0); /* bsscfg index */
+    put32(p+PAYLOAD+i+4,value);
+    for(unsigned j=i+8;j&3;j++) p[PAYLOAD+j]=0;
+    return issue(b,p,SET_VAR,i+8);
+}
+static int associate(struct brcm_boot *b,uint8_t *p,struct q9_wifi_join *j)
+{
+    if(!j->ssid_len || j->ssid_len>32 || j->binary_pmk>1 ||
+       (j->binary_pmk ? j->key_len!=32 : (j->key_len<8 || j->key_len>63)))
+        return Q9_SD_RANGE;
+    uint8_t *out=p+PAYLOAD,*reply;
+    unsigned n;
+    b->stage="station address";
+    for(unsigned i=0;i<14;i++) out[i]="cur_etheraddr"[i];
+    TRY(transaction(b,p,32,GET_VAR,&reply,&n));
+    if(n<6 || (reply[0]&1)) return Q9_SD_RESPONSE;
+    unsigned any=0;
+    for(unsigned i=0;i<6;i++) { b->mac[i]=reply[i];any|=reply[i]; }
+    if(!any) return Q9_SD_RESPONSE;
+
+    b->stage="station events";
+    for(unsigned i=0;i<11;i++) out[i]="event_msgs"[i];
+    TRY(transaction(b,p,128,GET_VAR,&reply,&n));
+    if(n<16) return Q9_SD_RESPONSE;
+    uint8_t mask[16];
+    for(unsigned i=0;i<16;i++) mask[i]=reply[i];
+    mask[0]|=1;mask[2]|=1;mask[5]|=64; /* SET_SSID, LINK, PSK_SUP */
+    for(unsigned i=0;i<11;i++) out[i]="event_msgs"[i];
+    for(unsigned i=0;i<16;i++) out[11+i]=mask[i];
+    out[27]=0;
+    TRY(issue(b,p,SET_VAR,27));
+    b->stage="CCMP";
+    put32(out,4);TRY(issue(b,p,134,4));
+    TRY(setting(b,p,"bsscfg:sup_wpa",1));
+    TRY(setting(b,p,"bsscfg:sup_wpa2_eapver",UINT32_MAX));
+    TRY(setting(b,p,"bsscfg:sup_wpa_tmo",5000));
+    settle(b);
+    b->stage="supplicant key";
+    /* WSEC_PASSPHRASE is clear for a raw 256-bit PMK. */
+    put32(out,(j->binary_pmk?0U:0x10000U)|j->key_len);
+    for(unsigned i=0;i<64;i++) out[4+i]=i<j->key_len?j->key[i]:0;
+    q9_clear_private(j->key,sizeof j->key);
+    int rc=issue(b,p,268,68);
+    q9_clear_private(p,FRAME_MAX);
+    if(rc) return rc;
+    b->stage="station mode";
+    put32(out,1);TRY(issue(b,p,20,4)); /* SET_INFRA */
+    put32(out,0);TRY(issue(b,p,22,4)); /* SET_AUTH */
+    b->stage="WPA2 personal";
+    put32(out,0x80);TRY(issue(b,p,165,4));
+    b->stage="association";
+    put32(out,j->ssid_len);
+    for(unsigned i=0;i<32;i++) out[4+i]=i<j->ssid_len?j->ssid[i]:0;
+    b->link=b->keyed=0;
+    b->auth_status=b->join_status=UINT32_MAX;
+    b->joining=1;
+    TRY(issue(b,p,26,36));
+    uint32_t start=time_ms(b);
+    do {
+        if(b->link && b->keyed && b->join_status==0) return 0;
+        if(b->join_status!=UINT32_MAX && b->join_status) return Q9_SD_RESPONSE;
+        TRY(receive_frame(b,p,&n));
+        if(!n) settle(b);
+        else if((p[5]&15)==1) station_event(b,p+p[7],n-p[7]);
+    } while((uint32_t)(time_ms(b)-start)<18000);
+    return Q9_SD_TIMEOUT;
+}
+
+int brcm_join(struct brcm_boot *b,struct q9_wifi_join *j)
+{
+    uint8_t frame[FRAME_MAX]={0};
+    int rc=associate(b,frame,j);
+    q9_clear_private(frame,sizeof frame);
+    q9_clear_private(j,sizeof *j);
+    b->joining=0;
+    if(rc) b->link=b->keyed=0;
+    return rc;
+}
+
+/* Short Ethernet frames over SDPCM channel 2. The two alignment bytes
+ * after the SDPCM header align the IPv4 header to a word boundary. */
+int brcm_send(struct brcm_boot *b,const uint8_t *data,unsigned n)
+{
+    if(!b->keyed || !b->link || n<14 || n>494) return Q9_SD_RANGE;
+    uint8_t p[512]={0};
+    unsigned size=18+n;
+    put32(p,size|(~size<<16));
+    p[4]=b->sequence++;p[5]=2;p[7]=14;p[14]=0x20;
+    for(unsigned i=0;i<n;i++) p[18+i]=data[i];
+    TRY(select_window(b,CC));
+    return q9_sdio_fifo_write(b->host,2,WINDOW,p,(size+3)&~3U);
+}
+int brcm_receive(struct brcm_boot *b,uint8_t *data,unsigned capacity)
+{
+    if(!b->link || !b->keyed) return Q9_SD_RESPONSE;
+    uint8_t p[FRAME_MAX];
+    unsigned n;
+    TRY(receive_frame(b,p,&n));
+    if(!n) return 0;
+    uint8_t *bdc=p+p[7];
+    n-=p[7];
+    if((p[5]&15)==1) station_event(b,bdc,n);
+    if((p[5]&15)!=2 || n<4 || (bdc[0]>>4)!=2) return 0;
+    unsigned offset=4+4U*bdc[3];
+    if(n<offset+14 || n-offset>capacity) return 0;
+    for(unsigned i=0;i<n-offset;i++) data[i]=bdc[offset+i];
+    return (int)(n-offset);
+}

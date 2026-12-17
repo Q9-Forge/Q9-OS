@@ -119,6 +119,8 @@ uint32_t Q9X_SvcCallSystem(uint8_t *block);
 /* Link a resident module and relocate its private static storage. */
 uint32_t Q9X_ModuleInstantiate(const char *name, uint16_t type, uint32_t *pc, void **data);
 
+int Q9X_ProcessOwns(Q9X_Process *, uint32_t address, uint32_t size);
+
 /* Start the system modules named in a blank-separated list. */
 void Q9X_ModuleStartList(const char *names);
 

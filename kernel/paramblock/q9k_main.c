@@ -419,6 +419,9 @@ void Q9X_KernelMain(uint32_t signature, uint32_t info_address)
     Q9X_ModuleStartList(config->preio);
     Q9X_ModuleStartList(config->extensions);
     Q9X_ModuleStartList(config->ioman);
+#ifdef Q9X_PORT_AFTER_IO
+    Q9X_PORT_AFTER_IO();
+#endif
     report_services();
 
     /* Step 5: the first process with the parameter string of the init

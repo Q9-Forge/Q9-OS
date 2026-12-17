@@ -53,6 +53,16 @@ void sd_boot(void)
     };
     unsigned size=0, attempted=0;
     int backup=0;
+#ifdef Q9_RAM_SYSTEM
+    unsigned embedded=(uintptr_t)recovery_end-(uintptr_t)recovery;
+    if (embedded<=Q9_BOOT_LIMIT && accept(recovery,embedded,&attempted)) {
+        memcpy(image,recovery,embedded);
+        Q9X_KPrintf("ARM32 RAM q9boot: %u bytes\n",embedded);
+        void (*entry)(unsigned,unsigned)=(void *)(image+q9a_read32(image+36));
+        entry(embedded,1);
+        return;
+    }
+#endif
     if (!q9a_driver_dispatch(NULL,Q9D_START,(uintptr_t)&services,sizeof services) &&
         !q9_mount_sd((struct q9a_driver_instance){NULL,q9a_driver_dispatch})) {
         size=q9_boot_select(image,Q9_BOOT_LIMIT,accept,&attempted,&backup);

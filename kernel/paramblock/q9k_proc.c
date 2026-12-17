@@ -53,7 +53,9 @@ uint32_t Q9X_ProcAlloc(Q9X_ProcTable *table, Q9X_Process **process)
 
         if (p->state != Q9X_PROC_FREE)
             continue;
+        uint32_t incarnation = p->incarnation + 1U;
         memset(p, 0, sizeof(*p));
+        p->incarnation = incarnation;
         p->link.next = &p->link;
         p->link.prev = &p->link;
         p->id = (uint16_t)(i + 1U);

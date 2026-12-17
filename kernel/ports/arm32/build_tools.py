@@ -23,12 +23,14 @@ if not sys.argv[3:]:
     from distribution import desktop, manifest, stage
     from procedures import startup
     from q9build.module_format import check_command
-    names = [*catalog,'merge','q9sh']
+    from network_files import commands as net_commands, modules
+    names = [*catalog,*net_commands,'merge','q9sh']
     for name in names:
         check_command('ARM32',name,(out/(name+'.mod')).read_bytes(),ARM32_MODULE_SYNC)
     files = desktop(names)
     files['startup'] = startup(font=False,serial=False,after=b'echo Q9 Pi Zero ready\r')
     staged = manifest(files.items(),(('CMDS/'+n,out/(n+'.mod')) for n in names),
+                      (('MODULES/'+n,out/(n+'.mod')) for n in modules),
                       boot=[('q9boot',out/'q9boot'),('q9zero.img',out/'kernel.img')])
     if subdir := os.environ.get('Q9_DD_SUBDIR'):
         staged = {name if name == 'q9zero.img' else f'{subdir}/{name}': source

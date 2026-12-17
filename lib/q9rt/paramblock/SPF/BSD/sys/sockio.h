@@ -1,0 +1,2 @@
+#pragma once
+enum { SIOCGIFADDR=1,SIOCGIFFLAGS,SIOCGIFMTU };

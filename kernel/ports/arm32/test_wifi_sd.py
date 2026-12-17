@@ -1,0 +1,219 @@
+"""Build an emulator-only reader, boot temporary FAT32 media with synthetic inputs."""
+from pathlib import Path
+import os
+import re
+import socket
+import ipaddress
+import subprocess
+import sys
+import tempfile
+from test_hid import boot, expect, disk_image, first
+
+here=Path(__file__).resolve().parent
+repo=here.parents[2]
+sys.path.insert(0,str(repo/'tools/image'))
+import wifi_profile
+import netcheck_peer
+import update_tool
+
+def run():
+    with tempfile.TemporaryDirectory(dir='/tmp') as folder:
+        work=Path(folder)
+        env=dict(os.environ, Q9_ARM32_OUT=folder, Q9_DD_SUBDIR='ZERO',
+                 Q9_WIFI_SD_PROFILE='1', Q9_TEST_USB_HOST='1', Q9_TEST_WIFI_SD='1',
+                 Q9_WIFI_TEST='0', Q9_NETCHECK_SERIAL='1', Q9_USB_SERIAL_ID='04036001', MTOOLS_SKIP_CHECK='1')
+        subprocess.run(['sh','build.sh'],cwd=here,env=env,check=True)
+        assert not (work/'system.q9u').exists()
+        root=work/'rootfs/DD'
+        original=(work/'q9boot').read_bytes()
+        subprocess.run(['sh','build.sh','network'],cwd=here,env=env,check=True)
+        assert (work/'q9boot').read_bytes()==original
+        assert {p.name for p in (root/'ZERO/MODULES').iterdir()}=={'netip','wifipi','sockman','sock'}
+        assert {p.name for p in (root/'ZERO/CMDS').iterdir()}=={'ping','netcheck','netget','ifconfig','netstat','tcpecho'}
+        tools=env.get('Q9_TOOLS_ROOT','../../../../Q9-Tools')
+        subprocess.run([sys.executable,'build_tools.py',folder,tools,'ident'],
+                       cwd=here,env=env,check=True)
+        (root/'ZERO/CMDS/streamtest').write_bytes((work/'streamtest.mod').read_bytes())
+        (root/'ZERO/CMDS/ident').write_bytes((work/'ident.mod').read_bytes())
+        (root/'ZERO/q9boot').write_bytes(original)
+        (root/'q9zero.img').touch()
+        wifi_profile.create(root,b'IEEE',b'password')
+        try:
+            wifi_profile.create(root,b'IEEE',b'password')
+        except FileExistsError:
+            pass
+        else:
+            raise AssertionError('profile replaced')
+        path=root/wifi_profile.RELATIVE
+        raw=path.read_bytes()
+        subprocess.run(['cc','-Iinclude','-fsanitize=address,undefined','-Wall','-Werror',
+                        'tools/image/tests/bench_profile.c','-o',work/'parser'],cwd=repo,check=True)
+        subprocess.run([work/'parser'],input=raw,check=True)
+        disk=work/'sd.img'
+        with disk.open('wb') as f:
+            f.write(disk_image())
+            f.truncate(4<<30)
+        def mtool(cmd,*args):
+            subprocess.run([cmd,'-i',f'{disk}@@{first*512}',*args],env=env,check=True)
+        mtool('mcopy','-s',root/'ZERO',root/'Q9LOCAL','::/')
+        sys.path.insert(0,str(repo/'tools'))
+        from q9build.module_format import seal
+        old=bytearray((work/'kernel.mod').read_bytes())
+        old[22:24]=(3).to_bytes(2,'little')
+        previous=seal(old)+original[len(old):]
+        (work/'previous').write_bytes(previous)
+        mtool('mcopy','-o',work/'previous','::/ZERO/q9boot')
+        mtool('mcopy',work/'previous','::/ZERO/q9boot.old')
+        mtool('mdel','::/ZERO/CMDS/netget')
+        def setup(vm,execute):
+            assert b'ARM32 RAM q9boot' in expect(vm,b'q9$ ')
+            for message in (b'Setup complete',b'Base already installed'):
+                vm.stdin.write(b'netsetup\r')
+                vm.stdin.flush()
+                assert message in expect(vm,b'q9$ ')
+        boot(work,setup,snapshot=False,loader='ram.elf')
+        for name,data in [('q9boot',original),('q9boot.old',previous),
+                          ('CMDS/netget',(work/'netget.mod').read_bytes()),
+                          ('MODULES/netip',(work/'netip.mod').read_bytes()),
+                          ('MODULES/wifipi',(work/'wifipi.mod').read_bytes())]:
+            readback=work/('check-'+Path(name).name)
+            mtool('mcopy','::/ZERO/'+name,readback)
+            assert readback.read_bytes()==data
+        print('PASS RAM setup, exact base, saved old bootfile, standalone command and repeat')
+        def check(valid, missing=False, edition=1):
+            def exercise(vm,execute):
+                output=expect(vm,b'q9$ ')
+                assert (b'check /dd/MODULES' in output)==missing, output
+                assert b'FAIL synthetic' not in output
+                assert (b'PASS synthetic station profile accepted' in output)==valid
+                assert b'IEEE' not in output and b'password' not in output
+                assert (b'netd ready' in output)==valid
+                if valid:
+                    vm.stdin.write(b'ident -m netip\r')
+                    vm.stdin.flush()
+                    info=expect(vm,b'q9$ ')
+                    assert b'Good CRC' in info and b'Edition:         $%d #%d'%(edition,edition) in info,info
+                    for number in (1,2):
+                        vm.stdin.write(b'ping\r')
+                        vm.stdin.flush()
+                        assert b'Gateway reply #%d in ' % number in expect(vm,b'q9$ ')
+                    for target in (b'peer.test',b'192.0.2.1'):
+                        vm.stdin.write(b'netcheck '+target+b'\r')
+                        vm.stdin.flush()
+                        checks=expect(vm,b'q9$ ')
+                        assert (b'DNS reply' in checks)==(target==b'peer.test')
+                        assert b'UDP reply' in checks and b'TCP reply' in checks
+                        assert b'Image CRC matched, 513 bytes' in checks
+                    vm.stdin.write(b'netcheck peer.test\r')
+                    vm.stdin.flush()
+                    rejected=expect(vm,b'q9$ ')
+                    assert b'Image check failed' in rejected and b'CRC matched' not in rejected
+                    vm.stdin.write(b'ping\r')
+                    vm.stdin.flush()
+                    assert b'Gateway reply #' in expect(vm,b'q9$ ')
+                else:
+                    vm.stdin.write(b'netcheck peer.test\r')
+                    vm.stdin.flush()
+                    assert b'DNS failed' in expect(vm,b'q9$ ')
+            boot(work,exercise)
+        sender,adapter=socket.socketpair()
+        with sender,adapter:
+            def pairing(vm, execute):
+                link=update_tool.Serial.__new__(update_tool.Serial)
+                link.fd=sender.fileno()
+                link.buffer=bytearray()
+                client=netcheck_peer.pair(link,ipaddress.IPv4Address('192.0.2.1'),15)
+                assert client==ipaddress.IPv4Address('192.0.2.2')
+                assert b'Test peer configured' in expect(vm,b'q9$ ')
+                vm.stdin.write(b'netcheck\r')
+                vm.stdin.flush()
+                assert b'Image CRC matched, 513 bytes' in expect(vm,b'q9$ ')
+                print('PASS serial pairing and argument-free netcheck')
+                for cmd,marker in [(b'ifconfig',b'enet0 mtu 480'),(b'netstat',b'255.255.255.0')]:
+                    vm.stdin.write(cmd+b'\r')
+                    vm.stdin.flush()
+                    reply=expect(vm,b'q9$ ')
+                    assert marker in reply,reply
+                print('PASS socket path, Q9-Tools ifconfig and netstat')
+                old=b'0'
+                for _ in range(6):
+                    vm.stdin.write(b'streamtest l'+old+b'\r')
+                    vm.stdin.flush()
+                    match=re.search(rb'opened ([0-9]+)',expect(vm,b'q9$ '))
+                    assert match and match[1]!=old
+                    old=match[1]
+                vm.stdin.write(b'streamtest\r')
+                vm.stdin.flush()
+                response=expect(vm,b'q9$ ')
+                assert b'sock path verified' in response and b'stream verified' in response,response
+                print('PASS Q9 user TCP stream, process exit cleanup, 4096-byte echo and EOF')
+                vm.stdin.write(b'tcpecho\r')
+                vm.stdin.flush()
+                reply=expect(vm,b'q9$ ')
+                assert reply.count(b'Echoed 389 bytes')==2 and b'TCP echo complete' in reply,reply
+                print('PASS SOCKMAN two accepted paths and byte-exact TCP echoes')
+            boot(work,pairing,adapter=adapter)
+        check(True)
+        module=root/'ZERO/MODULES/netip'
+        changed=bytearray(module.read_bytes())
+        changed[22:24]=(2).to_bytes(2,'little')
+        module.write_bytes(seal(changed))
+        dest='::/ZERO/MODULES/netip'
+        mtool('mcopy','-o',module,dest)
+        check(True,edition=2)
+        # The mock serves the original edition. Exercise both rejected and
+        # accepted installs, then cold-boot the resulting FAT media.
+        candidate=netcheck_peer.load_module(work/'netip.mod','netip')
+        def install(pin,valid):
+            sender,adapter=socket.socketpair()
+            with sender,adapter:
+                def exercise(vm,execute):
+                    link=update_tool.Serial.__new__(update_tool.Serial)
+                    link.fd=sender.fileno()
+                    link.buffer=bytearray()
+                    netcheck_peer.pair(link,ipaddress.IPv4Address('192.0.2.1'),15,pin)
+                    assert b'Module peer configured' in expect(vm,b'q9$ ')
+                    def command(line):
+                        vm.stdin.write(line+b'\r')
+                        vm.stdin.flush()
+                        return expect(vm,b'q9$ ')
+                    assert b'Usage' in command(b'netget ../netip')
+                    if valid:
+                        assert b'Wrong or damaged' in command(b'netget wifipi')
+                        assert b'SHA-256 verified' in command(b'netget netip')
+                        assert b'Already installed' in command(b'netget netip')
+                        assert b'Gateway reply' in command(b'ping')
+                    else:
+                        assert b'SHA-256 mismatch' in command(b'netget netip')
+                boot(work,exercise,adapter=adapter,snapshot=False)
+        install(candidate+b'x',False)
+        mtool('mcopy',dest,work/'rejected')
+        assert (work/'rejected').read_bytes()==module.read_bytes()
+        install(candidate,True)
+        mtool('mcopy',dest,work/'installed')
+        mtool('mcopy',dest+'.old',work/'backup')
+        assert (work/'installed').read_bytes()==candidate
+        assert (work/'backup').read_bytes()==module.read_bytes()
+        check(True)
+        print('PASS pinned Wi-Fi module install, rejected digest and target, backup and cold boot')
+        mtool('mcopy','::/ZERO/q9boot',work/'readback')
+        assert (work/'readback').read_bytes()==original
+        broken=work/'broken'
+        broken.write_bytes(module.read_bytes()[:-1]+bytes([module.read_bytes()[-1]^1]))
+        for wrong in (broken,root/'ZERO/MODULES/wifipi'):
+            mtool('mcopy','-o',wrong,dest)
+            check(False,True)
+        mtool('mdel',dest)
+        check(False,True)
+        mtool('mcopy',module,dest)
+        print('PASS netip replacement, unchanged bootfile, corrupt, wrong and missing module')
+        target='::/'+wifi_profile.RELATIVE.as_posix()
+        for bad in (raw[:-1],raw+b'x',raw[:-1]+bytes([raw[-1]^1])):
+            path.write_bytes(bad)
+            mtool('mcopy','-o',path,target)
+            check(False)
+        mtool('mdel',target)
+        check(False)
+        print('PASS two profile boots, short, oversized, damaged and removed profile')
+if __name__=='__main__':
+    run()

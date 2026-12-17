@@ -8,15 +8,10 @@ static inline uint32_t update_le32(const unsigned char *p)
 {
     return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
+#include "../../../include/q9crc32.h"
 static inline uint32_t q9_update_crc(const unsigned char *p, size_t size)
 {
-    uint32_t crc = ~0U;
-    while (size--) {
-        crc ^= *p++;
-        for (unsigned i = 0; i < 8; i++)
-            crc = (crc >> 1) ^ (0xedb88320U & (0U - (crc & 1)));
-    }
-    return ~crc;
+    return q9_crc32(p,size);
 }
 static inline int q9_update_header(const unsigned char *p, uint32_t *size, uint32_t *crc)
 {

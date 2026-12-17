@@ -40,16 +40,26 @@ static inline int q9_boot_same_module(const uint8_t *a, const uint8_t *b)
 /* Only call after validating and reading back the closed staging file.
  * Keep a known backup when the primary is absent or already corrupt.
  * An I/O failure while examining the primary must abort before this point. */
-static inline int q9_boot_publish(int dir, int valid_primary, const char *primary,
+static inline int q9_publish_staged(int dir, int valid_primary, const char *leaf,
+                                  const char *stage_leaf, const char *backup_leaf,
+                                  const char *primary,
                                   const char *backup, int (*remove_file)(const char *),
                                   int (*move)(int,const char *,const char *))
 {
     if (valid_primary) {
-        if (remove_file(backup) || move(dir,Q9_BOOT_PRIMARY,Q9_BOOT_BACKUP))
+        if (remove_file(backup) || move(dir,leaf,backup_leaf))
             return -1;
     } else if (remove_file(primary)) return -1;
-    if (!move(dir,Q9_BOOT_STAGE,Q9_BOOT_PRIMARY)) return 0;
-    if (valid_primary && move(dir,Q9_BOOT_BACKUP,Q9_BOOT_PRIMARY)) return -2;
+    if (!move(dir,stage_leaf,leaf)) return 0;
+    if (valid_primary && move(dir,backup_leaf,leaf)) return -2;
     return -1;
+}
+
+static inline int q9_boot_publish(int dir, int valid_primary, const char *primary,
+                                  const char *backup, int (*remove_file)(const char *),
+                                  int (*move)(int,const char *,const char *))
+{
+    return q9_publish_staged(dir,valid_primary,Q9_BOOT_PRIMARY,Q9_BOOT_STAGE,
+                             Q9_BOOT_BACKUP,primary,backup,remove_file,move);
 }
 #endif

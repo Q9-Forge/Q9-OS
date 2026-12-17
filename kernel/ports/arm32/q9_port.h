@@ -57,3 +57,6 @@ static inline int Q9X_PortLoadNative(uint8_t *p, uint32_t size, uint32_t granted
                                     void *out, uint32_t *error)
 { (void)p; (void)size; (void)granted; (void)out; (void)error; zero_publish_code(); return 0; }
 static inline void Q9X_PortReleaseNative(uint8_t *group) { (void)group; }
+
+void zero_after_io(void);
+#define Q9X_PORT_AFTER_IO zero_after_io

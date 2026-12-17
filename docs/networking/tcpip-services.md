@@ -1,6 +1,6 @@
 # Q9 TCP/IP services design
 
-**Status:** Proposed architecture; no general TCP/IP stack is implemented yet.
+**Status** — The Pi Zero W runs a resident IPv4 service. The ARM32 build provides experimental TCP client and server paths through SOCKMAN.
 
 ## Purpose
 
@@ -11,7 +11,7 @@ OS-9's SPF, SOCKMAN, IFMAN, NFM, and PKMAN are useful precedents, not a required
 ## Current Q9 baseline
 
 - IOMAN routes paths to the selected file manager and device driver. It should remain protocol-agnostic.
-- There is no general TCP/IP stack or implementation of SPF, SOCKMAN, IFMAN, or NFM in Q9. `include/q9io_32.h` contains legacy device-type values for some of these names; those values are not implementations or a cross-port ABI.
+- The shared IPv4 stack and parameter-block SOCKMAN front end are implemented. SPF, IFMAN and NFM remain proposals.
 - ARM64 `dwio` and `rfm` provide remote file access over QEMU virtio-serial. They are transport-specific and do not provide Ethernet, IP, or sockets.
 - The USB design already separates hardware-specific controllers from common device protocols. Networking should apply the same principle: NIC-specific frame I/O at the edge, shared protocol behavior above it.
 
@@ -43,6 +43,331 @@ One common implementation owns interfaces, packet queues, packet-buffer lifetime
 The service must support multiple interfaces and concurrent endpoints. NIC drivers submit and receive frames through a small, versioned interface contract. That contract covers interface identity and capabilities, link state, MTU, frame transmit, receive delivery, and asynchronous completion. It must not expose device registers or DMA addresses to protocols.
 
 The initial implementation should keep interface registration and lookup in the network service. Do not add a separate user-facing IFMAN file manager until Q9 needs an independently useful interface-management API or another subsystem needs that service separately. If that boundary becomes useful, split the registry behind the existing interface contract rather than changing protocol clients.
+
+### Ethernet and Wi-Fi
+
+An interface is a data link registered with the shared network service.
+A machine can have zero, one or several active links. A Wi-Fi-only Zero W
+can use `wlan0` without installing an Ethernet descriptor. A machine with
+both `enet0` and `wlan0` can use both concurrently. A diagnostic tool may
+select an interface by name. Socket creation must work without a particular
+name or discovery order.
+
+- Drivers report link state, link-layer address, MTU and capabilities.
+  Wired drivers report carrier. Wireless drivers report a usable link only
+  once association and any required authentication have completed.
+- A station driver presents Ethernet frames to the same ARP and IP code as
+  a wired driver. If a chipset needs host-side wireless framing, put that
+  adaptation in shared wireless driver code. Firmware loading, bus transfers,
+  interrupts and DMA stay with the controller driver.
+- Keep Wi-Fi discovery, joining and leaving on a separate, privileged control
+  interface. Keep wireless policy in a common client and credentials out of
+  descriptors, status output and logs. Loss of association signals link down.
+  IP configuration is independent of wireless association.
+- Keep addresses, gateways, MTUs and neighbor entries scoped to the interface.
+  Qualify neighbor lookups by attachment ID and address. Invalidate old state
+  on detach or network change. A new attachment receives a fresh ID.
+
+The first [IPv4 route selector](../../manager/network/common/route.c) takes
+a stable snapshot of configured interfaces and chooses a next hop for
+unicast output. It handles connected subnets and one optional on-link
+gateway per interface. Longest matching prefix wins, then lowest configured
+metric, then lowest attachment ID. No transport has an inherent preference.
+A bound request never falls through to a different link. New unbound requests
+can use a remaining link after a disconnect. Established TCP connections
+retain their local address and must not silently migrate.
+
+This helper has no runtime registration or packet I/O yet. Run
+`sh manager/tests/run_shared_io_tests.sh` to exercise the shared selection
+rules with synthetic links.
+
+#### Zero W bring-up
+
+The boot loader reads `q9boot` through SD1. At runtime `sdpi` takes over
+the card through SD0 (SDHOST). Only after `/dd` mounts can the
+[board driver](../../driver/network/pi_zero/wifi.c) route SD1 to the radio.
+The [SDIO layer](../../driver/sdio/common/discover.c) handles card discovery
+and bus transfers. The [Broadcom driver](../../driver/network/brcm/chip.c)
+uses function 1 for register access. Neither the board revision nor the
+SDIO vendor and device IDs alone select a firmware image.
+
+Treat these as separate tests on the board:
+
+1. Confirm `SDHOST: /dd mounted`, SDIO ID `02d0:a9a6` and two functions.
+   Check that `ident -q /dd/q9boot` still reads the full file.
+2. Read the ChipCommon revision over function 1. A timeout must leave
+   the local shell and storage usable.
+3. Once matching firmware and board data are available, verify firmware
+   startup and a control response before attempting a scan.
+4. Verify scanning, then association, then Ethernet frame exchange.
+   Test IP configuration separately before attempting a network update.
+
+On the test Zero W, step 2 returned ChipCommon `1541a9a6` (BCM43430 A1).
+Step 3 passed on that board with a firmware-ready mailbox of `00040008`.
+The driver also received a matching version response and acknowledgments
+for the CLM regulatory data over function 2. The first passive scan on
+the Zero W completed with 18 distinct access points. The
+[scan event parser](../../driver/network/brcm/scan.c) consumes BDC events
+from the SDPCM event channel. It checks the scan identifier and record
+bounds before accepting observations. Scan results do not mark a link
+up. The optional Zero W startup test uses the firmware supplicant for
+WPA2-Personal and requires successful association, link and key events.
+The driver delivers Ethernet frames through Q9D_READ and Q9D_WRITE.
+The [shared IPv4 service](../../manager/network/common/service.c) runs
+a bounded DHCP exchange, resolves the local gateway with ARP and checks an
+ICMP echo reply. A serial RAM boot on the physical Zero W confirmed WPA2
+authentication, a DHCP ACK with a 24-hour lease, gateway ARP resolution
+and a 12 ms gateway echo reply before the shell started. That first diagnostic ran synchronously at startup.
+
+### Resident gateway test
+
+On ARM32, the [netip module](../../manager/network/common/module.c)
+owns the protocol state. The kernel loads it and the radio driver from
+[`/dd/MODULES`](../../kernel/ports/arm32/README.md#networking-outside-q9boot)
+through the ordinary Q9 file loader after IOMAN initialization. The shell
+finds `ping` and `netcheck` in `/dd/CMDS`. These files can be replaced
+independently of the bootfile while their interfaces remain compatible.
+
+The [parameter-block binding](../../manager/network/paramblock/net.c)
+acquires the initial lease before starting a 16 KiB-stack system task.
+The task owns the interface, polls up to eight frames per tick, answers
+ARP from on-link peers and tracks the lease using elapsed seconds. It
+requests renewal at T1 and broadcasts at T2 if needed. Expiry, a DHCP
+NAK or driver failure takes the interface offline. Rejoining requires
+another join at boot. The binding currently targets a single core
+and one interface. A guest gateway that drops ICMP need not be offline.
+
+The optional user service `Q9_SVC_Q9_PING` uses an inline ticket and
+result block. The `ping` command submits a request and sleeps between
+status checks. It never receives the driver's address or a credential.
+The task resolves the next hop on each request, makes up to three attempts
+per phase and verifies echo contents. Only one request may be active.
+The diagnostic supports neither arbitrary targets nor general sockets.
+On the physical Zero W, two separate shell invocations each received a
+gateway reply in 10 ms after a serial RAM boot. The later
+[opt-in SD profile](bench-profile.md) also passed the gateway test on the
+physical board after power-up and a shell reboot. The default build
+ignores this profile.
+
+### Simulated transport coverage
+
+The service runs one short query alongside up to four persistent client
+streams. Next-hop resolution is serialized per interface. It resolves
+the selected next hop with ARP and verifies the return endpoints. The
+shared APIs are available to parameter-block applications via the
+experimental [q9_query wrapper](../../lib/q9rt/q9query.h). The original
+gateway ping retains its existing call. These diagnostics do not implement
+the separate SOCKMAN socket interface.
+
+* `q9_net_udp_query` retries an idempotent IPv4 request up to three times.
+  It accepts checksummed replies up to 452 bytes. This fits the current
+  driver's short-frame transmit path. Tests cover every size from zero
+  through 452, both direct and routed.
+* `q9_dns_start` and `q9_dns_finish` use the first DHCP resolver for a
+  single A question. The caller supplies the request ID. The parser
+  validates the question and owner, including compressed names. No
+  search list, CNAME chasing, cache or TCP fallback is provided.
+* `q9_net_tcp_query` uses a reserved slot in the same TCP engine for
+  one request and a FIN-delimited reply of at most 440 bytes each.
+  The existing `netcheck` protocol and module ABI 1 remain available.
+* The simulated lease test advances 90 days over 4,320 renewals and pings.
+  It exercises timer and sequence wrap. It does not measure real hardware
+  uptime or prove that the connected DHCP server will renew.
+
+### Persistent TCP clients
+
+The [shared stream engine](../../manager/network/common/tcp.c) runs in
+`netip`. Every service step advances retransmission and close timers for
+all connections, even with a query or DHCP renewal in progress. There
+are four client slots, each with 1,760 bytes of receive space and 1,760
+bytes of transmit space. A full receive ring advertises a zero window.
+Reads reopen it. A sender probes a closed window and accepts partial
+acknowledgments. Each flight is capped at the smaller of 440 bytes, the
+peer MSS and the peer window. Gaps require retransmission. The receiver
+trims duplicate prefixes and delivers contiguous bytes only.
+
+The retransmission timer uses smoothed round-trip time and variation,
+with a one-second floor, exponential backoff and a 60-second ceiling.
+Retransmitted data produces no timing sample. A normal flight gets two
+retries. Persist probes can continue while the peer has no receive room.
+Applications should impose their own deadline. A released connection
+in TIME_WAIT retains a compact record for 120 seconds to handle a repeated
+FIN. There are 32 such records. If full, a stream slot retains its own
+record until expiry or until a record becomes available.
+
+The [Q9 runtime wrappers](../../lib/q9rt/q9stream.h) use the existing
+`Q9_QUERY` service and a separate mailbox per endpoint. Each call waits
+for the worker to handle a local request. No caller buffer survives the
+call. Network progress is asynchronous.
+
+1. Call `q9_conn_open(address, port)` with a numeric IPv4 value and host
+   port number. Keep the positive handle. Retry `-Q9_ERR_EAGAIN` after
+   yielding if another request is resolving its next hop.
+2. Wait for `q9_conn_status(h)` to return 1. Zero means connecting.
+3. Use `q9_conn_send(h, data, n)` and `q9_conn_recv(h, data, n)`. Advance
+   by the actual count. The inline parameter block limits each transfer
+   to 452 bytes. A send reports bytes queued locally. A receive with
+   positive capacity returns zero at orderly EOF. Yield and retry on
+   `-Q9_ERR_EAGAIN`. Read while sending to avoid filling both peers' queues.
+4. `q9_conn_shutdown(h)` drains the send queue and half-closes. Continue
+   receiving through EOF. Call `q9_conn_release(h)` on every exit path.
+   Releasing an unfinished stream may reset it. The worker also reclaims
+   abandoned handles when the owner exits. It checks the process ID and
+   the allocation generation of the process descriptor.
+
+These operations require a base with the extended parameter-block
+binding and a `netip` supporting stream ABI 2. Only the binding, mailbox
+and process identity checks live in the base. Future compatible protocol
+changes can be deployed by replacing `/dd/MODULES/netip` alone.
+
+The ticket interface supports outgoing IPv4 connections. The same engine
+serves incoming and outgoing socket paths. It remains experimental with
+one outstanding segment per stream, predictable initial sequence numbers,
+no out-of-order queue and no congestion window growth.
+
+**Test coverage**
+
+* `sh manager/tests/run_shared_io_tests.sh` exercises small peer windows,
+  delayed and partial ACKs, persist probes, sequence rollover, stale
+  handles, resets, retransmission and simultaneous connections. With
+  libslirp 4.9 or later available via pkg-config, the suite also runs
+  two 65,539-byte binary echoes through a virtual Ethernet interface
+  and a loopback-only listener while dropping one data segment. Two
+  native clients also connect to a Q9 listener via a loopback forward,
+  then continue after the listener is closed.
+* `python3 kernel/ports/arm32/test_wifi_sd.py` boots a synthetic FAT
+  volume in QEMU, launches a test-only Q9 application repeatedly, and
+  verifies process cleanup, stale handles, a 4,096-byte echo and EOF.
+  The application and simulated peer are excluded from normal images.
+  The guest also exercises path duplication, last close, rebind, invalid
+  status arguments and active connect through SOCKMAN. Two simulated
+  clients each receive their 389 bytes through the echo command.
+* The physical Zero W passed the [Mac echo check](../../tools/image/test_tcp_echo.py)
+  after the serial updater verified a 469,984-byte RAM packet. Both TCP
+  streams were open before either sent its final payload. The Mac verified
+  4,099 and 8,193 random bytes respectively and received EOF on both.
+  This test left the installed SD base and networking files unchanged.
+
+### SOCKMAN and incoming connections
+
+The driverless [sock descriptor](../../tools/image/common/desc_sock.S)
+selects [sockman](../../manager/network/paramblock/sockman.c). Each open
+creates one system path. A duplicate or inherited path shares the endpoint.
+The manager queues cleanup on last close. The resident worker performs
+driver I/O and drains closes. Operations that would wait for a packet
+return `-Q9_ERR_EAGAIN`. The current single-core binding serializes local
+state changes with the worker and validates status buffers. IOMAN contains
+no socket dispatch logic.
+
+The [runtime](../../lib/q9rt/q9socket.h) opens `/sock` in update mode and
+uses [version 1 status records](../../include/q9sock.h). Records are 32
+bytes with multibyte values in network order. SetStat configures stream
+or interface-control mode once. A stream can connect directly or bind
+and listen. Bind takes the interface IPv4 address or zero and a port
+from 1024 through 49151. The upper range is reserved for outgoing clients.
+An optional paired filter restricts the remote IPv4 source to the address
+provided in the serial boot window. No listener runs at startup.
+
+`q9_accept(listener)` opens a fresh stream and passes the caller-local
+listener number to SetStat on that path. The manager uses the local
+GetPD report to identify the listener. A successful accept transfers one
+established stream to the new path. A failed accept closes the temporary
+path. Use ordinary binary `q9_read` and `q9_write` with short counts.
+Peer EOF maps to `-Q9_ERR_EOF`. `q9_shutdown` drains writes and sends FIN.
+GetStat `Q9_SS_ENDPOINT` returns addresses, ports, connection status and
+the finished flag. Close an unfinished path to abandon the stream.
+
+Two listeners share four stream slots with active clients. The requested
+backlog (1–4) includes half-open connections. A duplicate SYN resends
+the original SYN-ACK. A valid final ACK can carry data. Accept returns
+established connections in handshake completion order. Unaccepted idle
+connections expire after 30 seconds. Closing a listener discards its
+unaccepted queue and leaves accepted paths usable.
+
+The build uses the original Q9-Tools `NETWORK/ifconfig` and
+`NETWORK/netstat` sources with a [read-only compatibility layer](../../lib/q9rt/paramblock/net_tools.c).
+`enet0` is the logical interface name expected by the tools, including
+on Wi-Fi. The effective IPv4 transmit MTU is 480 bytes. The route listing
+shows the connected subnet and optional default gateway. This subset
+does not supply general BSD datagram sockets. The paired echo program
+uses Q9 paths directly. See the [RAM test procedure](../../kernel/ports/arm32/README.md#test-tcp-sockets-in-ram).
+
+### Simulated image staging
+
+Set `Q9_TEST_ZERO_PACKET` to a locally built `system.q9u` when running
+`sh manager/tests/run_shared_io_tests.sh`. The optional test uses a
+memory-only peer. It fetches the package header and up to 448 payload
+bytes per request, checks the returned offset and size, and uses the
+shared RAM updater's target and CRC checks. The test compares the entire
+payload with the original, drops a response, and injects incorrect
+offsets, truncation, silence and corruption. It opens no network sockets
+and cannot install or execute the staged image.
+
+### Module installation
+
+The [Zero module installer](../../kernel/ports/arm32/README.md#install-one-networking-module-over-wi-fi)
+uses the same range requests as netcheck. The optional Q9_MODULE_DIGEST
+operation returns a SHA-256 digest and peer address from a physical serial
+pairing for this boot. No packet can set that digest. Only a local
+`netget` invocation by the system user initiates a replacement.
+
+On the physical Zero W, a serial RAM bootstrap provided the installer.
+It fetched a 10,928-byte `netip` edition 2 over Wi-Fi, replacing edition 1
+on the SD card. The test changed only the edition and integrity fields.
+After normal SD reboot, `ident -m netip` showed edition 2 with good parity
+and CRC, and `ping` received a gateway reply. The initial installer ran from RAM.
+
+After one-time setup, the Zero booted from SD and accepted the edition 2
+digest over serial without a RAM image. The standalone `/dd/CMDS/netget`
+reported `Already installed` for `netip`. This verified the persistent
+command and pairing path. The matching digest skipped download and
+replacement. Future updates still need serial pairing at boot.
+
+### Running the read-only check
+
+On the physical Zero W, the paired RAM build received UDP and TCP replies,
+then fetched a 418,632-byte payload in UDP ranges and verified its CRC32.
+The Mac had two interfaces on the same subnet. Binding both sockets to the
+selected interface succeeded after address-only binding timed out.
+
+For that configuration use `--interface INTERFACE` on macOS. The tool
+selects the interface address and pins both sockets with IP_BOUND_IF.
+To avoid typing a host address on the Zero, build with `Q9_NETCHECK_SERIAL=1`,
+the SD profile and a configured USB serial adapter. Start
+`python3 tools/image/netcheck_peer.py IMAGE --interface INTERFACE --port DEVICE`
+on the confirmed Zero cable before boot. This option sends a pairing request
+in the early serial update window. Use a matching build with protocol version 2.
+Wait for the peer to become active and run `netcheck` with no arguments.
+The addresses last for the current session. The test peer never installs the image.
+
+
+The optional `Q9_SVC_Q9_QUERY` diagnostic at 0xF5 accepts one 488-byte
+caller-owned block. The network task retains a copy of up to 452 request
+bytes. Only the submitting process may collect that ticket. A busy or
+superseded ticket returns EAGAIN. Use it for test data only. It has no
+confidentiality, peer authentication or guaranteed delivery.
+
+1. Build the Zero kernel and select its `system.q9u` image. Test the Mac
+   peer on loopback with `python3 tools/image/tests/test_netcheck_peer.py IMAGE`.
+2. On an isolated trusted LAN, run `python3 tools/image/netcheck_peer.py IMAGE`
+   on the Mac. Enter the local interface and allowed Zero IPv4 addresses
+   at the hidden prompts. The peer serves the selected package in memory
+   for five minutes on TCP and UDP port 9000. The address filter does not
+   authenticate clients. Use only a shareable, credential-free package.
+3. At the shell of a build with the new command, run
+   `netcheck HOST` using a numeric IPv4 address or a name with a direct
+   DNS A record. The argument is visible on the console. Do not include
+   secrets or record the session. The command checks UDP and TCP, then
+   requests image ranges and computes CRC32 incrementally. It discards
+   each range. No command in this test installs, writes or executes an image.
+4. `python3 kernel/ports/arm32/test_wifi_sd.py` runs the command in QEMU
+   with a simulated peer and disposable media. It also tests a corrupted
+   image and verifies that subsequent pings still work.
+
+Physical transport testing remains pending. A deployable updater needs
+an authenticated image, anti-replay policy and an explicit handoff after
+verification. CRC32 alone cannot authorize execution. Retain the serial
+recovery path. Disk installation is a separate operation.
 
 ### Application-facing managers
 
@@ -87,7 +412,7 @@ The first target should exercise the same shared network service on both a QEMU 
 4. Port the same service sources to a second hardware profile and verify there is no duplicated protocol implementation.
 5. Add DNS/DHCP clients, NFM, PKMAN, or IPv6 only as their consumers and compatibility requirements are selected.
 
-## First implementation proposal
+## Original implementation proposal
 
 ### Start with the tools already in Q9-Tools
 

@@ -1,0 +1,27 @@
+--- cdc_host.c
++++ cdc_host.c
+@@ -1326,4 +1326,11 @@
+   switch (version) {
+     case 0x200:
++      // Q9 US232: 115200 8N1 uses the same integer divisor (26) and
++      // channel 0 on FT232AM and BM. Avoid optional latency requests.
++      if (desc_dev.idVendor == 0x0403 && desc_dev.idProduct == 0x6001) {
++        p_cdc->ftdi.chip_type = FTDI_FT232B;
++        p_cdc->ftdi.channel = 0;
++        break;
++      }
+       // FT232A not supported to keep it simple (no extra _read_latency_timer()) not testable
+       // p_cdc->ftdi.chip_type = FT232A;
+@@ -1456,4 +1463,11 @@
+   uint32_t baud = p_cdc->requested_line.coding.bit_rate;
+   TU_VERIFY(baud != 0);
++  if (p_cdc->ftdi.chip_type == FTDI_FT232B) {
++    tusb_desc_device_t id;
++    TU_VERIFY(tuh_descriptor_get_device_local(p_cdc->daddr, &id));
++    if (id.bcdDevice == 0x0200) {
++      TU_VERIFY(baud == 115200);
++    }
++  }
+-
++
+   switch (p_cdc->ftdi.chip_type) {

@@ -48,8 +48,215 @@ and the stack. The kernel scans the stream in place and links the first
 module to process 1. `system.elf` contains the kernel debug symbols and
 `kernel.elf` is the firmware loader used by QEMU.
 
-IOMan attaches /term
-through SCF. The SD adapter exposes only the boot partition to FATFM
+### Networking outside q9boot
+
+The ARM32 base bootfile includes the service binding and startup hook.
+After IOMAN registers the file calls and opens the system paths, the
+kernel loads optional network files through the Q9 file loader before it
+forks sysgo. IOMAN has no networking-specific logic.
+
+| Q9 file | Role |
+| --- | --- |
+| `/dd/MODULES/wifipi` | Pi Zero W SDIO radio driver |
+| `/dd/MODULES/netip` | Shared IPv4, ARP, DHCP, ICMP, UDP, TCP and DNS |
+| `/dd/MODULES/sockman` | Socket file manager |
+| `/dd/MODULES/sock` | Driverless socket path descriptor |
+| `/dd/CMDS/ifconfig` | Interface address, flags and effective MTU |
+| `/dd/CMDS/netstat` | IPv4 routes |
+| `/dd/CMDS/tcpecho` | Serial-paired TCP echo test |
+| `/dd/CMDS/ping` | Shell command for gateway echo |
+| `/dd/CMDS/netcheck` | Shell command for test transfers |
+| `/dd/CMDS/netget` | Install one pinned networking module |
+
+Use trusted SD media. The loader checks module identity, type, header and
+CRC before registration. These checks detect corruption and provide no
+authentication. A missing or invalid module leaves the local shell usable.
+
+For the initial migration install the new base bootfile and all network
+files together. With the same build environment, run `sh build.sh network`
+in this directory to rebuild just these files under `$Q9_ARM32_OUT/rootfs/DD`
+(default `build/rootfs/DD`). For `Q9_DD_SUBDIR=ZERO`, copy the changed files
+under `ZERO/MODULES` and `ZERO/CMDS` on the card. A RAM boot also reads
+these files from the card. Reboot to activate a replaced resident module.
+The running netd keeps its existing links. Changes to the kernel binding
+or module ABI still require a matching base bootfile.
+
+The [persistent TCP client calls](../../../docs/networking/tcpip-services.md#persistent-tcp-clients)
+require the extended base binding and a matching `netip`. The existing
+ping, short queries and module installer still use the original interface.
+The `streamtest` command is built only for synthetic Wi-Fi tests in QEMU.
+
+Compare `ident -q /dd/q9boot` with `ident -m netip` after connection.
+The former lists the base image. The latter shows the loaded edition.
+
+### Test TCP sockets in RAM
+
+Use a Zero W with the modular SD layout, a working Wi-Fi profile and the
+dedicated serial update link. Build with `Q9_RAM_SOCKETS=1` in addition to
+`Q9_NETCHECK_SERIAL=1`, `Q9_USB_SERIAL_ID=04036001`, `Q9_WIFI_SD_PROFILE=1`
+and `Q9_DD_SUBDIR=ZERO`. This selects the socket demo in place of the
+installer for the RAM packet only. The normal SD bootfile still excludes
+network modules. The RAM loader supplies the new base, `netip`, `sockman`,
+`sock`, `ifconfig`, `netstat` and `tcpecho`. It uses the installed Wi-Fi
+driver and reads the existing local profile.
+
+From Q9-OS on the Mac, use the verified serial device and LAN interface.
+
+```sh
+python3 -u tools/image/test_tcp_echo.py --ram "$OUT/system.q9u" --port "$DEVICE" --interface "$NIC"
+```
+
+Type `reboot` on the Zero. After the sender confirms the RAM boot and
+pairing, run `tcpecho` at the new shell prompt. The server accepts two
+connections on TCP 19009 restricted to the paired source IPv4 address.
+The Mac checks each prefix while both clients are open, sends the rest,
+half-closes, compares all 4,099 and 8,193 bytes and checks EOF. The server
+exits after both clients or about two minutes. Source filtering provides
+no cryptographic authentication. Use a trusted test LAN.
+
+Run `ifconfig` and `netstat -r -n` locally to inspect the interface and routes. The host
+test prints no network addresses. A normal reboot returns to the installed
+SD system.
+
+### Install one networking module over Wi-Fi
+
+`netget` is an opt-in development tool. The Zero needs a working network
+and the trusted serial pairing cable. Build with `Q9_NETCHECK_SERIAL=1`,
+`Q9_USB_SERIAL_ID`, `Q9_WIFI_SD_PROFILE=1` and `Q9_DD_SUBDIR=ZERO`.
+The normal distribution puts the command in `/dd/CMDS`. Use
+`sh build.sh network` to rebuild candidates separately. Each module
+installation leaves the SD bootfile unchanged.
+
+From Q9-OS, set OUT to the ARM32 build directory, DEVICE to the verified
+Zero serial device and NIC to the Mac interface connected to the Zero's LAN.
+For a one-time upgrade of an older modular card, use a trusted matching
+Zero RAM build with the same root, profile options and boot module list.
+Start the existing serial sender and type `reboot` on the Zero.
+
+```sh
+python3 tools/image/update_tool.py send "$OUT/system.q9u" --hub-boot --port "$DEVICE"
+```
+
+At the RAM shell, run `netsetup` with no arguments. It checks the existing
+boot module identities, installs and reads back `/dd/CMDS/netget`, and
+stages the base from the RAM stream. It refuses to overwrite a different
+existing command. It rotates the current base to `/dd/q9boot.old`, replacing
+the older backup, and verifies the new primary. Keep power connected.
+Neither helper is part of the new base. Only the command persists on disk.
+After setup succeeds, reboot from SD. A fresh distribution already includes
+the required base and command and can skip this step.
+
+For subsequent network updates start this command before issuing `reboot`
+on the Zero.
+
+```sh
+python3 -u tools/image/netcheck_peer.py "$OUT/netip.mod" --module netip \
+    --interface "$NIC" --port "$DEVICE"
+```
+
+Add `--ram "$OUT/system.q9u"` for a temporary RAM session on older
+cards without installing the new base. At the shell after pairing, run
+`netget netip`. The other supported target is `wifipi`. Select the same
+name on both ends. The sender pins one SHA-256 digest through the
+physical cable at boot. The installer checks that digest independently of
+the Wi-Fi bytes, then checks module identity, header, size and CRC.
+Use a trusted Mac and trusted builds. The digest does not attest authorship.
+Only the selected file is served. The transfer is unencrypted.
+
+The installer requires a valid existing module and accepts up to 64 KiB.
+It creates a new `.new` file exclusively, closes and rereads it, renames
+the current module to `.old`, publishes the new file and checks it again.
+An identical file skips installation. A failed final rename attempts to
+restore the original. FAT provides no transaction across these renames.
+Keep power connected. If interrupted, check both files and restore the
+verified `.old` under the original name before retrying. Clear a leftover
+`.new` only after confirming the primary is intact. Reboot and use
+`ident -m netip` and `ping` to check activation. Active modules stay linked
+until reboot. A failed radio or protocol module may require SD recovery.
+
+### SD controller handoff and wireless discovery
+
+The read-only firmware loader uses SD1 (EMMC/SDHCI) on GPIO48–53 to
+read the bootfile. Once that read finishes, the resident `sdpi` driver
+gates SD1's clock and routes the same pins to BCM2835 SD0 (SDHOST).
+Both controllers share the SDHC/SDXC card protocol and use single-sector
+PIO. Only SD0 services the running system's disk requests.
+
+After the FAT volume mounts, the optional `wifipi` module checks the board
+revision and the SD0 pin assignment. On a Zero W it powers the radio,
+routes SD1 to GPIO34–39 and reads the common SDIO identification tuple.
+The probe prints the vendor ID, device ID and function count on the boot
+console. On the tested Zero W the card reports `02d0:a9a6` with two
+functions. For that ID the Broadcom driver enables function 1, requests
+the low-power clock and reads ChipCommon over CMD53 to distinguish
+silicon revisions. A plain Zero skips the probe. A missing radio or failed
+upload leaves the local shell available.
+
+For the Zero W with ChipCommon `1541a9a6`, the development driver expects
+the following files under `/dd/SYS/WIFI` from Debian's
+[firmware-brcm80211 20250410-2](https://packages.debian.org/trixie/all/firmware-brcm80211/download).
+Resolve the package symlinks to regular files on FAT. These files are
+external to the Q9 build.
+
+- `brcmfmac43430-sdio.bin`
+- `brcmfmac43430-sdio.raspberrypi,model-zero-w.txt`
+- `brcmfmac43430-sdio.clm_blob` (regulatory configuration)
+
+The driver checks the image and settings sizes and CRCs before holding the
+radio CPU in reset. It enumerates the cores, checks SOCRAM capacity and
+verifies every transfer by reading it back. Function 1 uses at most 64
+bytes per CMD53. After releasing the CPU it requests the high-speed clock,
+enables function 2 and checks the SDPCM version in the mailbox. A ready
+message only proves firmware startup. The driver then requests `ver` over
+the SDPCM control channel and sends the CLM data using `clmload`. The
+physical Zero W returned mailbox `00040008`, a firmware version string and
+success for all 4,733 bytes of CLM data.
+
+The development probe then starts a passive escan. It listens on the
+firmware's permitted channels without requesting association. An eight-second
+deadline bounds event collection. The report counts distinct BSSIDs
+(up to 32) without printing names or addresses. Several access points may
+advertise one network. An incomplete scan is marked explicitly.
+
+Build with `Q9_WIFI_TEST=1` for the optional startup test on a Zero W.
+After a successful scan with a USB keyboard attached, press J alone within
+90 seconds to join, or Return to skip. At the two hidden prompts enter
+the SSID (1–32 printable ASCII bytes) and WPA2-Personal CCMP passphrase
+(8–63 printable ASCII bytes) on the local USB keyboard. Return submits each
+field, Backspace edits it and Escape cancels. The test only accepts
+an exact name found in the passive scan. Hidden networks and access points
+missed by the scan cannot be tested this way. Key repeat is disabled during
+entry and empty Returns are ignored. Never enter these at the shell.
+Q9 clears the input buffers and does not save a profile. The radio retains
+session state while connected.
+
+After the firmware confirms association and key negotiation, the shared
+IPv4 service requests a DHCP lease. On success it starts the resident
+`netd` kernel task. At the shell, run `ping` with no arguments. Each call
+asks netd to resolve the assigned on-link gateway and send a fresh echo.
+The reply number identifies the request. Time is measured from the ICMP
+transmit attempt, including driver and polling delays. Gateways can block
+ICMP even if DHCP works. Rebooting loses the session. No profile is saved.
+
+The optional [SD profile reader](../../../docs/networking/bench-profile.md)
+is disabled by default. Its emulator test uses disposable media and a fake
+station. The separate hardware build requires an isolated ZERO root and
+explicit opt-in. Do not include a profile in a distribution or serial image.
+
+Set `Q9_TEST_BRCM_DIR` to the host directory containing
+the files to include simulated upload and mailbox tests in the shared suite.
+
+Run `sh manager/tests/run_shared_io_tests.sh` from the repository root for
+the controller and SDIO register tests. QEMU exercises the handoff and
+the no-radio path. Physical verification requires seeing the SDIO ID and chip revision
+and then reading `/dd/q9boot` with `ident -q /dd/q9boot` from the shell.
+A valid bootfile that fails after handoff will not automatically trigger
+the loader's integrity fallback. With power off, restore the saved bootfile
+on the card if necessary.
+
+### Shell and windows
+
+IOMan attaches /term through SCF. The SD adapter exposes only the boot partition to FATFM
 as /dd. The user process sysgo runs /dd/startup through q9sh, then opens
 an interactive shell. The root startup procedure loads the shared GP
 cursor files. Commands in /dd/CMDS and procedures in /dd/SCRIPTS run
@@ -206,6 +413,65 @@ instance's global offset table. Build with the PIC flags in `build.sh`,
 `module.ld` and retained ELF relocations. The host packer uses the shared
 Q9 header, idata, idref and CRC-24 encoder. The linker's private address
 0x10000000 only distinguishes data from text during packaging.
+
+## Optional USB host serial updates
+
+The Zero's DWC2 port stays in host mode. The USB serial adapter shares the
+hub with HID devices. Its serial end connects to a compatible serial port
+on the development machine. Use the existing pinned TinyUSB checkout.
+
+Build with `Q9_USB_SERIAL_ID=04036001` for an FTDI 0403:6001 device, or use
+`single` on an isolated development hub with one serial interface. This
+enables TinyUSB CDC host support and the existing FTDI, CP210x, CH34x and
+PL2303 class support. It also generates `system.q9u`. Multiple matching
+interfaces disable the receiver. The default build omits the receiver.
+
+The US232 on the test bench reports `0403:6001` with `bcdDevice=0200`.
+The pinned CDC host driver rejects this revision. The build applies
+`driver/usb/bcm/us232.patch` to a generated copy only. For this ID and
+revision the updater uses channel zero and limits the line rate to
+115200 (integer divisor 26). The `04036001` emulator test substitutes
+this descriptor revision on the virtual FTDI device.
+The USB VID/PID list identifies enumerated devices. Only the separate
+serial status line indicates whether a serial interface mounted.
+
+Install the matching `q9boot` on the card once. On a trusted connection,
+start the sender on the confirmed Mac port before powering up the board:
+
+```sh
+python3 tools/image/update_tool.py send kernel/ports/arm32/build/usbserial/system.q9u --hub-boot --port "$Q9_PORT"
+```
+
+The sender waits for a Zero-specific banner before sending the monitor
+command. The development receiver waits 1.5 seconds for that command.
+The existing updater verifies the complete payload before jumping to RAM.
+The ARM32 boot stream includes the shared Q9-Tools `reboot` program.
+Start the sender on the Mac first, then enter `reboot` at the privileged
+`q9$` prompt. This resets the board through the watchdog. The SD bootfile
+must include the USB receiver. Without a sender, that SD build continues
+to the shell. A RAM transfer leaves both SD boot slots unchanged, so an
+older card may still need a power cycle if its shell lacks `reboot`.
+Use `Q9_USB_SERIAL_ID=single` with
+`test.py` to run a simulated USB serial transfer using a socket pair.
+
+## Optional development UART boot
+
+Build with `Q9_UART_UPDATE=1` to include a 1.5-second UART update window
+before the radio probe and generate `system.q9u`. This option is off by
+default. It requires the Zero's GPIO14/15 UART at 115200 8N1. A USB serial
+adapter on the Zero's host hub is a different device.
+
+With the development bootfile installed, start the sender on a confirmed
+Mac port before powering up the board. For example, from Q9-OS with
+`Q9_ARM32_OUT=build/net` and the verified port in `Q9_PORT`:
+
+```sh
+python3 tools/image/update_tool.py send kernel/ports/arm32/build/net/system.q9u --uart-boot --port "$Q9_PORT"
+```
+
+This uses the existing RAM updater. The packet includes the full module
+stream and the running system still mounts the card for files. No boot
+slot is written. Power cycling restores the SD build.
 
 ## USB RAM updates
 

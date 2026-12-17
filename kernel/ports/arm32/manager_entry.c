@@ -1,6 +1,11 @@
 #include "system.h"
 #include "q9fman_32.h"
-#ifdef Q9_SCF
+#ifdef Q9_SOCKMAN
+extern uint32_t sock_dispatch(void *,unsigned,uint8_t *,void *);
+uint32_t sock_kcall(void *pb) { return arm_services()->call(pb); }
+int sock_request(struct q9_net_job *r,void *p) { return arm_services()->socket_path(r,p); }
+#define DISPATCH sock_dispatch
+#elif defined(Q9_SCF)
 #include "q9scf.h"
 uint32_t q9scfx_kcall(void *block) { return arm_services()->call(block); }
 #define INIT q9scfx_drv_initcall
@@ -10,7 +15,9 @@ extern uint32_t fat_dispatch(void *,unsigned,uint8_t *,void *);
 #define INIT fat_initcall
 #define DISPATCH fat_dispatch
 #endif
+#ifdef INIT
 uint32_t INIT(void *pc,void *data) { return ((uint32_t(*)(void *))pc)(data); }
+#endif
 
 /* IOMan dispatches each operation by index, passing manager globals in r0. */
 #define ENTRY(n) static uint32_t op##n(void *s,uint8_t *b,void *a) { return DISPATCH(s,n,b,a); }

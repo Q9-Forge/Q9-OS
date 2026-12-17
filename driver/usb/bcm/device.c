@@ -205,12 +205,23 @@ int64_t q9a_driver_dispatch(void *data,uint64_t operation,uintptr_t a,uintptr_t 
     (void)data;
 #if CFG_TUH_ENABLED
     if (host && initialized) {
+#ifdef Q9_USB_SERIAL_ID
+        if(operation==Q9D_RX_READ || operation==Q9D_RX_CLEAR ||
+           operation==Q9D_TX_WRITE || operation==Q9D_TX_FLUSH) {
+            int idx=q9_pi_host_serial();
+            if(idx<0) return -1;
+            if(operation==Q9D_RX_READ) return tuh_cdc_read(idx,(void *)a,b);
+            if(operation==Q9D_RX_CLEAR) return tuh_cdc_read_clear(idx);
+            if(operation==Q9D_TX_WRITE) return tuh_cdc_write(idx,(const void *)a,b);
+            return tuh_cdc_write_flush(idx);
+        }
+#endif
         switch (operation) {
         case Q9D_POLL: q9_pi_host_poll(); return 0;
         case Q9D_READ: return q9_pi_host_key();
         case Q9D_MOUSE: return q9_pi_host_mouse();
         case Q9D_CONNECTED: return 0;
-        case Q9D_STOP: tusb_deinit(0); initialized = 0; return 0;
+        case Q9D_STOP: q9_pi_host_stop(); initialized = 0; return 0;
         default: return -1;
         }
     }

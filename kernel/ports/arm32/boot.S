@@ -18,6 +18,22 @@ _start:
 .balign 4
 .global recovery, recovery_end
 recovery:
+#ifdef Q9_RAM_SYSTEM
+    .incbin "q9boot"
+#ifdef Q9_RAM_SOCKETS
+    .incbin "netip.mod"
+    .incbin "sockman.mod"
+    .incbin "sock.mod"
+    .incbin "ifconfig.mod"
+    .incbin "netstat.mod"
+    .incbin "tcpecho.mod"
+#elif defined(Q9_RAM_NETGET)
+    /* Bootstrap the installer for cards made before netget existed. */
+    .incbin "netget.mod"
+    .incbin "netsetup.mod"
+#endif
+#else
     .incbin "kernel.mod"
     .incbin "bootmods"
+#endif
 recovery_end:

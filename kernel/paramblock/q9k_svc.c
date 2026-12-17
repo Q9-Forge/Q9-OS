@@ -1545,7 +1545,7 @@ static int in_range(uint32_t addr, uint32_t size, const void *base, size_t lengt
 }
 
 //-------------------------------------------------------------------------------------------------
-// Function:     process_owns
+// Function:     Q9X_ProcessOwns
 // Description:  Whether a range lies in memory of a process or of its thread group: the data and
 //               stack block, blocks from Q$Srqmem (also library data) and thread stacks.
 // Parameter:    Q9X_Process *p                   process or thread
@@ -1553,7 +1553,7 @@ static int in_range(uint32_t addr, uint32_t size, const void *base, size_t lengt
 //               uint32_t size                    its size (not 0)
 // Return:       int                              non-zero when owned
 //-------------------------------------------------------------------------------------------------
-static int process_owns(Q9X_Process *p, uint32_t addr, uint32_t size)
+int Q9X_ProcessOwns(Q9X_Process *p, uint32_t addr, uint32_t size)
 {
     Q9X_Process *main = Q9X_TaskOwner(p);
     uint32_t i;
@@ -1633,7 +1633,7 @@ static uint32_t svc_chkmem(uint8_t *block, void *context)
     }
     if (size == 0U || !p->user_state)
         return Q9_ERR_OK;
-    if (process_owns(p, addr, size) || module_owns(addr, size, (mode & CHKMEM_WRITE) != 0U))
+    if (Q9X_ProcessOwns(p, addr, size) || module_owns(addr, size, (mode & CHKMEM_WRITE) != 0U))
         return Q9_ERR_OK;
     return Q9_ERR_BPADDR;
 }

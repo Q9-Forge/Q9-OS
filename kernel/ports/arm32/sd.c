@@ -83,3 +83,34 @@ struct q9a_driver_instance zero_disk(void)
 {
     return (struct q9a_driver_instance){NULL,partition};
 }
+
+/* Read-only boot volume access for the radio firmware and private profile. */
+static unsigned early_read(const char *name,void *dst,unsigned limit)
+{
+    if(f_mount(&volume,"",1)!=FR_OK) return 0;
+    unsigned n=q9_boot_fat_read(name,dst,limit);
+    (void)f_mount(NULL,"",0);
+    return n;
+}
+
+#ifdef Q9_WIFI_SD_PROFILE
+#include "q9wifi_profile.h"
+int zero_wifi_profile(struct q9_wifi_join *join)
+{
+    uint8_t data[Q9_PROFILE_SIZE]={0};
+    unsigned n=early_read(Q9_WIFI_PROFILE_PATH,data,sizeof data);
+    int ok=q9_profile_unpack(join,data,n);
+    q9_clear_private(data,sizeof data);
+    q9_clear_private(&volume,sizeof volume);
+    return ok;
+}
+#endif
+
+unsigned zero_firmware_read(const char *path,void *dst,unsigned limit)
+{
+    char name[160]=Q9_BOOT_DIRECTORY;
+    unsigned i=sizeof(Q9_BOOT_DIRECTORY)-1;
+    while(*path && i<sizeof name-1) name[i++]=*path++;
+    name[i]=0;
+    return *path?0:early_read(name,dst,limit);
+}

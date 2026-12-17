@@ -22,3 +22,21 @@ check driver/block/mapped/tests/block_test.c -Iinclude
 check driver/block/ahci/tests/test_ahci.c driver/block/ahci/ahci.c -Iinclude
 check driver/block/sd/tests/sdhost_test.c driver/block/sd/common/sdhost.c
 check driver/block/sd/tests/firmware_test.c
+check manager/network/tests/publish_test.c
+check manager/network/tests/route_test.c manager/network/common/route.c -Iinclude
+check manager/network/tests/service_test.c manager/network/common/route.c manager/network/common/tcp.c -Iinclude
+check manager/network/tests/udp_test.c manager/network/common/route.c manager/network/common/tcp.c -Iinclude
+check manager/network/tests/tcp_test.c manager/network/common/route.c manager/network/common/tcp.c -Iinclude
+if command -v pkg-config >/dev/null && pkg-config --atleast-version=4.9 slirp; then
+    check manager/network/tests/loopback_test.c manager/network/common/service.c \
+        manager/network/common/route.c manager/network/common/tcp.c -Iinclude -pthread $(pkg-config --cflags --libs slirp)
+fi
+check manager/network/tests/dns_test.c manager/network/common/service.c manager/network/common/route.c manager/network/common/tcp.c manager/network/common/dns.c -Iinclude
+if [ -n "${Q9_TEST_ZERO_PACKET:-}" ]; then
+    check manager/network/tests/image_test.c manager/network/common/route.c manager/network/common/tcp.c -Iinclude < "$Q9_TEST_ZERO_PACKET"
+fi
+check driver/block/sd/tests/bcm_sdhost_test.c driver/block/sd/bcm/sdhost.c
+check driver/sdio/tests/discover_test.c driver/sdio/common/discover.c driver/network/brcm/chip.c
+check driver/sdio/tests/transfer_test.c driver/sdio/common/discover.c
+check driver/network/brcm/tests/firmware_test.c driver/network/brcm/firmware.c driver/network/brcm/scan.c -Iinclude
+check driver/network/brcm/tests/scan_test.c driver/network/brcm/scan.c
