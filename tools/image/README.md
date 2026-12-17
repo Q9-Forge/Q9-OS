@@ -149,10 +149,15 @@ tools/image/riscv64/test_full_image.py $Q9SDK/DIST/RV64/QEMU
 68k (Q9-Flux, CB030 board): the start code of the board ROM is kept and its embedded modules are
 replaced by the Q9 modules (kernel, init, os9p2, ioman, managers, drivers, descriptors, sysgo);
 `/dd` is a 64 MiB CompactFlash RBF disk (Q9-Tools `rbf`, classic RBF, 512-byte sectors) with the commands, the native compiler and the SYS data.
-The kernel build still uses the reference compiler (`MWOS`).
+The kernel is built with QCC of the SDK (`Q9M_TOOLCHAIN=mw` uses the reference compiler, then `MWOS`
+is needed). The same module chain goes to `/dd/OS9Boot`, entered in LSN 0 as boot file (`rbf create
+--boot`, like `os9gen -e`): the Q9-Boot start code loads it from the CompactFlash and uses the ROM
+modules only when the disk has no boot file, so a new system needs no new ROM. `Q9_BOOT_FILE=0`
+leaves the boot file out. `test_full_image.sh` checks where the system booted from (`boot file from
+CF` or `modules at $`; a Microware ROM reports neither).
 
 ```sh
-Q9_ROM_IMAGE=.../romimage.dev.running.BIN MWOS=... tools/image/68k/mk_full_image.sh   # -> $Q9SDK/DIST/68K/Q9FLUX
+Q9_ROM_IMAGE=../Q9-Boot/build/q9boot_cb030.bin tools/image/68k/mk_full_image.sh   # -> $Q9SDK/DIST/68K/Q9FLUX
 tools/image/68k/test_full_image.sh $Q9SDK/DIST/68K/Q9FLUX
 q9.exe --rom $Q9SDK/DIST/68K/Q9FLUX/q9rom.bin --cf $Q9SDK/DIST/68K/Q9FLUX/disk.img
 ```

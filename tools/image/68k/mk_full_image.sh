@@ -9,6 +9,9 @@
 #               sc68681, qata, null, the descriptors term, pipe, nil, dd, c0 and sysgo. A ROM
 #               without modules (the own start code of Q9-Boot, make rom-cb030) gets them behind
 #               its last byte, 16-byte aligned.
+#               Boot file: the same module chain as /dd/OS9Boot, entered in LSN 0 (rbf --boot, like
+#               os9gen -e); the Q9-Boot start code loads it from the CompactFlash and uses the ROM
+#               modules only when the disk holds none (Q9_BOOT_FILE=0: no boot file).
 #               Disk (classic RBF, 512- or 256-byte sectors, Q9-Tools rbf): the commands of cmds/,
 #               every Q9-Tools command QCC builds for 68k, the native compiler (stages, qcc, qmake,
 #               /dd/DEFS/Q9, /dd/LIBS/Q9, /dd/SYS/qcc.conf, empty /dd/CMDS_QCC) and the SYS data
@@ -18,7 +21,7 @@
 #               Start:  q9.exe --rom <out>/q9rom.bin --cf <out>/disk.img
 #               Check:  tools/image/68k/test_full_image.sh <out>
 # Owner:        afoe
-# Version:      0.13
+# Version:      0.14
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -30,6 +33,7 @@
 # 26-12-13| 0.11| qata from driver/block/qata                                              | cla
 # 26-12-17| 0.12| Board ROM may be start code only (Q9-Boot q9boot_cb030.bin)             | cla
 # 26-12-17| 0.13| Kernel with QCC by default (Q9M_TOOLCHAIN=qcc); MWOS only for mw         | cla
+# 26-12-17| 0.14| Boot file /dd/OS9Boot with the module chain, entered in LSN 0 (--boot)   | cla
 #---------+-----+--------------------------------------------------------------------------+------
 # Environment: Q9SDK (required), Q9_ROM_IMAGE (board ROM whose start code is kept, required: the
 #              Microware ROM or Q9-Boot build/q9boot_cb030.bin),
@@ -38,6 +42,7 @@
 #              build, default the SDK),
 #              Q9_TOOLS (default ../Q9-Tools), Q9_QCC (default ../Q9-QCC), Q9_DISK_SIZE (64M),
 #              Q9_RBF (RBF image tool: rbf on PATH, else $Q9_TOOLS/DEVELOPMENT/rbf/rbf),
+#              Q9_BOOT_FILE (1, the default: /dd/OS9Boot as boot file; 0: none),
 #              Q9_SECTOR_SIZE (logical sector size of the disk, 512 or 256; qata reads 256 through
 #              deblocking; the descriptors dd and c0 in the ROM get the same size)
 set -u
@@ -84,9 +89,9 @@ done
 # --- 2. ROM: start code of the board ROM + Q9 modules ---------------------------------------------
 echo "ROM"
 mkdir -p "$OUT"
-python3 - "$Q9_ROM_IMAGE" "$OUT/q9rom.bin" "$ROOT/tools/mkmod.py" "$W" <<'PY' || die "ROM"
+python3 - "$Q9_ROM_IMAGE" "$OUT/q9rom.bin" "$ROOT/tools/mkmod.py" "$W" "$W/OS9Boot" <<'PY' || die "ROM"
 import importlib.util, struct, sys
-rom_in, rom_out, mkmod, w = sys.argv[1:]
+rom_in, rom_out, mkmod, w, boot_out = sys.argv[1:]
 spec = importlib.util.spec_from_file_location('mkmod', mkmod); mk = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mk)
 rom = bytearray(open(rom_in, 'rb').read())
@@ -114,6 +119,7 @@ if start + len(blob) > len(rom):
 rom[start:] = b'\xff' * (len(rom) - start)
 rom[start:start + len(blob)] = blob
 open(rom_out, 'wb').write(rom)
+open(boot_out, 'wb').write(blob)        # the same chain as boot file on the disk
 print(f'  start code {start:#x} bytes kept, {len(mods)} modules ({len(blob)} bytes), {len(rom) - start - len(blob)} free')
 PY
 
@@ -157,7 +163,13 @@ python3 "$ROOT/tools/image/q9tree.py" --out "$OUT/DD" --cpu 68K --sdk "$Q9SDK" -
     --cmds "$W/tools_img" --cmds "$W/compiler" --put "$W/sys/password:SYS/password" \
     --put "$W/sys/startup:SYS/startup" --mkdir CMDS_QCC --errno "$ROOT/include/q9errno.h" \
     --man "$Q9_TOOLS" --text-cr || die "q9tree.py"
+BOOTARG=(); BOOTNOTE=
+if [ "${Q9_BOOT_FILE:-1}" = 1 ]; then
+    cp "$W/OS9Boot" "$OUT/DD/OS9Boot" && BOOTARG=(--boot OS9Boot) && BOOTNOTE=" and boot file /dd/OS9Boot"
+else
+    rm -f "$OUT/DD/OS9Boot"
+fi
 rm -f "$OUT/disk.img"
 "$RBF" create "$OUT/disk.img" --format os9-68k --sector-size "$SECT" --size "$SIZE" --label Q9-68K \
-    --tree "$OUT/DD" > /dev/null || die "rbf create"
-echo "done: $OUT (q9rom.bin, disk.img with $SECT-byte sectors, DD/)"
+    --tree "$OUT/DD" ${BOOTARG[@]+"${BOOTARG[@]}"} > /dev/null || die "rbf create"
+echo "done: $OUT (q9rom.bin, disk.img with $SECT-byte sectors$BOOTNOTE, DD/)"
