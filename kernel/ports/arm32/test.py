@@ -128,7 +128,7 @@ def test_uart_boot(vm, execute):
     link.expect(b'Q9 Pi Zero UART update window')
     link.write(b'update\r')
     update_tool.transfer(link, (out/'system.q9u').read_bytes())
-    size=(out/'q9boot').stat().st_size
+    size=(out/'q9boot').stat().st_size+(out/'reboot.mod').stat().st_size
     if os.getenv('Q9_RAM_SSH')=='1':
         size+=(out/'wifipi.mod').stat().st_size+(out/'q9ssh.mod').stat().st_size+(out/'netip.mod').stat().st_size
     elif os.getenv('Q9_RAM_SOCKETS')=='1':

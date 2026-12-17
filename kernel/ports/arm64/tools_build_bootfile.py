@@ -7,8 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
 from q9build.module_format import crc24, CRC_RESIDUE, seal
 
 
-def build(out):
-    names=json.loads((out/'bootmodules.json').read_text())
+def boot_bytes(out, names):
     images=[(out/'kernel.mod').read_bytes()]
     images.extend((out/'modules'/(name+'.mod')).read_bytes() for name in names)
     for image in images:
@@ -23,7 +22,12 @@ def build(out):
     kernel = bytearray(images[0])
     kernel[0x64:0x68] = sum(map(len, images)).to_bytes(4, 'little')
     images[0] = seal(kernel)
-    data=b''.join(images)
+    return b''.join(images)
+
+
+def build(out):
+    names=json.loads((out/'bootmodules.json').read_text())
+    data=boot_bytes(out, names)
     (out/'q9boot').write_bytes(data)
     (out/'rootfs/DD/q9boot').write_bytes(data)
     print(f'Built q9boot: {len(data)} bytes, kernel + {len(names)} startup modules')

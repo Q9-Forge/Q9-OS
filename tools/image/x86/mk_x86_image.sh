@@ -195,6 +195,14 @@ if [ "${Q9X_USB_BOOT:-0}" != 1 ]; then
     append_mod "$outdir/cfg/h0" "tools/image/common/desc_dd.S"
 fi
 append_mod "$outdir/cmds/sysgo"      "cmds/sysgo/sysgo.c"
+PYTHONPATH="$repo/tools" python3 - "$manifest" "${Q9X_USB_BOOT:-0}" <<'PYBOOT'
+from pathlib import Path
+import sys
+from q9build.bom import check_boot
+names = [line.split()[0] for line in Path(sys.argv[1]).read_text().splitlines()]
+check_boot('x86' if sys.argv[2] == '1' else 'x86-ide',
+           ['rbf' if name == 'rbf32' else name for name in names])
+PYBOOT
 cat "$outdir/kernel/kernel.mod" "$bootfile" > "$outdir/q9boot"
 CC="$cc" LD="$ld" sh "$kernel/q9boot/build.sh" "$outdir"
 echo "=== [8/8] RBF IDE disk image (disk.img with /dd/CMDS + /dd/SYS) ==="

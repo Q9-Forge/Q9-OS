@@ -11,6 +11,7 @@ here = Path(__file__).resolve().parent
 repo = here.parents[2]
 out = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
+from q9build.bom import expand
 from q9build.module_format import FORMAT_REVISION, RISCV_MODULE_SYNC, seal
 from q9build.device_descriptor import window_selector, build_descriptor, build_remote_descriptor
 from q9build.init_module import build_init
@@ -199,10 +200,9 @@ for name, metadata in tool_manifest.items():
     print(f"Built {name}.mod Q9-Tools command: {len(module)} bytes")
 
 from system_image import stage
-stage(out,["q9sh",*tool_names])
+stage(out, expand('riscv64', 'commands', tools=tool_names))
 
-boot_order = ["platform", "tkvirt", "init", "ioman", "scf", "sc16550", "term", "w",
-              "rfm", "dwio", remote_config["name"], "sysgo"]
+boot_order = expand('riscv64', 'boot', disk=remote_config['name'])
 assembly = ['.section .rodata.bootmodules,"a"']
 for name in boot_order:
     module = modules/(name+".mod")

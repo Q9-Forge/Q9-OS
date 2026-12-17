@@ -1046,8 +1046,9 @@ directory and `Q9_WOLFSSL` to the local checkout before running
 ### Pi 400 SD networking and SSH
 
 An opted-in SD installation can boot without the USB sender. Build the SD
-image with the settings above plus `Q9A_NETWORK_DISK=1`. This places the
-six network programs in `/dd/CMDS`. The kernel, managers, descriptors and
+image with `Q9A_WIFI_PROBE=1`. The default SD core profile places the
+six network programs in `/dd/CMDS`. Set `Q9A_NETWORK_DISK=1` explicitly
+when combining this with a resident recovery command. The kernel, managers, descriptors and
 drivers stay in `/dd/q9boot`. Build the optional SSH program separately
 after the SD build. With LLVM on PATH and existing pinned source checkouts,
 run from Q9-OS

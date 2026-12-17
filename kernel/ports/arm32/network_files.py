@@ -3,8 +3,11 @@ import os
 from pathlib import Path
 import sys
 
-commands = ('ping', 'sntp', 'wget', 'netcheck', 'netget', 'ifconfig', 'netstat', 'tcpecho')
-modules = ('wifipi', 'netip', 'sockman', 'sock')
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]/'tools'))
+from q9build.bom import expand
+
+commands = tuple(expand('pizero', 'zero_clients'))
+modules = tuple(expand('pizero', 'modules'))
 
 if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]/'tools/image/common'))

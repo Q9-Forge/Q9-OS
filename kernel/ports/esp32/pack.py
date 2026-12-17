@@ -18,13 +18,19 @@ loader=(OUT/'loader.bin').read_bytes()
 if 0x1000+len(loader)>0x10000:raise ValueError('loader exceeds reserved flash')
 flash[0x1000:0x1000+len(loader)]=loader
 mods=OUT/'modules'
+sys.path.insert(0, str(ROOT.parents[2]/'tools'))
+from q9build.bom import check_boot
+resident=[]
 boot=bytearray(kernel.read_bytes())
 for p in sorted(mods.glob('*.bin')):
  offset=int(p.stem.split('-')[0],16)+0x10000
  if offset>=COMMAND_ORIGIN:continue
  relative=offset-0x20000
  if relative!=len(boot):raise ValueError('boot modules must be contiguous')
+ name=p.stem.split('-',1)[1]
+ resident.append('rbf' if name=='rbf32' else name)
  boot.extend(p.read_bytes())
+check_boot('esp32',resident)
 (OUT/'Q9Boot').write_bytes(boot)
 # Use the repository's RBF image builder and preserve a volume above the 64-KiB ROM-loader reservation.
 sys.path.insert(0, str(ROOT.parents[2]/'tools/image/common'))

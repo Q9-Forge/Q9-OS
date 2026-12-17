@@ -2,6 +2,7 @@
 import os, sys
 from pathlib import Path
 from program_builder import ProgramBuilder
+from q9build.bom import expand
 from q9build.module_format import ARM32_MODULE_SYNC
 
 root = Path(__file__).resolve().parents[3]
@@ -11,7 +12,7 @@ common = tools/'ports/common'
 sys.path.insert(0,str(common))
 from q9_commands import commands, data_size, warnings, programs
 catalog = commands(native=False)
-apps = {k:v for k,v in programs('graphical','shared').items() if k in ('display','window','gplist')}
+apps = {k:v for k,v in programs('graphical','shared').items() if k in expand('pizero', 'zero_graphics')}
 catalog.update({k:dict(source=v) for k,v in apps.items()})
 builder = ProgramBuilder(out, tools)
 for name in sys.argv[3:] or catalog:
@@ -23,8 +24,8 @@ if not sys.argv[3:]:
     from distribution import desktop, manifest, stage
     from procedures import startup
     from q9build.module_format import check_command
-    from network_files import commands as net_commands, modules
-    names = [*catalog,*net_commands,'merge','q9sh']
+    from network_files import modules
+    names = expand('pizero', 'commands', tools=catalog)
     for name in names:
         check_command('ARM32',name,(out/(name+'.mod')).read_bytes(),ARM32_MODULE_SYNC)
     files = desktop(names)

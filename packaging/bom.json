@@ -1,0 +1,71 @@
+{
+  "format": 1,
+  "groups": {
+    "sessions": ["q9sh", "login", "tsmon"],
+    "pipe": ["pipeman", "$pipe"],
+    "zero_loader": ["sdpi", "picprobe", "vidpi", "winman"],
+    "zero_pty": ["pkman", "pkdvr", "pty0", "tty0", "pty1", "tty1"],
+    "pc_base": ["platform", "rtcpc", "init", "ioman", "scf", "sc16550", "nuldrv", "pipeman", "rbf"],
+    "pc_console": ["term", "w", "null", "pipe"],
+    "pc_desktop": ["winman", "sndfm", "sndmix", "sndhda", "snd", "usbpc", "scpc", "$windows", "t0", "fatfm", "r0", "h0", "rbahci", "$sata", "rbram"],
+    "pi_audio": ["sndfm", "sndmix", "$sound", "snd"],
+    "pi_network_boot": ["sctty"],
+    "pi_network": ["rawfm", "pkdvr", "bcmrng", "netip", "wifipi", "pty", "rng", "tty0", "tty1", "sock", "net"],
+    "zero_network": ["wifipi", "netip", "sockman", "sock"],
+    "zero_clients": ["ping", "sntp", "wget", "netcheck", "netget", "ifconfig", "netstat", "tcpecho"],
+    "zero_graphics": ["display", "window", "gplist"],
+    "ssh": ["q9ssh", "ssh", "scp"]
+  },
+  "arm64_network_ids": {"wifiprobe": -31, "wifijoin": -32, "ping": -33, "netstat": -34, "dnslookup": -35, "tcpcheck": -39},
+  "targets": {
+    "pi400": {
+      "defaults": {"disk": "sd0", "serial": ["t0"], "network": []},
+      "abi": "native", "media": "SD", "startup": "startup",
+      "core": ["platform", "tkbcm", "init", "ioman", "fatfm", "sdpi", "$disk", "scf", "vidpi", "winman", "usbhost", "usbdev", "maintpi", "scpicns", "$term", "$serial", "@pipe", "sysgo"],
+      "boot": ["@core", "$network"],
+      "modules": ["$windows", "w"],
+      "commands": ["$pi_programs", "$tools", "$shared", "$graphics"],
+      "desktop": true, "network": "optional", "loader": "q9pi400.img"
+    },
+    "pizero": {
+      "abi": "paramblock", "media": "SD", "startup": "startup",
+      "core": ["init", "ioman", "scf", "@zero_pty", "sczero", "term", "w", "$windows", "sdbind", "fatfm", "dd", "sysgo", "q9sh"],
+      "boot": ["@zero_loader", "@core"],
+      "modules": ["@zero_network"],
+      "commands": ["$tools", "@zero_graphics", "@zero_clients", "merge", "reboot", "q9sh"],
+      "desktop": true, "network": "disk", "loader": "q9zero.img"
+    },
+    "x86": {
+      "abi": "paramblock", "media": "BIOS desktop", "startup": "startup",
+      "boot": ["@pc_base", "@pc_desktop", "@pc_console", "sysgo"],
+      "commands": ["login", "tsmon", "$pc", "$tools", "$shared", "$graphics"],
+      "desktop": true, "resources": ["SYS/motd", "SYS/q9ready"]
+    },
+    "x86-ide": {
+      "abi": "paramblock", "media": "RBF IDE", "startup": "SYS/startup",
+      "boot": ["@pc_base", "rbata", "@pc_console", "h0", "sysgo"],
+      "commands": ["@sessions", "$tools", "reboot"],
+      "resources": ["SYS/motd", "SYS/password"]
+    },
+    "esp32": {
+      "defaults": {"disk": "f0"},
+      "abi": "paramblock", "media": "mapped flash", "startup": "SYS/startup",
+      "boot": ["platform", "init", "ioman", "scf", "scesp32", "term", "w", "nuldrv", "null", "rbf", "rbesp32", "$disk", "@pipe", "sysgo"],
+      "commands": ["@sessions", "$tools", "porttest", "runtimecheck", "$esp"],
+      "resources": ["SYS/motd"], "bootfile": "Q9Boot"
+    },
+    "riscv64": {
+      "defaults": {"disk": "dw0"},
+      "abi": "native", "media": "RFM", "startup": null,
+      "boot": ["platform", "tkvirt", "init", "ioman", "scf", "sc16550", "term", "w", "rfm", "dwio", "$disk", "sysgo"],
+      "commands": ["q9sh", "$tools"], "bootfile": null
+    },
+    "arm64-virt": {
+      "defaults": {"disk": "dw0"},
+      "abi": "native", "media": "RFM", "startup": null,
+      "core": ["platform", "tkvirt", "init", "ioman", "scf", "scpl011", "$term", "rfm", "dwio", "$disk", "$extra", "rtvirt", "@pipe", "sysgo"],
+      "boot": ["@core", "w"],
+      "commands": ["$arm_programs", "$tools"]
+    }
+  }
+}

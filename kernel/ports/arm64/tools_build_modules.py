@@ -8,6 +8,7 @@ import shutil
 import struct
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
+from q9build.bom import expand
 from q9build.module_format import seal, FORMAT_REVISION, MODULE_SYNC
 from q9build.device_descriptor import (BOOT_WINDOW_UNITS, window_selector, build_descriptor,
                                        build_remote_descriptor, build_block_descriptor)
@@ -45,8 +46,10 @@ programs += disk_programs
 if os.environ.get('Q9A_DHF') == '1': programs += [('dhfmgr', -3), ('dhfdrv', -8)]
 if os.environ.get('Q9A_RFM_TEST') == '1': programs += [('rfmcheck', 17), ('scfcheck', 18), ('optcheck', 20)]
 pi400=os.environ.get('Q9A_BOARD')=='pi400'
-disk_commands = (distribution.commands(tool_manifest, extra=PI_DISK_COMMANDS) if pi400
-                 else tuple(dict.fromkeys((*DISK_COMMANDS, *tool_manifest))))
+target = 'pi400' if pi400 else 'arm64-virt'
+disk_commands = expand(target, 'commands', tools=tool_manifest, arm_programs=DISK_COMMANDS,
+                       pi_programs=PI_DISK_COMMANDS, shared=distribution.SHARED,
+                       graphics=distribution.APPLICATIONS)
 flags = (['-DQ9A_SD_BOOT=1'] if os.environ.get('Q9A_BOOT_SOURCE')=='sd' else []) + (['-DQ9A_BOARD_PI400=1'] if pi400 else []) + ['--target=aarch64-none-elf', '-mcpu=cortex-a72', '-std=c11', '-O2', '-g',
          '-ffreestanding', '-fno-builtin', '-fno-stack-protector', '-fpie',
          '-fvisibility=hidden', '-fno-jump-tables', '-mgeneral-regs-only', '-mstrict-align',
@@ -77,7 +80,9 @@ network_commands={}
 if pi400 and os.environ.get('Q9A_WIFI_PROBE')=='1':
     programs.append(('sctty',-41))
     network_commands=distribution.NETWORK_COMMANDS
-    if os.environ.get('Q9A_NETWORK_DISK')=='1':
+    # A RAM trial can be using an old SD tree with no network tools.
+    sd_default = os.getenv('Q9A_BOOT_SOURCE') == 'sd' and os.getenv('Q9A_RESIDENT_COMMANDS', 'core') == 'core'
+    if os.environ.get('Q9A_NETWORK_DISK', '1' if sd_default else '0') == '1':
         disk_commands=(*disk_commands,*network_commands)
     for name,number in network_commands.items():
         programs.append((name,number))
@@ -296,11 +301,11 @@ if config.get('system_device', '/dd').lower() == '/dd':
 programs.append(('init', -2))
 # The kernel payload is emitted first by the loader build. Keep the remaining
 # image layout and directory registration order in the same functional groups.
-core_order = (['platform', 'tkbcm', 'init', 'ioman', 'fatfm', 'sdpi', remote_config['name'],
-               'scf', 'vidpi', 'winman', 'usbhost', 'usbdev', 'maintpi', 'scpicns', descriptor['name'],
-               *([serial_descriptor['name']] if serial_descriptor else []), 'pipeman',pipe_config['name'], 'sysgo', 'q9sh']
-              if pi400 else ['platform', 'tkvirt', 'init', 'ioman', 'scf', 'scpl011', descriptor['name'],
-                             'rfm', 'dwio', remote_config['name'], *extra_names, 'rtvirt', 'pipeman',pipe_config['name'], 'sysgo'])
+core_order = expand(target, 'core', disk=remote_config['name'], term=descriptor['name'],
+                    serial=[serial_descriptor['name']] if serial_descriptor else [],
+                    pipe=pipe_config['name'], extra=extra_names)
+if pi400:
+    core_order.append('q9sh')  # Only retained for explicit resident profiles.
 by_name = dict(programs)
 programs = [(name, by_name[name]) for name in core_order] + [item for item in programs if item[0] not in core_order]
 built_names={name for name, _ in programs}

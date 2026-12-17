@@ -20,6 +20,7 @@ _start:
 recovery:
 #ifdef Q9_RAM_SYSTEM
     .incbin "q9boot"
+    .incbin "reboot.mod"  /* RAM recovery can run without a mounted disk. */
 #ifdef Q9_RAM_SSH
     .incbin "wifipi.mod"
     .incbin "netip.mod"

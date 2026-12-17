@@ -94,7 +94,15 @@ build_module vidpi 0x0e01 -DQ9A_DRIVER_MODULE driver_entry.S "$video/bcm/display
 build_module winman 0x0e01 driver_entry.S "$video/winman/winman.c" ../../core/q9k_string.c
 sd=../../../driver/block/sd
 build_module sdpi 0x0e01 -Iinclude -DQ9_SD_READ_ONLY="${Q9_SD_READ_ONLY:-0}" driver_entry.S "$sd/pi_zero/sdhost.c" "$sd/bcm/sdhost.c" ../../core/q9k_string.c
-cat "$out/sdpi.mod" "$out/picprobe.mod" "$out/vidpi.mod" "$out/winman.mod" > "$out/bootmods"
+PYTHONPATH=../../../tools python3 - "$out" <<'PYBOOT'
+from pathlib import Path
+import sys
+from q9build.bom import expand
+out = Path(sys.argv[1])
+for name, section in [('bootmods', 'zero_loader'), ('startup.mods', 'core')]:
+    (out/name).write_bytes(b''.join((out/(m+'.mod')).read_bytes()
+                                   for m in expand('pizero', section)))
+PYBOOT
 cp "$video/winman/fonts/console.fnt" "$out/console.fnt"
 (cd "$out" && "${prefix}objcopy" -I binary -O elf32-littlearm -B arm \
         --rename-section .data=.rodata.boot,alloc,load,readonly,data,contents \

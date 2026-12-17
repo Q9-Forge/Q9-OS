@@ -6,10 +6,8 @@ fat=../../../manager/fatfm
 python3 "$common/scf_options.py" "$out/scf_options.inc"
 config init "$common/init.S" -DQ9_INIT_CPU=0x41524d -DQ9_INIT_PROCS=32 '-DQ9_INIT_NAME="Q9 Pi Zero"' '-DQ9_INIT_REV="ARM32"'
 config term "$common/desc_term.S" -DQ9_TERM_PORT=0 '-DQ9_TERM_DRIVER="sczero"'
-windows=""
 for n in $(PYTHONPATH=../../../tools python3 -c 'from q9build.device_descriptor import BOOT_WINDOW_UNITS; print(*BOOT_WINDOW_UNITS)'); do
     config "w$n" "$common/desc_term.S" "-DQ9_TERM_NAME=\"w$n\"" -DQ9_TERM_PORT=0 '-DQ9_TERM_DRIVER="sczero"' "-DQ9_TERM_UNIT=$((n-1))"
-    windows="$windows w$n"
 done
 config w "$common/desc_term.S" -DQ9_TERM_SELECTOR -DQ9_TERM_PORT=0 '-DQ9_TERM_DRIVER="sczero"'
 config dd "$common/desc_dd.S" '-DQ9_DD_NAME="dd"' '-DQ9_DD_DRIVER="sdbind"' '-DQ9_DD_FM="fatfm"' -DQ9_DD_PORT=1 -DQ9_DD_UNIT=1
@@ -34,4 +32,3 @@ program reboot -DQ9_PARAMBLOCK "-DQ9_POWER_OPERATION=${power##* }" "$tools/${pow
 program merge "$tools/SYSTEM/merge/merge.c"
 program sysgo -DQ9_WINDOW_CONSOLE '-DQ9_STARTUP_PATH="/dd/startup"' '-DQ9_PLATFORM_NAME="Pi Zero"' '-DQ9_SYSTEM_BANNER="Q9-OS/ARM32"' ../../../cmds/sysgo/sysgo.c
 program q9sh -DQ9SH_Q9_RUNTIME -DQ9SH_NO_NATIVE_MAIN '-DQ9SH_PLATFORM_NAME="Pi Zero"' "$rt/q9param.c" ../../../cmds/q9sh/q9sh.c
-for m in init ioman scf pkman pkdvr pty0 tty0 pty1 tty1 sczero term w $windows sdbind fatfm dd reboot sysgo q9sh; do cat "$out/$m.mod"; done > "$out/startup.mods"
