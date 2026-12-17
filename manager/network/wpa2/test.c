@@ -1,5 +1,6 @@
 /* Synthetic WPA2-PSK/CCMP exchange. Independent PBKDF2, HMAC and RFC3394 vectors. */
 #include "supplicant.h"
+#include "q9wifi_profile.h"
 #include <assert.h>
 #include <string.h>
 #include <stdio.h>
@@ -73,5 +74,19 @@ int main(void)
     assert(!memcmp(m4,s.response,sizeof m4));
     assert(!memcmp(tk,s.ptk+32,16) && !memcmp(gtk,s.gtk,16) && s.gtk_index==1);
     assert(!q9_wpa_input(&s,bad,sizeof bad));
+    uint8_t record[Q9_PROFILE_SIZE];
+    assert(q9_profile_pack(record,j.ssid,j.ssid_len,s.pmk));
+    record[42]^=1;
+    assert(!q9_profile_unpack(&j,record,sizeof record));
+    assert(!memcmp(record,(uint8_t[Q9_PROFILE_SIZE]){0},sizeof record));
+    assert(q9_profile_pack(record,(const uint8_t *)"IEEE",4,s.pmk));
+    assert(q9_profile_unpack(&j,record,sizeof record));
+    assert(j.binary_pmk && j.key_len==32 && j.ssid_len==4 && !memcmp(j.ssid,"IEEE",4));
+    assert(!memcmp(record,(uint8_t[Q9_PROFILE_SIZE]){0},sizeof record));
+    assert(!q9_wpa_init(&s,&j,m1,m2+31));
+    memcpy(s.ap,m1+6,6);
+    assert(q9_wpa_input(&s,m1,sizeof m1)==sizeof m2 && !memcmp(m2,s.response,sizeof m2));
+    assert(q9_wpa_input(&s,bad,sizeof bad)==sizeof m4 && !memcmp(m4,s.response,sizeof m4));
+    puts("PASS saved PMK round trip, corrupt record rejection and repeat WPA2 handshake");
     puts("PASS WPA2 M1-M4, bad MIC, replay, CCMP temporal and group keys");
 }

@@ -68,3 +68,5 @@ check manager/network/tests/native_test.c manager/network/native/path.c manager/
     manager/network/common/service.c manager/network/common/route.c manager/network/common/tcp.c \
     manager/network/common/dns.c -Iinclude -Ikernel/core -DQ9X_HOSTED
 check manager/network/tests/query_wait_test.c -Iinclude -Ilib/q9rt -Ikernel/native
+check manager/network/tests/profile_command_test.c -Iinclude -Ilib/q9rt -Ikernel/native
+check manager/pkman/tests/native_test.c -Iinclude

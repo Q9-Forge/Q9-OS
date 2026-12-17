@@ -1,6 +1,8 @@
 #include "probe.h"
 #ifdef Q9A_WIFI_PROBE
 #include "trial.h"
+#include "q9wifi_profile.h"
+#include "q9wifi_files.h"
 extern int pi400_trial(struct pi400_station *,const struct q9a_driver_services *,const struct radio_trial *);
 #endif
 static struct q9a_driver_services services;
@@ -18,6 +20,12 @@ int64_t q9a_driver_dispatch(void *state,uint64_t op,uintptr_t a,uintptr_t n)
     if(op==Q9D_MILLIS && station.ready) return station.host.io.millis(station.host.io.context);
     if(op==Q9D_PROBE && station.boot.keyed && station.ready) return -250;
 #ifdef Q9A_WIFI_PROBE
+    if(op==Q9D_WRITE_RECORD && a && n==sizeof(struct q9_wifi_chunk))
+        return pi400_stage(&station,&services,(void *)a);
+    if(op==Q9D_CONTROL && a && n==Q9_PROFILE_SIZE)
+        return pi400_profile(&station,&services,(void *)a,0);
+    if(op==Q9D_STATUS && a && n==Q9_PROFILE_SIZE)
+        return pi400_profile(&station,&services,(void *)a,1);
     if(op==Q9D_PROBE && a && n==sizeof(struct radio_trial))
         return pi400_trial(&station,&services,(void *)a);
 #endif

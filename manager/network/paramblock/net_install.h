@@ -15,6 +15,14 @@
     X("/dd/CMDS","wget",0x101)
 #define TARGET(d,n,t) {d,n,d "/" n,d "/" n ".new",d "/" n ".old",t},
 static const struct destination targets[]={
+#ifdef Q9_NATIVE_SSH
+    TARGET("/dd/CMDS","ping",0x101)
+    TARGET("/dd/CMDS","dnslookup",0x101)
+    TARGET("/dd/CMDS","tcpcheck",0x101)
+    TARGET("/dd/CMDS","netstat",0x101)
+    TARGET("/dd/CMDS","wifijoin",0x101)
+    TARGET("/dd/CMDS","q9ssh",0x101)
+#else
     Q9_NET_COMPONENTS(TARGET)
     TARGET("/dd/CMDS","sntp",0x101)
     TARGET("/dd/CMDS","q9ssh",0x101)
@@ -22,6 +30,7 @@ static const struct destination targets[]={
     TARGET("/dd/MODULES","bcmrng",0xe01)
     TARGET("/dd/MODULES","rng",0xf00)
     TARGET("/dd/MODULES","wifipi",0xe01)
+#endif
     TARGET("/dd","q9boot",0)
 };
 #undef TARGET
@@ -35,15 +44,15 @@ static int layout(const uint8_t *a,unsigned n,const uint8_t *b,unsigned m,int mi
 {
     unsigned index=0;
     while(n && m) {
-        unsigned x=q9_boot_module(a,n,Q9X_MODULE_SYNC);
-        unsigned y=q9_boot_module(b,m,Q9X_MODULE_SYNC);
+        unsigned x=q9_boot_module(a,n,Q9A_MODULE_SYNC);
+        unsigned y=q9_boot_module(b,m,Q9A_MODULE_SYNC);
         if(!x || !y || ((x|y)&3) || (!index && !q9_boot_kernel(a))) return 0;
         if(!q9_boot_same_module(a,b)) {
             /* Only trusted RAM setup can insert the exact PTY group
              * between scf and sczero on a pre-PKMAN card. */
             if(!migrate || !named(b,y,"sczero",0xe01)) return 0;
 #define SKIP(name,type) do { \
-    unsigned z=q9_boot_module(a,n,Q9X_MODULE_SYNC); \
+    unsigned z=q9_boot_module(a,n,Q9A_MODULE_SYNC); \
     if(!z || (z&3) || !named(a,z,name,type)) return 0; \
     a+=z;n-=z; \
 } while(0)
@@ -64,8 +73,8 @@ static int install_target(const struct destination *d,const uint8_t *src,unsigne
     int old=read_installed(d->path);
     if(old<0 && (old!=-Q9_ERR_PNNF || !setup)) return -old;
     if(d->type) {
-        if(q9_boot_module(src,n,Q9X_MODULE_SYNC)!=n || !named(src,n,d->leaf,d->type) ||
-           (old>0 && (q9_boot_module(verify_buffer,old,Q9X_MODULE_SYNC)!=(unsigned)old ||
+        if(q9_boot_module(src,n,Q9A_MODULE_SYNC)!=n || !named(src,n,d->leaf,d->type) ||
+           (old>0 && (q9_boot_module(verify_buffer,old,Q9A_MODULE_SYNC)!=(unsigned)old ||
                       !q9_boot_same_module(src,verify_buffer)))) return Q9_ERR_BMID;
     } else if(old<=0 || !layout(src,n,verify_buffer,old,setup)) return Q9_ERR_BMID;
     return publish_verified(d,src,n,old);

@@ -979,8 +979,29 @@ the scan only. Enter the SSID and passphrase on the Pi keyboard at the
 hidden prompts. Escape cancels. The SSID must appear in the scan. The
 driver clears the input and handshake buffers. The connection stays up
 when the command exits. Rebooting loses the RAM image and the connection.
-The trial has no saved profile, background reassociation, or group rekey
-support. It is intended for short development sessions.
+The trial has no background reassociation or group rekey support. It is
+intended for short development sessions.
+
+### Optional Pi 400 enrollment
+
+With a writable SD installation, use `wifijoin save` once in place of
+`wifijoin`. Use the same firmware sender and enter both fields on the Pi
+keyboard. After successful host WPA2 authentication, the command creates
+`/dd/SYS/PI400.PMK` exclusively, closes it and compares a fresh read with
+the original record. Existing files are never replaced. A failed write
+can leave an incomplete record. Remove it before retrying.
+
+This uses the [77-byte PMK format](bench-profile.md) shared with the Zero.
+The file contains the SSID and a derived WPA2 key, with no passphrase.
+**Anyone who can read this FAT file can use the network.** The CRC detects
+corruption only. Exclude the file from shared images, backups and exports.
+Delete `/dd/SYS/PI400.PMK` to prevent reuse on future joins. Deletion does
+not revoke copies or end an active connection.
+
+Later `wifijoin` calls use the file automatically. A missing file selects
+hidden manual entry. Invalid profiles fail without prompting. Only the
+profile persists. The RAM trial still needs the Mac firmware sender and
+does not change the SD bootfile or startup script.
 
 ### Native resident service
 
@@ -996,8 +1017,93 @@ It obtains a lease on the first request after association.
 - `ping` sends a gateway echo. `ping hostname` resolves a name and sends a host echo.
 - `dnslookup hostname` checks name resolution without printing the address.
 - `netstat` and `netstat -s` show receive, transmit, drop and retransmission counters.
+- `tcpcheck example.com` resolves a host, connects to port 80, sends an HTTP
+  HEAD request and checks the response status line prefix. A reply confirms
+  bidirectional TCP even if the server refuses the request. This check uses
+  cleartext HTTP and sends no credentials.
 
-The trial does not expose a native socket API or start a network listener.
+The `/sock` descriptor shares the resident `netip` instance with `/net`.
+After `wifijoin`, programs can use `q9socket.h` for independent nonblocking
+streams and datagrams. The first socket SetStat selects the path type. Both
+calling conventions use `manager/network/common/socket_path.h` for socket
+state, status operations, stream I/O and last-close release. Native local
+manager ABI 2 supplies a synchronous lookup of a caller's same-device path
+for accept. Rebuild IOMAN and netip together. The native adapter rejects
+serial pairing flags. No listener starts automatically.
+
 For host tests, set `Q9_TEST_BRCM43456_DIR` to the absolute firmware
 directory and `Q9_WOLFSSL` to the local checkout before running
 `sh manager/tests/run_shared_io_tests.sh`.
+
+### Pi 400 SD networking and SSH
+
+An opted-in SD installation can boot without the USB sender. Build the SD
+image with the settings above plus `Q9A_NETWORK_DISK=1`. This places the
+six network programs in `/dd/CMDS`. The kernel, managers, descriptors and
+drivers stay in `/dd/q9boot`. Build the optional SSH program separately
+after the SD build. With LLVM on PATH and existing pinned source checkouts,
+run from Q9-OS
+
+```sh
+python3 kernel/ports/arm64/build_ssh.py \
+  --out "$BUILD" --tools "$Q9_TOOLS_ROOT" \
+  --wolfssl "$Q9_WOLFSSL" --wolfssh "$Q9_WOLFSSH"
+```
+
+Install `$BUILD/modules/q9ssh.mod` as `/dd/CMDS/q9ssh`. The optional local
+build does not fetch dependencies or put SSH keys in a distribution.
+A normal distribution sync can replace startup. Preserve the local startup
+entries when updating the rest of the system.
+
+Place the verified 43456 SDIO binary, board settings and CLM files under
+`/dd/SYS/WIFI` using the three names defined in `include/q9wifi_files.h`.
+Keep `/dd/SYS/PI400.PMK` on the individual card. The optional
+`Q9_ENROLL_PI400` build of the removable ddsync receiver accepts just those
+three additional firmware paths and the two SSH identity files. Use that
+receiver only in a trusted RAM session for initial provisioning. The normal
+receiver cannot install the keys. No receiver accepts a PMK upload.
+
+With a unique ECDSA P-256 host key in `/dd/SYS/sshhost.der`, one authorized
+client public key blob in `/dd/SYS/sshuser.bin`, and the corresponding host
+public key pinned on the Mac, append these two CR-terminated lines to the
+root `/dd/startup` file
+
+```sh
+wifijoin auto
+q9ssh daemon &
+```
+
+Automatic mode reads all three firmware files from FATFM, sends ordered
+chunks to the device and uses the same probe, CRC checks, WPA2 handshake
+and DHCP service as the USB-assisted trial. A missing profile or file
+fails without prompting. This is a boot-time join. It does not implement
+background reassociation or WPA2 group rekey.
+
+SSH uses TCP 2222 and UDP 2222 for discovery. The daemon shares the Zero's
+wolfSSH service, shell bridge, SFTP transfer code and verified installer.
+The native PTY master paths are `/pty/0` and `/pty/1`. Their SCF endpoints
+are `/tty0` and `/tty1`. The native `/rng` path reads BCM2711 RNG200 bytes.
+Access grants a system shell. Local programs and card holders can read or
+replace files on FAT. Remove the daemon line to disable autostart, and
+remove the authorized blob to block new logins. Reboot to end live sessions.
+
+For the enrolled Mac identity, the private key, public key and pin file
+are `~/.ssh/q9-pi400`, `~/.ssh/q9-pi400.pub` and
+`~/.ssh/q9-pi400.known_hosts`. Use `q9-pi400` as the host alias. Run
+
+```sh
+python3 tools/image/q9ssh.py --identity ~/.ssh/q9-pi400 --discover en0
+```
+
+Select the Mac interface on the same LAN. The Pi 400 client appends a
+16-byte SHA-256 tag over the fresh nonce and authorized public blob to
+its discovery request. The server echoes matching requests. The tag
+selects a responder and provides no authentication. OpenSSH still requires
+a pinned host key and a client signature. If broadcast delivery fails,
+use `netstat -i` on the Pi and omit `--discover en0` in a local terminal
+to enter the address at a hidden prompt.
+
+Add `--exec ping` to run one command. Add
+`--sync "$BUILD/modules/ping.mod" ping` to compare and update a command.
+A normal disk command takes effect on its next load after old references
+are released. A resident change needs a matching bootfile and reboot.

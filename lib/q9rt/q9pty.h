@@ -6,8 +6,12 @@
 static inline int q9_pty_program(unsigned unit,int *pid,const char *name,const char *args)
 {
     if(unit>1) return -Q9_ERR_PARAM;
+#ifdef Q9_NATIVE_SSH
+    char master[]="/pty/0",slave[]="/tty0";
+#else
     char master[]="/pty0",slave[]="/tty0";
-    master[4]+=unit;slave[4]+=unit;
+#endif
+    master[sizeof master-2]+=unit;slave[4]+=unit;
     int m=q9_open(master,Q9_UPDATE);
     if(m<0) return m;
     int t=q9_open(slave,Q9_UPDATE);

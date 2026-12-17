@@ -75,7 +75,10 @@ native_sources = {name:tools_root/source for name,source in
                   catalog.programs('shared','native','pi400','graphical').items()}
 network_commands={}
 if pi400 and os.environ.get('Q9A_WIFI_PROBE')=='1':
-    network_commands={'wifiprobe':-31,'wifijoin':-32,'ping':-33,'netstat':-34,'dnslookup':-35}
+    programs.append(('sctty',-41))
+    network_commands=distribution.NETWORK_COMMANDS
+    if os.environ.get('Q9A_NETWORK_DISK')=='1':
+        disk_commands=(*disk_commands,*network_commands)
     for name,number in network_commands.items():
         programs.append((name,number))
         native_sources[name]=here.parents[2]/'manager/network/native/command.c'
@@ -93,6 +96,7 @@ for name, command in programs:
     if name == 'ioman': source = here.parents[2]/'ioman/native/ioman.c'
     if name == 'scf': source = here.parents[2]/'manager/scf/scf_common/native.c'
     if name in ('scpl011','scpicns'): source = here.parents[2]/'driver/scf/scpicns/scpicns.c' if pi400 else here.parents[2]/'driver/scf/scpl011/scpl011.c'
+    if name == 'sctty': source = here.parents[2]/'manager/pkman/native/tty.c'
     if name == 'dwio': source = here.parents[2]/'driver/remote/dwio/dwio.c'
     if name == 'rfm': source = here.parents[2]/'manager/rfm/rfm.c'
     if name == 'dhfmgr': source = here.parents[2]/'manager/dhf/dhfmgr.c'
@@ -106,7 +110,7 @@ for name, command in programs:
     if name=='pipecheck': source=here/'tests/modules/pipecheck.c'
     if name in ('debugloop','debugguard','debugsleep','debugfp'): source = here/'tests/modules'/(name+'.c')
     if name == 'spin': source = here/'tests/modules/spin.S'
-    extra = port_flags if name in canonical else ['-I'+str(here)] if name in ('pipeman', 'platform', 'tkvirt', 'tkbcm', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','dhfmgr','dhfdrv', 'ioman', 'dwio') else []
+    extra = port_flags if name in canonical else ['-I'+str(here)] if name in ('pipeman', 'platform', 'tkvirt', 'tkbcm', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','sctty','dhfmgr','dhfdrv', 'ioman', 'dwio') else []
     if name == 'q9sh':
         # Native I$Create uses separate owner, group and public permission nibbles.
         extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt), '-DQ9SH_Q9_RUNTIME', '-DQ9SH_NO_NATIVE_MAIN', '-DQ9SH_PLATFORM_NAME="ARM64"']
@@ -124,11 +128,11 @@ for name, command in programs:
             extra.append('-DQ9_STARTUP_PATH="/dd/startup"')
     subprocess.run([cc, *[f for f in flags if name!='debugfp' or f!='-mgeneral-regs-only'], *extra, *catalog.warnings(tool_manifest.get(name,{}),'clang'), '-DQ9A_COMMAND='+str(command), '-c', str(source), '-o', str(obj)], check=True)
     system_entry = folder/'system_start.o'
-    if name in ('pipeman', 'platform', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','dhfmgr','dhfdrv', 'ioman', 'dwio'):
+    if name in ('pipeman', 'platform', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','sctty','dhfmgr','dhfdrv', 'ioman', 'dwio'):
         system_entry = folder/(name+'_start.o')
-        entry = {'pipeman':'q9_pipe_init','platform': 'q9a_platform_start', 'rtvirt': 'q9a_rtc_start', 'rfm': 'q9a_rfm_start', 'scf': 'q9a_scf_start', 'scpl011': 'q9a_pl011_start', 'scpicns': 'q9a_picns_start','dhfmgr': 'q9a_dhfmgr_start','dhfdrv': 'q9a_dhfdrv_start', 'ioman': 'q9a_ioman_start', 'dwio': 'q9a_dwio_start'}[name]
+        entry = {'pipeman':'q9_pipe_init','platform': 'q9a_platform_start', 'rtvirt': 'q9a_rtc_start', 'rfm': 'q9a_rfm_start', 'scf': 'q9a_scf_start', 'scpl011': 'q9a_pl011_start', 'sctty':'q9_tty_init', 'scpicns': 'q9a_picns_start','dhfmgr': 'q9a_dhfmgr_start','dhfdrv': 'q9a_dhfdrv_start', 'ioman': 'q9a_ioman_start', 'dwio': 'q9a_dwio_start'}[name]
         subprocess.run([cc, *flags, '-DQ9A_SYSTEM_ENTRY='+entry, '-c', str(here/'programs/system_start.S'), '-o', str(system_entry)], check=True)
-    linked = [obj] if name == 'spin' else [system_entry if name in ('pipeman', 'platform', 'tkvirt', 'tkbcm', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','dhfmgr','dhfdrv', 'ioman', 'dwio') else folder/'start.o', obj]
+    linked = [obj] if name == 'spin' else [system_entry if name in ('pipeman', 'platform', 'tkvirt', 'tkbcm', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','sctty','dhfmgr','dhfdrv', 'ioman', 'dwio') else folder/'start.o', obj]
     if name == 'dhfdrv':
         transfer = folder/'dhf_transfer.o'
         subprocess.run([cc, *flags, '-c', str(here.parents[2]/'driver/remote/dhf/dhf_transfer.c'), '-o', str(transfer)], check=True)
@@ -164,9 +168,9 @@ for name, command in programs:
     linked.append(name_obj)
     trim = ['--gc-sections', '--undefined=q9a_module_name'] if runtime in linked else []
     subprocess.run([ld, '-m', 'aarch64elf', '-static', *trim, '--emit-relocs', '--no-relax', '-T',
-                    str(here/'programs'/('program.ld' if name in ('pipeman', 'platform','tkvirt','tkbcm','rtvirt','rfm','scf','scpl011','scpicns','dhfmgr','dhfdrv','ioman','dwio') else 'shared_program.ld')), '-o', str(elf), *[str(x) for x in linked]], check=True)
+                    str(here/'programs'/('program.ld' if name in ('pipeman', 'platform','tkvirt','tkbcm','rtvirt','rfm','scf','scpl011','scpicns','sctty','dhfmgr','dhfdrv','ioman','dwio') else 'shared_program.ld')), '-o', str(elf), *[str(x) for x in linked]], check=True)
     relocs = subprocess.check_output([readelf, '-r', str(elf)], text=True)
-    if name not in ('pipeman', 'platform','tkvirt','tkbcm','rtvirt','rfm','scf','scpl011','scpicns','dhfmgr','dhfdrv','ioman','dwio'):
+    if name not in ('pipeman', 'platform','tkvirt','tkbcm','rtvirt','rfm','scf','scpl011','scpicns','sctty','dhfmgr','dhfdrv','ioman','dwio'):
         from shared_module import build_shared
         rows=subprocess.check_output(['llvm-nm','-n',str(elf)],text=True).splitlines()
         symbols={r.split()[2]:int(r.split()[0],16) for r in rows if len(r.split())==3}
@@ -194,10 +198,10 @@ for name, command in programs:
     bss_size = symbols['__bss_end'] - symbols['__bss_start']
     struct.pack_into('<HHI', header, 0, MODULE_SYNC, FORMAT_REVISION, size)
     struct.pack_into('<I', header, 0xc, name_offset)
-    system = name in ('pipeman', 'platform', 'tkvirt', 'tkbcm', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','dhfmgr','dhfdrv', 'ioman', 'dwio')
+    system = name in ('pipeman', 'platform', 'tkvirt', 'tkbcm', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','sctty','dhfmgr','dhfdrv', 'ioman', 'dwio')
     if system and bss_size:
         raise SystemExit(f'{name} must keep mutable state in the kernel-provided operations block')
-    struct.pack_into('<HHHH', header, 0x10, 0x555, 0xe01 if name in ('scpl011', 'scpicns','dhfdrv', 'dwio') else 0xd01 if name in ('pipeman','rfm', 'scf','dhfmgr') else 0xc01 if system else 0x101, 0xa000 if system else 0x8000, 1)
+    struct.pack_into('<HHHH', header, 0x10, 0x555, 0xe01 if name in ('scpl011', 'scpicns','sctty','dhfdrv', 'dwio') else 0xd01 if name in ('pipeman','rfm', 'scf','dhfmgr') else 0xc01 if system else 0x101, 0xa000 if system else 0x8000, 1)
     struct.pack_into('<I', header, 0x24, 0x58)
     struct.pack_into('<I', header, 0x2c, bss_size)
     struct.pack_into('<I', header, 0x30, 0 if system else 16384)
@@ -208,7 +212,16 @@ if pi400:
     if network_commands:
         from q9build.device_descriptor import build_local_descriptor
         (folder/'net.mod').write_bytes(build_local_descriptor('net','netip','wifipi'))
-        programs += [('net',-36),('netip',-37),('wifipi',-38)]
+        (folder/'sock.mod').write_bytes(build_local_descriptor('sock','netip','wifipi'))
+        for dev,driver in [('pty','pkdvr'),('rng','bcmrng')]:
+            (folder/(dev+'.mod')).write_bytes(build_local_descriptor(dev,'rawfm',driver))
+        for unit in range(2):
+            dev='tty'+str(unit)
+            config=dict(name=dev,manager='scf',driver='sctty',port=1+unit,
+                        irq=1,mode=3,baud=9600,clock=1,path_options='console')
+            (folder/(dev+'.mod')).write_bytes(build_descriptor(config))
+        programs += [(name,-42-i) for i,name in enumerate(('pty','rng','tty0','tty1','rawfm','pkdvr','bcmrng'))]
+        programs += [('sock',-40),('net',-36),('netip',-37),('wifipi',-38)]
     from q9build.device_descriptor import build_sound_descriptor
     sink=os.environ.get('Q9A_SOUND_DRIVER','sndpi')
     (folder/'snd.mod').write_bytes(build_sound_descriptor(sink))

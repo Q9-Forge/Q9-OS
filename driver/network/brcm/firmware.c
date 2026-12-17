@@ -1,8 +1,10 @@
 /* BCM43430 A1 (M3/SOCRAM) and BCM43456 (R4/TCM). No board MMIO here. */
 #include "control.h"
 #include "q9crc32.h"
+#include "q9wifi_files.h"
 #ifdef Q9_HOST_WPA
 #include "supplicant.h"
+#include "q9wifi_profile.h"
 #include <string.h>
 #endif
 
@@ -259,15 +261,15 @@ int brcm_start_chip(struct brcm_boot *b,const struct q9_firmware_source *src,uin
     uint8_t *fw=src->scratch,*nv=fw+limit;
     b->base=r4?0x198000:0;
     b->stage="firmware";
-    unsigned n=src->read(r4?"SYS/WIFI/brcmfmac43456-sdio.bin":"SYS/WIFI/brcmfmac43430-sdio.bin",fw,limit);
+    unsigned n=src->read(r4?Q9_43456_FW:"SYS/WIFI/brcmfmac43430-sdio.bin",fw,limit);
     b->detail=n;
-    if(n!=(r4?593869U:419798U) || q9_crc32(fw,n)!=(r4?0xb8be1a37U:0x6e78f897U)) return Q9_SD_RESPONSE;
+    if(n!=(r4?Q9_43456_FW_SIZE:419798U) || q9_crc32(fw,n)!=(r4?0xb8be1a37U:0x6e78f897U)) return Q9_SD_RESPONSE;
     while(n&3) fw[n++]=0;
     b->stage="board settings";
-    unsigned m=src->read(r4?"SYS/WIFI/brcmfmac43456-sdio.txt":
+    unsigned m=src->read(r4?Q9_43456_NV:
         "SYS/WIFI/brcmfmac43430-sdio.raspberrypi,model-zero-w.txt",nv,32768);
     b->detail=m;
-    if(m!=(r4?2053U:874U) || q9_crc32(nv,m)!=(r4?0xc7d8b27aU:0xb3eb4622U)) return Q9_SD_RESPONSE;
+    if(m!=(r4?Q9_43456_NV_SIZE:874U) || q9_crc32(nv,m)!=(r4?0xc7d8b27aU:0xb3eb4622U)) return Q9_SD_RESPONSE;
     m=brcm_nvram(nv,m,32768);
     if(!m) return Q9_SD_RESPONSE;
     b->stage="enumeration";
@@ -388,9 +390,9 @@ int brcm_control(struct brcm_boot *b,const struct q9_firmware_source *src)
     b->version[i]=0;
     if(!i) return Q9_SD_RESPONSE;
     b->stage="CLM file";
-    unsigned size=src->read(b->cr4?"SYS/WIFI/brcmfmac43456-sdio.clm_blob":"SYS/WIFI/brcmfmac43430-sdio.clm_blob",src->scratch,src->capacity);
+    unsigned size=src->read(b->cr4?Q9_43456_CLM:"SYS/WIFI/brcmfmac43430-sdio.clm_blob",src->scratch,src->capacity);
     b->detail=size;
-    if(size!=(b->cr4?7163U:4733U) || q9_crc32(src->scratch,size)!=(b->cr4?0x7ae72ab7U:0x42c0c073U)) return Q9_SD_RESPONSE;
+    if(size!=(b->cr4?Q9_43456_CLM_SIZE:4733U) || q9_crc32(src->scratch,size)!=(b->cr4?0x7ae72ab7U:0x42c0c073U)) return Q9_SD_RESPONSE;
     b->stage="CLM upload";
     for(unsigned at=0;at<size;) {
         unsigned n=size-at;
@@ -663,8 +665,19 @@ static int associate(struct brcm_boot *b,uint8_t *p,struct q9_wifi_join *j)
 
 int brcm_join(struct brcm_boot *b,struct q9_wifi_join *j)
 {
+    return brcm_join_profile(b,j,NULL);
+}
+
+int brcm_join_profile(struct brcm_boot *b,struct q9_wifi_join *j,uint8_t *profile)
+{
     uint8_t frame[FRAME_MAX]={0};
     int rc=associate(b,frame,j);
+    if(!rc && profile) {
+#ifdef Q9_HOST_WPA
+        if(!b->supplicant || !q9_profile_pack(profile,j->ssid,j->ssid_len,b->supplicant->pmk))
+#endif
+            rc=Q9_SD_UNSUPPORTED;
+    }
     q9_clear_private(frame,sizeof frame);
     q9_clear_private(j,sizeof *j);
 #ifdef Q9_HOST_WPA

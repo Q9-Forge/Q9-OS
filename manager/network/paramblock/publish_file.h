@@ -17,7 +17,7 @@ static int read_installed(const char *path)
     int ok=!q9_getstat(fd,Q9A_SS_SIZE,&size) && size && size<=sizeof verify_buffer;
     while(ok && done<size) {
         unsigned n=size-done;
-        if(n>16384) n=16384;
+        if(n>4096) n=4096;
         ok=q9_read(fd,verify_buffer+done,n)==(int)n;
         done+=n;
     }

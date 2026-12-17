@@ -12,3 +12,13 @@
 #define NO_WOLFSSH_DH
 #define NO_ASN_TIME
 #define WOLFSSL_WOLFSSH
+#ifdef Q9_NATIVE_SSH
+#define WOLFSSL_NO_ASSERT_H
+#define SIZEOF_LONG __SIZEOF_LONG__
+#define WOLFSSL_NO_SOCK
+#define NO_STDIO_FILESYSTEM
+#define NO_CRYPT_BENCHMARK
+#define WOLFSSL_USER_LOG
+char *strtok_r(char *, const char *, char **);
+int strcasecmp(const char *, const char *);
+#endif

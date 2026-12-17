@@ -2,12 +2,31 @@
  * Only the manager copies jobs into resident storage. No user pointers. */
 #include "q9filejob.h"
 #include "q9errno.h"
+#include "q9wifi_profile.h"
+#include "q9wifi_files.h"
 #include "../common/socket.h"
 #include <string.h>
 extern int netip_entry(void *,unsigned,struct q9_net_link *,struct q9_net_job *);
 static struct q9_net_link link;
 static struct q9_net_job job;
 static unsigned online,owner,serial,phase,started,last_poll;
+static struct q9_local_manager_config manager;
+static unsigned local_path(unsigned fd)
+{
+    return manager.resolve?manager.resolve(manager.context,fd):0;
+}
+static int sock_request(struct q9_net_job *r,void *param)
+{
+    /* Payload size and direction have already been checked at the job boundary. */
+    if(param) return 0;
+    if(!online || !r) return -Q9_ERR_NOTRDY;
+    if((r->op==NET_BIND || r->op==Q9_CONN_OPEN) && r->rtt) return -Q9_ERR_PARAM;
+    r->ticket=++serial;
+    if(netip_entry(NULL,Q9_NET_PATH_ABI,NULL,r)) return -Q9_ERR_NOTRDY;
+    return (int32_t)r->address;
+}
+#include "../common/socket_path.h"
+static struct socket_state sockets[32];
 static uint32_t millis(void)
 {
     return (uint32_t)q9a_driver_call(&link.dev,Q9D_MILLIS,0,0);
@@ -54,9 +73,41 @@ static int request(struct q9a_rfm_job *j)
     started=millis();
     return sizeof job;
 }
+static void close_path(unsigned path)
+{
+    socket_close(&sockets[path],path+1);
+    if(owner==path+1) owner=0;
+}
 static int operation(struct q9a_rfm_job *j)
 {
+    if(j->operation==Q9R_CLOSE_MASK) {
+        for(unsigned i=0;i<32;i++) if(j->value&(1U<<i)) close_path(i);
+        return 0;
+    }
     if(j->path>=32) return -Q9_ERR_PARAM;
+    struct socket_state *p=&sockets[j->path];
+    unsigned id=j->path+1;
+    if(j->operation==Q9R_STATUS || j->operation==Q9R_SETSTAT) {
+        /* IOMAN supplies the input size in value. Return zero on success. */
+        j->value=0;
+        if(j->argument==Q9_SS_WIFI_CHUNK && j->operation==Q9R_SETSTAT) {
+            if(!j->data || j->data_size!=sizeof(struct q9_wifi_chunk) || p->type || online)
+                return -Q9_ERR_PARAM;
+            return q9a_driver_call(&link.dev,Q9D_WRITE_RECORD,(uintptr_t)j->data,j->data_size)?-Q9_ERR_NOTRDY:0;
+        }
+        if(j->argument==Q9_SS_WIFI_PROFILE) {
+            if(!j->data || j->data_size!=Q9_PROFILE_SIZE || p->type || owner) return -Q9_ERR_PARAM;
+            unsigned op=j->operation==Q9R_STATUS?Q9D_STATUS:Q9D_CONTROL;
+            return q9a_driver_call(&link.dev,op,(uintptr_t)j->data,j->data_size)?-Q9_ERR_NOTRDY:0;
+        }
+        if(!j->data || j->data_size!=q9_sock_size(j->argument)) return -Q9_ERR_PARAM;
+        if(owner==id) return -Q9_ERR_EVBUSY;
+        return -(int)socket_stat(p,id,j->operation==Q9R_STATUS,j->argument,j->data);
+    }
+    if(p->type && (j->operation==Q9R_WRITE || j->operation==Q9R_READ)) {
+        if(j->data_size && !j->data) return -Q9_ERR_PARAM;
+        return socket_io(p,id,j->operation==Q9R_WRITE,j->data,j->data_size);
+    }
     switch(j->operation) {
     case Q9R_OPEN:
         if(j->mode!=3) return -Q9_ERR_BMODE;
@@ -64,14 +115,14 @@ static int operation(struct q9a_rfm_job *j)
         for(unsigned i=1;i<j->name_size;i++) if(j->name[i]=='/') return -Q9_ERR_BPNAM;
         return 0;
     case Q9R_CLOSE:
-        if(owner==j->path+1) owner=0;
+        close_path(j->path);
         return 0;
     case Q9R_WRITE:return request(j);
     case Q9R_READ: {
         if(j->data_size!=sizeof job || !j->data || owner!=j->path+1) return -Q9_ERR_PARAM;
         poll_service();
         struct q9_net_job reply=job;
-        reply.ticket=serial;reply.owner=phase;
+        reply.owner=phase;
         memcpy(j->data,&reply,sizeof reply);
         if(phase!=Q9_PING_PENDING) owner=0;
         return sizeof reply;
@@ -85,6 +136,7 @@ int64_t q9a_driver_dispatch(void *state,uint64_t op,uintptr_t a,uintptr_t n)
     if(op==Q9D_START && a && n==sizeof(struct q9_local_manager_config)) {
         const struct q9_local_manager_config *config=(void *)a;
         if(config->abi!=Q9_LOCAL_MANAGER_ABI || !config->driver.entry) return -1;
+        manager=*config;
         link.dev=config->driver;link.millis=millis;
         return 0;
     }

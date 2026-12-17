@@ -42,6 +42,21 @@ class UpdateTests(unittest.TestCase):
                         q9ssh.locate(sock,local,1)
                 sock.sendto.assert_called_once_with(b'Q9SSH?01'+nonce, ('255.255.255.255',2222))
 
+    def test_select_enrolled_device(self):
+        local = q9ssh.ipaddress.IPv4Interface('192.0.2.1/24')
+        peer = ('192.0.2.2', 2222)
+        nonce, public = bytes(range(16)), b'test public key'
+        tag = q9ssh.hashlib.sha256(nonce + public).digest()[:16]
+        response = b'Q9SSH!02' + nonce + tag
+        with patch.object(q9ssh.secrets, 'token_bytes', return_value=nonce), \
+             patch.object(q9ssh.select, 'select', side_effect=[([1],[],[]), ([],[],[])]), \
+             patch.object(q9ssh.socket, 'socket') as sock:
+            sock.recvfrom.return_value = response, peer
+            self.assertEqual(str(q9ssh.locate(sock, local, 1, public)), peer[0])
+            sock.sendto.assert_called_once_with(b'Q9SSH?02'+nonce+tag, ('255.255.255.255',2222))
+        self.assertIsNone(q9ssh.candidate(response, peer, nonce+bytes(16), local))
+        self.assertIsNone(q9ssh.candidate(b'Q9SSH!01'+nonce, peer, nonce+tag, local))
+
     def test_file_copy(self):
         address, identity = '192.0.2.1', Path('key')
         remote = '/dd/scripts/demo'

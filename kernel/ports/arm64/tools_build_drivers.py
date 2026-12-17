@@ -69,6 +69,9 @@ groups={
  'usbdev':[bcm/'device.c',repo/'kernel/core/q9k_memmove.c',*[tiny/'src'/p for p in (bcm/'sources.txt').read_text().split()],common]
 }
 if os.environ.get('Q9A_WIFI_PROBE')=='1':
+    groups['rawfm']=[repo/'manager/raw/native.c']
+    groups['pkdvr']=[repo/'manager/pkman/native/device.c',common]
+    groups['bcmrng']=[repo/'driver/scf/bcmrng/native.c']
     net=repo/'manager/network'
     groups['wifipi'].append(wireless/'trial.c')
     groups['netip']=[net/'native/path.c',common]+[net/'common'/f for f in ('module.c','service.c','tcp.c','route.c','dns.c')]
@@ -97,6 +100,6 @@ for name,sources in groups.items():
     rows=subprocess.check_output(['llvm-nm','-n',str(elf)],text=True).splitlines()
     symbols={r.split()[2]:int(r.split()[0],16) for r in rows if len(r.split())==3}
     packed=bytearray(build_shared(elf.read_bytes(),symbols['q9a_module_name'],stack_size=0))
-    struct.pack_into('<HH',packed,0x12,0xd01 if name in ('fatfm','sndfm','netip') else 0xe01,0xa000)
+    struct.pack_into('<HH',packed,0x12,0xd01 if name in ('fatfm','sndfm','netip','rawfm') else 0xe01,0xa000)
     (out/'modules'/(name+'.mod')).write_bytes(seal(packed))
     print(f'Built {name}.mod: {len(packed)} bytes, {struct.unpack_from("<I",packed,0x2c)[0]} bytes private state')

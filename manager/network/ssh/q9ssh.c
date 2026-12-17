@@ -3,6 +3,10 @@
 #include <wolfssl/wolfcrypt/hash.h>
 #include "q9socket.h"
 #include "q9pty.h"
+#ifdef Q9_NATIVE_SSH
+#include "abi.h"
+extern int q9_is_system_user(void);
+#endif
 #include "../paramblock/net_install.h"
 #include "../paramblock/startup_line.h"
 
@@ -47,7 +51,7 @@ static int digest(const char *path,char hex[65])
     if(!rc) {
         rc=q9_getstat(fd,Q9A_SS_SIZE,&left);
         while(!rc && left) {
-            unsigned n=left>16384?16384:left;
+            unsigned n=left>4096?4096:left;
             rc=q9_read(fd,verify_buffer,n)!=(int)n || wc_Sha256Update(&sha,verify_buffer,n);
             left-=n;
         }
@@ -151,7 +155,7 @@ static int file_read(unsigned offset,byte *data,unsigned n)
 {
     if(offset!=file.offset && q9_seek(file.fd,offset)) return -1;
     while(n) {
-        unsigned chunk=n>16384?16384:n;
+        unsigned chunk=n>4096?4096:n;
         if(q9_read(file.fd,data,chunk)!=(int)chunk) return -1;
         data+=chunk;offset+=chunk;n-=chunk;
     }
@@ -161,7 +165,7 @@ static int file_read(unsigned offset,byte *data,unsigned n)
 static int file_write(const byte *data,unsigned n)
 {
     while(n) {
-        unsigned chunk=n>16384?16384:n;
+        unsigned chunk=n>4096?4096:n;
         if(q9_write(file.fd,data,chunk)!=(int)chunk) return -1;
         data+=chunk;file.offset+=chunk;n-=chunk;
     }
@@ -196,7 +200,7 @@ static int file_finish(int publish)
         if(file.hashes && (digest(file.stage,hex) || !equal(hex,file.hashes+64,64))) goto discard;
         if(q9_streq(file.parent,"/dd/cmds") &&
            (!size || size>sizeof verify_buffer || read_installed(file.stage)!=(int)size ||
-            q9_boot_module(verify_buffer,size,Q9X_MODULE_SYNC)!=size ||
+            q9_boot_module(verify_buffer,size,Q9A_MODULE_SYNC)!=size ||
             !named(verify_buffer,size,file.leaf,0x101))) goto discard;
         int dir=q9_open(file.parent,Q9_READ|Q9_DIR);
         if(dir>=0) {
@@ -361,8 +365,17 @@ static void discover(int *path)
     int rc=q9_getstat(*path,Q9_SS_RECVFROM,&packet);
     if(rc==-Q9_ERR_EAGAIN) return;
     if(rc<0) { q9_close(*path);*path=-1;return; }
-    if(q9_be_get(packet.length,2)!=24 || q9_be_get(packet.port,2)<1024 ||
-       !equal(packet.data,"Q9SSH?01",8)) return;
+    if(q9_be_get(packet.port,2)<1024) return;
+    unsigned len=q9_be_get(packet.length,2);
+    if(len==40 && equal(packet.data,"Q9SSH?02",8)) {
+        /* Select by public identity without broadcasting a stable identifier.
+         * Only the SSH handshake authenticates the peer. */
+        static byte material[16+512];
+        byte hash[32];
+        int n=load("/dd/SYS/sshuser.bin",material+16,512);
+        memcpy(material,packet.data+8,16);
+        if(!n || wc_Sha256Hash(material,n+16,hash) || !equal(hash,packet.data+24,16)) return;
+    } else if(len!=24 || !equal(packet.data,"Q9SSH?01",8)) return;
     packet.data[5]='!';
     q9_setstat(*path,Q9_SS_SENDTO,&packet);
 }
@@ -449,6 +462,16 @@ static int run(const char *arg,unsigned n)
 }
 
 #include "../common/entropy.h"
+#ifdef Q9_NATIVE_SSH
+int32_t q9_main_native(const char *arg,uint32_t n)
+{
+    if(!q9_is_system_user()) return Q9_ERR_PERMIT;
+    while(n && (!arg[n-1] || arg[n-1]=='\r' || arg[n-1]==' ')) n--;
+    if(n==6 && equal(arg,"enable",6)) return startup(1);
+    if(n==7 && equal(arg,"disable",7)) return startup(0);
+    return run(arg,n);
+}
+#else
 int32_t q9_main(void *state,const Q9X_ForkParam *fp)
 {
     (void)state;
@@ -468,3 +491,4 @@ int32_t q9_main(void *state,const Q9X_ForkParam *fp)
     if(driver) q9_unlink(driver);
     return result;
 }
+#endif

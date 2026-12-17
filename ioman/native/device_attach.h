@@ -41,6 +41,16 @@ static int console_available(void *context,const char *name)
 }
 /* A local file manager consumes the same owned path jobs as the remote
  * backend. Its gate restores x28 around every call into private module data. */
+static unsigned local_resolve(void *ctx,unsigned fd)
+{
+    struct remote_device *r=ctx;
+    struct state *s=r->owner;
+    if(!s->caller || fd>=32) return 0;
+    unsigned id=s->caller->paths[fd];
+    if(!id || id>s->manager.capacity || !s->references[id]) return 0;
+    const Q9IOMAN_Path *p=&s->paths[id-1];
+    return p->backend==&r->backend ? p->backend_path+1U : 0;
+}
 static void local_submit(void *ctx,struct q9a_rfm_job *job)
 {
     if(q9a_driver_call(ctx,Q9D_FILE_JOB,(uintptr_t)job,sizeof(*job))) {
@@ -89,7 +99,7 @@ static int attach_local(struct state *s,const char *name,
     memcpy(r->name,start.device,sizeof(r->name));
     if(q9ioman_register_backend(&s->manager,r->name,&r->backend,r)) return -1;
     struct q9a_native_allocation storage={0};
-    struct q9_local_manager_config local={Q9_LOCAL_MANAGER_ABI,start.block};
+    struct q9_local_manager_config local={Q9_LOCAL_MANAGER_ABI,start.block,r,local_resolve};
     int volume=config->partition!=0;
     if(deps->instantiate(deps->module_context,manager,0,&storage) ||
        q9a_driver_call(&storage.instance,Q9D_START,volume?(uintptr_t)&start:(uintptr_t)&local,

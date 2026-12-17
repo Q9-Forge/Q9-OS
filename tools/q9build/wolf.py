@@ -20,3 +20,12 @@ def checkout(path, name='wolfssl'):
 def wpa_sources(path):
     base = checkout(path) / 'wolfcrypt/src'
     return [base / (name + '.c') for name in ('sha', 'hmac', 'aes', 'pwdbased', 'hash', 'wc_port')]
+
+
+def ssh_sources(ssl, ssh):
+    crypto = checkout(ssl) / 'wolfcrypt/src'
+    server = checkout(ssh, 'wolfssh') / 'src'
+    return [directory / (name + '.c') for directory, names in (
+        (server, 'ssh internal io port log ossh'),
+        (crypto, 'aes asn ecc hash hmac memory coding signature random sha256 sha512 sp_int wc_port wolfmath wc_encrypt error'),
+    ) for name in names.split()]

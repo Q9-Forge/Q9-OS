@@ -15,6 +15,12 @@ struct q9_socket_info {
     uint8_t gateway[4],mask[4],mtu[2],value[4],reserved[2];
 };
 _Static_assert(sizeof(struct q9_socket_info)==32,"socket status layout");
+static inline unsigned q9_sock_size(unsigned code)
+{
+    if(code<Q9_SS_SOCKET || code>Q9_SS_TCPSTATS) return 0;
+    return code==Q9_SS_SENDTO || code==Q9_SS_RECVFROM ?
+        sizeof(struct q9_datagram) : sizeof(struct q9_socket_info);
+}
 /* Same validated GetStat footprint as IFINFO. Counters wrap modulo 2^32. */
 struct q9_socket_stats {
     uint8_t version,streams,datagrams,linger;

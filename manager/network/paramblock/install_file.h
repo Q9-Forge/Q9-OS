@@ -30,7 +30,7 @@ static int stage_file(const char *path,const uint8_t *src,unsigned size)
     if(fd<0) return -fd;
     int ok=1;
     while(size) {
-        unsigned n=size>16384?16384:size;
+        unsigned n=size>4096?4096:size;
         if(q9_write(fd,src,n)!=(int)n) { ok=0;break; }
         src+=n;
         size-=n;

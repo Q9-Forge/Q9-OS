@@ -1,5 +1,116 @@
 #include "q9query_wait.h"
 #include "../common/socket.h"
+#include "q9socket.h"
+#include "q9io_abi.h"
+#include "q9wifi_profile.h"
+#include "q9wifi_files.h"
+
+static int read_profile(uint8_t *record)
+{
+    int file=q9_open(Q9_WIFI_NATIVE_PATH,Q9_READ);
+    if(file<0) return file;
+    int n=q9_read(file,record,Q9_PROFILE_SIZE+1);
+    int rc=q9_close(file);
+    return n==Q9_PROFILE_SIZE?rc:-Q9_ERR_PARAM;
+}
+
+static int send_firmware(int fd,const char *name,unsigned size,unsigned offset)
+{
+    int file=q9_open(name,Q9_READ);
+    if(file<0) return file;
+    unsigned actual=0;
+    int rc=q9_getstat(file,Q9A_SS_SIZE,&actual);
+    if(!rc && actual!=size) rc=-Q9_ERR_PARAM;
+    struct q9_wifi_chunk chunk={0};
+    while(!rc && size) {
+        unsigned n=size>sizeof chunk.bytes?sizeof chunk.bytes:size;
+        chunk.offset=offset;chunk.length=n;
+        if(q9_read(file,chunk.bytes,n)!=(int)n) rc=-Q9_ERR_NOTRDY;
+        else rc=q9_setstat(fd,Q9_SS_WIFI_CHUNK,&chunk);
+        offset+=n;size-=n;
+    }
+    int closed=q9_close(file);
+    return rc?rc:closed;
+}
+static int wifi_join(int fd,int save,int automatic)
+{
+    uint8_t record[Q9_PROFILE_SIZE+1]={0},check[Q9_PROFILE_SIZE+1]={0};
+    int rc=read_profile(record);
+    if(rc==-Q9_ERR_PNNF && !save && !automatic) {
+        rc=q9_power(6);
+        goto done;
+    }
+    if(save && !rc) { rc=-Q9_ERR_CEF;goto done; }
+    if(rc && !(save && rc==-Q9_ERR_PNNF)) goto done;
+    if(automatic) {
+        rc=send_firmware(fd,"/dd/" Q9_43456_FW,Q9_43456_FW_SIZE,0);
+        if(!rc) rc=send_firmware(fd,"/dd/" Q9_43456_NV,Q9_43456_NV_SIZE,Q9_43456_FW_SIZE);
+        if(!rc) rc=send_firmware(fd,"/dd/" Q9_43456_CLM,Q9_43456_CLM_SIZE,Q9_43456_FW_SIZE+Q9_43456_NV_SIZE);
+    } else rc=q9_power(7);
+    if(rc) goto done;
+    if(!save) {
+        rc=q9_setstat(fd,Q9_SS_WIFI_PROFILE,record);
+        goto done;
+    }
+    rc=q9_getstat(fd,Q9_SS_WIFI_PROFILE,record);
+    if(rc<0) goto done;
+    int file=q9_create(Q9_WIFI_NATIVE_PATH,Q9_WRITE|Q9A_MODE_EXCL,3);
+    if(file<0) { rc=file;goto done; }
+    int n=q9_write(file,record,Q9_PROFILE_SIZE);
+    rc=q9_close(file);
+    if(n!=Q9_PROFILE_SIZE || rc || read_profile(check)) { rc=-Q9_ERR_NOTRDY;goto done; }
+    unsigned diff=0;
+    for(unsigned i=0;i<Q9_PROFILE_SIZE;i++) diff|=check[i]^record[i];
+    if(diff) { rc=-Q9_ERR_NOTRDY;goto done; }
+    q9_putln(1,"Wi-Fi profile saved and verified");
+done:
+    q9_clear_private(record,sizeof record);
+    q9_clear_private(check,sizeof check);
+    return rc;
+}
+
+/* Exercise the public socket path. Only the HTTP status prefix is inspected. */
+static int check_http(int fd,uint32_t address,const char *host,unsigned n)
+{
+    char request[340]="HEAD / HTTP/1.0\r\nHost: ";
+    const char tail[]="\r\nConnection: close\r\n\r\n";
+    unsigned len=q9_strlen(request),sent=0,used=0;
+    for(unsigned i=0;i<n;i++) {
+        if(host[i]<33 || host[i]>126) return Q9_ERR_PARAM;
+        request[len++]=host[i];
+    }
+    for(unsigned i=0;i<sizeof tail-1;i++) request[len++]=tail[i];
+    int rc=q9_connect(fd,address,80);
+    if(rc<0) return -rc;
+    char response[13];
+    for(unsigned i=0;i<1500;i++) {
+        struct q9_socket_info status;
+        rc=q9_getstat(fd,Q9_SS_POLL,&status);
+        if(rc<0) return -rc;
+        if(status.flags&Q9_SOCK_ERROR) break;
+        if(sent<len && (status.flags&Q9_SOCK_WRITABLE)) {
+            rc=q9_write(fd,request+sent,len-sent);
+            if(rc<0 && rc!=-Q9_ERR_EAGAIN) return -rc;
+            if(rc>0) sent+=rc;
+        }
+        if(status.flags&Q9_SOCK_READABLE) {
+            rc=q9_read(fd,response+used,sizeof response-used);
+            if(rc<0 && rc!=-Q9_ERR_EAGAIN) return -rc;
+            if(rc>0) used+=rc;
+            if(used==sizeof response) {
+                const char prefix[]="HTTP/1.";
+                for(unsigned k=0;k<7;k++) if(response[k]!=prefix[k]) return Q9_ERR_NOTRDY;
+                if((response[7]!='0' && response[7]!='1') || response[8]!=' ' ||
+                   response[9]<'1' || response[9]>'5' || response[12]!=' ') return Q9_ERR_NOTRDY;
+                for(unsigned k=10;k<12;k++) if(response[k]<'0' || response[k]>'9') return Q9_ERR_NOTRDY;
+                q9_putln(1,"TCP HTTP reply verified");
+                return 0;
+            }
+        }
+        if(q9_sleep(2)<0) break;
+    }
+    return Q9_ERR_NOTRDY;
+}
 static int query(int fd,struct q9_net_job *j)
 {
     int n=q9_write(fd,j,sizeof *j);
@@ -17,11 +128,28 @@ static int run(int fd,const char *args,unsigned n)
     struct q9_net_job j={0};
     while(n && (!args[n-1] || args[n-1]==13 || args[n-1]==' ')) n--;
     if(Q9A_COMMAND==-31 || Q9A_COMMAND==-32) {
-        if(n) return Q9_ERR_PARAM;
-        int rc=q9_power(Q9A_COMMAND==-31?5:6);
+        int automatic=Q9A_COMMAND==-32 && n==4 && args[0]=='a' && args[1]=='u' &&
+                      args[2]=='t' && args[3]=='o';
+        if(n && !automatic && (Q9A_COMMAND==-31 || n!=4 || args[0]!='s' || args[1]!='a' ||
+                 args[2]!='v' || args[3]!='e')) return Q9_ERR_PARAM;
+        int rc=Q9A_COMMAND==-31?q9_power(5):wifi_join(fd,n!=0 && !automatic,automatic);
         if(rc || Q9A_COMMAND==-31) return rc<0?-rc:rc;
+        n=0;
     }
     if(Q9A_COMMAND==-34) {
+        if(n==2 && args[0]=='-' && args[1]=='i') {
+            j.op=NET_IFINFO;
+            int rc=query(fd,&j);
+            if(rc) return rc;
+            const struct q9_socket_info *s=(void *)j.bytes;
+            q9_puts(1,"IPv4 ");
+            for(unsigned i=0;i<4;i++) {
+                if(i) q9_puts(1,".");
+                q9_putu32(1,s->address[i]);
+            }
+            q9_putln(1,"");
+            return 0;
+        }
         if(n && (n!=2 || args[0]!='-' || args[1]!='s')) return Q9_ERR_PARAM;
         j.op=NET_STATS;
         int rc=query(fd,&j);
@@ -40,8 +168,16 @@ static int run(int fd,const char *args,unsigned n)
         int rc=query(fd,&j);
         if(rc) { q9_putln(2,"Host lookup failed");return rc; }
         if(Q9A_COMMAND==-35) { q9_putln(1,"DNS lookup succeeded");return 0; }
+        if(Q9A_COMMAND==-39) {
+            int stream=q9_socket(Q9_SOCK_STREAM);
+            if(stream<0) { q9_putln(2,"Socket open failed");return -stream; }
+            rc=check_http(stream,j.address,args,n);
+            q9_close(stream);
+            if(rc) q9_putln(2,"TCP check failed");
+            return rc;
+        }
         j.op=Q9_ECHO_HOST;
-    } else if(Q9A_COMMAND==-35) return Q9_ERR_PARAM;
+    } else if(Q9A_COMMAND==-35 || Q9A_COMMAND==-39) return Q9_ERR_PARAM;
     else j.op=Q9_GATEWAY;
     int rc=query(fd,&j);
     if(rc) { q9_putln(2,"Network unavailable or echo timed out");return rc; }

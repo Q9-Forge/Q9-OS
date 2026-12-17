@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Use pinned OpenSSH for a Q9 shell, sequential updates or a remote reboot."""
 import argparse
+import base64
 import hashlib
 import tempfile
 import re
@@ -19,7 +20,8 @@ import tty
 
 
 def candidate(data, sender, nonce, local):
-    if sender[1] != 2222 or data != b'Q9SSH!01' + nonce:
+    version = b'02' if len(nonce) == 32 else b'01'
+    if sender[1] != 2222 or data != b'Q9SSH!' + version + nonce:
         return None
     ip = ipaddress.IPv4Address(sender[0])
     net = local.network
@@ -28,17 +30,20 @@ def candidate(data, sender, nonce, local):
     return ip
 
 
-def locate(sock, local, timeout):
+def locate(sock, local, timeout, public=None):
     nonce = secrets.token_bytes(16)
+    if public:
+        nonce += hashlib.sha256(nonce + public).digest()[:16]
+    request = (b'Q9SSH?02' if public else b'Q9SSH?01') + nonce
     until = time.monotonic() + timeout
     found = set()
     while time.monotonic() < until:
-        sock.sendto(b'Q9SSH?01' + nonce, ('255.255.255.255', 2222))
+        sock.sendto(request, ('255.255.255.255', 2222))
         end = min(until, time.monotonic() + 1)
         while (wait := end - time.monotonic()) > 0:
             if not select.select([sock], [], [], wait)[0]:
                 break
-            data, sender = sock.recvfrom(25)
+            data, sender = sock.recvfrom(len(request)+1)
             ip = candidate(data, sender, nonce, local)
             if ip is not None:
                 found.add(ip)
@@ -49,7 +54,7 @@ def locate(sock, local, timeout):
     raise TimeoutError('No Q9 SSH reply')
 
 
-def discover(interface, timeout=8):
+def discover(interface, timeout=8, identity=None):
     # Constrain discovery to one explicitly selected Mac interface.
     from netcheck_peer import bind_interface
     index = socket.if_nametoindex(interface)
@@ -69,7 +74,13 @@ def discover(interface, timeout=8):
         bind_interface(sock, interface)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         sock.bind((str(local.ip), 0))
-        return locate(sock, local, timeout)
+        public = None
+        if identity and Path(identity).name == 'q9-pi400':
+            fields = Path(str(identity)+'.pub').read_bytes().split()
+            if len(fields) < 2:
+                raise ValueError('Missing public identity')
+            public = base64.b64decode(fields[1], validate=True)
+        return locate(sock, local, timeout, public)
 
 
 def command(address, identity, upload=None, remote=None, download=False):
@@ -77,7 +88,7 @@ def command(address, identity, upload=None, remote=None, download=False):
     options = ['-F', '/dev/null', '-i', str(identity),
                '-o', 'IdentitiesOnly=yes', '-o', 'IdentityAgent=none',
                '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'Port=2222',
-               '-o', 'StrictHostKeyChecking=yes', '-o', 'HostKeyAlias=q9-zero',
+               '-o', 'StrictHostKeyChecking=yes', '-o', 'HostKeyAlias=' + ('q9-pi400' if Path(identity).name == 'q9-pi400' else 'q9-zero'),
                '-o', 'GlobalKnownHostsFile=/dev/null',
                '-o', 'UserKnownHostsFile=' + str(identity) + '.known_hosts',
                '-o', 'KexAlgorithms=ecdh-sha2-nistp256',
@@ -231,7 +242,7 @@ def synchronize(address, identity, pairs, restart=False, interface=None, dry_run
     while time.monotonic() < deadline:
         try:
             if interface:
-                address = discover(interface, timeout=4)
+                address = discover(interface, timeout=4, identity=identity)
             cmd = command(address, identity)
             if not authenticated_prompt(cmd):
                 for remote, desired in pending + [(r, d) for r, _, d, _ in plan]:
@@ -283,9 +294,9 @@ def main():
         parser.error('Use a local terminal')
     try:
         if args.discover:
-            address = discover(args.discover)
+            address = discover(args.discover, identity=args.identity)
         else:
-            address = ipaddress.IPv4Address(getpass.getpass('Zero IPv4 address (hidden): '))
+            address = ipaddress.IPv4Address(getpass.getpass('Q9 IPv4 address (hidden): '))
     except (ValueError, OSError, subprocess.CalledProcessError):
         parser.error('Expected a single local Q9 SSH reply' if args.discover else 'Expected an IPv4 address')
     if args.execute:

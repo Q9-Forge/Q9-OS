@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 from zipfile import ZipFile
 
-from distribution import ROOT, PC_ONLY, PC_STARTUP, PC_FILES, commands, desktop, manifest
+from distribution import NETWORK_COMMANDS, ROOT, PC_ONLY, PC_STARTUP, PC_FILES, commands, desktop, manifest
 
 sys.path.insert(0, str(ROOT/'tools'))
 from q9_commands import commands as catalog, programs
@@ -50,6 +50,8 @@ def verify(target, entries, *, collection=False, options=(), selected=None):
     for path in files:
         check_path(path)
     names = set(commands(catalog(native=pi), extra=PI_EXTRAS if pi else PC_ONLY))
+    if pi and any('CMDS/'+name in files for name in NETWORK_COMMANDS):
+        names.update(NETWORK_COMMANDS)
     expected = desktop(names, after=b'' if pi else PC_STARTUP)
     boot = {'q9boot'}
     if pi:

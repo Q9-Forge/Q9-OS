@@ -71,8 +71,8 @@ int64_t q9a_driver_dispatch(void *data,uint64_t op,uintptr_t a,uintptr_t b)
         if(a==2) return q9_pi_update();
         if(a==3) return q9_pi_usb_status();
 #ifdef Q9A_WIFI_PROBE
-        if(a==5 || a==6) {
-            return q9_pi_radio_trial(&config,a==6);
+        if(a>=5 && a<=7) {
+            return q9_pi_radio_trial(&config,a-5);
         }
 #endif
     }

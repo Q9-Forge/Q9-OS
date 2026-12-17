@@ -5,7 +5,7 @@ import sys
 import subprocess as sp
 from program_builder import ProgramBuilder, here, root, package, ARM32_MODULE_SYNC, check_command
 
-from q9build.wolf import checkout
+from q9build.wolf import ssh_sources
 
 parser=argparse.ArgumentParser()
 for item in ('wolfssl','wolfssh','tools','out'):
@@ -13,8 +13,6 @@ for item in ('wolfssl','wolfssh','tools','out'):
 parser.add_argument('--test',action='store_true')
 args=parser.parse_args()
 ssl,ssh,tools,out=(p.resolve() for p in (args.wolfssl,args.wolfssh,args.tools,args.out))
-checkout(ssl)
-checkout(ssh,'wolfssh')
 builder=ProgramBuilder(out,tools)
 src=root/'manager/network/ssh'
 # Keep the freestanding ARM C headers ahead of any Q9-Tools libc shims
@@ -24,9 +22,7 @@ library=['-DWOLFSSL_USER_SETTINGS',f'-I{src}',f'-I{ssl}',f'-I{ssh}']
 flags+=['-DQ9_RNG_DRIVER="bcmrng"',*library,
         f'-I{root}/include',f'-I{root}/lib/q9rt',f'-I{root}/kernel/paramblock',f'-I{root}/kernel/core']
 files=[src/'session.c',src/'q9ssh.c']
-for directory,names in [(ssh/'src','ssh internal io port log ossh'),
-    (ssl/'wolfcrypt/src','aes asn ecc hash hmac memory coding signature random sha256 sha512 sp_int wc_port wolfmath wc_encrypt error')]:
-    files.extend(directory/(name+'.c') for name in names.split())
+files.extend(ssh_sources(ssl,ssh))
 elf=out/'q9ssh.elf'
 sp.run([builder.cc,*flags,'-Wl,--gc-sections,--emit-relocs,--defsym=state_size=16384',
         '-T',here/'module.ld',builder.start,*files,builder.rt,builder.low,'-lgcc','-o',elf],check=True)
