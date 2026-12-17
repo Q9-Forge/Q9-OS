@@ -5,7 +5,7 @@
 *               trap dispatcher, service entries (register interface to the C parts), exception
 *               and interrupt handlers, scheduler switch, diagnosis output and test processes.
 * Owner:        cla / afoe
-* Version:      0.19
+* Version:      0.20
 *
 * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 *
@@ -24,6 +24,7 @@
 * 26-11-27| 0.17| Programs in user mode: USP saved/loaded at every switch (P$usp)          | cla
 * 26-11-27| 0.18| Exception in a program without handler ends the process (100 + vector)  | cla
 * 26-11-28| 0.19| Descriptor size from D_ProcSz; warning for a too small init stack size   | cla
+* 26-12-17| 0.20| Q$Link: register image at A5 accepted up to the total RAM (was 16 MB)    | cla
 *---------+-----+--------------------------------------------------------------------------+------
 *
 * Registers at entry (set by the boot ROM): D0 total RAM size, D1 CPU type, D3 boot flags,
@@ -3450,8 +3451,9 @@ Q9M_SysFLink:
 * Register image of the caller: only a direct call through the system table (Q9M_InTrapPath = 0;
 * the I/O manager calls Q$Link that way) has its image at A5, often built much earlier by the
 * manager, which later reads $28(a5). A real TRAP #0 has a hardware frame and A5 is a normal
-* process register. A5 must also be plausible (even, above the vector table, below 16 MB) so a
-* caller without an image does not get foreign memory written. D7 is free here.
+* process register. A5 must also be plausible (even, above the vector table, below the total RAM
+* of the boot ROM) so a caller without an image does not get foreign memory written. D7 is free
+* here.
         tst.w   Q9M_InTrapPath
         bne     Q9M_SysFLink_NoFrame
         move.l  a5,d7
@@ -3459,7 +3461,7 @@ Q9M_SysFLink:
         bne     Q9M_SysFLink_NoFrame
         cmpi.l  #$00000400,d7
         bcs     Q9M_SysFLink_NoFrame
-        cmpi.l  #$01000000,d7
+        cmp.l   Q9_D_TotRam,d7                  * absolute $6C: total RAM
         bcc     Q9M_SysFLink_NoFrame
         move.l  a5,Q9M_LinkFrameScratch
         bra     Q9M_SysFLink_FrameDone

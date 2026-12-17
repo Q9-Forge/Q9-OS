@@ -6,7 +6,7 @@
 //               self-referencing queue (q9m68k_cinit.c); Q9M_ArenaInit enters the free RAM once
 //               its size is known.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -15,6 +15,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-25| 0.10| Initial version in Q9-OS                                                 | cla
+// 26-12-17| 0.11| Free list check: limit is the total RAM (Q9_D_TOTRAM), not 16 MB        | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // - The internal layout of the arena is not visible to any module; only the results of
@@ -122,11 +123,13 @@ void Q9M_ArenaInit(Q9_u32 freeBase, Q9_u32 freeSize)
 #if defined(Q9M_MEMTRACE_ARENA)
 // Free list check (development kernel with memory trace only). Runs at every allocation and
 // release, before the change, with interrupts locked. Every node must be 16-byte aligned, at
-// least 16 bytes long, inside 16 MB, and no two nodes may overlap. Odd sizes are allowed
+// least 16 bytes long, inside the RAM (total RAM of the boot ROM, Q9_D_TOTRAM; 16 MB if it is
+// not set), and no two nodes may overlap. Odd sizes are allowed
 // (Q$SRtMem sometimes returns unrounded sizes). On the first violation it prints
 // "M L r=<caller> a=<node> s=<size> e=<next>" and stops; the test timeout then triggers the
 // emulator dump. A damage thus shows at the first operation after it happened.
 #define Q9M_ARENA_AUDIT_MAX 256
+#define Q9M_ARENA_TOTRAM    0x006CUL   // Q9_D_TOTRAM (q9m68k_sysglob.h): total RAM of the boot ROM
 // No arrays on the stack: the kernel stack is small, and the compiler's stack check stops
 // silently on overflow.
 //-------------------------------------------------------------------------------------------------
@@ -139,14 +142,18 @@ static void Q9M_ArenaAudit(Q9_u32 where)
 {
     Q9_u32 node = Q9M_GetU32(Q9M_ARENA_HEAD);
     Q9_u32 count = 0, bad = 0, badNode = 0, badSize = 0, badNext = 0;
+    Q9_u32 ramTop = Q9M_GetU32(Q9M_ARENA_TOTRAM);
+
+    if (ramTop == 0)
+        ramTop = 0x1000000UL;
 
     while (node != 0 && count < Q9M_ARENA_AUDIT_MAX && !bad) {
         Q9_u32 size = Q9M_GetU32(node + sizeof(Q9_u32));
         Q9_u32 next = Q9M_GetU32(node);
         Q9_u32 other, steps = 0;
 
-        if ((node & 15UL) != 0 || size < 16UL || node + size > 0x1000000UL ||
-            (next != 0 && ((next & 15UL) != 0 || next >= 0x1000000UL))) {
+        if ((node & 15UL) != 0 || size < 16UL || node + size > ramTop ||
+            (next != 0 && ((next & 15UL) != 0 || next >= ramTop))) {
             bad = 1; badNode = node; badSize = size; badNext = next;
             break;
         }
