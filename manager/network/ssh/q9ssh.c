@@ -28,8 +28,13 @@ static int commit(const char *name,const byte *data,unsigned n)
     for(unsigned i=0;i<COUNT(targets);i++) {
         const struct destination *d=&targets[i];
         unsigned len=q9_strlen(name);
-        if(len==q9_strlen(d->leaf) && equal(name,d->leaf,len))
-            return install_target(d,data,n,q9_streq(name,"sntp"));
+        if(len==q9_strlen(d->leaf) && equal(name,d->leaf,len)) {
+            /* A network module may be supplied by q9boot with no SD copy.
+             * Permit a validated /dd/MODULES override to be created once. */
+            int create=q9_streq(name,"sntp") ||
+                       (q9_streq(d->dir,"/dd/MODULES") && d->type);
+            return install_target(d,data,n,create);
+        }
     }
     return -1;
 }

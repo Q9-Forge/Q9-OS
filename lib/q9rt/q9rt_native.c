@@ -103,7 +103,10 @@ int32_t q9_getopt(uint32_t path, char *buffer)
     struct q9a_scf_path_options options;
     struct result result=call4(Q9A_I_GETSTT,path,Q9A_SS_PATHOPT,
                                (uintptr_t)&options,sizeof(options));
-    if(result.value>=0 && buffer) memcpy(buffer,&options,sizeof options);
+    if(result.value>=0 && buffer) {
+        const uint8_t *source=(const uint8_t *)&options;
+        for(unsigned i=0;i<sizeof options;i++) buffer[i]=(char)source[i];
+    }
     return (int32_t)result.value;
 }
 int32_t q9_setopt(uint32_t path,char *buffer)

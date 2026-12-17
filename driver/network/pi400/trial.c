@@ -7,8 +7,8 @@
 #include "../../scf/bcmrng/rng200.h"
 #endif
 static struct q9a_driver_instance transport;
-static struct q9_sd *clock_host;
 #ifdef Q9_HOST_WPA
+static struct q9_sd *clock_host;
 static uint32_t q9_pi_millis(void) { return clock_host->io.millis(clock_host->io.context); }
 #endif
 static void q9_pi_put(unsigned char c) { (void)q9a_driver_call(&transport,Q9D_WRITE,c,0); }
@@ -91,9 +91,9 @@ static void finish_trial(struct pi400_station *station,const struct q9a_driver_s
     q9_clear_private(&station->scan,sizeof station->scan);
 #ifdef Q9_HOST_WPA
     station->boot.supplicant=NULL;
+    clock_host=0;
 #endif
     transport=(struct q9a_driver_instance){0};
-    clock_host=0;
     armed=0;
 }
 int pi400_profile(struct pi400_station *station,const struct q9a_driver_services *services,
@@ -119,7 +119,9 @@ int pi400_trial(struct pi400_station *station,const struct q9a_driver_services *
     local.diagnostic=q9_pi_put;
     armed=0;
     transport=t->transport;
+#ifdef Q9_HOST_WPA
     clock_host=&station->host;
+#endif
     struct q9_firmware_source src={read_file,t->scratch,t->capacity};
     int rc=q9_pi400_wifi_probe(&local,station,&src);
     (void)q9a_driver_call(&transport,Q9D_TX_FLUSH,rc!=0,0);
@@ -166,7 +168,9 @@ int pi400_stage(struct pi400_station *station,const struct q9a_driver_services *
     if(staged!=Q9_43456_FW_SIZE+Q9_43456_NV_SIZE+sizeof clm) return 0;
     staged=0;
     struct q9_firmware_source src={staged_read,image,sizeof image};
+#ifdef Q9_HOST_WPA
     clock_host=&station->host;
+#endif
     int rc=q9_pi400_wifi_probe(services,station,&src);
     if(!rc) armed=1;
     else finish_trial(station,services,1);

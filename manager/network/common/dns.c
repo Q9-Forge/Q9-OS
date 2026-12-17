@@ -27,6 +27,28 @@ static int same(const struct q9_dns_name *a,const struct q9_dns_name *b)
     return a->size==b->size && !memcmp(a->wire,b->wire,a->size);
 }
 
+static int ipv4_literal(const char *text,uint32_t *address)
+{
+    uint32_t value=0;
+    unsigned octet=0,digits=0,parts=0;
+    for(unsigned i=0;;i++) {
+        unsigned c=(unsigned char)text[i];
+        if(c>='0' && c<='9') {
+            if(++digits>3 || (digits>1 && !octet)) return 0;
+            octet=octet*10+c-'0';
+            if(octet>255) return 0;
+        } else if(c=='.' || !c) {
+            if(!digits || parts==4) return 0;
+            value=(value<<8)|octet;
+            parts++;octet=digits=0;
+            if(!c) break;
+        } else return 0;
+    }
+    if(parts!=4 || !(value>>24) || (value>>24)==127 || value>>28>=14) return 0;
+    *address=value;
+    return 1;
+}
+
 static int send_query(struct q9_net_service *s,struct q9_dns_query *q)
 {
     uint8_t p[12+255+4]={0};
@@ -48,11 +70,18 @@ static int send_query(struct q9_net_service *s,struct q9_dns_query *q)
 
 int q9_dns_start(struct q9_net_service *s,struct q9_dns_query *q,const char *name,uint16_t id)
 {
-    if(!s->dns[0] || !name || s->phase!=IDLE || !s->lease) return -1;
+    if(!name || s->phase!=IDLE || !s->lease) return -1;
     memset(q,0,sizeof *q);
+    q->id=id;q->ttl=3600;q->started=s->millis();q->generation=s->dns_generation;
+    uint32_t literal;
+    if(ipv4_literal(name,&literal)) {
+        q->cached=literal;
+        s->result=0;s->rtt=0;
+        return 0;
+    }
+    if(!s->dns[0]) return -1;
     q->chain[0].size=encode(name,q->chain[0].wire);
     if(!q->chain[0].size) return -3;
-    q->id=id;q->ttl=3600;q->started=s->millis();q->generation=s->dns_generation;
     for(unsigned i=0;i<Q9_DNS_CACHE;i++) {
         struct q9_dns_record *r=&s->cache[i];
         if(q->started-r->started<r->lifetime && same(&r->name,&q->chain[0])) {

@@ -18,6 +18,14 @@ static unsigned textlen(const char *s)
     while(s[n]) n++;
     return n;
 }
+static void put_signed(int path,int value)
+{
+    if(value<0) {
+        q9_puts(path,"-");
+        value=-value;
+    }
+    q9_putu32(path,(unsigned)value);
+}
 static int fd;
 static int io_recv(WOLFSSH *ssh,void *data,word32 size,void *ctx)
 {
@@ -60,8 +68,16 @@ static int ask_password(void)
     q9_puts(1,"Password: ");
     unsigned used=0;
     for(;;) {
+        int ready=q9_ready(0);
+        /* Console drivers report an empty queue as zero or NOTRDY. */
+        if(!ready || ready==-Q9_ERR_NOTRDY || ready==-Q9_ERR_EAGAIN) {
+            if(q9_sleep(1)<0) { q9_setopt(0,(char *)&saved);return -1; }
+            continue;
+        }
+        if(ready<0) { q9_setopt(0,(char *)&saved);return -1; }
         byte ch;
         int n=q9_readkey(0,&ch,1);
+        if(n==-Q9_ERR_NOTRDY || n==-Q9_ERR_EAGAIN) continue;
         if(n<=0) { q9_setopt(0,(char *)&saved);return -1; }
         if(ch=='\r' || ch=='\n') break;
         if(ch==3 || ch==27) { q9_setopt(0,(char *)&saved);return -1; }
@@ -116,18 +132,64 @@ static int number(const char *s,unsigned n,unsigned *out)
     if(!v || v>65535) return -1;
     *out=v;return 0;
 }
-static int terminal(WOLFSSH *ssh)
+/* Remote escape sequences can span SSH reads. Never pass an unhandled
+ * escape to WinMan, which uses ESC for its own window commands. */
+struct window_decoder {
+    enum { TEXT, ESCAPE, INTERMEDIATE, CSI, STRING, STRING_ESC } state;
+    unsigned arg;
+};
+
+static int window_output(struct window_decoder *d,byte *buf,int size)
 {
+    int used=0;
+    for(int i=0;i<size;i++) {
+        byte c=buf[i];
+        if(d->state==STRING || d->state==STRING_ESC) {
+            if(c==7 || (d->state==STRING_ESC && c=='\\')) d->state=TEXT;
+            else d->state=c==27?STRING_ESC:STRING;
+            continue;
+        }
+        if(c==27) { d->state=ESCAPE;continue; }
+        if(d->state==TEXT) {
+            if(c>=32 || c==8 || c==10 || c==13) buf[used++]=c;
+            else if(c==9) buf[used++]=' ';
+        } else if(d->state==CSI) {
+            if(c>=0x40 && c<=0x7e) {
+                if(c=='K' && !d->arg) buf[used++]=4;
+                if(c=='J' && !d->arg) buf[used++]=11;
+                if(c=='J' && d->arg==2) buf[used++]=12;
+                if(c=='H' && !d->arg) buf[used++]=1;
+                if(c=='D' && d->arg<=1) buf[used++]=8;
+                if(c=='C' && d->arg<=1) buf[used++]=6;
+                if(c=='A' && d->arg<=1) buf[used++]=9;
+                d->state=TEXT;
+            } else if(c>='0' && c<='9' && d->arg<10) d->arg=d->arg*10+c-'0';
+            else d->arg=100;
+        } else if(d->state==ESCAPE && c=='[') {
+            d->state=CSI;d->arg=0;
+        } else if(d->state==ESCAPE && (c==']'||c=='P'||c=='^'||c=='_'||c=='X')) {
+            d->state=STRING;
+        } else d->state=c>=0x20 && c<=0x2f?INTERMEDIATE:TEXT;
+    }
+    return used;
+}
+
+static int terminal(WOLFSSH *ssh,int window)
+{
+    struct window_decoder decoder={0};
     struct q9a_scf_path_options saved,raw;
     if(q9_getopt(0,(char *)&saved)) return -1;
-    raw=saved;raw.pd_echo=0;
+    raw=saved;
+    raw.pd_echo=raw.pd_intr=raw.pd_quit=0;
     if(q9_setopt(0,(char *)&raw)) return -1;
     byte out[256],pending=0;
     int have_pending=0;
     int rc=0;
-    for(unsigned tick=0;tick<360000;tick++) {
+    q9_putln(1,"SSH connected. Ctrl+] disconnects.");
+    for(;;) {
         int n=wolfSSH_stream_read(ssh,out,sizeof out);
         if(n>0) {
+            if(window) n=window_output(&decoder,out,n);
             int sent=0;
             while(sent<n) {
                 int wrote=q9_write(1,out+sent,n-sent);
@@ -137,16 +199,20 @@ static int terminal(WOLFSSH *ssh)
             if(rc) break;
         } else {
             int err=wolfSSH_get_error(ssh);
-            if(err==WS_EOF || err==WS_CHANNEL_CLOSED) { rc=0;break; }
+            if(err==WS_EOF) { q9_putln(2,"SSH peer sent channel EOF");rc=0;break; }
+            if(err==WS_CHANNEL_CLOSED) { q9_putln(2,"SSH peer closed the channel");rc=0;break; }
             if(err!=WS_WANT_READ && err!=WS_WANT_WRITE && err!=WS_CHAN_RXD) { rc=-1;break; }
         }
         byte ch;
-        if(!have_pending && q9_ready(0)>0) {
+        int input_ready=q9_ready(0);
+        if(!have_pending && input_ready>0) {
             n=q9_readkey(0,&ch,1);
             if(n>0) {
-                if(ch==3) { rc=0;break; }
+                if(ch==29) { q9_putln(1,"SSH disconnected locally");break; }
                 pending=ch;have_pending=1;
-            } else if(n<0 && n!=-Q9_ERR_EAGAIN) { rc=-1;break; }
+            } else if(n<0 && n!=-Q9_ERR_NOTRDY && n!=-Q9_ERR_EAGAIN) { rc=-1;break; }
+        } else if(input_ready<0 && input_ready!=-Q9_ERR_NOTRDY && input_ready!=-Q9_ERR_EAGAIN) {
+            rc=-1;break;
         }
         if(have_pending) {
             n=wolfSSH_stream_send(ssh,&pending,1);
@@ -167,6 +233,8 @@ static int terminal(WOLFSSH *ssh)
 /* Syntax: connect IPv4 port user SHA256:<OpenSSH host-key fingerprint> */
 int q9_ssh_client(const char *args,unsigned length)
 {
+    int window=length>=3 && equaln(args,"-w ",3);
+    if(window) { args+=3;length-=3; }
     const char *v[4];unsigned z[4],count=0,at=0;
     while(at<length && count<4) {
         while(at<length && args[at]==' ') at++;
@@ -179,7 +247,7 @@ int q9_ssh_client(const char *args,unsigned length)
     while(at<length && args[at]==' ') at++;
     if(count!=4 || at<length || z[0]>15 || z[2]>31 || z[3]!=50 ||
        !equaln(v[3],"SHA256:",7)) {
-        q9_putln(2,"Usage: q9ssh connect IPv4 port user SHA256:fingerprint");
+        q9_putln(2,"Usage: q9ssh connect [-w] IPv4 port user SHA256:fingerprint");
         return Q9_ERR_PARAM;
     }
     char host[16],user[32],pin[56];uint32_t address;unsigned port;
@@ -208,6 +276,16 @@ int q9_ssh_client(const char *args,unsigned length)
     if(wolfSSH_Init()) { q9_close(fd);return Q9_ERR_NOTRDY; }
     WOLFSSH_CTX *ctx=wolfSSH_CTX_new(WOLFSSH_ENDPOINT_CLIENT,NULL);
     if(!ctx) { q9_close(fd);wolfSSH_Cleanup();return Q9_ERR_NOTRDY; }
+    /* Keep the offer to algorithms we build and that the stock macOS SSH
+     * server supports. The library's broad defaults include optional KEX
+     * algorithms that are not part of this small embedded crypto build. */
+    int algo_rc=wolfSSH_CTX_SetAlgoListKex(ctx,"ecdh-sha2-nistp256");
+    if(!algo_rc) algo_rc=wolfSSH_CTX_SetAlgoListKey(ctx,"ecdsa-sha2-nistp256");
+    if(!algo_rc) algo_rc=wolfSSH_CTX_SetAlgoListCipher(ctx,"aes128-gcm@openssh.com");
+    if(algo_rc) {
+        q9_puts(2,"SSH algorithm setup failed ");q9_putu32(2,(unsigned)-algo_rc);q9_putln(2,"");
+        wolfSSH_CTX_free(ctx);q9_close(fd);wolfSSH_Cleanup();return Q9_ERR_NOTRDY;
+    }
     wolfSSH_SetIORecv(ctx,io_recv);wolfSSH_SetIOSend(ctx,io_send);
     wolfSSH_CTX_SetPublicKeyCheck(ctx,fingerprint);
     wolfSSH_SetUserAuth(ctx,user_auth);wolfSSH_SetUserAuthTypes(ctx,user_auth_types);
@@ -227,9 +305,10 @@ int q9_ssh_client(const char *args,unsigned length)
                 q9_sleep(2);
             }
         }
-        if(rc==WS_SUCCESS) rc=terminal(ssh);
+        if(rc==WS_SUCCESS) rc=terminal(ssh,window);
         if(rc<0) {
-            q9_puts(2,"SSH connect failed ");q9_putu32(2,(unsigned)-wolfSSH_get_error(ssh));q9_putln(2,"");
+            q9_puts(2,"SSH connect failed rc ");put_signed(2,rc);
+            q9_puts(2," wolf ");put_signed(2,wolfSSH_get_error(ssh));q9_putln(2,"");
         }
         wolfSSH_free(ssh);
     }

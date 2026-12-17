@@ -16,6 +16,8 @@
 #define TARGET(d,n,t) {d,n,d "/" n,d "/" n ".new",d "/" n ".old",t},
 static const struct destination targets[]={
 #ifdef Q9_NATIVE_SSH
+    /* ARM64 packages its native netip manager as a 0xd01 file manager. */
+    TARGET("/dd/MODULES","netip",0xd01)
     TARGET("/dd/CMDS","ping",0x101)
     TARGET("/dd/CMDS","dnslookup",0x101)
     TARGET("/dd/CMDS","tcpcheck",0x101)

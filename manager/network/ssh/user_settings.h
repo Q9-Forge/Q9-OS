@@ -5,6 +5,8 @@
 #define NO_WOLFSSH_CLIENT
 #endif
 #define WOLFSSH_USER_IO
+#define WOLFSSH_TERM
+#define NO_TERMIOS
 #define NO_WOLFSSH_DIR
 #define NO_RSA
 #define NO_PWDBASED

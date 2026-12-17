@@ -877,6 +877,13 @@ the remote inventory. An ordinary destination needs an existing parent
 and the same filename rules as `--put`. A bare installer name uses
 the same validation and recovery path as `--send`.
 
+On ARM64 SD boots, `netip` is currently embedded in `/dd/q9boot`. A validated
+`/dd/MODULES/netip` file can be staged, but the loader reuses the already
+resident module of the same name and type. The file alone does not activate a
+new version in this profile; update `/dd/q9boot` to activate it. A disk-only
+network-module profile would need to omit the resident network modules and
+load their `/dd/MODULES` copies during startup.
+
 ```sh
 python3 tools/image/q9ssh.py --discover "$NIC" --dry-run --sync demo /dd/scripts/demo
 python3 tools/image/q9ssh.py --discover "$NIC" --sync demo /dd/scripts/demo
@@ -1014,7 +1021,8 @@ current native path exposes one outstanding query per interface.
 The manager continues polling between commands and across path closes.
 It obtains a lease on the first request after association.
 
-- `ping` sends a gateway echo. `ping hostname` resolves a name and sends a host echo.
+- `ping` sends a gateway echo. `ping hostname` resolves a name, while
+  `ping 192.0.2.1` accepts a dotted IPv4 literal; both send a host echo.
 - `dnslookup hostname` checks name resolution without printing the address.
 - `netstat` and `netstat -s` show receive, transmit, drop and retransmission counters.
 - `tcpcheck example.com` resolves a host, connects to port 80, sends an HTTP
@@ -1092,8 +1100,19 @@ socket-enabled builds. Connect to an IPv4 host that allows SSH password
 authentication with:
 
 ```sh
-q9ssh connect 192.168.1.10 22 username SHA256:HOST_FINGERPRINT
+q9ssh connect [-w] 192.168.1.10 22 username SHA256:HOST_FINGERPRINT
 ```
+
+Use `connect -w` in a WinMan window. It translates common erase and
+single-step cursor controls and drops unsupported ANSI sequences, including
+text styles and bracketed paste mode. Full-screen terminal programs may
+display incorrectly. Omit `-w` for an ANSI-capable serial terminal.
+
+During a session, Ctrl+C goes to the remote program. Press Ctrl+] to
+disconnect locally. For a shortcut, put the command in a procedure file
+under `/dd/SCRIPTS` and append `</term` for the console or `</t0` for
+serial input. Otherwise the procedure file supplies standard input.
+Keep the password out of the file.
 
 The client asks for the password without echoing it and checks the host key
 against the supplied OpenSSH SHA-256 fingerprint before authentication. On a
