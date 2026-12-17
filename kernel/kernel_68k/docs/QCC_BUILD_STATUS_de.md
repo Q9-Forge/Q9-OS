@@ -2,7 +2,7 @@
 
 Englische Fassung: [QCC_BUILD_STATUS.md](QCC_BUILD_STATUS.md)
 
-Stand 17.12.2026. Der Kernel und seine 28 Testmodule bauen mit QCC: `Q9M_TOOLCHAIN=qcc ./build.sh`.
+Stand 17.12.2026. Der Kernel und seine 28 Testmodule bauen mit QCC, dem Standard von `./build.sh`.
 Wine und eine Referenzinstallation sind nicht nötig. Die volle Regression besteht, und das
 68k-Abbild (`tools/image/68k/mk_full_image.sh`) nimmt standardmäßig den QCC-Kernel. Die
 Referenz-Werkzeugkette bleibt als `Q9M_TOOLCHAIN=mw` verfügbar.
@@ -16,7 +16,8 @@ Referenz-Werkzeugkette bleibt als `Q9M_TOOLCHAIN=mw` verfügbar.
 | C-Dateien | `qcpp` (`-D_OSK` plus die Defines der Variante), `qcir`, `qir68k -native -part -cpu=<cpu>`, `qo68k`, `qr68k -m<n>` | die erste Datei bekommt `-runtime` (gemeinsame Helfer `tc_mul_i32` …); eine Datei ohne Inhalt in der Variante entfällt (`q9m68k_dbg.c` im atomic-Kernel) |
 | Einstieg, Testmodule | `qr68k` mit dem `-m` des Referenzbaus, `ql68k` | die 28 Testmodule sind byte-gleich mit dem Referenzbau |
 | Laufzeit-Stub | `q9m68k_qccrt.a` | `_os_write` für die Konsolenausgabe des Laufzeitteils; wird nie aufgerufen |
-| Link | `ql68k q9m68k_entry.r <C-Objekte> q9m68k_qccrt.r` | keine C-Bibliothek, kein Datenbereich: QCC adressiert Statics PC-relativ |
+| Link | `ql68k q9m68k_entry.r <C-Objekte> q9m68k_qccrt.r -s=q9m68k_debug.map` | keine C-Bibliothek, kein Datenbereich: QCC adressiert Statics PC-relativ; Link-Map im Format des Referenz-Linkers |
+| `Q9M_SRCDEBUG` | `qcpp -lines` für die genannten Dateien, `ql68k -g` | `q9kernel.lines` aufgeteilt in je eine `<datei>.lines`, Adressen ab `Q9M_SYMBOL_BASE` |
 
 Größe: rund 199 KB (development) und 183 KB (atomic) gegenüber 75 KB mit dem Referenz-Compiler.
 Aufrufe zwischen den C-Dateien brauchen deshalb `bsr.l`, und QCC-Code für den Kernel braucht einen
@@ -50,8 +51,8 @@ Aufrufe zwischen den C-Dateien brauchen deshalb `bsr.l`, und QCC-Code für den K
 
 ## Offene Punkte
 
-- `Q9M_SRCDEBUG` (Zeilenkarten) und die Link-Map `q9m68k_debug.map` gibt es nur mit `mw`; `ql68k`
-  hat noch keine Map-Ausgabe.
+- Die Referenz-Werkzeugkette (`Q9M_TOOLCHAIN=mw`) braucht kein Bau und kein Test des Kernels mehr;
+  sie kann aus `build.sh` entfernt werden (Punkt 1 der Blockliste).
 - Ein QCC-Kernel für 68000/68010 bräuchte Fernsprung-Stücke im Linker (dort gibt es kein `bsr.l`).
 - Codegröße: QCC-Code ist rund 2,6-mal so groß wie der Referenzbau (Stack-IR, volle
   Registersicherung je Funktion).
