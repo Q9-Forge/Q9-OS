@@ -453,6 +453,8 @@ static int startup(int enable)
 
 static int run(const char *arg,unsigned n)
 {
+    if(n==6 && equal(arg,"keygen",6)) return q9_ssh_identity(1);
+    if(n==6 && equal(arg,"pubkey",6)) return q9_ssh_identity(0);
     if(n>=8 && equal(arg,"connect ",8)) return q9_ssh_client(arg+8,n-8);
     if(!n) {
         int fd=listen_ssh(1);

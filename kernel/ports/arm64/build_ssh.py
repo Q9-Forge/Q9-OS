@@ -25,25 +25,27 @@ def build(build_dir, tools, ssl, ssh):
     flags += ['-I'+str(p) for p in (src, ssl, ssh, root/'include', root/'lib/q9rt',
                                     root/'kernel/native', root/'kernel/core',
                                     port/'include', here, root/'lib/q9rt/native')]
-    objects = [modules/'start.o', modules/'native_entry.o', modules/'q9rt_native.o']
-    name = out / 'name.S'
-    name.write_text('.section .rodata.module_name,"a"\n.global q9a_module_name\n'
-                    'q9a_module_name: .asciz "q9ssh"\n')
-    for source in [*ssh_sources(ssl, ssh), src/'session.c', src/'client.c', src/'q9ssh.c',
-                   port/'native_runtime.c', name]:
-        obj = out / (source.stem+'.o')
-        extra = ['-D__Q9_NATIVE64__=1', '-I'+str(port/'include')] if source.parent == port else []
-        sp.run([cc, *extra, *flags, '-c', source, '-o', obj], check=True)
-        objects.append(obj)
-    elf = out/'q9ssh.elf'
-    sp.run(['ld.lld', '-m', 'aarch64elf', '-static', '--gc-sections',
-            '--undefined=q9a_module_name', '--emit-relocs', '--no-relax',
-            '-T', here/'programs/shared_program.ld', '-o', elf, *objects], check=True)
-    rows = sp.check_output(['llvm-nm', elf], text=True).splitlines()
-    offset = next(int(row.split()[0], 16) for row in rows if row.endswith(' q9a_module_name'))
-    image = build_shared(elf.read_bytes(), offset, 65536)
-    (modules/'q9ssh.mod').write_bytes(image)
-    print('Validated optional ARM64 SSH command', len(image))
+    for tool in ('q9ssh', 'ssh', 'scp'):
+        objects = [modules/'start.o', modules/'native_entry.o', modules/'q9rt_native.o']
+        name = out / 'name.S'
+        name.write_text('.section .rodata.module_name,"a"\n.global q9a_module_name\n'
+                        'q9a_module_name: .asciz "' + tool + '"\n')
+        sources = [*ssh_sources(ssl, ssh), src/'session.c', root/'lib/terminal/vt.c', src/'client.c', src/'q9ssh.c'] if tool=='q9ssh' else [src/'frontend.c']
+        for source in [*sources, port/'native_runtime.c', name]:
+            obj = out / (source.stem+'.o')
+            extra = ['-D__Q9_NATIVE64__=1', '-I'+str(port/'include')] if source.parent == port else []
+            if tool=='scp': extra.append('-DQ9_COPY')
+            sp.run([cc, *extra, *flags, '-c', source, '-o', obj], check=True)
+            objects.append(obj)
+        elf = out/(tool+'.elf')
+        sp.run(['ld.lld', '-m', 'aarch64elf', '-static', '--gc-sections',
+                '--undefined=q9a_module_name', '--emit-relocs', '--no-relax',
+                '-T', here/'programs/shared_program.ld', '-o', elf, *objects], check=True)
+        rows = sp.check_output(['llvm-nm', elf], text=True).splitlines()
+        offset = next(int(row.split()[0], 16) for row in rows if row.endswith(' q9a_module_name'))
+        image = build_shared(elf.read_bytes(), offset, 65536 if tool=="q9ssh" else 8192)
+        (modules/(tool+'.mod')).write_bytes(image)
+        print('Validated optional ARM64 command', tool, len(image))
 
 
 if __name__ == '__main__':

@@ -1095,6 +1095,59 @@ Access grants a system shell. Local programs and card holders can read or
 replace files on FAT. Remove the daemon line to disable autostart, and
 remove the authorized blob to block new logins. Reboot to end live sessions.
 
+### Outbound SSH and file transfers
+
+The optional ARM32 and ARM64 SSH builds produce three modules. Install
+`ssh`, `scp` and `q9ssh` in `/dd/CMDS`, removing the `.mod` suffix.
+The small front ends run the shared `q9ssh` engine. Reboot after replacing
+that engine if the SSH daemon is running.
+
+For short commands, create `/dd/SYS/sshconfig` with one space-separated
+record per host. Replace the example values with the server's IPv4 address,
+port, username and independently verified ECDSA fingerprint.
+
+```text
+mac 192.168.1.10 22 username SHA256:HOST_FINGERPRINT
+```
+
+Keep aliases unique. Use ASCII lines without tabs, at most 160 characters
+each and 16 KiB total. Protect this file from modification because it
+determines which server receives your password. Never put passwords in it.
+
+For public-key authentication, run `q9ssh keygen` once as the system
+user. This uses `/rng` to create a dedicated P-256 client identity in
+`/dd/SYS/sshclient.der` and refuses to replace an existing file.
+`q9ssh pubkey` prints the public key again. Install only that public line
+in the remote account's `~/.ssh/authorized_keys`. On OpenSSH, prefix
+the line with `restrict,pty ` to allow terminal sessions while disabling
+forwarding and user SSH startup scripts. Append a space and `key` to the
+chosen alias in `sshconfig`. For example,
+
+```text
+mac 192.168.1.10 22 username SHA256:HOST_FINGERPRINT key
+```
+
+Both commands check the server fingerprint. A keyed entry fails if the
+key is missing or rejected. Remove the `key` suffix to use passwords again.
+The unencrypted private key on FAT is readable by local programs and
+anyone holding the card. Revoke access by removing the matching public
+key on the server. The inbound service's host and user keys are separate.
+
+```sh
+ssh mac
+scp mac:hello.txt /dd/hello.txt
+scp /dd/hello.txt mac:Documents/
+```
+
+The shell front end selects window translation when the console reports
+a screen size. Use `ssh -w mac` to request it explicitly.
+Each copy uses one SFTP v3 session over SSH. A relative remote path starts
+in the server's initial directory. A trailing slash on the destination
+appends the source filename. Supply one regular file, with no spaces in
+either path. The destination must be new. There is no glob expansion,
+recursive copy, permission preservation or resume. An interrupted upload
+can leave a partial remote file. Check it before retrying.
+
 The shared `q9ssh` program also has an outbound client on the ARM32 and ARM64
 socket-enabled builds. Connect to an IPv4 host that allows SSH password
 authentication with:
@@ -1103,10 +1156,15 @@ authentication with:
 q9ssh connect [-w] 192.168.1.10 22 username SHA256:HOST_FINGERPRINT
 ```
 
-Use `connect -w` in a WinMan window. It translates common erase and
-single-step cursor controls and drops unsupported ANSI sequences, including
-text styles and bracketed paste mode. Full-screen terminal programs may
-display incorrectly. Omit `-w` for an ANSI-capable serial terminal.
+Use `connect -w` in a WinMan window. Update WinMan and the SSH command
+together. The shared terminal in `lib/terminal` keeps two text screens,
+tracks cursor and scrolling margins, and maps ANSI colors to the nearest
+default WinMan palette entry. The client reports the current text grid and
+subsequent size changes to the SSH server. Omit `-w` for an ANSI-capable
+serial terminal. The emulator targets text applications. It approximates
+line drawing with ASCII, replaces other non-ASCII glyphs with question
+marks, and ignores unsupported controls including mouse and clipboard
+requests.
 
 During a session, Ctrl+C goes to the remote program. Press Ctrl+] to
 disconnect locally. For a shortcut, put the command in a procedure file
@@ -1117,9 +1175,8 @@ Keep the password out of the file.
 The client asks for the password without echoing it and checks the host key
 against the supplied OpenSSH SHA-256 fingerprint before authentication. On a
 Mac, obtain the ECDSA host fingerprint with
-`ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub -E sha256`. This first client
-version uses IPv4 literals and password authentication; it does not save
-credentials or support key-only remote accounts. Its protocol and terminal
+`ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub -E sha256`. Direct IPv4
+connections use password authentication. Its protocol and terminal
 code live in `manager/network/ssh` and are shared across ports. Other ports
 can build the same client when they provide the Q9 socket and console APIs;
 they do not currently include those network services.

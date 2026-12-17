@@ -15,12 +15,15 @@ struct state {
 /* Freestanding structure-copy helper. */
 void *memcpy(void *dst,const void *src,size_t n)
 { unsigned char *d=dst;const unsigned char *s=src;while(n--) *d++=*s++;return dst; }
+static const struct q9a_driver_instance *input_device(struct state *s)
+{
+    return s->devices.input.entry?&s->devices.input:&s->devices.mirror;
+}
 static int read_byte(void *ctx)
 {
     struct state *s=ctx;
     if(s->window) return (int)q9a_driver_call(&s->winman,Q9D_READ,0,s->window-1);
-    const struct q9a_driver_instance *input=s->devices.input.entry?&s->devices.input:&s->devices.mirror;
-    return (int)q9a_driver_call(input,Q9D_READ,0,0);
+    return (int)q9a_driver_call(input_device(s),Q9D_READ,0,0);
 }
 static void write_byte(void *ctx,unsigned char c)
 {
@@ -45,8 +48,10 @@ static int control(void *ctx,uint32_t operation)
         return (int)q9a_driver_call(&s->winman,Q9D_POLL,0,now/s->cycles_per_ms);
     }
     if(operation==Q9A_SS_READY) {
-        if(!s->window) return -208;
-        int n=(int)q9a_driver_call(&s->winman,Q9D_RX_COUNT,0,s->window-1);
+        const struct q9a_driver_instance *input=s->window?&s->winman:input_device(s);
+        if(!input->entry) return -208;
+        if(!s->window) (void)q9a_driver_call(input,Q9D_POLL,0,0);
+        int n=(int)q9a_driver_call(input,Q9D_RX_COUNT,0,s->window?s->window-1:0);
         return n==0?-246:n;
     }
     if(operation==Q9A_SS_WSIZE)

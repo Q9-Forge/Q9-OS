@@ -39,14 +39,7 @@ static int transfer(WOLFSSH *ssh,byte *p,unsigned n,int send)
     }
     return 0;
 }
-static unsigned get(const byte *p)
-{
-    return (unsigned)p[0]<<24 | (unsigned)p[1]<<16 | (unsigned)p[2]<<8 | p[3];
-}
-static void put(byte *p,unsigned v)
-{
-    p[0]=v>>24;p[1]=v>>16;p[2]=v>>8;p[3]=v;
-}
+#include "wire.h"
 static int reply(WOLFSSH *ssh,unsigned kind,unsigned id,unsigned value)
 {
     byte p[21]={0};
