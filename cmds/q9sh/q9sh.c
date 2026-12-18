@@ -2273,6 +2273,7 @@ static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
             raw_opt[i] = saved_opt[i];
         }
         raw_opt[4] = 0;                 // PD_EKO = 0 for raw editing on 68k SCF
+        raw_opt[12] = 0;                // PD_EOF = 0 so ESC (arrow keys) does not trigger EOF
         if (q9_setopt(path, raw_opt) == 0) {
             has_opt = 1;
         }
