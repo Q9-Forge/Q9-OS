@@ -61,7 +61,7 @@ def shell(mib, stream, *, damaged=False, bios=False):
                 print('Corrupt boot stream rejected')
                 return
             prompt = b'q9$ '
-            banner = b'Q9-OS/x86-64 q9sh ready'
+            banner = b'Q9-OS/x86-64 0.2'
             startup = expect(prompt)
             assert banner in startup
             if bios:
@@ -74,7 +74,7 @@ def shell(mib, stream, *, damaged=False, bios=False):
             for name in (b'kernel', b'ioman', b'q9sh', b'mfree'):
                 assert name in directory
             assert b'\r\nparent\r\n' in expect(prompt, b'echo parent')
-            assert banner in expect(prompt, b'q9sh')
+            assert banner not in expect(prompt, b'q9sh')
             assert b'\r\nchild\r\n' in expect(prompt, b'echo child')
             assert banner not in expect(prompt, b'exit')
             assert b'\r\nresumed\r\n' in expect(prompt, b'echo resumed')

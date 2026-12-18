@@ -22,7 +22,7 @@ def check(image, adapter):
                 assert b'no supported adapter ready' in boot
                 assert b'/r0' in exchange(vm, 'pwd')
                 return
-            assert b'Q9-OS/x86 q9sh ready' in boot and b'netd started' not in boot
+            assert b'Q9-OS/x86 0.1' in boot and b'netd started' not in boot
             deadline = time.monotonic() + 15
             while b'enet0 address 10.0.2.15' not in exchange(vm, 'ifconfig'):
                 if time.monotonic() >= deadline:

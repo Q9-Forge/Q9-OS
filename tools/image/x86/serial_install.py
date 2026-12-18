@@ -56,7 +56,7 @@ def install(link, image, timeout=180, progress=print):
         sent += 1
     progress(f'Verified on target, {sent} blocks sent ({sent * BLOCK} bytes).')
     boot = link.wait(b'q9$ ', 30)
-    if not any(banner in boot for banner in (b'Q9-OS/x86 q9sh ready', b'Q9-OS/x86-64 q9sh ready')):
+    if not any(banner in boot for banner in (b'Q9-OS/x86 ', b'Q9-OS/x86-64 ')):
         raise RuntimeError('missing Q9 shell banner')
     for line in boot.splitlines():
         if line.startswith((b'Q9X: storage PCI ', b'Q9X: USB ', b'Q9Boot: ')):

@@ -52,7 +52,7 @@ def guest(out, disk, entropy, port):
 def check(out, work, disk, entropy, port):
     with guest(out, disk, entropy, port) as vm:
         try:
-            assert b'x86-64 q9sh ready' in exchange(vm)
+            assert b'x86-64 0.2' in exchange(vm)
             assert b'q9ssh' not in exchange(vm, 'mdir').lower()
             for cmd in ('ssh', 'scp'):
                 assert b'Usage:' in exchange(vm, cmd)

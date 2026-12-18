@@ -128,7 +128,7 @@ for name, command in programs:
     if name == 'ddsync': extra += ['-I'+str(q9rt), '-DQ9_INSTALL_IMAGE="q9pi400.img"']
     if name == 'merge': extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt)]
     if name == 'sysgo':
-        extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt), '-DQ9_SYSTEM_BANNER="Q9 Operating System\\r\\nARM64"']
+        extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt)]
     subprocess.run([cc, *[f for f in flags if name!='debugfp' or f!='-mgeneral-regs-only'], *extra, *catalog.warnings(tool_manifest.get(name,{}),'clang'), '-DQ9A_COMMAND='+str(command), '-c', str(source), '-o', str(obj)], check=True)
     system_entry = folder/'system_start.o'
     if name in ('pipeman', 'platform', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','sctty','dhfmgr','dhfdrv', 'ioman', 'dwio'):
@@ -291,7 +291,7 @@ programs.append((pipe_config['name'],-24))
 from q9build.init_module import build_init
 config_path = Path(os.environ.get('Q9A_INIT_CONFIG', here/'init/default.json'))
 (folder/'Init.mod').unlink(missing_ok=True)
-config = json.loads(config_path.read_text())
+config = {"install_name": "Q9-OS/ARM64", **json.loads(config_path.read_text())}
 # The default disk selection follows the descriptor, including custom images.
 if config.get('system_device', '/dd').lower() == '/dd':
     config['system_device'] = '/' + remote_config['name']

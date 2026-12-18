@@ -119,7 +119,7 @@ def boot(work, exercise, *, snapshot=True, adapter=None, loader='kernel.elf'):
 
 def check_shell(vm, execute, expect):
     startup = expect(vm, b'q9$ ')
-    assert b'Q9-OS/Pi Zero q9sh ready' in startup
+    assert b'Q9-OS/Pi Zero 0.1' in startup
     assert b'ARM32 /q9boot:' in startup and b'Raspberry Pi Disk' in startup
     # QEMU models the plain Zero. No radio must be a normal boot path.
     assert b'SDHOST: /dd mounted' in startup

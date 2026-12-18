@@ -47,8 +47,10 @@ def test(out, work, source):
             lines = [line for line in boot.splitlines() if line and line != b'Q9USB1?']
             if source != 'primary':
                 assert lines.pop(0) == b'Q9Boot: '+expected, boot
-            assert lines == [b'Q9-OS/x86-64 q9sh ready', b'q9$ '], boot
-            assert b'wrong-root' not in boot and b'x86-64 q9sh ready' in boot
+            assert lines == [b'Q9-OS/x86-64 0.2', b'q9$ '], boot
+            assert b'wrong-root' not in boot and b'x86-64 0.2' in boot
+            assert b'Q9-OS/' not in exchange(vm, 'q9sh')
+            assert b'Q9-OS/' not in exchange(vm, 'exit')
             assert b'/dd' in exchange(vm, 'pwd')
             assert b'MODULES' in exchange(vm, 'dir /dd')
             assert b'netip' in exchange(vm, 'mdir')

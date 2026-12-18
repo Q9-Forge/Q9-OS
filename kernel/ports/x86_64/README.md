@@ -133,8 +133,8 @@ python3 kernel/ports/x86_64/test_disk.py /tmp/q9-native-disk
 For SSH, add the environment variables from the optional SSH build above
 and pass --ssh to inventory.py. Q9X64/SYS requires its own identity and
 authorization files. The stock startup procedure loads drivers and
-descriptors and leaves the SSH service off. The optional sctty binding
-is still resident. All three SSH commands run from /dd/CMDS.
+descriptors and leaves the SSH service off. The disk profile retains sctty even without SSH so a base
+upgrade can still run an existing SSH installation. All three SSH commands run from /dd/CMDS.
 
 The BIOS shim uses the PC AHCI and read-only FAT loader. It requires
 Q9X64/SYS/q9ready and checks the CRC, module order, types, names and

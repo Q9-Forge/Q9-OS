@@ -13,7 +13,7 @@ from q9_qmp import qmp, mouse_controls
 
 
 def exercise(vm, folder):
-    assert b"Q9-OS/x86-64 q9sh ready" in exchange(vm)
+    assert b"Q9-OS/x86-64 0.2" in exchange(vm)
     with socket.socket(socket.AF_UNIX) as sock:
         sock.settimeout(5)
         sock.connect(str(folder/"qmp"))

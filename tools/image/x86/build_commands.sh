@@ -86,6 +86,10 @@ build_prog() {
     "$OUT/q9x86_modfix" "$OUT/$name"
 }
 
+if [ -n "${Q9_INSTALL_INCLUDE:-}" ]; then
+    build_prog install "$repo/cmds/install/install.c" 4500000 32768 -I"$Q9_INSTALL_INCLUDE"
+    exit 0
+fi
 if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
     cflags="$cflags -DQ9_SATA_ROOT"
     if [ "${Q9X_RECOVERY_ONLY:-0}" = 1 ]; then

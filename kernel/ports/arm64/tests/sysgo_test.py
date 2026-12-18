@@ -45,7 +45,7 @@ try:
     expect(b'q9$ ')
     assert b'Q9 Operating System' not in log
     assert b'Q9 ARM64:' not in log and b'Q9 boot:' not in log
-    expect(b'Q9-OS/ARM64 q9sh ready')
+    expect(b'Q9-OS/ARM64 0.2')
     start = send(b'procs\r')
     expect(b'Module & I/O', start)
     expect(b'q9$ ', log.index(b'Module & I/O', start))
@@ -54,16 +54,14 @@ try:
     assert any(b'q9sh' in row and row.split()[:2] == [b'2', b'1'] for row in rows), rows
     for command in [b'exit\r', b'\x04']:
         start = send(command)
-        expect(b'Q9-OS/ARM64 q9sh ready', start)
         expect(b'q9$ ', start)
-        assert b'Q9 Operating System' not in log
+        assert b'Q9-OS/ARM64' not in log[start:]
     start = send(b'echo sysgo-ok\r')
     expect(b'sysgo-ok\r\nq9$ ', start)
     # Reproduce a killed nested sysgo leaving two shells sharing stdin.
     for command in (b'sysgo\r', b'q9sh\r'):
         start=send(command)
-        expect(b'Q9-OS/ARM64 q9sh ready',start)
-        expect(b'q9$ ',log.index(b'Q9-OS/ARM64 q9sh ready',start))
+        expect(b'q9$ ',start)
     start=send(b'kill 3\r')
     expect(b'Exit status 4',start)
     expect(b'q9$ ',log.index(b'Exit status 4',start))

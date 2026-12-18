@@ -3,8 +3,8 @@
 #ifndef Q9_INIT_CPU
 #define Q9_INIT_CPU 80386
 #define Q9_INIT_PROCS 48
-#define Q9_INIT_NAME "Q9-OS x86 pure Q9 system"
-#define Q9_INIT_REV "Q9-OS/x86 V0.1"
+#define Q9_INIT_NAME "Q9-OS/x86"
+#define Q9_INIT_REV "0.1"
 #endif
 #ifndef Q9_TERM_PORT
 #define Q9_TERM_PORT 0x3F8

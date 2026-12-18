@@ -91,7 +91,7 @@ def check(work, entropy):
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as vm:
         try:
             boot = exchange(vm)
-            assert b'Q9-OS/x86 q9sh ready' in boot and b'RDRAND' not in boot
+            assert b'Q9-OS/x86 0.1' in boot and b'RDRAND' not in boot
             time.sleep(3)
             link = Link(vm.stdout.fileno(), vm.stdin.fileno())
             sessions(work, entropy, link, port)

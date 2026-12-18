@@ -67,7 +67,7 @@
     "x86-64-disk": {
       "abi": "native", "media": "BIOS FAT32", "startup": "startup", "resources": ["SYS/q9ready"],
       "optional_commands": ["@ssh"],
-      "boot": ["platform", "tkpc", "ioman", "scf", "sc16550", "t0", "rbahci", "fatfm", "dd", "winman", "pcvideo", "usbpc", "scpc", "term", "init", "sysgo", "$extra"],
+      "boot": ["platform", "tkpc", "ioman", "scf", "sc16550", "t0", "rbahci", "fatfm", "dd", "winman", "pcvideo", "usbpc", "scpc", "term", "init", "sysgo", "sctty"],
       "modules": ["$windows", "w", "@audio", "e1000", "netip", "net", "sock", "$extra"],
       "defaults": {"sound":"sndhda"},
       "security": ["rawfm", "pkdvr", "pcrng", "pty", "rng", "tty0", "tty1"],

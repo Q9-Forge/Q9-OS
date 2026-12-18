@@ -153,7 +153,7 @@ add("w", build_descriptor(selector, sync))
 for unit in BOOT_WINDOW_UNITS:
     name = f"w{unit}"
     add(name, build_descriptor(dict(term, name=name, port=unit, bindings=selector["bindings"]), sync))
-add("init", build_init(dict(initial_program="sysgo", parameters="", system_device="/dd",
+add("init", build_init(dict(install_name="Q9-OS/x86-64", initial_program="sysgo", parameters="", system_device="/dd",
     console="/term", processes=8, paths=64, tick_rate=100, time_slice=1, max_signals=32,
     system_priority=128, min_priority=0, max_age=0, compat=4, ticker="tkpc",
     rtc="rtpc", ioman="ioman"), module_sync=sync))
@@ -176,8 +176,7 @@ utilities = programs("shared", "graphical")
 if disk_profile:
     disk_commands += expand(target, "commands", tools=manifest, graphics=programs("graphical"))
 build("sysgo", None, None, [repo/"cmds/sysgo/sysgo.c", *common, *([] if disk_profile else [display])],
-      [*([] if disk_profile else ["-DQ9_DISKLESS_DISPLAY"]),
-       '-DQ9_SYSTEM_BANNER="Q9 Operating System\\r\\nx86-64"'])
+      [*([] if disk_profile else ["-DQ9_DISKLESS_DISPLAY"])])
 build("q9sh", None, None, [repo/"cmds/q9sh/q9sh.c", *common, rt/"q9param.c", repo/"kernel/core/q9k_string.c"],
       ["-DQ9SH_STACK_STATE", "-DQ9SH_Q9_RUNTIME", "-DQ9SH_NO_NATIVE_MAIN", '-DQ9SH_PLATFORM_NAME="x86-64"'])
 build("window", None, None, [tools/utilities["window"]])
@@ -220,7 +219,9 @@ if ssh_enabled:
     build("rawfm", 0xd01, dispatch, [repo/"manager/raw/native.c"])
     build("pkdvr", 0xe01, dispatch, [repo/"manager/pkman/native/device.c"])
     build("pcrng", 0xe01, dispatch, [drivers/"scf/pcrng/native.c"])
+if disk_profile or ssh_enabled:
     build("sctty", 0xe01, "q9_tty_init", [repo/"manager/pkman/native/tty.c"])
+if ssh_enabled:
     for name, driver in (("pty", "pkdvr"), ("rng", "pcrng")):
         add(name, build_local_descriptor(name, "rawfm", driver, sync))
     for unit in range(2):
@@ -241,7 +242,7 @@ if ssh_enabled:
 if disk_profile:
     from distribution import desktop, stage
     from procedures import startup, module_loads
-    check_boot(target, resident[1:], extra=["sctty"] if ssh_enabled else [])
+    check_boot(target, resident[1:])
     assert set(files)=={"CMDS/"+n for n in disk_commands} | {"MODULES/"+n for n in disk_modules}
     files.update(desktop(disk_commands))
     files["startup"] = startup(serial=False, before=module_loads("MODULES/"+n for n in disk_modules))

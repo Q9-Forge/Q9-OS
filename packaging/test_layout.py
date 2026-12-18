@@ -20,6 +20,14 @@ class LayoutTest(unittest.TestCase):
                     if path.startswith(('CMDS/', 'MODULES/')):
                         self.assertNotIn(path.split('/')[1], bom['resident'])
 
+    def test_base_upgrade_keeps_ssh_terminal_driver(self):
+        base = resolve('x86-64-disk')
+        secure = resolve('x86-64-disk', ssh=True)
+        self.assertEqual(base['resident'], secure['resident'])
+        self.assertEqual(base['resident'].count('sctty'), 1)
+        self.assertNotIn('CMDS/q9ssh', base['files'])
+        self.assertIn('CMDS/q9ssh', secure['files'])
+
     def test_recovery(self):
         zero = resolve('pizero')
         recovery = expand('pizero', 'recovery')

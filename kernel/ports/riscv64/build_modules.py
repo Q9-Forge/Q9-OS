@@ -90,6 +90,7 @@ remote_config = json.loads(remote_config_path.read_text())
 print(f"Built {remote_config['name']}.mod remote-storage descriptor")
 
 init = {
+    "install_name": "Q9-OS/RV64",
     "initial_program": "sysgo", "parameters": "", "system_device": "/" + remote_config["name"],
     "console": "/term", "processes": 8, "paths": 64, "tick_rate": 100,
     "time_slice": 1, "max_signals": 32, "system_priority": 128,
@@ -147,7 +148,7 @@ def build_session(name, defines, *, params=False):
     (modules/(name+".mod")).write_bytes(module)
     print(f"Built {name}.mod (shared command): {len(module)} bytes")
 
-build_session("sysgo", ['-DQ9_SYSTEM_BANNER="Q9 Operating System\\r\\nRV64"'])
+build_session("sysgo", [])
 build_session("q9sh", ["-DQ9SH_Q9_RUNTIME", "-DQ9SH_NO_NATIVE_MAIN",
                        '-DQ9SH_PLATFORM_NAME="RV64"'], params=True)
 

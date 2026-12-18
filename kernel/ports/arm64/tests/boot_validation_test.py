@@ -155,7 +155,7 @@ changed=bytearray(init_module)
 rtc_name=struct.unpack_from('<I',changed,record+0x2c)[0]
 changed[rtc_name]=ord('x');changed[record+0x56]=12;fix_header(changed)
 data=bytearray(elf);data[init_location:init_location+len(changed)]=changed
-cases.append(('rtc-manual-unavailable',data,b'Q9-OS/ARM64 q9sh ready',True,False))
+cases.append(('rtc-manual-unavailable',data,b'Q9-OS/ARM64 0.2',True,False))
 
 for name, offset, value, width in [
     ('init-string-bounds', record+0x14, len(init_module), 'I'),
@@ -218,7 +218,7 @@ changed = bytearray(init_module)
 console_offset = struct.unpack_from('<I', changed, record+0x20)[0]
 changed[console_offset:console_offset+6] = b'/tty0\0'; fix_header(changed)
 data[init_location:init_location+len(changed)] = changed
-cases.append(('term-alternate-console', data, b'Q9-OS/ARM64 q9sh ready', True, False))
+cases.append(('term-alternate-console', data, b'Q9-OS/ARM64 0.2', True, False))
 # Move the table away from 0x58 and exercise non-default resource/slice values.
 init_index=next(i for i,entry in enumerate(entries) if struct.unpack_from('<Q',entry)[0]==init_address)
 for name, config, record_offset, marker in [

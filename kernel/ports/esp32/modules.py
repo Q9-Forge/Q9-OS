@@ -101,7 +101,7 @@ PROVIDE(esp_rom_spiflash_write = 0x40062d50);
  next_offset += 0x10000 if disk_commands else image.stat().st_size
 
 build('platform',[ROOT/'driver/system/esp32/platform.c',ROOT/'driver/system/esp32/flash_rom.c',ROOT/'driver/system/esp32/flash_bridge.S'],kind=12,data=4128,platform=True)
-build('init',[ROOT/'tools/image/common/init.S'],config=True,extra=['-DQ9_INIT_CPU=0x5854','-DQ9_INIT_PROCS=8','-DQ9_INIT_NAME="Q9-OS ESP32"','-DQ9_INIT_REV="Q9-OS/Xtensa"'])
+build('init',[ROOT/'tools/image/common/init.S'],config=True,extra=['-DQ9_INIT_CPU=0x5854','-DQ9_INIT_PROCS=8','-DQ9_INIT_NAME="Q9-OS/ESP32"','-DQ9_INIT_REV="0.1"'])
 build('ioman',[HERE/'ioman_entry.S',HERE/'ioman_calls.c',*[ROOT/'ioman/paramblock'/f'{n}.c' for n in ['q9ioman','q9ioman_dev','q9ioman_alias']]],kind=12,data=1024,extra=['-I'+str(ROOT/'ioman/paramblock')])
 build('scf',[ROOT/'manager/scf/scf_esp32/entry.c',ROOT/'manager/scf/scf_common/q9scf.c',ROOT/'kernel/core/q9k_string.c'],kind=13,data=128,extra=['-I'+str(ROOT/'manager/scf/scf_common')])
 def char_driver(name, source, start):
@@ -125,7 +125,7 @@ build(flash_name,[ROOT/'tools/image/common/desc_dd.S'],config=True,extra=[f'-DQ9
 build('pipeman',[ROOT/'manager/pipe/pipe_esp32/entry.c',ROOT/'manager/pipe/pipe_common/q9pipe.c',ROOT/'manager/pipe/pipe_common/pipe.c',ROOT/'kernel/core/q9k_string.c'],kind=13,data=2560,extra=['-I'+str(ROOT/'manager/pipe/pipe_common')])
 build('pipe',[ROOT/'tools/image/common/desc_pipe.S'],config=True)
 # Only sysgo resides in Q9Boot; the shell and session programs load from disk.
-session_flags=['-I'+str(ROOT/'lib/q9rt'),'-DQ9_PLATFORM_NAME="ESP32"','-DQ9_SYSTEM_BANNER=""']
+session_flags=['-I'+str(ROOT/'lib/q9rt'),'-DQ9_PLATFORM_NAME="ESP32"']
 build('sysgo',[ROOT/'lib/q9rt/esp32/entry.S',SYSCALL,ROOT/'lib/q9rt/q9rt.c',ROOT/'cmds/sysgo/sysgo.c'],data=256,stack=8192,extra=session_flags+[f'-DQ9_DEFAULT_DISK="/{flash_name}"'])
 # Command link addresses are ELF origins only; QXR1 carries their relocations.
 next_offset=COMMAND_ORIGIN

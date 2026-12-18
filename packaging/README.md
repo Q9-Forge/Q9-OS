@@ -1,5 +1,7 @@
 # Q9 distribution inventory
 
+See the [PC installer guide](../cmds/install/README.md) for legacy BIOS USB images, disk requirements and recovery.
+
 Run from Q9-OS with the matching Q9-Tools checkout next to it or set
 `Q9_TOOLS_ROOT`. No cross compiler is required to inspect the selections.
 
@@ -146,7 +148,7 @@ network absent. Keep a separate recovery profile for disk failures.
 | x86 BIOS | 29 | The USB preview loads window descriptors and sound from MODULES. The recovery build keeps 40 modules. |
 | x86 IDE | 17 | Root startup on RBF. Physical boot verification pending. |
 | x86-64 | 40 | Keep standalone USB boot independent of SSD files. |
-| x86-64 disk | 17 | Load networking and sound from MODULES on the native volume. |
+| x86-64 disk | 18 | Load networking and sound from MODULES on the native volume. |
 | ESP32 | 16 | Root startup on mapped flash. Physical boot verification pending. |
 | RISC-V 64 | 13 | Keep the RFM path and its transport available until the first remote load. |
 | ARM64 virt | 16 | Check the remote execution directory and dependencies before moving pipes and window selection. |
@@ -154,7 +156,7 @@ network absent. Keep a separate recovery profile for disk failures.
 The optional SSH group consists of q9ssh, ssh and scp. The Pi Zero,
 Pi 400, x86 BIOS and x86-64 builders share that command list. The
 x86-64 test profile uses /dd for a dedicated FAT volume and stages the
-three commands in CMDS. The SSD profile loads networking from MODULES and keeps sctty resident when SSH is selected.
+three commands in CMDS. The SSD profile loads networking from MODULES and keeps sctty resident so upgrades preserve existing SSH terminals.
 The base profiles do not include private keys, host aliases or an SSH
 startup entry. A target with no configured network interface and entropy
 source is not ready for this group.

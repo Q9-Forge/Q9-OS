@@ -160,7 +160,7 @@ check() {
 }
 
 # Step 1 checks (21)
-if [ "$(head -n 1 "$log")" = "Q9-OS/x86 q9sh ready" ] && [ "$(sed -n '2p' "$log")" = 'q9$ ver' ]; then
+if [ "$(head -n 1 "$log")" = "Q9-OS/x86 0.1" ] && [ "$(sed -n '2p' "$log")" = 'q9$ ver' ]; then
     echo "ok    quiet startup to first prompt"
 else
     echo "FAIL  unexpected output during startup"
@@ -169,7 +169,7 @@ fi
 check "kernel listed by mdir"                  "kernel"
 check "init module listed by mdir"             "init"
 check "root startup procedure"                 "* Q9-OS/x86 startup procedure"
-check "q9sh interactive banner"                 "Q9-OS/x86 q9sh ready"
+check "sysgo boot banner"                 "Q9-OS/x86 0.1"
 check "q9sh built-in ver"                       "Q9-OS q9sh (shared shell)"
 check "external echo module via fork/wait"      "hello from pure q9 x86"
 check "q9sh set/env built-in"                   "Q9MODE=pure"

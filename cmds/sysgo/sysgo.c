@@ -24,10 +24,6 @@
 #include "../../include/q9endian.h"
 #include "../../include/q9init_fields.h"
 
-#ifndef Q9_SYSTEM_BANNER
-#define Q9_SYSTEM_BANNER ""
-#endif
-
 #ifndef Q9_STARTUP_PATH
 #define Q9_STARTUP_PATH "/dd/startup"
 #endif
@@ -113,10 +109,26 @@ static int console_paths(void)
             }
         }
     }
+    if (fd == 0 && q9_dup(0) == 1 && q9_dup(0) == 2) {
+        const unsigned fields[] = {Q9_INIT_NAME_OFFSET, Q9_INIT_REVISION_OFFSET};
+        for (unsigned i = 0; i < 2; ++i) {
+            uint32_t off = q9_getle32(m, record + fields[i]);
+            if (!off || off >= size) continue;
+            unsigned n = 0;
+            while (n < size-off && n < 128 && m[off+n]) ++n;
+            if (n && n < 128 && n < size-off) {
+                if (i) q9_puts(1, " ");
+                q9_write(1, m+off, n);
+            }
+        }
+        q9_putln(1, "");
+    } else if (fd == 0) {
+        fd = -1;
+    }
     (void)q9_unlink(head);
     if (fd < 0) return 1;
     if (fd > 0) { (void)q9_close(fd); return 0; }
-    return q9_dup(0) != 1 || q9_dup(0) != 2;
+    return 0;
 }
 
 static int32_t sysgo_run(int run_once)
@@ -135,8 +147,6 @@ static int32_t sysgo_run(int run_once)
     }
 #endif
 
-    if (Q9_BOOT_DEBUG && Q9_SYSTEM_BANNER[0] != '\0')
-        q9_putln(Q9_PATH_STDOUT, Q9_SYSTEM_BANNER);
 #if defined(Q9_WINDOW_CONSOLE) || defined(Q9_SATA_ROOT)
     alias("/w1", "/term");
 #endif

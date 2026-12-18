@@ -78,8 +78,8 @@ def check(folder, target, work):
             lines = [s for s in exchange(vm).splitlines() if s]
             if pc and lines[:1] == [b'Q9USB1?']:
                 lines.pop(0)  # COM1 update handshake
-            expected = f'Q9-OS/{platforms[target]} q9sh ready'.encode()
-            if lines != [expected, b'q9$ ']:
+            expected = f'Q9-OS/{platforms[target]} '.encode()
+            if len(lines) != 2 or not lines[0].startswith(expected) or not lines[0][len(expected):].strip() or lines[1] != b'q9$ ':
                 raise RuntimeError(f'{target} unexpected boot output {lines[:6]}')
             if b'Q9 setup' not in exchange(vm, 'setup'):
                 raise RuntimeError('missing setup command')

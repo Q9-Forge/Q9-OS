@@ -2665,14 +2665,6 @@ int q9sh_run(void *state, int argc, char **argv, char **inherited, long inherite
     if (st->tty) {
         char preferences[SETUP_SIZE+1];
         if (setup_read(preferences)) setup_apply(st,preferences,0);
-        put(PATH_STDOUT, "Q9-OS/");
-#ifdef Q9SH_PLATFORM_NAME
-        put(PATH_STDOUT, Q9SH_PLATFORM_NAME);
-#else
-        put(PATH_STDOUT, "x86");
-#endif
-        put(PATH_STDOUT, " q9sh ready");
-        put_cr(PATH_STDOUT);
         term_resize(st, 0);
     }
 #endif

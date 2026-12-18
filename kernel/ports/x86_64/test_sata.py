@@ -30,7 +30,7 @@ def run(path, image, valid, reopen=False):
             "-display", "none", "-serial", "stdio", "-nic", "none", "-no-reboot"]
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as vm:
         try:
-            assert b"x86-64 q9sh ready" in exchange(vm)
+            assert b"x86-64 0.2" in exchange(vm)
             listing = exchange(vm, "dir /h0/demo")
             print(listing, flush=True)
             if not valid:

@@ -9,7 +9,7 @@ STRING_FIELDS = {
     'extensions': 0x24, 'ticker': 0x28, 'rtc': 0x2c, 'ioman': 0x30,
     'accounting': 0x34, 'preio': 0x5a,
 }
-DEFAULTS = dict(install_name='Q9 ARM64 development system', revision='Q9 ARM64 0.2',
+DEFAULTS = dict(install_name='Q9-OS', revision='0.2',
     initial_program='sysgo', parameters='', system_device='/dd', console='/term',
     extensions='', ticker='tkvirt', rtc='', ioman='ioman', accounting='', preio='',
     processes=16, paths=64, events=0, tick_rate=100, time_slice=1,

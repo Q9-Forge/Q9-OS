@@ -137,7 +137,7 @@ def test_uart_boot(vm, execute):
     elif os.getenv('Q9_NETCHECK_SERIAL')=='1':
         size+=sum((out/name).stat().st_size for name in ('netget.mod','netsetup.mod'))
     link.expect(b'ARM32 RAM q9boot: %d bytes' % size)
-    link.expect(b'Q9-OS/Pi Zero q9sh ready')
+    link.expect(b'Q9-OS/Pi Zero 0.1')
     print('PASS SD boot to UART RAM system with mounted /dd')
 
 def test_hub_boot(vm, sender):

@@ -100,7 +100,7 @@ def local_console(vm, work, graphics):
             initial = expect(b'q9$ ', complete=True)
             assert b'Welcome to Q9-OS/x86 pure Q9 system!' not in initial
             assert b'/t0 COM1' not in initial
-            assert b'Q9-OS/x86 q9sh ready' in initial
+            assert b'Q9-OS/x86 0.1' in initial
             assert 0 not in initial
             if graphics:
                 # The idle prompt must alternate in just its cursor cell,
@@ -200,7 +200,7 @@ def serial_console(vm):
     assert b'28/02/29 12:34' in exchange(vm, 'setime 28 02 29 12 34 00')
     reboot(link)
     boot = link.wait(b'q9$ ', 30)
-    assert b'Q9USB1?' in boot and b'Q9-OS/x86 q9sh ready' in boot, boot
+    assert b'Q9USB1?' in boot and b'Q9-OS/x86 0.1' in boot, boot
     assert b'February 29, 2028 12:34' in exchange(vm, 'date')
     assert b'usbtest' not in exchange(vm, 'dir /dd')
 
@@ -215,7 +215,7 @@ def test(image, memory, work, graphics=True):
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as vm:
         try:
             startup = exchange(vm)
-            assert b'Q9-OS/x86 q9sh ready' in startup, startup
+            assert b'Q9-OS/x86 0.1' in startup, startup
             # SeaBIOS on 'pc' reserves the PCI hole above 3 GiB for
             # large guests. Account for the bootstrap and firmware below it.
             summary = exchange(vm, 'mfree -s')

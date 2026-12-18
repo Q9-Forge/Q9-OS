@@ -27,13 +27,11 @@ def resolve(target, wifi=False, full=False, ssh=False):
                    esp=esp32_programs())
     network = []
     modules = expand(target, 'modules') if 'modules' in spec else []
-    extra = []
     if ssh:
         if target != 'x86-64-disk':
             raise ValueError('--ssh requires x86-64-disk')
         names.extend(expand(target, 'optional_commands'))
         modules.extend(expand(target, 'security'))
-        extra.append('sctty')
     if wifi:
         if target != 'pi400':
             raise ValueError('--wifi selects the optional Pi 400 SD networking build')
@@ -49,7 +47,7 @@ def resolve(target, wifi=False, full=False, ssh=False):
     for item in (spec.get('bootfile', 'q9boot'), spec.get('loader'), spec['startup']):
         if item and item not in files:
             files.append(item)
-    resident = ['kernel', *expand(target, 'boot', network=network, extra=extra)]
+    resident = ['kernel', *expand(target, 'boot', network=network)]
     if spec.get('split_recovery'):
         deferred = expand(target, 'deferred')
         if not set(deferred) <= set(resident):
