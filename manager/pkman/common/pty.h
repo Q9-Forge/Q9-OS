@@ -3,6 +3,8 @@
 
 /* A single producer and consumer per direction. The parameter-block
  * binding serializes each operation on one core. */
+/* Initial terminal geometry until remote resize is negotiated. */
+#define Q9_PTY_GRID ((24U<<16)|80U)
 #define Q9_PTY_CAP 4096U
 struct q9_pty_ring { unsigned first,used;uint8_t bytes[Q9_PTY_CAP]; };
 struct q9_pty {

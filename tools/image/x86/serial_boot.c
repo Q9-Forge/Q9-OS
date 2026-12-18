@@ -1,5 +1,6 @@
 // BIOS-only COM1 installer. Run before protected mode while INT 13h is
 // available. No sector address comes from the serial peer.
+#include "../../../kernel/core/boot_output.h"
 #include <stdint.h>
 
 enum { BLOCK = 16384, LIMIT = 240, COM = 0x3f8 };
@@ -118,7 +119,7 @@ int serial_boot(void)
     out(COM + 2, 7);
     out(COM + 4, 3);
     const char *hello = "Q9BIOS: internal disk\r\n";
-    while (*hello) send(*hello++);
+    if (Q9_BOOT_DEBUG) while (*hello) send(*hello++);
     if (!sectors(32, 2, 0)) return 0;
     copy(&m, BUFFER);
     return load(0, &m);

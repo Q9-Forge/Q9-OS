@@ -55,10 +55,10 @@ echo "  $(ls "$W/cmds" | wc -l | tr -d ' ') commands"
 # --- 2. /dd tree and RBF disk ---------------------------------------------------------------------
 echo "tree and disk"
 mkdir -p "$W/sys"
-printf '* Q9-OS/x86 startup procedure\nlist /dd/SYS/motd\ndate\necho Q9-OS/x86 startup complete\n' > "$W/sys/startup"
+printf '* Q9-OS/x86 startup procedure\r' > "$W/sys/startup"
 printf '# user,pass,grp.usr,prio,execdir,datadir,shell\nroot,,0.0,128,/dd/CMDS,/dd,q9sh\nguest,q9,0.10,128,/dd/CMDS,/dd,q9sh\n' \
     > "$W/sys/password"
-PUT=(--put "$W/sys/startup:SYS/startup" --put "$W/sys/password:SYS/password")
+PUT=(--put "$W/sys/startup:startup" --put "$W/sys/password:SYS/password")
 [ -d "$Q9_QCC/Q9-DEFS/include" ] && PUT+=(--put "$Q9_QCC/Q9-DEFS/include:DEFS/Q9")
 python3 "$ROOT/tools/image/q9tree.py" --out "$OUT/DD" --cpu X86 --sdk "$Q9SDK" --cmds "$W/cmds" \
     ${PUT[@]+"${PUT[@]}"} --put "$W/x86/q9boot:q9boot" --errno "$ROOT/include/q9errno.h" \

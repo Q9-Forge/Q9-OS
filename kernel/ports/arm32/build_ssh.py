@@ -5,7 +5,8 @@ import sys
 import subprocess as sp
 from program_builder import ProgramBuilder, here, root, package, ARM32_MODULE_SYNC, check_command
 
-from q9build.wolf import ssh_sources
+from q9build.wolf import ssh_sources, ssh_program_sources
+from q9build.bom import expand
 
 parser=argparse.ArgumentParser()
 for item in ('wolfssl','wolfssh','tools','out'):
@@ -21,9 +22,8 @@ flags=[v for v in builder.flags if not v.startswith('-I') and v not in ('-Wall',
 library=['-DWOLFSSL_USER_SETTINGS','-DQ9_WOLFSSH_CLIENT',f'-I{src}',f'-I{ssl}',f'-I{ssh}']
 flags+=['-DQ9_RNG_DRIVER="bcmrng"',*library,
         f'-I{root}/include',f'-I{root}/lib/q9rt',f'-I{root}/kernel/paramblock',f'-I{root}/kernel/core']
-files=[src/'session.c', root/'lib/terminal/vt.c',src/'q9ssh.c',src/'client.c']
-files.extend(ssh_sources(ssl,ssh))
-for tool in ('q9ssh','ssh','scp'):
+files=ssh_program_sources(root,ssl,ssh)
+for tool in expand('pizero','ssh'):
     elf=out/(tool+'.elf')
     sources=files if tool=='q9ssh' else [src/'frontend.c']
     extra=['-DQ9_COPY'] if tool=='scp' else []
@@ -36,5 +36,5 @@ for tool in ('q9ssh','ssh','scp'):
 if args.test:
     fixture=out/'ssh_fixture'
     tests=src.parent/'tests'
-    sp.run(['cc','-Os',*library,tests/'ssh_fixture.c',files[0],*files[4:],'-o',fixture],check=True)
+    sp.run(['cc','-Os',*library,tests/'ssh_fixture.c',src/'session.c',*ssh_sources(ssl,ssh),'-o',fixture],check=True)
     sp.run([sys.executable,tests/'test_ssh.py',fixture],check=True)

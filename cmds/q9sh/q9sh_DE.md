@@ -23,6 +23,7 @@ q9sh [-t] [-x] [-p[=prompt]] [Datei]
 | --- | --- |
 | `chd [Verz]` / `cd [Verz]` | Aktuelles Datenverzeichnis wechseln (Standard: `$HOME`) |
 | `chx [Verz]` | Aktuelles Ausführungsverzeichnis wechseln |
+| `setup` (Q9 runtime) | Zeigt Konsoleneinstellungen und verfügbare Netzwerkprogramme an. `setup path` oder `setup simple` wählt die Eingabeaufforderung. `setup delete` oder `setup erase` ändert die Funktion von DEL. `setup -0600` setzt TZOFFSET, die Uhr bleibt auf UTC. `setup save` erstellt /dd/SYS/setup.cfg für weitere interaktive Shells. `setup reset` entfernt die Datei. Auf RAM-Disks gehen die Einstellungen beim Neustart verloren. |
 | `echo [Text ...]` | Argumente auf der Standardausgabe ausgeben |
 | `set [NAME[=WERT]]` | Alle Variablen anzeigen oder Variable setzen (`NAME=WERT` oder `NAME WERT`) |
 | `setenv NAME [WERT]` | Umgebungsvariable setzen (`NAME=WERT` oder `NAME WERT`) |
@@ -97,6 +98,8 @@ Die `Tab`-Taste vervollständigt das Wort vor dem Cursor:
 
 - **Wildcards & Variablen:** Ungeschütztes `*` und `?` werden gegen Dateien im Zielverzeichnis erweitert; `$VAR` setzt Umgebungsvariablen ein (außer bei `set`/`setenv`/`unset`/`unsetenv`).
 - **Verkettung:** `a ; b` führt nacheinander aus, `a &` startet im Hintergrund (Ausgabe `+pid`), `a | b` oder `a ! b` leitet Ausgaben per Pipe weiter.
+- Bei Umleitungen stehen `/0`, `/1` und `/2` für Standardeingabe, Standardausgabe und Standardfehlerausgabe.
+- In einer Prozedur übernimmt `Befehl </1` den aktuellen Ausgabepfad als Eingabe für diesen Befehl. Dazu muss Pfad 1 lesbar sein. Danach liest die Shell die nächste Zeile der Prozedur.
 - **Umleitungen:** `<Datei` (stdin), `>Datei` / `>-Datei` / `>+Datei` (stdout anlegen / überschreiben / anhängen), `>>Datei` (stderr), `>>>Datei` (stdout+stderr), `<>Datei` (stdin+stdout), `<>>>Datei` (alle drei).
 - **Kommentare:** Zeilen, die mit `*` beginnen, werden ignoriert.
 

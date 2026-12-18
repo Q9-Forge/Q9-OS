@@ -29,3 +29,9 @@ def ssh_sources(ssl, ssh):
         (server, 'ssh internal io port log ossh'),
         (crypto, 'aes asn ecc hash hmac memory coding signature random sha256 sha512 sp_int wc_port wolfmath wc_encrypt error'),
     ) for name in names.split()]
+
+
+def ssh_program_sources(root, ssl, ssh):
+    src = root / 'manager/network/ssh'
+    return [*ssh_sources(ssl, ssh), src/'session.c', root/'lib/terminal/vt.c',
+            src/'client.c', src/'q9ssh.c']

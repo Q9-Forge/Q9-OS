@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from q9build.module_format import HEADER_SIZE, FORMAT_REVISION, CRC_RESIDUE, crc24
 
 
-def local_modules(data):
+def local_modules(data, *, expected_sync=0x4afc):
     if not 0 < len(data) <= 1024 * 1024:
         raise ValueError('SATA q9boot must be nonempty and at most 1 MiB')
     offset = 0
@@ -23,7 +23,7 @@ def local_modules(data):
         sync, revision, size, name, kind, entry = struct.unpack_from('<HHI4xI2xH16xI', header)
         image = data[offset:offset + size]
         end = image.find(b'\0', name, size - 4)
-        if (sync != 0x4afc or revision != FORMAT_REVISION or len(image) != size
+        if (sync != expected_sync or revision != FORMAT_REVISION or len(image) != size
                 or name < HEADER_SIZE or end <= name or not kind
                 or (entry and not HEADER_SIZE <= entry < size - 4)
                 or reduce(xor, struct.unpack(f'<{HEADER_SIZE // 2}H', header)) != 0xffff

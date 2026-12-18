@@ -123,8 +123,10 @@ runs_end:
 stage2:
     movw $3, %ax  // BIOS 80x25 color text mode for scpc
     int $0x10
+#if Q9_BOOT_DEBUG
     movw $banner, %si
     call print
+#endif
 
     // Collect E820 before touching extended RAM. Older BIOSes return
     // 20 bytes, leaving the default enabled attribute in place.

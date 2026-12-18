@@ -23,7 +23,4 @@ fi
 start_drivewire
 echo "Q9 RV64 /dd is stored in $share/DD (DriveWire TCP $port)."
 echo "Files remain there after QEMU exits. Exit QEMU with Ctrl-A, then X."
-"$qemu" -machine virt -cpu rv64 -m 128M -bios none \
-    -kernel "$out/q9riscv64.elf" -nographic \
-    -global virtio-mmio.force-legacy=false -device virtio-serial-device \
-    -chardev "socket,id=dw,host=127.0.0.1,port=$port" -device virtconsole,chardev=dw
+. "$here/qemu.sh"

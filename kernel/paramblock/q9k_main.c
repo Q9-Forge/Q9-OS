@@ -34,7 +34,7 @@
 #define MIN_PROCS       8U      /* smallest usable process table */
 #define MAX_PROCS       1024U   /* largest process table we allocate */
 #define MIN_TICK_HZ     20U     /* slowest rate the PIT can generate */
-#define FIRST_PROCESS_PATHS 3U  /* stdin, stdout, stderr */
+
 #define MAX_TICK_HZ     1000U   /* fastest tick rate we accept */
 
 /* The system globals. */
@@ -278,6 +278,7 @@ static void load_configuration(void)
 //-------------------------------------------------------------------------------------------------
 static void report_services(void)
 {
+#if !Q9X_CFG_QUIET_BOOT
     uint32_t user = 0U;
     uint32_t system = 0U;
     uint32_t i;
@@ -288,7 +289,6 @@ static void report_services(void)
         if (Q9X_g.svc.system[i].routine != 0U)
             ++system;
     }
-#if !Q9X_CFG_QUIET_BOOT
     Q9X_KPrintf("Q9X: services installed: %u user state, %u system state\n",
                 user, system);
 #endif
@@ -350,7 +350,7 @@ static void init_rtc(const char *name)
             (void)Q9X_ModDirUnlink(&Q9X_g.moddir, module);
         }
     }
-    Q9X_KPrintf("Q9X: clock %s unavailable, using software time\n", name);
+    if (!Q9X_CFG_QUIET_BOOT) Q9X_KPrintf("Q9X: clock %s unavailable, using software time\n", name);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -371,7 +371,7 @@ void Q9X_KernelMain(uint32_t signature, uint32_t info_address)
 
     /* Step 1: console and CPU tables. */
     Q9X_ConsoleInit();
-    Q9X_PlatformBanner();
+    if (!Q9X_CFG_QUIET_BOOT) Q9X_PlatformBanner();
     Q9X_GdtInit();
     Q9X_TrapInit();
 
@@ -420,14 +420,11 @@ void Q9X_KernelMain(uint32_t signature, uint32_t info_address)
     Q9X_ModuleStartList(config->extensions);
     Q9X_ModuleStartList(config->ioman);
 #ifdef Q9X_PORT_AFTER_IO
-    Q9X_PORT_AFTER_IO();
+    if (config->ioman[0]) Q9X_PORT_AFTER_IO();
 #endif
     report_services();
 
-    /* Step 5: the first process with the parameter string of the init
-     * module (passed with its terminating NUL). It
-     * inherits three paths of the system process: the console that the
-     * I/O manager opened at its start becomes stdin, stdout and stderr. */
+    /* The initial program owns its path policy, including pathless startup. */
     free_at_start = Q9X_g.arena.free_size;
     (void)free_at_start;                /* only read by the test build */
     error = Q9X_TaskFork(config->sysgo, Q9X_MT_ANY, config->system_priority,
@@ -435,7 +432,7 @@ void Q9X_KernelMain(uint32_t signature, uint32_t info_address)
                          config->sysgo_params[0] != '\0'
                              ? (uint32_t)strlen(config->sysgo_params) + 1U
                              : 0U,
-                         0U, FIRST_PROCESS_PATHS, 0U, &pid);
+                         0U, 0U, 0U, &pid);
     if (error == Q9_ERR_OK) {
 #if !Q9X_CFG_QUIET_BOOT
         Q9X_KPrintf("Q9X: starting '%s' as process %u\n", config->sysgo, pid);

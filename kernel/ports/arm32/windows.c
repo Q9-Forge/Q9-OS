@@ -1,4 +1,5 @@
 /* Monitor bindings for the regular Q9 video and window drivers. */
+#include "../../core/boot_output.h"
 #include "q9_port.h"
 #include "q9k_sysglob.h"
 #include "q9k_string.h"
@@ -149,7 +150,7 @@ int zero_video_start(void)
         return 5;
     running = 1;
     focus();
-    Q9X_KPrintf("Q9-OS/ARM32 Pi Zero | WinMan 80x24\n");
+    if (Q9_BOOT_DEBUG) Q9X_KPrintf("Q9-OS/ARM32 Pi Zero | WinMan 80x24\n");
     return 0;
 }
 
@@ -206,7 +207,7 @@ int zero_video_command(char *line)
         if (stage)
             Q9X_KPrintf("HDMI initialization failed at %u\n", (unsigned)stage);
         else
-            Q9X_KPrintf("WinMan ready\n");
+            if (Q9_BOOT_DEBUG) Q9X_KPrintf("WinMan ready\n");
         return 1;
     }
     if (!running) return 0;

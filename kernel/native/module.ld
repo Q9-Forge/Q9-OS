@@ -1,4 +1,3 @@
-OUTPUT_ARCH(riscv)
 ENTRY(q9a_program_entry)
 SECTIONS
 {

@@ -1,3 +1,4 @@
+#include "../../core/boot_output.h"
 #include "memory.h"
 /* Shared console transports for the recovery monitor and SCF. */
 #include "q9_port.h"
@@ -212,7 +213,8 @@ static void console_start(void)
     int video = zero_video_start();
     if (video) Q9X_KPrintf("HDMI initialization failed at %u\n", (unsigned)video);
     ready = usb(Q9D_START, (uintptr_t)&services) == 0;
-    Q9X_KPrintf("USB controller %s\n", ready ? "ready" : "failed");
+    extern int zero_system_boot;
+    if (!zero_system_boot || !ready || Q9_BOOT_DEBUG) Q9X_KPrintf("USB controller %s\n", ready ? "ready" : "failed");
 }
 void zero_monitor(void)
 {
@@ -283,6 +285,7 @@ static void record_radio(unsigned char c)
 }
 void zero_host_status(void)
 {
+    if (!Q9_BOOT_DEBUG) return;
     Q9X_KPrintf("SDHOST: /dd mounted\n");
     if (!ready || !q9_pi_usb_host()) return;
     struct q9_pi_host_status s = q9_pi_host_status();
@@ -314,7 +317,7 @@ static void poll_console(void)
 #if defined(Q9_WIFI_TEST) || defined(Q9_WIFI_SD_PROFILE)
 #include "q9k_fmt.h"
 #include "q9wifi.h"
-extern int q9_net_attach(struct q9a_driver_instance,uint32_t (*)(void),uint32_t *);
+#include "../../../manager/network/paramblock/net.h"
 
 #ifdef Q9_WIFI_TEST
 #include "q9private_line.h"
@@ -395,16 +398,16 @@ static void pair_test_peer(void)
 #endif
 static void connect_station(struct q9a_driver_instance *wifi,struct q9_wifi_join *join)
 {
-    Q9X_KPrintf("\nJoining...\n");
+    if (!join->binary_pmk || Q9_BOOT_DEBUG) Q9X_KPrintf("\nJoining...\n");
     int automatic=join->binary_pmk;
     int rc=q9a_driver_call(wifi,Q9D_CONTROL,(uintptr_t)join,sizeof *join);
     q9_clear_private(join,sizeof *join);
     if(rc && !automatic) return;
     uint32_t lease=0;
-    if(!rc) Q9X_KPrintf("WPA2 authenticated. Requesting DHCP lease...\n");
+    if(!rc && (!automatic || Q9_BOOT_DEBUG)) Q9X_KPrintf("WPA2 authenticated. Requesting DHCP lease...\n");
     rc=q9_net_attach(*wifi,q9_bcm_millis,&lease);
-    if(rc) net_report("Network startup failed, error %d\n",rc);
-    else if(!lease) net_report("Network offline. Retrying in background.\n");
+    if(rc) Q9X_KPrintf("Network startup failed, error %d\n",rc);
+    else if(!lease) Q9X_KPrintf("Network offline. Retrying in background.\n");
     else {
         net_report("DHCP ACK, lease %u seconds. netd ready. Type ping.\n",lease);
 #ifdef Q9_NETCHECK_SERIAL
@@ -568,7 +571,7 @@ void zero_after_io(void)
            network_module("/dd/MODULES/sock","sock",Q9X_MT_DESCRIPTOR,&descriptor))
             Q9X_KPrintf("Socket paths unavailable\n");
         probe_radio();
-        Q9X_KPrintf("%s",radio_report);
+        if (Q9_BOOT_DEBUG) Q9X_KPrintf("%s",radio_report);
     }
     if(protocol) (void)Q9X_ModDirUnlink(&Q9X_g.moddir,protocol);
     if(driver) (void)Q9X_ModDirUnlink(&Q9X_g.moddir,driver);

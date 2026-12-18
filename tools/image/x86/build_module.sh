@@ -29,7 +29,7 @@ object="$out/$name.o"
 compile "$@"
 extra=""
 for source in ${Q9X_EXTRA_SOURCES:-}; do
-    source_file="$repo/$source"
+    case "$source" in /*) source_file=$source ;; *) source_file="$repo/$source" ;; esac
     object="$out/$(basename "$source").o"
     compile "$@"
     extra="$extra $(basename "$object")"

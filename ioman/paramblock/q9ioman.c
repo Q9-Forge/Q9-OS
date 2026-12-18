@@ -58,11 +58,6 @@
 #define Q9_IO_DUP_EDITION_DUP2 2U   // Q$Dup block edition that carries the wanted path number
 #define PDA_IO      0x24U       // process data record: I/O process descriptor
 #define IC_PATHSZ   1U          // Q$Config code: size of the local path table
-#define IC_SYSDRIVE 0x1CU       // init configuration record: u32 offset of the system device name
-#define IC_CONSOLE  0x20U       // init configuration record: u32 offset of the console name
-#define MODE_READ   1U          // access mode: read
-#define MODE_UPDATE 3U          // access mode: read and write
-#define STD_PATHS   3U          // standard paths of the first process (input, output, error)
 #define MAX_EXT_PATHS 0xFFFFU   // entries of an extended path table (u16 Q9_IoProc.ext_paths)
 #define Q9_FRAME_PRIVILEGE_MASK 3U          // privilege level of a code selector (0 = system state)
 #define CHK_READ    1U          // Q$ChkMem mode: the range is read (data to write out)
@@ -1693,85 +1688,12 @@ uint32_t q9iox_service(Q9IOX_State *st, uint8_t *block, uint8_t *proc, void *fra
 }
 
 //-------------------------------------------------------------------------------------------------
-// Function:     init_string
-// Description:  A name from the configuration record of the init module.
-// Parameter:    const uint8_t *init              init module (its exec field points to the record)
-//               uint32_t field                   IC_CONSOLE or IC_SYSDRIVE
-// Return:       const char *                     name, or 0 when the field is empty
-//-------------------------------------------------------------------------------------------------
-static const char *init_string(const uint8_t *init, uint32_t field)
-{
-    const uint8_t *record = init + ((const Q9_ModuleHeader *)(const void *)init)->exec;
-    uint32_t offset = q9_getle32(record, field);
-
-    if (offset == 0U || init[offset] == '\0')
-        return 0;
-    return (const char *)(init + offset);
-}
-
-//-------------------------------------------------------------------------------------------------
-// Function:     startup_paths
-// Description:  As the existing I/O manager does when it starts: open the console of the init
-//               module for the system process as its paths 0, 1 and 2 (one path, three images)
-//               and make the system device its data and execution directory. Processes forked by
-//               it, the first process among them, inherit both through Q$IOFork. A console or
-//               device that cannot be opened is left out.
-// Parameter:    Q9IOX_State *st                  state
-//               uint8_t *globals                 system globals
-// Return:       Nothing.
-//-------------------------------------------------------------------------------------------------
-static void startup_paths(Q9IOX_State *st, uint8_t *globals)
-{
-    const uint8_t *init = (const uint8_t *)(uintptr_t)q9_getle32(globals, Q9X_OG_INIT_MODULE);
-    uint8_t *proc = (uint8_t *)(uintptr_t)q9_getle32(globals, Q9X_OG_CUR_PROC);
-    uint8_t block[Q9X_PB_MAXSIZE];
-    Q9_IoProc *iop;
-    Q9_PathCom *pd;
-    const char *name;
-    uint32_t i;
-
-    if (init == 0 || proc == 0 || (iop = iop_get(proc)) == 0)
-        return;
-    name = init_string(init, IC_CONSOLE);
-    if (name != 0) {
-        memset(block, 0, sizeof(block));
-        q9_putle16(block, Q9_PB_CODE, Q9_IO_OPEN);
-        q9_putle16(block, Q9_PB_EDITION, Q9X_SVC_EDITION);
-        q9_putle32(block, Q9_PB_PARAM_SIZE, Q9_IO_OPEN_SIZE);
-        q9_putle32(block, Q9_IO_OPEN_NAME, (uint32_t)(uintptr_t)name);
-        q9_putle16(block, Q9_IO_OPEN_MODE, MODE_UPDATE);
-        if (open_pd(st, proc, name, MODE_UPDATE, Q9_FM_OPEN, block, 1, &pd) == Q9_ERR_OK) {
-            iop->paths[0] = pd->id;
-            for (i = 1U; i < STD_PATHS; ++i) {
-                if (dup_image(pd, q9_getle32(proc, OD_ID), 1) == Q9_ERR_OK)
-                    iop->paths[i] = pd->id;
-            }
-        }
-    }
-    name = init_string(init, IC_SYSDRIVE);
-    if (name != 0) {
-        uint16_t modes[2] = { MODE_READ, MODE_READ | Q9_MODE_EXEC };
-
-        for (i = 0U; i < 2U; ++i) {
-            memset(block, 0, sizeof(block));
-            q9_putle16(block, Q9_PB_CODE, Q9_IO_CHGDIR);
-            q9_putle16(block, Q9_PB_EDITION, Q9X_SVC_EDITION);
-            q9_putle32(block, Q9_PB_PARAM_SIZE, Q9_IO_CHGDIR_SIZE);
-            q9_putle32(block, Q9_IO_CHGDIR_NAME, (uint32_t)(uintptr_t)name);
-            q9_putle16(block, Q9_IO_CHGDIR_MODE, modes[i]);
-            (void)svc_chgdir(st, block, proc, 1);
-        }
-    }
-}
-
-//-------------------------------------------------------------------------------------------------
 // Function:     q9iox_init
 // Description:  Start of the I/O manager: clear the state and register the I/O services with
 //               Q$SSvc in two tables, as the existing I/O manager does: the path services in both,
 //               Q$GetPD reports in both, Q$CIOProc only for user state, Q$IOFork, Q$IOExit, Q$GIOProc, Q$TranPN
 //               and Q$IODel only for system state, Q$SGetSt, Q$GetDL, Q$Alias, Q$RdAlst and Q$Config
-//               in both. Then the console and the system device of the init module are opened for
-//               the system process (startup_paths).
+//               in both. Device opens are requested by callers.
 // Parameter:    Q9IOX_State *st                  static storage of the module
 //               uint8_t *globals                 system globals
 // Return:       uint32_t                         error number
@@ -1816,7 +1738,5 @@ uint32_t q9iox_init(Q9IOX_State *st, uint8_t *globals)
     error = register_services(st, user_table, n_user, Q9X_SSVC_FLAG_USER);
     if (error == Q9_ERR_OK)
         error = register_services(st, system_table, n_system, Q9X_SSVC_FLAG_SYSTEM);
-    if (error == Q9_ERR_OK)
-        startup_paths(st, globals);
     return error;
 }

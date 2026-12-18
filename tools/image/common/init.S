@@ -21,6 +21,22 @@
 #define Q9_INIT_RTC ""
 #endif
 
+#ifndef Q9_INIT_PROGRAM
+#define Q9_INIT_PROGRAM "sysgo"
+#endif
+#ifndef Q9_INIT_PATHS
+#define Q9_INIT_PATHS 32
+#endif
+#ifndef Q9_INIT_SYSTEM_DEVICE
+#define Q9_INIT_SYSTEM_DEVICE "/dd"
+#endif
+#ifndef Q9_INIT_CONSOLE
+#define Q9_INIT_CONSOLE "/term"
+#endif
+#ifndef Q9_INIT_IOMAN
+#define Q9_INIT_IOMAN "ioman"
+#endif
+
 #ifndef Q9X_SYSGO_PARAMS
 #define Q9X_SYSGO_PARAMS ""
 #endif
@@ -45,7 +61,7 @@ mod_entry:
     .long 0                             /* 0x34 user accounting */
     .long 0                             /* 0x38 memory list */
     .short Q9_INIT_PROCS                            /* 0x3C process table entries */
-    .short 32                            /* 0x3E path table entries */
+    .short Q9_INIT_PATHS                 /* 0x3E path table entries */
     .short 16                            /* 0x40 event table entries */
     .short 100                           /* 0x42 ticks per second */
     .short 2                             /* 0x44 ticks per time slice */
@@ -70,16 +86,16 @@ str_install:
 str_revision:
     .asciz Q9_INIT_REV
 str_sysgo:
-    .asciz "sysgo"
+    .asciz Q9_INIT_PROGRAM
 str_params:
     .asciz Q9X_SYSGO_PARAMS
 str_sysdev:
-    .asciz "/dd"
+    .asciz Q9_INIT_SYSTEM_DEVICE
 str_console:
-    .asciz "/term"
+    .asciz Q9_INIT_CONSOLE
 str_clock:
     .asciz Q9_INIT_RTC
 str_ioman:
-    .asciz "ioman"
+    .asciz Q9_INIT_IOMAN
 
 mod_end:

@@ -9,6 +9,10 @@
 #include "boot_memory.h"
 static inline uint32_t Q9X_PortMemoryInit(const struct q9_boot_memory *memory)
 { (void)memory; return Q9_ERR_OK; }
+#ifdef Q9X_ETHERNET
+void q9_pc_ethernet_start(void);
+#define Q9X_PORT_AFTER_IO q9_pc_ethernet_start
+#endif
 #define Q9_PORT_MPU 80386U
 #define Q9_PORT_NAME "x86"
 static inline void Q9X_PlatformBanner(void)

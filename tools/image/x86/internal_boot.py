@@ -15,14 +15,22 @@ STAGE = 31 * 512
 PREFIX = STAGE + 1024 + 65536
 
 
-def build(image):
+def build(image, *, native64=False):
     header, blocks = validate(image)
+    if native64:
+        from boot_check import local_modules
+        from q9build.module_format import X86_64_MODULE_SYNC
+        size = u32(header, 12) - 0x210000
+        modules = local_modules(b''.join(blocks[132:])[:size], expected_sync=X86_64_MODULE_SYNC)
+        require(modules[0][0].lower() == "kernel", "Expected a native kernel first")
     with tempfile.TemporaryDirectory() as work:
-        code = bootstrap(Path(work), internal=True).ljust(16384, b'\0')
+        code = bootstrap(Path(work), internal=True, high_ram=native64).ljust(16384, b'\0')
     # The two files fit the standard 2 MiB transfer limit. The run list
     # inserts the RAM disk between the protected mode loader and fallback.
     files = {'q9bios.sys': code[512:] + header + b''.join(blocks[:4]+blocks[132:]),
              'q9ram.sys': b''.join(blocks[4:132])}
+    if native64:
+        files = {name.replace("q9", "q964", 1): data for name, data in files.items()}
     return code[:440], files
 
 
@@ -59,6 +67,7 @@ def sectors(read, start, end, files, digest):
                     require(cache[page] == read(fat+fat_size+page,1), 'FAT copies disagree')
             c = u32(cache[page], c%128*4) & 0xfffffff
 
+    wanted = {name.encode() for name in files}
     index = {}
     for sector in chain(root):
         buf = read(sector, spc)
@@ -69,7 +78,7 @@ def sectors(read, start, end, files, digest):
             if entry[0] == 229 or entry[11] & 0x18:
                 continue
             key = entry[:8].rstrip().lower()+b'.'+entry[8:11].rstrip().lower()
-            if key in (b'q9bios.sys', b'q9ram.sys'):
+            if key in wanted:
                 require(key not in index, 'Duplicate boot file')
                 index[key] = entry
         else:
@@ -91,8 +100,9 @@ def sectors(read, start, end, files, digest):
             require(digest(lba,n) == hashlib.sha256(content[i*512:(i+n)*512]).digest(),
                     'Disk bytes differ for '+name)
         result[name] = blocks
-    bios = result['q9bios.sys']
-    return bios[:PREFIX//512]+result['q9ram.sys']+bios[PREFIX//512:]
+    prefix = 'q964' if 'q964bios.sys' in result else 'q9'
+    bios = result[prefix+'bios.sys']
+    return bios[:PREFIX//512]+result[prefix+'ram.sys']+bios[PREFIX//512:]
 
 
 def runs(blocks):
@@ -142,8 +152,10 @@ def plan(read, size, guid, code, files, digest=None):
     if digest is None:
         digest = lambda lba,n: hashlib.sha256(read(lba,n)).digest()
     blocks = sectors(read,*selected[0],files,digest)
+
     new = bytearray(code+old[440:])
-    struct.pack_into('<I',new,252,zlib.crc32(files['q9bios.sys'][:STAGE]))
+    bios = files.get('q964bios.sys') or files['q9bios.sys']
+    struct.pack_into('<I',new,252,zlib.crc32(bios[:STAGE]))
     for i, (_,run) in enumerate(runs(blocks)):
         require(i<30,'Boot files too fragmented')
         struct.pack_into('<IH',new,256+i*6,*run)
@@ -156,8 +168,9 @@ if __name__ == '__main__':
     parser.add_argument('output',type=Path)
     parser.add_argument('--disk',type=Path,help='offline raw image for planning only')
     parser.add_argument('--guid',type=uuid.UUID)
+    parser.add_argument("--native64", action="store_true")
     args = parser.parse_args()
-    code, files = build(args.image.read_bytes())
+    code, files = build(args.image.read_bytes(), native64=args.native64)
     args.output.mkdir(parents=True,exist_ok=False)
     if args.disk:
         if not args.guid:

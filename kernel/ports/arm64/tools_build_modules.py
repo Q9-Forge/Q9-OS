@@ -129,8 +129,6 @@ for name, command in programs:
     if name == 'merge': extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt)]
     if name == 'sysgo':
         extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt), '-DQ9_SYSTEM_BANNER="Q9 Operating System\\r\\nARM64"']
-        if pi400:
-            extra.append('-DQ9_STARTUP_PATH="/dd/startup"')
     subprocess.run([cc, *[f for f in flags if name!='debugfp' or f!='-mgeneral-regs-only'], *extra, *catalog.warnings(tool_manifest.get(name,{}),'clang'), '-DQ9A_COMMAND='+str(command), '-c', str(source), '-o', str(obj)], check=True)
     system_entry = folder/'system_start.o'
     if name in ('pipeman', 'platform', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','sctty','dhfmgr','dhfdrv', 'ioman', 'dwio'):

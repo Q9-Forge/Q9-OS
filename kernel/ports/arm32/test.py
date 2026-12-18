@@ -101,7 +101,7 @@ for boot in (['-kernel', str(out / 'kernel.elf')],
                           stderr=subprocess.STDOUT, cwd=here) as vm:
         try:
             output = expect(vm, b'zero> ')
-            for marker in (b'Q9-OS/ARM32', b'ARM32 Q$Time', b'argument 51390042', b'ARM32 kernel test PASS', b'USB controller ready',
+            for marker in (b'ARM32 Q$Time', b'argument 51390042', b'ARM32 kernel test PASS', b'USB controller ready',
                            b'USB link stage 1'):
                 if marker not in output:
                     raise SystemExit(f'{boot}: missing {marker!r}')
@@ -137,7 +137,7 @@ def test_uart_boot(vm, execute):
     elif os.getenv('Q9_NETCHECK_SERIAL')=='1':
         size+=sum((out/name).stat().st_size for name in ('netget.mod','netsetup.mod'))
     link.expect(b'ARM32 RAM q9boot: %d bytes' % size)
-    link.expect(b'Q9 Pi Zero ready')
+    link.expect(b'Q9-OS/Pi Zero q9sh ready')
     print('PASS SD boot to UART RAM system with mounted /dd')
 
 def test_hub_boot(vm, sender):

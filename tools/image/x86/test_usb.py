@@ -16,12 +16,12 @@ from path_checks import check_paths
 from q9_qmp import qmp
 
 
-def exchange(process, command=None):
+def exchange(process, command=None, *, timeout=20):
     if command:
         process.stdin.write(command.encode() + b'\r')
         process.stdin.flush()
     data = bytearray()
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + timeout
     while not data.endswith(b'q9$ '):
         if not select.select([process.stdout], [], [], max(0, deadline - time.monotonic()))[0]:
             raise TimeoutError(f'{command}: {data!r}')
@@ -98,9 +98,9 @@ def local_console(vm, work, graphics):
                     time.sleep(0.06)
 
             initial = expect(b'q9$ ', complete=True)
-            assert b'Welcome to Q9-OS/x86 pure Q9 system!' in initial
+            assert b'Welcome to Q9-OS/x86 pure Q9 system!' not in initial
             assert b'/t0 COM1' not in initial
-            assert b'Q9-OS/x86 startup complete' in initial
+            assert b'Q9-OS/x86 q9sh ready' in initial
             assert 0 not in initial
             if graphics:
                 # The idle prompt must alternate in just its cursor cell,
@@ -218,11 +218,12 @@ def test(image, memory, work, graphics=True):
             assert b'Q9-OS/x86 q9sh ready' in startup, startup
             # SeaBIOS on 'pc' reserves the PCI hole above 3 GiB for
             # large guests. Account for the bootstrap and firmware below it.
-            match = re.search(rb'memory: (\d+) KiB RAM', startup)
-            assert match, startup
-            kib = int(match[1])
+            summary = exchange(vm, 'mfree -s')
+            match = re.search(rb'Total RAM at startup: +([0-9.]+) (MB|GB)', summary)
+            assert match, summary
+            kib = float(match[1]) * (1024 if match[2] == b'MB' else 1048576)
             limit = min(memory, 3072) * 1024
-            assert limit - 8192 < kib < limit, (memory, kib)
+            assert limit - 16384 < kib <= limit + 5243, (memory, kib)
             local_console(vm, work, graphics)
             check_paths(lambda cmd, success=True: exchange(vm, cmd).decode(), '/t0', '/r0')
             devices = exchange(vm, 'devs')

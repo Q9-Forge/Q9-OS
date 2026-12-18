@@ -51,10 +51,9 @@ static struct q9a_ticker_ops ticker;
 static struct q9a_rtc_ops rtc;
 static uint64_t wall_base_us, wall_tick;
 static int wall_running;
-static const char *startup[4];
 static Q9X_InitConfig init_config;
 static struct q9a_io_ops io;
-static unsigned char io_state[Q9A_IO_STATE_SIZE] __attribute__((aligned(16)));
+static void *io_state;
 static uint64_t clock_ticks, tick_deadline;
 void q9a_kernel_fault(void) __attribute__((noreturn));
 
@@ -125,10 +124,14 @@ static struct process *find_process(uint32_t pid)
 
 #include "process_table.h"
 
-/* Common system-state I/O service entry. EL0 requests reach this after range
-   checks; bootstrap I$Open uses trusted init strings and the same dispatcher. */
+/* Optional path services are bound on first use, never during cold start. */
+static int bind_path_services(void);
 static int64_t io_service(const struct q9a_io_request *request)
 {
+    if (!io.dispatch) {
+        int error=bind_path_services();
+        if (error) return error;
+    }
     struct q9a_io_request tagged=*request;
     if(current && request->pid==current->pid) tagged.token=current->service_token;
     return io.dispatch(io_state,&tagged);

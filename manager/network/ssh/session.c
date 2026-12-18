@@ -176,8 +176,12 @@ static int requests(WOLFSSH *ssh,struct q9_upload *out,int *active)
             } else {
                 if(n<8 || n>sizeof h || transfer(ssh,h,n,0) ||
                    !((n==8 && get(h+4)==0) || (n==12 && get(h+4)==4))) return -1;
-                reading=get(h)==1;
-                if(reading?!file:(get(h)!=26 && get(h)!=10)) return -1;
+                unsigned flags=get(h);
+                reading=flags==1;
+                /* Q9 scp requests WRITE | CREAT | EXCL. Only ordinary new
+                 * files can honor EXCL. Module and sync installs may replace. */
+                int exclusive=flags==0x2a && file && !hashes;
+                if(reading?!file:(flags!=26 && flags!=10 && !exclusive)) return -1;
                 if(file) {
                     if((reading && hashes) || files->open(path,!reading,&used,hashes)) {
                         reply(ssh,101,id,4);return -1;

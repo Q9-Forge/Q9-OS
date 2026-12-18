@@ -40,7 +40,7 @@ def command(text,marker):
     return output
 try:
     expect(b'q9$ ')
-    assert b'Q9 on Linux/kvm;' in log and b'Q9 Operating System' in log,bytes(log)
+    assert b'Q9 on Linux/kvm;' in log and b'Q9-OS/ARM64 q9sh ready' in log,bytes(log)
     print('PASS Q9/KVM boot',flush=True)
     command('version',b'Q9 ARM64 0.2')
     command('echo Pi-400-KVM',b'Pi-400-KVM\r\n')

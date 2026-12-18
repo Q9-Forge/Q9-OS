@@ -75,7 +75,7 @@ def discover(interface, timeout=8, identity=None):
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         sock.bind((str(local.ip), 0))
         public = None
-        if identity and Path(identity).name == 'q9-pi400':
+        if identity and Path(identity).name in ('q9-pi400','q9-dell'):
             fields = Path(str(identity)+'.pub').read_bytes().split()
             if len(fields) < 2:
                 raise ValueError('Missing public identity')
@@ -88,7 +88,7 @@ def command(address, identity, upload=None, remote=None, download=False):
     options = ['-F', '/dev/null', '-i', str(identity),
                '-o', 'IdentitiesOnly=yes', '-o', 'IdentityAgent=none',
                '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'Port=2222',
-               '-o', 'StrictHostKeyChecking=yes', '-o', 'HostKeyAlias=' + ('q9-pi400' if Path(identity).name == 'q9-pi400' else 'q9-zero'),
+               '-o', 'StrictHostKeyChecking=yes', '-o', 'HostKeyAlias=' + (Path(identity).name if Path(identity).name in ('q9-pi400','q9-dell') else 'q9-zero'),
                '-o', 'GlobalKnownHostsFile=/dev/null',
                '-o', 'UserKnownHostsFile=' + str(identity) + '.known_hosts',
                '-o', 'KexAlgorithms=ecdh-sha2-nistp256',

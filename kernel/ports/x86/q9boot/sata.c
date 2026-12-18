@@ -52,7 +52,7 @@ unsigned sata_boot_read(void *data, unsigned limit, q9_boot_accept accept, void 
     if (!ahci_start(&disk) && !ahci_select_q9(&disk)) {
         char marker[8];
         if (f_mount(&fs, "", 1) == FR_OK && fs.fs_type == FS_FAT32 &&
-            read_file("SYS/Q9READY", marker, sizeof(marker)) == sizeof(marker) &&
+            read_file(Q9_BOOT_DIRECTORY "SYS/Q9READY", marker, sizeof(marker)) == sizeof(marker) &&
             !memcmp(marker, "Q9ROOT1\r", sizeof(marker)))
             size = q9_boot_select(data, limit, accept, ctx, backup);
         f_mount(0, "", 0);

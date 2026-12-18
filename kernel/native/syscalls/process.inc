@@ -50,8 +50,8 @@
             /* Chain never returns: errors are reported to the parent as exit status. */
             /* Retried disk loads own a temporary path and pending request.
                Cancel old reads once; close surplus paths before acquisition. */
-            if(!retry) io.cancel(io_state,current->pid);
-            for (unsigned int i=request.path_count;!current->module_file && i<32;i++) {
+            if(!retry && io.cancel) io.cancel(io_state,current->pid);
+            for (unsigned int i=request.path_count;io.dispatch && !current->module_file && i<32;i++) {
                 struct q9a_io_request close={.service=Q9A_I_CLOSE,.pid=current->pid,.path=i};
                 int64_t closed=io_service(&close);
                 if(closed==Q9A_IO_AGAIN) { f->x[0]=(uint64_t)(int64_t)Q9A_IO_AGAIN;break; }

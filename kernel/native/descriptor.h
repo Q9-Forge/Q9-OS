@@ -4,6 +4,7 @@
 #ifndef Q9A_DESCRIPTOR_H
 #define Q9A_DESCRIPTOR_H
 #include "io.h"
+#include "q9block_manager.h"
 #include "../core/module_bytes.h"
 enum { Q9_BIND_INPUT,Q9_BIND_OUTPUT,Q9_BIND_MIRROR,Q9_BIND_CONTROL,Q9_BIND_COUNT };
 struct q9a_device_binding { char module[32];uint64_t ceiling; };
@@ -156,7 +157,7 @@ static inline int q9a_local_descriptor_parse(const struct q9a_module_view *v,str
        q9a_read32(c+36) || q9a_read32(c+40)!=3 || q9a_read32(c+44)!=72 ||
        q9a_read32(c+52) || q9a_read32(c+56) || q9a_read32(c+60) || q9a_read32(c+64) || q9a_read32(c+68)) return 0;
     d->mode=q9a_read16(c+14);d->partition=q9a_read32(c+48);
-    return d->mode && d->mode<=3 && (kind==1?(d->partition>=1 && d->partition<=4):(kind==0x8001 && !d->partition)) &&
+    return d->mode && d->mode<=3 && (kind==1?((d->partition>=1 && d->partition<=4) || d->partition==Q9_BLOCK_MANAGER_VOLUME):(kind==0x8001 && !d->partition)) &&
         q9a_desc_name(d->manager,m,q9a_read32(c+16),v->entry+72,v->name) &&
         q9a_desc_name(d->driver,m,q9a_read32(c+20),v->entry+72,v->name);
 }

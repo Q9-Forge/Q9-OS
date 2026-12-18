@@ -1,5 +1,6 @@
 #include "q9char.h"
 #include "q9raw.h"
+#include "../common/pty.h"
 struct tty { struct q9a_driver_instance device; unsigned unit; };
 static int invoke(void *state,unsigned op,unsigned value)
 {
@@ -10,7 +11,10 @@ static int input(void *s) { return invoke(s,Q9_TTY_INPUT,0); }
 static void output(void *s,unsigned char c) { (void)invoke(s,Q9_TTY_OUTPUT,c); }
 static void terminate(void *s) { (void)invoke(s,Q9_TTY_CLOSE,0); }
 static int control(void *s,uint32_t code)
-{ return code==Q9A_SS_READY?invoke(s,Q9_TTY_READY,0):-208; }
+{
+    if(code==Q9A_SS_WSIZE) return Q9_PTY_GRID;
+    return code==Q9A_SS_READY?invoke(s,Q9_TTY_READY,0):-208;
+}
 int q9_tty_init(void *state,size_t size,const struct q9a_device_config *config,
                 struct q9a_char_ops *ops,const struct q9a_device_environment *env)
 {

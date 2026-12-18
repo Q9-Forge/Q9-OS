@@ -99,7 +99,7 @@ from pathlib import Path
 import sys
 from q9build.bom import expand
 out = Path(sys.argv[1])
-for name, section in [('bootmods', 'zero_loader'), ('startup.mods', 'core')]:
+for name, section in [('bootmods', 'zero_loader'), ('startup.mods', 'core'), ('recovery.mods', 'recovery')]:
     (out/name).write_bytes(b''.join((out/(m+'.mod')).read_bytes()
                                    for m in expand('pizero', section)))
 PYBOOT

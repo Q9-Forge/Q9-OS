@@ -443,10 +443,13 @@ static int supervise(void)
     }
 }
 
+#ifndef Q9_SSH_STARTUP
+#define Q9_SSH_STARTUP "q9ssh daemon &\r"
+#endif
 static int startup(int enable)
 {
     int changed;
-    int rc=startup_line(enable,"q9ssh daemon &\r",received,&changed);
+    int rc=startup_line(enable,Q9_SSH_STARTUP,received,&changed);
     if(changed) q9_putln(1,enable?"SSH startup enabled":"SSH startup disabled");
     return rc;
 }

@@ -1,0 +1,69 @@
+"""Exercise the isolated native root, disk loader and fallback with no real disk."""
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]/'packaging'))
+from release import fat
+from test_q9_volume import prepare, START, outside
+from test_usb import exchange
+
+
+def test(out, work, source):
+    disk = work/'disk.raw'
+    root = out/'rootfs/Q9X64'
+    tree = {p.relative_to(root.parent).as_posix():p.read_bytes()
+            for p in root.rglob('*') if p.is_file()}
+    primary = tree['Q9X64/q9boot']
+    # A valid backup must win over a truncated stream. Ignore an uncommitted stage.
+    if source != 'primary':
+        tree['Q9X64/q9boot'] = primary[:-1]
+        tree['Q9X64/q9boot.new'] = primary
+        if source == 'backup':
+            tree['Q9X64/q9boot.old'] = primary
+    tree.update({'startup': b'echo wrong-root\r', 'CMDS/q9sh': b'wrong', 'q9boot': b'old'})
+    image = fat(tree, work)
+    prepare(disk)
+    guard = outside(disk)
+    with image.open('rb') as src, disk.open('r+b') as dst:
+        src.seek(int.from_bytes(src.read(512)[454:458], 'little')*512)
+        dst.seek(START*512)
+        shutil.copyfileobj(src, dst)
+    args = ['qemu-system-x86_64', '-cpu', 'max', '-m', '8192', '-usb',
+            '-drive', f'file={out}/q9-usb.img,format=raw,if=none,id=u,readonly=on',
+            '-device', 'usb-storage,drive=u,bootindex=1', '-nodefaults',
+            '-device', 'ich9-ahci,id=sata', '-display', 'none', '-serial', 'stdio',
+            '-drive', f'file={disk},if=none,id=d,format=raw', '-device', 'ide-hd,drive=d,bus=sata.0',
+            '-nic', 'none' if source=='recovery' else 'user,model=e1000',
+            '-audiodev', 'none,id=a', '-device', 'intel-hda',
+            '-device', 'hda-duplex,audiodev=a', '-no-reboot']
+    with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as vm:
+        try:
+            boot = exchange(vm)
+            expected = {'primary':b'Q9X64/q9boot', 'backup':b'Q9X64/q9boot.old',
+                        'recovery':b'embedded x86-64 recovery'}[source]
+            lines = [line for line in boot.splitlines() if line and line != b'Q9USB1?']
+            if source != 'primary':
+                assert lines.pop(0) == b'Q9Boot: '+expected, boot
+            assert lines == [b'Q9-OS/x86-64 q9sh ready', b'q9$ '], boot
+            assert b'wrong-root' not in boot and b'x86-64 q9sh ready' in boot
+            assert b'/dd' in exchange(vm, 'pwd')
+            assert b'MODULES' in exchange(vm, 'dir /dd')
+            assert b'netip' in exchange(vm, 'mdir')
+            assert b'Total RAM' in exchange(vm, 'mfree -s')
+            assert b'Master volume' in exchange(vm, 'volume')
+            if source != 'recovery':
+                assert b'Gateway reply' in exchange(vm, 'ping')
+            assert b'Q9' in exchange(vm, 'echo Q9')
+        finally:
+            vm.kill()
+    assert guard == outside(disk)
+    print('PASS native disk', source, flush=True)
+
+
+if __name__ == '__main__':
+    for source in ('primary', 'backup', 'recovery'):
+        with tempfile.TemporaryDirectory() as work:
+            test(Path(sys.argv[1]).resolve(), Path(work), source)

@@ -6,6 +6,7 @@
 #include "q9k_svcnum.h"
 #include "q9k_task.h"
 #include "q9net.h"
+#include "net.h"
 #include "../common/socket.h"
 #include "../common/service.h"
 #include "../common/recovery.h"
@@ -337,10 +338,20 @@ int q9_net_attach(struct q9a_driver_instance dev,uint32_t (*millis)(void),uint32
     uint32_t pc;
     int error=Q9X_ModuleInstantiate("netip",Q9X_MT_SYSTEM,&pc,&instance);
     if(error) return error;
-    dispatch=(q9_net_entry)pc;
+    return q9_net_start_worker(dev,millis,(q9_net_entry)pc,instance,lease);
+}
+
+/* With no synchronous lease request the worker handles first link and DHCP
+ * via the same path as a reconnect. Coldstart need not wait for a cable. */
+int q9_net_start_worker(struct q9a_driver_instance dev,uint32_t (*millis)(void),
+                        q9_net_entry entry,void *data,uint32_t *lease)
+{
+    int error;
+    dispatch=entry;
+    instance=data;
     net.dev=dev;
     net.millis=millis;
-    int startup=dispatch(instance,Q9_NET_ABI,&net,NULL);
+    int startup=lease ? dispatch(instance,Q9_NET_ABI,&net,NULL) : -1;
     uint32_t flags=Q9X_IrqSave();
     state=Q9_PING_OFFLINE;
     error=Q9X_SvcSet(&Q9X_g.svc,Q9X_SVC_USER,Q9_SVC_Q9_PING,

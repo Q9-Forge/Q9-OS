@@ -128,6 +128,7 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         if(a>=2) {
             if(a>UINT32_MAX) {f->x[0]=(uint64_t)(int64_t)-225;break;}
             if(!superuser(current->owner)) { f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT;break; }
+            if (!io.control) { int error=bind_path_services(); if(error) { f->x[0]=(uint64_t)(int64_t)error; break; } }
             f->x[0]=(uint64_t)(int64_t)io.control(io_state,(uint32_t)a);break;
         }
         q9a_puts(a ? "Rebooting.\r\n" : "Shutting down.\r\n");

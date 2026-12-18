@@ -1,4 +1,4 @@
-/* Pi SCF console: the driver interprets /term's auxiliary module bindings. */
+/* Native SCF console: the driver interprets /term's auxiliary module bindings. */
 #include "io.h"
 #include "abi.h"
 #include "descriptor.h"
@@ -11,6 +11,7 @@ struct state {
     void *context;
     int (*quiesce)(void *,const struct q9a_driver_instance *,size_t);
     unsigned attempted;
+    struct q9a_driver_instance keyboard;
 };
 /* Freestanding structure-copy helper. */
 void *memcpy(void *dst,const void *src,size_t n)
@@ -18,6 +19,15 @@ void *memcpy(void *dst,const void *src,size_t n)
 static const struct q9a_driver_instance *input_device(struct state *s)
 {
     return s->devices.input.entry?&s->devices.input:&s->devices.mirror;
+}
+/* A console without a maintenance controller can share the primary
+ * session with a serial mirror. Physical keyboard events take priority. */
+static int64_t merged_input(void *ctx,uint64_t op,uintptr_t a,uintptr_t b)
+{
+    struct state *s=ctx;
+    int64_t result=q9a_driver_call(&s->keyboard,op,a,b);
+    if(op==Q9D_READ && result<0) return q9a_driver_call(&s->devices.mirror,op,a,b);
+    return result;
 }
 static int read_byte(void *ctx)
 {
@@ -43,9 +53,17 @@ static int control(void *ctx,uint32_t operation)
     struct state *s=ctx;
     if(operation==Q9A_CONSOLE_POLL) {
         if(s->window!=1) return 0;
+        if(s->keyboard.entry) {
+            int64_t ms=q9a_driver_call(&s->keyboard,Q9D_POLL,0,0);
+            return (int)q9a_driver_call(&s->winman,Q9D_POLL,0,ms<0?0:(uintptr_t)ms);
+        }
+#ifdef __aarch64__
         uint64_t now;
         __asm__ volatile("mrs %0,cntpct_el0":"=r"(now));
         return (int)q9a_driver_call(&s->winman,Q9D_POLL,0,now/s->cycles_per_ms);
+#else
+        return 0;
+#endif
     }
     if(operation==Q9A_SS_READY) {
         const struct q9a_driver_instance *input=s->window?&s->winman:input_device(s);
@@ -157,7 +175,17 @@ int q9a_picns_start(void *ctx,size_t size,const struct q9a_device_config *config
     struct q9a_driver_instance *instances[]={&s->devices.output,&s->devices.input,&s->devices.mirror,&s->control};
     for(unsigned i=0;s->window<=1 && i<4;i++) {
         const struct q9a_device_binding *binding=&descriptor.bindings[roles[i]];
-        if(!binding->module[0]) continue;
+        if(!binding->module[0]) {
+            if(i==3 && s->window==1) {
+                s->keyboard=s->devices.input;
+                s->devices.input=(struct q9a_driver_instance){s,merged_input};
+                struct wm_start wm={.devices=s->devices,.attach_on_open=1,.preserve_primary=1};
+                int error=(int)q9a_driver_call(&s->winman,Q9D_START,(uintptr_t)&wm,sizeof wm);
+                if(error) return error;
+                if(environment->alias) memcpy(environment->alias,"/w1",4);
+            }
+            continue;
+        }
         int error=environment->acquire(s->context,binding->module,14,binding->ceiling,instances[i]);
         if(error) return error;
         /* Roles may share a single module instance. Start each instance once. */
@@ -170,16 +198,20 @@ int q9a_picns_start(void *ctx,size_t size,const struct q9a_device_config *config
                 if(error) return error;
                 /* Maintenance output follows the primary text window. */
                 s->physical=s->devices.output;s->devices.output=s->winman;
+#ifdef __aarch64__
                 uint64_t hz;
                 __asm__ volatile("mrs %0,cntfrq_el0":"=r"(hz));
                 s->cycles_per_ms=hz>=1000?hz/1000:1;
+#endif
                 if(environment->alias) memcpy(environment->alias,"/w1",4);
             }
             struct q9a_control_config control_config={environment->boot_context,s->devices,s,quiesce,
                     s->control,environment->context,environment->acquire};
             error=(int)q9a_driver_call(instances[i],Q9D_START,(uintptr_t)&control_config,sizeof(control_config));
         } else error=(int)q9a_driver_call(instances[i],Q9D_START,(uintptr_t)&environment->services,0);
-        if(error) return error;
+        /* A serial mirror can still operate a console without a USB host. */
+        if(error && !(i==1 && descriptor.bindings[Q9_BIND_MIRROR].module[0] &&
+                      !descriptor.bindings[Q9_BIND_CONTROL].module[0])) return error;
     }
     if(s->window) wm_grid_fallback(&descriptor.window, s->window - 1);
     if(s->window && descriptor.window.type &&

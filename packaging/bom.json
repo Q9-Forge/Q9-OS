@@ -4,11 +4,14 @@
     "sessions": ["q9sh", "login", "tsmon"],
     "pipe": ["pipeman", "$pipe"],
     "zero_loader": ["sdpi", "picprobe", "vidpi", "winman"],
-    "zero_pty": ["pkman", "pkdvr", "pty0", "tty0", "pty1", "tty1"],
+    "paramblock_pty": ["pkman", "pkdvr", "pty0", "tty0", "pty1", "tty1"],
     "pc_base": ["platform", "rtcpc", "init", "ioman", "scf", "sc16550", "nuldrv", "pipeman", "rbf"],
+    "pc_ssh": ["@paramblock_pty", "pcrng", "rng"],
+    "pc_net": ["sockman", "sock", "e1000", "netip"],
+    "pc_clients": ["ping", "ifconfig", "netstat", "host", "wget"],
     "pc_console": ["term", "w", "null", "pipe"],
-    "pc_desktop": ["winman", "sndfm", "sndmix", "sndhda", "snd", "usbpc", "scpc", "$windows", "t0", "fatfm", "r0", "h0", "rbahci", "$sata", "rbram"],
-    "pi_audio": ["sndfm", "sndmix", "$sound", "snd"],
+    "pc_desktop": ["winman", "@audio", "usbpc", "scpc", "$windows", "t0", "fatfm", "r0", "h0", "rbahci", "$sata", "rbram"],
+    "audio": ["sndfm", "sndmix", "$sound", "snd"],
     "pi_network_boot": ["sctty"],
     "pi_network": ["rawfm", "pkdvr", "bcmrng", "netip", "wifipi", "pty", "rng", "tty0", "tty1", "sock", "net"],
     "zero_network": ["wifipi", "netip", "sockman", "sock"],
@@ -19,6 +22,7 @@
   "arm64_network_ids": {"wifiprobe": -31, "wifijoin": -32, "ping": -33, "netstat": -34, "dnslookup": -35, "tcpcheck": -39},
   "targets": {
     "pi400": {
+      "optional_commands": ["@ssh"],
       "defaults": {"disk": "sd0", "serial": ["t0"], "network": []},
       "abi": "native", "media": "SD", "startup": "startup",
       "core": ["platform", "tkbcm", "init", "ioman", "fatfm", "sdpi", "$disk", "scf", "vidpi", "winman", "usbhost", "usbdev", "maintpi", "scpicns", "$term", "$serial", "@pipe", "sysgo"],
@@ -28,28 +32,57 @@
       "desktop": true, "network": "optional", "loader": "q9pi400.img"
     },
     "pizero": {
+      "optional_commands": ["@ssh"],
       "abi": "paramblock", "media": "SD", "startup": "startup",
-      "core": ["init", "ioman", "scf", "@zero_pty", "sczero", "term", "w", "$windows", "sdbind", "fatfm", "dd", "sysgo", "q9sh"],
+      "core": ["init", "ioman", "scf", "sczero", "term", "sdbind", "fatfm", "dd", "sysgo"],
       "boot": ["@zero_loader", "@core"],
-      "modules": ["@zero_network"],
+      "deferred": ["w", "$windows", "@paramblock_pty"],
+      "recovery": ["@deferred", "q9sh"],
+      "modules": ["@deferred", "@zero_network"],
       "commands": ["$tools", "@zero_graphics", "@zero_clients", "merge", "reboot", "q9sh"],
       "desktop": true, "network": "disk", "loader": "q9zero.img"
     },
     "x86": {
-      "abi": "paramblock", "media": "BIOS desktop", "startup": "startup",
-      "boot": ["@pc_base", "@pc_desktop", "@pc_console", "sysgo"],
+      "optional_commands": ["@ssh"],
+      "abi": "paramblock", "defaults": {"ethernet": [], "sound": "sndhda"}, "media": "BIOS desktop", "startup": "startup",
+      "boot": ["@pc_base", "@pc_desktop", "@pc_console", "$ethernet", "sysgo"],
+      "split_recovery": true, "deferred": ["w", "$windows", "@audio"],
+      "modules": ["@deferred"],
       "commands": ["login", "tsmon", "$pc", "$tools", "$shared", "$graphics"],
-      "desktop": true, "resources": ["SYS/motd", "SYS/q9ready"]
+      "desktop": true, "resources": ["SYS/motd", "SYS/q9ready"],
+      "live_exclude": ["SYS/q9ready", "q9boot"]
+    },
+    "x86-64": {
+      "optional_commands": ["@ssh"],
+      "defaults": {"disk": "h0", "ssh_modules": [], "exec_tools": []},
+      "secure": ["rawfm", "pkdvr", "pcrng", "sctty", "pty", "rng", "tty0", "tty1"],
+      "abi": "native", "media": "BIOS standalone", "startup": null,
+      "core": ["platform", "tkpc", "ioman", "scf", "sc16550", "t0", "rbahci", "fatfm", "$disk", "winman", "pcvideo", "usbpc", "scpc", "term", "w", "$windows", "init", "sysgo"],
+      "utilities": ["mfree", "mdir", "dir", "list", "del"],
+      "clients": ["ping", "netstat", "dnslookup", "tcpcheck"],
+      "boot": ["@core", "q9sh", "window", "reboot", "@utilities", "$exec_tools", "e1000", "netip", "net", "sock", "@clients", "$ssh_modules"],
+      "commands": [], "bootfile": null, "resources": ["q964bios.sys", "q964ram.sys"],
+      "live_exclude": ["q964bios.sys", "q964ram.sys"], "live_include": ["q9boot"]
+    },
+    "x86-64-disk": {
+      "abi": "native", "media": "BIOS FAT32", "startup": "startup", "resources": ["SYS/q9ready"],
+      "optional_commands": ["@ssh"],
+      "boot": ["platform", "tkpc", "ioman", "scf", "sc16550", "t0", "rbahci", "fatfm", "dd", "winman", "pcvideo", "usbpc", "scpc", "term", "init", "sysgo", "$extra"],
+      "modules": ["$windows", "w", "@audio", "e1000", "netip", "net", "sock", "$extra"],
+      "defaults": {"sound":"sndhda"},
+      "security": ["rawfm", "pkdvr", "pcrng", "pty", "rng", "tty0", "tty1"],
+      "commands": ["$tools", "q9sh", "merge", "reboot", "$graphics", "ping", "netstat", "dnslookup", "tcpcheck"],
+      "desktop": true
     },
     "x86-ide": {
-      "abi": "paramblock", "media": "RBF IDE", "startup": "SYS/startup",
+      "abi": "paramblock", "media": "RBF IDE", "startup": "startup",
       "boot": ["@pc_base", "rbata", "@pc_console", "h0", "sysgo"],
       "commands": ["@sessions", "$tools", "reboot"],
       "resources": ["SYS/motd", "SYS/password"]
     },
     "esp32": {
       "defaults": {"disk": "f0"},
-      "abi": "paramblock", "media": "mapped flash", "startup": "SYS/startup",
+      "abi": "paramblock", "media": "mapped flash", "startup": "startup",
       "boot": ["platform", "init", "ioman", "scf", "scesp32", "term", "w", "nuldrv", "null", "rbf", "rbesp32", "$disk", "@pipe", "sysgo"],
       "commands": ["@sessions", "$tools", "porttest", "runtimecheck", "$esp"],
       "resources": ["SYS/motd"], "bootfile": "Q9Boot"
@@ -65,7 +98,7 @@
       "abi": "native", "media": "RFM", "startup": null,
       "core": ["platform", "tkvirt", "init", "ioman", "scf", "scpl011", "$term", "rfm", "dwio", "$disk", "$extra", "rtvirt", "@pipe", "sysgo"],
       "boot": ["@core", "w"],
-      "commands": ["$arm_programs", "$tools"]
+      "commands": ["$arm_programs", "$tools"], "resources": ["init.mod"]
     }
   }
 }

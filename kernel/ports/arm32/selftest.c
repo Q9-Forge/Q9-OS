@@ -1,3 +1,4 @@
+#include "../../core/boot_output.h"
 #include "memory.h"
 /* Boot test for the ARM task and service calling conventions. */
 #include "q9_port.h"
@@ -6,6 +7,7 @@
 #include "q9k_svcnum.h"
 #include "q9k_task.h"
 
+extern int zero_system_boot;
 static volatile uint32_t received;
 static uint32_t worker(void *argument)
 {
@@ -18,7 +20,7 @@ static uint32_t worker(void *argument)
     __asm__ volatile("svc #0x80" : "+r"(request)::"memory", "cc");
     uint32_t rate = Q9X_PbGet32(pb, Q9X_TIME_TICKS) >> 16;
     if (Q9X_PbGet32(pb, Q9X_PB_ERROR) || !rate || rate != Q9X_g.init.ticks_per_second) return 1;
-    Q9X_KPrintf("ARM32 Q$Time %u Hz\n", rate);
+    if (!zero_system_boot || Q9_BOOT_DEBUG) Q9X_KPrintf("ARM32 Q$Time %u Hz\n", rate);
     received = (uintptr_t)argument;
     return 0;
 }
@@ -31,14 +33,13 @@ int Q9X_SelfTest(void)
         Q9X_IrqWait();
     Q9X_IrqDisable();
     Q9X_TaskReap();
-    Q9X_KPrintf("ARM32 ticks %u switches %u argument %08x\n", Q9X_g.sched.ticks, Q9X_g.switches,
+    if (!zero_system_boot || Q9_BOOT_DEBUG) Q9X_KPrintf("ARM32 ticks %u switches %u argument %08x\n", Q9X_g.sched.ticks, Q9X_g.switches,
                 received);
     if (received != 0x51390042 || before != Q9X_g.arena.free_size || Q9X_g.switches < 2) return 1;
     extern void zero_test_passed(void) __attribute__((noreturn));
-    extern int zero_system_boot;
     if (zero_system_boot) {
         extern void zero_system_console(void);
-        zero_system_console();
+        if (Q9X_g.init.ioman[0]) zero_system_console();
         return 0;
     }
     zero_test_passed();

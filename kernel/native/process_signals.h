@@ -15,7 +15,12 @@ static void deliver_signal(struct process *p)
 {
     if (p->debug_stopped || p->signal_mask || !p->signal_count || p->signal_depth == MAX_INTERCEPT_DEPTH) return;
     uint32_t code=p->signals[p->signal_head];
-    if (!p->intercept || !inside(p->frame.sp, 0, (uintptr_t)p->stack+512, p->stack_size-512) || (p->frame.sp & 15)) {
+#ifdef Q9_NATIVE_STACK_RETURN
+    const uintptr_t alignment_mask=7;
+#else
+    const uintptr_t alignment_mask=15;
+#endif
+    if (!p->intercept || !inside(p->frame.sp, 0, (uintptr_t)p->stack+512, p->stack_size-512) || (p->frame.sp & alignment_mask)) {
         end_process(p,code); return;
     }
     struct intercept_context *saved=&p->intercepts[p->signal_depth++];
@@ -24,12 +29,17 @@ static void deliver_signal(struct process *p)
     p->signal_head=(p->signal_head+1)%MAX_SIGNALS; p->signal_count--; p->signal_mask++;
     p->frame.pc=p->intercept; p->frame.x[0]=code; p->frame.x[1]=p->signal_count;
     p->frame.x[28]=p->intercept_data; p->frame.x[30]=p->intercept_return;
+#ifdef Q9_NATIVE_STACK_RETURN
+    p->frame.sp=(p->frame.sp & ~UINT64_C(15))-8;
+    *(uint64_t *)(uintptr_t)p->frame.sp=p->intercept_return;
+#endif
     p->io_pending=p->read_events=0;
     if (p->state!=Q9A_RUNNING) make_ready(p);
 }
 static void interrupt_reads(struct process *p, uint32_t code)
 {
-    io.cancel(io_state,p->pid);discard_module_file(p);
+    if (io.cancel) io.cancel(io_state,p->pid);
+    discard_module_file(p);
     if (p->state==Q9A_READING || p->io_pending==2 || (p->debug_stopped && p->debug_saved_state==Q9A_READING)) {
         if(p->io_pending==2) p->frame.pc+=4;
         p->frame.x[0]=(uint64_t)(int64_t)(p->io_legacy ? -1 : -233);

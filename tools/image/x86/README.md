@@ -471,3 +471,69 @@ On the PC console try `games`, `wgrid`, `wstack`, `wdraw`, `gplist`,
 `agi bayou` or `zmachine beacon`. Alt-F1 through Alt-F4 select windows.
 Ctrl-Left and Ctrl-Right cycle through them. After a layout demo, use
 `deiniz w2 w3 w4` and `w80` to restore the primary console.
+
+### Optional Ethernet and SSH developer image
+
+For a RAM-rooted trial, set the two wolf paths to existing local checkouts
+matching the revisions in tools/q9build/wolf.py. No dependency is fetched.
+
+```sh
+export Q9_WOLFSSL=/path/to/wolfssl Q9_WOLFSSH=/path/to/wolfssh
+out=/tmp/q9-x86-ssh
+Q9X_USB_BOOT=1 Q9X_RECOVERY_ONLY=1 Q9X_ETHERNET=1 Q9X_SSH=1 \
+    sh tools/image/x86/mk_x86_image.sh "$out"
+python3 tools/image/x86/test_ethernet.py "$out/q9-usb.img"
+python3 tools/image/x86/test_ssh.py "$out"
+```
+
+The Ethernet option adds the Intel driver, shared netip and socket modules,
+ping, ifconfig, netstat, host and HTTP-only wget. The SSH option adds the
+shared pseudo-terminals, the pcrng SCF driver, /rng and the q9ssh, ssh and
+scp commands. The boot report identifies the CPU and reports long mode,
+RDRAND and SMBIOS capacity when available. Q9 still uses the 32-bit RAM map.
+The entropy driver checks CPUID and rejects unavailable entropy.
+
+The image contains no SSH keys or startup listener. The test generates
+disposable keys and checks shell, direct command and file download over a
+loopback-only QEMU forwarding rule. It also checks rejection without RDRAND.
+On an enrolled test system, run q9ssh locally once per connection. Use SSH
+exec for a single command. Interactive clients should wait for the shell
+prompt before sending input and keep stdin open until the shell exits.
+Never publish enrolled USB banks or use them as public release inputs.
+
+The existing internal loader checks the ordered boot module list. Changing
+that list needs a matching recovery stream. Copying q9boot alone can leave
+the machine running its old recovery build.
+
+### Keeping the base PC boot inventory on SATA
+
+For an existing installation whose internal recovery stream has the base
+PC module list, build in a fresh output directory with SATA enabled. Keep
+the RAM-only image above for recovery. Use the same pinned wolf paths.
+
+```sh
+sata=/tmp/q9-x86-sata
+Q9X_USB_BOOT=1 Q9X_RECOVERY_ONLY=0 Q9X_ETHERNET=1 Q9X_SSH=1 \
+    sh tools/image/x86/mk_x86_image.sh "$sata"
+python3 tools/image/x86/test_ssh.py "$sata" --modules
+python3 tools/image/x86/stage_network.py "$sata" /tmp/q9-network-tree > /tmp/q9-network-start
+```
+
+The staging tool writes a new tree containing the base q9boot, CMDS and
+MODULES. Its standard output contains CR-terminated startup records. Merge
+these before the shell launch in the root startup file. They load the
+modules and run netstart as system owner. Only add `q9ssh daemon >/null &` after
+enrolling a host identity and authorized public key. Startup can finish
+before DHCP completes. Allow time for the listener to become available.
+
+Compare the staged boot inventory with the existing internal recovery
+inventory before installation. Preserve the current bootfile and startup.
+Do not replace q9bios.sys, q9ram.sys or the MBR for a compatible upgrade.
+The staging tool never writes to the target or copies private keys.
+
+On an enrolled Dell, use the Mac interface connected to its LAN, for example
+
+```sh
+python3 tools/image/q9ssh.py --identity ~/.ssh/q9-dell --discover en0 --check
+python3 tools/image/q9ssh.py --identity ~/.ssh/q9-dell --discover en0 --exec ping
+```

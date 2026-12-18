@@ -1,8 +1,8 @@
 //-------------------------------------------------------------------------------------------------
 // File:         sysgo.c
 //
-// Description:  First user-state process (module "sysgo"): announces
-//               system startup on the inherited console paths (0, 1, 2) and forks "q9sh". If
+// Description:  First user-state process (module "sysgo"): opens the
+//               configured console, establishes paths 0, 1, 2 and forks "q9sh". If
 //               invoked with parameter "once" (used by automated QEMU smoke tests), sysgo exits
 //               cleanly after q9sh ends; otherwise it restarts q9sh in a loop.
 // Owner:        gud / afoe
@@ -19,14 +19,17 @@
 // 26-12-07| 0.12| Execute /dd/SYS/startup via q9sh before interactive shell (step 3)       | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
+#include "../../kernel/core/boot_output.h"
 #include "q9rt.h"
+#include "../../include/q9endian.h"
+#include "../../include/q9init_fields.h"
 
 #ifndef Q9_SYSTEM_BANNER
 #define Q9_SYSTEM_BANNER ""
 #endif
 
 #ifndef Q9_STARTUP_PATH
-#define Q9_STARTUP_PATH "/dd/SYS/startup"
+#define Q9_STARTUP_PATH "/dd/startup"
 #endif
 
 #define RETRY_TICKS     50U
@@ -75,20 +78,64 @@ static unsigned choose_root(void)
         !alias("/dd", Q9_SATA_VOLUME)) {
         if (!q9_chgdir("/dd", Q9_UPDATE) && !q9_chgdir("/dd/CMDS", Q9_EXEC) &&
             !q9_load("q9sh", Q9_READ | Q9_EXEC)) {
-            q9_putln(1, "System disk /dd on SATA (" Q9_SATA_VOLUME ")");
+            if (Q9_BOOT_DEBUG) q9_putln(1, "System disk /dd on SATA (" Q9_SATA_VOLUME ")");
             return 0;
         }
     }
 #endif
     unsigned error=alias("/dd", Q9_RECOVERY_VOLUME);
-    if (!error) q9_putln(1, "System disk /dd on USB recovery RAM disk");
+    if (Q9_BOOT_DEBUG && !error) q9_putln(1, "System disk /dd on USB recovery RAM disk");
     return error;
 }
 #endif
 
+/* A manually invoked sysgo keeps the caller's paths. At cold start the
+ * first open owns slot zero. Both duplicates share its SCF options. */
+static int console_paths(void)
+{
+    const void *head = 0;
+    if (q9_link("init", 0, &head) < 0) return 1;
+    const uint8_t *m = head;
+    uint32_t size = q9_getle32(m, 4), record = q9_getle32(m, 0x24);
+    int fd = -1;
+    if (record < size && size - record >= Q9_INIT_CONSOLE_OFFSET + 4) {
+        uint32_t off = q9_getle32(m, record + Q9_INIT_CONSOLE_OFFSET);
+        char name[128];
+        unsigned n = 0;
+        if (off && off < size) {
+            while (n < sizeof name && n < size - off && m[off+n]) {
+                name[n] = (char)m[off+n];
+                ++n;
+            }
+            if (n && n < sizeof name && n < size - off) {
+                name[n] = 0;
+                fd = q9_open(name, Q9_UPDATE);
+            }
+        }
+    }
+    (void)q9_unlink(head);
+    if (fd < 0) return 1;
+    if (fd > 0) { (void)q9_close(fd); return 0; }
+    return q9_dup(0) != 1 || q9_dup(0) != 2;
+}
+
 static int32_t sysgo_run(int run_once)
 {
-    if (Q9_SYSTEM_BANNER[0] != '\0')
+    if (console_paths()) return 1;
+#ifdef Q9_DISKLESS_DISPLAY
+    /* Diskless images lack /dd/startup. Feed its standard GP streams
+     * through the initial console before starting the first shell. */
+    extern const unsigned char q9_display_start[], q9_display_end[];
+    const unsigned char *cursor=q9_display_start;
+    while (cursor<q9_display_end) {
+        size_t left=(size_t)(q9_display_end-cursor);
+        int32_t n=q9_write(1,cursor,left>1024?1024:(uint32_t)left);
+        if(n<=0) break;
+        cursor+=n;
+    }
+#endif
+
+    if (Q9_BOOT_DEBUG && Q9_SYSTEM_BANNER[0] != '\0')
         q9_putln(Q9_PATH_STDOUT, Q9_SYSTEM_BANNER);
 #if defined(Q9_WINDOW_CONSOLE) || defined(Q9_SATA_ROOT)
     alias("/w1", "/term");

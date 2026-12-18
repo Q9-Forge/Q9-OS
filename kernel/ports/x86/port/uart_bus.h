@@ -1,11 +1,13 @@
 /* PC COM port and interrupt-controller binding. The UART state begins
  * with this bus object so Q$Irq passes the driver context back unchanged. */
 #include "port_io.h"
+#ifndef Q9_UART_POLL_ONLY
 #include "q9iosvc_32.h"
 #include "q9k_svcnum.h"
 #include "q9k_port_api.h"
 
 #define Q9_UART_RX_SIZE 8192U
+#endif
 #define UART_TX_LIMIT 100000U
 #define UART_MODEM MCR_OUT2
 #define PIC1_DATA 0x21U
@@ -15,7 +17,7 @@ typedef struct uart_port *uart_bus;
 extern uint32_t char_kcall(void *) __attribute__((visibility("hidden")));
 extern void char_irq_stub(void) __attribute__((visibility("hidden")));
 
-static int bus_configure(uart_bus bus, const struct q9a_device_config *config,
+static inline int bus_configure(uart_bus bus, const struct q9a_device_config *config,
                          uint32_t *clock, uint32_t *baud)
 {
     if (config->port > 0xfff8U) return -225;
@@ -30,6 +32,7 @@ static int bus_configure(uart_bus bus, const struct q9a_device_config *config,
 static uint8_t reg_read(uart_bus bus, unsigned reg) { return inb(bus->port + reg); }
 static void reg_write(uart_bus bus, unsigned reg, uint8_t value) { outb(bus->port + reg, value); }
 
+#ifndef Q9_UART_POLL_ONLY
 static uint32_t irq_save(void)
 {
     uint32_t flags;
@@ -90,3 +93,4 @@ static void bus_disconnect(uart_bus bus)
         bus->installed = 0;
     }
 }
+#endif

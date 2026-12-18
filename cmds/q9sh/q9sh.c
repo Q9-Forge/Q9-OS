@@ -120,6 +120,8 @@ typedef struct {
     int echo;                            // -t
     int abort;                           // -x
     int tty;                             // input is a terminal
+    int path_prompt;
+    int del_forward;
     int term_dsr_ok;                     // terminal answered ANSI DSR size query
     int quit;                            // leave the input loop
     long status;                         // status of the last command
@@ -558,6 +560,10 @@ static long open_target(Q9SH_State *st, char *name, int in, int out, char how)
 {
     long p;
 
+    // Only an exact standard-path token in a redirection borrows a path.
+    // The caller closes the duplicate after applying the redirection.
+    if (!how && name[0] == '/' && name[1] >= '0' && name[1] <= '2' && !name[2])
+        return q9_dup(name[1] - '0');
     if (in != 0 && out == 0) {
         return q9_open(name, Q9_READ);
     }
@@ -977,6 +983,9 @@ static int same_ieq(char *a, char *b);
 static char lower_ch(char c);
 static char *host_name(Q9SH_State *st);
 static void term_resize(Q9SH_State *st, int verbose);
+#ifdef Q9SH_Q9_RUNTIME
+#include "setup.h"
+#endif
 
 //-------------------------------------------------------------------------------------------------
 // Function:     builtin
@@ -1056,10 +1065,17 @@ static int builtin(Q9SH_State *st, char *name, char *args)
             put(PATH_STDOUT, hist_get(st, i));
             put_cr(PATH_STDOUT);
         }
+#ifdef Q9SH_Q9_RUNTIME
+    } else if (same_ieq(name, "setup")) {
+        st->status = setup_command(st,args);
+#endif
     } else if (same_ieq(name, "resize")) {
         term_resize(st, 1);
     } else if (same_ieq(name, "help")) {
         put(PATH_STDOUT, "Q9 shell: help ver chd chx set unset env history resize wait kill exit");
+#ifdef Q9SH_Q9_RUNTIME
+        put(PATH_STDOUT, " setup");
+#endif
         put_cr(PATH_STDOUT);
     } else if (same_ieq(name, "ver")) {
         put(PATH_STDOUT, "Q9-OS q9sh (shared shell)");
@@ -1545,6 +1561,7 @@ static void pipeline(Q9SH_State *st, char *text, int background)
     for (i = 0; i < n; i = i + 1) {
         if (pids[i] > 0) {
             if (background != 0) {
+                if (!st->tty) continue;
                 put(PATH_STDERR, "+");
                 put_num(PATH_STDERR, pids[i]);
                 put_cr(PATH_STDERR);
@@ -1755,6 +1772,7 @@ static void format_prompt(Q9SH_State *st, char *out, long max)
         return;
     }
     tpl = env_get(st, "PROMPT");
+    if (!tpl && st->path_prompt) tpl = (char *)"%w$ ";
     if (tpl == 0 || *tpl == 0) {
         copy(out, st->prompt, max);
         return;
@@ -2017,7 +2035,7 @@ static void complete_tab(Q9SH_State *st, char *prompt, char *buf, long *length, 
     // If completing the first word without a slash, also scan PATH and built-ins
     if (is_cmd != 0 && slash < 0) {
         char *path = env_get(st, "PATH");
-        char *builtins_list[20];
+        char *builtins_list[21];
         long nb;
 #ifdef Q9SH_Q9_RUNTIME
         if (!path) path = "/dd/CMDS:/dd/scripts";
@@ -2056,7 +2074,12 @@ static void complete_tab(Q9SH_State *st, char *prompt, char *buf, long *length, 
         builtins_list[17] = (char *)"unsetenv";
         builtins_list[18] = (char *)"ver";
         builtins_list[19] = (char *)"wait";
-        for (nb = 0; nb < 20; nb = nb + 1) {
+#ifdef Q9SH_Q9_RUNTIME
+        builtins_list[20] = (char *)"setup";
+#else
+        builtins_list[20] = 0;
+#endif
+        for (nb = 0; nb < 21 && builtins_list[nb]; nb = nb + 1) {
             if (prefix_ieq(builtins_list[nb], prefix, plen)) {
                 tab_add_match(matches, &nmatch, builtins_list[nb]);
             }
@@ -2200,7 +2223,7 @@ static void term_resize(Q9SH_State *st, int verbose)
     if (st->tty && !q9_getstat(PATH_STDIN, Q9A_SS_WSIZE, &grid) && grid) {
         cols = grid & 65535;
         rows = grid >> 16;
-    } else if (st->tty != 0) {
+    } else if (st->tty && (verbose || st->term_dsr_ok)) {
         unsigned char ch = 0;
         put(PATH_STDOUT, "\0337\033[999;999H\033[6n\0338");
         if (read_key_timeout(PATH_STDIN, &ch, 20) && ch == 27U &&
@@ -2356,6 +2379,10 @@ static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
         }
         if (ch == '\t') {               // Tab completion
             complete_tab(st, prompt, line, &length, &cursor);
+            continue;
+        }
+        if (ch == 127U && st->del_forward) {
+            if (cursor < length) delete_at(line, &length, cursor);
             continue;
         }
         if (ch == 8U || ch == 127U) {   // Backspace / DEL
@@ -2606,7 +2633,13 @@ int q9sh_run(void *state, int argc, char **argv, char **inherited, long inherite
     if (env_find(st, "TERM") < 0) env_set(st, "TERM", "/term");
     if (env_find(st, "LANGDEFAULT") < 0) env_set(st, "LANGDEFAULT", "EN");
     cwd_refresh(st);
+#if defined(Q9SH_Q9_RUNTIME) && !defined(__LP64__)
+    // On the parameter-block ABI, SS.Opt also succeeds on disk files.
+    // Request the SCF-specific record to distinguish terminal input.
+    st->tty = q9_getstat(PATH_STDIN, Q9A_SS_SCFOPT, &opt) == 0;
+#else
     st->tty = q9_getopt(PATH_STDIN, (char *)&opt) == 0;
+#endif
 
     // parameters: options, then a command line to run
     i = 1;
@@ -2630,6 +2663,8 @@ int q9sh_run(void *state, int argc, char **argv, char **inherited, long inherite
     }
 #ifdef Q9SH_Q9_RUNTIME
     if (st->tty) {
+        char preferences[SETUP_SIZE+1];
+        if (setup_read(preferences)) setup_apply(st,preferences,0);
         put(PATH_STDOUT, "Q9-OS/");
 #ifdef Q9SH_PLATFORM_NAME
         put(PATH_STDOUT, Q9SH_PLATFORM_NAME);
@@ -2724,7 +2759,11 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
 #if UINTPTR_MAX > 0xFFFFFFFFu
 int32_t q9_main_native(const char *params, uint32_t size)
 {
+#ifdef Q9SH_STACK_STATE
+    Q9SH_State state = {0};
+#else
     static Q9SH_State state;
+#endif
     return q9sh_start(&state, (const uint8_t *)params, size);
 }
 #endif

@@ -18,7 +18,7 @@ from q9build.bom import NETWORK_COMMANDS, expand
 # use the program entry point and a separate link step on the PC.
 APPLICATIONS = tuple(programs('graphical'))
 SHARED = ('q9sh', *programs('shared'))
-PC_STARTUP = b'date\r'
+PC_STARTUP = b''
 PC_FILES = {'SYS/motd': b'Welcome to Q9-OS/x86 pure Q9 system!\r',
             'SYS/q9ready': b'Q9ROOT1\r'}
 PC_ONLY = ('login', 'tsmon', *programs('pc'))

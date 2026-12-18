@@ -71,3 +71,8 @@ def startup(*, font=True, cursors=True, serial=True, before=b'', after=b''):
     if any(b'\n' in data or (data and not data.endswith(b'\r')) for data in records):
         raise ValueError('Startup requires CR-terminated records')
     return b''.join(records)
+
+
+def module_loads(files):
+    return b''.join(f'load -d /dd/{path}\r'.encode('ascii')
+                    for path in files if path.startswith('MODULES/'))

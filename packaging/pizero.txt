@@ -1,0 +1,9 @@
+kernel=q9zero.img
+kernel_address=0x8000
+arm_64bit=0
+auto_initramfs=0
+enable_uart=1
+init_uart_clock=48000000
+[pi0w]
+dtoverlay=disable-bt
+[all]

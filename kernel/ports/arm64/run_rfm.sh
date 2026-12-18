@@ -25,7 +25,4 @@ python3 "$here/system_image.py" "$out" "$share"
 start_drivewire
 echo "DriveWire RFM root: $share (TCP $port). Try: dir /dd"
 echo "Exit QEMU with Ctrl-A followed by X; the owned DriveWire server will stop."
-qemu-system-aarch64 -machine virt,gic-version=2 -accel tcg -cpu cortex-a72 \
-    -smp 1 -m 128M -kernel "$out/q9boot.elf" -nographic \
-    -global virtio-mmio.force-legacy=false -device virtio-serial-device \
-    -chardev "socket,id=dw,host=127.0.0.1,port=$port" -device virtconsole,chardev=dw
+. "$here/qemu.sh"

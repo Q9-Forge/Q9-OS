@@ -87,7 +87,7 @@ build_prog() {
 }
 
 if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
-    cflags="$cflags -DQ9_SATA_ROOT -DQ9_STARTUP_PATH=\"/dd/startup\""
+    cflags="$cflags -DQ9_SATA_ROOT"
     if [ "${Q9X_RECOVERY_ONLY:-0}" = 1 ]; then
         cflags="$cflags -DQ9_RECOVERY_ONLY"
     fi

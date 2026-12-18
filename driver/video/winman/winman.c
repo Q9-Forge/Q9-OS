@@ -1055,7 +1055,13 @@ static void write_byte(unsigned id, unsigned char c, struct text_damage *d)
             mark(d, w->col, w->row);
     }
 }
-static void write_bytes(unsigned id, const uint8_t *bytes, unsigned count)
+static void mirror_text(unsigned id, uint8_t c)
+{
+    if (!id && devices.mirror.entry && !surfaces[id].mode && !surfaces[id].remaining &&
+        !transfers[id].remaining && !windows[id].prefix && c != 27)
+        q9a_driver_call(&devices.mirror, Q9D_WRITE, c, 0);
+}
+static void write_bytes(unsigned id, const uint8_t *bytes, unsigned count, int mirror)
 {
     struct text_damage d;
     d.rows = d.full = 0;
@@ -1066,8 +1072,10 @@ static void write_bytes(unsigned id, const uint8_t *bytes, unsigned count)
             n = load_bytes(id, bytes, count);
         else if (g->remaining)
             n = block_span(g, bytes, count);
-        else
+        else {
+            if (mirror) mirror_text(id, *bytes);
             write_byte(id, *bytes, &d);
+        }
         bytes += n;
         count -= n;
     }
@@ -1333,11 +1341,7 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
         /* Record-oriented consoles accept CR alone as well as cooked CRLF.
          * Never translate an escape parameter, GP upload or raster byte. */
         uint8_t c = a;
-        /* The optional serial mirror is for primary console text only.
-         * A full raster would block a 115200 baud terminal for seconds. */
-        if (!b && devices.mirror.entry && !surfaces[b].mode && !surfaces[b].remaining &&
-            !transfers[b].remaining && !w->prefix && c != 27)
-            q9a_driver_call(&devices.mirror, Q9D_WRITE, c, 0);
+        mirror_text(b, c);
         unsigned paired = w->after_cr && c == 10;
         w->after_cr = 0;
         if (paired) return 0;
@@ -1346,10 +1350,10 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
         w->wrapped = 0;
         if (text && (c == 13 || c == 10)) {
             const uint8_t newline[] = {13, 10};
-            write_bytes(b, newline, wrapped ? 1 : 2);
+            write_bytes(b, newline, wrapped ? 1 : 2, 0);
             w->after_cr = c == 13;
         } else {
-            write_bytes(b, &c, 1);
+            write_bytes(b, &c, 1, 0);
             w->wrapped = text && c >= 32 && !w->col;
         }
         sync_pointer();
@@ -1357,14 +1361,14 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
     }
     if (op == Q9D_WRITE) {
         uint8_t c = a;
-        write_bytes(b, &c, 1);
+        write_bytes(b, &c, 1, 1);
         sync_pointer();
         return 0;
     }
     if (op == Q9D_WRITE_SPAN) {
         const struct q9a_output_span *s = (const void *)a;
         if (!s || (!s->bytes && s->count)) return -1;
-        write_bytes(b, s->bytes, s->count);
+        write_bytes(b, s->bytes, s->count, 1);
         sync_pointer();
         return 0;
     }

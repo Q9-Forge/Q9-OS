@@ -4,7 +4,12 @@
 #include "q9io_abi.h"
 #include "q9endian.h"
 #include "../../../manager/pkman/common/pty.h"
+#ifdef Q9_PKDVR_CALL
+extern unsigned pk_call(void *);
+#include "wait.h"
+#else
 extern unsigned pk_wait(void);
+#endif
 
 static uint32_t attach(void *state,Q9_DevList *dev)
 {
@@ -49,7 +54,7 @@ static uint32_t status(void *state,Q9_DevList *dev,uint16_t code,void *buffer)
     (void)state;(void)dev;
     if(code!=Q9A_SS_WSIZE) return Q9_ERR_UNKSVC;
     if(!buffer) return Q9_ERR_PARAM;
-    q9_putle32(buffer,0,(24U<<16)|80);
+    q9_putle32(buffer,0,Q9_PTY_GRID);
     return 0;
 }
 uint32_t pk_driver(Q9_ScfDrvStatus *table)

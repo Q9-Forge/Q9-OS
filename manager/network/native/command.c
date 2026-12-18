@@ -127,8 +127,9 @@ static int run(int fd,const char *args,unsigned n)
 {
     struct q9_net_job j={0};
     while(n && (!args[n-1] || args[n-1]==13 || args[n-1]==' ')) n--;
+    int automatic=0;
     if(Q9A_COMMAND==-31 || Q9A_COMMAND==-32) {
-        int automatic=Q9A_COMMAND==-32 && n==4 && args[0]=='a' && args[1]=='u' &&
+        automatic=Q9A_COMMAND==-32 && n==4 && args[0]=='a' && args[1]=='u' &&
                       args[2]=='t' && args[3]=='o';
         if(n && !automatic && (Q9A_COMMAND==-31 || n!=4 || args[0]!='s' || args[1]!='a' ||
                  args[2]!='v' || args[3]!='e')) return Q9_ERR_PARAM;
@@ -181,6 +182,7 @@ static int run(int fd,const char *args,unsigned n)
     else j.op=Q9_GATEWAY;
     int rc=query(fd,&j);
     if(rc) { q9_putln(2,"Network unavailable or echo timed out");return rc; }
+    if(automatic) return 0;
     if(Q9A_COMMAND==-32) q9_putln(1,"DHCP ACK, netip ready");
     q9_puts(1,n?"Host reply in ":"Gateway reply in ");q9_putu32(1,j.rtt);q9_putln(1," ms");
     return 0;

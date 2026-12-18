@@ -23,6 +23,7 @@ q9sh [-t] [-x] [-p[=prompt]] [file]
 | --- | --- |
 | `chd [dir]` / `cd [dir]` | Change the current data directory (defaults to `$HOME`) |
 | `chx [dir]` | Change the current execution directory |
+| `setup` (Q9 runtime) | Show console choices and available network tools. Use `setup path` or `setup simple` for the prompt and `setup delete` or `setup erase` for DEL. Use `setup -0600` to export TZOFFSET without changing the UTC clock. `setup save` creates /dd/SYS/setup.cfg for subsequent interactive shells. Use `setup reset` to remove it. RAM disks lose settings on reboot. |
 | `echo [args ...]` | Print arguments to standard output |
 | `set [NAME[=VAL]]` | Display all variables, or set a variable (`NAME=VAL` or `NAME VAL`) |
 | `setenv NAME [VAL]` | Set an environment variable (supports `NAME=VAL` or `NAME VAL`) |
@@ -97,6 +98,8 @@ Pressing `Tab` completes the word before the cursor:
 
 - **Wildcards & variables:** Unquoted `*` and `?` expand against files in the target directory; `$VAR` expands environment variables (except in `set`/`setenv`/`unset`/`unsetenv`).
 - **Command chaining:** `a ; b` runs sequentially, `a &` runs in the background (printing `+pid`), and `a | b` or `a ! b` pipes output between commands.
+- In redirections, `/0`, `/1` and `/2` refer to standard input, output and error. For example, `echo warning >/2` writes to standard error.
+- In a procedure, `command </1` duplicates the current output path as input for that command. Use a readable console on path 1. The shell resumes reading the script afterward. Redirections apply from left to right.
 - **Redirection:** `<file` (stdin), `>file` / `>-file` / `>+file` (stdout create / overwrite / append), `>>file` (stderr), `>>>file` (stdout+stderr), `<>file` (stdin+stdout), `<>>>file` (all three).
 - **Comments:** Lines starting with `*` are ignored.
 

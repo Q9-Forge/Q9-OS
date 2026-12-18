@@ -4,7 +4,8 @@ import argparse
 import os
 import subprocess as sp
 from shared_module import build_shared
-from q9build.wolf import ssh_sources
+from q9build.wolf import ssh_program_sources
+from q9build.bom import expand
 
 here = Path(__file__).resolve().parent
 root = here.parents[2]
@@ -25,12 +26,12 @@ def build(build_dir, tools, ssl, ssh):
     flags += ['-I'+str(p) for p in (src, ssl, ssh, root/'include', root/'lib/q9rt',
                                     root/'kernel/native', root/'kernel/core',
                                     port/'include', here, root/'lib/q9rt/native')]
-    for tool in ('q9ssh', 'ssh', 'scp'):
+    for tool in expand('pi400', 'ssh'):
         objects = [modules/'start.o', modules/'native_entry.o', modules/'q9rt_native.o']
         name = out / 'name.S'
         name.write_text('.section .rodata.module_name,"a"\n.global q9a_module_name\n'
                         'q9a_module_name: .asciz "' + tool + '"\n')
-        sources = [*ssh_sources(ssl, ssh), src/'session.c', root/'lib/terminal/vt.c', src/'client.c', src/'q9ssh.c'] if tool=='q9ssh' else [src/'frontend.c']
+        sources = ssh_program_sources(root, ssl, ssh) if tool=='q9ssh' else [src/'frontend.c']
         for source in [*sources, port/'native_runtime.c', name]:
             obj = out / (source.stem+'.o')
             extra = ['-D__Q9_NATIVE64__=1', '-I'+str(port/'include')] if source.parent == port else []

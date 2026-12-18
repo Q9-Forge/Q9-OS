@@ -19,6 +19,7 @@
 #include "q9k_initmod.h"
 #include "q9errno.h"
 #include "q9endian.h"
+#include "../../include/q9init_fields.h"
 
 #include <stddef.h>
 
@@ -28,7 +29,6 @@
 #define IC_SYSGO     0x14U      /* u32 offset of the first module name */
 #define IC_SPARAM    0x18U      /* u32 offset of its parameter string */
 #define IC_SYSDRIVE  0x1CU      /* u32 offset of the system device name */
-#define IC_CONSOLE   0x20U      /* u32 offset of the console name */
 #define IC_EXTENS    0x24U      /* u32 offset of the customization list */
 #define IC_TICKER    0x28U      /* u32 offset of the ticker name */
 #define IC_RTCLOCK   0x2CU      /* u32 offset of the clock module name */
@@ -105,7 +105,7 @@ uint32_t Q9X_InitParse(const uint8_t *module, const Q9X_ModuleInfo *info,
         !get_string(module, size, q9_getle32(record + IC_SYSGO, 0U), &config->sysgo) ||
         !get_string(module, size, q9_getle32(record + IC_SPARAM, 0U), &config->sysgo_params) ||
         !get_string(module, size, q9_getle32(record + IC_SYSDRIVE, 0U), &config->system_device) ||
-        !get_string(module, size, q9_getle32(record + IC_CONSOLE, 0U), &config->console) ||
+        !get_string(module, size, q9_getle32(record + Q9_INIT_CONSOLE_OFFSET, 0U), &config->console) ||
         !get_string(module, size, q9_getle32(record + IC_EXTENS, 0U), &config->extensions) ||
         !get_string(module, size, q9_getle32(record + IC_TICKER, 0U), &config->ticker) ||
         !get_string(module, size, q9_getle32(record + IC_RTCLOCK, 0U), &config->rtclock) ||

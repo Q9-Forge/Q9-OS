@@ -24,7 +24,7 @@ static void *controller(void)
         }
     }
     pci_select(saved);
-    return (void *)bar;
+    return (void *)(uintptr_t)bar;
 }
 
 static uint32_t mmio_read(void *base, unsigned reg)

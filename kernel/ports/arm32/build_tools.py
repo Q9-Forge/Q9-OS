@@ -22,14 +22,15 @@ for name in sys.argv[3:] or catalog:
 if not sys.argv[3:]:
     sys.path.insert(0,str(root/'tools/image/common'))
     from distribution import desktop, manifest, stage
-    from procedures import startup
+    from procedures import startup, module_loads
     from q9build.module_format import check_command
-    from network_files import modules
+    modules = expand('pizero','modules')
     names = expand('pizero', 'commands', tools=catalog)
     for name in names:
         check_command('ARM32',name,(out/(name+'.mod')).read_bytes(),ARM32_MODULE_SYNC)
     files = desktop(names)
-    files['startup'] = startup(font=False,serial=False,after=b'echo Q9 Pi Zero ready\r')
+    files['startup'] = startup(font=False,serial=False,
+                               before=module_loads('MODULES/'+n for n in expand('pizero','deferred')))
     staged = manifest(files.items(),(('CMDS/'+n,out/(n+'.mod')) for n in names),
                       (('MODULES/'+n,out/(n+'.mod')) for n in modules),
                       boot=[('q9boot',out/'q9boot'),('q9zero.img',out/'kernel.img')])

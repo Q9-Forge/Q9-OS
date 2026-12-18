@@ -3,7 +3,6 @@
 from pathlib import Path
 import json
 import os
-import struct
 import subprocess
 import sys
 
@@ -12,7 +11,7 @@ repo = here.parents[2]
 out = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
 from q9build.bom import expand
-from q9build.module_format import FORMAT_REVISION, RISCV_MODULE_SYNC, seal
+from q9build.module_format import RISCV_MODULE_SYNC, native_system_module
 from q9build.device_descriptor import window_selector, build_descriptor, build_remote_descriptor
 from q9build.init_module import build_init
 from shared_program import build_program
@@ -21,15 +20,16 @@ cc = os.environ.get("Q9R_CC", "riscv64-unknown-elf-gcc")
 ld = os.environ.get("Q9R_LD", "riscv64-unknown-elf-ld")
 objcopy = os.environ.get("Q9R_OBJCOPY", "riscv64-unknown-elf-objcopy")
 nm = os.environ.get("Q9R_NM", "riscv64-unknown-elf-nm")
+# All fiber participants reserve the Q9 data register, including RFM.
 flags = ["-march=rv64ima_zicsr_zifencei", "-mabi=lp64", "-mcmodel=medany",
          "-mno-relax", "-std=c11", "-O2", "-ffreestanding", "-fno-builtin",
-         "-msmall-data-limit=0", "-ffixed-gp",
+         "-msmall-data-limit=0", "-ffixed-gp", "-ffixed-s11",
          "-fno-stack-protector", "-fno-pic", "-fno-pie", "-fvisibility=hidden",
          "-fno-jump-tables", "-Wall", "-Wextra", "-Werror",
          "-Wno-misleading-indentation", f"-DQ9X_MODULE_SYNC={RISCV_MODULE_SYNC:#x}U",
          "-I"+str(repo/"include"), "-I"+str(repo/"kernel/core"),
          "-I"+str(here), "-I"+str(repo/"kernel/native")]
-program_flags = [*flags, "-fpie", "-ffixed-s11", "-DQ9A_RISCV64"]
+program_flags = [*flags, "-fpie", "-DQ9A_RISCV64"]
 modules = out / "modules"
 modules.mkdir(parents=True, exist_ok=True)
 groups = [
@@ -66,7 +66,7 @@ for name, language, kind, entry, sources, _ in groups:
         objects.append(str(obj))
     elf = folder / (name + ".elf")
     subprocess.run([ld, "-m", "elf64lriscv", "-static", "--no-relax",
-                    "-T", str(here/"module.ld"), "-o", str(elf), *objects], check=True)
+                    "-T", str(repo/"kernel/native/module.ld"), "-o", str(elf), *objects], check=True)
     payload_path = folder / (name + ".bin")
     subprocess.run([objcopy, "-O", "binary", "--only-section=.image", str(elf), str(payload_path)], check=True)
     payload = payload_path.read_bytes()
@@ -75,14 +75,8 @@ for name, language, kind, entry, sources, _ in groups:
         columns = row.split()
         if len(columns) == 3:
             symbols[columns[2]] = int(columns[0], 16)
-    if symbols["__bss_end"] != symbols["__bss_start"]:
-        raise SystemExit(f"{name}: Q9 system/driver module cannot have private BSS")
-    image = bytearray(0x58) + payload
-    struct.pack_into("<HHI", image, 0, RISCV_MODULE_SYNC, FORMAT_REVISION, len(image))
-    struct.pack_into("<I", image, 0x0c, symbols["q9a_module_name"])
-    struct.pack_into("<HHHH", image, 0x10, 0x555, type_code[kind], 0xa000, 1)
-    struct.pack_into("<I", image, 0x24, 0x58)
-    (modules/(name+".mod")).write_bytes(seal(image))
+    image = native_system_module(payload, symbols, RISCV_MODULE_SYNC, type_code[kind])
+    (modules/(name+".mod")).write_bytes(image)
     print(f"Built {name}.mod: {len(image)} bytes")
 
 descriptor = json.loads((repo/"driver/scf/sc16550/desc/term.json").read_text())

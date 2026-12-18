@@ -5,24 +5,13 @@ static __attribute__((noinline)) int ticker_function(uintptr_t address, const Q9
     return q9a_module_code_address(module->module,module->info.size,address);
 }
 
-static Q9X_ModDirEntry *require_io_module(const char *name, unsigned int type)
-{
-    Q9X_ModDirEntry *m;
-    if (Q9X_ModDirFind(&directory, name, (uint16_t)type, &m) != Q9_ERR_OK || !m->info.exec_offset) {
-        q9a_puts("Q9 "); q9a_puts(Q9A_RUNTIME_ARCH); q9a_puts(": required I/O module missing: "); q9a_puts(name); q9a_puts("\r\n"); q9a_kernel_fault();
-    }
-    publish_code((uint8_t *)(uintptr_t)m->module, m->info.size);
-    if (Q9X_ModDirLinkEntry(&directory, m) != Q9_ERR_OK) q9a_kernel_fault();
-    return m;
-}
-static int initial_console_attached;
 static int link_io_module(void *context, const char *name, unsigned int type, struct q9a_module_view *view)
 {
     (void)context;
     Q9X_ModDirEntry *m;
     if (Q9X_ModDirFind(&directory, name, (uint16_t)type, &m) != Q9_ERR_OK) {
         /* Runtime descriptor probes may fall back to a selector template. */
-        if (!initial_console_attached || type != Q9X_MT_DESCRIPTOR) {
+        if (type != Q9X_MT_DESCRIPTOR) {
             q9a_puts("Q9 "); q9a_puts(Q9A_RUNTIME_ARCH); q9a_puts(": required I/O module missing: ");
             q9a_puts(name); q9a_puts("\r\n");
         }
@@ -92,29 +81,69 @@ static int instantiate_io_module(void *context,const struct q9a_module_view *vie
     if(!q9a_data_initialize(m->module,&m->info,(void *)base,m->info.data_size,(uintptr_t)m->module,base)) {
         system_release(allocation,size);return -205;
     }
-    *out=(struct q9a_native_allocation){{(void *)base,(q9a_driver_entry)(uintptr_t)(m->module+m->info.exec_offset)},allocation,size};
+    uintptr_t code=(uintptr_t)m->module;
+#ifdef Q9_NATIVE_PRIVATE_DRIVER_IMAGE
+    if(m->info.idata_offset>m->info.data_size) {
+        system_release(allocation,size);return -205;
+    }
+    code=base;
+    memcpy((void *)code,m->module,m->info.idata_offset);
+    publish_code((uint8_t *)code,m->info.idata_offset);
+#endif
+    *out=(struct q9a_native_allocation){{(void *)base,(q9a_driver_entry)(code+m->info.exec_offset)},allocation,size};
     return 0;
 }
 static const char *io_program(uint32_t pid)
 { struct process *p=find_process(pid);return p?p->module_name:0; }
 static int io_signal(uint32_t pid,uint32_t code)
 { struct process *p=find_process(pid);return p?queue_signal(p,code):-224; }
-static void start_ioman(void)
+static int bind_path_services(void)
 {
+    Q9X_ModDirEntry *m;
+    if (!init_config.ioman[0] ||
+        Q9X_ModDirFind(&directory,init_config.ioman,Q9X_MT_SYSTEM,&m) != Q9_ERR_OK)
+        return -(int)Q9_ERR_UNKSVC;
+    if (!m->info.exec_offset) return -(int)Q9_ERR_BMID;
+    void *state=system_allocate(Q9A_IO_STATE_SIZE);
+    if (!state) return -(int)Q9_ERR_MEMFUL;
+    if (Q9X_ModDirLinkEntry(&directory,m)!=Q9_ERR_OK) {
+        system_release(state,Q9A_IO_STATE_SIZE);
+        return -(int)Q9_ERR_MNF;
+    }
+    publish_code((uint8_t *)(uintptr_t)m->module,m->info.size);
+    struct q9a_io_ops ops={0};
     struct q9a_io_dependencies deps = {.switch_fiber=q9a_switch_fiber,.counter=counter,.allocate=system_allocate, .release=system_release, .link_module = link_io_module,
         .unlink_module=unlink_io_module,.create_descriptor=create_io_descriptor,.instantiate=instantiate_io_module,.path_limit=init_config.paths,.remote_count=Q9A_REMOTE_DEVICES,
         .services={Q9A_DRIVER_ABI,0,q9a_early_putchar},.boot_context=q9a_boot_context(),.system_device=init_config.system_device};
     deps.services.mailbox=q9a_firmware_call;deps.send_signal=io_signal;deps.program=io_program;
-    Q9X_ModDirEntry *m = require_io_module(init_config.ioman, Q9X_MT_SYSTEM);
     q9a_io_init init = (q9a_io_init)(uintptr_t)(m->module + m->info.exec_offset);
-    if (init(io_state, sizeof(io_state), &deps, &io) || io.abi != Q9A_IO_ABI ||
-        !ticker_function((uintptr_t)io.fork, m) || !ticker_function((uintptr_t)io.exit, m) ||
-        !ticker_function((uintptr_t)io.cancel, m) || !ticker_function((uintptr_t)io.dispatch, m) || !ticker_function((uintptr_t)io.poll,m) ||
-        !ticker_function((uintptr_t)io.ready,m) || !ticker_function((uintptr_t)io.interrupt,m) || !ticker_function((uintptr_t)io.abandon,m) ||
-        !ticker_function((uintptr_t)io.diagnostic,m) || !ticker_function((uintptr_t)io.control,m)) {
-        q9a_puts("Q9 " Q9A_RUNTIME_ARCH ": invalid console descriptor or attachment\r\n"); q9a_kernel_fault();
+    if (init(state, Q9A_IO_STATE_SIZE, &deps, &ops) || ops.abi != Q9A_IO_ABI ||
+        !ticker_function((uintptr_t)ops.fork, m) || !ticker_function((uintptr_t)ops.exit, m) ||
+        !ticker_function((uintptr_t)ops.cancel, m) || !ticker_function((uintptr_t)ops.dispatch, m) || !ticker_function((uintptr_t)ops.poll,m) ||
+        !ticker_function((uintptr_t)ops.ready,m) || !ticker_function((uintptr_t)ops.interrupt,m) || !ticker_function((uintptr_t)ops.abandon,m) ||
+        !ticker_function((uintptr_t)ops.diagnostic,m) || !ticker_function((uintptr_t)ops.control,m)) {
+        system_release(state,Q9A_IO_STATE_SIZE);
+        (void)Q9X_ModDirUnlink(&directory,m);
+        return -(int)Q9_ERR_BMID;
     }
+    /* Processes created before registration have no inherited paths. */
+    for (unsigned i=0;i<process_capacity;i++) {
+        struct process *p=processes[i];
+        if (!p || p->state==Q9A_ZOMBIE) continue;
+        int error=ops.fork(state,p->pid,0,init_config.system_device,0);
+        if (error) {
+            for (unsigned j=0;j<i;j++)
+                if (processes[j] && processes[j]->state!=Q9A_ZOMBIE)
+                    ops.exit(state,processes[j]->pid);
+            system_release(state,Q9A_IO_STATE_SIZE);
+            (void)Q9X_ModDirUnlink(&directory,m);
+            return error;
+        }
+    }
+    io_state=state;
+    io=ops;
     q9a_set_console(io.diagnostic,io_state);
+    return 0;
 }
 
 static void start_ticker(void)

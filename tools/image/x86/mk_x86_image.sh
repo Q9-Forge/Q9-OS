@@ -194,14 +194,44 @@ append_mod "$outdir/cfg/pipe"        "tools/image/common/desc_pipe.S"
 if [ "${Q9X_USB_BOOT:-0}" != 1 ]; then
     append_mod "$outdir/cfg/h0" "tools/image/common/desc_dd.S"
 fi
+if [ "${Q9X_ETHERNET:-0}" = 1 ]; then
+    [ "${Q9X_USB_BOOT:-0}" = 1 ] || exit 2
+    CC="$cc" LD="$ld" sh "$here/build_network.sh" "$outdir"
+    build_asm_mod sock "$here/../common/desc_sock.S"
+    append_mod "$outdir/sockman/sockman" "manager/network/paramblock"
+    append_mod "$outdir/cfg/sock" "tools/image/common"
+    append_mod "$outdir/e1000/e1000" "driver/network/e1000"
+    append_mod "$outdir/netip/netip" "manager/network/common"
+fi
+if [ "${Q9X_SSH:-0}" = 1 ]; then
+    [ "${Q9X_ETHERNET:-0}" = 1 ] || exit 2
+    CC="$cc" LD="$ld" sh "$here/build_terminal.sh" "$outdir"
+    append_mod "$outdir/pkman/pkman" "manager/pkman/paramblock"
+    append_mod "$outdir/pkdvr/pkdvr" "driver/scf/pkdvr"
+    for unit in 0 1; do
+        for kind in pty tty; do
+            master=""
+            if [ "$kind" = pty ]; then master=-DQ9_PTY_MASTER; fi
+            build_asm_mod "$kind$unit" "$here/../common/desc_pty.S" "-DQ9_PTY_NAME=\"$kind$unit\" -DQ9_PTY_UNIT=$unit $master"
+            append_mod "$outdir/cfg/$kind$unit" "tools/image/common"
+        done
+    done
+    build_asm_mod rng "$here/../common/desc_term.S" '-DQ9_TERM_PORT=0 -DQ9_TERM_NAME="rng" -DQ9_TERM_DRIVER="pcrng"'
+    append_mod "$outdir/pcrng/pcrng" "driver/scf/pcrng"
+    append_mod "$outdir/cfg/rng" "tools/image/common"
+    CC="$cc" LD="$ld" python3 "$here/build_ssh.py" "$outdir" "${Q9_WOLFSSL:?}" "${Q9_WOLFSSH:?}"
+fi
 append_mod "$outdir/cmds/sysgo"      "cmds/sysgo/sysgo.c"
 PYTHONPATH="$repo/tools" python3 - "$manifest" "${Q9X_USB_BOOT:-0}" <<'PYBOOT'
 from pathlib import Path
 import sys
-from q9build.bom import check_boot
+import os
+from q9build.bom import check_boot, expand
 names = [line.split()[0] for line in Path(sys.argv[1]).read_text().splitlines()]
 check_boot('x86' if sys.argv[2] == '1' else 'x86-ide',
-           ['rbf' if name == 'rbf32' else name for name in names])
+           ['rbf' if name == 'rbf32' else name for name in names],
+           ethernet=(expand('x86','pc_net') if os.getenv('Q9X_ETHERNET')=='1' else []) +
+                    (expand('x86','pc_ssh') if os.getenv('Q9X_SSH')=='1' else []))
 PYBOOT
 cat "$outdir/kernel/kernel.mod" "$bootfile" > "$outdir/q9boot"
 CC="$cc" LD="$ld" sh "$kernel/q9boot/build.sh" "$outdir"
@@ -218,6 +248,13 @@ args = [sys.executable, str(repo / 'tools/image/x86/mk_rbf_disk.py'), '-o', str(
         '--q9boot', str(out / 'q9boot')]
 if os.getenv('Q9X_USB_BOOT') == '1':
     args += ['--usb-layout', '--serial-shell', '--console-font', str(repo/'driver/video/winman/fonts/console.fnt')]
+if os.getenv('Q9X_ETHERNET')=='1':
+    sys.path.insert(0,str(repo/'tools'))
+    from q9build.bom import expand
+    names.extend(expand('x86','pc_clients'))
+    if os.getenv('Q9X_SSH')=='1':
+        names.extend(expand('x86','ssh'))
+        args.append('--compact')
 names.extend(line.split()[0] for line in (out/'cmds/recovery.list').read_text().splitlines())
 for name in names:
     args += ['--cmd', str(out / 'cmds' / name) + ':' + name]
@@ -234,4 +271,17 @@ echo "  manifest: $manifest"
 
 if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
     Q9X_CC="$cc" Q9X_LD="$ld" python3 "$here/pack_usb.py" "$outdir"
+fi
+
+# Bind the live-media policy to both binaries that can select a SATA root.
+if [ "${Q9X_USB_BOOT:-0}" = 1 ] && [ "${Q9X_RECOVERY_ONLY:-0}" = 1 ]; then
+    python3 - "$outdir" <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+out = Path(sys.argv[1])
+(out/'recovery-only.json').write_text(json.dumps({
+    name: hashlib.sha256((out/name).read_bytes()).hexdigest()
+    for name in ('q9boot', 'q9boot.elf')
+}))
+PY
 fi
