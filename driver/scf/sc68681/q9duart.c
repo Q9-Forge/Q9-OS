@@ -73,7 +73,7 @@ typedef unsigned long u32;
 #define V_HOLD          106         // byte: output stopped by XOFF
 #define V_IMR           107         // byte: copy of the interrupt mask
 #define V_RING          128         // input ring
-#define RING_SIZE       224         // size of the ring (static storage 128 + 224 = 352 bytes)
+#define RING_SIZE       16384       // size of the ring (static storage 128 + 16384 = 16512 bytes)
 
 // DUART registers (offsets from the port) and bits
 #define D_SR            2           // status register A

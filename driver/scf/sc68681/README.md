@@ -7,7 +7,7 @@ German version: [README_de.md](README_de.md)
 
 ## Features
 
-- Input by interrupt into a ring buffer of 224 bytes in the static storage (352 bytes in all);
+- Input by interrupt into a ring buffer of 16384 bytes in the static storage (16512 bytes in all);
   Read sleeps while the ring is empty and ends on a deadly signal
 - Keyboard interrupt and quit characters send their signals to the last process of the device;
   the pause character sets the pause request of the echo device

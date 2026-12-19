@@ -31,7 +31,7 @@ Q9_SVC_IRQ      equ     $002A           Q$IRQ
 Q9_SVC_SEND4    equ     $0020           Q$Send (8) times 4: its entry in the dispatch table
 D_SYSDIS        equ     $3A4            system globals: system dispatch table
 DISP_ROUTINE    equ     $400            dispatch table: offset from an entry to its routine
-STATIC_SIZE     equ     352             static storage (SCF part and ring, see q9duart.c)
+STATIC_SIZE     equ     16512           static storage (SCF part and ring, see q9duart.c)
 ARGS_ENTRY      equ     20              duart_entry: arguments 3-7 on the stack
 ARGS_IRQ        equ     4               duart_irq: argument 3 on the stack
 ARG_1           equ     48              adapters: first argument after 11 saved registers
