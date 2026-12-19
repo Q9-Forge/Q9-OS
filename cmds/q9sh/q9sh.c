@@ -2637,8 +2637,11 @@ int q9sh_run(void *state, int argc, char **argv, char **inherited, long inherite
     // On the parameter-block ABI, SS.Opt also succeeds on disk files.
     // Request the SCF-specific record to distinguish terminal input.
     st->tty = q9_getstat(PATH_STDIN, Q9A_SS_SCFOPT, &opt) == 0;
-#else
+#elif defined(Q9SH_Q9_RUNTIME)
     st->tty = q9_getopt(PATH_STDIN, (char *)&opt) == 0;
+#else
+    // OS-9 path options: the first byte is the device type, 0 for SCF.
+    st->tty = (q9_getopt(PATH_STDIN, opt) == 0 && opt[0] == 0) ? 1 : 0;
 #endif
 
     // parameters: options, then a command line to run
