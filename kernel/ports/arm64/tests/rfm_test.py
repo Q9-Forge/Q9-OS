@@ -103,7 +103,7 @@ with tempfile.TemporaryDirectory() as tmp:
         changed = command('tmode', echo=False)
         assert b'upc bsb bsl noecho lf' in changed
         assert b'noupc bsb bsl echo lf' in command('tmode -w=1', echo=False)
-        assert b'options unchanged (error 000:225)' in command('tmode echo pause', echo=False)
+        assert b'options unchanged - Error #000:225' in command('tmode echo pause', echo=False)
         assert b'upc bsb bsl noecho lf' in command('tmode', echo=False)
         assert b'invalid or unsupported parameter' in command('tmode echo mystery', echo=False)
         assert b'upc bsb bsl noecho lf' in command('tmode', echo=False)
@@ -156,9 +156,9 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'69 6e 73 69 64 65' in command('dump -x inside.txt')
         assert b'/dw0/subdir/inside.txt' in command('dir -xu')
         assert b'Header for:      init' in command('ident init.mod')
-        assert b"can't chd to /dd/missing-dir - error 000:216" in command('chd /dd/missing-dir')
+        assert b"can't chd to /dd/missing-dir - Error #000:216" in command('chd /dd/missing-dir')
         assert command('pwd') == b'/dw0\r\n'
-        assert b"can't chx to /dd/hello.txt - error 000:214" in command('chx /dd/hello.txt')
+        assert b"can't chx to /dd/hello.txt - Error #000:214" in command('chx /dd/hello.txt')
         assert command('pwd -x') == b'/dw0/subdir\r\n'
         assert command('chx ..') == b'' and command('pwd -x') == b'/dw0\r\n'
         assert command('chd /DD') == b'' and command('pwd') == b'/dw0\r\n'

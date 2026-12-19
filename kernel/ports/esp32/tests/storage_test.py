@@ -125,7 +125,7 @@ with tempfile.TemporaryDirectory(prefix='q9-storage-') as folder:
     rejected=guest.attempt('runtimecheck')
     # the loader's error (bad CRC 232, bad relocation table: not executable 234), and no
     # procedure file: the module bytes must not run as shell commands
-    expected="can't execute runtimecheck - error 000:"+('232' if kind=='crc' else '234')
+    expected="can't execute runtimecheck - Error #000:"+('232' if kind=='crc' else '234')
     assert expected in rejected and 'RUNTIME_OK' not in rejected,(kind,rejected)
     assert 'ended with status' not in rejected,(kind,rejected)
    assert guest.command('mfree')==before,(kind,'memory leaked')

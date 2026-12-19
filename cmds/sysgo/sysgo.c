@@ -181,9 +181,8 @@ static int32_t sysgo_run(int run_once)
     for (;;) {
         int32_t pid = q9_fork_load("q9sh", "", 1U, 3U);
         if (pid < 0) {
-            q9_puts(Q9_PATH_STDERR, "sysgo: cannot start q9sh (error ");
-            q9_putu32(Q9_PATH_STDERR, (uint32_t)(-pid));
-            q9_putln(Q9_PATH_STDERR, ")");
+            q9_puts(Q9_PATH_STDERR, "sysgo: cannot start q9sh - ");
+            q9_perr(Q9_PATH_STDERR, (uint32_t)(-pid));
             if (run_once)
                 return 1;
             (void)q9_sleep(RETRY_TICKS);

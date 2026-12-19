@@ -109,6 +109,11 @@ static unsigned status_job(struct q9a_rfm_job *j, uint8_t *b, int set)
         if (code==Q9A_SS_RENAME) { j->data=p; j->count=sizeof(struct q9a_rename); }
         else if (code==2 || code==Q9A_SS_ATTR) j->value=q9_getle32(p,0);
         else return 208;
+    } else if (code == Q9A_SS_SPACE) {
+        j->operation = Q9R_STATUS;
+        j->data = p;
+        j->count = sizeof(struct q9_volume_space);
+        return (unsigned)-run(j);
     } else if (!code) {
         memset(p,0,32);p[0]=Q9_DT_RBF;return 0;
     } else if (code==Q9A_SS_FD || code==Q9A_SS_FDINFO) {

@@ -81,6 +81,7 @@ int32_t q9_readprompt(uint32_t path, void *buf, uint32_t count);
 int32_t q9_readln(uint32_t path, void *buf, uint32_t count);
 int32_t q9_getcwd(char *buf, uint32_t size);
 int32_t q9_write(uint32_t path, const void *buf, uint32_t count);
+int32_t q9_perr(uint32_t path, uint32_t error);
 int32_t q9_writln(uint32_t path, const void *buf, uint32_t count);
 int32_t q9_seek(uint32_t path, uint32_t pos);
 int32_t q9_chgdir(const char *name, uint16_t mode);
