@@ -51,6 +51,11 @@ def test(out, work, source):
             assert b'wrong-root' not in boot and b'x86-64 0.2' in boot
             assert b'Q9-OS/' not in exchange(vm, 'q9sh')
             assert b'Q9-OS/' not in exchange(vm, 'exit')
+            for command in ('chd /dd/no-such-directory', 'free /dd/no-such-directory'):
+                assert b'Error #000:216' in exchange(vm, command)
+            result = exchange(vm, 'free /dd/no-such-directory >>/dd/perr-test')
+            assert b'Error #' not in result
+            assert b'free: /dd/no-such-directory - Error #000:216' in exchange(vm, 'list /dd/perr-test')
             assert b'/dd' in exchange(vm, 'pwd')
             assert b'MODULES' in exchange(vm, 'dir /dd')
             assert b'netip' in exchange(vm, 'mdir')

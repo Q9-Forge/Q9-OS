@@ -56,6 +56,7 @@
 #define Q9_IO_SETSTAT    163    // Q$SetStt   set status of a path
 #define Q9_IO_WRITE      164    // Q$Write    write data
 #define Q9_IO_WRITLN     165    // Q$WritLn   write a line
+#define Q9_IO_PERR       168    /* u32 path at 12, packed error at 16 */
 #define Q9_IO_CONFIG     166    // Q$Config   configure the I/O system
 #define Q9_IO_SLM        167    // Q$SLM      system call of the visual analyzer
 

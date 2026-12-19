@@ -76,7 +76,7 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
     prompt('tmode intr=3 quit=5')
     for option in ['pause','intr=5']:
      rejected=prompt('tmode '+option,success=False)
-     assert 'options unchanged (error 000:225)' in rejected, rejected
+     assert 'options unchanged - Error #000:225' in rejected, rejected
      assert prompt('tmode')==settings
 
     resident=prompt('ident -m ident')

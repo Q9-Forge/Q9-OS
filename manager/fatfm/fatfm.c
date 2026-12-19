@@ -328,6 +328,16 @@ static int run(struct q9a_rfm_job *j)
     }
     case Q9R_SEEK:return seek_path(p,j->argument);
     case Q9R_STATUS:
+        if (j->argument == Q9A_SS_SPACE) {
+            FATFS *fs;
+            DWORD available;
+            if (j->count != sizeof(struct q9_volume_space)) return -225;
+            FRESULT rc = f_getfree("", &available, &fs);
+            if (rc) return error(rc);
+            struct q9_volume_space space = {fs->n_fatent - 2, available, fs->csize * FF_MIN_SS};
+            memcpy(j->data, &space, sizeof space);
+            return 0;
+        }
         if(j->argument==5) { j->value=p->position;return 0; }
         if(j->argument==6) { j->value=0;return 0; }
         if(j->argument!=2) return -208;

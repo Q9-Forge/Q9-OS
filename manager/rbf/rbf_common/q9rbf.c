@@ -647,12 +647,40 @@ static uint32_t rbf_seek(uint8_t *block, Q9RBFX_PathDesc *pd)
     return Q9_ERR_OK;
 }
 
+#include "../../../include/q9io_abi.h"
+
+static uint32_t rbf_space(Q9RBFX_PathDesc *pd, uint8_t *out)
+{
+    uint8_t bitmap[Q9RBF_SEC_SIZE];
+    uint32_t cluster = pd->disk_format ? 1 : pd->dd_cluster;
+    if (!out || !cluster) return Q9_ERR_PARAM;
+    uint32_t units = pd->dd_tot / cluster, available = 0;
+    for (uint32_t unit = 0; unit < units; ++unit) {
+        unsigned bit = unit % (sizeof bitmap * 8);
+        if (!bit) {
+            uint32_t index = unit / (sizeof bitmap * 8), lsn = 1 + index;
+            if (pd->disk_format) {
+                uint32_t err = os9k_bitmap_block(pd, index, &lsn);
+                if (err) return err;
+            }
+            uint32_t err = sec_read(pd->com.dev, lsn, bitmap);
+            if (err) return err;
+        }
+        if (!(bitmap[bit / 8] & (0x80U >> (bit % 8)))) ++available;
+    }
+    q9_putle32(out, 0, units);
+    q9_putle32(out, 4, available);
+    q9_putle32(out, 8, cluster * Q9RBF_SEC_SIZE);
+    return 0;
+}
+
 static uint32_t rbf_getstat(uint8_t *block, Q9RBFX_PathDesc *pd)
 {
     uint16_t code = q9_getle16(block, Q9_IO_GETSTAT_CODE);
     uint8_t *param = (uint8_t *)(uintptr_t)q9_getle32(block, Q9_IO_GETSTAT_PARAM);
     uint32_t i;
 
+    if (code == Q9A_SS_SPACE) return rbf_space(pd, param);
     if (code == SS_OPT) {
         if (param == 0)
             return Q9_ERR_PARAM;

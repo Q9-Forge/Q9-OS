@@ -20,7 +20,7 @@ def exercise(vm, work):
 
             def window(args, expected=b''):
                 reply = exchange(vm, '/h0/CMDS/window '+args)
-                assert expected in reply and b'error ' not in reply, reply
+                assert expected in reply and b'error ' not in reply and b'Error #' not in reply, reply
 
             move, button = mouse_controls(execute, window)
 

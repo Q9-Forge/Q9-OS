@@ -28,7 +28,7 @@
 
 #define Q9IOX_STATE_SIZE    1024    // static storage of the module (header field data)
 #define Q9IOX_MAX_PATHS     64      // system paths; number 0 is not used
-#define Q9IOX_MAX_SERVICES  52      // service records registered with Q$SSvc (both tables)
+#define Q9IOX_MAX_SERVICES  54      // service records registered with Q$SSvc (both tables)
 #define Q9IOX_SVC_RECORD    14      // size of one service record (Q9X_SVCREC_SIZE)
 #define Q9IOX_EDITION_MIN   1U      // block edition accepted by the I/O services (Q$Dup also
                                     // takes edition 2), and of the blocks the I/O manager builds

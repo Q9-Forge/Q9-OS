@@ -183,9 +183,8 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
 
     pid = q9_fork_load(entry.shell, "", 1U, 3U);
     if (pid < 0) {
-        q9_puts(Q9_PATH_STDERR, "login: cannot start shell (error ");
-        q9_putu32(Q9_PATH_STDERR, (uint32_t)(-pid));
-        q9_putln(Q9_PATH_STDERR, ")");
+        q9_puts(Q9_PATH_STDERR, "login: cannot start shell - ");
+        q9_perr(Q9_PATH_STDERR, (uint32_t)(-pid));
         return 1;
     }
     for (;;) {
