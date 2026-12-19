@@ -107,6 +107,14 @@ def test(installer,target,disk,is64):
         command(vm,'list '+root+'/proof',b'persisted')
     check_guard(True)
     print('PASS rollback and user file preservation',flush=True)
+    with guest(disk,installer) as vm:
+        command(vm,None,b'Q9-OS/x86 ')
+        command(vm,'install fresh'+suffix,b'Installation verified.')
+        command(vm,'echo local >-'+root+'/startup',b'q9$ ')
+        command(vm,'install rollback'+suffix,b'Rollback verified.')
+        assert b'startup' not in command(vm,'dir '+root,b'Directory')
+    check_guard(True)
+    print('PASS rollback after a local startup edit',flush=True)
 
 
 def interrupted(installer,disk):

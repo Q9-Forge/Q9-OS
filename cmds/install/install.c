@@ -159,6 +159,12 @@ static int inventory(struct job *j)
 
 #include "pc.h"
 
+/* startup is local configuration once installed: it may differ from the package. */
+static int is_startup(const char *name)
+{
+    return q9_strieq(name,INSTALL_ROOT "/startup");
+}
+
 static int record(struct job *j,int fresh)
 {
     struct journal *u=&j->undo;
@@ -181,7 +187,7 @@ static int record(struct job *j,int fresh)
         else {
             p->crc=crc(j->data,p->size);
             p->action=(p->size==e->size && p->crc==e->crc) ||
-                q9_strieq(e->name,INSTALL_ROOT "/startup") ? KEEP:REPLACE;
+                is_startup(e->name) ? KEEP:REPLACE;
         }
     }
     u->sum=crc(u,sizeof(*u)-4);
@@ -237,8 +243,28 @@ static int verify(struct job *j)
     for(unsigned i=0;i<PACKAGE_COUNT;i++) {
         struct entry *e=j->files+i;
         j->at=e->name;
-        if(q9_strieq(e->name,INSTALL_ROOT "/startup")) CHECK(exists(e->name)==1);
+        if(is_startup(e->name)) CHECK(exists(e->name)==1);
         else CHECK(matches(j,e->name,e->size,e->crc));
+    }
+    return 0;
+}
+
+/* Check every managed file before rollback changes anything, so that a file
+ * that cannot be restored stops it while the disk is still unchanged. */
+static int undo_ready(struct job *j)
+{
+    for(unsigned i=0;i<PACKAGE_COUNT;i++) {
+        struct previous *p=j->undo.files+i;
+        if(p->action==KEEP) continue;
+        struct entry *e=j->files+i;
+        char old[112];
+        j->at=e->name;
+        cat(old,e->name,".q9old");
+        int backup=exists(old),active=exists(e->name);
+        CHECK(backup>=0 && active>=0);
+        if(backup) CHECK(p->action==REPLACE && matches(j,old,p->size,p->crc));
+        if(active && (backup || p->action==ADD) && !is_startup(e->name))
+            CHECK(matches(j,e->name,e->size,e->crc));
     }
     return 0;
 }
@@ -252,10 +278,13 @@ static int finish(struct job *j,int rollback)
         CHECK(!verify(j) && !plan(j) && equal(j->change.before,j->change.code,440));
         /* Commit before retiring backups. Interrupted cleanup may only resume. */
         if(!closing) CHECK(!move(JOURNAL,FINALIZING));
-    } else if(!equal(j->undo.original,j->change.before,512)) {
-        CHECK(!plan(j) && equal(j->change.before,j->change.code,440));
-        memcpy(j->change.code,j->undo.original,440);
-        CHECK(!activate(j));
+    } else {
+        CHECK(!undo_ready(j));
+        if(!equal(j->undo.original,j->change.before,512)) {
+            CHECK(!plan(j) && equal(j->change.before,j->change.code,440));
+            memcpy(j->change.code,j->undo.original,440);
+            CHECK(!activate(j));
+        }
     }
     for(unsigned i=PACKAGE_COUNT;i--;) {
         struct previous *p=j->undo.files+i;
@@ -270,7 +299,8 @@ static int finish(struct job *j,int rollback)
         if(backup) CHECK(p->action==REPLACE && matches(j,old,p->size,p->crc));
         if(rollback) {
             if(active && (backup || p->action==ADD)) {
-                CHECK(matches(j,e->name,e->size,e->crc) && !q9_delete(e->name,Q9_WRITE));
+                CHECK((is_startup(e->name) || matches(j,e->name,e->size,e->crc)) &&
+                      !q9_delete(e->name,Q9_WRITE));
             }
             if(backup) CHECK(!move(old,e->name));
             if(p->action==REPLACE) CHECK(matches(j,e->name,p->size,p->crc));
