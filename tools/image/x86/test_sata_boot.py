@@ -25,7 +25,7 @@ def test(out, path):
     broken = stream[:-1] + bytes([stream[-1] ^ 1])
     def fault(vm, command):
         result = exchange(vm, command)
-        assert b'error ' not in result and b'ended with status' not in result, result
+        assert b'error ' not in result and b'Error #' not in result and b'ended with status' not in result, result
 
     # Only inject faults on the disposable guest disk. The receiver refuses
     # invalid bootfiles, so put bad bytes in ordinary files before copying.

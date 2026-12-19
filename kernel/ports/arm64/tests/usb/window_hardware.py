@@ -24,7 +24,7 @@ def command(port, line, expected=None, *, exhaustion=False):
             raise EOFError(line)
         data.extend(chunk)
     reply = data.decode('ascii', errors='replace')
-    errors = re.findall(r'error [0-9]+:([0-9]+)', reply, flags=re.I)
+    errors = re.findall(r'error #?[0-9]+:([0-9]+)', reply, flags=re.I)
     if errors != (['221'] if exhaustion else []) or (expected and not re.search(expected, reply)):
         raise RuntimeError((line, reply))
     return reply

@@ -16,7 +16,7 @@ def check_paths(prompt, terminal, root):
     assert 'Data: '+root in directories and 'Execution: '+root+'/CMDS' in directories, directories
     named = prompt('paths /dd/CMDS/pd')
     assert 'device='+root+' pos=0' in named and re.search(r'size=[1-9]', named), named
-    assert 'error 201' in prompt('pd 64', False)
+    assert 'Error #000:201' in prompt('pd 64', False)
     prompt('tmode noecho')
     try:
         quiet = prompt(f'pd {system}')

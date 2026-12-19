@@ -22,7 +22,7 @@ def boot(path, image):
 
 def check(vm, command, expected=b'q9$ '):
     result = exchange(vm, command)
-    assert expected in result and b'error ' not in result and b'ended with status' not in result, result
+    assert expected in result and b'error ' not in result and b'Error #' not in result and b'ended with status' not in result, result
     print('PASS', command)
     return result
 

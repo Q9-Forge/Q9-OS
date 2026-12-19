@@ -42,7 +42,7 @@ def record(out, disk, wav):
             for command in (play+' -o auto', '/h0/CMDS/deiniz snd', play+' &',
                             play+' -o lineout', 'procs'):
                 reply = exchange(vm, command)
-                assert b'play:' not in reply and b'error ' not in reply, reply
+                assert b'play:' not in reply and b'error ' not in reply and b'Error #' not in reply, reply
                 assert b'ended with status' not in reply, reply
         finally:
             vm.terminate()
