@@ -1,7 +1,7 @@
 /* Timer accounting, wakeups and age-ordered scheduling. Included by runtime.c. */
 static void update_waiters(void)
 {
-    io.poll(io_state);
+    if (io.poll) io.poll(io_state);
     uint64_t now=ticks();
     struct process *p;
     while((p=process_queues[Q9A_SLEEPING].head) && now>=p->wake) {
@@ -69,7 +69,7 @@ struct frame *q9a_interrupt(struct frame *frame)
     uint32_t id = token & 1023;
     if (id >= 1020) return frame; /* spurious IRQ: nothing to acknowledge */
     int timer=id==ticker.interrupt_id;
-    if(!timer && !io.interrupt(io_state,id)) { ticker.complete(token);q9a_kernel_fault(); }
+    if(!timer && (!io.interrupt || !io.interrupt(io_state,id))) { ticker.complete(token);q9a_kernel_fault(); }
     uint64_t elapsed = 0;
     if (timer && entered_at >= tick_deadline) {
         elapsed = (entered_at - tick_deadline) / ticker.period + 1;

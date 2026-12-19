@@ -3,7 +3,10 @@
 #include "q9rbfdrv.h"
 static __attribute__((unused)) uint32_t ok(void *data,Q9_DevList *d)
 { (void)data;(void)d;return 0; }
-#ifdef Q9_TERM
+#ifdef Q9_PKDVR
+static unsigned pk_call(void *pb) { return arm_services()->call(pb); }
+#include "../../../driver/scf/pkdvr/wait.h"
+#elif defined(Q9_TERM)
 #include "q9io_abi.h"
 #include "q9k_svcnum.h"
 #include "../../../driver/video/winman/defaults.h"

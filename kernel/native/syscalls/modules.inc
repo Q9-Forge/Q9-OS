@@ -5,7 +5,7 @@
         uint64_t selector=operation==Q9A_LINK ? b&~(uint64_t)Q9A_LINK_KEEP : b;
         if (selector>UINT16_MAX || !user_string(name,(const char *)a,sizeof(name)) || !name[0]) break;
         /* KEEP bits remain accepted for old binaries; every explicit link now
-           has OS-9 lifetime. Only the sticky load extension is privileged. */
+           has OS-9 lifetime. The loader also checks privileges on each I/O module. */
         if(operation==Q9A_LOAD && (b&Q9A_LOAD_STICKY) && !superuser(current->owner)) {
             f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT; break;
         }
@@ -36,7 +36,7 @@
         if(b || !module) break;
         if(module_state[module-modules].explicit_links) {
             /* Explicit links are global, but still require module read access. */
-            if(!module_readable(module,current->owner)) {
+            if(!module_readable(module,current->owner) || (io_module_type(module->info.type) && !superuser(current->owner))) {
                 f->x[0]=(uint64_t)(int64_t)-(int)Q9_ERR_PERMIT;break;
             }
             module_state[module-modules].explicit_links--;

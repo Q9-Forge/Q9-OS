@@ -10,8 +10,7 @@ static void read_init(void)
         Q9X_ModDirLinkEntry(&directory, module) != Q9_ERR_OK) {
         q9a_puts("Q9 " Q9A_RUNTIME_ARCH ": invalid init configuration\r\n"); q9a_kernel_fault();
     }
-    startup[0]=init_config.sysgo; startup[1]=init_config.sysgo_params;
-    startup[2]=init_config.system_device; startup[3]=init_config.console;
+
 }
 
 void q9a_start_runtime(Q9X_Arena *memory, uint64_t started, uint64_t frequency,
@@ -80,12 +79,10 @@ void q9a_start_runtime(Q9X_Arena *memory, uint64_t started, uint64_t frequency,
     q9a_platform_set(&ops);
     q9k64_set_exception_vector((uintptr_t)q9a_vectors);
     read_init();
-    start_ioman();
-    struct q9a_fork_request initial={.param_size=(uint32_t)strlen(startup[1]),.path_count=3};
-    if (spawn(startup[0], startup[1], &initial, 0) < 0) {
+    struct q9a_fork_request initial={.param_size=(uint32_t)strlen(init_config.sysgo_params)};
+    if (spawn(init_config.sysgo, init_config.sysgo_params, &initial, 0) < 0) {
         q9a_puts("Q9 " Q9A_RUNTIME_ARCH ": cannot start init program\r\n"); q9a_kernel_fault();
     }
-    initial_console_attached = 1;
     start_ticker();
     if (!(init_config.compat&4)) {
         int error=set_wall(0,1,0,0);

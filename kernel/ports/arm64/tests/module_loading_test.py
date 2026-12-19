@@ -22,6 +22,9 @@ server_binary = Path(os.environ.get('Q9A_DRIVEWIRE_SERVER', root.parents[3]/'Dri
 if not server_binary.is_file(): raise SystemExit('Build DriveWire/swift first or set Q9A_DRIVEWIRE_SERVER')
 out = Path(os.environ.get('Q9A_LOAD_TEST_OUT',root/'build/module-loading-test')); out.mkdir(parents=True, exist_ok=True)
 env={**os.environ,'Q9A_LOAD_TEST':'1','Q9A_RESIDENT_COMMANDS':'core'}
+if os.environ.get('Q9A_IO_TEST_BUILD'):
+    # Exercise privileged instruction fetch with the same protections as SD boot.
+    env.setdefault('Q9A_MMU','identity')
 if os.environ.get('Q9A_STICKY_IGNORE')=='1' or os.environ.get('Q9A_MODULE_FIXED')=='1':
     config=json.loads((root/'init/default.json').read_text())
     if os.environ.get('Q9A_STICKY_IGNORE')=='1': config['compat']|=1
@@ -162,6 +165,30 @@ with tempfile.TemporaryDirectory() as tmp:
             return {row[-1]:int(row[-2]) for row in rows if len(row)==9 and re.fullmatch(rb'[0-9a-f]{16}',row[0])}
         expect(b'q9$ ')
         assert command('pwd -x')==b'/dw0/CMDS\r\n'
+        if io_build := os.environ.get('Q9A_IO_TEST_BUILD'):
+            # Use a Pi SD build with the null sink. QEMU needs no audio hardware.
+            drivers = Path(io_build)/'modules'
+            dest = share/'DD/MODULES'
+            dest.mkdir()
+            for name in ('sndfm', 'sndmix', 'sndnull', 'snd'):
+                shutil.copyfile(drivers/(name+'.mod'),dest/name)
+            shutil.copyfile(drivers/'play.mod',commands/'play')
+            (commands/'play').chmod(0o755)
+            assert b'221' in command('play')
+            damaged = bytearray((dest/'sndfm').read_bytes())
+            damaged[0x60] ^= 1
+            (dest/'badfm').write_bytes(seal(damaged))
+            assert command('load -d /dd/MODULES/badfm')
+            assert b'sndfm' not in module_links()
+            for name in ('sndfm', 'sndmix', 'sndnull', 'snd'):
+                assert command('load -d /dd/MODULES/'+name)==b''
+            assert command('play')==b''
+            assert re.search(rb'/snd\s+sndnull\s+sndfm', command('devs'))
+            for name in ('snd', 'sndnull', 'sndmix', 'sndfm'):
+                assert command('unlink '+name)==b''
+            assert command('play')==b''
+            print('PASS disk sound manager, mixer, null sink, descriptor and active device links')
+            sys.exit(0)
         if os.environ.get('Q9A_MODULE_FIXED')=='1':
             assert b'Error #000:206' in command('load growth-a')
             assert not any(name.startswith(b'growth') for name in module_links())

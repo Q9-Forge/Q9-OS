@@ -69,6 +69,10 @@ int main(void)
     assert(Q9X_ProcAlloc(&table, &extra) == Q9_ERR_PRCFUL);
     assert(Q9X_ProcFree(&table, Q9X_ProcLookup(&table, 5U)) == Q9_ERR_OK);
     assert(Q9X_ProcFree(&table, &storage[4]) == Q9_ERR_IPRCID);  /* twice */
+    uint32_t old_incarnation = storage[4].incarnation;
+    assert(Q9X_ProcAlloc(&table, &extra) == Q9_ERR_OK && extra->id == 5U);
+    assert(extra->incarnation != old_incarnation);
+    assert(Q9X_ProcFree(&table, extra) == Q9_ERR_OK);
     assert(table.in_use == 4U);
 
     /* ---- per-process memory block list ------------------------------------ */

@@ -137,6 +137,10 @@
 #define Q9_SVC_Q9_TICKS    0xF1      /* read the tick counter */
 
 #define Q9_SVC_Q9_POWER    0xF3      /* P0: power operation, matching native Q9 */
+#define Q9_SVC_Q9_NETSTART 0xF7      /* activate loaded network modules as system owner */
+#define Q9_SVC_Q9_SOCKET   0xF6      /* system-state socket manager bridge */
+#define Q9_SVC_Q9_QUERY    0xF5      /* bounded network exchange */
+#define Q9_SVC_Q9_PING     0xF4      /* gateway echo, optional network service */
 
 #define Q9X_SVC_COUNT     0x100     /* size of the dispatch tables */
 

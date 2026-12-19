@@ -71,12 +71,22 @@ static void store(uint8_t *s, uint64_t value, unsigned bytes)
     }
 }
 
-enum command { READ, IDENTIFY, WRITE, FLUSH };
+enum command { READ, IDENTIFY, WRITE, FLUSH
+#ifdef Q9_INSTALL_MEDIA
+    , BOOT_SWITCH
+#endif
+};
 static int transfer(struct ahci *d, enum command op, uint64_t lba)
 {
     unsigned p = port(d), n = op == IDENTIFY ? 512 : op == FLUSH ? 0 : d->media.sector_size;
     if (op == WRITE && (!d->extended || lba < d->slice.start ||
         lba-d->slice.start >= d->slice.count || lba >= d->media.sectors)) return AHCI_FAILED;
+#ifdef Q9_INSTALL_MEDIA
+    if (op == BOOT_SWITCH) {
+        if (lba || !d->extended || !d->slice.count || d->media.sector_size!=512) return AHCI_FAILED;
+        op = WRITE;
+    }
+#endif
     uint8_t *mem = d->host.memory, *fis = mem + TABLE;
     if (wait_clear(d, p + TFD, 0x88) || get(d,p+CI) || get(d,p+SACT))
         return AHCI_FAILED;
@@ -203,8 +213,16 @@ int ahci_select_q9(struct ahci *d)
     return q9_find_slice(read_gpt,d,d->media.sectors,&d->slice);
 }
 
+#ifdef Q9_INSTALL_MEDIA
+#include "bios_switch.h"
+#endif
+
 int64_t ahci_driver(void *state, uint64_t op, uintptr_t a, uintptr_t b)
 {
+#ifdef Q9_INSTALL_MEDIA
+    if (op==Q9D_CONTROL && a && b==sizeof(struct q9_boot_switch))
+        return bios_switch(state,(const struct q9_boot_switch *)a);
+#endif
     struct ahci *d = state;
     if (op == Q9D_START || op == Q9D_PROBE) return ahci_start(d) ? -1 : 0;
     if (op == Q9D_STOP) return ahci_stop(d) ? -1 : 0;

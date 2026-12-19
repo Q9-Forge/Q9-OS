@@ -44,6 +44,12 @@ int q9a_program(const char *args, const struct q9a_fork_params *startup)
         startup->mem_end<(uintptr_t)startup+sizeof(*startup) || startup->mem_size<16384 ||
         !startup->mod_head || *(const uint16_t *)(uintptr_t)startup->mod_head!=Q9A_MODULE_SYNC) return 50;
     if (!fresh_data()) return 75;
+    /* When selected as the initial test program there is no sysgo. */
+    if (startup->proc_id == 1) {
+        if (call(Q9A_I_OPEN,(uintptr_t)"/term",3).value != 0 ||
+            call(Q9A_I_DUP,0,0).value != 1 || call(Q9A_I_DUP,0,0).value != 2) return 76;
+        if (equal(args,"/dd")) { put(args); put("\r\n"); return 0; }
+    }
     if (equal(args,"module-growth")) return loader_growth();
     if (equal(args,"sticky-unlink")) return sticky_unlink();
     if (equal(args,"sticky-pressure")) return sticky_pressure();
@@ -101,8 +107,12 @@ int q9a_program(const char *args, const struct q9a_fork_params *startup)
         struct result b = fork_program("sleep", "0");
         struct result c = fork_program("sleep", "0");
         if (a.value <= 0 || b.value <= 0 || (equal(args,"init-fixed-limits")?c.value!=-229:c.value<=0)) return 40;
-        if (call(Q9A_I_OPEN, (uintptr_t)"/term", 1).value != 3 ||
-            call(Q9A_I_OPEN, (uintptr_t)"/term", 1).value != -200 || call(Q9A_I_CLOSE, 3, 0).value) return 41;
+        /* The three standard descriptors share one of four system paths. */
+        for (int fd = 3; fd <= 5; ++fd)
+            if (call(Q9A_I_OPEN, (uintptr_t)"/term", 1).value != fd) return 41;
+        if (call(Q9A_I_OPEN, (uintptr_t)"/term", 1).value != -200) return 41;
+        for (int fd = 3; fd <= 5; ++fd)
+            if (call(Q9A_I_CLOSE, fd, 0).value) return 41;
         if (call(Q9A_SEND, (uint64_t)a.value, Q9A_S_KILL).value || call(Q9A_SEND, (uint64_t)b.value, Q9A_S_KILL).value ||
             call(Q9A_WAIT, (uint64_t)a.value, 0).value != a.value || call(Q9A_WAIT, (uint64_t)b.value, 0).value != b.value ||
             (c.value>0 && (call(Q9A_SEND,(uint64_t)c.value,Q9A_S_KILL).value || call(Q9A_WAIT,(uint64_t)c.value,0).value!=c.value))) return 42;

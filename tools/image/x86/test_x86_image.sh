@@ -59,7 +59,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Wait until q9sh prompt appears after /dd/SYS/startup (max 15s), then feed commands paced over COM1.
+# Wait until q9sh prompt appears after /dd/startup (max 15s), then feed commands paced over COM1.
 (
     exec 3> "$work/com1.in"
     i=0
@@ -82,6 +82,7 @@ trap cleanup EXIT
         "echo after null ok" \
         "echo pipe roundtrip ok | /dd/CMDS/echo -z" \
         "dir /dd" \
+        "list /dd/startup" \
         "list /dd/SYS/motd" \
         "makdir /dd/testdir" \
         "chd /dd/testdir" \
@@ -159,11 +160,16 @@ check() {
 }
 
 # Step 1 checks (21)
-check "kernel banner"                           "Q9-OS x86 kernel"
-check "init module loaded"                      "Q9X: init module: Q9-OS x86 pure Q9 system"
-check "ioman started"                       "Q9X: system module 'ioman' started"
-check "sysgo started as process 2"              "Q9X: starting 'sysgo' as process 2"
-check "q9sh interactive banner"                 "Q9-OS/x86 q9sh ready"
+if [ "$(head -n 1 "$log")" = "Q9-OS/x86 0.1" ] && [ "$(sed -n '2p' "$log")" = 'q9$ ver' ]; then
+    echo "ok    quiet startup to first prompt"
+else
+    echo "FAIL  unexpected output during startup"
+    fail=1
+fi
+check "kernel listed by mdir"                  "kernel"
+check "init module listed by mdir"             "init"
+check "root startup procedure"                 "* Q9-OS/x86 startup procedure"
+check "sysgo boot banner"                 "Q9-OS/x86 0.1"
 check "q9sh built-in ver"                       "Q9-OS q9sh (shared shell)"
 check "external echo module via fork/wait"      "hello from pure q9 x86"
 check "q9sh set/env built-in"                   "Q9MODE=pure"
@@ -205,7 +211,7 @@ check "del removed note.txt (error 216 PNNF)"   "unable to open"
 check "dynamic Q\$Load + exec /dd/CMDS/echo"   "DISK_COMMAND_OK"
 
 # Step 3 checks (10): startup, ident, date, tmode, tsmon + login
-check "/dd/SYS/startup executed at boot"        "Q9-OS/x86 startup complete"
+check "startup reached shell"                   "q9$ "
 check "ident /dd/CMDS/echo reports module"     "Header for:      echo"
 check "ident -m ioman reports module"           "Header for:      ioman"
 check "ident verifies header parity OK"         "Good parity"

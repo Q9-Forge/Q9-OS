@@ -289,6 +289,7 @@ static int stop(void)
 }
 static int start(void)
 {
+    if (bus_address(arena) > UINT32_MAX - (sizeof arena - 1)) return -246;
     unsigned total=controllers(buses,MAX_HDA);
     for (current=0;current<total;current++) {
         unsigned old=count, mask=available;

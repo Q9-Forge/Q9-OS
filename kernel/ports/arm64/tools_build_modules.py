@@ -8,6 +8,7 @@ import shutil
 import struct
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
+from q9build.bom import expand
 from q9build.module_format import seal, FORMAT_REVISION, MODULE_SYNC
 from q9build.device_descriptor import (BOOT_WINDOW_UNITS, window_selector, build_descriptor,
                                        build_remote_descriptor, build_block_descriptor)
@@ -45,8 +46,10 @@ programs += disk_programs
 if os.environ.get('Q9A_DHF') == '1': programs += [('dhfmgr', -3), ('dhfdrv', -8)]
 if os.environ.get('Q9A_RFM_TEST') == '1': programs += [('rfmcheck', 17), ('scfcheck', 18), ('optcheck', 20)]
 pi400=os.environ.get('Q9A_BOARD')=='pi400'
-disk_commands = (distribution.commands(tool_manifest, extra=PI_DISK_COMMANDS) if pi400
-                 else tuple(dict.fromkeys((*DISK_COMMANDS, *tool_manifest))))
+target = 'pi400' if pi400 else 'arm64-virt'
+disk_commands = expand(target, 'commands', tools=tool_manifest, arm_programs=DISK_COMMANDS,
+                       pi_programs=PI_DISK_COMMANDS, shared=distribution.SHARED,
+                       graphics=distribution.APPLICATIONS)
 flags = (['-DQ9A_SD_BOOT=1'] if os.environ.get('Q9A_BOOT_SOURCE')=='sd' else []) + (['-DQ9A_BOARD_PI400=1'] if pi400 else []) + ['--target=aarch64-none-elf', '-mcpu=cortex-a72', '-std=c11', '-O2', '-g',
          '-ffreestanding', '-fno-builtin', '-fno-stack-protector', '-fpie',
          '-fvisibility=hidden', '-fno-jump-tables', '-mgeneral-regs-only', '-mstrict-align',
@@ -73,6 +76,17 @@ subprocess.run([cc, *flags, '-I'+str(here), '-I'+str(here.parents[2]/'include'),
 power_operations = catalog.power_operations()
 native_sources = {name:tools_root/source for name,source in
                   catalog.programs('shared','native','pi400','graphical').items()}
+network_commands={}
+if pi400 and os.environ.get('Q9A_WIFI_PROBE')=='1':
+    programs.append(('sctty',-41))
+    network_commands=distribution.NETWORK_COMMANDS
+    # A RAM trial can be using an old SD tree with no network tools.
+    sd_default = os.getenv('Q9A_BOOT_SOURCE') == 'sd' and os.getenv('Q9A_RESIDENT_COMMANDS', 'core') == 'core'
+    if os.environ.get('Q9A_NETWORK_DISK', '1' if sd_default else '0') == '1':
+        disk_commands=(*disk_commands,*network_commands)
+    for name,number in network_commands.items():
+        programs.append((name,number))
+        native_sources[name]=here.parents[2]/'manager/network/native/command.c'
 diagnostics = here.parents[2]/'kernel/tests/programs/diagnostics.c'
 for name, command in programs:
     if not re.fullmatch('[a-z][a-z0-9]*', name): raise SystemExit('module names must be lowercase')
@@ -87,6 +101,7 @@ for name, command in programs:
     if name == 'ioman': source = here.parents[2]/'ioman/native/ioman.c'
     if name == 'scf': source = here.parents[2]/'manager/scf/scf_common/native.c'
     if name in ('scpl011','scpicns'): source = here.parents[2]/'driver/scf/scpicns/scpicns.c' if pi400 else here.parents[2]/'driver/scf/scpl011/scpl011.c'
+    if name == 'sctty': source = here.parents[2]/'manager/pkman/native/tty.c'
     if name == 'dwio': source = here.parents[2]/'driver/remote/dwio/dwio.c'
     if name == 'rfm': source = here.parents[2]/'manager/rfm/rfm.c'
     if name == 'dhfmgr': source = here.parents[2]/'manager/dhf/dhfmgr.c'
@@ -100,28 +115,27 @@ for name, command in programs:
     if name=='pipecheck': source=here/'tests/modules/pipecheck.c'
     if name in ('debugloop','debugguard','debugsleep','debugfp'): source = here/'tests/modules'/(name+'.c')
     if name == 'spin': source = here/'tests/modules/spin.S'
-    extra = port_flags if name in canonical else ['-I'+str(here)] if name in ('pipeman', 'platform', 'tkvirt', 'tkbcm', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','dhfmgr','dhfdrv', 'ioman', 'dwio') else []
+    extra = port_flags if name in canonical else ['-I'+str(here)] if name in ('pipeman', 'platform', 'tkvirt', 'tkbcm', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','sctty','dhfmgr','dhfdrv', 'ioman', 'dwio') else []
     if name == 'q9sh':
         # Native I$Create uses separate owner, group and public permission nibbles.
         extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt), '-DQ9SH_Q9_RUNTIME', '-DQ9SH_NO_NATIVE_MAIN', '-DQ9SH_PLATFORM_NAME="ARM64"']
     if source is None: raise SystemExit('Missing command source for '+name)
     if source == diagnostics or name in native_sources:
         extra = ['-I'+str(here.parents[1]/'native')]
+    if name in network_commands: extra += ['-I'+str(q9rt)]
     if name in power_operations: extra += ['-I'+str(q9rt), '-DQ9_POWER_OPERATION='+str(power_operations[name])]
     if name in ('version','uptime'): extra.append('-DQ9_NATIVE_PROGRAM')
     if name == 'ddsync': extra += ['-I'+str(q9rt), '-DQ9_INSTALL_IMAGE="q9pi400.img"']
     if name == 'merge': extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt)]
     if name == 'sysgo':
-        extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt), '-DQ9_SYSTEM_BANNER="Q9 Operating System\\r\\nARM64"']
-        if pi400:
-            extra.append('-DQ9_STARTUP_PATH="/dd/startup"')
+        extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt)]
     subprocess.run([cc, *[f for f in flags if name!='debugfp' or f!='-mgeneral-regs-only'], *extra, *catalog.warnings(tool_manifest.get(name,{}),'clang'), '-DQ9A_COMMAND='+str(command), '-c', str(source), '-o', str(obj)], check=True)
     system_entry = folder/'system_start.o'
-    if name in ('pipeman', 'platform', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','dhfmgr','dhfdrv', 'ioman', 'dwio'):
+    if name in ('pipeman', 'platform', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','sctty','dhfmgr','dhfdrv', 'ioman', 'dwio'):
         system_entry = folder/(name+'_start.o')
-        entry = {'pipeman':'q9_pipe_init','platform': 'q9a_platform_start', 'rtvirt': 'q9a_rtc_start', 'rfm': 'q9a_rfm_start', 'scf': 'q9a_scf_start', 'scpl011': 'q9a_pl011_start', 'scpicns': 'q9a_picns_start','dhfmgr': 'q9a_dhfmgr_start','dhfdrv': 'q9a_dhfdrv_start', 'ioman': 'q9a_ioman_start', 'dwio': 'q9a_dwio_start'}[name]
+        entry = {'pipeman':'q9_pipe_init','platform': 'q9a_platform_start', 'rtvirt': 'q9a_rtc_start', 'rfm': 'q9a_rfm_start', 'scf': 'q9a_scf_start', 'scpl011': 'q9a_pl011_start', 'sctty':'q9_tty_init', 'scpicns': 'q9a_picns_start','dhfmgr': 'q9a_dhfmgr_start','dhfdrv': 'q9a_dhfdrv_start', 'ioman': 'q9a_ioman_start', 'dwio': 'q9a_dwio_start'}[name]
         subprocess.run([cc, *flags, '-DQ9A_SYSTEM_ENTRY='+entry, '-c', str(here/'programs/system_start.S'), '-o', str(system_entry)], check=True)
-    linked = [obj] if name == 'spin' else [system_entry if name in ('pipeman', 'platform', 'tkvirt', 'tkbcm', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','dhfmgr','dhfdrv', 'ioman', 'dwio') else folder/'start.o', obj]
+    linked = [obj] if name == 'spin' else [system_entry if name in ('pipeman', 'platform', 'tkvirt', 'tkbcm', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','sctty','dhfmgr','dhfdrv', 'ioman', 'dwio') else folder/'start.o', obj]
     if name == 'dhfdrv':
         transfer = folder/'dhf_transfer.o'
         subprocess.run([cc, *flags, '-c', str(here.parents[2]/'driver/remote/dhf/dhf_transfer.c'), '-o', str(transfer)], check=True)
@@ -141,7 +155,12 @@ for name, command in programs:
         linked += [native_entry, runtime, params]
     if name in ('sysgo','merge','ddsync'):
         linked.append(runtime)
-    if name in power_operations:
+    if name in network_commands:
+        strings=folder/'net_strings.o'
+        if name==next(iter(network_commands)):
+            subprocess.run([cc,*flags,'-ffunction-sections','-c',str(here.parents[1]/'core/q9k_string.c'),'-o',str(strings)],check=True)
+        linked.append(strings)
+    if name in power_operations or name in network_commands:
         linked += [native_entry, runtime]
     if name == 'sysgo':
         linked.append(native_entry)
@@ -152,9 +171,9 @@ for name, command in programs:
     linked.append(name_obj)
     trim = ['--gc-sections', '--undefined=q9a_module_name'] if runtime in linked else []
     subprocess.run([ld, '-m', 'aarch64elf', '-static', *trim, '--emit-relocs', '--no-relax', '-T',
-                    str(here/'programs'/('program.ld' if name in ('pipeman', 'platform','tkvirt','tkbcm','rtvirt','rfm','scf','scpl011','scpicns','dhfmgr','dhfdrv','ioman','dwio') else 'shared_program.ld')), '-o', str(elf), *[str(x) for x in linked]], check=True)
+                    str(here/'programs'/('program.ld' if name in ('pipeman', 'platform','tkvirt','tkbcm','rtvirt','rfm','scf','scpl011','scpicns','sctty','dhfmgr','dhfdrv','ioman','dwio') else 'shared_program.ld')), '-o', str(elf), *[str(x) for x in linked]], check=True)
     relocs = subprocess.check_output([readelf, '-r', str(elf)], text=True)
-    if name not in ('pipeman', 'platform','tkvirt','tkbcm','rtvirt','rfm','scf','scpl011','scpicns','dhfmgr','dhfdrv','ioman','dwio'):
+    if name not in ('pipeman', 'platform','tkvirt','tkbcm','rtvirt','rfm','scf','scpl011','scpicns','sctty','dhfmgr','dhfdrv','ioman','dwio'):
         from shared_module import build_shared
         rows=subprocess.check_output(['llvm-nm','-n',str(elf)],text=True).splitlines()
         symbols={r.split()[2]:int(r.split()[0],16) for r in rows if len(r.split())==3}
@@ -182,10 +201,10 @@ for name, command in programs:
     bss_size = symbols['__bss_end'] - symbols['__bss_start']
     struct.pack_into('<HHI', header, 0, MODULE_SYNC, FORMAT_REVISION, size)
     struct.pack_into('<I', header, 0xc, name_offset)
-    system = name in ('pipeman', 'platform', 'tkvirt', 'tkbcm', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','dhfmgr','dhfdrv', 'ioman', 'dwio')
+    system = name in ('pipeman', 'platform', 'tkvirt', 'tkbcm', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','sctty','dhfmgr','dhfdrv', 'ioman', 'dwio')
     if system and bss_size:
         raise SystemExit(f'{name} must keep mutable state in the kernel-provided operations block')
-    struct.pack_into('<HHHH', header, 0x10, 0x555, 0xe01 if name in ('scpl011', 'scpicns','dhfdrv', 'dwio') else 0xd01 if name in ('pipeman','rfm', 'scf','dhfmgr') else 0xc01 if system else 0x101, 0xa000 if system else 0x8000, 1)
+    struct.pack_into('<HHHH', header, 0x10, 0x555, 0xe01 if name in ('scpl011', 'scpicns','sctty','dhfdrv', 'dwio') else 0xd01 if name in ('pipeman','rfm', 'scf','dhfmgr') else 0xc01 if system else 0x101, 0xa000 if system else 0x8000, 1)
     struct.pack_into('<I', header, 0x24, 0x58)
     struct.pack_into('<I', header, 0x2c, bss_size)
     struct.pack_into('<I', header, 0x30, 0 if system else 16384)
@@ -193,6 +212,19 @@ for name, command in programs:
 if pi400:
     driver_env=dict(os.environ,Q9_TOOLS_ROOT=str(tools_root))
     subprocess.run([sys.executable,str(here/'tools_build_drivers.py'),str(out),cc,ld],check=True,env=driver_env)
+    if network_commands:
+        from q9build.device_descriptor import build_local_descriptor
+        (folder/'net.mod').write_bytes(build_local_descriptor('net','netip','wifipi'))
+        (folder/'sock.mod').write_bytes(build_local_descriptor('sock','netip','wifipi'))
+        for dev,driver in [('pty','pkdvr'),('rng','bcmrng')]:
+            (folder/(dev+'.mod')).write_bytes(build_local_descriptor(dev,'rawfm',driver))
+        for unit in range(2):
+            dev='tty'+str(unit)
+            config=dict(name=dev,manager='scf',driver='sctty',port=1+unit,
+                        irq=1,mode=3,baud=9600,clock=1,path_options='console')
+            (folder/(dev+'.mod')).write_bytes(build_descriptor(config))
+        programs += [(name,-42-i) for i,name in enumerate(('pty','rng','tty0','tty1','rawfm','pkdvr','bcmrng'))]
+        programs += [('sock',-40),('net',-36),('netip',-37),('wifipi',-38)]
     from q9build.device_descriptor import build_sound_descriptor
     sink=os.environ.get('Q9A_SOUND_DRIVER','sndpi')
     (folder/'snd.mod').write_bytes(build_sound_descriptor(sink))
@@ -259,7 +291,7 @@ programs.append((pipe_config['name'],-24))
 from q9build.init_module import build_init
 config_path = Path(os.environ.get('Q9A_INIT_CONFIG', here/'init/default.json'))
 (folder/'Init.mod').unlink(missing_ok=True)
-config = json.loads(config_path.read_text())
+config = {"install_name": "Q9-OS/ARM64", **json.loads(config_path.read_text())}
 # The default disk selection follows the descriptor, including custom images.
 if config.get('system_device', '/dd').lower() == '/dd':
     config['system_device'] = '/' + remote_config['name']
@@ -267,11 +299,11 @@ if config.get('system_device', '/dd').lower() == '/dd':
 programs.append(('init', -2))
 # The kernel payload is emitted first by the loader build. Keep the remaining
 # image layout and directory registration order in the same functional groups.
-core_order = (['platform', 'tkbcm', 'init', 'ioman', 'fatfm', 'sdpi', remote_config['name'],
-               'scf', 'vidpi', 'winman', 'usbhost', 'usbdev', 'maintpi', 'scpicns', descriptor['name'],
-               *([serial_descriptor['name']] if serial_descriptor else []), 'pipeman',pipe_config['name'], 'sysgo', 'q9sh']
-              if pi400 else ['platform', 'tkvirt', 'init', 'ioman', 'scf', 'scpl011', descriptor['name'],
-                             'rfm', 'dwio', remote_config['name'], *extra_names, 'rtvirt', 'pipeman',pipe_config['name'], 'sysgo'])
+core_order = expand(target, 'core', disk=remote_config['name'], term=descriptor['name'],
+                    serial=[serial_descriptor['name']] if serial_descriptor else [],
+                    pipe=pipe_config['name'], extra=extra_names)
+if pi400:
+    core_order.append('q9sh')  # Only retained for explicit resident profiles.
 by_name = dict(programs)
 programs = [(name, by_name[name]) for name in core_order] + [item for item in programs if item[0] not in core_order]
 built_names={name for name, _ in programs}

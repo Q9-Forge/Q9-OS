@@ -142,6 +142,11 @@ view. It does not reflow text. Programs with wide tables work best maximized.
 
 ## Keyboard
 
+Display bytes `05 24 01` enable terminal rendering for the current window.
+The application controls wrapping, including the bottom-right cell. F1–F4
+send SS3 P–S and F5–F12 send numbered CSI sequences. Send `05 24 00` to
+restore automatic wrapping, colors, text style and cursor visibility.
+
 For each WINMAN window, `I$GetStt` with `Q9A_SS_READY` reports the number of
 queued bytes without consuming them. An escape sequence can span several
 bytes. An empty queue returns -246. Use `I$Read` to consume the bytes.

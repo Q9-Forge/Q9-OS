@@ -154,6 +154,7 @@ typedef struct Q9X_Process {
     uint32_t debug_except;      /* exception/signal for the pending stop */
     uint32_t debug_exit;        /* exit status for the pending stop / Q$Dexit */
     uint8_t attach_block[Q9X_DBG_BLOCK]; /* debugger: block for Q$Dattach */
+    uint32_t incarnation;       /* distinguishes successive owners of this ID */
 } Q9X_Process;
 
 #define Q9X_PROC_DEBUG     10U /* debugged process waiting for its debugger

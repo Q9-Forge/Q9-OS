@@ -2,6 +2,9 @@
 #ifndef Q9_IO_ABI_H
 #define Q9_IO_ABI_H
 #include <stdint.h>
+/* Sized, directional status payloads for native file managers. */
+#define Q9A_SS_BUFFERED(code) ((code)>=0x7300U && (code)<=0x73ffU)
+#define Q9A_SS_BUFFER_MAX 512U
 #define Q9A_S_INT 3U
 #define Q9A_SS_SCFOPT 0x534fU /* Full SCF options on the parameter-block ABI. */
 #define Q9A_S_QUIT 2U

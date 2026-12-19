@@ -18,6 +18,33 @@ _start:
 .balign 4
 .global recovery, recovery_end
 recovery:
+#ifdef Q9_RAM_SYSTEM
+    .incbin "q9boot"
+    .incbin "recovery.mods"
+    .incbin "reboot.mod"  /* RAM recovery can run without a mounted disk. */
+#ifdef Q9_RAM_SSH
+    .incbin "wifipi.mod"
+    .incbin "netip.mod"
+    .incbin "q9ssh.mod"
+#elif defined(Q9_RAM_SOCKETS)
+    .incbin "netip.mod"
+    .incbin "sockman.mod"
+    .incbin "sock.mod"
+    .incbin "ifconfig.mod"
+    .incbin "netstat.mod"
+    .incbin "tcpecho.mod"
+    .incbin "ping.mod"
+    .incbin "netcheck.mod"
+    .incbin "wget.mod"
+    .incbin "socksetup.mod"
+    .incbin "q9term.mod"
+#elif defined(Q9_RAM_NETGET)
+    /* Bootstrap the installer for cards made before netget existed. */
+    .incbin "netget.mod"
+    .incbin "netsetup.mod"
+#endif
+#else
     .incbin "kernel.mod"
     .incbin "bootmods"
+#endif
 recovery_end:

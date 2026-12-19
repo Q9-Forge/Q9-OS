@@ -19,7 +19,10 @@ case "$name" in
         src=ahci/rbahci.c
         bytes=256 stack=2048
         export Q9X_EXTRA_SOURCES=driver/block/ahci/ahci.c
-        set -- -DQ9_BLOCK_KCALL -I"$repo/driver/block/ahci" ;;
+        set -- -DQ9_BLOCK_KCALL -I"$repo/driver/block/ahci"
+        if [ -n "${Q9_INSTALL_INCLUDE:-}" ]; then
+            set -- "$@" -DQ9_INSTALL_MEDIA -I"$Q9_INSTALL_INCLUDE"
+        fi ;;
     *) echo "Unknown block driver $name" >&2; exit 1 ;;
 esac
 export OUT=${OUT:-"$here/build/$name"}

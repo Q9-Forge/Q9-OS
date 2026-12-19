@@ -183,15 +183,6 @@ uint16_t const *tud_descriptor_string_cb(uint8_t index,uint16_t language)
     }
     buffer[0]=(uint16_t)(0x0300|((n+1)*2));return buffer;
 }
-/* Freestanding support not supplied by Q9's small shared string runtime. */
-void *memmove(void *dst,const void *src,size_t n)
-{
-    unsigned char *d=dst;const unsigned char *s=src;
-    if(d<s) while(n--) *d++=*s++;
-    else while(n) { n--;d[n]=s[n]; }
-    return dst;
-}
-
 int q9_pi_usb_ready(void) { return initialized; }
 void q9_pi_usb_update_poll(void) { poll(); }
 void q9_pi_usb_quiet(int enabled)
@@ -205,12 +196,23 @@ int64_t q9a_driver_dispatch(void *data,uint64_t operation,uintptr_t a,uintptr_t 
     (void)data;
 #if CFG_TUH_ENABLED
     if (host && initialized) {
+#ifdef Q9_USB_SERIAL_ID
+        if(operation==Q9D_RX_READ || operation==Q9D_RX_CLEAR ||
+           operation==Q9D_TX_WRITE || operation==Q9D_TX_FLUSH) {
+            int idx=q9_pi_host_serial();
+            if(idx<0) return -1;
+            if(operation==Q9D_RX_READ) return tuh_cdc_read(idx,(void *)a,b);
+            if(operation==Q9D_RX_CLEAR) return tuh_cdc_read_clear(idx);
+            if(operation==Q9D_TX_WRITE) return tuh_cdc_write(idx,(const void *)a,b);
+            return tuh_cdc_write_flush(idx);
+        }
+#endif
         switch (operation) {
         case Q9D_POLL: q9_pi_host_poll(); return 0;
         case Q9D_READ: return q9_pi_host_key();
         case Q9D_MOUSE: return q9_pi_host_mouse();
         case Q9D_CONNECTED: return 0;
-        case Q9D_STOP: tusb_deinit(0); initialized = 0; return 0;
+        case Q9D_STOP: q9_pi_host_stop(); initialized = 0; return 0;
         default: return -1;
         }
     }

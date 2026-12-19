@@ -42,7 +42,8 @@ def exercise(vm, execute, expect, image):
     for k in ('p', 'i', 'c', 'ret'):
         key(k)
     assert b'ARM32 PIC PASS' in expect(vm, b'zero> ')
-    command('sdinfo', f'{len(image)} bytes CRC32 {zlib.crc32(image):08x}'.encode())
+    sdinfo = command('sdinfo', f'{len(image)} bytes CRC32 {zlib.crc32(image):08x}'.encode())
+    assert b'probing SDHOST' in sdinfo
     print('PASS fragmented FAT32 read via sdpi')
     command('wgrid')
     key('ctrl-right')
@@ -68,9 +69,9 @@ def exercise(vm, execute, expect, image):
     print('PASS DWC2 hub, keyboard commands, focus, pointer, resize and hotplug')
 
 
-def expect(vm, marker):
+def expect(vm, marker, timeout=6):
     data = bytearray()
-    end = time.monotonic() + 6
+    end = time.monotonic() + timeout
     with selectors.DefaultSelector() as selector:
         selector.register(vm.stdout, selectors.EVENT_READ)
         while marker not in data:
@@ -84,33 +85,45 @@ def expect(vm, marker):
     return data
 
 
-def boot(work, exercise, *, snapshot=True):
+def boot(work, exercise, *, snapshot=True, adapter=None, loader='kernel.elf'):
     args = ['qemu-system-arm', '-M', 'raspi0', '-display', 'none', '-serial', 'stdio',
             '-drive', f'if=sd,file={work}/sd.img,format=raw,snapshot={"on" if snapshot else "off"}',
-            '-kernel', str(work/'kernel.elf'), '-qmp', f'unix:{work}/qmp,server=on,wait=off',
+            '-kernel', str(work/loader), '-qmp', f'unix:{work}/qmp,server=on,wait=off',
             '-device', 'usb-hub,port=1', '-device', 'usb-kbd,port=1.1',
             '-device', 'usb-mouse,id=mouse,port=1.2']
+    if adapter is not None:
+        args += ['-chardev', f'socket,id=bridge,fd={adapter.fileno()}',
+                 '-device', 'usb-serial,chardev=bridge,port=1.3,always-plugged=on']
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          pass_fds=() if adapter is None else (adapter.fileno(),),
                           stderr=subprocess.STDOUT) as vm:
         try:
             with socket.socket(socket.AF_UNIX) as sock:
                 sock.settimeout(5)
-                for _ in range(100):
-                    if (work/'qmp').exists():
+                # QEMU can create the Unix socket before it starts listening.
+                for attempt in range(100):
+                    try:
+                        sock.connect(str(work/'qmp'))
                         break
-                    time.sleep(.02)
-                sock.connect(str(work/'qmp'))
+                    except (FileNotFoundError, ConnectionRefusedError):
+                        if vm.poll() is not None or attempt==99:
+                            raise
+                        time.sleep(.02)
                 with sock.makefile('rwb') as stream:
                     exercise(vm, qmp(stream))
         finally:
             vm.terminate()
             vm.communicate(timeout=3)
+            (work/'qmp').unlink(missing_ok=True)
 
 
 def check_shell(vm, execute, expect):
     startup = expect(vm, b'q9$ ')
-    assert b'Q9 Pi Zero ready' in startup and b'q9sh ready' in startup
+    assert b'Q9-OS/Pi Zero 0.1' in startup
     assert b'ARM32 /q9boot:' in startup and b'Raspberry Pi Disk' in startup
+    # QEMU models the plain Zero. No radio must be a normal boot path.
+    assert b'SDHOST: /dd mounted' in startup
+    assert b'Wi-Fi: no Zero W binding' in startup
     assert b'USB hubs ' in startup and b' keyboards ' in startup
 
     def command(line, marker=b''):
@@ -142,8 +155,19 @@ def check_shell(vm, execute, expect):
     header = command(b'ident -m kernel',b'Sys mod, ARM32 obj')
     assert b'Good CRC' in header and b'Good parity' in header
     assert b'Edition:         $2 #2' in header, header
+    command(b'ident /dd/CMDS/ping', b'Good CRC')
+    command(b'ping', b'Network unavailable')
+    command(b'ping invalid', b'Host lookup failed')
+    command(b'ping too many', b'Usage: ping')
+    command(b'wget invalid', b'Usage: wget')
+    command(b'ident -m reboot', b'Good CRC')
+    command(b'reboot invalid', b'(reboot) ended with status 225')
     stream = command(b'ident -q /dd/q9boot', b'kernel')
     assert b'?' not in stream and b'q9sh' in stream
+    for name in (b'wifipi', b'netip', b'ping', b'netcheck'):
+        assert name not in stream
+    command(b'echo sdhost-ok >/dd/sdtest')
+    command(b'list /dd/sdtest', b'sdhost-ok')
     command(b'mfree',b'Current total free RAM')
     command(b'procs',b'sysgo')
     command(b'dir /dd',b'SCRIPTS')
@@ -158,7 +182,7 @@ def check_shell(vm, execute, expect):
     print('PASS ARM32 SD startup, Q9 shell, USB keyboard, tools and windows')
 
 
-def check_hid(expect, image, root):
+def check_hid(expect, image, root, uart_boot=None, hub_boot=None):
     with tempfile.TemporaryDirectory(dir='/tmp') as directory:
         work = Path(directory)
         subprocess.run(['sh', 'build.sh'], cwd=here, check=True,
@@ -203,4 +227,10 @@ def check_hid(expect, image, root):
         install(stream,'q9boot.old')
         boot(work,backup)
         install(stream)
+        if hub_boot:
+            sender, adapter = socket.socketpair()
+            with sender, adapter:
+                boot(work, lambda vm, execute: hub_boot(vm, sender), adapter=adapter)
+        if uart_boot:
+            boot(work, uart_boot)
         boot(work, lambda vm, execute: check_shell(vm,execute,expect))

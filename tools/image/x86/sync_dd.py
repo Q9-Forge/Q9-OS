@@ -100,7 +100,7 @@ def run(args):
         if args.reboot:
             reboot(link)
             log = link.wait(b'q9$ ',90)
-            if b'Q9-OS/x86 q9sh ready' not in log:
+            if b'Q9-OS/x86 ' not in log:
                 raise RuntimeError('Did not see q9sh after reboot')
             for line in log.splitlines():
                 if line.startswith((b'Q9Boot: ', b'Q9X: USB ')):

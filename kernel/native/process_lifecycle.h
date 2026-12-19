@@ -19,6 +19,18 @@ static int prepare_program(struct process *p, Q9X_ModDirEntry *module, const voi
         p->data=(void *)(((uintptr_t)p->data_allocation+4095)&~(uintptr_t)4095);
     }
     if (!q9a_data_initialize(module->module,&module->info,p->data,(uint32_t)p->data_size,(uintptr_t)p->image,(uintptr_t)p->data)) { free_process_memory(p);return -(int)Q9_ERR_MEMFUL; }
+#ifdef Q9_NATIVE_PRIVATE_PROGRAM_IMAGE
+    /* RIP-relative program statics follow a private copy of the code. */
+    if (module->info.data_bias) {
+        uint32_t size=module->info.data_bias;
+        if (size!=module->info.idata_offset || q9a_read32(module->module+size)!=size) {
+            free_process_memory(p);return -(int)Q9_ERR_NEMOD;
+        }
+        memcpy(p->data,p->image,size);
+        p->image=p->data;
+        p->image_size=size;
+    }
+#endif
     publish_code(p->image,p->image_size);
     memset(p->stack, 0, p->stack_size);
     memset(&p->frame,0,sizeof(p->frame));
@@ -63,22 +75,10 @@ static int spawn_image(Q9X_ModDirEntry *module, const void *parameters, const st
     p->priority=request->priority?request->priority:source?source->priority:init_config.system_priority;
     p->owner=source?source->owner:0; p->parent=parent;
     set_primary(p,module);
-    struct q9a_fork_request initial=*request;
-    if (!parent) initial.path_count=3;
-    int error=prepare_program(p,module,parameters,&initial);
+    int error=prepare_program(p,module,parameters,request);
+    if (!error && io.fork)
+        error=io.fork(io_state,p->pid,parent,0,request->path_count);
     if (error) { release_process(p); return error; }
-    error=io.fork(io_state,p->pid,parent,parent?0:startup[2],parent?request->path_count:0);
-    if (error) { release_process(p); return error; }
-    if (!parent) {
-        for (unsigned int path=0;path<3;path++) {
-            struct q9a_io_request open={.service=Q9A_I_OPEN,.pid=p->pid,
-                .buffer=(uintptr_t)startup[3],.argument=path?2:1};
-            if (io_service(&open)!=(int64_t)path) {
-                q9a_puts("Q9 " Q9A_RUNTIME_ARCH ": invalid console descriptor or attachment\r\n");
-                io.exit(io_state,p->pid); release_process(p); return -1;
-            }
-        }
-    }
     make_ready(p);
     return (int)p->pid;
 }
@@ -151,7 +151,7 @@ static void end_process(struct process *p, uint32_t status)
         }
     }
     p->debug_stopped=p->debug_step=p->debug_skip=0;
-    io.exit(io_state, p->pid);
+    if (io.exit) io.exit(io_state, p->pid);
     set_state(p,Q9A_ZOMBIE);
     p->status = status;
     /* F$Exit releases only the primary module reference. Explicit F$Link/F$Load
@@ -168,7 +168,8 @@ static void end_process(struct process *p, uint32_t status)
         }
     }
     if (p->pid == 1) {
-        q9a_puts("Shell exited. Shutting down.\r\n"); q9a_power(0x84000008);
+        if (status) q9a_puts("Q9: initial program failed\r\n");
+        q9a_power(0x84000008);
     }
     struct process *parent = find_process(p->parent);
     if (!parent) { release_process(p); return; }

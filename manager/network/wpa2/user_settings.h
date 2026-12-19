@@ -1,0 +1,39 @@
+#pragma once
+/* Only the symmetric primitives needed by WPA2-PSK. */
+#define WOLFCRYPT_ONLY
+#define SINGLE_THREADED
+#define NO_FILESYSTEM
+#define NO_WRITEV
+#define NO_DEV_RANDOM
+#define WC_NO_RNG
+#define WOLFSSL_NO_MALLOC
+#define NO_RSA
+#define NO_DH
+#define NO_DSA
+#define NO_ASN
+#define NO_BIG_INT
+#define NO_CERTS
+#define NO_MD5
+#define NO_MD4
+#define NO_RC4
+#define NO_DES3
+#define NO_SHA256
+#define NO_SHA512
+#define WOLFSSL_AES_DIRECT
+#define HAVE_AES_KEYWRAP
+#define WOLFSSL_AES_SMALL_TABLES
+#define USE_SLOW_SHA
+#define SIZEOF_LONG_LONG 8
+#define SIZEOF_LONG __SIZEOF_LONG__
+#define WOLFSSL_NO_ASYNC_THREADING
+#define NO_WOLFSSL_MEMORY
+#define WOLFSSL_NO_STRINGS
+#define NO_ERROR_STRINGS
+#define WOLFSSL_NO_SOCK
+#define USER_TIME
+#define NO_STDLIB_H
+#define NO_STDIO_FILESYSTEM
+#define NO_CRYPT_BENCHMARK
+#define NO_CTYPE_H
+#define WOLFSSL_NO_ASSERT_H
+#define WOLFSSL_USER_LOG

@@ -4,24 +4,30 @@
 #include "../../../kernel/core/boot_memory.h"
 
 #define LOW 0x100000U
+#ifdef Q9_PC_MAP_LIMIT
+typedef uint64_t map_address;
+#define HIGH Q9_PC_MAP_LIMIT
+#else
+typedef uint32_t map_address;
 #define HIGH 0xfffff000U  // exclusive end representable by the 32-bit loader
+#endif
 
 unsigned q9_e820_map(const struct bios_range *raw, unsigned count, struct mb_range *out)
 {
     if (!count || count > (RAW_END - RAW_MAP) / sizeof(*raw))
         return 0;
     unsigned used = 0;
-    uint32_t pos = LOW;
+    map_address pos = LOW;
     // Walk successive map boundaries without using a large real-mode stack.
     while (pos < HIGH) {
-        uint32_t next = HIGH;
+        map_address next = HIGH;
         unsigned ram = 0, reserved = 0;
         for (unsigned i = 0; i < count; ++i) {
             const struct bios_range *r = &raw[i];
             if (!(r->attributes & 1) || !r->length || r->base >= HIGH)
                 continue;
-            uint32_t start = (uint32_t)r->base;
-            uint32_t end = r->length >= HIGH - start ? HIGH : start + (uint32_t)r->length;
+            map_address start = (map_address)r->base;
+            map_address end = r->length >= HIGH - start ? HIGH : start + (map_address)r->length;
             if (end <= pos) continue;
             if (start > pos) {
                 if (start < next) next = start;

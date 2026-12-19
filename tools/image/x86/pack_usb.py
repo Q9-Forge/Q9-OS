@@ -7,17 +7,19 @@ import sys
 import zlib
 
 
-def bootstrap(out, internal=False):
+def bootstrap(out, internal=False, *, high_ram=False):
     source = Path(__file__).with_name('bios_usb.S')
     obj = out / 'bios_usb.o'
     helpers = []
     bios = out / 'bios_usb.bin'
     cc = [os.getenv('Q9X_CC', 'clang'), '--target=i386-unknown-none-elf', '-march=i386']
+    if high_ram:
+        cc.append('-DQ9_PC_MAP_LIMIT=0x1000000000ULL')
     if internal:
         cc.append('-DQ9_INTERNAL')
     subprocess.run(cc + ['-c', source, '-o', obj], check=True)
     for name in ('serial_boot', 'e820', 'vbe'):
-        helper = out / (name + '.o')
+        helper = out / ('bios_' + name + '.o')
         subprocess.run(cc + ['-m16', '-Oz', '-ffreestanding', '-fno-pic', '-fno-stack-protector',
                              '-Wall', '-Wextra', '-Werror', '-c', source.with_name(name + '.c'),
                              '-o', helper], check=True)
@@ -50,17 +52,21 @@ def pack(out):
     if (out / "cfg/rbram").read_bytes() not in boot or (out / 'rbata/rbata').read_bytes() in boot:
         raise ValueError('Expected RAM disk bootfile without ATA driver')
     payload = loader + disk + boot
+    pack_banks(out, entry, payload, video=os.getenv("Q9X_VGA_TEXT") != "1")
+
+
+def pack_banks(out, entry, payload, *, video=False, high_ram=False):
     if len(payload) > 240 * 16384:
         raise ValueError('USB payload exceeds slot capacity')
     header = bytearray(1024)
     struct.pack_into('<4sIII', header, 0, b'Q9U1', 1, entry, len(payload))
-    if os.getenv("Q9X_VGA_TEXT") != "1":
+    if video:
         header[976:980] = b"QFB1"  # request VBE only for framebuffer-aware banks
     payload.extend(bytes(-len(payload) % 16384))
     for i in range(0, len(payload), 16384):
         struct.pack_into('<I', header, 16 + i // 4096, zlib.crc32(payload[i:i + 16384]))
     struct.pack_into('<I', header, 1020, zlib.crc32(header[:1020]))
-    code = bootstrap(out)
+    code = bootstrap(out, high_ram=high_ram)
     image = bytearray(8 * 1024 * 1024)
     image[:len(code)] = code
     image[16384:17408] = header

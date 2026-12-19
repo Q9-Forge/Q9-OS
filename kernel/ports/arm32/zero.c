@@ -1,3 +1,4 @@
+#include "../../core/boot_output.h"
 #include "memory.h"
 #include "../../../driver/system/bcm/watchdog.h"
 /* BCM2835, original Raspberry Pi Zero. All addresses are ARM physical. */
@@ -184,7 +185,7 @@ static unsigned property(volatile uint32_t *message)
 int zero_property(volatile uint32_t *message)
 {
     unsigned error = property(message);
-    if (message[2] == 0x48003)
+    if (Q9_BOOT_DEBUG && message[2] == 0x48003)
         Q9X_KPrintf("HDMI response %u %ux%u buffer %08x pitch %u\n", error, message[5], message[6],
                     message[28], message[33]);
     return !error;
@@ -194,11 +195,11 @@ int zero_mailbox(volatile uint32_t *message)
 {
     usb_failure = property(message);
     if (!usb_failure) usb_failure = zero_usb_reply(message);
-    Q9X_KPrintf("USB power response %08x tag %08x id %u state %u\n", message[1], message[4],
+    if (Q9_BOOT_DEBUG) Q9X_KPrintf("USB power response %08x tag %08x id %u state %u\n", message[1], message[4],
                 message[5], message[6]);
     if (usb_failure) return 0;
     uint32_t id = *(volatile uint32_t *)(USB_OTG_GLOBAL_BASE + 0x40);
-    Q9X_KPrintf("USB core %08x\n", id);
+    if (Q9_BOOT_DEBUG) Q9X_KPrintf("USB core %08x\n", id);
     if ((id >> 16) != 0x4f54) {
         usb_failure = ZERO_USB_CORE;
         return 0;
@@ -270,7 +271,7 @@ int zero_usb_interrupt(void)
 void zero_usb_report(void)
 {
     if (zero_usb_poll_only) Q9X_KPrintf("USB polling fallback %08x\n",storm_status);
-    Q9X_KPrintf("USB host port %08x interrupts %u\n",
+    if (Q9_BOOT_DEBUG) Q9X_KPrintf("USB host port %08x interrupts %u\n",
                 *(volatile uint32_t *)(USB_OTG_GLOBAL_BASE + 0x440), usb_irqs);
 }
 void Q9X_PicInit(void)

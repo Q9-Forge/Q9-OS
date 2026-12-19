@@ -4,5 +4,12 @@
 
 int q9a_program(const char *parameters, const struct q9a_fork_params *startup)
 {
-    return q9_main_native(parameters, startup->param_size);
+    uint32_t size=startup->param_size;
+#ifdef Q9_PLAIN_ARGUMENTS
+    /* q9_mkparam appends the environment and argv tables after the line. */
+    uint32_t n=0;
+    while(n<size && parameters[n] && parameters[n]!='\r') ++n;
+    size=n;
+#endif
+    return q9_main_native(parameters, size);
 }

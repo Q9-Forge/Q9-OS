@@ -10,9 +10,8 @@ import subprocess
 import sys
 import tempfile
 
-from pack_usb import pack
 from sync_dd import tree
-from common.rbf_image import RbfImage
+from live_disk import live_disk
 from test_distribution import check
 from test_usb import exchange
 
@@ -37,17 +36,7 @@ def build(source, work):
     files['SCRIPTS/games'] = menu(commands, games)
     files['SYS/motd'] = b'Q9 live desktop   /dd RAM disk   Changes disappear on reboot.\r'
     files['startup'] = b'list /dd/SYS/motd\r' + files['startup']
-    disk = RbfImage(4096, 'Q9LIVE')
-    dirs = {Path('.'): disk.root_fd}
-    for name, data in sorted(files.items()):
-        path = Path(name)
-        for parent in reversed(path.parents):
-            if parent not in dirs:
-                dirs[parent] = disk.mkdir(dirs[parent.parent], parent.name)
-        disk.add_file(dirs[path.parent], path.name, data)
-    disk.save(str(work/'disk.img'))
-    print(len(files), 'files, next free sector', disk.next_lsn, 'of 4096')
-    pack(work)
+    live_disk(work, files)
 
 
 def test(image):

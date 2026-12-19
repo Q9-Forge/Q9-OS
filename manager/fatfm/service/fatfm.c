@@ -1,6 +1,9 @@
 /* Service-block translation. The filesystem and file jobs are shared with native Q9. */
 #include "../../../include/q9errno.h"
 #include "q9rbfdrv.h"
+#ifdef Q9_INSTALL_MEDIA
+#include "q9_install.h"
+#endif
 #include "q9fman_32.h"
 #include "q9iosvc_32.h"
 #include "q9endian.h"
@@ -49,6 +52,15 @@ static unsigned control(struct fat_path *pd, unsigned op, uint8_t *b)
         memcpy(out,&identity,sizeof(identity));
         return 0;
     }
+#ifdef Q9_INSTALL_MEDIA
+    if (op==Q9_FM_SETSTAT && q9_getle16(b,Q9_IO_SETSTAT_CODE)==Q9_SS_BOOT_SWITCH) {
+        const struct q9_boot_switch *r=(void *)q9_getle32(b,Q9_IO_SETSTAT_PARAM);
+        if (!r || pd->com.owner.value || pd->com.mode!=2 || device->use_count!=1 ||
+            pd->com.open_count!=1 || broken || memcmp(&identity,&r->id,sizeof(identity)))
+            return Q9_ERR_BMODE;
+        return q9a_driver_call(&config.block,Q9D_CONTROL,(uintptr_t)r,sizeof(*r)) ? 245 : 0;
+    }
+#endif
     if (op!=Q9_FM_SETSTAT || q9_getle16(b,Q9_IO_SETSTAT_CODE)!=Q9_SS_FORMAT_Q9 ||
         pd->com.owner.value || pd->com.mode!=2 || device->use_count!=1 ||
         pd->com.open_count!=1 || mounted || broken) return Q9_ERR_BMODE;
@@ -77,6 +89,20 @@ static unsigned status_job(struct q9a_rfm_job *j, uint8_t *b, int set)
     unsigned code=q9_getle16(b,set?Q9_IO_SETSTAT_CODE:Q9_IO_GETSTAT_CODE);
     uint8_t *p=(void *)q9_getle32(b,set?Q9_IO_SETSTAT_PARAM:Q9_IO_GETSTAT_PARAM);
     if (!p && (set || code!=6)) return 225;
+#ifdef Q9_INSTALL_MEDIA
+    if (!set && code==Q9_SS_FILE_RUN) {
+        struct q9_file_run *r=(void *)p;
+        struct path *path=&paths[j->path];
+        FIL *f=&path->object.file;
+        if (!path->used || path->mode!=1 || r->offset>=f_size(f)/512 ||
+            f_lseek(f,(FSIZE_t)r->offset*512+1)!=FR_OK || f->clust<2 ||
+            f->clust>=volume.n_fatent) return 225;
+        unsigned skip=r->offset%volume.csize;
+        r->sector=volume.database+(f->clust-2)*volume.csize+skip;
+        r->count=volume.csize-skip;
+        return 0;
+    }
+#endif
     j->argument=code;
     if (set) {
         j->operation=Q9R_SETSTAT;

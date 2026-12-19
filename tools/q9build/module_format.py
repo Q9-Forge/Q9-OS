@@ -4,6 +4,7 @@ import struct
 MODULE_SYNC = 0xff79
 ARM32_MODULE_SYNC = 0x4132  # Provisional ARMv6 port identifier
 RISCV_MODULE_SYNC = 0x5652
+X86_64_MODULE_SYNC = 0x3658  # Experimental x86-64 ABI
 HEADER_SIZE = 88
 FORMAT_REVISION = 2
 CRC_RESIDUE = 0x800fe3
@@ -69,4 +70,17 @@ def fixed_kernel(image, symbols, sync, *, state_base=None, stack_base=None):
     struct.pack_into("<I", image, 0x24, symbols["q9a_kernel_entry"] - base)
     struct.pack_into("<I", image, 0x2c, symbols["__bss_end"] - state_base)
     struct.pack_into("<I", image, 0x30, symbols["__stack_top"] - stack_base)
+    return seal(image)
+
+def native_system_module(payload, symbols, sync, kind):
+    """Pack a position-independent system module without private data."""
+    if symbols["__bss_end"] != symbols["__bss_start"]:
+        raise ValueError("system module cannot have private BSS")
+    if symbols["q9a_program_entry"] != HEADER_SIZE:
+        raise ValueError("unexpected system module entry")
+    image = bytearray(HEADER_SIZE) + payload
+    struct.pack_into("<HHI", image, 0, sync, FORMAT_REVISION, len(image))
+    struct.pack_into("<I", image, 0x0c, symbols["q9a_module_name"])
+    struct.pack_into("<HHHH", image, 0x10, 0x555, kind, 0xa000, 1)
+    struct.pack_into("<I", image, 0x24, HEADER_SIZE)
     return seal(image)

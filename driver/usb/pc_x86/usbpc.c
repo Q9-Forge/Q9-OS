@@ -12,38 +12,12 @@ static unsigned ready;
 static uint32_t cycles_ms;
 static uint64_t epoch;
 
-#include "port_io.h"
+#include "pc_clock.h"
 
-static uint64_t cycles(void)
-{
-    uint32_t hi, lo;
-    __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi));
-    return ((uint64_t)hi << 32) | lo;
-}
-
-/* Calibrate against PIT channel 2 without changing the scheduler timer.
- * Controller reset runs with interrupts masked, so ticks cannot drive waits. */
-static int clock_start(void)
-{
-    uint8_t saved = inb(0x61);
-    if (saved & 3) return -1;
-    outb(0x43, 0xb0);
-    outb(0x42, 11932 & 255);
-    outb(0x42, 11932 >> 8);
-    uint64_t start = cycles();
-    outb(0x61, saved | 1);
-    unsigned retries = 1000000;
-    while (!(inb(0x61) & 32) && retries) --retries;
-    epoch = cycles();
-    outb(0x61, saved);
-    if (!retries || epoch - start > UINT32_MAX) return -1;
-    cycles_ms = (uint32_t)(epoch - start) / 10;
-    return cycles_ms >= 1000 ? 0 : -1;
-}
 static uint32_t millis(void *ctx)
 {
     (void)ctx;
-    uint64_t delta = cycles() - epoch;
+    uint64_t delta = pc_cycles() - epoch;
     uint32_t hi = (delta >> 32) % cycles_ms, lo = delta;
     __asm__("divl %2" : "+a"(lo), "+d"(hi) : "rm"(cycles_ms));
     return lo;
@@ -75,7 +49,7 @@ static void sync_dma(void *ctx, void *ptr, size_t n, int direction)
 static uint8_t arena[POOL_SIZE + 4095], used[POOL_SIZE / Q9_DMA_UNIT];
 static struct q9_dma_pool dma_pool(void)
 {
-    uintptr_t base = ((uintptr_t)arena + 4095) & ~4095U;
+    uintptr_t base = ((uintptr_t)arena + 4095) & ~(uintptr_t)4095;
     return (struct q9_dma_pool){(uint8_t *)base, used, POOL_SIZE, 0};
 }
 static void *allocate(void *ctx, size_t size, size_t alignment, uint64_t *address)
@@ -113,7 +87,7 @@ static int start(void)
     uint32_t saved = pci_port_read(0xcf8);
     unsigned a = find_controller();
     pci_select(saved);
-    if (a == UINT32_MAX || clock_start()) return -1;
+    if (a == UINT32_MAX || pc_calibrate(&epoch, &cycles_ms)) return -1;
     uint32_t cmd = pci_config(a+4);
     if ((cmd & 6) != 6) {
         pci_select(0x80000000U | (a+4));

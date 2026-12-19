@@ -1,3 +1,4 @@
+#include "../../core/boot_output.h"
 #include <stdint.h>
 #include "../../native/boot_info.h"
 #include "memory.h"
@@ -51,7 +52,7 @@ void q9r_boot_main(uint64_t hart_id, const void *firmware_tree)
 {
     q9r_uart_init();
     if (hart_id != 0) {
-        q9r_uart_puts("Q9 RV64: secondary hart parked\n");
+        if (Q9_BOOT_DEBUG) q9r_uart_puts("Q9 RV64: secondary hart parked\n");
         return;
     }
     if (!prepare_memory(firmware_tree)) {

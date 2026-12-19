@@ -32,6 +32,10 @@
 uint32_t Q9X_LoadModuleFile(const char *path, uint16_t mode,
                             Q9X_ModDirEntry **first);
 
+/* Link a single CRC-checked native module of the requested identity. */
+uint32_t Q9X_LoadSystemFile(const char *path, const char *name, uint16_t type,
+                            Q9X_ModDirEntry **entry);
+
 /* Install Q$Load and the release hook of the module directory. */
 void Q9X_LoadInstall(void);
 

@@ -5,17 +5,22 @@ import re
 import struct
 from .module_format import MODULE_SYNC, FORMAT_REVISION, seal
 
+BLOCK_MANAGER_VOLUME = 0xffffffff  # Q9_BLOCK_MANAGER_VOLUME, already sliced by driver
+
 def build_block_descriptor(config, module_sync=MODULE_SYNC):
     if set(config)!={'name','manager','driver','partition','mode'}: raise ValueError('invalid block descriptor keys')
     for key in ('name','manager','driver'):
         if not isinstance(config[key],str) or not re.fullmatch('[a-z][a-z0-9]{0,30}',config[key]): raise ValueError('invalid '+key)
-    if type(config['partition']) is not int or not 1<=config['partition']<=4: raise ValueError('invalid partition')
+    if type(config['partition']) is not int or config['partition'] not in (1,2,3,4,BLOCK_MANAGER_VOLUME): raise ValueError('invalid partition')
     if type(config['mode']) is not int or not 1<=config['mode']<=3: raise ValueError('invalid mode')
+    return _local_descriptor(config, module_sync, 1)
+
+def _local_descriptor(config, module_sync, kind):
     entry=88;image=bytearray(entry+72)
     manager=len(image);image+=config['manager'].encode()+b'\0'
     driver=len(image);image+=config['driver'].encode()+b'\0'
     name=len(image);image+=config['name'].encode()+b'\0'
-    struct.pack_into('<QHHHHIIHH',image,entry,0,0,40,1,config['mode'],manager,driver,3,0)
+    struct.pack_into('<QHHHHIIHH',image,entry,0,0,40,kind,config['mode'],manager,driver,3,0)
     struct.pack_into('<8I',image,entry+40,3,72,config['partition'],0,0,0,0,0)
     struct.pack_into('<HHI',image,0,module_sync,FORMAT_REVISION,0)
     struct.pack_into('<I',image,12,name)
@@ -23,6 +28,15 @@ def build_block_descriptor(config, module_sync=MODULE_SYNC):
     struct.pack_into('<I',image,36,entry)
     image+=bytes((-(len(image)+4))%16+4)
     return seal(image)
+
+
+def build_local_descriptor(name, manager, driver, module_sync=MODULE_SYNC):
+    """Non-volume file manager with a resident driver and polling."""
+    for value in (name, manager, driver):
+        if not re.fullmatch('[a-z][a-z0-9]{0,30}',value):
+            raise ValueError('invalid local module name')
+    return _local_descriptor(dict(name=name,manager=manager,driver=driver,mode=3,partition=0),
+                             module_sync,0x8001)
 
 
 def scf_options(config):
@@ -178,9 +192,9 @@ def build_pipe_descriptor(config):
     return seal(image)
 
 
-def build_sound_descriptor(driver):
+def build_sound_descriptor(driver, module_sync=MODULE_SYNC):
     """Write-only PCM device, with a mixer shared by all open paths."""
-    if driver not in ('sndnull', 'sndpi'):
+    if driver not in ('sndnull', 'sndpi', 'sndhda'):
         raise ValueError('invalid sound driver')
     entry = 88
     image = bytearray(entry + 72)
@@ -194,7 +208,7 @@ def build_sound_descriptor(driver):
     image += b'snd\0'
     struct.pack_into('<QHHHHIIHH', image, entry, 0, 0, 0, 3, 4, manager, sink, 2, 0)
     struct.pack_into('<III', image, entry + 40, 1, 72, mixer)
-    struct.pack_into('<HHI', image, 0, MODULE_SYNC, FORMAT_REVISION, 0)
+    struct.pack_into('<HHI', image, 0, module_sync, FORMAT_REVISION, 0)
     struct.pack_into('<I', image, 12, name)
     struct.pack_into('<HHHH', image, 16, 0x111, 0x0f01, 0x8000, 1)
     struct.pack_into('<I', image, 36, entry)

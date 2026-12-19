@@ -5,8 +5,20 @@
 #include "module_native.h"
 static uint32_t module_alloc(size_t *,void **);
 #include "module_file.h"
+#ifdef Q9_NATIVE_IO_CODE_BYTES
+static uint8_t io_code[Q9_NATIVE_IO_CODE_BYTES] __attribute__((aligned(4096)));
+static Q9X_Arena io_code_arena;
+#endif
 static void release_module_group(uint8_t *group, uint32_t size)
-{ (void)Q9X_ArenaFree(arena,group,size); }
+{
+#ifdef Q9_NATIVE_IO_CODE_BYTES
+    if ((uintptr_t)group-(uintptr_t)io_code < sizeof(io_code)) {
+        (void)Q9X_ArenaFree(&io_code_arena,group,size);
+        return;
+    }
+#endif
+    (void)Q9X_ArenaFree(arena,group,size);
+}
 static int sticky_module(const Q9X_ModDirEntry *entry)
 { return (entry->info.attributes&0x40) && !(init_config.compat&1); }
 static int32_t module_links(const Q9X_ModDirEntry *entry)
@@ -66,8 +78,13 @@ static uint32_t unload_idle_sticky(Q9X_ModDirEntry *entry)
     } else if (entry->info.type==Q9X_MT_PROGRAM) retire_boot_program(entry);
     return 0;
 }
+static int io_module_type(unsigned type)
+{
+    return type==Q9X_MT_DRIVER || type==Q9X_MT_FILEMAN || type==Q9X_MT_DESCRIPTOR;
+}
 static uint32_t module_link_error(const Q9X_ModDirEntry *entry)
 {
+    if (io_module_type(entry->info.type) && current && !superuser(current->owner)) return Q9_ERR_PERMIT;
     if (!(entry->info.attributes&0x80) && entry->link_count &&
         !(current && current->chain_loading && entry==current->module && entry->link_count==1)) return Q9_ERR_MODBSY;
     if (!module_readable(entry,current?current->owner:0)) return Q9_ERR_PERMIT;
@@ -121,8 +138,29 @@ static uint32_t load_module_file(const char *name, uint32_t mode, Q9X_ModDirEntr
         if (valid!=Q9X_MODULE_OK) { error=valid==Q9X_MODULE_BAD_PARITY?Q9_ERR_BMHP:Q9_ERR_BMID; break; }
         Q9X_ModuleInfo *info=&candidate->info;
         if (!q9a_module_integrity(m,info->size)) { error=Q9_ERR_BMCRC; break; }
-        if (q9a_read32(m+0x18) || q9a_read32(m+0x1c) || q9a_read32(m+0x20) || info->data_size>Q9A_MAX_MODULE_DATA ||
-            (info->type!=Q9X_MT_PROGRAM && info->type!=Q9X_MT_DATA)) { error=Q9_ERR_NEMOD; break; }
+        if (q9a_read32(m+0x18) || q9a_read32(m+0x1c) || q9a_read32(m+0x20) || info->data_size>Q9A_MAX_MODULE_DATA) {
+            error=Q9_ERR_NEMOD; break;
+        }
+        /* The first member owns the group's explicit link and release rights. */
+        if (count && io_module_type(info->type)!=io_module_type(candidates[0].info.type)) {
+            error=Q9_ERR_NEMOD; break;
+        }
+        if (io_module_type(info->type)) {
+            /* Fork/Chain use execute mode. Only explicit data-directory loads
+               may publish privileged I/O code, including inside a bundle. */
+            if (mode!=1 || mark_sticky) { error=Q9_ERR_NEMOD; break; }
+            if (!superuser(current->owner)) { error=Q9_ERR_PERMIT; break; }
+            uint32_t e=info->exec_offset;
+            if (info->language!=1 || e<88 || (e&3) || e>=info->name_offset ||
+                (info->type==Q9X_MT_DESCRIPTOR ?
+                    (info->data_size || info->stack_size || info->data_bias ||
+                     Q9X_ModuleRequiresRelocation(info) || (info->attributes&Q9X_MA_SUPSTAT)) :
+                    !q9a_driver_profile(m,info))) {
+                error=Q9_ERR_NEMOD; break;
+            }
+        } else if (info->type!=Q9X_MT_PROGRAM && info->type!=Q9X_MT_DATA) {
+            error=Q9_ERR_NEMOD; break;
+        }
         if (info->type==Q9X_MT_PROGRAM && (info->language!=1 || (info->attributes&Q9X_MA_SUPSTAT) ||
             !q9a_data_valid(m,info) || !q9a_program_profile(m,info->exec_offset,info->idata_offset) || info->stack_size<4096 || info->stack_size>65536)) {
             error=Q9_ERR_NEMOD; break;
@@ -140,7 +178,7 @@ static uint32_t load_module_file(const char *name, uint32_t mode, Q9X_ModDirEntr
         }
         if(error) break;
         if (!candidate->entry) {
-            uint32_t alignment=info->type==Q9X_MT_PROGRAM?4096:16;
+            uint32_t alignment=(info->type==Q9X_MT_DATA || info->type==Q9X_MT_DESCRIPTOR)?16:4096;
             total=(total+alignment-1)&~(alignment-1);
             candidate->destination=total;
             total+=(info->size+15U)&~15U; new_count++;
@@ -160,8 +198,19 @@ static uint32_t load_module_file(const char *name, uint32_t mode, Q9X_ModDirEntr
     int reuse=!error && !((uintptr_t)temporary&4095) && new_count==count && total && total<=temporary_size;
     for(uint32_t i=0;reuse && i<count;i++)
         if(candidates[i].source!=candidates[i].destination) reuse=0;
+#ifdef Q9_NATIVE_IO_CODE_BYTES
+    /* Never execute I/O code in the user-writable file buffer. Page-sized
+       allocations also keep all group members aligned without padding the base. */
+    if (!error && total && io_module_type(candidates[0].info.type)) {
+        reuse=0;
+        if (!io_code_arena.total_size)
+            error=Q9X_ArenaAddRegion(&io_code_arena,io_code,sizeof(io_code));
+        allocation_size=(total+4095U)&~4095U;
+        if (!error) error=Q9X_ArenaAlloc(&io_code_arena,&allocation_size,&allocation);
+    }
+#endif
     if(reuse) { allocation=temporary;allocation_size=temporary_size; }
-    if (!error && total && !reuse) {
+    if (!error && total && !reuse && !allocation) {
         allocation_size=(size_t)total+4095;
         error=module_alloc(&allocation_size,&allocation);
     }

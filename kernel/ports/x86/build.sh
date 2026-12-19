@@ -85,6 +85,10 @@ q9x86_selftest"
 if [ "$q9boot_only" != 1 ]; then
     port_c_sources="$port_c_sources boot/multiboot"
 fi
+if [ "${Q9X_ETHERNET:-0}" = 1 ]; then
+    port_c_sources="$port_c_sources ethernet ../../../manager/network/paramblock/net"
+    cflags="$cflags -DQ9X_ETHERNET"
+fi
 s_sources="q9x86_entry q9x86_isr q9x86_native"
 modules="platform init q9sysmod sysgo q9child q9crash q9priv q9super q9nopre q9sig q9lock
 q9klock q9ilock q9event q9io q9iot q9iod q9iol q9iosv q9iothr q9ioal q9iocf q9iogs q9iopp q9iodl q9iomp q9sub q9chain q9trap q9thread q9dbgt"
@@ -107,9 +111,10 @@ for group in core paramblock; do
   done
 done
 for name in $port_c_sources; do
+    obj="$outdir/obj/${name##*/}.o"
     # shellcheck disable=SC2086
-    "$cc" $cflags -c "$name.c" -o "$outdir/obj/$name.o"
-    objects="$objects $outdir/obj/$name.o"
+    "$cc" $cflags -c "$name.c" -o "$obj"
+    objects="$objects $obj"
 done
 # shellcheck disable=SC2086
 "$ld" -m elf_i386 -T q9x86_kernel.ld $kernel_entry --build-id=none -z max-page-size=0x1000 \

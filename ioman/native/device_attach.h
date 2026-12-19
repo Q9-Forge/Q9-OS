@@ -41,6 +41,16 @@ static int console_available(void *context,const char *name)
 }
 /* A local file manager consumes the same owned path jobs as the remote
  * backend. Its gate restores x28 around every call into private module data. */
+static unsigned local_resolve(void *ctx,unsigned fd)
+{
+    struct remote_device *r=ctx;
+    struct state *s=r->owner;
+    if(!s->caller || fd>=32) return 0;
+    unsigned id=s->caller->paths[fd];
+    if(!id || id>s->manager.capacity || !s->references[id]) return 0;
+    const Q9IOMAN_Path *p=&s->paths[id-1];
+    return p->backend==&r->backend ? p->backend_path+1U : 0;
+}
 static void local_submit(void *ctx,struct q9a_rfm_job *job)
 {
     if(q9a_driver_call(ctx,Q9D_FILE_JOB,(uintptr_t)job,sizeof(*job))) {
@@ -49,6 +59,7 @@ static void local_submit(void *ctx,struct q9a_rfm_job *job)
 }
 static void local_cancel(void *ctx,struct q9a_rfm_job *job) { (void)ctx;(void)job; }
 static void local_poll(void *ctx) { (void)ctx; }
+static void local_service_poll(void *ctx) { (void)q9a_driver_call(ctx,Q9D_POLL,0,0); }
 static int local_interrupt(void *ctx,uint32_t id) { (void)ctx;(void)id;return 0; }
 static int register_alias(struct state *s,struct remote_device *r,const char *name)
 {
@@ -64,7 +75,7 @@ static int register_alias(struct state *s,struct remote_device *r,const char *na
 
 /* The descriptor selects the manager. Keep a single writable view of any
  * partition and reject aliases that would change access rights or format. */
-static int attach_volume(struct state *s,const char *name,
+static int attach_local(struct state *s,const char *name,
                          const struct q9a_block_descriptor *config,
                          struct q9a_module_view *manager)
 {
@@ -88,17 +99,20 @@ static int attach_volume(struct state *s,const char *name,
     memcpy(r->name,start.device,sizeof(r->name));
     if(q9ioman_register_backend(&s->manager,r->name,&r->backend,r)) return -1;
     struct q9a_native_allocation storage={0};
+    struct q9_local_manager_config local={Q9_LOCAL_MANAGER_ABI,start.block,r,local_resolve};
+    int volume=config->partition!=0;
     if(deps->instantiate(deps->module_context,manager,0,&storage) ||
-       q9a_driver_call(&storage.instance,Q9D_START,(uintptr_t)&start,sizeof(start))) {
+       q9a_driver_call(&storage.instance,Q9D_START,volume?(uintptr_t)&start:(uintptr_t)&local,
+                       volume?sizeof(start):sizeof(local))) {
         q9ioman_unregister_backend(&s->manager,r->name);
         if(storage.allocation) deps->release(storage.allocation,storage.size);
         return -1;
     }
-    r->block=start.block;
+    if(volume) r->block=start.block;
     r->fileman=storage;
     r->manager_state=&r->fileman.instance;
     r->ops=(struct q9a_rfm_ops){.abi=Q9A_RFM_ABI,.submit=local_submit,
-        .cancel=local_cancel,.poll=local_poll,.interrupt=local_interrupt};
+        .cancel=local_cancel,.poll=volume?local_poll:local_service_poll,.interrupt=local_interrupt};
     memcpy(r->manager,config->manager,sizeof(r->manager));
     memcpy(r->driver,config->driver,sizeof(r->driver));
     r->partition=config->partition;
@@ -266,10 +280,10 @@ static int attach_for_open(struct state *s,const char *pathname,char *resolved,i
             deps->release(state,Q9_PIPE_STATE_SIZE);goto invalid;
         }
         s->pipe_state=state;s->pipe=ops;s->pipe_attached=1;
-    } else if(kind==1) {
+    } else if(kind==1 || kind==0x8001) {
         struct q9a_block_descriptor config={0};
-        if(!q9a_block_descriptor_parse(&descriptor,&config)) goto invalid;
-        if(attach_volume(s,name,&config,&manager)) goto invalid;
+        if(!q9a_local_descriptor_parse(&descriptor,&config,kind)) goto invalid;
+        if(attach_local(s,name,&config,&manager)) goto invalid;
     } else if(kind==0x8000) {
         if(!deps->switch_fiber || !deps->counter) goto invalid;
         struct q9a_remote_descriptor config;

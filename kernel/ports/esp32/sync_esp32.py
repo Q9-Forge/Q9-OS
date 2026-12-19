@@ -62,7 +62,7 @@ def sync(link, files, reboot=False, report=print):
     if reboot:
         link.send(b'reboot\r')
         log = link.wait(b'q9$ ', 20)
-        if b'Q9-OS/ESP32 q9sh ready' not in log:
+        if b'Q9-OS/ESP32 ' not in log:
             raise RuntimeError('ESP32 reboot unconfirmed')
         for line in log.splitlines():
             if line.startswith((b'Q9:P ', b'Q9:B ')):

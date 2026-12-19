@@ -44,7 +44,7 @@ def test(out, disk):
         stdin=subprocess.PIPE,stdout=subprocess.PIPE) as vm:
         try:
             log = exchange(vm)
-            assert b'Q9BIOS: internal disk' in log and b'Q9Boot: SATA /h0/q9boot' in log,log
+            assert b'Q9BIOS: internal disk' not in log and b'Q9Boot: SATA /h0/q9boot' in log,log
             assert b'files match' in exchange(vm,'cmp /r0/q9boot /h0/q9boot')
             assert b'q9sh' in exchange(vm,'ver')
         finally:

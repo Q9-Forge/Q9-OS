@@ -3,6 +3,16 @@
 #include <programs/user.h>
 #include "q9scf_options.h"
 #include "q9rt.h"
+#include "q9sock.h"
+#include "q9wifi_profile.h"
+#include "q9wifi_files.h"
+static unsigned status_size(unsigned code)
+{
+    if(code==Q9A_SS_PATHOPT) return sizeof(struct q9a_scf_path_options);
+    if(code==Q9_SS_WIFI_CHUNK) return sizeof(struct q9_wifi_chunk);
+    if(code==Q9A_SS_RENAME) return sizeof(struct q9a_rename);
+    return code==Q9_SS_WIFI_PROFILE?Q9_PROFILE_SIZE:q9_sock_size(code);
+}
 
 int32_t q9_power(uint32_t operation)
 { return (int32_t)call(Q9A_POWER,operation,0).value; }
@@ -27,13 +37,18 @@ int32_t q9_ready(uint32_t path)
 
 int32_t q9_getstat(uint32_t path, uint16_t code, void *param)
 {
-    if (code == Q9A_SS_WSIZE || code == Q9A_SS_READY) {
+    if (code == Q9A_SS_SIZE || code == Q9A_SS_WSIZE || code == Q9A_SS_READY) {
         struct result r = call(Q9A_I_GETSTT, path, code);
         if (r.value < 0) return (int32_t)r.value;
         if (param) *(uint32_t *)param = (uint32_t)r.value;
         return 0;
     }
-    return (int32_t)call4(Q9A_I_GETSTT, path, code, (uintptr_t)param, 0).value;
+    return (int32_t)call4(Q9A_I_GETSTT, path, code, (uintptr_t)param, status_size(code)).value;
+}
+
+int32_t q9_setstat(uint32_t path,uint16_t code,const void *param)
+{
+    return (int32_t)call4(Q9A_I_SETSTT,path,code,(uintptr_t)param,status_size(code)).value;
 }
 
 int32_t q9_readkey(uint32_t path, void *buf, uint32_t count)
@@ -88,14 +103,35 @@ int32_t q9_getopt(uint32_t path, char *buffer)
     struct q9a_scf_path_options options;
     struct result result=call4(Q9A_I_GETSTT,path,Q9A_SS_PATHOPT,
                                (uintptr_t)&options,sizeof(options));
-    buffer[0]=0;
+    if(result.value>=0 && buffer) {
+        const uint8_t *source=(const uint8_t *)&options;
+        for(unsigned i=0;i<sizeof options;i++) buffer[i]=(char)source[i];
+    }
     return (int32_t)result.value;
+}
+int32_t q9_setopt(uint32_t path,char *buffer)
+{
+    if(!buffer) return -(int32_t)Q9_ERR_BNAM;
+    return (int32_t)call4(Q9A_I_SETSTT,path,Q9A_SS_PATHOPT,
+                           (uintptr_t)buffer,sizeof(struct q9a_scf_path_options)).value;
 }
 int32_t q9_fork(const char *name, const char *params, uint32_t size, uint16_t paths)
 {
     struct q9a_fork_request request={.mod_name=(uintptr_t)name,.params=(uintptr_t)params,
         .param_size=size,.path_count=paths};
     return (int32_t)call(Q9A_FORK,(uintptr_t)&request,0).value;
+}
+int32_t q9_link(const char *name,uint16_t type,const void **head)
+{
+    struct result result=call(Q9A_LINK,(uintptr_t)name,type);
+    if(result.value<0) return (int32_t)result.value;
+    if(head) *head=(const void *)(uintptr_t)result.value;
+    return 0;
+}
+int q9_streq(const char *a,const char *b)
+{
+    while(*a && *a==*b) { ++a;++b; }
+    return *a==*b;
 }
 int32_t q9_load_module(const char *name, uint32_t mode, const void **head)
 {
@@ -151,4 +187,9 @@ void q9_putu32(uint32_t path, uint32_t value)
     char digits[10]; unsigned int n=0;
     do { digits[n++]=(char)('0'+value%10U); value/=10U; } while (value);
     while (n) (void)q9_write(path,&digits[--n],1);
+}
+int q9_is_system_user(void)
+{
+    struct q9a_identity id;
+    return call(Q9A_ID,(uintptr_t)&id,0).value>=0 && !id.owner;
 }

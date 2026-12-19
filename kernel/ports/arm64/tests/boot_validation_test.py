@@ -110,7 +110,7 @@ for component in ('ioman', 'scf', 'scpl011'):
     component_image[name_offset] = ord('x')
     fix_header(component_image)
     data = bytearray(elf); data[offset:offset+len(component_image)] = component_image
-    cases.append((component+'-missing', data, b'required I/O module missing: '+component.encode(), True, False))
+    cases.append((component+'-missing', data, b'Q9: initial program failed' if component == 'ioman' else b'required I/O module missing: '+component.encode(), True, False))
 descriptor_image = (out/'modules/term.mod').read_bytes()
 descriptor_location = file_offset(elf, symbols(out/'q9boot.elf')['module_term'])
 for label, offset, value in [('version', 128, 2), ('path-bounds', 136, len(descriptor_image)),
@@ -119,12 +119,12 @@ for label, offset, value in [('version', 128, 2), ('path-bounds', 136, len(descr
                               ('unsupported-map', 168, 99)]:
     changed = bytearray(descriptor_image); struct.pack_into('<I', changed, offset, value); fix_header(changed)
     data = bytearray(elf); data[descriptor_location:descriptor_location+len(changed)] = changed
-    cases.append(('term-'+label, data, b'invalid console descriptor or attachment', True, False))
+    cases.append(('term-'+label, data, b'Q9: initial program failed', True, False))
 for field, name in [(104, 'manager'), (108, 'driver'), (12, 'descriptor')]:
     changed = bytearray(descriptor_image); offset = struct.unpack_from('<I', changed, field)[0]
     changed[offset] = ord('x'); fix_header(changed)
     data = bytearray(elf); data[descriptor_location:descriptor_location+len(changed)] = changed
-    cases.append(('term-missing-'+name, data, b'required I/O module missing:', True, False))
+    cases.append(('term-missing-'+name, data, b'Q9: initial program failed' if name == 'descriptor' else b'required I/O module missing:', True, False))
 info_location = file_offset(elf, symbols(out/'q9boot.elf')['q9a_boot_info'])
 data = bytearray(elf)
 count, table = struct.unpack_from('<QQ', data, info_location + 8)
@@ -155,7 +155,7 @@ changed=bytearray(init_module)
 rtc_name=struct.unpack_from('<I',changed,record+0x2c)[0]
 changed[rtc_name]=ord('x');changed[record+0x56]=12;fix_header(changed)
 data=bytearray(elf);data[init_location:init_location+len(changed)]=changed
-cases.append(('rtc-manual-unavailable',data,b'Q9-OS/ARM64 q9sh ready',True,False))
+cases.append(('rtc-manual-unavailable',data,b'Q9-OS/ARM64 0.2',True,False))
 
 for name, offset, value, width in [
     ('init-string-bounds', record+0x14, len(init_module), 'I'),
@@ -201,8 +201,10 @@ modified[program_offset:program_offset + 5] = b'halt\0'
 fix_header(modified)
 data = bytearray(elf); data[init_location:init_location + len(modified)] = modified
 cases.append(('init-alternate-program', data, b'Shutting down.', True, False))
-modified[program_offset:program_offset + 5] = b'echo\0'
-struct.pack_into('<I', modified, record+0x18, struct.unpack_from('<I', modified, record+0x1c)[0])
+modified[program_offset:program_offset + 6] = b'probe\0'
+param_offset = struct.unpack_from('<I', modified, record+0x1c)[0]
+modified[param_offset:param_offset+4] = b'/dd\0'
+struct.pack_into('<I', modified, record+0x18, param_offset)
 fix_header(modified)
 data = bytearray(elf); data[init_location:init_location + len(modified)] = modified
 cases.append(('init-program-parameters', data, b'/dd\r\n', True, False))
@@ -216,7 +218,7 @@ changed = bytearray(init_module)
 console_offset = struct.unpack_from('<I', changed, record+0x20)[0]
 changed[console_offset:console_offset+6] = b'/tty0\0'; fix_header(changed)
 data[init_location:init_location+len(changed)] = changed
-cases.append(('term-alternate-console', data, b'Q9-OS/ARM64 q9sh ready', True, False))
+cases.append(('term-alternate-console', data, b'Q9-OS/ARM64 0.2', True, False))
 # Move the table away from 0x58 and exercise non-default resource/slice values.
 init_index=next(i for i,entry in enumerate(entries) if struct.unpack_from('<Q',entry)[0]==init_address)
 for name, config, record_offset, marker in [

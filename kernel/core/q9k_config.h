@@ -36,7 +36,8 @@
 #define Q9X_CFG_VALIDATE_NATIVE_ADDRESS 0U
 #endif
 #ifndef Q9X_CFG_QUIET_BOOT
-#define Q9X_CFG_QUIET_BOOT 0U
+#include "boot_output.h"
+#define Q9X_CFG_QUIET_BOOT (!Q9_BOOT_DEBUG)
 #endif
 
 #endif /* Q9X86_CONFIG_H */

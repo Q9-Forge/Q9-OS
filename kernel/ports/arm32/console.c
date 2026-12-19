@@ -1,12 +1,15 @@
+#include "../../core/boot_output.h"
 #include "memory.h"
 /* Shared console transports for the recovery monitor and SCF. */
 #include "q9_port.h"
 #include "q9k_sysglob.h"
+#include "q9k_load.h"
 #include "q9k_string.h"
 #include "q9driver.h"
 #include "bcm_board.h"
 #include "../../../driver/usb/bcm/host.h"
 #include "windows.h"
+#include "drivers.h"
 #include "update.h"
 #include "../../../driver/system/bcm/ram_update.h"
 
@@ -59,9 +62,21 @@ static struct editor {
 static int previous_cr;
 /* Use the monitor's command transport throughout the transfer. UART
  * permits exercising the same receiver and actual handoff in QEMU. */
+enum { UPDATE_UART, UPDATE_CDC, UPDATE_HOST };
 static int update_usb;
+#ifdef Q9_USB_SERIAL_ID
+static int host_send(const char *message)
+{
+    unsigned n=strlen(message);
+    if(q9a_driver_dispatch(NULL,Q9D_TX_WRITE,(uintptr_t)message,n)!=n) return 0;
+    return usb(Q9D_TX_FLUSH,0)>=0;
+}
+#endif
 static int send(const char *message)
 {
+#ifdef Q9_USB_SERIAL_ID
+    if (update_usb==UPDATE_HOST) return host_send(message);
+#endif
     if (update_usb && !usb(Q9D_CONNECTED, 0)) return 0;
     Q9X_KPrintf("%s", message);
     return 1;
@@ -73,7 +88,7 @@ static int receive(unsigned char *p, unsigned left)
         if (q9_bcm_millis() - start >= 10000) return 0;
         if (update_usb) {
             usb(Q9D_POLL, 0);
-            if (!usb(Q9D_CONNECTED, 0)) return 0;
+            if (update_usb==UPDATE_CDC && !usb(Q9D_CONNECTED, 0)) return 0;
             unsigned n = q9a_driver_dispatch(NULL, Q9D_RX_READ, (uintptr_t)p, left);
             if (n > left) return 0;
             p += n;
@@ -198,7 +213,8 @@ static void console_start(void)
     int video = zero_video_start();
     if (video) Q9X_KPrintf("HDMI initialization failed at %u\n", (unsigned)video);
     ready = usb(Q9D_START, (uintptr_t)&services) == 0;
-    Q9X_KPrintf("USB controller %s\n", ready ? "ready" : "failed");
+    extern int zero_system_boot;
+    if (!zero_system_boot || !ready || Q9_BOOT_DEBUG) Q9X_KPrintf("USB controller %s\n", ready ? "ready" : "failed");
 }
 void zero_monitor(void)
 {
@@ -256,13 +272,36 @@ void zero_monitor(void)
 #include "system.h"
 extern int zero_window_call(unsigned op, uintptr_t a, unsigned unit);
 extern void zero_usb_report(void);
+/* /term replaces the early framebuffer when SCF opens it. Retain the
+ * probe line until the primary window has installed its defaults. */
+#include "q9firmware.h"
+extern unsigned zero_firmware_read(const char *,void *,unsigned);
+static char radio_report[768];
+static unsigned report_length;
+static void record_radio(unsigned char c)
+{
+    if (c != '\r' && report_length + 1 < sizeof radio_report)
+        radio_report[report_length++] = (char)c;
+}
 void zero_host_status(void)
 {
+    if (!Q9_BOOT_DEBUG) return;
+    Q9X_KPrintf("SDHOST: /dd mounted\n");
     if (!ready || !q9_pi_usb_host()) return;
     struct q9_pi_host_status s = q9_pi_host_status();
     zero_usb_report();
     Q9X_KPrintf("USB hubs %u devices %u keyboards %u mice %u\n",
                 s.hubs, s.devices, s.keyboards, s.mice);
+    uint32_t ids[6];
+    unsigned count=q9_pi_host_ids(ids,6);
+#ifdef Q9_USB_SERIAL_ID
+    Q9X_KPrintf("USB serial update: %s\n",q9_pi_host_serial()>=0?"ready at boot":"no unique adapter");
+#endif
+    if(count) {
+        Q9X_KPrintf("USB VID:PID");
+        for(unsigned i=0;i<count;i++) Q9X_KPrintf(" %04x:%04x",ids[i]>>16,ids[i]&65535);
+        Q9X_KPrintf("\n");
+    }
 }
 static void poll_console(void)
 {
@@ -274,6 +313,172 @@ static void poll_console(void)
         if (c < 0 && (active || q9_pi_usb_host())) c=usb(Q9D_READ,0);
     }
     if (c >= 0) zero_video_input(c);
+}
+#if defined(Q9_WIFI_TEST) || defined(Q9_WIFI_SD_PROFILE)
+#include "q9k_fmt.h"
+#include "q9wifi.h"
+#include "../../../manager/network/paramblock/net.h"
+
+#ifdef Q9_WIFI_TEST
+#include "q9private_line.h"
+static int private_key(void) { zero_usb_poll();return q9_pi_host_key(); }
+static void private_notice(const char *s) { Q9X_KPrintf("%s",s); }
+static int private_line(uint8_t *p,unsigned min,unsigned max)
+{
+    return q9_private_line(p,min,max,private_key,private_notice);
+}
+#endif
+static void net_char(void *ctx,char c)
+{
+    (void)ctx;
+    record_radio(c);
+}
+static void net_report(const char *fmt,...)
+{
+    va_list ap;
+    va_start(ap,fmt);
+    Q9X_VFormat(net_char,0,fmt,ap);
+    va_end(ap);
+}
+#ifdef Q9_NETCHECK_SERIAL
+/* Collect the address during the existing USB update window, while the
+ * host is polled continuously. Never retain it across a restart. */
+static uint32_t test_peer;
+static uint8_t pairing_data[32];
+static int have_digest,have_terminal;
+static void receive_test_peer(int request)
+{
+    uint8_t msg[44];
+    int terminal=request=='t',module=request=='m';
+    unsigned length=module||terminal?sizeof msg:12;
+    if(!host_send(terminal?"Q9NET TERM 1\n":module?"Q9NET MODULE 1\n":"Q9NET PEER 2\n")) return;
+    update_usb=UPDATE_HOST;
+    int ok=receive(msg,length);
+    update_usb=0;
+    if(!ok || memcmp(msg,terminal?"TRM1":module?"MOD1":"PEER",4) ||
+       q9_crc32(msg,length-4)!=update_le32(msg+length-4)) {
+        q9_clear_private(msg,sizeof msg);
+        host_send("Q9NET FRAME ERROR\n");
+        return;
+    }
+    test_peer=update_le32(msg+4);
+    have_digest=module;
+    have_terminal=terminal;
+    if(module || terminal) memcpy(pairing_data,msg+8,sizeof pairing_data);
+    q9_clear_private(msg,sizeof msg);
+    host_send("Q9NET FRAME OK\n");
+}
+static void pair_test_peer(void)
+{
+    extern uint32_t q9_net_bench(uint32_t,const uint8_t *);
+    if(!test_peer || q9_pi_host_serial()<0) return;
+    uint8_t msg[12];
+    extern void q9_net_terminal_key(const uint8_t *);
+    uint32_t address=q9_net_bench(test_peer,have_digest?pairing_data:NULL);
+    if(address && have_terminal) {
+        q9_net_terminal_key(pairing_data);
+#ifdef Q9_TEST_WIFI_SD
+        extern void test_terminal_start(void);
+        test_terminal_start();
+#endif
+    }
+    q9_clear_private(pairing_data,sizeof pairing_data);
+    test_peer=0;
+    if(!address) { host_send("Q9NET DIFFERENT SUBNET\n");return; }
+    memcpy(msg,"ZERO",4);
+    memcpy(msg+4,&address,4);
+    uint32_t crc=q9_crc32(msg,8);
+    memcpy(msg+8,&crc,4);
+    if(q9a_driver_dispatch(NULL,Q9D_TX_WRITE,(uintptr_t)msg,sizeof msg)!=sizeof msg) return;
+    usb(Q9D_TX_FLUSH,0);
+    uint32_t start=q9_bcm_millis();
+    while(q9_bcm_millis()-start<80) zero_usb_poll();
+    net_report(have_terminal?"Terminal paired. Type q9term for two lab shells.\n":have_digest?"Module peer configured. Type netget with module name.\n":"Test peer configured. Type netcheck.\n");
+}
+#endif
+static void connect_station(struct q9a_driver_instance *wifi,struct q9_wifi_join *join)
+{
+    if (!join->binary_pmk || Q9_BOOT_DEBUG) Q9X_KPrintf("\nJoining...\n");
+    int automatic=join->binary_pmk;
+    int rc=q9a_driver_call(wifi,Q9D_CONTROL,(uintptr_t)join,sizeof *join);
+    q9_clear_private(join,sizeof *join);
+    if(rc && !automatic) return;
+    uint32_t lease=0;
+    if(!rc && (!automatic || Q9_BOOT_DEBUG)) Q9X_KPrintf("WPA2 authenticated. Requesting DHCP lease...\n");
+    rc=q9_net_attach(*wifi,q9_bcm_millis,&lease);
+    if(rc) Q9X_KPrintf("Network startup failed, error %d\n",rc);
+    else if(!lease) Q9X_KPrintf("Network offline. Retrying in background.\n");
+    else {
+        net_report("DHCP ACK, lease %u seconds. netd ready. Type ping.\n",lease);
+#ifdef Q9_NETCHECK_SERIAL
+        pair_test_peer();
+#endif
+    }
+}
+static void net_test(struct q9a_driver_instance *wifi)
+{
+    if(q9a_driver_call(wifi,Q9D_STATUS,0,0)!=1) return;
+    struct q9_wifi_join join={0};
+#ifdef Q9_WIFI_SD_PROFILE
+    extern int zero_wifi_profile(struct q9_wifi_join *);
+    if(zero_wifi_profile(&join)) {
+        connect_station(wifi,&join);
+        return;
+    }
+#endif
+#ifdef Q9_WIFI_TEST
+    if(!ready || !q9_pi_usb_host() || !q9_pi_host_status().keyboards) return;
+    Q9X_KPrintf("\nWi-Fi test: press J to join WPA2 or Return to skip (90 seconds).\n");
+    uint32_t started=q9_bcm_millis();
+    int c=-1;
+    while(q9_bcm_millis()-started<90000) {
+        zero_usb_poll();
+        c=q9_pi_host_key();
+        if(c=='j' || c=='J' || c==27 || c=='\r') break;
+    }
+    if(c!='j' && c!='J') return;
+    q9_pi_host_no_repeat(1);
+    Q9X_KPrintf("USB keyboard only. Both fields hidden. Esc cancels.\n");
+    int n;
+    for(;;) {
+        Q9X_KPrintf("SSID (hidden):\n");
+        n=private_line(join.ssid,1,sizeof join.ssid);
+        if(n<0) goto cancel;
+        join.ssid_len=n;
+        if(q9a_driver_call(wifi,Q9D_STATUS,(uintptr_t)&join,sizeof join)==1) break;
+        q9_clear_private(&join,sizeof join);
+        Q9X_KPrintf("No exact scan match. Check spelling and case, or Esc to cancel.\n");
+    }
+    Q9X_KPrintf("Scan match. WPA2 passphrase (hidden, 8-63 ASCII):\n");
+    n=private_line(join.key,8,sizeof join.key);
+    if(n<0) goto cancel;
+    join.key_len=n;
+    q9_pi_host_no_repeat(0);
+    connect_station(wifi,&join);
+    return;
+cancel:
+    q9_pi_host_no_repeat(0);
+    q9_clear_private(&join,sizeof join);
+    Q9X_KPrintf("\nJoin cancelled.\n");
+#endif
+}
+#else
+#define net_test(wifi) ((void)0)
+#endif
+static void probe_radio(void)
+{
+    struct q9a_driver_instance wifi={0};
+    struct q9a_driver_services services={Q9A_DRIVER_ABI,zero_property,record_radio};
+#ifdef Q9_TEST_WIFI_SD
+    extern int64_t synthetic_station(void *,uint64_t,uintptr_t,uintptr_t);
+    wifi.entry=synthetic_station;
+    net_test(&wifi);
+    return;
+#endif
+    if (bind_driver("wifipi",&wifi)) return;
+    struct q9_firmware_source source={zero_firmware_read,(void *)Q9_UPDATE_STAGE,Q9_UPDATE_LIMIT};
+    if (!q9a_driver_call(&wifi,Q9D_START,(uintptr_t)&services,sizeof services))
+        if(!q9a_driver_call(&wifi,Q9D_PROBE,(uintptr_t)&source,sizeof source)) net_test(&wifi);
 }
 void zero_system_console(void)
 {
@@ -291,7 +496,83 @@ void zero_system_console(void)
             zero_usb_poll();
 
     }
+#if defined(Q9_UART_UPDATE) || defined(Q9_USB_SERIAL_ID)
+    int transport=-1;
+#ifdef Q9_USB_SERIAL_ID
+    if(ready && q9_pi_usb_host()) {
+        uint32_t start=q9_bcm_millis();
+        while(q9_bcm_millis()-start<1500) zero_usb_poll();
+        if(q9_pi_host_serial()>=0 && host_send("\nQ9 Pi Zero USB serial update window\n"))
+            transport=UPDATE_HOST;
+    }
+#endif
+#ifdef Q9_UART_UPDATE
+    if(transport<0) {
+        Q9X_KPrintf("\nQ9 Pi Zero UART update window\n");
+        transport=UPDATE_UART;
+    }
+#endif
+    /* Select a single request before users of /dd start. */
+    uint32_t opened=q9_bcm_millis();
+    const char *request="update\r";
+    unsigned matched=0;
+    while(transport>=0 && q9_bcm_millis()-opened<1500) {
+        int c;
+        if(transport==UPDATE_HOST) {
+            unsigned char ch;
+            zero_usb_poll();
+            int n=q9a_driver_dispatch(NULL,Q9D_RX_READ,(uintptr_t)&ch,1);
+            if(n<0) break;
+            if(!n) continue;
+            c=ch;
+        } else c=zero_uart_read();
+        if(c<0) continue;
+#ifdef Q9_NETCHECK_SERIAL
+        if(!matched && transport==UPDATE_HOST) {
+            if(c=='t') request="term\r";
+            if(c=='p') request="peer\r";
+            if(c=='m') request="module\r";
+        }
+#endif
+        if(c!=request[matched++]) break;
+        if(!request[matched]) {
+#ifdef Q9_NETCHECK_SERIAL
+            if(request[0]!='u') receive_test_peer(request[0]);
+            else
+#endif
+                update(transport);
+            break;
+        }
+    }
+#endif
     Q9X_IrqDisable();
-    s=(struct arm_services){(uint32_t (*)(void *))Q9X_SvcFromSystem,zero_window_call,poll_console,zero_disk()};
+    extern int q9_socket_path(struct q9_net_job *,void *);
+    s=(struct arm_services){(uint32_t (*)(void *))Q9X_SvcFromSystem,zero_window_call,poll_console,zero_disk(),q9_socket_path};
     __asm__ volatile("mcr p15,0,%0,c13,c0,4"::"r"(&s):"memory");
+}
+
+
+/* Q$Open is available once IOMAN has registered its services. Transfer
+ * the temporary file links to the instantiated driver and service. */
+static int network_module(const char *path,const char *name,unsigned type,Q9X_ModDirEntry **entry)
+{
+    if(!Q9X_ModDirLink(&Q9X_g.moddir,name,type,entry)) return 0;
+    return Q9X_LoadSystemFile(path,name,type,entry);
+}
+void zero_after_io(void)
+{
+    Q9X_ModDirEntry *driver=NULL,*protocol=NULL;
+    if(network_module("/dd/MODULES/wifipi","wifipi",Q9X_MT_DRIVER,&driver) ||
+       network_module("/dd/MODULES/netip","netip",Q9X_MT_SYSTEM,&protocol))
+        Q9X_KPrintf("Network unavailable: check /dd/MODULES\n");
+    else {
+        Q9X_ModDirEntry *manager=NULL,*descriptor=NULL;
+        if(network_module("/dd/MODULES/sockman","sockman",Q9X_MT_FILEMAN,&manager) ||
+           network_module("/dd/MODULES/sock","sock",Q9X_MT_DESCRIPTOR,&descriptor))
+            Q9X_KPrintf("Socket paths unavailable\n");
+        probe_radio();
+        if (Q9_BOOT_DEBUG) Q9X_KPrintf("%s",radio_report);
+    }
+    if(protocol) (void)Q9X_ModDirUnlink(&Q9X_g.moddir,protocol);
+    if(driver) (void)Q9X_ModDirUnlink(&Q9X_g.moddir,driver);
 }

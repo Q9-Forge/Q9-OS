@@ -26,6 +26,8 @@
 #include "q9io_32.h"
 
 #define Q9_SCFDRV_MAGIC     0x51395344U     // "Q9SD"
+/* Q9_ScfDrvStatus with one open path. Dup and fork references allowed. */
+#define Q9_SCFDRV_EXCLUSIVE_MAGIC 0x51395346U
 #define Q9_SCFDRV_AGAIN     (-1)            // no input byte available yet
 #define Q9_SCFDRV_EOF       (-2)            // end of file (e.g. null device)
 

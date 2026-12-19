@@ -50,7 +50,12 @@ flags=['--target=aarch64-none-elf','-mcpu=cortex-a72','-std=c11','-O2','-g','-ff
        '-I'+str(Path(os.environ['Q9_TOOLS_ROOT'])/'ports/common/include')]
 fat=repo/'manager/fatfm'
 maintenance=repo/'driver/system/pi400'
+wireless=repo/'driver/network/pi400'
+probe=[wireless/'probe.c',repo/'driver/sdio/common/discover.c',repo/'driver/network/brcm/chip.c',
+       repo/'driver/network/brcm/firmware.c',repo/'driver/network/brcm/scan.c']
 groups={
+ 'wifipi':[wireless/'device.c',*probe,common],
+ 'genet':[repo/'driver/network/genet/pi400.c',repo/'driver/network/genet/probe.c',common],
  'sndfm':[repo/'manager/sound/sndfm.c',common],
  'sndmix':[repo/'manager/sound/sndmix.c',common],
  'sndnull':[repo/'driver/sound/null/sndnull.c',common],
@@ -61,20 +66,40 @@ groups={
  'winman':[video.parent/'winman/winman.c',common],
  'vidpi':[video/'display.c',video/'framebuffer.c',common],
  'usbhost':[usb/'pi400/keyboard.c',usb/'pi400/pcie.c',usb/'host/bus.c',usb/'host/hid.c',usb/'xhci/xhci.c',common],
- 'usbdev':[bcm/'device.c',*[tiny/'src'/p for p in (bcm/'sources.txt').read_text().split()],common]
+ 'usbdev':[bcm/'device.c',repo/'kernel/core/q9k_memmove.c',*[tiny/'src'/p for p in (bcm/'sources.txt').read_text().split()],common]
 }
+if os.environ.get('Q9A_WIFI_PROBE')=='1':
+    groups['rawfm']=[repo/'manager/raw/native.c']
+    groups['pkdvr']=[repo/'manager/pkman/native/device.c',common]
+    groups['bcmrng']=[repo/'driver/scf/bcmrng/native.c']
+    net=repo/'manager/network'
+    groups['wifipi'].append(wireless/'trial.c')
+    groups['netip']=[net/'native/path.c',common]+[net/'common'/f for f in ('module.c','service.c','tcp.c','route.c','dns.c')]
+    flags.append('-DQ9A_WIFI_PROBE')
+wolf_sources=[]
+if os.environ.get('Q9A_WIFI_PROBE')=='1' and os.environ.get('Q9_WOLFSSL'):
+    wolf=Path(os.environ['Q9_WOLFSSL']).resolve()
+    from q9build.wolf import wpa_sources
+    wpa=repo/'manager/network/wpa2'
+    wolf_sources=wpa_sources(wolf)
+    groups['wifipi'] += [repo/'kernel/core/q9k_memmove.c',wpa/'supplicant.c',*wolf_sources]
 for name,sources in groups.items():
     folder=out/'drivers'/name;folder.mkdir(parents=True,exist_ok=True)
     (folder/'name.S').write_text('.section .rodata.module_name,"a"\n.global q9a_module_name\nq9a_module_name: .asciz "'+name+'"\n')
     objects=[]
     for i,source in enumerate([here/'drivers/entry.S',*sources,folder/'name.S']):
         obj=folder/(str(i)+'.o');objects.append(str(obj))
-        subprocess.run([cc,*flags,'-c',str(source),'-o',str(obj)],check=True)
+        extra=[]
+        if name=='wifipi' and wolf_sources:
+            extra=['-DQ9_HOST_WPA','-DWOLFSSL_USER_SETTINGS','-I'+str(wpa),'-I'+str(wolf),'-I'+str(here/'boot')]
+            if source in wolf_sources:
+                extra+=['-Oz','-ffunction-sections','-fdata-sections','-Wno-error']
+        subprocess.run([cc,*flags,*extra,'-c',str(source),'-o',str(obj)],check=True)
     elf=folder/(name+'.elf')
-    subprocess.run([ld,'-m','aarch64elf','-static','--emit-relocs','--no-relax',*(['--wrap=dcd_event_handler'] if name=='usbdev' else []),'-T',str(here/'programs/shared_program.ld'),'-o',str(elf),*objects],check=True)
+    subprocess.run([ld,'-m','aarch64elf','-static',*(['--gc-sections','-u','q9a_module_name'] if name=='wifipi' and wolf_sources else []),'--emit-relocs','--no-relax',*(['--wrap=dcd_event_handler'] if name=='usbdev' else []),'-T',str(here/'programs/shared_program.ld'),'-o',str(elf),*objects],check=True)
     rows=subprocess.check_output(['llvm-nm','-n',str(elf)],text=True).splitlines()
     symbols={r.split()[2]:int(r.split()[0],16) for r in rows if len(r.split())==3}
     packed=bytearray(build_shared(elf.read_bytes(),symbols['q9a_module_name'],stack_size=0))
-    struct.pack_into('<HH',packed,0x12,0xd01 if name in ('fatfm','sndfm') else 0xe01,0xa000)
+    struct.pack_into('<HH',packed,0x12,0xd01 if name in ('fatfm','sndfm','netip','rawfm') else 0xe01,0xa000)
     (out/'modules'/(name+'.mod')).write_bytes(seal(packed))
     print(f'Built {name}.mod: {len(packed)} bytes, {struct.unpack_from("<I",packed,0x2c)[0]} bytes private state')

@@ -1,4 +1,5 @@
 /* The firmware stage owns a read-only instance of the same SD driver as Q9. */
+#include "../../core/boot_output.h"
 #include "q9_port.h"
 #include "q9driver.h"
 #include "q9k_config.h"
@@ -19,7 +20,7 @@ static const struct { const char *name; uint16_t type; } required[] = {
     {"winman",Q9X_MT_DRIVER},{"init",Q9X_MT_SYSTEM},{"ioman",Q9X_MT_SYSTEM},
     {"scf",Q9X_MT_FILEMAN},{"sczero",Q9X_MT_DRIVER},{"term",Q9X_MT_DESCRIPTOR},
     {"sdbind",Q9X_MT_DRIVER},{"fatfm",Q9X_MT_FILEMAN},{"dd",Q9X_MT_DESCRIPTOR},
-    {"sysgo",Q9X_MT_PROGRAM},{"q9sh",Q9X_MT_PROGRAM}
+    {"sysgo",Q9X_MT_PROGRAM}
 };
 
 static int accept(const uint8_t *image, unsigned size, void *context)
@@ -53,6 +54,16 @@ void sd_boot(void)
     };
     unsigned size=0, attempted=0;
     int backup=0;
+#ifdef Q9_RAM_SYSTEM
+    unsigned embedded=(uintptr_t)recovery_end-(uintptr_t)recovery;
+    if (embedded<=Q9_BOOT_LIMIT && accept(recovery,embedded,&attempted)) {
+        memcpy(image,recovery,embedded);
+        if (Q9_BOOT_DEBUG) Q9X_KPrintf("ARM32 RAM q9boot: %u bytes\n",embedded);
+        void (*entry)(unsigned,unsigned)=(void *)(image+q9a_read32(image+36));
+        entry(embedded,1);
+        return;
+    }
+#endif
     if (!q9a_driver_dispatch(NULL,Q9D_START,(uintptr_t)&services,sizeof services) &&
         !q9_mount_sd((struct q9a_driver_instance){NULL,q9a_driver_dispatch})) {
         size=q9_boot_select(image,Q9_BOOT_LIMIT,accept,&attempted,&backup);
@@ -64,7 +75,7 @@ void sd_boot(void)
         size=(uintptr_t)recovery_end-(uintptr_t)recovery;
         memcpy(image,recovery,size);
     } else {
-        Q9X_KPrintf("ARM32 /%s: %u bytes\n",backup ? Q9_BOOT_BACKUP : Q9_BOOT_PRIMARY,size);
+        if (backup || Q9_BOOT_DEBUG) Q9X_KPrintf("ARM32 /%s: %u bytes\n",backup ? Q9_BOOT_BACKUP : Q9_BOOT_PRIMARY,size);
     }
     void (*entry)(unsigned,unsigned)=(void *)(image+q9a_read32(image+36));
     entry(size,system);

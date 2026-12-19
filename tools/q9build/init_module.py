@@ -9,7 +9,7 @@ STRING_FIELDS = {
     'extensions': 0x24, 'ticker': 0x28, 'rtc': 0x2c, 'ioman': 0x30,
     'accounting': 0x34, 'preio': 0x5a,
 }
-DEFAULTS = dict(install_name='Q9 ARM64 development system', revision='Q9 ARM64 0.2',
+DEFAULTS = dict(install_name='Q9-OS', revision='0.2',
     initial_program='sysgo', parameters='', system_device='/dd', console='/term',
     extensions='', ticker='tkvirt', rtc='', ioman='ioman', accounting='', preio='',
     processes=16, paths=64, events=0, tick_rate=100, time_slice=1,
@@ -34,7 +34,7 @@ def build_init(config, record_offset=88, module_sync=MODULE_SYNC):
         value=config[name]
         if type(value) is not int or not 0 <= value <= 0xffffffff: raise ValueError('invalid '+name)
         struct.pack_into('<I',image,record_offset+offset,value)
-    if not 1 <= config['processes'] <= 65535 or not 3 <= config['paths'] <= 64 or not 1 <= config['time_slice'] <= 100:
+    if not 1 <= config['processes'] <= 65535 or not (3 <= config['paths'] <= 64 or (not config['ioman'] and config['paths']==0)) or not 1 <= config['time_slice'] <= 100:
         raise ValueError('unsupported process/path/time-slice limit')
     if not 2 <= config['max_signals'] <= 32: raise ValueError('unsupported max_signals')
     for name, value in dict(events=0,tick_rate=100,services=256,cpu_flags=0).items():
@@ -46,9 +46,9 @@ def build_init(config, record_offset=88, module_sync=MODULE_SYNC):
         limit=31 if name in ('initial_program','ticker','rtc','ioman','accounting') else 127
         if not isinstance(value,str) or len(value)>limit or any(ord(c)<32 or ord(c)>126 for c in value):
             raise ValueError('invalid '+name)
-        if name in ('initial_program','system_device','console','ticker','ioman') and not value:
+        if not value and (name in ('initial_program','ticker') or (config['ioman'] and name in ('system_device','console'))):
             raise ValueError('empty '+name)
-        if name in ('system_device','console') and not value.startswith('/'): raise ValueError('invalid '+name)
+        if name in ('system_device','console') and value and not value.startswith('/'): raise ValueError('invalid '+name)
         if name in ('extensions','accounting','preio') and value: raise ValueError('unsupported '+name)
         if value:
             struct.pack_into('<I',image,record_offset+offset,len(image))

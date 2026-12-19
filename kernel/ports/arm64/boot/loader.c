@@ -1,4 +1,5 @@
 /* Pi SD bootstrap reads a raw bootfile; the embedded path supports recovery/QEMU. */
+#include "../../../core/boot_output.h"
 #include <stdint.h>
 #include <stddef.h>
 #include "../../../native/boot_info.h"
@@ -72,7 +73,7 @@ void q9boot_main(const void *firmware_dtb)
 #endif
     q9_pi_video_init();
 #if Q9A_PI_DEBUG
-    put("Q9 Pi 400 boot loader\r\n");
+    if (Q9_BOOT_DEBUG) put("Q9 Pi 400 boot loader\r\n");
 #endif
 #endif
 #if defined(Q9A_SD_BOOT) || defined(Q9A_RAW_BOOT)

@@ -11,6 +11,7 @@ struct window {
     uint32_t palette[16], background[16];
     unsigned col, row, fg, bg, border, visible, cursor, cursor_ms, reverse, style, hidden;
     unsigned pointer, font, prefix, command, need, used;
+    unsigned terminal, saved_fg, saved_bg, saved_style, saved_reverse, saved_visible;
     struct q9a_window_defaults initial;
     unsigned ended, detached, depth, minimized, maximized, owner, closing, gain, muted;
     unsigned char program[12];
@@ -493,6 +494,7 @@ static void restore_window(unsigned id, int activate)
     w->pen_x = w->pen_y = 0;
     w->scale = 1;
     w->ended = w->style = w->reverse = 0;
+    w->terminal = 0;
     w->visible = 1;
     w->cursor = 0;
     w->cursor_ms = BLINK_MS;
@@ -645,6 +647,19 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
             w->cursor = 1u + a[0];
         else if (code == 0x23)
             w->cursor_ms = 10u * a[0];
+        else if (code == 0x24 && a[0] <= 1 && w->terminal != a[0]) {
+            w->terminal = a[0];
+            if (w->terminal) {
+                w->saved_fg=w->fg; w->saved_bg=w->bg;
+                w->saved_style=w->style; w->saved_reverse=w->reverse;
+                w->saved_visible=w->visible;
+                w->fg=7; w->bg=w->style=w->reverse=0;
+            } else {
+                w->fg=w->saved_fg; w->bg=w->saved_bg;
+                w->style=w->saved_style; w->reverse=w->saved_reverse;
+                w->visible=w->saved_visible;
+            }
+        }
         if (code >= 0x21 && code <= 0x23)
             restart_cursor(id);
     } else if (prefix == 0x1f) {
@@ -870,6 +885,8 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
         default:
             return;
         }
+    if (prefix == 2 || prefix == 5 || prefix == 0x1f)
+        return; /* write_byte marks cursor damage; styles affect future cells. */
     if (shown(id))
         damage(w->box.x, w->box.y, w->box.w, w->box.h);
 }
@@ -1022,8 +1039,8 @@ static void write_byte(unsigned id, unsigned char c, struct text_damage *d)
     if (!control && (w->screen || w->area.w) && surfaces[id].mode)
         graphics_character(w, &surfaces[id], c, x, y);
     if (w->col >= width(w)) {
-        w->col = 0;
-        w->row++;
+        if (w->terminal) w->col = width(w)-1;
+        else { w->col = 0; w->row++; }
     }
     if (w->row >= height(w)) {
         scroll(w);
@@ -1038,7 +1055,13 @@ static void write_byte(unsigned id, unsigned char c, struct text_damage *d)
             mark(d, w->col, w->row);
     }
 }
-static void write_bytes(unsigned id, const uint8_t *bytes, unsigned count)
+static void mirror_text(unsigned id, uint8_t c)
+{
+    if (!id && devices.mirror.entry && !surfaces[id].mode && !surfaces[id].remaining &&
+        !transfers[id].remaining && !windows[id].prefix && c != 27)
+        q9a_driver_call(&devices.mirror, Q9D_WRITE, c, 0);
+}
+static void write_bytes(unsigned id, const uint8_t *bytes, unsigned count, int mirror)
 {
     struct text_damage d;
     d.rows = d.full = 0;
@@ -1049,8 +1072,10 @@ static void write_bytes(unsigned id, const uint8_t *bytes, unsigned count)
             n = load_bytes(id, bytes, count);
         else if (g->remaining)
             n = block_span(g, bytes, count);
-        else
+        else {
+            if (mirror) mirror_text(id, *bytes);
             write_byte(id, *bytes, &d);
+        }
         bytes += n;
         count -= n;
     }
@@ -1116,14 +1141,19 @@ static int poll_input(void)
         if (c < 0)
             break;
         input = 1;
-        /* Function keys are raw input only for the focused graphics surface.
+        /* Function keys are raw input for graphics and terminal sessions.
          * Reserve space for the complete sequence before queuing any bytes. */
         if (c >= WM_F1 && c < WM_F1 + 12) {
             static const uint8_t codes[] = {11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 23, 24};
             struct window *w = &windows[focus];
-            if (surfaces[focus].mode && (uint8_t)(w->tail - w->head - 1) >= 5) {
+            if ((surfaces[focus].mode || w->terminal) && (uint8_t)(w->tail - w->head - 1) >= 5) {
                 unsigned n = codes[c - WM_F1];
                 w->queue[w->head++] = 27;
+                if (w->terminal && c < WM_F1+4) {
+                    w->queue[w->head++] = 'O';
+                    w->queue[w->head++] = 'P'+c-WM_F1;
+                    continue;
+                }
                 w->queue[w->head++] = '[';
                 w->queue[w->head++] = '0' + n / 10;
                 w->queue[w->head++] = '0' + n % 10;
@@ -1311,11 +1341,7 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
         /* Record-oriented consoles accept CR alone as well as cooked CRLF.
          * Never translate an escape parameter, GP upload or raster byte. */
         uint8_t c = a;
-        /* The optional serial mirror is for primary console text only.
-         * A full raster would block a 115200 baud terminal for seconds. */
-        if (!b && devices.mirror.entry && !surfaces[b].mode && !surfaces[b].remaining &&
-            !transfers[b].remaining && !w->prefix && c != 27)
-            q9a_driver_call(&devices.mirror, Q9D_WRITE, c, 0);
+        mirror_text(b, c);
         unsigned paired = w->after_cr && c == 10;
         w->after_cr = 0;
         if (paired) return 0;
@@ -1324,10 +1350,10 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
         w->wrapped = 0;
         if (text && (c == 13 || c == 10)) {
             const uint8_t newline[] = {13, 10};
-            write_bytes(b, newline, wrapped ? 1 : 2);
+            write_bytes(b, newline, wrapped ? 1 : 2, 0);
             w->after_cr = c == 13;
         } else {
-            write_bytes(b, &c, 1);
+            write_bytes(b, &c, 1, 0);
             w->wrapped = text && c >= 32 && !w->col;
         }
         sync_pointer();
@@ -1335,14 +1361,14 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
     }
     if (op == Q9D_WRITE) {
         uint8_t c = a;
-        write_bytes(b, &c, 1);
+        write_bytes(b, &c, 1, 1);
         sync_pointer();
         return 0;
     }
     if (op == Q9D_WRITE_SPAN) {
         const struct q9a_output_span *s = (const void *)a;
         if (!s || (!s->bytes && s->count)) return -1;
-        write_bytes(b, s->bytes, s->count);
+        write_bytes(b, s->bytes, s->count, 1);
         sync_pointer();
         return 0;
     }

@@ -405,6 +405,14 @@ int32_t q9_time(uint32_t *seconds, uint32_t *ticks)
     return 0;
 }
 
+int32_t q9_stime(uint32_t seconds)
+{
+    uint8_t b[Q9X_PB_MAXSIZE];
+    pb_init(b,sizeof(b),Q9_SVC_STIME,1U,sizeof(b));
+    q9_putle32(b,Q9X_TIME_SECONDS,seconds);
+    return -(int32_t)q9rt_syscall(b);
+}
+
 int32_t q9_power(uint32_t operation)
 {
     uint8_t block[Q9X_PB_MAXSIZE];

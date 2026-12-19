@@ -92,7 +92,7 @@ try:
     o = run('list /dd/DEFS/Q9/stdio.h'); check('header /dd/DEFS/Q9/stdio.h', 'printf' in o, o)
     o = run('qsort -?'); check('qsort runs', 'qsort' in o and 'error' not in o, o)
     o = run('procs'); check('procs', 'q9sh' in o or 'sysgo' in o, o)
-    check('startup ran (/dd/SYS/startup)', 'startup complete' in buf.decode(errors='replace'))
+    check('quiet startup', b'startup complete' not in buf and b'Q9-OS/x86 0.1' in buf)
     o = run('list /dd/SYS/password'); check('list /dd/SYS/password', 'guest' in o, o)
 finally:
     p.kill()

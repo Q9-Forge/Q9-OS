@@ -1,7 +1,11 @@
 # Sourced by the native QEMU launchers. The calling shell owns the child
 # and runs its exit trap even if QEMU fails.
 start_drivewire() {
-    "$server" --tcp-port "$port" --rfm-root "$share" > "$out/drivewire.log" 2>&1 &
+    set -- --tcp-port "$port" --rfm-root "$share"
+    if [ "${Q9_DRIVEWIRE_LOOPBACK:-0}" = 1 ]; then
+        set -- --bind 127.0.0.1 "$@"
+    fi
+    "$server" "$@" > "$out/drivewire.log" 2>&1 &
     server_pid=$!
     trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
     trap 'exit 130' INT TERM

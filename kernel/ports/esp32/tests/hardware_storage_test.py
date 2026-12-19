@@ -20,7 +20,7 @@ with serial.Serial(os.environ['Q9E_PORT'],115200,timeout=.2) as uart:
  def reset():
   uart.dtr=False;uart.rts=True;time.sleep(.15);uart.reset_input_buffer();uart.rts=False
   return prompt()
- boot=reset();assert 'Q9-OS/ESP32 q9sh ready' in boot,boot
+ boot=reset();assert 'Q9-OS/ESP32 0.1' in boot,boot
  assert 'Q9Boot' in prompt('dir /dd')
  before=prompt('mdir -u');assert '\nident\r' not in before
  assert 'Good CRC' in prompt('ident /dd/CMDS/ident')

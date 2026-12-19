@@ -17,7 +17,7 @@ static struct q9a_rfm_job *remote_job(struct remote_device *r,unsigned int opera
     switch(operation) {
     case Q9R_READ:case Q9R_READLN:case Q9R_WRITE:case Q9R_WRITLN:
     case Q9R_INFO:case Q9R_DESCRIPTOR:data_size=count;break;
-    case Q9R_SETSTAT:if(argument==Q9A_SS_RENAME) data_size=count;break;
+    case Q9R_STATUS:case Q9R_SETSTAT:data_size=count;break;
     default:break;
     }
     size_t name_size=0;
@@ -33,7 +33,8 @@ static struct q9a_rfm_job *remote_job(struct remote_device *r,unsigned int opera
     j->value=value;j->mode=mode;j->permissions=permissions;j->initial_size=initial_size;
     j->name_size=name_size;j->name=name_size?(char *)(j+1)+data_size:0;
     if(name_size) memcpy(j->name,name,name_size);
-    if(count && (operation==Q9R_WRITE || operation==Q9R_WRITLN || (operation==Q9R_SETSTAT && argument==Q9A_SS_RENAME))) memcpy(j->data,s->buffer,count);
+    if(count && operation==Q9R_STATUS) memset(j->data,0,count);
+    if(count && (operation==Q9R_WRITE || operation==Q9R_WRITLN || operation==Q9R_SETSTAT)) memcpy(j->data,s->buffer,count);
     p->pending=j;p->pending_device=r;r->ops.submit(r->manager_state,j);return j;
 }
 static int finish_remote(struct state *s,struct q9a_rfm_job *j,void *buffer,unsigned int count,uint32_t *value)
@@ -43,6 +44,10 @@ static int finish_remote(struct state *s,struct q9a_rfm_job *j,void *buffer,unsi
     int result=j->result;
     if(result>=0 && buffer && count) memcpy(buffer,j->data,count);
     if(result>=0 && value) *value=j->value;
+    if((j->operation==Q9R_STATUS || j->operation==Q9R_SETSTAT) && j->data_size) {
+        volatile unsigned char *bytes=j->data;
+        for(size_t i=0;i<j->data_size;i++) bytes[i]=0;
+    }
     s->caller->pending=0;s->caller->pending_device=0;
     s->deps.release(j,sizeof(*j)+j->data_size+j->name_size);return result;
 }
@@ -221,6 +226,11 @@ static Q9IOMAN_Status remote_operate(void *ctx,Q9IOMAN_u16 path,Q9IOMAN_Operatio
         }
         break;
     default:return Q9IOMAN_E_UNSUPPORTED_OPERATION;
+    }
+    if((operation==Q9R_STATUS || operation==Q9R_SETSTAT) && Q9A_SS_BUFFERED(argument)) {
+        if(!arg1 || arg1>Q9A_SS_BUFFER_MAX || !s->buffer) return status(s,-225);
+        count=arg1;
+        if(operation==Q9R_STATUS) buffer=s->buffer;
     }
     struct q9a_rfm_job *j=remote_job(r,operation,path,0,count,argument,arg1,0,0,0);
     unsigned int copied=count;

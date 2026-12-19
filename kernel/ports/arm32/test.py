@@ -101,7 +101,7 @@ for boot in (['-kernel', str(out / 'kernel.elf')],
                           stderr=subprocess.STDOUT, cwd=here) as vm:
         try:
             output = expect(vm, b'zero> ')
-            for marker in (b'Q9-OS/ARM32', b'ARM32 Q$Time', b'argument 51390042', b'ARM32 kernel test PASS', b'USB controller ready',
+            for marker in (b'ARM32 Q$Time', b'argument 51390042', b'ARM32 kernel test PASS', b'USB controller ready',
                            b'USB link stage 1'):
                 if marker not in output:
                     raise SystemExit(f'{boot}: missing {marker!r}')
@@ -123,4 +123,36 @@ for boot in (['-kernel', str(out / 'kernel.elf')],
             vm.terminate()
             vm.communicate(timeout=3)
 
-check_hid(expect, (out / 'kernel.img').read_bytes(), out/'rootfs/DD')
+def test_uart_boot(vm, execute):
+    link = Monitor(vm)
+    link.expect(b'Q9 Pi Zero UART update window')
+    link.write(b'update\r')
+    update_tool.transfer(link, (out/'system.q9u').read_bytes())
+    size=(out/'q9boot').stat().st_size+(out/'reboot.mod').stat().st_size
+    if os.getenv('Q9_RAM_SSH')=='1':
+        size+=(out/'wifipi.mod').stat().st_size+(out/'q9ssh.mod').stat().st_size+(out/'netip.mod').stat().st_size
+    elif os.getenv('Q9_RAM_SOCKETS')=='1':
+        size+=sum((out/(name+'.mod')).stat().st_size for name in
+                  ('netip','sockman','sock','ifconfig','netstat','tcpecho','ping','netcheck','wget','socksetup','q9term'))
+    elif os.getenv('Q9_NETCHECK_SERIAL')=='1':
+        size+=sum((out/name).stat().st_size for name in ('netget.mod','netsetup.mod'))
+    link.expect(b'ARM32 RAM q9boot: %d bytes' % size)
+    link.expect(b'Q9-OS/Pi Zero 0.1')
+    print('PASS SD boot to UART RAM system with mounted /dd')
+
+def test_hub_boot(vm, sender):
+    # The bridge uses a socket pair. No Mac serial ports are probed.
+    with sender.makefile('rwb', buffering=0) as stream:
+        link = update_tool.Serial.__new__(update_tool.Serial)
+        link.fd = stream.fileno()
+        link.buffer = bytearray()
+        link.expect(b'Q9 Pi Zero USB serial update window')
+        link.write(b'update\r')
+        update_tool.transfer(link, (out/'system.q9u').read_bytes())
+    output = expect(vm, b'q9$ ')
+    assert b'ARM32 RAM q9boot:' in output and b'SDHOST: /dd mounted' in output
+    print('PASS USB hub serial RAM update to shell')
+
+check_hid(expect, (out / 'kernel.img').read_bytes(), out/'rootfs/DD',
+          test_uart_boot if os.getenv('Q9_UART_UPDATE') == '1' else None,
+          test_hub_boot if os.getenv('Q9_USB_SERIAL_ID') in ('single', '04036001') else None)

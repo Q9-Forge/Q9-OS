@@ -9,7 +9,7 @@ from test_q9_volume import machine, outside, prepare, GUID
 from test_usb import exchange
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
-from q9build.module_format import trailer
+from q9build.module_format import seal
 
 
 def test(out, path):
@@ -17,9 +17,10 @@ def test(out, path):
     guard = outside(path)
     usb = (out/'q9boot').read_bytes()
     length = int.from_bytes(usb[4:8], 'little')
-    kernel = usb[:length].replace(b'Q9X: starting', b'HDD: starting')
-    assert kernel != usb[:length]
-    kernel = kernel[:-3] + trailer(kernel[:-3])
+    # Identify the running kernel through its module header, even on a quiet boot.
+    changed = bytearray(usb[:length])
+    changed[22:24] = (291).to_bytes(2, 'little')
+    kernel = bytes(seal(changed))
     stream = kernel + usb[length:]
     broken = stream[:-1] + bytes([stream[-1] ^ 1])
     def fault(vm, command):
@@ -41,7 +42,8 @@ def test(out, path):
             try:
                 log = exchange(vm)
                 assert b'Q9Boot: '+source in log.splitlines(), log
-                assert (b'HDD: starting' in log) == marked, log
+                header = exchange(vm, 'ident -m kernel')
+                assert b'Edition:' in header and (b'#291' in header) == marked, header
                 assert (b'invalid SATA stream' in log) == (case in ('bad CRC','truncated','both invalid')), log
                 if case == 'blank':
                     assert b'FAT32 mounted' in exchange(vm, 'q9format '+str(GUID))

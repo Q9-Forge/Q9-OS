@@ -112,7 +112,7 @@ int64_t q9_usb_mouse_event(struct q9_usb_bus *s)
  return (int64_t)event;
 }
 int q9_usb_getchar(struct q9_usb_bus *s)
-{ if(s->tail==s->head) return -1;int c=s->queue[s->tail];s->tail=(s->tail+1)%Q9_USB_QUEUE;return c; }
+{ if(s->tail==s->head) return -1;int c=s->queue[s->tail];s->queue[s->tail]=0;s->tail=(s->tail+1)%Q9_USB_QUEUE;return c; }
 
 void q9_usb_mouse_attach(struct q9_usb_bus *s)
 { s->mice++;motion(s,0,0,0); }
