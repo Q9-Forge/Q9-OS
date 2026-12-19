@@ -1581,6 +1581,7 @@ static uint32_t svc_ioexit(Q9IOX_State *st, uint8_t *block, uint8_t *proc)
 //                                                tells user from system state)
 // Return:       uint32_t                         error number
 //-------------------------------------------------------------------------------------------------
+#include "../../include/q9perr.h"
 uint32_t q9iox_service(Q9IOX_State *st, uint8_t *block, uint8_t *proc, void *frame)
 {
     int sys = from_system(frame);
@@ -1598,6 +1599,20 @@ uint32_t q9iox_service(Q9IOX_State *st, uint8_t *block, uint8_t *proc, void *fra
         return svc_path_op(st, block, proc, Q9_FM_READLN, sys);
     case Q9_IO_WRITE:
         return svc_path_op(st, block, proc, Q9_FM_WRITE, sys);
+    case Q9_IO_PERR: {
+        if (q9_getle32(block,Q9_PB_PARAM_SIZE) < 20) return Q9_ERR_PARAM;
+        Q9_PathCom *pd = path_of(st, proc, q9_getle32(block,12), sys);
+        if (!pd) return Q9_ERR_BPNUM;
+        char text[Q9_PERR_MAX];
+        uint8_t line[Q9_IO_WRITLN_SIZE] = {0};
+        q9_putle16(line,Q9_PB_CODE,Q9_IO_WRITLN);
+        q9_putle16(line,Q9_PB_EDITION,1);
+        q9_putle32(line,Q9_PB_PARAM_SIZE,sizeof line);
+        q9_putle32(line,Q9_IO_WRITLN_PATH,pd->id);
+        q9_putle32(line,Q9_IO_WRITLN_BUFFER,(uintptr_t)text);
+        q9_putle32(line,Q9_IO_WRITLN_COUNT,q9_error_line(text,q9_getle32(block,16)));
+        return path_call(pd,q9_getle32(proc,OD_ID),sys,Q9_FM_WRITLN,line);
+    }
     case Q9_IO_WRITLN:
         return svc_path_op(st, block, proc, Q9_FM_WRITLN, sys);
     case Q9_IO_SEEK:
@@ -1704,7 +1719,7 @@ uint32_t q9iox_init(Q9IOX_State *st, uint8_t *globals)
     static const uint16_t path_codes[] = {
         Q9_IO_ATTACH, Q9_IO_CHGDIR, Q9_IO_CLOSE, Q9_IO_CREATE, Q9_IO_DELETE, Q9_IO_DETACH,
         Q9_IO_DUP, Q9_IO_GETSTAT, Q9_IO_MAKDIR, Q9_IO_OPEN, Q9_IO_READ, Q9_IO_READLN,
-        Q9_IO_SEEK, Q9_IO_SETSTAT, Q9_IO_WRITE, Q9_IO_WRITLN
+        Q9_IO_SEEK, Q9_IO_SETSTAT, Q9_IO_WRITE, Q9_IO_WRITLN, Q9_IO_PERR
     };
     // Further services, as the existing I/O manager registers them.
     static const uint16_t user_codes[] = {

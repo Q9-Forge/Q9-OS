@@ -4,6 +4,8 @@
 #include <stdint.h>
 /* Sized, directional status payloads for native file managers. */
 #define Q9A_SS_BUFFERED(code) ((code)>=0x7300U && (code)<=0x73ffU)
+#define Q9A_SS_SPACE 0x7320U
+struct q9_volume_space { uint32_t total_units, free_units, bytes_per_unit; };
 #define Q9A_SS_BUFFER_MAX 512U
 #define Q9A_S_INT 3U
 #define Q9A_SS_SCFOPT 0x534fU /* Full SCF options on the parameter-block ABI. */
@@ -19,6 +21,7 @@
 /* Q9 extension: rename a closed file within an open directory. */
 #define Q9A_SS_RENAME 0x5139U
 struct q9a_rename { char old_name[64], new_name[64]; };
+#define Q9A_SS_PERR 0x7321U /* IOMan print-error request: uint32_t group:number. */
 #define Q9A_I_DELETE 0x87
 #define Q9A_I_CHDIR 0x86
 #define Q9A_MODE_EXEC 4U

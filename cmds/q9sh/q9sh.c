@@ -235,6 +235,7 @@ static void put_num(long path, long v)
 //               long error                       packed group:number error value
 // Return:       -
 //-------------------------------------------------------------------------------------------------
+#ifndef Q9SH_Q9_RUNTIME
 static void put_error(long path, long error)
 {
     unsigned long code = (unsigned long)error;
@@ -251,6 +252,7 @@ static void put_error(long path, long error)
 }
 
 //-------------------------------------------------------------------------------------------------
+#endif
 // Function:     put_cr
 // Description:  Ends a line on a path (CR; the terminal file manager adds the line feed).
 // Parameter:    long path                        path number
@@ -278,9 +280,14 @@ static void complain(char *what, char *name, long err)
     put(PATH_STDERR, what);
     put(PATH_STDERR, " ");
     put(PATH_STDERR, name);
+#ifdef Q9SH_Q9_RUNTIME
+    put(PATH_STDERR, " - ");
+    q9_perr(PATH_STDERR, (uint32_t)err);
+#else
     put(PATH_STDERR, " - error ");
     put_error(PATH_STDERR, err);
     put_cr(PATH_STDERR);
+#endif
 }
 
 //-------------------------------------------------------------------------------------------------

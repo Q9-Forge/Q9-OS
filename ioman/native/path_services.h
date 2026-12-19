@@ -88,9 +88,20 @@ static int report_path(struct state *s,struct process_paths *caller,const struct
     return system;
 }
 
+#include "../../include/q9perr.h"
 static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
 {
     struct state *s = ctx; struct process_paths *p = find(s, r->pid);
+    char text[Q9_PERR_MAX];
+    struct q9a_io_request line;
+    if (r->service == Q9A_I_SETSTT && r->argument == Q9A_SS_PERR) {
+        if (!r->buffer || r->count != sizeof(uint32_t)) return -225;
+        line = *r;
+        line.service = Q9A_I_WRITLN;
+        line.count = q9_error_line(text, q9a_read32((const uint8_t *)(uintptr_t)r->buffer));
+        line.buffer = (uintptr_t)text;
+        r = &line;
+    }
     s->caller=p;s->token=r->token;
     if (!p) return -201;
     s->error = 0; s->buffer = (void *)(uintptr_t)r->buffer;

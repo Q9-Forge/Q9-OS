@@ -240,6 +240,15 @@ int32_t q9_write(uint32_t path, const void *buf, uint32_t count)
     return err != 0U ? -(int32_t)err : (int32_t)q9_getle32(b, Q9_IO_WRITE_COUNT);
 }
 
+int32_t q9_perr(uint32_t path,uint32_t error)
+{
+    uint8_t b[20];
+    pb_init(b,sizeof b,Q9_IO_PERR,1,sizeof b);
+    q9_putle32(b,12,path);
+    q9_putle32(b,16,error);
+    return -(int32_t)q9rt_syscall(b);
+}
+
 int32_t q9_writln(uint32_t path, const void *buf, uint32_t count)
 {
     uint8_t b[32];

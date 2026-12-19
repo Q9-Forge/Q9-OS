@@ -50,7 +50,12 @@ int main(int argc,char **argv)
     assert(!q9a_driver_dispatch(0,Q9D_START,(uintptr_t)&config,sizeof(config)));
     int r=openfile(0,"/dd",0x81);
     if(!strncmp(scenario,"bad-",4) || !strcmp(scenario,"oversize")) { assert(r<0 && !writes);goto done; }
-    assert(!r);assert(!closefile(0));
+    assert(!r);
+    struct q9_volume_space space;
+    assert(!job(Q9R_STATUS,0,0,0,Q9A_SS_SPACE,0,&space,sizeof space));
+    assert(space.free_units < space.total_units && space.bytes_per_unit >= 512);
+    assert(job(Q9R_STATUS,0,0,0,Q9A_SS_SPACE,0,&space,4)==-225);
+    assert(!closefile(0));
     if(!strcmp(scenario,"readonly")) { assert(openfile(0,"/dd/TEST",0x103)<0 && !writes);goto done; }
     unsigned char data[4096],out[4096];
     for(unsigned i=0;i<sizeof(data);i++) data[i]=(unsigned char)(i*7+11);

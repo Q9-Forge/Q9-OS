@@ -484,8 +484,8 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b'Error #000:209' in command('unlink q9sh')
         assert b'Error #000:221' in command('unlink absent-module')
         assert b'Error #000:221' in command('link absent-module')
-        assert b'error 000:216' in command('chd /dd/absent-directory')
-        assert b'error 000:216' in command('dir /dd/absent-directory')
+        assert b'Error #000:216' in command('chd /dd/absent-directory')
+        assert b'Error #000:216' in command('dir /dd/absent-directory')
         # A child's primary link keeps the code alive when the shell unlinks it.
         assert command('load diskhello')==b''
         launched=command('diskhello sleep &')

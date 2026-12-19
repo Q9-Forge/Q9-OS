@@ -20,6 +20,9 @@ static uint32_t free_clusters(Q9RBFX_PathDesc *pd)
         }
         if (!(map[(c % 4096U) / 8U] & (0x80U >> (c & 7U)))) ++count;
     }
+    uint8_t space[12];
+    assert(rbf_space(pd, space) == Q9_ERR_OK);
+    assert(q9_getle32(space, 4) == count);
     return count;
 }
 

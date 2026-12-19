@@ -130,7 +130,7 @@ def check_shell(vm, execute, expect):
         vm.stdin.write(line+b'\r')
         vm.stdin.flush()
         data = expect(vm, b'q9$ ')
-        assert marker in data and b' - error ' not in data, data
+        assert marker in data and b' - Error #' not in data, data
         return data
 
     for _ in range(60):
