@@ -47,6 +47,11 @@ def generate(dest, reports, spec):
         if name.endswith('.img.gz'):
             instructions.insert(1, f'Alternatively, on macOS, python3 install.py {target} --disk /dev/diskN can write a removable disk directly. Replace N with the correct disk number. Check the model and capacity before confirming erasure. This replaces the manual image write and eject steps.')
         instructions.append('At q9$ type setup to see your options. Try mdir to list modules and mfree to check memory.')
+        files = report.get('files', {})
+        if 'SCRIPTS/games' in files:
+            instructions.append('Type games for the catalog, allgames to open the adventures in separate windows, and gamestack to overlap them. Try agi bayou or zmachine beacon to play one game.')
+        if 'SYS/WIFI/brcmfmac43456-sdio.bin' in files:
+            instructions.append('For optional Wi-Fi, run wifijoin save and enter your network details at the hidden prompts. This stores the derived key on the card. After a restart run wifijoin to reuse it, then ping to test the gateway.')
         if target == 'x86-64':
             instructions.append('This standalone shell keeps preferences only for the session.')
         digest = report['sha256']
