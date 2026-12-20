@@ -27,7 +27,7 @@ def build(build_dir, tools, ssl, ssh):
                                     root/'kernel/native', root/'kernel/core',
                                     port/'include', here, root/'lib/q9rt/native')]
     for tool in expand('pi400', 'ssh'):
-        objects = [modules/'start.o', modules/'native_entry.o', modules/'q9rt_native.o']
+        objects = [modules/'start.o', modules/'plain_entry.o', modules/'q9rt_native.o']
         name = out / 'name.S'
         name.write_text('.section .rodata.module_name,"a"\n.global q9a_module_name\n'
                         'q9a_module_name: .asciz "' + tool + '"\n')

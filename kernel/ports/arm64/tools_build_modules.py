@@ -68,8 +68,10 @@ subprocess.run([cc, *flags, *port_flags, '-c', str(port/'native_runtime.c'), '-o
 # Link the same service wrappers into sysgo, q9sh and merge.
 q9rt = here.parents[2]/'lib/q9rt'
 native_entry = folder/'native_entry.o'
-subprocess.run([cc, *flags, '-I'+str(here), '-I'+str(here.parents[2]/'include'),
-                '-c', str(q9rt/'native_entry.c'), '-o', str(native_entry)], check=True)
+plain_entry = folder/'plain_entry.o'
+for obj, options in ((native_entry, []), (plain_entry, ['-DQ9_PLAIN_ARGUMENTS'])):
+    subprocess.run([cc, *flags, *options, '-I'+str(here), '-I'+str(here.parents[2]/'include'),
+                    '-c', str(q9rt/'native_entry.c'), '-o', str(obj)], check=True)
 runtime = folder/'q9rt_native.o'
 subprocess.run([cc, *flags, '-I'+str(here), '-I'+str(here.parents[2]/'include'),
                 '-ffunction-sections', '-fdata-sections', '-c', str(q9rt/'q9rt_native.c'), '-o', str(runtime)], check=True)
@@ -161,7 +163,7 @@ for name, command in programs:
             subprocess.run([cc,*flags,'-ffunction-sections','-c',str(here.parents[1]/'core/q9k_string.c'),'-o',str(strings)],check=True)
         linked.append(strings)
     if name in power_operations or name in network_commands:
-        linked += [native_entry, runtime]
+        linked += [plain_entry, runtime]
     if name == 'sysgo':
         linked.append(native_entry)
     name_asm = folder/(name+'_name.S')
