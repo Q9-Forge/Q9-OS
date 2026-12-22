@@ -45,7 +45,7 @@ def add_games(files, folder, target):
         raise ValueError('missing game selection or notice')
     for name, digest in policy['files'].items():
         check_path(name)
-        if not name.startswith(('CMDS/', 'GAMES/', 'SCRIPTS/')):
+        if name != 'SYS/walk.ike' and not name.startswith(('CMDS/', 'GAMES/', 'SCRIPTS/')):
             raise ValueError('unexpected add-on destination '+name)
         if name in files:
             raise ValueError('add-on would replace '+name)
@@ -276,6 +276,10 @@ def make(target, args, dest, work):
                    and (not n.startswith('CMDS/') or n[5:] in spec['minimal'])}
         if args.profile=='complete':
             add_games(files,args.games,target)
+            if target == 'pi400' and args.pi400_wifi_firmware:
+                from update_tool import wifi_files
+                for name, data in wifi_files(args.pi400_wifi_firmware):
+                    files['SYS/WIFI/'+name] = data
         manifest(files.items(),boot=[],boot_name='startup' if kind=='usb' else 'q9boot')
         path=usb(files,work) if kind=='usb' else fat(files,work)
     if kind!='live64' and 'CMDS/q9sh' not in files:
@@ -313,12 +317,16 @@ def main():
     parser.add_argument('--build',action='append',default=[],metavar='TARGET=PATH')
     parser.add_argument('--firmware',action='append',default=[],metavar='TARGET=PATH')
     parser.add_argument('--games',type=Path)
+    parser.add_argument('--pi400-wifi-firmware', type=Path,
+                        help='verified BCM43456 files for a complete Pi 400 image')
     args=parser.parse_args()
     if not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9._-]{0,48}',args.version):
         parser.error('invalid version')
     targets=args.target or [t for t in spec['targets'] if t!='x86-64' or args.profile=='standard']
     if 'x86-64' in targets and args.profile!='standard':
         parser.error('x86-64 live USB supports the standard profile only')
+    if args.pi400_wifi_firmware and ('pi400' not in targets or args.profile != 'complete'):
+        parser.error('--pi400-wifi-firmware requires a complete Pi 400 image')
     if len(set(targets))!=len(targets):
         parser.error('duplicate target')
     args.builds=assignments(args.build)

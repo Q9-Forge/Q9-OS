@@ -93,7 +93,7 @@ def diskutil(*args):
 
 
 def identity(info, device, size):
-    if (info.get('DeviceNode') != device or info.get('Whole') is not True or
+    if (info.get('DeviceNode') != device or info.get('WholeDisk', info.get('Whole')) is not True or
             info.get('Internal') is not False or info.get('Removable') is not True or
             info.get('VirtualOrPhysical') != 'Physical' or info.get('Writable') is not True or
             info.get('TotalSize',0) < size or info.get('DeviceBlockSize') != 512 or

@@ -178,7 +178,7 @@ def send_blocks(link, image):
         link.expect(b'Q9UPDATE NEXT')
 
 
-def wifi_trial(link, directory):
+def wifi_files(directory):
     # Fixed allowlist. No device-supplied pathname is opened on the host.
     files = []
     for suffix, digest in (
@@ -191,7 +191,11 @@ def wifi_trial(link, directory):
         if hashlib.sha256(image).hexdigest() != digest:
             raise ValueError('unexpected firmware file ' + name)
         files.append((name, image))
-    for name, image in files:
+    return files
+
+
+def wifi_trial(link, directory):
+    for name, image in wifi_files(directory):
         link.expect(b'Q9WIFI SYS/WIFI/' + name.encode(), 60)
         link.write(struct.pack('<I', len(image)))
         send_blocks(link, image)
