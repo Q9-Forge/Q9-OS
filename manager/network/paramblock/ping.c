@@ -1,3 +1,4 @@
+#include "q9help.h"
 #include "q9rt.h"
 #include "q9k_svcnum.h"
 #include "q9query.h"
@@ -6,6 +7,10 @@
 
 int32_t q9_main(void *state,const Q9X_ForkParam *fp)
 {
+    if (fp && q9_help_requested(fp->params, fp->param_size)) {
+        q9_putln(1, "Usage: ping [host]");
+        return 0;
+    }
     (void)state;
     if(!fp || (fp->param_size && !fp->params)) return Q9_ERR_PARAM;
     char name[254];

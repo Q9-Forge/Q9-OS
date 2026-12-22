@@ -1,3 +1,4 @@
+#include "q9help.h"
 #include "q9query_wait.h"
 #include "../common/socket.h"
 #include "q9socket.h"
@@ -189,6 +190,22 @@ static int run(int fd,const char *args,unsigned n)
 }
 int32_t q9_main_native(const char *args,uint32_t n)
 {
+    if (q9_help_requested(args, n)) {
+#if Q9A_COMMAND == -31
+        q9_putln(1,"Usage: wifiprobe\rPurpose: Probe the Wi-Fi radio.");
+#elif Q9A_COMMAND == -32
+        q9_putln(1,"Usage: wifijoin [save|auto]\rPurpose: Join Wi-Fi using local or saved credentials.");
+#elif Q9A_COMMAND == -33
+        q9_putln(1,"Usage: ping [host]\rPurpose: Check reachability. Defaults to the gateway.");
+#elif Q9A_COMMAND == -34
+        q9_putln(1,"Usage: netstat [-i|-s]\rOptions: -i interface address, -s counters");
+#elif Q9A_COMMAND == -35
+        q9_putln(1,"Usage: dnslookup hostname");
+#elif Q9A_COMMAND == -39
+        q9_putln(1,"Usage: tcpcheck host");
+#endif
+        return 0;
+    }
     int fd=q9_open("/net",Q9_UPDATE);
     if(fd<0) { q9_putln(2,"Cannot open /net");return -fd; }
     int rc=run(fd,args,n);

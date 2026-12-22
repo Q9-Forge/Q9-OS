@@ -736,7 +736,7 @@ static char *base_name(char *s)
 // Parameter:    long path                        the open file (closed here)
 // Return:       long                             process ID, or -(error number)
 //-------------------------------------------------------------------------------------------------
-static long run_proc(Q9SH_State *st, long path)
+static long run_proc(Q9SH_State *st, long path, char *name, char *args)
 {
     long saved;
     long pid;
@@ -757,6 +757,15 @@ static long run_proc(Q9SH_State *st, long path)
         }
     }
 #endif
+    if (args[0] == '-' && args[1] == '?' && args[2] == 0) {
+        put(PATH_STDOUT, "Usage: ");
+        put(PATH_STDOUT, name);
+        put(PATH_STDOUT, "  (shell procedure)");
+        put_cr(PATH_STDOUT);
+        q9_close(path);
+        st->status = 0;
+        return 0;
+    }
     take_path(PATH_STDIN, path, &saved);
     q9_close(path);
     pid = fork_it(st, "q9sh", "");
@@ -876,7 +885,7 @@ static long start(Q9SH_State *st, char *name, char *args)
     }
     // procedure file: a file that is no module (try_load opened it)
     if (proc >= 0) {
-        return run_proc(st, proc);
+        return run_proc(st, proc, name, args);
     }
     if (err == -(long)Q9_ERR_PNNF && pid != -(long)Q9_ERR_MNF && pid != -(long)Q9_ERR_PNNF) {
         return pid;
@@ -994,6 +1003,33 @@ static void term_resize(Q9SH_State *st, int verbose);
 #include "setup.h"
 #endif
 
+static int builtin_usage(char *name)
+{
+    char *usage = 0;
+    if (same_ieq(name,"chd") || same_ieq(name,"cd")) usage = "[directory]";
+    else if (same_ieq(name,"chx")) usage = "directory";
+    else if (same_ieq(name,"echo")) usage = "[text ...]";
+    else if (same_ieq(name,"setenv")) usage = "name value";
+    else if (same_ieq(name,"unsetenv") || same_ieq(name,"unset")) usage = "name";
+    else if (same_ieq(name,"set")) usage = "[name=value | option]";
+    else if (same_ieq(name,"kill")) usage = "pid";
+    else if (same_ieq(name,"profile")) usage = "file";
+    else if (same_ieq(name,"ex")) usage = "command [arguments]";
+#ifdef Q9SH_Q9_RUNTIME
+    else if (same_ieq(name,"setup")) usage = "[path|simple|delete|erase|+HHMM|-HHMM|save|reset]";
+#endif
+    else if (same_ieq(name,"help") || same_ieq(name,"ver") || same_ieq(name,"env") ||
+             same_ieq(name,"printenv") || same_ieq(name,"history") || same_ieq(name,"w") ||
+             same_ieq(name,"wait") || same_ieq(name,"resize") || same_ieq(name,"exit") ||
+             same_ieq(name,"logout")) usage = "";
+    if (!usage) return 0;
+    put(PATH_STDOUT,"Usage: ");
+    put(PATH_STDOUT,name);
+    if (*usage) { put(PATH_STDOUT," "); put(PATH_STDOUT,usage); }
+    put_cr(PATH_STDOUT);
+    return 1;
+}
+
 //-------------------------------------------------------------------------------------------------
 // Function:     builtin
 // Description:  Runs a built-in command.
@@ -1009,6 +1045,7 @@ static int builtin(Q9SH_State *st, char *name, char *args)
     char *v;
 
     st->status = 0;
+    if (same_ieq(args, "-?") && builtin_usage(name)) return 1;
     if (same_ieq(name, "chd") || same_ieq(name, "cd")) {
         if (*args == 0) {
             v = env_get(st, "HOME");
@@ -1410,9 +1447,10 @@ static long stage(Q9SH_State *st, char *text, long in, long out)
         return 0;
     }
     ex = 0;
-    if (same_ieq(name, "ex")) {
+    p = skip(p);
+    if (same_ieq(name, "ex") && !(p[0]=='-' && p[1]=='?' &&
+        (!p[2] || p[2]==' ' || p[2]=='\t'))) {
         ex = 1;
-        p = skip(p);
         name = p;
         p = word(p);
     }
@@ -1438,7 +1476,7 @@ static long stage(Q9SH_State *st, char *text, long in, long out)
                 expand_vars_word(st, w, expanded, LINE_MAX);
                 cur = expanded;
             }
-            if (!raw_args && has_unquoted_glob(cur) &&
+            if (!raw_args && !same_ieq(cur, "-?") && has_unquoted_glob(cur) &&
                 expand_glob_word(st, cur, st->argout, &argpos, (long)sizeof(st->argout)) > 0) {
                 // expanded into st->argout
             } else {
@@ -2619,6 +2657,11 @@ int q9sh_run(void *state, int argc, char **argv, char **inherited, long inherite
     long i;
     long n;
 
+    if (argc == 2 && same_ieq(argv[1], "-?")) {
+        put(PATH_STDOUT, "Usage: q9sh [options] [command [arguments ...]]");
+        put_cr(PATH_STDOUT);
+        return 0;
+    }
     for (i = 0; i < (long)sizeof(*st); i = i + 1) bytes[i] = 0;
     st->nenv = 0;
     st->echo = 0;

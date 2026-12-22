@@ -131,7 +131,9 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
                 items=[('GAMES/raakatu.z3',b'\x03'+bytes(22527)),('GAMES/beacon.z3',b'\x03'+bytes(2559))]
                 items.append(('GAMES/bayou.agi',b'Q9AGI'+bytes(0x1b0000)))
                 items.append(('SCRIPTS/countchocula',b'display 0c\r'))
-                assert install(link,items+items,progress=lambda s:None)==len(items)
+                items.append(('CMDS/test',b'new command'))
+                prior_command=[('CMDS/test',b'old command')]
+                assert install(link,prior_command+items+items,progress=lambda s:None)==1+len(items)
             elif mode=='unchanged':
                 messages=[]
                 assert install(link,[('q9boot',old)],package(bytes.fromhex('df4f03d5')+bytes(60)),progress=messages.append)==0
