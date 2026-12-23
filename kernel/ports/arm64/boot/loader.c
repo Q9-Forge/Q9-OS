@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "../../../native/boot_info.h"
+#include "../../../native/boot_timing.h"
 #if !defined(Q9A_SD_BOOT) && !defined(Q9A_RAW_BOOT)
 #include "../../../native/abi.h"
 #include "../../../core/module_format.h"
@@ -51,7 +52,14 @@ static void fail(void)
     for (;;) __asm__ volatile("wfe");
 }
 #endif
+#if Q9_BOOT_TIMING && defined(Q9A_SD_BOOT)
+/* Record first and print after measurement so framebuffer I/O does not
+ * contribute to SD timings. Never wait on an unconfigured debug UART. */
+static void video_text(const char *s) { while (*s) q9_pi_video_put(*s++); }
+void q9boot_main(const void *firmware_dtb, uint64_t entry)
+#else
 void q9boot_main(const void *firmware_dtb)
+#endif
 {
     (void)firmware_dtb;
 #ifdef Q9A_BOARD_PI400
@@ -77,6 +85,11 @@ void q9boot_main(const void *firmware_dtb)
 #endif
 #endif
 #if defined(Q9A_SD_BOOT) || defined(Q9A_RAW_BOOT)
+#if Q9_BOOT_TIMING && defined(Q9A_SD_BOOT)
+    uint64_t ready=q9k64_counter();
+#else
+    boot_mark(put,"loader ready",q9k64_counter_frequency(firmware_tree));
+#endif
     struct q9a_boot_info handoff;
 #ifdef Q9A_SD_BOOT
     const char *error=q9_boot_sd(&handoff,(void *)Q9A_BOOT_FILE_ADDRESS,Q9A_BOOT_FILE_LIMIT);
@@ -94,6 +107,11 @@ void q9boot_main(const void *firmware_dtb)
     handoff=(struct q9a_boot_info){Q9A_BOOT_FILE_MAGIC,length,
         (const void *)Q9A_BOOT_FILE_ADDRESS,early_put};
 #endif
+#if Q9_BOOT_TIMING && defined(Q9A_SD_BOOT)
+    uint64_t loaded=q9k64_counter();
+#else
+    boot_mark(put,"bootfile ready",q9k64_counter_frequency(firmware_tree));
+#endif
     const uint8_t *source=(const void *)handoff.modules;
     uint8_t *destination=(void *)(uintptr_t)KERNEL_ADDRESS;
     /* Copy the selected stream without modifying it. Kernel entry clears its own BSS; the
@@ -109,6 +127,17 @@ void q9boot_main(const void *firmware_dtb)
     if(q9_boot_environment(&environment,tree,&handoff)) {
         put("Q9 boot: invalid usable memory map\r\n");for(;;) __asm__ volatile("wfe");
     }
+#if Q9_BOOT_TIMING && defined(Q9A_SD_BOOT)
+    uint64_t done=q9k64_counter(), hz=q9k64_counter_frequency(firmware_tree);
+    extern void q9_sd_timing(void (*)(const char *), uint64_t);
+    boot_stamp(video_text,"entry",hz,entry);
+    boot_stamp(video_text,"video",hz,ready);
+    q9_sd_timing(video_text,hz);
+    boot_stamp(video_text,"bootfile ready",hz,loaded);
+    boot_stamp(video_text,"handoff ready",hz,done);
+#else
+    boot_mark(put,"handoff",q9k64_counter_frequency(firmware_tree));
+#endif
     ((void (*)(const struct q9a_boot_info *,const struct q9a_boot_environment *))(uintptr_t)
         (KERNEL_ADDRESS+Q9A_BOOT_ENTRY_OFFSET))(&handoff,&environment);
 #else

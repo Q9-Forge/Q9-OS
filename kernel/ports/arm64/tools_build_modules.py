@@ -131,6 +131,10 @@ for name, command in programs:
     if name == 'merge': extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt)]
     if name == 'sysgo':
         extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt)]
+        if os.environ.get('Q9_BOOT_TIMING') == '1':
+            extra.append('-DQ9_BOOT_TIMING=1')
+            if os.environ.get('Q9_BOOT_TIMING_PORT') == 't0':
+                extra.append('-DQ9_BOOT_TIMING_T0=1')
     subprocess.run([cc, *[f for f in flags if name!='debugfp' or f!='-mgeneral-regs-only'], *extra, *catalog.warnings(tool_manifest.get(name,{}),'clang'), '-DQ9A_COMMAND='+str(command), '-c', str(source), '-o', str(obj)], check=True)
     system_entry = folder/'system_start.o'
     if name in ('pipeman', 'platform', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','sctty','dhfmgr','dhfdrv', 'ioman', 'dwio'):

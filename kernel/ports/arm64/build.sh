@@ -59,6 +59,10 @@ case "${Q9A_MMU:-off}" in
 esac
 kernel_defs=
 if [ "${Q9A_VARIANT:-console}" = test ]; then kernel_defs=-DQ9A_TEST; fi
+if [ "${Q9_BOOT_TIMING:-0}" = 1 ]; then
+    defs="$defs -DQ9_BOOT_TIMING=1"
+    kernel_defs="$kernel_defs -DQ9_BOOT_TIMING=1"
+fi
 python3 "$here/tools_build_modules.py" "$out" "$cc" "$ld"
 # Reuse Q9's existing arena, module validation and directory implementations.
 shared=$(cat "$common/sources.txt")
@@ -111,6 +115,7 @@ for source in "$@"; do
         -Wall -Wextra -Werror $defs -c "$source" -o "$out/boot_$name.o"
 done
 set -- "$out/boot_entry.o" "$out/boot_loader.o" "$out/q9k_string.o"
+if [ "${Q9_BOOT_TIMING:-0}" = 1 ]; then set -- "$@" "$out/arch.o"; fi
 mmu_source="$here/identity_mmu.c"
 if [ "${Q9A_BOARD:-virt}" = pi400 ]; then mmu_source="$here/pi400/native/identity_mmu.c"; fi
 for source in "$here/boot/environment.c" "$mmu_source"; do
@@ -134,11 +139,13 @@ if [ "${Q9A_BOOT_SOURCE:-embedded}" = embedded ]; then
 elif [ "$Q9A_BOOT_SOURCE" = memory ]; then
     set -- "$@" "$out/boot_bootfile.o"
 else
+    sd_timing=
+    if [ "${Q9_BOOT_TIMING:-0}" = 1 ]; then sd_timing=-DQ9_BOOT_TIMING=1; fi
     for source in "$here/boot/sd.c" "$here/../../../driver/block/sd/pi400/device.c" "$here/../../../driver/block/sd/common/sdhost.c" "$here/../../../manager/fatfm/vendor/ff.c" "$here/../../../manager/fatfm/string.c"; do
         name=$(basename "$source" .c)
         "$cc" --target=aarch64-none-elf -mcpu=cortex-a72 -O2 -ffreestanding -fno-builtin \
             -fno-stack-protector -mgeneral-regs-only -mstrict-align -I"$here" -I"$here/../../native" -I"$here/boot" \
-            -I"$here/../../core" -I"$here/pi400/native/include" -DZEPHYR_CONFIG_OVERRIDE=fatfs_config.h -c "$source" -o "$out/boot_sd_$name.o"
+            -I"$here/../../core" -I"$here/pi400/native/include" -DZEPHYR_CONFIG_OVERRIDE=fatfs_config.h $sd_timing -c "$source" -o "$out/boot_sd_$name.o"
         set -- "$@" "$out/boot_sd_$name.o"
     done
 fi

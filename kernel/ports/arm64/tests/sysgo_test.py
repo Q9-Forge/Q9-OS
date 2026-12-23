@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Boot the default sysgo and verify banner ownership and shell restart."""
 from pathlib import Path
+import argparse
 import os
 import re
 import selectors
@@ -8,9 +9,12 @@ import shutil
 import subprocess
 import time
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--boot-only', action='store_true', help='test the banner and timing with a minimal shell image')
+boot_only = parser.parse_args().boot_only
 root = Path(__file__).resolve().parents[1]
-out = root / 'build/sysgo-test'
-env = {**os.environ, 'Q9A_VARIANT': 'console', 'Q9A_RESIDENT_COMMANDS': 'all'}
+out = root / ('build/sysgo-boot' if boot_only else 'build/sysgo-test')
+env = {**os.environ, 'Q9A_VARIANT': 'console', 'Q9A_RESIDENT_COMMANDS': 'q9sh' if boot_only else 'all'}
 env.pop('Q9A_INIT_CONFIG', None)
 subprocess.run(['sh', str(root / 'build.sh'), str(out)], env=env, check=True)
 qemu = shutil.which('qemu-system-aarch64') or '/opt/homebrew/bin/qemu-system-aarch64'
@@ -46,6 +50,22 @@ try:
     assert b'Q9 Operating System' not in log
     assert b'Q9 ARM64:' not in log and b'Q9 boot:' not in log
     expect(b'Q9-OS/ARM64 0.2')
+    if env.get('Q9_BOOT_TIMING') == '1':
+        marks = re.findall(rb'^Boot ms (\d+) ([^\r]+)', log, re.M)
+        assert [stage for _, stage in marks] == [
+            b'loader ready', b'bootfile ready', b'handoff', b'kernel entry',
+            b'modules placed', b'runtime', b'modules registered', b'initial process'], marks
+        times = [int(t) for t, _ in marks]
+        assert times == sorted(times)
+        match = re.search(rb'Boot ticks: sysgo (\d+) banner (\d+) dirs (\d+) startup (\d+)', log)
+        assert match, bytes(log)
+        ticks = list(map(int, match.groups()))
+        assert ticks == sorted(ticks)
+    else:
+        assert b'Boot ms ' not in log and b'Boot ticks:' not in log
+    if boot_only:
+        print('ARM64 SysGo banner and boot timing checks passed.')
+        raise SystemExit(0)
     start = send(b'procs\r')
     expect(b'Module & I/O', start)
     expect(b'q9$ ', log.index(b'Module & I/O', start))

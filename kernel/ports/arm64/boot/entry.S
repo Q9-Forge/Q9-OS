@@ -3,6 +3,9 @@
 .global _boot
 _boot:
     msr daifset, #15
+#if Q9_BOOT_TIMING && defined(Q9A_SD_BOOT)
+    mrs x9, cntpct_el0
+#endif
 #ifdef Q9A_BOARD_PI400
     mrs x1, mpidr_el1
     and x1, x1, #0xff
@@ -47,6 +50,10 @@ _boot:
     b.hs 5f
     str xzr, [x1], #8
     b 4b
-5:  bl q9boot_main
+5:
+#if Q9_BOOT_TIMING && defined(Q9A_SD_BOOT)
+    mov x1, x9
+#endif
+    bl q9boot_main
 2:  wfe
     b 2b

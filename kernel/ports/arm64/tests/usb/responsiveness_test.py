@@ -25,7 +25,17 @@ def ask(port, line, timeout=20):
     return time.monotonic() - start, bytes(reply).lower()
 
 
-def sample(port, task, timeout):
+def local_shell_during_join(rows):
+    # The startup shell also has SysGo as its parent. Require the join to
+    # have detached from that shell before counting the interactive shell.
+    processes = [fields for line in rows.splitlines()
+                 if len(fields := line.split()) == 10 and fields[0].isdigit()]
+    return (any(p[1] == b'0' and p[-1] == b'wifijoin' for p in processes)
+            and any(p[1] == b'1' and p[6] == b'w' and p[-1] == b'q9sh'
+                    for p in processes))
+
+
+def sample(port, task, timeout, *, require_shell_since=None):
     start = time.monotonic()
     samples = []
     missing = 0
@@ -38,6 +48,9 @@ def sample(port, task, timeout):
             time.sleep(.05)
             continue
         missing = 0
+        if require_shell_since is not None and local_shell_during_join(rows):
+            print(f'Local shell observed during Wi-Fi join by {time.monotonic()-require_shell_since:.2f}s')
+            require_shell_since = None
         mouse, status = ask(port, 'window /w1 mouse')
         if b'mouse ' not in status or b'buttons' not in status:
             raise RuntimeError('Mouse status unavailable')
@@ -45,6 +58,8 @@ def sample(port, task, timeout):
         time.sleep(.05)
     else:
         raise TimeoutError('Did not observe start and finish of ' + task.decode())
+    if require_shell_since is not None:
+        raise RuntimeError('Local shell was not observed during background Wi-Fi join')
     print(f'{task.decode()}: {len(samples)} samples, {time.monotonic()-start:.2f}s elapsed, longest response {max(samples):.3f}s')
     return max(samples)
 
@@ -54,6 +69,8 @@ def main():
     parser.add_argument('port')
     parser.add_argument('--reboot', action='store_true', required=True,
                         help='restart the idle Pi to exercise Wi-Fi and the first free call')
+    parser.add_argument('--background-wifi', action='store_true',
+                        help='require an interactive local shell while wifijoin runs')
     args = parser.parse_args()
     port = InstallSerial(args.port)
     try:
@@ -79,7 +96,8 @@ def main():
         seconds = re.search(rb'(\d+) seconds', uptime)
         print(f'Reset to shell: {time.monotonic()-reset:.2f}s, kernel uptime:',
               int(seconds.group(1)) if seconds else 'unavailable')
-        wifi = sample(port, b'wifijoin', 40)
+        wifi = sample(port, b'wifijoin', 40,
+                      require_shell_since=reset if args.background_wifi else None)
         if b'reply' not in ask(port, 'ping')[1]:
             raise RuntimeError('No gateway reply')
         _, output = ask(port, 'free &', 5)
