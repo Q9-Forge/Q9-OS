@@ -20,6 +20,10 @@ int64_t q9a_driver_dispatch(void *state,uint64_t op,uintptr_t a,uintptr_t n)
     if(op==Q9D_MILLIS && station.ready) return station.host.io.millis(station.host.io.context);
     if(op==Q9D_PROBE && station.boot.keyed && station.ready) return -250;
 #ifdef Q9A_WIFI_PROBE
+    if(op==Q9D_CONTROL && !a && !n) {
+        pi400_cancel_join(&station,&services);
+        return 0;
+    }
     if(op==Q9D_WRITE_RECORD && a && n==sizeof(struct q9_wifi_chunk))
         return pi400_stage(&station,&services,(void *)a);
     if(op==Q9D_CONTROL && a && n==Q9_PROFILE_SIZE)
@@ -30,7 +34,7 @@ int64_t q9a_driver_dispatch(void *state,uint64_t op,uintptr_t a,uintptr_t n)
         return pi400_trial(&station,&services,(void *)a);
 #endif
     if(op==Q9D_PROBE && (!a || n==sizeof(struct q9_firmware_source)))
-        return q9_pi400_wifi_probe(&services,&station,(const struct q9_firmware_source *)a);
+        return q9_pi400_wifi_probe(&services,&station,(const struct q9_firmware_source *)a,0);
     if(op==Q9D_STOP) {
         if(station.ready && q9_pi400_radio_off(&services)) return -1;
         q9_clear_private(&station,sizeof station);

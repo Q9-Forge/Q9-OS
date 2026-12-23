@@ -15,6 +15,17 @@ static int read_profile(uint8_t *record)
     return n==Q9_PROFILE_SIZE?rc:-Q9_ERR_PARAM;
 }
 
+/* Drivers can return EAGAIN while they own a bounded portion of the
+ * operation. Keep the record unchanged and yield to other processes. */
+static int wifi_request(int fd,unsigned code,void *record)
+{
+    for(unsigned retry=0;;retry++) {
+        int rc=q9_setstat(fd,code,record);
+        if(rc!=-Q9_ERR_EAGAIN) return rc;
+        if(retry>=2500 || q9_sleep(2)<0) return -Q9_ERR_NOTRDY;
+    }
+}
+
 static int send_firmware(int fd,const char *name,unsigned size,unsigned offset)
 {
     int file=q9_open(name,Q9_READ);
@@ -27,7 +38,7 @@ static int send_firmware(int fd,const char *name,unsigned size,unsigned offset)
         unsigned n=size>sizeof chunk.bytes?sizeof chunk.bytes:size;
         chunk.offset=offset;chunk.length=n;
         if(q9_read(file,chunk.bytes,n)!=(int)n) rc=-Q9_ERR_NOTRDY;
-        else rc=q9_setstat(fd,Q9_SS_WIFI_CHUNK,&chunk);
+        else rc=wifi_request(fd,Q9_SS_WIFI_CHUNK,&chunk);
         offset+=n;size-=n;
     }
     int closed=q9_close(file);
@@ -50,7 +61,7 @@ static int wifi_join(int fd,int save,int automatic)
     } else rc=q9_power(7);
     if(rc) goto done;
     if(!save) {
-        rc=q9_setstat(fd,Q9_SS_WIFI_PROFILE,record);
+        rc=wifi_request(fd,Q9_SS_WIFI_PROFILE,record);
         goto done;
     }
     rc=q9_getstat(fd,Q9_SS_WIFI_PROFILE,record);

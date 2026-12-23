@@ -53,8 +53,11 @@ ext superblock. It creates a FAT32 volume with two FATs and no inner MBR.
   storage error makes the mount fail closed until reboot. This is not a journaled
   filesystem and does not promise crash-atomic multi-sector changes.
 - There is no native RTC yet. New/modified FAT timestamps use 1980-01-01. Existing
-  timestamps are preserved by reads. FSInfo free-space hints are not trusted;
-  a filesystem checker may report the free count as unset, which FAT permits.
+  timestamps are preserved by reads. On clean FAT32 volumes the first free-space query
+  uses the FSInfo count if its signatures and range are valid. Missing,
+  zero, impossible or dirty-volume counts require a FAT scan. The next
+  allocation hint is ignored. A stale but plausible count on a volume
+  marked clean can give an inaccurate result until filesystem repair.
 
 The file manager does not install persistent Q9 boot updates. It provides file
 access to the existing boot partition so that can be implemented separately.

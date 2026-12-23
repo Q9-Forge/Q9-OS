@@ -9,6 +9,7 @@
 #include "q9wifi_files.h"
 static unsigned status_size(unsigned code)
 {
+    if(code==Q9A_SS_BLOCK_REPORT) return sizeof(struct q9_block_report);
     if(code==Q9A_SS_PATHOPT) return sizeof(struct q9a_scf_path_options);
     if(code==Q9_SS_WIFI_CHUNK) return sizeof(struct q9_wifi_chunk);
     if(code==Q9A_SS_RENAME) return sizeof(struct q9a_rename);

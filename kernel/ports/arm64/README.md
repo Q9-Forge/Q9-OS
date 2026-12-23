@@ -664,7 +664,10 @@ The native Pi image includes `sdpi`, a separate driver module with private
 state. `sdinfo` initializes the BCM2711 EMMC2 controller on demand, identifies
 an SDHC/SDXC card, reads sector zero twice, compares the results, and reads
 the boot sector of each in-bounds primary MBR partition. It reports card size,
-clock, partition locations, and FAT boot-sector hints. Normal boot stays quiet.
+clock, partition locations, and FAT boot-sector hints. The command requests
+a bounded block report through GetStat on `/dd` and writes it to path 1.
+This requires a mounted volume. The report follows the shell cursor and can
+be redirected or piped (for example, `sdinfo | wc`).
 
 The SD transport uses single-sector 512-byte PIO reads and writes, one-bit
 signaling at up to 25 MHz, and no DMA. `sdinfo` itself remains read-only.

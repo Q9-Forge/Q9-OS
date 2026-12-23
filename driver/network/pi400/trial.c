@@ -1,5 +1,6 @@
 #include "probe.h"
 #include "trial.h"
+#include "q9errno.h"
 #include "q9wifi_profile.h"
 #include "q9private_line.h"
 #ifdef Q9_HOST_WPA
@@ -67,6 +68,10 @@ static int join_trial(struct pi400_station *station,void *scratch,uint8_t *profi
     join.key_len=n;
 authenticate:
     say("Wi-Fi: joining\r\n");
+    if(profile && !enroll) {
+        int rc=brcm_join_begin(&station->boot,&join);
+        return rc==BRCM_PENDING ? -Q9_ERR_EAGAIN : rc;
+    }
     if(brcm_join_profile(&station->boot,&join,enroll?profile:NULL)) {
         say("Wi-Fi: failed at ");say(station->boot.stage);say("\r\n");
         return -1;
@@ -79,32 +84,48 @@ cancel:
     say("Wi-Fi: cancelled\r\n");
     return -1;
 }
-/* A privileged scan arms one synchronous enrollment or profile join.
+/* A privileged scan arms one enrollment or profile join.
  * Keep only the resident keyboard service, never a staging buffer pointer. */
 static int armed;
+#ifdef Q9_HOST_WPA
+static struct q9_wpa profile_state;
+#endif
 static void finish_trial(struct pi400_station *station,const struct q9a_driver_services *services,int stop)
 {
     if(stop) {
+        station->boot.joining=station->boot.keyed=station->boot.link=0;
         if(station->ready) (void)q9_pi400_radio_off(services);
         station->ready=0;
     }
     q9_clear_private(&station->scan,sizeof station->scan);
 #ifdef Q9_HOST_WPA
+    q9_clear_private(&profile_state,sizeof profile_state);
     station->boot.supplicant=NULL;
     clock_host=0;
 #endif
     transport=(struct q9a_driver_instance){0};
     armed=0;
 }
+void pi400_cancel_join(struct pi400_station *station,const struct q9a_driver_services *services)
+{
+    if(station->boot.joining) finish_trial(station,services,1);
+}
 int pi400_profile(struct pi400_station *station,const struct q9a_driver_services *services,
                   uint8_t *profile,int enroll)
 {
-    if(!armed || !station->ready || station->boot.keyed) return -1;
-    armed=0;
+    if(!station->ready) return -1;
 #ifdef Q9_HOST_WPA
-    static struct q9_wpa state;
-    int rc=join_trial(station,&state,profile,enroll);
-    q9_clear_private(&state,sizeof state);
+    int rc;
+    if(station->boot.joining) {
+        if(enroll) return -1;
+        rc=brcm_join_poll(&station->boot);
+        if(rc==BRCM_PENDING) return -Q9_ERR_EAGAIN;
+    } else {
+        if(!armed || station->boot.keyed) return -1;
+        armed=0;
+        rc=join_trial(station,&profile_state,profile,enroll);
+        if(rc==-Q9_ERR_EAGAIN) return rc;
+    }
 #else
     (void)profile;(void)enroll;
     int rc=-1;
@@ -123,7 +144,7 @@ int pi400_trial(struct pi400_station *station,const struct q9a_driver_services *
     clock_host=&station->host;
 #endif
     struct q9_firmware_source src={read_file,t->scratch,t->capacity};
-    int rc=q9_pi400_wifi_probe(&local,station,&src);
+    int rc=q9_pi400_wifi_probe(&local,station,&src,0);
     (void)q9a_driver_call(&transport,Q9D_TX_FLUSH,rc!=0,0);
     if(!rc && t->join==2) { armed=1;return 0; }
     if(!rc && t->join) rc=join_trial(station,t->scratch,NULL,0);
@@ -155,6 +176,33 @@ int pi400_stage(struct pi400_station *station,const struct q9a_driver_services *
 {
     unsigned off=c->offset,n=c->length;
     if(station->boot.keyed || !n || n>sizeof c->bytes) return -1;
+    struct q9_firmware_source src={staged_read,image,sizeof image};
+    if(station->uploading || station->scanning) {
+        if(off==Q9_43456_FW_SIZE+Q9_43456_NV_SIZE+sizeof clm-n) {
+            int rc;
+            if(station->uploading) {
+                rc=brcm_start_step(&station->boot,&src);
+                if(rc==BRCM_PENDING) return -Q9_ERR_EAGAIN;
+                station->uploading=0;
+                if(!rc) rc=brcm_control(&station->boot,&src);
+                if(!rc) rc=brcm_scan_begin(&station->boot,&station->scan);
+                if(!rc) {
+                    station->scanning=1;
+                    return -Q9_ERR_EAGAIN;
+                }
+            } else rc=brcm_scan_poll(&station->boot,&station->scan);
+            if(rc==BRCM_SCAN_PENDING) return -Q9_ERR_EAGAIN;
+            station->scanning=0;
+            if(!rc) { station->ready=armed=1;return 0; }
+            q9_pi400_radio_off(services);
+            finish_trial(station,services,1);
+            return rc;
+        }
+        if(off) return -1;
+        station->uploading=station->scanning=0;
+        q9_pi400_radio_off(services);
+        finish_trial(station,services,1);
+    }
     if(!off) { staged=0;armed=0; }
     if(off!=staged) return -1;
     uint8_t *dst=image;
@@ -169,7 +217,6 @@ int pi400_stage(struct pi400_station *station,const struct q9a_driver_services *
     staged+=n;
     if(staged!=Q9_43456_FW_SIZE+Q9_43456_NV_SIZE+sizeof clm) return 0;
     staged=0;
-    struct q9_firmware_source src={staged_read,image,sizeof image};
 #ifdef Q9_HOST_WPA
     clock_host=&station->host;
 #endif
@@ -177,7 +224,8 @@ int pi400_stage(struct pi400_station *station,const struct q9a_driver_services *
      * bypasses its window buffer. Keep it available for explicit probes. */
     struct q9a_driver_services local=*services;
     local.diagnostic=quiet_probe;
-    int rc=q9_pi400_wifi_probe(&local,station,&src);
+    int rc=q9_pi400_wifi_probe(&local,station,&src,1);
+    if(!rc && station->uploading) return -Q9_ERR_EAGAIN;
     if(!rc) armed=1;
     else finish_trial(station,services,1);
     return rc;

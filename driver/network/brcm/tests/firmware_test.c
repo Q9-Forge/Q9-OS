@@ -1,4 +1,5 @@
 #include "../firmware.h"
+#include "../scan.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -203,6 +204,10 @@ int main(void)
     struct q9_firmware_source src={load,scratch,sizeof scratch};
     assert(brcm_start(&b,&src)==Q9_SD_RESPONSE && !started);
     b.sdio=0x18002000;
+    struct brcm_scan scan={.started=ticks};
+    assert(brcm_scan_poll(&b,&scan)==BRCM_SCAN_PENDING);
+    scan.started=ticks-8000U;
+    assert(brcm_scan_poll(&b,&scan)==Q9_SD_TIMEOUT);
     fault=1;
     assert(brcm_control(&b,&src)==Q9_SD_RESPONSE && !b.version[0]);
     fault=2;
@@ -216,7 +221,15 @@ int main(void)
     for(fault=4;fault<=5;fault++) {
         station=1;
         j=(struct q9_wifi_join){.ssid_len=1,.key_len=8,.ssid={1},.key={1}};
-        assert(brcm_join(&b,&j)==(fault==4?Q9_SD_TIMEOUT:0));
+        int rc=brcm_join_begin(&b,&j);
+        assert(rc==(fault==4?Q9_SD_TIMEOUT:BRCM_PENDING) && !memcmp(&j,&empty,sizeof j));
+        unsigned polls=0;
+        while(rc==BRCM_PENDING) {
+            rc=brcm_join_poll(&b);
+            assert(++polls<20000);
+        }
+        assert(rc==(fault==4?Q9_SD_TIMEOUT:0));
+        assert(!b.joining && (fault==4 || polls>0));
         assert(!memcmp(&j,&empty,sizeof j));
     }
     assert(b.link && b.keyed && !b.joining);
@@ -239,7 +252,16 @@ int main(void)
     if(dir) {
         src.capacity=sizeof scratch;
         r4=1;
-        assert(!brcm_start_chip(&b,&src,BRCM_43456_ID));
+        assert(!brcm_start_begin(&b,&src,BRCM_43456_ID));
+        unsigned steps=0;
+        int upload_rc;
+        do {
+            unsigned prior=b.uploaded;
+            upload_rc=brcm_start_step(&b,&src);
+            assert(b.uploaded>prior && b.uploaded-prior<=8192);
+            ++steps;
+        } while(upload_rc==BRCM_PENDING);
+        assert(!upload_rc && steps>70);
         assert(b.base==0x198000 && b.bytes==sizeof ram && vector && started==1 && ack==1);
         assert(!memcmp(ram,scratch,593869) && !ram[593869]);
         assert(!brcm_control(&b,&src) && b.clm==7163 && received==7163);

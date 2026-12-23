@@ -7,7 +7,7 @@ here=Path(__file__).resolve().parents[2]
 build=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else here/'build/fatfm'
 cc=os.environ.get('Q9A_CC') or subprocess.check_output(['xcrun','--find','clang'],text=True).strip()
 flags=['--target=aarch64-none-elf','-mcpu=cortex-a72','-O2','-ffreestanding','-fno-builtin','-fno-stack-protector',
-       '-DQ9X_MODULE_SYNC=0xff79U','-mgeneral-regs-only','-mstrict-align','-ffixed-x28','-I'+str(here),'-I'+str(here.parents[1]/'native'),'-I'+str(here.parents[1]/'core')]
+       '-DQ9X_MODULE_SYNC=0xff79U','-mgeneral-regs-only','-mstrict-align','-ffixed-x28','-I'+str(here),'-I'+str(here.parents[1]/'native'),'-I'+str(here.parents[1]/'core'),'-I'+str(here.parents[2]/'include')]
 with tempfile.TemporaryDirectory(prefix='q9-fat-native-') as tmp:
     out=Path(tmp)
     image=disk_image()
