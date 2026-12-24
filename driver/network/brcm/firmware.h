@@ -14,10 +14,18 @@ struct brcm_boot {
     char version[40];
     unsigned clm;
     uint8_t mac[6],link,keyed,joining,prepared;
-    uint32_t auth_status,join_status;
+    uint32_t auth_status,join_status,join_started;
+    unsigned fw_size,nv_size,uploaded;
 };
 #define BRCM_43456_ID 0x15294345U
 #define BRCM_43456_SCRATCH (640U*1024)
+/* The caller owns the firmware scratch area through the last step.
+ * No caller addresses are retained across requests. */
+enum { BRCM_PENDING = 1 };
+int brcm_start_begin(struct brcm_boot *,const struct q9_firmware_source *,uint32_t);
+int brcm_start_step(struct brcm_boot *,const struct q9_firmware_source *);
+int brcm_join_begin(struct brcm_boot *,struct q9_wifi_join *);
+int brcm_join_poll(struct brcm_boot *);
 int brcm_start_chip(struct brcm_boot *,const struct q9_firmware_source *,uint32_t);
 int brcm_start(struct brcm_boot *,const struct q9_firmware_source *);
 unsigned brcm_nvram(uint8_t *,unsigned,unsigned);

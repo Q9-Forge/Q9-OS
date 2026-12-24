@@ -43,6 +43,8 @@ static int publish_verified(const struct destination *d,const uint8_t *src,unsig
         } else if(read_installed(d->path)!=(int)n || !equal(src,verify_buffer,n)) {
             if(!move(dir,d->leaf,d->stage+off) && old>0) move(dir,d->backup+off,d->leaf);
             rc=Q9_ERR_BMCRC;
+        } else if(old>0 && q9_strieq(d->dir,"/dd/CMDS")) {
+            rc=-remove_file(d->backup);
         }
     }
     int closed=q9_close(dir);

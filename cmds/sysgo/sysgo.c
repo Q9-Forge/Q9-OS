@@ -21,6 +21,11 @@
 
 #include "../../kernel/core/boot_output.h"
 #include "q9rt.h"
+#if Q9_BOOT_TIMING
+#include <programs/user.h>
+static uint32_t boot_ticks(void) { return (uint32_t)call(Q9A_TICKS, 0, 0).value; }
+static uint32_t sign_on;
+#endif
 #include "../../include/q9endian.h"
 #include "../../include/q9init_fields.h"
 
@@ -110,6 +115,9 @@ static int console_paths(void)
         }
     }
     if (fd == 0 && q9_dup(0) == 1 && q9_dup(0) == 2) {
+#if Q9_BOOT_TIMING
+        sign_on = boot_ticks();
+#endif
         const unsigned fields[] = {Q9_INIT_NAME_OFFSET, Q9_INIT_REVISION_OFFSET};
         for (unsigned i = 0; i < 2; ++i) {
             uint32_t off = q9_getle32(m, record + fields[i]);
@@ -133,6 +141,9 @@ static int console_paths(void)
 
 static int32_t sysgo_run(int run_once)
 {
+#if Q9_BOOT_TIMING
+    uint32_t entered = boot_ticks();
+#endif
     if (console_paths()) return 1;
 #ifdef Q9_DISKLESS_DISPLAY
     /* Diskless images lack /dd/startup. Feed its standard GP streams
@@ -160,6 +171,9 @@ static int32_t sysgo_run(int run_once)
     (void)q9_chgdir("/dd", Q9_UPDATE);
     (void)q9_chgdir("/dd/CMDS", Q9_EXEC);
 
+#if Q9_BOOT_TIMING
+    uint32_t dirs = boot_ticks();
+#endif
     // Run the configured startup procedure before opening the interactive shell.
     {
         const char *script = Q9_STARTUP_PATH;
@@ -178,6 +192,23 @@ static int32_t sysgo_run(int run_once)
             }
         }
     }
+#if Q9_BOOT_TIMING
+    /* Defer output until the startup script has opened any debug console. */
+    uint32_t finished = boot_ticks();
+#ifdef Q9_BOOT_TIMING_T0
+    int report = q9_open("/t0", Q9_WRITE);
+#else
+    int report = 1;
+#endif
+    if (report >= 0 && sign_on >= entered) {
+        q9_puts(report, "Boot ticks: sysgo "); q9_putu32(report, entered);
+        q9_puts(report, " banner "); q9_putu32(report, sign_on);
+        q9_puts(report, " dirs "); q9_putu32(report, dirs);
+        q9_puts(report, " startup "); q9_putu32(report, finished);
+        q9_putln(report, "");
+    }
+    if (report > 2) q9_close(report);
+#endif
     for (;;) {
         int32_t pid = q9_fork_load("q9sh", "", 1U, 3U);
         if (pid < 0) {

@@ -111,7 +111,16 @@ typedef struct {
     char prompt[PROMPT_MAX];
     char pname[LINE_MAX];                // path name buffer
     char argout[1024];                   // expanded argument line for stage()
-    char glob_buf[GLOB_MAX_MATCHES][TAB_NAME_MAX]; // wildcard match buffer
+    /* Parsing and interactive input never overlap. Reuse the wildcard
+     * workspace so ReadLn does not consume the small 32-bit user stack. */
+#ifdef Q9SH_Q9_RUNTIME
+    union {
+        struct q9_scf_preset edit;
+        char glob_buf[GLOB_MAX_MATCHES][TAB_NAME_MAX];
+    };
+#else
+    char glob_buf[GLOB_MAX_MATCHES][TAB_NAME_MAX];
+#endif
     char cwd[LINE_MAX];                  // tracked current working directory
     char hist[HIST_MAX][LINE_MAX];       // interactive command history ring buffer
     long hist_count;                     // total stored history entries (<= HIST_MAX)
@@ -736,7 +745,7 @@ static char *base_name(char *s)
 // Parameter:    long path                        the open file (closed here)
 // Return:       long                             process ID, or -(error number)
 //-------------------------------------------------------------------------------------------------
-static long run_proc(Q9SH_State *st, long path)
+static long run_proc(Q9SH_State *st, long path, char *name, char *args)
 {
     long saved;
     long pid;
@@ -757,6 +766,15 @@ static long run_proc(Q9SH_State *st, long path)
         }
     }
 #endif
+    if (args[0] == '-' && args[1] == '?' && args[2] == 0) {
+        put(PATH_STDOUT, "Usage: ");
+        put(PATH_STDOUT, name);
+        put(PATH_STDOUT, "  (shell procedure)");
+        put_cr(PATH_STDOUT);
+        q9_close(path);
+        st->status = 0;
+        return 0;
+    }
     take_path(PATH_STDIN, path, &saved);
     q9_close(path);
     pid = fork_it(st, "q9sh", "");
@@ -876,7 +894,7 @@ static long start(Q9SH_State *st, char *name, char *args)
     }
     // procedure file: a file that is no module (try_load opened it)
     if (proc >= 0) {
-        return run_proc(st, proc);
+        return run_proc(st, proc, name, args);
     }
     if (err == -(long)Q9_ERR_PNNF && pid != -(long)Q9_ERR_MNF && pid != -(long)Q9_ERR_PNNF) {
         return pid;
@@ -994,6 +1012,33 @@ static void term_resize(Q9SH_State *st, int verbose);
 #include "setup.h"
 #endif
 
+static int builtin_usage(char *name)
+{
+    char *usage = 0;
+    if (same_ieq(name,"chd") || same_ieq(name,"cd")) usage = "[directory]";
+    else if (same_ieq(name,"chx")) usage = "directory";
+    else if (same_ieq(name,"echo")) usage = "[text ...]";
+    else if (same_ieq(name,"setenv")) usage = "name value";
+    else if (same_ieq(name,"unsetenv") || same_ieq(name,"unset")) usage = "name";
+    else if (same_ieq(name,"set")) usage = "[name=value | option]";
+    else if (same_ieq(name,"kill")) usage = "pid";
+    else if (same_ieq(name,"profile")) usage = "file";
+    else if (same_ieq(name,"ex")) usage = "command [arguments]";
+#ifdef Q9SH_Q9_RUNTIME
+    else if (same_ieq(name,"setup")) usage = "[path|simple|delete|erase|+HHMM|-HHMM|save|reset]";
+#endif
+    else if (same_ieq(name,"help") || same_ieq(name,"ver") || same_ieq(name,"env") ||
+             same_ieq(name,"printenv") || same_ieq(name,"history") || same_ieq(name,"w") ||
+             same_ieq(name,"wait") || same_ieq(name,"resize") || same_ieq(name,"exit") ||
+             same_ieq(name,"logout")) usage = "";
+    if (!usage) return 0;
+    put(PATH_STDOUT,"Usage: ");
+    put(PATH_STDOUT,name);
+    if (*usage) { put(PATH_STDOUT," "); put(PATH_STDOUT,usage); }
+    put_cr(PATH_STDOUT);
+    return 1;
+}
+
 //-------------------------------------------------------------------------------------------------
 // Function:     builtin
 // Description:  Runs a built-in command.
@@ -1009,6 +1054,7 @@ static int builtin(Q9SH_State *st, char *name, char *args)
     char *v;
 
     st->status = 0;
+    if (same_ieq(args, "-?") && builtin_usage(name)) return 1;
     if (same_ieq(name, "chd") || same_ieq(name, "cd")) {
         if (*args == 0) {
             v = env_get(st, "HOME");
@@ -1410,9 +1456,10 @@ static long stage(Q9SH_State *st, char *text, long in, long out)
         return 0;
     }
     ex = 0;
-    if (same_ieq(name, "ex")) {
+    p = skip(p);
+    if (same_ieq(name, "ex") && !(p[0]=='-' && p[1]=='?' &&
+        (!p[2] || p[2]==' ' || p[2]=='\t'))) {
         ex = 1;
-        p = skip(p);
         name = p;
         p = word(p);
     }
@@ -1438,7 +1485,7 @@ static long stage(Q9SH_State *st, char *text, long in, long out)
                 expand_vars_word(st, w, expanded, LINE_MAX);
                 cur = expanded;
             }
-            if (!raw_args && has_unquoted_glob(cur) &&
+            if (!raw_args && !same_ieq(cur, "-?") && has_unquoted_glob(cur) &&
                 expand_glob_word(st, cur, st->argout, &argpos, (long)sizeof(st->argout)) > 0) {
                 // expanded into st->argout
             } else {
@@ -1879,11 +1926,23 @@ static void edit_tail(char *line, long start, long length, long cursor, int eras
     char output[2 * LINE_MAX + 2];
     long i, n = 0;
     for (i = start; i < length; ++i) output[n++] = line[i];
-    if (erase) output[n++] = ' ';
+    for (i = 0; i < erase; ++i) output[n++] = ' ';
     for (i = length + erase; i > cursor; --i) output[n++] = '\b';
     if (n) q9_write(PATH_STDOUT, output, n);
 }
 
+static void replace_input(char *line, long length, long cursor, long old_length, long old_cursor)
+{
+    // Rewind from the actual insertion point, including a partially edited draft.
+    while (old_cursor > 0) {
+        long count = old_cursor > 16 ? 16 : old_cursor;
+        q9_write(PATH_STDOUT, "\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b", count);
+        old_cursor -= count;
+    }
+    edit_tail(line, 0, length, cursor, old_length > length ? old_length - length : 0);
+}
+
+#ifndef Q9SH_Q9_RUNTIME
 static void delete_at(char *line, long *length, long cursor)
 {
     long i;
@@ -1906,6 +1965,8 @@ static void redraw_line(char *prompt, char *buf, long length, long cursor)
         put(PATH_STDOUT, "\b");
     }
 }
+
+#endif
 
 static int tab_add_match(char matches[TAB_MAX_MATCHES][TAB_NAME_MAX], long *nmatch, char *name)
 {
@@ -1995,6 +2056,7 @@ static void complete_tab(Q9SH_State *st, char *prompt, char *buf, long *length, 
     long add;
     long is_cmd;
 
+    long old_length = *length, old_cursor = *cursor;
     wstart = *cursor;
     while (wstart > 0 && !is_space(buf[wstart - 1]) && buf[wstart - 1] != ';' &&
            buf[wstart - 1] != '|' && buf[wstart - 1] != '!' &&
@@ -2127,7 +2189,7 @@ static void complete_tab(Q9SH_State *st, char *prompt, char *buf, long *length, 
         }
         *length = *length + add;
         *cursor = pstart + mlen + (extra != 0 ? 1 : 0);
-        redraw_line(prompt, buf, *length, *cursor);
+        replace_input(buf, *length, *cursor, old_length, old_cursor);
         return;
     }
 
@@ -2153,7 +2215,7 @@ static void complete_tab(Q9SH_State *st, char *prompt, char *buf, long *length, 
             }
             *length = *length + add;
             *cursor = pstart + common;
-            redraw_line(prompt, buf, *length, *cursor);
+            replace_input(buf, *length, *cursor, old_length, old_cursor);
             return;
         }
     }
@@ -2167,9 +2229,11 @@ static void complete_tab(Q9SH_State *st, char *prompt, char *buf, long *length, 
         put(PATH_STDOUT, matches[i]);
     }
     put_cr(PATH_STDOUT);
-    redraw_line(prompt, buf, *length, *cursor);
+    put(PATH_STDOUT, prompt);
+    edit_tail(buf, 0, *length, *cursor, 0);
 }
 
+#ifndef Q9SH_Q9_RUNTIME
 static long read_key_byte(long path, unsigned char *ch)
 {
 #ifdef Q9SH_Q9_RUNTIME
@@ -2179,6 +2243,7 @@ static long read_key_byte(long path, unsigned char *ch)
 #endif
 }
 
+#endif
 static void fmt_uint(char *buf, long v)
 {
     char tmp[NUM_BUF];
@@ -2272,6 +2337,51 @@ static void term_resize(Q9SH_State *st, int verbose)
     }
 }
 
+#ifdef Q9SH_Q9_RUNTIME
+/* Only the shell knows the history ring and command search path. */
+static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
+{
+    struct q9_scf_preset *edit = &st->edit;
+    char prompt[PROMPT_OUT_MAX], draft[LINE_MAX];
+    if (st->term_dsr_ok && !q9_ready(path)) term_resize(st,0);
+    format_prompt(st,prompt,PROMPT_OUT_MAX);
+    for (;;) {
+        long pos = st->hist_count;
+        edit->length = edit->cursor = 0;
+        edit->breaks = (1U<<9)|(1U<<14)|(1U<<16);
+        put(PATH_STDOUT,prompt);
+        for (;;) {
+            long status = q9_setstat(path,Q9A_SS_PRELOAD,edit);
+            if (status == -Q9_ERR_DEVBSY) { q9_sleep(1); continue; }
+            if (status && status != -Q9_ERR_UNKSVC) return status;
+            long n = q9_readprompt(path,line,max);
+            if (n == -Q9_ERR_USIGP) {
+                put(PATH_STDOUT,"^C");
+                put_cr(PATH_STDOUT);
+                break;
+            }
+            if (status || n <= 0 || line[n-1] == 13) return n;
+            long cursor = 0, length = n-1;
+            while (cursor < n && line[cursor]!=9 && line[cursor]!=14 && line[cursor]!=16) ++cursor;
+            if (cursor == n) return n;
+            int key = line[cursor];
+            for (long i=0; i<length; ++i) edit->text[i]=line[i+(i>=cursor)];
+            edit->text[length]=0;
+            if (key == 9) complete_tab(st,prompt,edit->text,&length,&cursor);
+            else if ((key == 16 && pos > 0) || (key == 14 && pos < st->hist_count)) {
+                if (pos == st->hist_count) copy(draft,edit->text,LINE_MAX);
+                pos += key == 16 ? -1 : 1;
+                copy(edit->text,pos == st->hist_count ? draft : hist_get(st,pos),LINE_MAX-1);
+                long recalled = len(edit->text);
+                replace_input(edit->text,recalled,recalled,length,cursor);
+                cursor = length = recalled;
+            }
+            edit->length = length;
+            edit->cursor = cursor;
+        }
+    }
+}
+#else
 static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
 {
     char prompt[PROMPT_OUT_MAX];
@@ -2282,23 +2392,15 @@ static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
     long n;
     long i;
     unsigned char ch;
-#ifndef Q9SH_Q9_RUNTIME
     char saved_opt[OPT_BUF];
     char raw_opt[OPT_BUF];
     int has_opt = 0;
-#endif
 
-#ifdef Q9SH_Q9_RUNTIME
-    if (st->term_dsr_ok != 0 && q9_ready(path) == 0) {
-        term_resize(st, 0);
-    }
-#endif
     format_prompt(st, prompt, PROMPT_OUT_MAX);
     if (prompt[0] != 0) {
         put(PATH_STDOUT, prompt);
     }
 
-#ifndef Q9SH_Q9_RUNTIME
     if (q9_getopt(path, saved_opt) == 0) {
         for (i = 0; i < OPT_BUF; i = i + 1) {
             raw_opt[i] = saved_opt[i];
@@ -2312,7 +2414,6 @@ static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
     if (!has_opt) {
         return q9_readln(path, line, max);
     }
-#endif
 
     length = 0;
     cursor = 0;
@@ -2337,9 +2438,7 @@ static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
         }
         if (n <= 0) {
             line[length] = 0;
-#ifndef Q9SH_Q9_RUNTIME
             q9_setopt(path, saved_opt);
-#endif
             return (length > 0) ? length : n;
         }
         if (st->skip_lf != 0) {
@@ -2354,9 +2453,7 @@ static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
             }
             put_cr(PATH_STDOUT);
             line[length] = CHAR_CR;
-#ifndef Q9SH_Q9_RUNTIME
             q9_setopt(path, saved_opt);
-#endif
             return length + 1;
         }
         if (ch == 3U) {                 // Ctrl-C
@@ -2375,9 +2472,7 @@ static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
         if (ch == 4U) {                 // Ctrl-D
             if (length == 0) {
                 put_cr(PATH_STDOUT);
-#ifndef Q9SH_Q9_RUNTIME
                 q9_setopt(path, saved_opt);
-#endif
                 return 0;
             }
             if (cursor < length) {
@@ -2553,6 +2648,8 @@ static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
     }
 }
 
+#endif
+
 //-------------------------------------------------------------------------------------------------
 // Function:     run_input
 // Description:  Reads and runs lines from a path until its end, or until an error with -x when
@@ -2619,6 +2716,11 @@ int q9sh_run(void *state, int argc, char **argv, char **inherited, long inherite
     long i;
     long n;
 
+    if (argc == 2 && same_ieq(argv[1], "-?")) {
+        put(PATH_STDOUT, "Usage: q9sh [options] [command [arguments ...]]");
+        put_cr(PATH_STDOUT);
+        return 0;
+    }
     for (i = 0; i < (long)sizeof(*st); i = i + 1) bytes[i] = 0;
     st->nenv = 0;
     st->echo = 0;

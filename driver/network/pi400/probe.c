@@ -39,11 +39,11 @@ static int enable(const struct q9a_driver_services *s)
     wait_ms(200);
     return 0;
 }
-int q9_pi400_wifi_probe(const struct q9a_driver_services *s,struct pi400_station *station,const struct q9_firmware_source *src)
+int q9_pi400_wifi_probe(const struct q9a_driver_services *s,struct pi400_station *station,const struct q9_firmware_source *src,int cooperative)
 {
     if(!s || s->abi!=Q9A_DRIVER_ABI || !s->mailbox || !s->diagnostic || !station) return -1;
     struct q9_sd *host=&station->host;
-    station->ready=0;
+    station->ready=station->uploading=station->scanning=0;
     volatile uint32_t msg[7] __attribute__((aligned(16)))={28,0,0x10002,4,0,0,0};
     if(!s->mailbox(msg) || msg[4]!=0x80000004 || (msg[5]&0x80fff0)!=0x803130) {
         text(s,"Wi-Fi: unsupported board\r\n");return -1;
@@ -68,6 +68,11 @@ int q9_pi400_wifi_probe(const struct q9a_driver_services *s,struct pi400_station
             if(chip!=BRCM_43456_ID) return Q9_SD_UNSUPPORTED;
             struct brcm_boot *b=&station->boot;
             b->host=host;
+            if(cooperative) {
+                rc=brcm_start_begin(b,src,chip);
+                station->uploading=!rc;
+                return rc;
+            }
             rc=brcm_start_chip(b,src,chip);
             if(!rc) {
                 text(s,"Wi-Fi: mailbox ");hex(s,b->mail,8);text(s,"\r\n");

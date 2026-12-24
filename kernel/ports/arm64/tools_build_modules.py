@@ -116,7 +116,7 @@ for name, command in programs:
     if name in ('diskhello','diskother'): source = here/'tests/modules/diskhello.c'
     if name=='pipecheck': source=here/'tests/modules/pipecheck.c'
     if name in ('debugloop','debugguard','debugsleep','debugfp'): source = here/'tests/modules'/(name+'.c')
-    if name == 'spin': source = here/'tests/modules/spin.S'
+    if name == 'spin': source = here/'tests/modules/spin.c'
     extra = port_flags if name in canonical else ['-I'+str(here)] if name in ('pipeman', 'platform', 'tkvirt', 'tkbcm', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','sctty','dhfmgr','dhfdrv', 'ioman', 'dwio') else []
     if name == 'q9sh':
         # Native I$Create uses separate owner, group and public permission nibbles.
@@ -131,13 +131,17 @@ for name, command in programs:
     if name == 'merge': extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt)]
     if name == 'sysgo':
         extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt)]
+        if os.environ.get('Q9_BOOT_TIMING') == '1':
+            extra.append('-DQ9_BOOT_TIMING=1')
+            if os.environ.get('Q9_BOOT_TIMING_PORT') == 't0':
+                extra.append('-DQ9_BOOT_TIMING_T0=1')
     subprocess.run([cc, *[f for f in flags if name!='debugfp' or f!='-mgeneral-regs-only'], *extra, *catalog.warnings(tool_manifest.get(name,{}),'clang'), '-DQ9A_COMMAND='+str(command), '-c', str(source), '-o', str(obj)], check=True)
     system_entry = folder/'system_start.o'
     if name in ('pipeman', 'platform', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','sctty','dhfmgr','dhfdrv', 'ioman', 'dwio'):
         system_entry = folder/(name+'_start.o')
         entry = {'pipeman':'q9_pipe_init','platform': 'q9a_platform_start', 'rtvirt': 'q9a_rtc_start', 'rfm': 'q9a_rfm_start', 'scf': 'q9a_scf_start', 'scpl011': 'q9a_pl011_start', 'sctty':'q9_tty_init', 'scpicns': 'q9a_picns_start','dhfmgr': 'q9a_dhfmgr_start','dhfdrv': 'q9a_dhfdrv_start', 'ioman': 'q9a_ioman_start', 'dwio': 'q9a_dwio_start'}[name]
         subprocess.run([cc, *flags, '-DQ9A_SYSTEM_ENTRY='+entry, '-c', str(here/'programs/system_start.S'), '-o', str(system_entry)], check=True)
-    linked = [obj] if name == 'spin' else [system_entry if name in ('pipeman', 'platform', 'tkvirt', 'tkbcm', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','sctty','dhfmgr','dhfdrv', 'ioman', 'dwio') else folder/'start.o', obj]
+    linked = [system_entry if name in ('pipeman', 'platform', 'tkvirt', 'tkbcm', 'rtvirt', 'rfm', 'scf', 'scpl011', 'scpicns','sctty','dhfmgr','dhfdrv', 'ioman', 'dwio') else folder/'start.o', obj]
     if name == 'dhfdrv':
         transfer = folder/'dhf_transfer.o'
         subprocess.run([cc, *flags, '-c', str(here.parents[2]/'driver/remote/dhf/dhf_transfer.c'), '-o', str(transfer)], check=True)
@@ -171,6 +175,10 @@ for name, command in programs:
     name_asm.write_text('.section .rodata.module_name, "a"\n.global q9a_module_name\nq9a_module_name:\n.asciz "'+name+'"\n')
     subprocess.run([cc, *flags, '-c', str(name_asm), '-o', str(name_obj)], check=True)
     linked.append(name_obj)
+    if name == 'spin':
+        loop = folder/'spin_loop.o'
+        subprocess.run([cc, *flags, '-c', here/'tests/modules/spin.S', '-o', loop], check=True)
+        linked.append(loop)
     trim = ['--gc-sections', '--undefined=q9a_module_name'] if runtime in linked else []
     subprocess.run([ld, '-m', 'aarch64elf', '-static', *trim, '--emit-relocs', '--no-relax', '-T',
                     str(here/'programs'/('program.ld' if name in ('pipeman', 'platform','tkvirt','tkbcm','rtvirt','rfm','scf','scpl011','scpicns','sctty','dhfmgr','dhfdrv','ioman','dwio') else 'shared_program.ld')), '-o', str(elf), *[str(x) for x in linked]], check=True)

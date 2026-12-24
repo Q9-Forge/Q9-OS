@@ -1,4 +1,5 @@
 /* Init configuration, boot-directory validation and initial process startup. */
+#include "boot_timing.h"
 /* Portable OS-9 init_data, located through the module's m_exec field. */
 static void read_init(void)
 {
@@ -64,6 +65,7 @@ void q9a_start_runtime(Q9X_Arena *memory, uint64_t started, uint64_t frequency,
             q9a_puts("\r\n"); q9a_kernel_fault();
         }
     }
+    boot_mark(q9a_puts,"modules registered",frequency);
     Q9X_ModDirEntry *platform_module;
     if(Q9X_ModDirFind(&directory,"platform",Q9X_MT_SYSTEM,&platform_module)!=Q9_ERR_OK ||
        !platform_module->info.exec_offset || Q9X_ModDirLinkEntry(&directory,platform_module)!=Q9_ERR_OK) {
@@ -83,6 +85,7 @@ void q9a_start_runtime(Q9X_Arena *memory, uint64_t started, uint64_t frequency,
     if (spawn(init_config.sysgo, init_config.sysgo_params, &initial, 0) < 0) {
         q9a_puts("Q9 " Q9A_RUNTIME_ARCH ": cannot start init program\r\n"); q9a_kernel_fault();
     }
+    boot_mark(q9a_puts,"initial process",frequency);
     start_ticker();
     if (!(init_config.compat&4)) {
         int error=set_wall(0,1,0,0);

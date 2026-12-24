@@ -691,16 +691,31 @@ static uint32_t path_call(Q9_PathCom *pd, uint32_t me, int sys, uint32_t index, 
     int taken = 0;
     uint32_t error;
 
-    if (me != 0U && pd->lock.owner != me) {
-        error = lock_acquire(&pd->lock);
+    Q9_Lock *lock = &pd->lock;
+    int input = (pd->state & Q9_PD_DEVICE_READ) && pd->dev->lock_id &&
+        (index == Q9_FM_READ || index == Q9_FM_READLN ||
+         (index == Q9_FM_SETSTAT && pd->input_status &&
+          q9_getle16(block,Q9_IO_SETSTAT_CODE) == pd->input_status));
+    if (input) lock = pd->dev->lock_id;
+    if (me != 0U && lock->owner != me) {
+        error = lock_acquire(lock);
         if (error != Q9_ERR_OK)
             return error;
         taken = 1;
     }
+    if (input && taken) pd->continued = 0;
     caller_state(pd, me, sys);
     error = q9iox_fm_call(pd->dev, index, block, pd);
+    if (input && error == Q9_FM_MORE) {
+        pd->continued = me != 0;
+        return Q9_ERR_OK;
+    }
+    if (input && pd->continued) {
+        pd->continued = 0;
+        taken = me != 0;
+    }
     if (taken)
-        lock_release(&pd->lock);
+        lock_release(lock);
     return error;
 }
 
@@ -939,6 +954,10 @@ static uint32_t close_image(Q9IOX_State *st, Q9_PathCom *pd, uint32_t me, int sy
     int taken = 0;
     uint32_t error;
 
+    if (me && pd->continued && pd->dev->lock_id && pd->dev->lock_id->owner == me) {
+        pd->continued = 0;
+        lock_release(pd->dev->lock_id);
+    }
     /* An inherited reader can hold the path lock across a blocking
      * read. Dropping another reference must not wait for its input.
      * These count-only operations do not yield or change caller state. */
@@ -1555,6 +1574,9 @@ static uint32_t svc_ioexit(Q9IOX_State *st, uint8_t *block, uint8_t *proc)
         if (id != 0U && st->paths[i] != 0 && st->paths[i]->lock.owner == id)
             lock_release(&st->paths[i]->lock);
     }
+    /* A killed caller may have been sleeping inside a device operation. */
+    for (Q9_DevList *d = st->devices; id && d; d = d->next)
+        if (d->lock_id && d->lock_id->owner == id) lock_release(d->lock_id);
     if (slot == 0 || *slot == 0)
         return Q9_ERR_OK;
     for (i = 0U; i < local_count(*slot); ++i) {

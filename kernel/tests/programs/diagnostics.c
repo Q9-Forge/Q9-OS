@@ -1,6 +1,7 @@
 /* Each build produces one independent, reentrant command module. */
 #include <programs/user.h>
 #include "native_cpu.h"
+#include "../../../include/q9help.h"
 #if Q9A_COMMAND == 9 || Q9A_COMMAND == 12
 #include "probe_cpu.h"
 #endif
@@ -38,8 +39,16 @@ int q9a_program(const char *args, const struct q9a_fork_params *startup)
 {
     (void)startup;
 #if Q9A_COMMAND == 9
-    (void)args; probe_fault();
+    if (startup && q9_help_requested(args, startup->param_size)) {
+        put("Usage: fault\rPurpose: Trigger a diagnostic fault.\r");
+        return 0;
+    }
+    probe_fault();
 #elif Q9A_COMMAND == 12
+    if (startup && q9_help_requested(args, startup->param_size)) {
+        put("Usage: probe\rPurpose: Run system diagnostics.\r");
+        return 0;
+    }
     if (!startup || startup->reserved || !startup->proc_id || startup->params!=(uintptr_t)args ||
         startup->mem_end<(uintptr_t)startup+sizeof(*startup) || startup->mem_size<16384 ||
         !startup->mod_head || *(const uint16_t *)(uintptr_t)startup->mod_head!=Q9A_MODULE_SYNC) return 50;

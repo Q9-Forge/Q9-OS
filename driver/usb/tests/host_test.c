@@ -65,6 +65,16 @@ static void report(struct q9_usb_bus *s,struct q9_usb_keyboard *k,uint8_t mods,u
 { uint8_t r[8]={mods,0,code,0,0,0,0,0};q9_usb_keyboard_report(s,k,r,8,now); }
 int main(void) {
  struct q9_usb_bus bus={0};struct q9_usb_keyboard key={0};
+ const struct {unsigned code;const char *bytes;} nav[]={
+  {73,"\033[2~"},{74,"\033[H"},{76,"\033[3~"},{77,"\033[F"},{80,"\033[D"},
+  {95,"\033[H"},{98,"\033[2~"},{99,"\033[3~"},{84,"/"},{87,"+"},{88,"\r"},
+  {83,""},{95,"7"},{98,"0"},{99,"."},{83,""}};
+ for(unsigned i=0;i<sizeof nav/sizeof *nav;i++) {
+  report(&bus,&key,0,nav[i].code,0);
+  for(const char *p=nav[i].bytes;*p;p++)assert(q9_usb_getchar(&bus)==*p);
+  assert(q9_usb_getchar(&bus)==-1);
+  report(&bus,&key,0,0,0);
+ }
  report(&bus,&key,0,4,0);assert(q9_usb_getchar(&bus)=='a');
  report(&bus,&key,0,4,1);assert(q9_usb_getchar(&bus)==-1);
  q9_usb_keyboard_repeat(&bus,&key,499);assert(q9_usb_getchar(&bus)==-1);

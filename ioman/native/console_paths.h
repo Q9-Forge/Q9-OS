@@ -46,6 +46,10 @@ static Q9IOMAN_Status term_operate(void *ctx, Q9IOMAN_u16 path, Q9IOMAN_Operatio
     else if (op == Q9IOMAN_OP_SET_STATUS)
         n = console->binding->ops.setstat(console->manager_state, path, count, s->buffer, arg1);
     else return Q9IOMAN_E_UNSUPPORTED_OPERATION;
+    if (n >= 0 && (n & Q9A_IO_MORE)) {
+        s->retain_read = 1;
+        n &= ~Q9A_IO_MORE;
+    }
     if (n >= 0) result->transferred = (uint32_t)n;
     return status(s, n);
 }

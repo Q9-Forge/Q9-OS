@@ -56,17 +56,24 @@ def scf_options(config):
         if type(value) is not int or not 0 <= value <= 255: raise ValueError('invalid '+field)
         path[520+index] = value
     if not 1 <= path[520] <= 31 or path[521] > 31: raise ValueError('invalid EOR/EOF')
-    if any(opts.get(k, 0) for k in ('pd_pause', 'pd_insm', 'pd_tabch', 'pd_tabsiz')):
+    if any(opts.get(k, 0) for k in ('pd_pause', 'pd_tabch', 'pd_tabsiz')):
         raise ValueError('unsupported SCF option')
-    codes = {'delchrl': 6, 'deline': 10, 'endorec': 14, 'endofile': 15}
+    # Descriptor encodings follow the same public constants as SCF and tmode.
+    from pathlib import Path
+    import re
+    header = Path(__file__).resolve().parents[2]/'include/q9scf_fields.h'
+    codes = {name.lower(): int(value) for name, value in
+             re.findall(r'^#define Q9A_EDIT_([A-Z]+) (\d+)U$', header.read_text(), re.M)}
     for char, operation in opts.get('mapping', {}).items():
         char = int(char)
         if not 1 <= char <= 31 and char != 127: raise ValueError('invalid mapped character')
         index = 31 if char == 127 else char-1
+        if operation not in codes and operation not in ("ignore", "pass"):
+            raise ValueError("unknown editing function")
         kind, code = (0, 0) if operation == 'ignore' else (1, 0) if operation == 'pass' else (2, codes[operation])
         struct.pack_into('<HHIQ', path, 8+16*index, kind, code, 0, 0)
     eor_type, eor_code = struct.unpack_from('<HH', path, 8+16*(path[520]-1))
-    if (eor_type, eor_code) != (2, 14): raise ValueError('EOR must map to endorec')
+    if (eor_type, eor_code) != (2, codes['endorec']): raise ValueError('EOR must map to endorec')
     unit = bytearray(26)
     struct.pack_into('<H', unit, 0, len(unit)); unit[13] = 1; unit[14] = 8
     lu = config.get('logical_unit_options', {})

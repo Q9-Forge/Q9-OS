@@ -1072,6 +1072,12 @@ three additional firmware paths and the two SSH identity files. Use that
 receiver only in a trusted RAM session for initial provisioning. The normal
 receiver cannot install the keys. No receiver accepts a PMK upload.
 
+For a Pi 400 with a saved profile and no later startup commands that need
+the network, end the root `/dd/startup` script with `wifijoin auto &`
+and a carriage return. SysGo can then start the interactive shell while
+the radio joins. Wait for a successful `ping` before using the network.
+Keep the join in the foreground when a subsequent command needs the link.
+
 With a unique ECDSA P-256 host key in `/dd/SYS/sshhost.der`, one authorized
 client public key blob in `/dd/SYS/sshuser.bin`, and the corresponding host
 public key pinned on the Mac, append these two CR-terminated lines to the

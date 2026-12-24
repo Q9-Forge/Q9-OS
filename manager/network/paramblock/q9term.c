@@ -1,5 +1,6 @@
 /* Foreground, single-pairing lab server. Only the paired Mac may connect.
  * No shell is forked until a complete authenticated OPEN arrives. */
+#include "q9help.h"
 #include "q9socket.h"
 #include "q9pty.h"
 #include "q9query.h"
@@ -109,6 +110,10 @@ static void finish(struct session *s)
 }
 int32_t q9_main(void *state,const Q9X_ForkParam *fp)
 {
+    if (fp && q9_help_requested(fp->params, fp->param_size)) {
+        q9_putln(1, "Usage: q9term");
+        return 0;
+    }
     (void)state;(void)fp;
     int listener=q9_socket(Q9_SOCK_STREAM);
     if(listener<0) return -listener;

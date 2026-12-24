@@ -23,8 +23,9 @@ static int wait_link(const struct q9_pi_pcie_ops *o)
 }
 int q9_pi_pcie_start(const struct q9_pi_pcie_ops *o)
 {
-    o->report(o->ctx,"PCIe initial status",rd(o,0x4068));
-    /* Reset the endpoint and bridge, then release the bridge and SerDes. */
+    /* Reset before reading link status. A pre-reset read of 0x4068 stalled
+     * a Pi 400 for 10.8 seconds even with diagnostic output disabled.
+     * wait_link checks the status after the bridge and SerDes are ready. */
     bits(o,0x9210,0,3); o->delay(o->ctx,1);
     bits(o,0x9210,2,0); bits(o,0x4204,0x08000000,0);
     o->delay(o->ctx,1);

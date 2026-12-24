@@ -1,5 +1,6 @@
 // WINMAN with VGA mode 3 fallback and translated set-1 keyboard, including firmware USB legacy input.
 #include "q9scfdrv.h"
+#include "../../../include/q9keys.h"
 #include "q9io_abi.h"
 #include "q9x86_svcnum.h"
 #include "q9k_osglob.h"
@@ -18,7 +19,7 @@ static struct {
 enum { COLS = 80, ROWS = 25, CELLS = COLS * ROWS };
 typedef struct {
     unsigned pos, gp_header, gp_bytes, key_tail;
-    uint8_t shift, ctrl, alt, caps, caps_down, extended, pause, pending, wrap, after_cr;
+    uint8_t shift, ctrl, alt, caps, caps_down, num, num_down, extended, pause, pending, wrap, after_cr;
 } Console;
 static Console keyboard;
 static struct q9a_driver_instance usb;
@@ -169,15 +170,11 @@ static unsigned decode(Console *s, uint8_t byte)
     } else if (extended) {
         if (!up && screen.pixels && s->ctrl && key == 0x4d) return WM_NEXT;
         if (!up && screen.pixels && s->ctrl && key == 0x4b) return WM_PREVIOUS;
-        if (!up && (key == 0x48 || key == 0x50 || key == 0x4d || key == 0x4b)) {
-            /* Same CSI arrow sequences as the USB HID keyboard. */
-            unsigned direction = key == 0x48 ? 'A' : key == 0x50 ? 'B' : key == 0x4d ? 'C' : 'D';
-            s->key_tail = '[' | (direction << 8);
-            return 27;
-        }
         if (!up && key == 0x1c) return '\r';
         if (!up && key == 0x35) return '/';
-        if (!up && key == 0x53) return '\b';
+    } else if (key == 0x45) {
+        if (!up && !s->num_down) s->num ^= 1;
+        s->num_down = !up;
     } else if (!up && screen.pixels && key >= 0x3b && key <= 0x44) {
         return WM_F1 + key - 0x3b;
     } else if (key == 0x2a || key == 0x36) {
@@ -194,6 +191,12 @@ static unsigned decode(Console *s, uint8_t byte)
             upper ^= s->caps;
         }
         return upper ? shifted[key] : c;
+    }
+    if (!up && key >= 0x47 && key <= 0x53) {
+        static const unsigned char keypad[] = {95,96,97,86,92,93,94,87,89,90,91,98,99};
+        unsigned bytes = q9_keyboard_bytes(keypad[key-0x47], !extended && (s->num ^ !!s->shift));
+        s->key_tail = bytes >> 8;
+        return bytes & 255;
     }
     return 0;
 }

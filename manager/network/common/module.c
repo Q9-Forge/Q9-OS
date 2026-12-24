@@ -135,6 +135,11 @@ static int stream_request(struct q9_net_job *job)
     return -Q9_ERR_NOTRDY;
 }
 
+int netip_begin(struct q9_net_link *link)
+{
+    return q9_net_begin(&net,link->dev,link->millis);
+}
+
 int netip_entry(void *private,unsigned abi,struct q9_net_link *link,struct q9_net_job *job)
 {
     (void)private;
@@ -151,7 +156,15 @@ int netip_entry(void *private,unsigned abi,struct q9_net_link *link,struct q9_ne
         link->prefix=net.iface.prefix;
         return 0;
     }
+    if(net.phase==DISCOVER || net.phase==REQUEST) {
+        q9_net_step(&net);
+        return net.phase==OFFLINE ? Q9_PING_OFFLINE : Q9_PING_PENDING;
+    }
     if(job && job->ticket) {
+        if(job->op==NET_STATS || job->op==NET_IFINFO || job->op==NET_TCP_STATS) {
+            job->ticket=0;
+            return stream_request(job)<0 ? Q9_PING_TIMEOUT : Q9_PING_DONE;
+        }
         if(net.opening || q9_udp_sending(&net)) {
             q9_net_step(&net);
             return net.phase==OFFLINE?Q9_PING_OFFLINE:Q9_PING_PENDING;
