@@ -16,22 +16,25 @@ static inline int line_key(uint8_t *escape, int c)
 {
     unsigned prev = *escape;
     *escape = 0;
-    if (!prev && c != 27) return c;
+    /* Return key index plus one. Consume unsupported CSI parameters so
+     * Page Up, Page Down and modified arrows never insert literal tails. */
     if (c == 27) *escape = 27;
     else if (prev == 27 && (c == '[' || c == 'O')) *escape = '[';
     else if (prev == '[') {
-        if (c >= '1' && c <= '6') *escape = c;
-        if (c == 'A') return 16;
-        if (c == 'B') return 14;
-        if (c == 'C') return 6;
-        if (c == 'D') return 2;
-        if (c == 'H') return 1;
-        if (c == 'F') return 5;
+        if (c >= '0' && c <= '9') *escape = c;
+        else if (c == 'A') return Q9_UP+1;
+        else if (c == 'B') return Q9_DOWN+1;
+        else if (c == 'C') return Q9_RIGHT+1;
+        else if (c == 'D') return Q9_LEFT+1;
+        else if (c == 'H') return Q9_HOME+1;
+        else if (c == 'F') return Q9_END+1;
+        else if (c >= 32 && c < 64) *escape = '?';
     } else if (c == '~') {
-        if (prev == '1') return 1;
-        if (prev == '4') return 5;
-        if (prev == '3') return 256;
-    }
+        if (prev == '1' || prev == '7') return Q9_HOME+1;
+        if (prev == '4' || prev == '8') return Q9_END+1;
+        if (prev == '2') return Q9_INSERT+1;
+        if (prev == '3') return Q9_DELETE+1;
+    } else if (prev != 27 && c >= 32 && c < 64) *escape = '?';
     return 0;
 }
 
@@ -48,14 +51,13 @@ static inline int line_input(void *ctx, int (*next)(void *,enum scf_action *),
         if (*escape || (c == 27 && action != SCF_EOF)) {
             int key = line_key(escape,c);
             if (!key) continue;
-            c = key;
-            switch (key) {
-            case 16: case 14: action = SCF_IGNORE; break;
-            case 1: action = SCF_HOME; break;
-            case 5: action = SCF_LAST; break;
-            case 2: action = SCF_LEFT; break;
-            case 6: action = SCF_RIGHT; break;
-            default: action = SCF_UNDER; break;
+            unsigned op = q9_nav_action(s->nav,key-1);
+            if (op == Q9_NAV_PREV || op == Q9_NAV_NEXT) {
+                c = op == Q9_NAV_PREV ? 16 : 14;
+                action = SCF_IGNORE;
+            } else {
+                c = 0;
+                action = (enum scf_action)op;
             }
         }
         if (c < 32 && (r->breaks & (1U<<c)) &&

@@ -66,5 +66,16 @@ while output continues. Completion of the line, cancellation, close or exit
 releases ownership. Native IOMan tracks the caller on the system path.
 Parameter-block IOMan uses the device input lock.
 
+The USB and PC keyboard drivers translate navigation and keypad keys
+through `include/q9keys.h`. The shell accepts CSI and SS3 navigation
+sequences on local and remote paths. For example, `tmode home=moveend`
+rebinds Home and `tmode home=default` restores it. Byte 127 is separate
+from the forward Delete sequence (CSI 3 ~).
+
+The eight shell bindings occupy the four padding bytes before `pd_inmap`
+in the 560-byte path options record. Each nibble contains the action plus
+one, or zero for the default. The low nibble holds the even-numbered key.
+The key order and defaults are defined in `include/q9scf_fields.h`.
+
 Run `sh manager/tests/run_shared_io_tests.sh` for host tests and
 `python3 kernel/ports/arm64/tests/sysgo_test.py` for competing shells.

@@ -22,6 +22,7 @@ struct scf_stream {
     uint32_t *column;
     unsigned *cursor;
     uint8_t *insert;
+    const uint8_t *nav;
     void *context;
     unsigned (*emit)(void *, uint8_t);
 };

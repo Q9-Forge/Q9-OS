@@ -38,7 +38,7 @@ static struct scf_stream scf_stream_for(struct q9a_scf_path_options *o, void *ou
     return (struct scf_stream){
         .eor = o->pd_eorch, .upper = o->pd_case, .auto_lf = o->pd_alf, .nulls = o->pd_nulls,
         .echo = o->pd_echo && emit, .backspace = o->pd_bspch, .erase = o->pd_backsp,
-        .erase_line = o->pd_delete, .bell = o->pd_bellch, .column = &o->pd_col, .insert = &o->pd_insm,
+        .erase_line = o->pd_delete, .bell = o->pd_bellch, .column = &o->pd_col, .insert = &o->pd_insm, .nav = o->pd_nav,
         .context = out, .emit = emit
     };
 }

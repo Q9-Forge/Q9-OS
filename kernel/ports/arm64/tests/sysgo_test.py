@@ -92,9 +92,17 @@ try:
     assert b'\x1b[K' not in log[start:] and log[start:].count(b'q9$ ') == 1, bytes(log[start:])
     start = send(b'tmode\r')
     expect(b'0x02=MOVELEFT',start)
+    expect(b'home=MOVEBEG',start)
+    expect(b'insert=INSRTMODE delete=DELCHRU',start)
     expect(b'0x1A=MOVEBEG', start)
     expect(b'q9$ ',start)
     for option, keys, result in [
+            (b'home=moveend',b'echo abc\x1b[D\x1b[HZ',b'abcZ'),
+            (b'home=default',b'abc\x1bOHecho \x1bOFZ',b'abcZ'),
+            (b'delete=delchrl',b'echo abc\x1b[D\x1b[3~',b'ac'),
+            (b'delete=default',b'echo abc\x1b[D\x1b[3~',b'ab'),
+            (b'insm',b'echo ac\x1b[D\x1b[2~b\x1b[2~',b'ab'),
+            (b'insm',b'echo '+b'x'*166+b'\x1b[7~\x1b[8~\x1b[D\x1b[3~Z',b'x'*165+b'Z'),
             (b'noinsm',b'echo ac\x02b',b'ab'),
             (b'insm',b'echo ac\x02b',b'abc'),
             (b'moveleft=17',b'echo ac\x11b',b'abc'),

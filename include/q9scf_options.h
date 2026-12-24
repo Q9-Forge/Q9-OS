@@ -16,6 +16,8 @@ static inline int q9a_scf_options_valid(const struct q9a_scf_path_options *p, co
         (u->v_intr && u->v_intr == u->v_quit) || u->v_psch || u->v_xon ||
         u->v_xoff || u->v_baud || u->v_parity || u->v_stopbits != 1 || u->v_wordsize != 8 ||
         u->v_rtsstate || u->v_dcdstate) return 0;
+    for (unsigned i = 0; i < Q9_NAV_COUNT; ++i)
+        if (q9_nav_action(p->pd_nav,i) == 11) return 0;
     for (unsigned int i = 0; i < 9; i++) if (u->v_reserved[i]) return 0;
     for (unsigned int i = 0; i < 32; i++) {
         const struct q9a_inmap *m = &p->pd_inmap[i];

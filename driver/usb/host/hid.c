@@ -1,5 +1,6 @@
 /* USB HID boot keyboard (US layout) and mouse report translation. */
 #include "usb.h"
+#include "../../../include/q9keys.h"
 #include "../../video/winman/window.h"
 static void emit(struct q9_usb_bus *s,unsigned c)
 {
@@ -22,7 +23,7 @@ static void key(struct q9_usb_bus *s,struct q9_usb_keyboard *k,unsigned int code
   c=(unsigned char)(shift?upper[code-30]:normal[code-30]);
  } else {
   switch(code) {
-  case 40:case 88:c='\r';break;
+  case 40:c='\r';break;
   case 41:c=27;break;case 42:c=8;break;case 43:c='\t';break;
   case 44:if(ctrl) { emit(s,0);return; }c=' ';break;
   case 45:c=shift?'_':'-';break;case 46:c=shift?'+':'=';break;
@@ -30,10 +31,15 @@ static void key(struct q9_usb_bus *s,struct q9_usb_keyboard *k,unsigned int code
   case 49:c=ctrl?28:shift?'|':'\\';break;case 51:c=shift?':':';';break;
   case 52:c=shift?'"':'\'';break;case 53:c=shift?'~':'`';break;
   case 54:c=shift?'<':',';break;case 55:c=shift?'>':'.';break;
-  case 56:c=shift?'?':'/';break;case 76:c=127;break;
-  case 79:case 80:case 81:case 82:
-   emit(s,27);emit(s,'[');emit(s,code==79?'C':code==80?'D':code==81?'B':'A');return;
-  default:return;
+  case 56:c=shift?'?':'/';break;
+  default: {
+   unsigned bytes=q9_keyboard_bytes(code,!!(k->locks&1)^shift);
+   /* Never leave a partial escape sequence in a full keyboard queue. */
+   unsigned need=bytes>>24?4:bytes>>16?3:!!bytes;
+   if(need>(s->tail+Q9_USB_QUEUE-1-s->head)%Q9_USB_QUEUE) { s->dropped++;return; }
+   while(bytes) { emit(s,bytes&255);bytes>>=8; }
+   return;
+  }
   }
  }
  if(k->modifiers&0x44) emit(s,27);
