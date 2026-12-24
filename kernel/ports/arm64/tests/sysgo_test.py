@@ -85,6 +85,11 @@ try:
                          (b'ech\tcompleted\r', b'completed')]:
         start = send(keys)
         expect(b'\n' + result + b'\r\nq9$ ', start)
+    # Recall over a longer draft from mid-line. WinMan interprets ESC as
+    # a display command, so ANSI erase would move the hardware cursor.
+    start = send(b'echo much-longer-draft\x02\x1b[A' + b'\x1b[D'*9 + b'X\r')
+    expect(b'\nXcompleted\r\nq9$ ',start)
+    assert b'\x1b[K' not in log[start:] and log[start:].count(b'q9$ ') == 1, bytes(log[start:])
     start = send(b'tmode\r')
     expect(b'0x02=MOVELEFT',start)
     expect(b'0x1A=MOVEBEG', start)

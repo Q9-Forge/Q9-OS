@@ -1919,7 +1919,6 @@ static void hist_add(Q9SH_State *st, char *line)
     }
 }
 
-#ifndef Q9SH_Q9_RUNTIME
 // Keep the prompt and unchanged prefix in place. A CR can advance a
 // record-oriented console, and WinMan handles BS across soft wraps.
 static void edit_tail(char *line, long start, long length, long cursor, int erase)
@@ -1927,11 +1926,23 @@ static void edit_tail(char *line, long start, long length, long cursor, int eras
     char output[2 * LINE_MAX + 2];
     long i, n = 0;
     for (i = start; i < length; ++i) output[n++] = line[i];
-    if (erase) output[n++] = ' ';
+    for (i = 0; i < erase; ++i) output[n++] = ' ';
     for (i = length + erase; i > cursor; --i) output[n++] = '\b';
     if (n) q9_write(PATH_STDOUT, output, n);
 }
 
+static void replace_input(char *line, long length, long cursor, long old_length, long old_cursor)
+{
+    // Rewind from the actual insertion point, including a partially edited draft.
+    while (old_cursor > 0) {
+        long count = old_cursor > 16 ? 16 : old_cursor;
+        q9_write(PATH_STDOUT, "\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b", count);
+        old_cursor -= count;
+    }
+    edit_tail(line, 0, length, cursor, old_length > length ? old_length - length : 0);
+}
+
+#ifndef Q9SH_Q9_RUNTIME
 static void delete_at(char *line, long *length, long cursor)
 {
     long i;
@@ -1940,7 +1951,6 @@ static void delete_at(char *line, long *length, long cursor)
     edit_tail(line, cursor, *length, cursor, 1);
 }
 
-#endif
 static void redraw_line(char *prompt, char *buf, long length, long cursor)
 {
     long i;
@@ -1955,6 +1965,8 @@ static void redraw_line(char *prompt, char *buf, long length, long cursor)
         put(PATH_STDOUT, "\b");
     }
 }
+
+#endif
 
 static int tab_add_match(char matches[TAB_MAX_MATCHES][TAB_NAME_MAX], long *nmatch, char *name)
 {
@@ -2044,6 +2056,7 @@ static void complete_tab(Q9SH_State *st, char *prompt, char *buf, long *length, 
     long add;
     long is_cmd;
 
+    long old_length = *length, old_cursor = *cursor;
     wstart = *cursor;
     while (wstart > 0 && !is_space(buf[wstart - 1]) && buf[wstart - 1] != ';' &&
            buf[wstart - 1] != '|' && buf[wstart - 1] != '!' &&
@@ -2176,7 +2189,7 @@ static void complete_tab(Q9SH_State *st, char *prompt, char *buf, long *length, 
         }
         *length = *length + add;
         *cursor = pstart + mlen + (extra != 0 ? 1 : 0);
-        redraw_line(prompt, buf, *length, *cursor);
+        replace_input(buf, *length, *cursor, old_length, old_cursor);
         return;
     }
 
@@ -2202,7 +2215,7 @@ static void complete_tab(Q9SH_State *st, char *prompt, char *buf, long *length, 
             }
             *length = *length + add;
             *cursor = pstart + common;
-            redraw_line(prompt, buf, *length, *cursor);
+            replace_input(buf, *length, *cursor, old_length, old_cursor);
             return;
         }
     }
@@ -2216,7 +2229,8 @@ static void complete_tab(Q9SH_State *st, char *prompt, char *buf, long *length, 
         put(PATH_STDOUT, matches[i]);
     }
     put_cr(PATH_STDOUT);
-    redraw_line(prompt, buf, *length, *cursor);
+    put(PATH_STDOUT, prompt);
+    edit_tail(buf, 0, *length, *cursor, 0);
 }
 
 #ifndef Q9SH_Q9_RUNTIME
@@ -2358,8 +2372,9 @@ static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
                 if (pos == st->hist_count) copy(draft,edit->text,LINE_MAX);
                 pos += key == 16 ? -1 : 1;
                 copy(edit->text,pos == st->hist_count ? draft : hist_get(st,pos),LINE_MAX-1);
-                cursor = length = len(edit->text);
-                redraw_line(prompt,edit->text,length,cursor);
+                long recalled = len(edit->text);
+                replace_input(edit->text,recalled,recalled,length,cursor);
+                cursor = length = recalled;
             }
             edit->length = length;
             edit->cursor = cursor;
