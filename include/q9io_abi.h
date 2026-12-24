@@ -4,6 +4,15 @@
 #include <stdint.h>
 /* Sized, directional status payloads for native file managers. */
 #define Q9A_SS_BUFFERED(code) ((code)>=0x7300U && (code)<=0x73ffU)
+/* SCF input preset. Text is copied into the terminal, never borrowed.
+ * A selected control key returns the text with that key at the cursor.
+ * The caller can then replace the draft before continuing ReadLn. */
+#define Q9A_SS_PRELOAD 0x7325U
+struct q9_scf_preset {
+    uint32_t breaks;
+    uint8_t length, cursor;
+    char text[256];
+};
 #define Q9A_SS_SPACE 0x7320U
 #define Q9A_SS_SPACE_STEP 0x7324U /* Advance one bounded batch. Retry EAGAIN. */
 #define Q9A_SS_SPACE_CACHED 0x7323U /* Same result, EAGAIN if a scan is needed. */

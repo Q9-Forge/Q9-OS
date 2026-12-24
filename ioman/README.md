@@ -31,7 +31,10 @@ A parameter-block file manager can set `Q9_PD_DEVICE_READ` on open to
 queue Read and ReadLn on the device lock. Writes still take the path
 lock. A reader must save its caller ID before waiting because another
 operation may update the path during that wait. Process exit releases
-device locks as well as path locks.
+device locks as well as path locks. A manager may register an input
+status in `input_status` and return `Q9_FM_MORE` to retain the device
+lock between successful calls. Native character managers use the
+`Q9A_IO_MORE` result bit. These are internal to the I/O chain.
 
 ### Files in `ioman_68k/`
 

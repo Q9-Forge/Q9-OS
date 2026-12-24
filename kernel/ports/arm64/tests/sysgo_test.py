@@ -123,6 +123,10 @@ try:
     start=send(b'echo edit-ox\x08k\r')
     expect(b'edit-ok\r\n', start)
     expect(b'q9$ ', start)
+    start=send(b'ech\t')
+    time.sleep(0.15)
+    send(b'owned\r')
+    expect(b'\nowned\r\nq9$ ',start)
     # Slow input gives competing readers time to run between every character.
     for _ in range(6):
         start=len(log)

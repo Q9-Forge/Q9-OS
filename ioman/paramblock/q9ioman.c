@@ -36,7 +36,6 @@
 
 #include "../../include/q9errno.h"
 #include "q9ioman.h"
-#include "q9readln.h"
 #include "../core/paths.h"
 #include "q9io_abi.h"
 #include "q9k_osproc.h"
@@ -302,8 +301,7 @@ static void fill_records(uint8_t *records, const uint16_t *codes, uint32_t n, in
         q9_putle16(r, Q9X_SVCREC_EMAX,
               codes[i] == Q9_IO_GETPD ? Q9_IO_GETPD_REPORT :
               codes[i] == Q9_IO_GETDL ? Q9_IO_GETDL_REPORT :
-              codes[i] == Q9_IO_DUP ? Q9_IO_DUP_EDITION_DUP2 :
-              codes[i] == Q9_IO_READLN ? Q9_READLN_EDIT : Q9IOX_EDITION_MIN);
+              codes[i] == Q9_IO_DUP ? Q9_IO_DUP_EDITION_DUP2 : Q9IOX_EDITION_MIN);
     }
 }
 
@@ -694,17 +692,28 @@ static uint32_t path_call(Q9_PathCom *pd, uint32_t me, int sys, uint32_t index, 
     uint32_t error;
 
     Q9_Lock *lock = &pd->lock;
-    if ((pd->state & Q9_PD_DEVICE_READ) && pd->dev->lock_id &&
-        (index == Q9_FM_READ || index == Q9_FM_READLN))
-        lock = pd->dev->lock_id;
+    int input = (pd->state & Q9_PD_DEVICE_READ) && pd->dev->lock_id &&
+        (index == Q9_FM_READ || index == Q9_FM_READLN ||
+         (index == Q9_FM_SETSTAT && pd->input_status &&
+          q9_getle16(block,Q9_IO_SETSTAT_CODE) == pd->input_status));
+    if (input) lock = pd->dev->lock_id;
     if (me != 0U && lock->owner != me) {
         error = lock_acquire(lock);
         if (error != Q9_ERR_OK)
             return error;
         taken = 1;
     }
+    if (input && taken) pd->continued = 0;
     caller_state(pd, me, sys);
     error = q9iox_fm_call(pd->dev, index, block, pd);
+    if (input && error == Q9_FM_MORE) {
+        pd->continued = me != 0;
+        return Q9_ERR_OK;
+    }
+    if (input && pd->continued) {
+        pd->continued = 0;
+        taken = me != 0;
+    }
     if (taken)
         lock_release(lock);
     return error;
@@ -945,6 +954,10 @@ static uint32_t close_image(Q9IOX_State *st, Q9_PathCom *pd, uint32_t me, int sy
     int taken = 0;
     uint32_t error;
 
+    if (me && pd->continued && pd->dev->lock_id && pd->dev->lock_id->owner == me) {
+        pd->continued = 0;
+        lock_release(pd->dev->lock_id);
+    }
     /* An inherited reader can hold the path lock across a blocking
      * read. Dropping another reference must not wait for its input.
      * These count-only operations do not yield or change caller state. */

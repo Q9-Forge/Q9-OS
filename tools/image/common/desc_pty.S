@@ -3,7 +3,7 @@
     Q9X_MODHDR 0x0F,0,0x80,0,1,8224,0
 mod_entry:
     .long 0
-    .short Q9_PTY_UNIT,704
+    .short Q9_PTY_UNIT,960
 #ifdef Q9_PTY_MASTER
     .short 8,3
 #else

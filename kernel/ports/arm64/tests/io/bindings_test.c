@@ -1,7 +1,6 @@
 /* Execute packaged SCF, multiplexer and maintenance modules under IOMan.
  * Device names are deliberately unrelated to the Pi drivers. */
 #include "abi.h"
-#include "q9readln.h"
 #include "io.h"
 #include "descriptor_instance.h"
 #include "drivers/profile.h"
@@ -12,6 +11,7 @@ static unsigned char heap[6*1024*1024] __attribute__((aligned(4096)));
 static unsigned char control_data[4096] __attribute__((aligned(4096)));
 static size_t used, live;
 static unsigned starts[3],reads[3],writes[3],statuses,instances;
+static int injected;
 static uint64_t input_ceiling;
 static Q9X_ModuleInfo desc_info,scf_info,mux_info,control_info;
 #include "../../../../../driver/video/winman/window.h"
@@ -47,6 +47,7 @@ static int64_t fake(void *ctx,uint64_t op,uintptr_t a,uintptr_t b)
         frames++;return 0;
     }
     if(op==Q9D_READ && n==0 && event>=0) {int c=event;event=-1;return c;}
+    if(op==Q9D_READ && n==0 && injected) { int c=injected; injected=0; return c; }
     if(op==Q9D_READ) return reads[n]++? -1:n==0?'k':'u';
     if(op==Q9D_WRITE) {writes[n]++;return 0;}
     if(op==Q9D_STATUS) {statuses++;unsigned char *p=(void *)a;for(size_t i=0;i<b;i++) p[i]=0;return 0;}
@@ -183,22 +184,34 @@ int test(void)
     if(instances!=4 || input_ceiling!=0x40000000 || starts[0]!=1 || starts[1]!=1 || starts[2]!=1) return 4;
     unsigned char c=0;
     /* A pending ReadLn owns the device even across inherited paths. */
-    struct q9_line pending = {0};
+    unsigned char pending[16] = {0};
     if(io.fork(io_state,2,1,"/dd",1) ||
-       dispatch(Q9A_I_READLN,path,&pending,sizeof pending,Q9_READLN_EDIT)!=Q9A_IO_AGAIN) return 90;
-    if (pending.length!=1 || pending.text[0]!='k') return 93;
+       dispatch(Q9A_I_READLN,path,&pending,sizeof pending,0)!=Q9A_IO_AGAIN) return 90;
+    if (pending[0]!=0) return 93;
     unsigned prior_reads=reads[0];
     caller_pid=2;
     if(dispatch(Q9A_I_READ,path,&c,1,0)!=Q9A_IO_AGAIN ||
-       dispatch(Q9A_I_READLN,path,&pending,sizeof pending,Q9_READLN_EDIT)!=Q9A_IO_AGAIN ||
+       dispatch(Q9A_I_READLN,path,&pending,sizeof pending,0)!=Q9A_IO_AGAIN ||
        reads[0]!=prior_reads) return 91;
     int64_t other=dispatch(Q9A_I_OPEN,0,"/ttyx",0,3);
     if(other<0 || dispatch(Q9A_I_READ,other,&c,1,0)!=Q9A_IO_AGAIN ||
        reads[0]!=prior_reads || dispatch(Q9A_I_CLOSE,other,0,0,0)) return 94;
     io.cancel(io_state,1);
-    pending.length=pending.cursor=0;
-    if(dispatch(Q9A_I_READLN,path,&pending,sizeof pending,Q9_READLN_EDIT)!=Q9A_IO_AGAIN ||
+    if(dispatch(Q9A_I_READLN,path,&pending,sizeof pending,0)!=Q9A_IO_AGAIN ||
        reads[0]==prior_reads) return 92;
+    io.cancel(io_state,2);
+    /* Stop exactly at the completion boundary, before the next preset. */
+    struct q9_scf_preset preset = {.breaks=1U<<9,.length=2,.cursor=1,.text="ac"};
+    unsigned char partial_line[255];
+    if(dispatch(Q9A_I_SETSTT,path,&preset,sizeof preset,Q9A_SS_PRELOAD)) return 96;
+    injected=9;
+    if(dispatch(Q9A_I_READLN,path,partial_line,sizeof partial_line,0)!=3 ||
+       partial_line[0]!='a' || partial_line[1]!=9 || partial_line[2]!='c') return 97;
+    caller_pid=1;
+    prior_reads=reads[0];
+    if(dispatch(Q9A_I_READ,path,&c,1,0)!=Q9A_IO_AGAIN ||
+       dispatch(Q9A_I_SETSTT,path,&preset,sizeof preset,Q9A_SS_PRELOAD)!=-250 ||
+       reads[0]!=prior_reads) return 98;
     io.exit(io_state,2);
     caller_pid=1;
     if(writes[1]!=1) return 95;

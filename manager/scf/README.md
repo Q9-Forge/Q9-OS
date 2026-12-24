@@ -49,28 +49,22 @@ codes and custom string mappings are separate from the built-in actions.
 
 ## Interactive ReadLn
 
-The native and parameter-block ports use the same editor. Plain ReadLn
-retains its usual buffer and count. For interactive editing, pass a
-zero-initialized [q9_line](../../include/q9readln.h) to `q9_readedit`.
-This uses ReadLn edition 2 and installs the prompt signal handler for the
-duration of the call. Raw Read stays byte-oriented.
+Both ABIs use ordinary ReadLn with a byte buffer and count. Raw Read
+stays byte-oriented. The shell uses the optional Q9 SCF SetStat
+`Q9A_SS_PRELOAD` before ReadLn with a 255-byte buffer. SCF copies the
+printable draft, cursor and control-key mask from
+[`q9_scf_preset`](../../include/q9io_abi.h). A zero mask cancels the preset.
 
-SCF retains the device while waiting for input, including split escape
-sequences. Native SCF records the owning path and IOMan associates a
-pending path operation with its caller. On parameter-block ports SCF
-selects the device input queue on open. Output can continue during a read.
-Each reader releases ownership on return, cancellation or exit.
+A completed record includes its final CR. A selected Tab, Ctrl-P or Ctrl-N
+returns a short record with that key inserted at the cursor instead.
+The shell resolves completion and history locally and presets the revised
+draft. ANSI navigation works across split input packets. The path options
+still control keyboard signals.
 
-At the shell prompt Ctrl-P and Ctrl-N recall commands, and Tab requests completion.
-The caller supplies recent history in a 3,300-byte snapshot. SCF handles
-recall, draft restoration, insertion, deletion and cursor motion. Tab
-returns the current text and cursor with `complete` set. The caller can
-resolve names, update the text, length and cursor, then resume with a new
-ReadLn. This releases the queue during completion. Two shells sharing a
-terminal can still interleave prompts or take turns at that boundary.
-A normal completed record includes its final CR. Keyboard signals follow
-the path options, so the default Ctrl-E sends quit. Use End to move to
-the end of a line.
+SCF keeps the input queue across these short records. Other readers wait
+while output continues. Completion of the line, cancellation, close or exit
+releases ownership. Native IOMan tracks the caller on the system path.
+Parameter-block IOMan uses the device input lock.
 
 Run `sh manager/tests/run_shared_io_tests.sh` for host tests and
 `python3 kernel/ports/arm64/tests/sysgo_test.py` for competing shells.

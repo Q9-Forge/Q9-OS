@@ -5,6 +5,8 @@
 #include "q9io_abi.h"
 #define Q9A_IO_EOF (-211)
 #define Q9A_IO_ABI 23U
+/* Internal successful result with input ownership retained. */
+#define Q9A_IO_MORE 0x40000000
 #define Q9A_IO_AGAIN (-256)
 /* SCF keyboard events, translated to signals and EOS_BSIG by the kernel. */
 #define Q9A_IO_INTR (-257)

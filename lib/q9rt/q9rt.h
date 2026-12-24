@@ -77,8 +77,6 @@ int32_t q9_dup(uint32_t path);
 int32_t q9_read(uint32_t path, void *buf, uint32_t count);
 int32_t q9_ready(uint32_t path);
 int32_t q9_readkey(uint32_t path, void *buf, uint32_t count);
-struct q9_line;
-int32_t q9_readedit(uint32_t path, struct q9_line *line);
 int32_t q9_readprompt(uint32_t path, void *buf, uint32_t count);
 int32_t q9_readln(uint32_t path, void *buf, uint32_t count);
 int32_t q9_getcwd(char *buf, uint32_t size);

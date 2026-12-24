@@ -81,6 +81,7 @@ struct state {
     struct process_paths **processes;
     unsigned int process_capacity;
     uint32_t references[PATHS + 1];
+    int retain_read;
     uint32_t reader[PATHS + 1];
     void *buffer;
     int error, creating;

@@ -54,7 +54,6 @@
 
 #ifdef Q9SH_Q9_RUNTIME
 #include "../../lib/q9rt/q9rt.h"
-#include "../../include/q9readln.h"
 #include "../../include/q9io_abi.h"
 #include "../../include/q9scf_options.h"
 #include "../../kernel/core/module_format.h"
@@ -116,7 +115,7 @@ typedef struct {
      * workspace so ReadLn does not consume the small 32-bit user stack. */
 #ifdef Q9SH_Q9_RUNTIME
     union {
-        struct q9_line edit;
+        struct q9_scf_preset edit;
         char glob_buf[GLOB_MAX_MATCHES][TAB_NAME_MAX];
     };
 #else
@@ -2325,41 +2324,43 @@ static void term_resize(Q9SH_State *st, int verbose)
 }
 
 #ifdef Q9SH_Q9_RUNTIME
-/* A history snapshot belongs to the caller, never to the terminal.
- * Only Tab needs to leave SCF to consult commands and directories. */
+/* Only the shell knows the history ring and command search path. */
 static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
 {
-    struct q9_line *edit = &st->edit;
-    char prompt[PROMPT_OUT_MAX];
-    unsigned used = 0;
-    for (long i=st->hist_count; i>0; --i) {
-        char *record = hist_get(st,i-1);
-        unsigned n = len(record);
-        if (n >= Q9_LINE_SIZE-1 || used+n+1 >= sizeof(edit->history)) break;
-        edit->history[used++] = n;
-        for (unsigned j=0; j<n; ++j) edit->history[used++] = record[j];
-    }
-    edit->history[used] = 0;
+    struct q9_scf_preset *edit = &st->edit;
+    char prompt[PROMPT_OUT_MAX], draft[LINE_MAX];
     if (st->term_dsr_ok && !q9_ready(path)) term_resize(st,0);
     format_prompt(st,prompt,PROMPT_OUT_MAX);
     for (;;) {
+        long pos = st->hist_count;
+        edit->length = edit->cursor = 0;
+        edit->breaks = (1U<<9)|(1U<<14)|(1U<<16);
         put(PATH_STDOUT,prompt);
-        edit->length = edit->cursor = edit->recall = edit->escape = edit->complete = 0;
         for (;;) {
-            long n = q9_readedit(path,edit);
+            long status = q9_setstat(path,Q9A_SS_PRELOAD,edit);
+            if (status == -Q9_ERR_DEVBSY) { q9_sleep(1); continue; }
+            if (status && status != -Q9_ERR_UNKSVC) return status;
+            long n = q9_readprompt(path,line,max);
             if (n == -Q9_ERR_USIGP) {
                 put(PATH_STDOUT,"^C");
                 put_cr(PATH_STDOUT);
                 break;
             }
-            if (n <= 0) return n;
-            if (!edit->complete) {
-                if (n > max) return -Q9_ERR_PARAM;
-                for (long i=0; i<n; ++i) line[i] = edit->text[i];
-                return n;
+            if (status || n <= 0 || line[n-1] == 13) return n;
+            long cursor = 0, length = n-1;
+            while (cursor < n && line[cursor]!=9 && line[cursor]!=14 && line[cursor]!=16) ++cursor;
+            if (cursor == n) return n;
+            int key = line[cursor];
+            for (long i=0; i<length; ++i) edit->text[i]=line[i+(i>=cursor)];
+            edit->text[length]=0;
+            if (key == 9) complete_tab(st,prompt,edit->text,&length,&cursor);
+            else if ((key == 16 && pos > 0) || (key == 14 && pos < st->hist_count)) {
+                if (pos == st->hist_count) copy(draft,edit->text,LINE_MAX);
+                pos += key == 16 ? -1 : 1;
+                copy(edit->text,pos == st->hist_count ? draft : hist_get(st,pos),LINE_MAX-1);
+                cursor = length = len(edit->text);
+                redraw_line(prompt,edit->text,length,cursor);
             }
-            long length = edit->length, cursor = edit->cursor;
-            complete_tab(st,prompt,edit->text,&length,&cursor);
             edit->length = length;
             edit->cursor = cursor;
         }

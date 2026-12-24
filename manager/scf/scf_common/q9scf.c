@@ -140,7 +140,7 @@ static uint32_t scf_detach(Q9_DevList *dev)
 static uint32_t scf_open(Q9SCFX_PathDesc *pd)
 {
     const Q9_ModuleHeader *m = pd->com.dev->desc_module;
-    if (!m || pd->com.dev->pd_size < sizeof(*pd) || m->exec > m->size ||
+    if (!m || pd->com.dev->pd_size < offsetof(Q9SCFX_PathDesc,preset) || m->exec > m->size ||
         m->size - m->exec < sizeof(Q9_DevDesc) + sizeof(pd->options) + sizeof(pd->unit))
         return Q9_ERR_PARAM;
     const uint8_t *data = (const uint8_t *)m + m->exec + sizeof(Q9_DevDesc);
@@ -148,6 +148,7 @@ static uint32_t scf_open(Q9SCFX_PathDesc *pd)
     copy(&pd->unit, data + sizeof(pd->options), sizeof(pd->unit));
     if (!q9a_scf_options_valid(&pd->options, &pd->unit)) return Q9_ERR_PARAM;
     scf_open_options(&pd->options, &pd->options, &pd->unit);
+    if (pd->com.dev->pd_size >= sizeof(*pd)) pd->com.input_status = Q9A_SS_PRELOAD;
     pd->com.state |= Q9_PD_LAST_CLOSE | Q9_PD_DEVICE_READ;
     pd->skip_lf = 0;
     return Q9_ERR_OK;
@@ -190,16 +191,21 @@ static uint32_t scf_read(uint8_t *block, Q9SCFX_PathDesc *pd, int line)
     struct scf_stream stream = scf_stream_for(&pd->options,dev,drv->write_byte ? emit_byte : 0);
     struct scf_source source = {pd,drv};
     int result;
-    if (line && q9_getle16(block,Q9_PB_EDITION) == Q9_READLN_EDIT &&
-        want == sizeof(struct q9_line)) {
+    if (pd->com.input_status && pd->com.continued && pd->preset.breaks) {
+        uint8_t escape = 0;
+        int more = 0;
+        if (!line || want < 255) return Q9_ERR_PARAM;
         do {
-            result = line_input(&source,input_byte,&stream,&pd->skip_lf,(void *)buf);
+            result = line_input(&source,input_byte,&stream,&pd->skip_lf,&pd->preset,&escape,&more);
             if (result == Q9_SCFDRV_EOF) result = -Q9_ERR_EOF;
             if (result != Q9_SCFDRV_AGAIN) break;
             if (sleep_tick()) { result = -Q9_ERR_USIGP; break; }
         } while (1);
+        pd->preset.breaks = 0;
+        if (result > 0) copy(buf,pd->preset.text,result);
         q9_putle32(block,Q9_IO_READ_COUNT,result > 0 ? result : 0);
         if (scf_signal(result)) return interrupt_reader(pd,reader,scf_signal(result));
+        if (more) return Q9_FM_MORE;
         return result < 0 ? (uint32_t)-result : Q9_ERR_OK;
     }
     unsigned cursor = 0;
@@ -314,11 +320,18 @@ static uint32_t scf_getstat(uint8_t *block, Q9SCFX_PathDesc *pd)
 //-------------------------------------------------------------------------------------------------
 static uint32_t scf_setstat(uint8_t *block, Q9SCFX_PathDesc *pd)
 {
-    if (pd->com.dev->lock_id && pd->com.dev->lock_id->owner)
-        return Q9_ERR_DEVBSY;
     uint16_t code = q9_getle16(block, Q9_IO_SETSTAT_CODE);
     const uint8_t *param = (const uint8_t *)(uintptr_t)q9_getle32(block, Q9_IO_SETSTAT_PARAM);
 
+    if (code == Q9A_SS_PRELOAD) {
+        if (!pd->com.input_status) return Q9_ERR_UNKSVC;
+        if (!(pd->com.mode & MODE_READ)) return Q9_ERR_BMODE;
+        if (!valid_preset((const void *)param)) return Q9_ERR_PARAM;
+        copy(&pd->preset,param,sizeof(pd->preset));
+        return pd->preset.breaks ? Q9_FM_MORE : Q9_ERR_OK;
+    }
+    if (pd->com.dev->lock_id && pd->com.dev->lock_id->owner)
+        return Q9_ERR_DEVBSY;
     if (code == Q9A_SS_SCFOPT)
         return param ? -scf_set_options(&pd->options,&pd->unit,param) : Q9_ERR_PARAM;
     if (code == SS_OPT) {
@@ -384,12 +397,13 @@ uint32_t q9scfx_dispatch(Q9SCFX_State *st, uint32_t index, uint8_t *block, void 
         /* The current process owns the request. Validate the entire option
          * record before copying any bytes, including the legacy SS.Opt form. */
         uint16_t code = q9_getle16(block,Q9_IO_GETSTAT_CODE);
-        if (code == SS_OPT || code == Q9A_SS_SCFOPT || code == Q9A_SS_WSIZE) {
+        if (code == Q9A_SS_PRELOAD || code == SS_OPT || code == Q9A_SS_SCFOPT || code == Q9A_SS_WSIZE) {
             uint8_t check[Q9X_PB_MAXSIZE] = {0};
             q9_putle16(check,Q9_PB_CODE,Q9_SVC_CHKMEM);
             q9_putle16(check,Q9_PB_EDITION,1);
             q9_putle32(check,Q9_PB_PARAM_SIZE,sizeof(check));
-            q9_putle32(check,Q9X_CHKMEM_SIZE,code == SS_OPT ? OPT_BLOCK_LEN :
+            q9_putle32(check,Q9X_CHKMEM_SIZE,code == Q9A_SS_PRELOAD ? sizeof(struct q9_scf_preset) :
+                       code == SS_OPT ? OPT_BLOCK_LEN :
                        code == Q9A_SS_WSIZE ? 4U : sizeof(struct q9a_scf_path_options));
             q9_putle16(check,Q9X_CHKMEM_MODE,index == Q9_FM_GETSTAT ? 3 : 1);
             q9_putle32(check,Q9X_CHKMEM_ADDR,q9_getle32(block,Q9_IO_GETSTAT_PARAM));
