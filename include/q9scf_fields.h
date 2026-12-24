@@ -6,8 +6,20 @@
 #define Q9A_MAP_IGNORE 0U
 #define Q9A_MAP_PASS 1U
 #define Q9A_MAP_EDIT 2U
+/* OS-9 SCF control-character mapping table. 11 and 13 are reserved.
+ * Use the tmode spelling for public names. */
+#define Q9A_EDIT_MOVELEFT 0U
+#define Q9A_EDIT_MOVERIGHT 1U
+#define Q9A_EDIT_MOVEBEG 2U
+#define Q9A_EDIT_MOVEEND 3U
+#define Q9A_EDIT_REPRINT 4U
+#define Q9A_EDIT_TRUNCATE 5U
 #define Q9A_EDIT_DELCHRL 6U
+#define Q9A_EDIT_DELCHRU 7U
+#define Q9A_EDIT_DELWRDL 8U
+#define Q9A_EDIT_DELWRDR 9U
 #define Q9A_EDIT_DELINE 10U
+#define Q9A_EDIT_INSRTMODE 12U
 #define Q9A_EDIT_ENDOREC 14U
 #define Q9A_EDIT_ENDOFILE 15U
 struct q9a_inmap { uint16_t type, func_code; uint32_t size; uint64_t string; };

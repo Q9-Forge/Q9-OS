@@ -18,6 +18,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9rt.h"
+#include "q9readln.h"
 #include "q9iosvc_32.h"
 #include "q9k_svcnum.h"
 #include "q9k_module.h"
@@ -180,6 +181,20 @@ int32_t q9_readkey(uint32_t path, void *buf, uint32_t count)
 {
     prompt_handler(1);
     int32_t n = q9_read(path,buf,count);
+    prompt_handler(0);
+    return n;
+}
+
+int32_t q9_readedit(uint32_t path, struct q9_line *line)
+{
+    prompt_handler(1);
+    uint8_t b[32];
+    pb_init(b,sizeof(b),Q9_IO_READLN,Q9_READLN_EDIT,Q9_IO_READLN_SIZE);
+    q9_putle32(b,Q9_IO_READLN_PATH,path);
+    q9_putle32(b,Q9_IO_READLN_BUFFER,(uintptr_t)line);
+    q9_putle32(b,Q9_IO_READLN_COUNT,sizeof(*line));
+    uint32_t err = q9rt_syscall(b);
+    int32_t n = err ? -(int32_t)err : (int32_t)q9_getle32(b,Q9_IO_READLN_COUNT);
     prompt_handler(0);
     return n;
 }

@@ -32,9 +32,10 @@ static Q9IOMAN_Status term_operate(void *ctx, Q9IOMAN_u16 path, Q9IOMAN_Operatio
 {
     struct console_device *console=ctx;
     struct state *s=console->owner; int n;
-    (void)arg2;
+
     if (op == Q9IOMAN_OP_READ || op == Q9IOMAN_OP_READ_LINE)
-        n = console->binding->ops.read(console->manager_state, path, s->buffer, count, op == Q9IOMAN_OP_READ_LINE);
+        n = console->binding->ops.read(console->manager_state, path, s->buffer, count,
+            op == Q9IOMAN_OP_READ_LINE ? (arg2 && arg2 <= 65535 ? (int)arg2 : 1) : 0);
     else if (op == Q9IOMAN_OP_WRITE || op == Q9IOMAN_OP_WRITE_LINE)
         n = console->binding->ops.write(console->manager_state, path, s->buffer, count, op == Q9IOMAN_OP_WRITE_LINE);
     else if (op==Q9IOMAN_OP_GET_STATUS && (count==Q9A_SS_WSIZE || count==Q9A_SS_READY)) {

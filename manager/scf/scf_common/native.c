@@ -2,8 +2,9 @@
 #include "../../../include/q9errno.h"
 #include "../../../include/q9scf_native.h"
 #include "terminal.h"
+#include "line.h"
 #include "../../../include/q9io_abi.h"
-struct path { unsigned int open, length, mode; unsigned char line[256]; struct q9a_scf_path_options options; };
+struct path { unsigned int open, length, mode, cursor; unsigned char line[256]; struct q9a_scf_path_options options; };
 struct state {
     struct q9a_char_ops driver;
     struct q9a_scf_path_options defaults;
@@ -76,9 +77,20 @@ static int read_path(void *ctx, unsigned int path, void *buffer, unsigned int co
     unsigned char *out = buffer;
     if (s->redraw[path]) {
         s->redraw[path] = 0;
-        if (line && o->pd_echo) for (unsigned int i=0;i<p->length;i++) byte(s,p->line[i]);
+        if (line && o->pd_echo) {
+            for (unsigned i=0;i<p->length;i++) byte(s,p->line[i]);
+            for (unsigned i=p->length;i>p->cursor;i--) byte(s,o->pd_bspch);
+        }
     }
     struct scf_source source = {s,p};
+    if (line == Q9_READLN_EDIT && count == sizeof(struct q9_line)) {
+        struct output sink = {s,0,0};
+        struct scf_stream stream = scf_stream_for(o,&sink,emit_byte);
+        s->reader = path+1;
+        int n = line_input(&source,input_byte,&stream,&s->skip_lf,buffer);
+        if (n != Q9A_IO_AGAIN) s->reader = 0;
+        return n;
+    }
     if (!line) {
         unsigned n = 0;
         int result = scf_input(&source,input_byte,0,0,out,&n,count,count,0);
@@ -87,6 +99,8 @@ static int read_path(void *ctx, unsigned int path, void *buffer, unsigned int co
     if (p->length >= count || (p->length && p->line[p->length-1] == o->pd_eorch)) { s->reader=0; return deliver(p, out, count); }
     struct output sink = {s,0,0};
     struct scf_stream stream = scf_stream_for(o,&sink,emit_byte);
+    if (!p->length) p->cursor = 0;
+    stream.cursor = &p->cursor;
     s->reader=path+1;
     int result = scf_input(&source,input_byte,&stream,&s->skip_lf,p->line,
                            &p->length,sizeof(p->line),count,1);

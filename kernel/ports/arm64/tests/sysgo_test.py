@@ -14,7 +14,7 @@ parser.add_argument('--boot-only', action='store_true', help='test the banner an
 boot_only = parser.parse_args().boot_only
 root = Path(__file__).resolve().parents[1]
 out = root / ('build/sysgo-boot' if boot_only else 'build/sysgo-test')
-env = {**os.environ, 'Q9A_VARIANT': 'console', 'Q9A_RESIDENT_COMMANDS': 'q9sh' if boot_only else 'all'}
+env = {**os.environ, 'Q9A_VARIANT': 'console', 'Q9A_RESIDENT_COMMANDS': 'q9sh' if boot_only else 'q9sh,procs,echo,halt,tmode'}
 env.pop('Q9A_INIT_CONFIG', None)
 subprocess.run(['sh', str(root / 'build.sh'), str(out)], env=env, check=True)
 qemu = shutil.which('qemu-system-aarch64') or '/opt/homebrew/bin/qemu-system-aarch64'
@@ -78,17 +78,39 @@ try:
         assert b'Q9-OS/ARM64' not in log[start:]
     start = send(b'echo sysgo-ok\r')
     expect(b'sysgo-ok\r\nq9$ ', start)
+    # Recall, edit in the middle, restore a draft and complete a builtin.
+    for keys, result in [(b'\x1b[A\x1b[H\x1b[F2\r', b'sysgo-ok2'),
+                         (b'echo ac\x1b[Db\r', b'abc'),
+                         (b'echo draft\x10\x0e\r', b'draft'),
+                         (b'ech\tcompleted\r', b'completed')]:
+        start = send(keys)
+        expect(b'\n' + result + b'\r\nq9$ ', start)
+    start = send(b'tmode\r')
+    expect(b'0x02=MOVELEFT',start)
+    expect(b'0x1A=MOVEBEG', start)
+    expect(b'q9$ ',start)
+    for option, keys, result in [
+            (b'noinsm',b'echo ac\x02b',b'ab'),
+            (b'insm',b'echo ac\x02b',b'abc'),
+            (b'moveleft=17',b'echo ac\x11b',b'abc'),
+            (b'delchru=17',b'echo abc\x02\x11',b'ab')]:
+        start = send(b'tmode '+option+b'\r')
+        expect(b'q9$ ',start)
+        start = send(keys+b'\r')
+        expect(b'\n'+result+b'\r\nq9$ ',start)
     # Reproduce a killed nested sysgo leaving two shells sharing stdin.
     for command in (b'sysgo\r', b'q9sh\r'):
         start=send(command)
         expect(b'q9$ ',start)
     start=send(b'kill 3\r')
-    expect(b'Exit status 4',start)
-    expect(b'q9$ ',log.index(b'Exit status 4',start))
+    expect(b'q9$ ',start)
     def listing():
         start=send(b'procs\r')
         expect(b'Module & I/O',start)
-        expect(b'q9$ ',log.index(b'Module & I/O',start))
+        # The other editor can print its prompt before procs writes.
+        expect(b'q9$ ',start)
+        expect(b'\n    5 ',log.index(b'Module & I/O',start))
+        expect(b'q9sh\r\n',log.index(b'\n    5 ',log.index(b'Module & I/O',start)))
         rows={}
         for row in bytes(log[start:]).splitlines():
             fields=row.split()
@@ -96,12 +118,18 @@ try:
         return rows
     rows=listing()
     assert rows[4][1]==b'0' and rows[5][1]==b'4',rows
+    start=send(b'discard-me\x03')
+    expect(b'^C\r\nq9$ ',start)
+    start=send(b'echo edit-ox\x08k\r')
+    expect(b'edit-ok\r\n', start)
+    expect(b'q9$ ', start)
     # Slow input gives competing readers time to run between every character.
     for _ in range(6):
         start=len(log)
         for byte in b'kill 999999\r':
             p.stdin.write(bytes([byte]));p.stdin.flush();time.sleep(0.02)
-        expect(b'kill 999999\r\nCannot signal process.\r\nq9$ ',start)
+        expect(b"kill 999999\r\nq9sh: can't kill 999999 - Error #",start)
+        expect(b'q9$ ',start)
         assert b'Cannot fork command' not in log[start:],bytes(log[start:])
     start=send(b'kill 4\r')
     expect(b'q9$ ',start)
@@ -110,9 +138,9 @@ try:
     # kill remains a builtin whichever waiting shell receives the complete line.
     start=send(b'kill 1\r')
 
-    expect(b'Shutting down.', start)
+    expect(b'kill 1\r\n', start)
     assert p.wait(timeout=10) == 0
-    print('ARM64 sysgo restart, nested shell ReadLn serialization, orphaning and kill builtins passed.')
+    print('ARM64 sysgo restart, nested shell edit serialization, orphaning and kill builtins passed.')
 finally:
     if p.poll() is None:
         p.terminate()

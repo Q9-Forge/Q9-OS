@@ -3,6 +3,7 @@
 #include <programs/user.h>
 #include "q9scf_options.h"
 #include "q9rt.h"
+#include "q9readln.h"
 #include "perr.h"
 #include "q9sock.h"
 #include "q9wifi_profile.h"
@@ -57,6 +58,14 @@ int32_t q9_readkey(uint32_t path, void *buf, uint32_t count)
 {
     prompt_handler(1);
     int32_t n = q9_read(path,buf,count);
+    prompt_handler(0);
+    return n;
+}
+
+int32_t q9_readedit(uint32_t path, struct q9_line *line)
+{
+    prompt_handler(1);
+    int32_t n = (int32_t)call4(Q9A_I_READLN,path,(uintptr_t)line,sizeof(*line),Q9_READLN_EDIT).value;
     prompt_handler(0);
     return n;
 }

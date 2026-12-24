@@ -14,6 +14,8 @@
             }
         } else if (operation >= Q9A_I_READ && operation <= Q9A_I_WRITLN) {
             r.buffer = b; r.count = f->x[2];
+            /* Optional ReadLn edition travels with the pending request. */
+            if (operation == Q9A_I_READLN) r.argument = f->x[3];
             if (r.count > Q9A_MAX_IO || !user_range((void *)b, (size_t)r.count, operation == Q9A_I_READ || operation == Q9A_I_READLN)) {
                 f->x[0] = (uint64_t)-225; break;
             }

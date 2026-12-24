@@ -1,6 +1,7 @@
 /* Execute packaged SCF, multiplexer and maintenance modules under IOMan.
  * Device names are deliberately unrelated to the Pi drivers. */
 #include "abi.h"
+#include "q9readln.h"
 #include "io.h"
 #include "descriptor_instance.h"
 #include "drivers/profile.h"
@@ -140,10 +141,11 @@ static int unavailable(void *ctx,const char *name,unsigned type,uint64_t ceiling
 static int quiet(void *ctx,const struct q9a_driver_instance *keep,size_t count)
 { (void)ctx;(void)keep;(void)count;return 0; }
 static struct q9a_io_ops io;
+static unsigned caller_pid=1;
 static int64_t dispatch(unsigned code,uint64_t path,void *buffer,uint64_t count,uint64_t argument)
 {
     static unsigned token;
-    struct q9a_io_request r={.service=code,.pid=1,.path=path,.buffer=(uintptr_t)buffer,.count=count,.argument=argument,.token=++token};
+    struct q9a_io_request r={.service=code,.pid=caller_pid,.path=path,.buffer=(uintptr_t)buffer,.count=count,.argument=argument,.token=++token};
     return io.dispatch(io_state,&r);
 }
 static int report_matches(const char *name,unsigned active,unsigned selector,
@@ -180,7 +182,27 @@ int test(void)
     int64_t path=dispatch(Q9A_I_OPEN,0,"/ttyx",0,3);if(path<0) return 3;
     if(instances!=4 || input_ceiling!=0x40000000 || starts[0]!=1 || starts[1]!=1 || starts[2]!=1) return 4;
     unsigned char c=0;
-    if(dispatch(Q9A_I_READ,path,&c,1,0)!=1 || c!='k') return 5;
+    /* A pending ReadLn owns the device even across inherited paths. */
+    struct q9_line pending = {0};
+    if(io.fork(io_state,2,1,"/dd",1) ||
+       dispatch(Q9A_I_READLN,path,&pending,sizeof pending,Q9_READLN_EDIT)!=Q9A_IO_AGAIN) return 90;
+    if (pending.length!=1 || pending.text[0]!='k') return 93;
+    unsigned prior_reads=reads[0];
+    caller_pid=2;
+    if(dispatch(Q9A_I_READ,path,&c,1,0)!=Q9A_IO_AGAIN ||
+       dispatch(Q9A_I_READLN,path,&pending,sizeof pending,Q9_READLN_EDIT)!=Q9A_IO_AGAIN ||
+       reads[0]!=prior_reads) return 91;
+    int64_t other=dispatch(Q9A_I_OPEN,0,"/ttyx",0,3);
+    if(other<0 || dispatch(Q9A_I_READ,other,&c,1,0)!=Q9A_IO_AGAIN ||
+       reads[0]!=prior_reads || dispatch(Q9A_I_CLOSE,other,0,0,0)) return 94;
+    io.cancel(io_state,1);
+    pending.length=pending.cursor=0;
+    if(dispatch(Q9A_I_READLN,path,&pending,sizeof pending,Q9_READLN_EDIT)!=Q9A_IO_AGAIN ||
+       reads[0]==prior_reads) return 92;
+    io.exit(io_state,2);
+    caller_pid=1;
+    if(writes[1]!=1) return 95;
+    writes[1]=0;
     if(dispatch(Q9A_I_READ,path,&c,1,0)!=Q9A_IO_AGAIN || reads[2]) return 6;
     if(dispatch(Q9A_I_WRITE,path,"x",1,0)!=1 || writes[1]!=1 || writes[2]!=0) return 7;
     io.diagnostic(io_state,'d');if(writes[1]!=2 || writes[2]!=0) return 8;

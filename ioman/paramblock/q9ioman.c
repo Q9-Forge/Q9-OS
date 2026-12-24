@@ -36,6 +36,7 @@
 
 #include "../../include/q9errno.h"
 #include "q9ioman.h"
+#include "q9readln.h"
 #include "../core/paths.h"
 #include "q9io_abi.h"
 #include "q9k_osproc.h"
@@ -301,7 +302,8 @@ static void fill_records(uint8_t *records, const uint16_t *codes, uint32_t n, in
         q9_putle16(r, Q9X_SVCREC_EMAX,
               codes[i] == Q9_IO_GETPD ? Q9_IO_GETPD_REPORT :
               codes[i] == Q9_IO_GETDL ? Q9_IO_GETDL_REPORT :
-              codes[i] == Q9_IO_DUP ? Q9_IO_DUP_EDITION_DUP2 : Q9IOX_EDITION_MIN);
+              codes[i] == Q9_IO_DUP ? Q9_IO_DUP_EDITION_DUP2 :
+              codes[i] == Q9_IO_READLN ? Q9_READLN_EDIT : Q9IOX_EDITION_MIN);
     }
 }
 
@@ -691,8 +693,12 @@ static uint32_t path_call(Q9_PathCom *pd, uint32_t me, int sys, uint32_t index, 
     int taken = 0;
     uint32_t error;
 
-    if (me != 0U && pd->lock.owner != me) {
-        error = lock_acquire(&pd->lock);
+    Q9_Lock *lock = &pd->lock;
+    if ((pd->state & Q9_PD_DEVICE_READ) && pd->dev->lock_id &&
+        (index == Q9_FM_READ || index == Q9_FM_READLN))
+        lock = pd->dev->lock_id;
+    if (me != 0U && lock->owner != me) {
+        error = lock_acquire(lock);
         if (error != Q9_ERR_OK)
             return error;
         taken = 1;
@@ -700,7 +706,7 @@ static uint32_t path_call(Q9_PathCom *pd, uint32_t me, int sys, uint32_t index, 
     caller_state(pd, me, sys);
     error = q9iox_fm_call(pd->dev, index, block, pd);
     if (taken)
-        lock_release(&pd->lock);
+        lock_release(lock);
     return error;
 }
 
@@ -1555,6 +1561,9 @@ static uint32_t svc_ioexit(Q9IOX_State *st, uint8_t *block, uint8_t *proc)
         if (id != 0U && st->paths[i] != 0 && st->paths[i]->lock.owner == id)
             lock_release(&st->paths[i]->lock);
     }
+    /* A killed caller may have been sleeping inside a device operation. */
+    for (Q9_DevList *d = st->devices; id && d; d = d->next)
+        if (d->lock_id && d->lock_id->owner == id) lock_release(d->lock_id);
     if (slot == 0 || *slot == 0)
         return Q9_ERR_OK;
     for (i = 0U; i < local_count(*slot); ++i) {

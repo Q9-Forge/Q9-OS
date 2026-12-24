@@ -21,6 +21,7 @@
 #include "q9scf.h"
 #include "q9io_abi.h"
 #include "terminal.h"
+#include "line.h"
 #include "q9endian.h"
 #include "q9iosvc_32.h"
 #include "q9path_info.h"
@@ -147,7 +148,7 @@ static uint32_t scf_open(Q9SCFX_PathDesc *pd)
     copy(&pd->unit, data + sizeof(pd->options), sizeof(pd->unit));
     if (!q9a_scf_options_valid(&pd->options, &pd->unit)) return Q9_ERR_PARAM;
     scf_open_options(&pd->options, &pd->options, &pd->unit);
-    pd->com.state |= Q9_PD_LAST_CLOSE;
+    pd->com.state |= Q9_PD_LAST_CLOSE | Q9_PD_DEVICE_READ;
     pd->skip_lf = 0;
     return Q9_ERR_OK;
 }
@@ -163,15 +164,15 @@ static int input_byte(void *ctx, enum scf_action *action)
     return scf_character(&source->pd->options,c,action);
 }
 
-/* Q$Send defers delivery until IOMan has released the path lock. */
-static uint32_t interrupt_reader(Q9SCFX_PathDesc *pd, unsigned signal)
+/* Q$Send defers delivery until IOMan has released the input lock. */
+static uint32_t interrupt_reader(Q9SCFX_PathDesc *pd, unsigned reader, unsigned signal)
 {
     uint8_t b[Q9X_PB_MAXSIZE] = {0};
     pd->skip_lf = 0;
     q9_putle16(b,Q9_PB_CODE,Q9_SVC_SEND);
     q9_putle16(b,Q9_PB_EDITION,1);
     q9_putle32(b,Q9_PB_PARAM_SIZE,sizeof(b));
-    q9_putle32(b,Q9X_SEND_PROCID,pd->com.cur_process);
+    q9_putle32(b,Q9X_SEND_PROCID,reader);
     q9_putle32(b,Q9X_SEND_SIGNAL,signal);
     uint32_t error = q9scfx_kcall(b);
     return error ? error : Q9_ERR_USIGP;
@@ -182,12 +183,27 @@ static uint32_t scf_read(uint8_t *block, Q9SCFX_PathDesc *pd, int line)
     Q9_DevList *dev = pd->com.dev;
     Q9_ScfDrvDispatch *drv = drv_dispatch(dev);
     uint8_t *buf = (uint8_t *)(uintptr_t)q9_getle32(block,Q9_IO_READ_BUFFER);
+    unsigned reader = pd->com.cur_process;
     unsigned want = q9_getle32(block,Q9_IO_READ_COUNT), got = 0;
     if (!(pd->com.mode & MODE_READ)) return Q9_ERR_BMODE;
     if (!drv || !drv->read_byte) return Q9_ERR_UNKSVC;
     struct scf_stream stream = scf_stream_for(&pd->options,dev,drv->write_byte ? emit_byte : 0);
     struct scf_source source = {pd,drv};
     int result;
+    if (line && q9_getle16(block,Q9_PB_EDITION) == Q9_READLN_EDIT &&
+        want == sizeof(struct q9_line)) {
+        do {
+            result = line_input(&source,input_byte,&stream,&pd->skip_lf,(void *)buf);
+            if (result == Q9_SCFDRV_EOF) result = -Q9_ERR_EOF;
+            if (result != Q9_SCFDRV_AGAIN) break;
+            if (sleep_tick()) { result = -Q9_ERR_USIGP; break; }
+        } while (1);
+        q9_putle32(block,Q9_IO_READ_COUNT,result > 0 ? result : 0);
+        if (scf_signal(result)) return interrupt_reader(pd,reader,scf_signal(result));
+        return result < 0 ? (uint32_t)-result : Q9_ERR_OK;
+    }
+    unsigned cursor = 0;
+    stream.cursor = &cursor;
     while ((result = scf_input(&source,input_byte,line ? &stream : 0,&pd->skip_lf,
                                buf,&got,want,want,0)) == Q9_SCFDRV_AGAIN && (line || !got)) {
         if (sleep_tick()) {
@@ -197,7 +213,7 @@ static uint32_t scf_read(uint8_t *block, Q9SCFX_PathDesc *pd, int line)
     }
     unsigned signal = scf_signal(result);
     q9_putle32(block,Q9_IO_READ_COUNT,signal ? 0 : got);
-    if (signal) return interrupt_reader(pd,signal);
+    if (signal) return interrupt_reader(pd,reader,signal);
     return want && !got ? Q9_ERR_EOF : Q9_ERR_OK;
 }
 
@@ -298,6 +314,8 @@ static uint32_t scf_getstat(uint8_t *block, Q9SCFX_PathDesc *pd)
 //-------------------------------------------------------------------------------------------------
 static uint32_t scf_setstat(uint8_t *block, Q9SCFX_PathDesc *pd)
 {
+    if (pd->com.dev->lock_id && pd->com.dev->lock_id->owner)
+        return Q9_ERR_DEVBSY;
     uint16_t code = q9_getle16(block, Q9_IO_SETSTAT_CODE);
     const uint8_t *param = (const uint8_t *)(uintptr_t)q9_getle32(block, Q9_IO_SETSTAT_PARAM);
 

@@ -90,6 +90,9 @@ typedef struct Q9_Lock {
  * open_count before every request (it needs the number of writers). A
  * manager with per-image state that cannot read open_count leaves it clear. */
 #define Q9_PD_LAST_CLOSE 0x00000004U
+/* Manager requests a device-wide input queue independent of path writes.
+ * The read entry must snapshot caller state before its first wait. */
+#define Q9_PD_DEVICE_READ 0x00000008U
 #define Q9_PD_CALLBACK  0x00000002U     // the I/O manager offers the callback below
 
 // Value of the reserved word of a device table entry after a power-fail signal.

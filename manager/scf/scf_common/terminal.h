@@ -38,7 +38,7 @@ static struct scf_stream scf_stream_for(struct q9a_scf_path_options *o, void *ou
     return (struct scf_stream){
         .eor = o->pd_eorch, .upper = o->pd_case, .auto_lf = o->pd_alf, .nulls = o->pd_nulls,
         .echo = o->pd_echo && emit, .backspace = o->pd_bspch, .erase = o->pd_backsp,
-        .erase_line = o->pd_delete, .bell = o->pd_bellch, .column = &o->pd_col,
+        .erase_line = o->pd_delete, .bell = o->pd_bellch, .column = &o->pd_col, .insert = &o->pd_insm,
         .context = out, .emit = emit
     };
 }
@@ -49,8 +49,7 @@ static enum scf_action mapped(const struct q9a_scf_path_options *o, unsigned c)
     if (map->type == Q9A_MAP_IGNORE) return SCF_IGNORE;
     if (map->type != Q9A_MAP_EDIT) return SCF_DATA;
     if (map->func_code == Q9A_EDIT_ENDOFILE) return o->pd_eofch ? SCF_EOF : SCF_IGNORE;
-    if (map->func_code == Q9A_EDIT_ENDOREC) return SCF_END;
-    return map->func_code == Q9A_EDIT_DELINE ? SCF_DELETE : SCF_BACK;
+    return (enum scf_action)map->func_code;
 }
 
 /* Check keyboard signals before editing. Binary receivers disable both

@@ -54,6 +54,7 @@
 
 #ifdef Q9SH_Q9_RUNTIME
 #include "../../lib/q9rt/q9rt.h"
+#include "../../include/q9readln.h"
 #include "../../include/q9io_abi.h"
 #include "../../include/q9scf_options.h"
 #include "../../kernel/core/module_format.h"
@@ -111,7 +112,16 @@ typedef struct {
     char prompt[PROMPT_MAX];
     char pname[LINE_MAX];                // path name buffer
     char argout[1024];                   // expanded argument line for stage()
-    char glob_buf[GLOB_MAX_MATCHES][TAB_NAME_MAX]; // wildcard match buffer
+    /* Parsing and interactive input never overlap. Reuse the wildcard
+     * workspace so ReadLn does not consume the small 32-bit user stack. */
+#ifdef Q9SH_Q9_RUNTIME
+    union {
+        struct q9_line edit;
+        char glob_buf[GLOB_MAX_MATCHES][TAB_NAME_MAX];
+    };
+#else
+    char glob_buf[GLOB_MAX_MATCHES][TAB_NAME_MAX];
+#endif
     char cwd[LINE_MAX];                  // tracked current working directory
     char hist[HIST_MAX][LINE_MAX];       // interactive command history ring buffer
     long hist_count;                     // total stored history entries (<= HIST_MAX)
@@ -1910,6 +1920,7 @@ static void hist_add(Q9SH_State *st, char *line)
     }
 }
 
+#ifndef Q9SH_Q9_RUNTIME
 // Keep the prompt and unchanged prefix in place. A CR can advance a
 // record-oriented console, and WinMan handles BS across soft wraps.
 static void edit_tail(char *line, long start, long length, long cursor, int erase)
@@ -1930,6 +1941,7 @@ static void delete_at(char *line, long *length, long cursor)
     edit_tail(line, cursor, *length, cursor, 1);
 }
 
+#endif
 static void redraw_line(char *prompt, char *buf, long length, long cursor)
 {
     long i;
@@ -2208,6 +2220,7 @@ static void complete_tab(Q9SH_State *st, char *prompt, char *buf, long *length, 
     redraw_line(prompt, buf, *length, *cursor);
 }
 
+#ifndef Q9SH_Q9_RUNTIME
 static long read_key_byte(long path, unsigned char *ch)
 {
 #ifdef Q9SH_Q9_RUNTIME
@@ -2217,6 +2230,7 @@ static long read_key_byte(long path, unsigned char *ch)
 #endif
 }
 
+#endif
 static void fmt_uint(char *buf, long v)
 {
     char tmp[NUM_BUF];
@@ -2310,6 +2324,48 @@ static void term_resize(Q9SH_State *st, int verbose)
     }
 }
 
+#ifdef Q9SH_Q9_RUNTIME
+/* A history snapshot belongs to the caller, never to the terminal.
+ * Only Tab needs to leave SCF to consult commands and directories. */
+static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
+{
+    struct q9_line *edit = &st->edit;
+    char prompt[PROMPT_OUT_MAX];
+    unsigned used = 0;
+    for (long i=st->hist_count; i>0; --i) {
+        char *record = hist_get(st,i-1);
+        unsigned n = len(record);
+        if (n >= Q9_LINE_SIZE-1 || used+n+1 >= sizeof(edit->history)) break;
+        edit->history[used++] = n;
+        for (unsigned j=0; j<n; ++j) edit->history[used++] = record[j];
+    }
+    edit->history[used] = 0;
+    if (st->term_dsr_ok && !q9_ready(path)) term_resize(st,0);
+    format_prompt(st,prompt,PROMPT_OUT_MAX);
+    for (;;) {
+        put(PATH_STDOUT,prompt);
+        edit->length = edit->cursor = edit->recall = edit->escape = edit->complete = 0;
+        for (;;) {
+            long n = q9_readedit(path,edit);
+            if (n == -Q9_ERR_USIGP) {
+                put(PATH_STDOUT,"^C");
+                put_cr(PATH_STDOUT);
+                break;
+            }
+            if (n <= 0) return n;
+            if (!edit->complete) {
+                if (n > max) return -Q9_ERR_PARAM;
+                for (long i=0; i<n; ++i) line[i] = edit->text[i];
+                return n;
+            }
+            long length = edit->length, cursor = edit->cursor;
+            complete_tab(st,prompt,edit->text,&length,&cursor);
+            edit->length = length;
+            edit->cursor = cursor;
+        }
+    }
+}
+#else
 static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
 {
     char prompt[PROMPT_OUT_MAX];
@@ -2320,23 +2376,15 @@ static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
     long n;
     long i;
     unsigned char ch;
-#ifndef Q9SH_Q9_RUNTIME
     char saved_opt[OPT_BUF];
     char raw_opt[OPT_BUF];
     int has_opt = 0;
-#endif
 
-#ifdef Q9SH_Q9_RUNTIME
-    if (st->term_dsr_ok != 0 && q9_ready(path) == 0) {
-        term_resize(st, 0);
-    }
-#endif
     format_prompt(st, prompt, PROMPT_OUT_MAX);
     if (prompt[0] != 0) {
         put(PATH_STDOUT, prompt);
     }
 
-#ifndef Q9SH_Q9_RUNTIME
     if (q9_getopt(path, saved_opt) == 0) {
         for (i = 0; i < OPT_BUF; i = i + 1) {
             raw_opt[i] = saved_opt[i];
@@ -2350,7 +2398,6 @@ static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
     if (!has_opt) {
         return q9_readln(path, line, max);
     }
-#endif
 
     length = 0;
     cursor = 0;
@@ -2375,9 +2422,7 @@ static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
         }
         if (n <= 0) {
             line[length] = 0;
-#ifndef Q9SH_Q9_RUNTIME
             q9_setopt(path, saved_opt);
-#endif
             return (length > 0) ? length : n;
         }
         if (st->skip_lf != 0) {
@@ -2392,9 +2437,7 @@ static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
             }
             put_cr(PATH_STDOUT);
             line[length] = CHAR_CR;
-#ifndef Q9SH_Q9_RUNTIME
             q9_setopt(path, saved_opt);
-#endif
             return length + 1;
         }
         if (ch == 3U) {                 // Ctrl-C
@@ -2413,9 +2456,7 @@ static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
         if (ch == 4U) {                 // Ctrl-D
             if (length == 0) {
                 put_cr(PATH_STDOUT);
-#ifndef Q9SH_Q9_RUNTIME
                 q9_setopt(path, saved_opt);
-#endif
                 return 0;
             }
             if (cursor < length) {
@@ -2590,6 +2631,8 @@ static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
         }
     }
 }
+
+#endif
 
 //-------------------------------------------------------------------------------------------------
 // Function:     run_input
