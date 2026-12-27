@@ -23,7 +23,7 @@
 mod_entry:
     .long 0                             /* 0x00 port */
     .short 0                             /* 0x04 unit */
-    .short 704                           /* 0x06 pd_size (>= sizeof(Q9SCFX_PathDesc)) */
+    .short 960                           /* 0x06 pd_size (>= sizeof(Q9SCFX_PathDesc)) */
     .short 0                             /* 0x08 type: Q9_DT_SCF */
     .short 3                             /* 0x0A mode: read + write */
     .long str_fm - mod_start            /* 0x0C fm_name */

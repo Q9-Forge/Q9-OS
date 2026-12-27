@@ -7,15 +7,24 @@ static struct q9a_driver_services services;
 static struct q9_sd card;
 static unsigned char sector[512],again[512];
 #include "registers.h"
-static void text(const char *p) { while(*p) services.diagnostic((unsigned char)*p++); }
+#include "../../../../include/q9io_abi.h"
+/* The synchronous probe owns the output buffer until dispatch returns. */
+static struct q9_block_report *report;
+static void emit_report(unsigned char c)
+{
+    if (!report) services.diagnostic(c);
+    else if (report->length < sizeof report->text) report->text[report->length++] = c;
+    else report->status = -207;
+}
+static void text(const char *p) { while(*p) emit_report((unsigned char)*p++); }
 static void number(uint64_t v)
 {
     char digits[20];unsigned n=0;
     do { digits[n++]=(char)('0'+v%10);v/=10; } while(v);
-    while(n) services.diagnostic((unsigned char)digits[--n]);
+    while(n) emit_report((unsigned char)digits[--n]);
 }
 static void hex(uint32_t v)
-{ for(unsigned i=0;i<8;i++) services.diagnostic("0123456789abcdef"[(v>>(28-i*4))&15]); }
+{ for(unsigned i=0;i<8;i++) emit_report("0123456789abcdef"[(v>>(28-i*4))&15]); }
 static uint32_t le32(const unsigned char *p)
 { return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24; }
 static unsigned le16(const unsigned char *p) { return p[0]|(unsigned)p[1]<<8; }
@@ -77,6 +86,17 @@ static int probe(void)
         if(q9_sd_read(&card,start,again)) { text("\r\n");error();return -1; }
         if(again[510]==0x55 && again[511]==0xaa && le16(again+11)==512) {
             text("; FAT boot sector, ");number(again[13]);text(" sectors/cluster");
+            unsigned reserved=le16(again+14),info=le16(again+48);
+            if (report && !le16(again+22) && reserved<count && info && info<reserved) {
+                if (q9_sd_read(&card,(uint64_t)start+info,again)) return -1;
+                text("\r\n  FSInfo sector ");number(info);text(", free clusters: ");
+                uint32_t free_count=le32(again+488);
+                if (le32(again)!=0x41615252 || le32(again+484)!=0x61417272 ||
+                    le32(again+508)!=0xaa550000 || free_count==UINT32_MAX) text("unknown");
+                else number(free_count);
+                if (q9_sd_read(&card,(uint64_t)start+reserved,again)) return -1;
+                text((le32(again+4)&0x0c000000U)==0x0c000000U?", clean":", dirty or I/O error");
+            }
         }
         text("\r\n");
     }
@@ -91,6 +111,14 @@ int64_t q9a_driver_dispatch(void *data,uint64_t op,uintptr_t a,uintptr_t b)
         services=*(const struct q9a_driver_services *)a;
         return services.mailbox && services.diagnostic?0:-1;
     case Q9D_PROBE:return probe();
+    case Q9D_BLOCK_REPORT:
+        if (!a || b != sizeof(*report) || report) return -225;
+        report = (struct q9_block_report *)a;
+        report->length = 0;
+        report->status = 0;
+        if (probe()) report->status = -244;
+        report = 0;
+        return 0;
     case Q9D_BLOCK_INFO: {
         if(!a || b!=sizeof(struct q9a_block_info)) return -1;
         if(!card.ready && initialize()) return -1;

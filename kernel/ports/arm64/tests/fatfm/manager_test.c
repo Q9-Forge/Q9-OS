@@ -3,18 +3,26 @@
 #include <stdlib.h>
 #include <string.h>
 #include "abi.h"
+#include "../../../../../include/q9errno.h"
 #include "../../../../../include/q9block_manager.h"
 extern int64_t q9a_driver_dispatch(void *,uint64_t,uintptr_t,uintptr_t);
 static unsigned char *image;static size_t length;
-static unsigned writes,fail_write;static uint32_t first=2048,total=131072;
+static unsigned writes,fail_write,reads;static uint32_t first=2048,total=131072;
 static int64_t disk(void *state,uint64_t op,uintptr_t a,uintptr_t b)
 {
     (void)state;(void)b;
+    if(op==Q9D_BLOCK_REPORT) {
+        struct q9_block_report *out=(void *)a;
+        assert(out && b==sizeof(*out));
+        memcpy(out->text,"card",4);
+        out->length=4;
+        return 0;
+    }
     if(op==Q9D_BLOCK_INFO) { *(struct q9a_block_info *)a=(struct q9a_block_info){length/512,512,0};return 0; }
     if(op==Q9D_BLOCK_SYNC) return 0;
     struct q9a_block_read *r=(struct q9a_block_read *)a;
     assert(r && r->sector<length/512);
-    if(op==Q9D_BLOCK_READ) { memcpy(r->buffer,image+r->sector*512,512);return 0; }
+    if(op==Q9D_BLOCK_READ) { reads++;memcpy(r->buffer,image+r->sector*512,512);return 0; }
     assert(op==Q9D_BLOCK_WRITE && r->sector>=first && r->sector<first+total);
     writes++;if(fail_write && writes>=fail_write) return -1;
     memcpy(image+r->sector*512,r->buffer,512);return 0;
@@ -45,14 +53,70 @@ int main(int argc,char **argv)
     if(!strcmp(scenario,"bad-bpb")) image[first*512+13]=3;
     if(!strcmp(scenario,"oversize")) memset(image+first*512+32,255,4);
     if(!strcmp(scenario,"bad-fat")) memset(image+first*512+36,255,4);
+    int hint=!strncmp(scenario,"hint-",5);
+    uint32_t fatsz=image[first*512+36]+256U*image[first*512+37];
+    uint32_t available=total-32-2*fatsz-1;
+    if(hint) {
+        unsigned char *fs=image+(first+1)*512;
+        uint32_t count=!strcmp(scenario,"hint-zero") ? 0 :
+            !strcmp(scenario,"hint-invalid") ? available+1 : available;
+        for(unsigned i=0;i<4;i++) fs[488+i]=(unsigned char)(count>>(8*i));
+        if(!strcmp(scenario,"hint-signature")) fs[0]=0;
+        if(!strcmp(scenario,"hint-dirty")) image[(first+32)*512+7]&=~8U;
+    }
     struct q9_block_manager_config config={.abi=1,.partition=1,.mode=3,.device="/dd",.block={0,disk}};
     if(!strcmp(scenario,"readonly")) config.mode=1;
     assert(!q9a_driver_dispatch(0,Q9D_START,(uintptr_t)&config,sizeof(config)));
     int r=openfile(0,"/dd",0x81);
     if(!strncmp(scenario,"bad-",4) || !strcmp(scenario,"oversize")) { assert(r<0 && !writes);goto done; }
     assert(!r);
+    struct q9_block_report report;
+    memset(&report,0xff,sizeof report);
+    assert(job(Q9R_STATUS,0,0,0,Q9A_SS_BLOCK_REPORT,0,&report,4)==-225);
+    assert(!job(Q9R_STATUS,0,0,0,Q9A_SS_BLOCK_REPORT,0,&report,sizeof report));
+    assert(!report.status && report.length==4 && !memcmp(report.text,"card",5) && !writes);
+    unsigned prior=reads;
     struct q9_volume_space space;
-    assert(!job(Q9R_STATUS,0,0,0,Q9A_SS_SPACE,0,&space,sizeof space));
+    int cached=job(Q9R_STATUS,0,0,0,Q9A_SS_SPACE_CACHED,0,&space,sizeof space);
+    if(hint) {
+        assert(cached==(!strcmp(scenario,"hint-valid") ? 0 : -Q9_ERR_EAGAIN));
+        assert(reads==prior && !writes);
+    }
+    if(hint) {
+        int rc;
+        unsigned steps=0;
+        do {
+            unsigned before=reads;
+            rc=job(Q9R_STATUS,0,0,0,Q9A_SS_SPACE_STEP,0,&space,sizeof space);
+            assert(reads-before<=32 && ++steps<100);
+            if(rc==-Q9_ERR_EAGAIN) {
+                assert(job(Q9R_STATUS,0,0,0,Q9A_SS_SPACE_CACHED,0,&space,sizeof space)==-Q9_ERR_EAGAIN);
+                if(steps==1) {
+                    assert(!closefile(0));
+                    assert(!openfile(0,"/dd",0x81));
+                }
+            }
+        } while(rc==-Q9_ERR_EAGAIN);
+        assert(!rc);
+    } else if(!strcmp(scenario,"changed")) {
+        assert(job(Q9R_STATUS,0,0,0,Q9A_SS_SPACE_STEP,0,&space,sizeof space)==-Q9_ERR_EAGAIN);
+        assert(!job(Q9R_MKDIR,0,"/dd/Change",0,0,0,0,0));
+        int rc;
+        do rc=job(Q9R_STATUS,0,0,0,Q9A_SS_SPACE_STEP,0,&space,sizeof space);
+        while(rc==-Q9_ERR_EAGAIN);
+        assert(!rc && space.free_units==available-1);
+        assert(!closefile(0));
+        goto done;
+    } else assert(!job(Q9R_STATUS,0,0,0,Q9A_SS_SPACE,0,&space,sizeof space));
+    if(hint) {
+        assert(space.free_units==available && !writes);
+        if(!strcmp(scenario,"hint-valid")) assert(reads==prior);
+        else assert(reads>=prior+fatsz-1);
+        prior=reads;
+        assert(!job(Q9R_STATUS,0,0,0,Q9A_SS_SPACE_CACHED,0,&space,sizeof space));
+        assert(reads==prior && !writes && !closefile(0));
+        goto done;
+    }
     assert(space.free_units < space.total_units && space.bytes_per_unit >= 512);
     assert(job(Q9R_STATUS,0,0,0,Q9A_SS_SPACE,0,&space,4)==-225);
     assert(!closefile(0));

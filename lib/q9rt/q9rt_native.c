@@ -3,11 +3,14 @@
 #include <programs/user.h>
 #include "q9scf_options.h"
 #include "q9rt.h"
+#include "perr.h"
 #include "q9sock.h"
 #include "q9wifi_profile.h"
 #include "q9wifi_files.h"
 static unsigned status_size(unsigned code)
 {
+    if(code==Q9A_SS_PRELOAD) return sizeof(struct q9_scf_preset);
+    if(code==Q9A_SS_BLOCK_REPORT) return sizeof(struct q9_block_report);
     if(code==Q9A_SS_PATHOPT) return sizeof(struct q9a_scf_path_options);
     if(code==Q9_SS_WIFI_CHUNK) return sizeof(struct q9_wifi_chunk);
     if(code==Q9A_SS_RENAME) return sizeof(struct q9a_rename);
@@ -89,7 +92,7 @@ int32_t q9_readln(uint32_t path, void *buffer, uint32_t count)
 int32_t q9_write(uint32_t path, const void *buffer, uint32_t count)
 { return (int32_t)call3(Q9A_I_WRITE,path,(uintptr_t)buffer,count).value; }
 int32_t q9_perr(uint32_t path,uint32_t error)
-{ int32_t rc=(int32_t)call4(Q9A_I_SETSTT,path,Q9A_SS_PERR,(uintptr_t)&error,sizeof(error)).value; return rc<0?rc:0; }
+{ return q9_native_perr(path, error); }
 int32_t q9_writln(uint32_t path, const void *buffer, uint32_t count)
 { return (int32_t)call3(Q9A_I_WRITLN,path,(uintptr_t)buffer,count).value; }
 int32_t q9_seek(uint32_t path, uint32_t position)

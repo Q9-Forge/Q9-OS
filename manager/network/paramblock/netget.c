@@ -1,5 +1,6 @@
 /* Install one explicitly selected, independently pinned resident module.
  * All paths are local constants. Received bytes are never executed here. */
+#include "q9help.h"
 #include "fetch.h"
 #include "install_file.h"
 #include "q9k_module.h"
@@ -86,6 +87,10 @@ static int install(int dir,const char *path,const char *temp,const char *backup,
 
 int32_t q9_main(void *state,const Q9X_ForkParam *fp)
 {
+    if (fp && q9_help_requested(fp->params, fp->param_size)) {
+        q9_putln(1, "Usage: netget netip | wifipi");
+        return 0;
+    }
     (void)state;
     if(!fp || fp->owner || !fp->params) return Q9_ERR_PARAM;
     unsigned n=0;

@@ -1,5 +1,6 @@
 /* The installer runs from recovery RAM. Only files named by the build's
  * immutable package are managed. Configuration and credentials are local. */
+#include "q9help.h"
 #include "q9rt.h"
 #include "q9io_abi.h"
 #include "q9errno.h"
@@ -421,6 +422,10 @@ cancel:
 
 int32_t q9_main(void *state,const Q9X_ForkParam *fp)
 {
+    if (fp && q9_help_requested(fp->params, fp->param_size)) {
+        q9_putln(1, "Usage: install status|fresh|upgrade|repair|verify|rollback|finalize [ID]");
+        return 0;
+    }
     if(!fp || fp->owner || fp->mem_size<sizeof(struct job)) return 203;
     struct job *j=state;
     char args[64];

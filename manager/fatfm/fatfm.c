@@ -13,6 +13,8 @@ static FATFS volume;
 static uint64_t partition_start;
 static uint32_t partition_sectors;
 static unsigned configured,mounted,broken;
+/* Per-volume, serialized by IOMan. No references to a caller or path survive. */
+static struct { uint32_t next, available; } space_scan;
 static struct path {
     unsigned mode,used;
     uint32_t position,index;
@@ -61,6 +63,9 @@ DRESULT disk_write(BYTE drive,const BYTE *in,LBA_t sector,UINT count)
     if(disk_status(drive)) return RES_NOTRDY;
     if(!(config.mode&2)) return RES_WRPRT;
     if(!in || !count || sector>=partition_sectors || count>partition_sectors-sector) return RES_PARERR;
+    /* Invalidate partial counts before any write to the scanned FAT. */
+    if (space_scan.next && sector < volume.fatbase + volume.fsize &&
+        sector + count > volume.fatbase) space_scan.next = 0;
     for(UINT i=0;i<count;i++) if(block(Q9D_BLOCK_WRITE,partition_start+sector+i,(void *)(in+512*i))) return RES_ERROR;
     return RES_OK;
 }
@@ -112,8 +117,56 @@ static int mount_volume(void)
     partition_start=start;partition_sectors=total;
     FRESULT r=f_mount(&volume,"",1);
     if(r || volume.fs_type!=FS_FAT32) { (void)f_mount(0,"",0);partition_sectors=0;return r?error(r):-249; }
+    /* FatFs checks the FSInfo signatures. Reject impossible counts (the
+       root owns at least one cluster), stale full hints and dirty media.
+       The allocation cursor remains independent of the on-disk hint. */
+    if (!volume.free_clst || volume.free_clst >= volume.n_fatent-2) {
+        volume.free_clst = UINT32_MAX;
+    } else {
+        if (block(Q9D_BLOCK_READ,partition_start+reserved,boot)) {
+            (void)f_mount(0,"",0);
+            partition_sectors=0;
+            return -244;
+        }
+        if ((little32(boot+4) & 0x0c000000U) != 0x0c000000U)
+            volume.free_clst = UINT32_MAX;
+    }
     mounted=1;return 0;
 }
+/* Read at most 32 FAT32 sectors per call. A later caller can finish an
+ * interrupted scan. Publish only the complete count to FatFs. */
+static int space_step(void)
+{
+    if (volume.free_clst <= volume.n_fatent - 2) return 0;
+    unsigned char sector[FF_MIN_SS];
+    const unsigned entries = sizeof sector / 4;
+    if (!space_scan.next) {
+        space_scan.next = 2; /* entries 0 and 1 are reserved */
+        space_scan.available = 0;
+    }
+    for (unsigned batch=0; batch<32; ++batch) {
+        uint32_t index = space_scan.next / entries;
+        LBA_t lba = volume.fatbase + index;
+        if (index >= volume.fsize) return -249;
+        /* A dirty window is newer than the underlying disk. */
+        const unsigned char *data = volume.win;
+        if (volume.winsect != lba) {
+            if (disk_read(0,sector,lba,1) != RES_OK) return -244;
+            data = sector;
+        }
+        for (unsigned i=space_scan.next % entries; i<entries; ++i) {
+            if (!(little32(data+4*i) & 0x0fffffffU)) ++space_scan.available;
+            if (++space_scan.next == volume.n_fatent) {
+                volume.free_clst = space_scan.available;
+                volume.fsi_flag |= 1;
+                space_scan.next = 0;
+                return 0;
+            }
+        }
+    }
+    return -Q9_ERR_EAGAIN;
+}
+
 static int pathname(const char *input,char out[256])
 {
     if(!input) return -215;
@@ -328,10 +381,23 @@ static int run(struct q9a_rfm_job *j)
     }
     case Q9R_SEEK:return seek_path(p,j->argument);
     case Q9R_STATUS:
-        if (j->argument == Q9A_SS_SPACE) {
+        if (j->argument == Q9A_SS_BLOCK_REPORT) {
+            if (!j->data || j->count != sizeof(struct q9_block_report)) return -225;
+            memset(j->data, 0, j->count);
+            return (int)q9a_driver_call(&config.block, Q9D_BLOCK_REPORT,
+                                        (uintptr_t)j->data, j->count);
+        }
+        if (j->argument == Q9A_SS_SPACE || j->argument == Q9A_SS_SPACE_STEP ||
+            j->argument == Q9A_SS_SPACE_CACHED) {
             FATFS *fs;
             DWORD available;
             if (j->count != sizeof(struct q9_volume_space)) return -225;
+            if (j->argument == Q9A_SS_SPACE_CACHED && volume.free_clst > volume.n_fatent-2)
+                return -Q9_ERR_EAGAIN;
+            if (j->argument == Q9A_SS_SPACE_STEP) {
+                int rc=space_step();
+                if (rc) return rc;
+            }
             FRESULT rc = f_getfree("", &available, &fs);
             if (rc) return error(rc);
             struct q9_volume_space space = {fs->n_fatent - 2, available, fs->csize * FF_MIN_SS};

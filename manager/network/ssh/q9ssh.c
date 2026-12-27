@@ -1,5 +1,6 @@
 /* One-shot or opt-in supervised SSH service. Each worker owns one PTY. */
 #include "session.h"
+#include "q9help.h"
 #include "client.h"
 #include <wolfssl/wolfcrypt/hash.h>
 #include "q9socket.h"
@@ -473,10 +474,20 @@ static int run(const char *arg,unsigned n)
     return Q9_ERR_PARAM;
 }
 
+static int usage(void)
+{
+    q9_putln(1,"Usage: q9ssh [daemon|enable|disable|keygen|pubkey]");
+    q9_putln(1,"       q9ssh connect [-w] host");
+    q9_putln(1,"       q9ssh connect [-w] IPv4 port user SHA256:fingerprint");
+    q9_putln(1,"With no arguments, serve one SSH connection.");
+    return 0;
+}
+
 #include "../common/entropy.h"
 #ifdef Q9_NATIVE_SSH
 int32_t q9_main_native(const char *arg,uint32_t n)
 {
+    if(q9_help_requested(arg,n)) return usage();
     while(n && (!arg[n-1] || arg[n-1]=='\r' || arg[n-1]==' ')) n--;
     if(n>=8 && equal(arg,"connect ",8)) return q9_ssh_client(arg+8,n-8);
     if(!q9_is_system_user()) return Q9_ERR_PERMIT;
@@ -491,6 +502,7 @@ int32_t q9_main(void *state,const Q9X_ForkParam *fp)
     if(!fp) return Q9_ERR_PARAM;
     unsigned n=0;
     const char *arg=fp->params;
+    if(q9_help_requested(arg,fp->param_size)) return usage();
     if(!arg && fp->param_size) return Q9_ERR_PARAM;
     while(n<fp->param_size && arg[n] && arg[n]!='\r') n++;
     while(n && arg[n-1]==' ') n--;

@@ -2,7 +2,7 @@
 import unittest
 
 from inventory import TARGETS, expand, resolve, startup_loads
-from release import validate_layout
+from release import validate_layout, validate_commands
 
 
 class LayoutTest(unittest.TestCase):
@@ -28,6 +28,13 @@ class LayoutTest(unittest.TestCase):
         self.assertNotIn('CMDS/q9ssh', base['files'])
         self.assertIn('CMDS/q9ssh', secure['files'])
 
+    def test_commands(self):
+        validate_commands({'CMDS/foo': b'Usage: foo', 'CMDS/bar': b'Syntax: bar', 'SYS/foo.old': b''})
+        for path, data in [('CMDS/foo', b''), ('cmds/foo.OLD', b'Usage: foo'),
+                           ('CMDS/bar.new', b'Syntax: bar')]:
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                validate_commands({path: data})
+
     def test_recovery(self):
         zero = resolve('pizero')
         recovery = expand('pizero', 'recovery')
@@ -38,7 +45,7 @@ class LayoutTest(unittest.TestCase):
 
     def test_pc_release_rejects_incomplete_startup_and_misplaced_files(self):
         bom = resolve('x86')
-        files = dict.fromkeys(bom['files'], b'')
+        files = dict.fromkeys(bom['files'], b'Usage: test')
         for name in TARGETS['x86']['live_exclude']:
             del files[name]
         with self.assertRaises(ValueError):

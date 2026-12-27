@@ -12,6 +12,8 @@ check() {
 }
 check ioman/tests/test_paths.c
 check manager/scf/tests/stream_test.c
+check manager/scf/tests/line_test.c -Iinclude
+check manager/scf/tests/mapping_test.c
 check manager/scf/tests/null_test.c driver/scf/null/q9null.c
 check driver/scf/sc16550/tests/uart_test.c
 check driver/scf/sc16550/tests/uart_test.c -DTEST_IRQ

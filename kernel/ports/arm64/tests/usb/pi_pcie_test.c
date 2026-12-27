@@ -12,6 +12,7 @@ struct fake {
 static uint32_t read_reg(void *ctx,unsigned int off)
 {
     struct fake *f=ctx;assert(off<sizeof(f->regs) && !(off&3));
+    if(off==0x4068) assert(f->time>=102 && !(f->regs[0x9210/4]&3));
     if(off==0x4068) return !f->no_link && !(f->lost_link && f->firmware_calls) &&
         !(f->regs[0x9210/4]&3) && f->time>=100 ? 0xb0:0x80;
     if(off>=0x8000 && off<0x9000) {

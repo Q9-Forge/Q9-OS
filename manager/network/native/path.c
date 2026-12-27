@@ -9,6 +9,7 @@
 extern int netip_entry(void *,unsigned,struct q9_net_link *,struct q9_net_job *);
 static struct q9_net_link link;
 static struct q9_net_job job;
+static unsigned joining;
 static unsigned online,owner,serial,phase,started,last_poll;
 static struct q9_local_manager_config manager;
 static unsigned local_path(unsigned fd)
@@ -55,7 +56,7 @@ static int request(struct q9a_rfm_job *j)
     if(input.op==Q9_RESOLVE && (!input.length || input.length>253)) return -Q9_ERR_PARAM;
     if(q9a_driver_call(&link.dev,Q9D_CONNECTED,0,0)!=1) return -Q9_ERR_NOTRDY;
     if(!online) {
-        if(netip_entry(NULL,Q9_NET_ABI,&link,NULL)) return -Q9_ERR_NOTRDY;
+        if(netip_begin(&link)) return -Q9_ERR_NOTRDY;
         online=1;
     }
     memset(&job,0,sizeof job);
@@ -64,17 +65,17 @@ static int request(struct q9a_rfm_job *j)
     if(input.op==Q9_ECHO_HOST) job.address=input.address;
     if(!++serial) serial++;
     job.ticket=serial;
-    if(input.op==NET_STATS || input.op==NET_IFINFO || input.op==NET_TCP_STATS) {
-        if(netip_entry(NULL,Q9_NET_PATH_ABI,NULL,&job) || (int32_t)job.address<0)
-            return -Q9_ERR_NOTRDY;
-        phase=Q9_PING_DONE;
-    } else phase=Q9_PING_PENDING;
+    phase=Q9_PING_PENDING;
     owner=j->path+1;
     started=millis();
     return sizeof job;
 }
 static void close_path(unsigned path)
 {
+    if(joining==path+1) {
+        (void)q9a_driver_call(&link.dev,Q9D_CONTROL,0,0);
+        joining=0;
+    }
     socket_close(&sockets[path],path+1);
     if(owner==path+1) owner=0;
 }
@@ -91,14 +92,21 @@ static int operation(struct q9a_rfm_job *j)
         /* IOMAN supplies the input size in value. Return zero on success. */
         j->value=0;
         if(j->argument==Q9_SS_WIFI_CHUNK && j->operation==Q9R_SETSTAT) {
+            if(joining) return -Q9_ERR_EVBUSY;
             if(!j->data || j->data_size!=sizeof(struct q9_wifi_chunk) || p->type || online)
                 return -Q9_ERR_PARAM;
-            return q9a_driver_call(&link.dev,Q9D_WRITE_RECORD,(uintptr_t)j->data,j->data_size)?-Q9_ERR_NOTRDY:0;
+            int rc=q9a_driver_call(&link.dev,Q9D_WRITE_RECORD,(uintptr_t)j->data,j->data_size);
+            if(rc==-Q9_ERR_EAGAIN) return rc;
+            return rc?-Q9_ERR_NOTRDY:0;
         }
         if(j->argument==Q9_SS_WIFI_PROFILE) {
             if(!j->data || j->data_size!=Q9_PROFILE_SIZE || p->type || owner) return -Q9_ERR_PARAM;
             unsigned op=j->operation==Q9R_STATUS?Q9D_STATUS:Q9D_CONTROL;
-            return q9a_driver_call(&link.dev,op,(uintptr_t)j->data,j->data_size)?-Q9_ERR_NOTRDY:0;
+            if(joining && (joining!=id || op!=Q9D_CONTROL)) return -Q9_ERR_EVBUSY;
+            int rc=q9a_driver_call(&link.dev,op,(uintptr_t)j->data,j->data_size);
+            joining=rc==-Q9_ERR_EAGAIN ? id : 0;
+            if(rc==-Q9_ERR_EAGAIN) return rc;
+            return rc?-Q9_ERR_NOTRDY:0;
         }
         if(!j->data || j->data_size!=q9_sock_size(j->argument)) return -Q9_ERR_PARAM;
         if(owner==id) return -Q9_ERR_EVBUSY;

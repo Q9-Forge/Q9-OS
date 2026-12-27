@@ -1,5 +1,6 @@
 /* Small command front ends share the installed q9ssh module and its RNG setup. */
 #include "q9rt.h"
+#include "q9help.h"
 #include "q9io_abi.h"
 #ifdef Q9_NATIVE_SSH
 int32_t q9_main_native(const char *args,uint32_t n)
@@ -12,6 +13,14 @@ int32_t q9_main(void *state,const Q9X_ForkParam *fp)
     const char *args=fp->params;
     unsigned n=fp->param_size;
 #endif
+    if(q9_help_requested(args,n)) {
+#ifdef Q9_COPY
+        q9_putln(1,"Usage: scp source host:destination | scp host:source destination");
+#else
+        q9_putln(1,"Usage: ssh [-w] host");
+#endif
+        return 0;
+    }
 #ifdef Q9_COPY
     char line[512]="connect -c ";
     unsigned used=11;

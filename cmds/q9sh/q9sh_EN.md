@@ -113,3 +113,7 @@ resize
 history
 man dir | more
 ```
+
+At the prompt, use `command -?` for usage. The shell preserves the literal
+`-?` when expanding filenames. Builtins print usage before taking action.
+For a shell procedure, the shell prints its invocation and returns to the prompt.

@@ -241,12 +241,14 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
     }
     if (arg > UINT32_MAX || r->count > UINT32_MAX) return -225;
     uint16_t system = p->paths[r->path];
-    if (op == Q9IOMAN_OP_SET_STATUS && !is_pipe(s,system) && s->reader[system]) return -250;
+    if (op == Q9IOMAN_OP_SET_STATUS && !is_pipe(s,system) && s->reader[system] && s->reader[system] != p->pid) return -250;
     int reading = op == Q9IOMAN_OP_READ || op == Q9IOMAN_OP_READ_LINE;
     if (reading && !is_pipe(s,system) && s->reader[system] && s->reader[system] != p->pid) return Q9A_IO_AGAIN;
     Q9IOMAN_Result result;
+    s->retain_read = 0;
     Q9IOMAN_Status code = q9ioman_operate(&s->manager, p->paths[r->path], op, (uint32_t)arg, (uint32_t)r->count, 0, &result);
-    if (reading && !is_pipe(s,system)) s->reader[system] = s->error == Q9A_IO_AGAIN ? p->pid : 0;
+    if (s->retain_read) s->reader[system] = p->pid;
+    else if ((reading || (op == Q9IOMAN_OP_SET_STATUS && !code)) && !is_pipe(s,system)) s->reader[system] = s->error == Q9A_IO_AGAIN ? p->pid : 0;
     if (code) return s->error ? s->error : -(int)q9ioman_status_to_error(code);
     if (reading && r->count && !result.transferred) return -211;
     return op == Q9IOMAN_OP_GET_STATUS ? result.value : result.transferred;

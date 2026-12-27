@@ -15,6 +15,8 @@ struct q9_net_job {
     uint32_t owner,op,address,port,length,rtt,ticket;
     uint8_t bytes[Q9_NET_CAP+1];
 };
+/* Start acquisition without waiting for the lease. Poll with Q9_NET_ABI. */
+int netip_begin(struct q9_net_link *);
 /* A link starts DHCP. Otherwise poll once, submitting a new request only
  * when ticket is nonzero. A null job means background maintenance. */
 typedef int (*q9_net_entry)(void *,unsigned,struct q9_net_link *,struct q9_net_job *);

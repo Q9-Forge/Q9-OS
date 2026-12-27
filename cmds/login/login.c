@@ -16,6 +16,7 @@
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image (step 3)                           | gud
 //---------+-----+--------------------------------------------------------------------------+------
 
+#include "q9help.h"
 #include "q9rt.h"
 
 #define SS_OPT          0x00U
@@ -125,6 +126,10 @@ static void lookup_user(const char *want, PassEntry *e)
 
 int32_t q9_main(void *state, const Q9X_ForkParam *fp)
 {
+    if (fp && q9_help_requested(fp->params, fp->param_size)) {
+        q9_putln(1, "Usage: login");
+        return 0;
+    }
     char user[32];
     char pass[32];
     PassEntry entry;

@@ -664,7 +664,10 @@ The native Pi image includes `sdpi`, a separate driver module with private
 state. `sdinfo` initializes the BCM2711 EMMC2 controller on demand, identifies
 an SDHC/SDXC card, reads sector zero twice, compares the results, and reads
 the boot sector of each in-bounds primary MBR partition. It reports card size,
-clock, partition locations, and FAT boot-sector hints. Normal boot stays quiet.
+clock, partition locations, and FAT boot-sector hints. The command requests
+a bounded block report through GetStat on `/dd` and writes it to path 1.
+This requires a mounted volume. The report follows the shell cursor and can
+be redirected or piped (for example, `sdinfo | wc`).
 
 The SD transport uses single-sector 512-byte PIO reads and writes, one-bit
 signaling at up to 25 MHz, and no DMA. `sdinfo` itself remains read-only.
@@ -750,3 +753,41 @@ descriptor. Use `echo hello ! grep hello` (or `|`) for concurrent shell pipeline
 up to eight external-command stages are supported. Named pipes use `/pipe/name`,
 and `dir /pipe` lists them. `count` reads stdin when no filename is supplied.
 See [PIPEMAN](../../../manager/pipe/README.md) for lifetime, status calls and tests.
+
+### Measuring startup
+
+Set `Q9_BOOT_TIMING=1` at build time for a diagnostic image. Normal images
+omit the trace. The SD and memory loaders and the kernel print hardware
+counter timestamps in milliseconds. Subtract adjacent values to measure
+each interval. On the Pi 400 SD build, the first mark is sampled in the
+assembly entry point, after firmware has handed control to Q9. The loader
+buffers timestamps until it is ready to branch, then prints them on HDMI.
+The interval includes video setup, driver start, FAT mount, file read,
+validation, copying and memory-map setup. Card initialization can occur
+during mount. If the backup slot is used, the read interval includes the
+failed first attempt. The final loader mark excludes printing the report
+and the branch itself. The memory loader prints as it goes, starting at
+loader readiness. Kernel marks also include preceding output overhead.
+
+SysGo uses the runtime's separate 100 Hz tick count. It samples entry,
+the point just before printing the banner after opening the console,
+completion of directory setup, and return from the startup procedure.
+It prints these values together after startup. On a Pi 400 with a USB
+shell, add `Q9_BOOT_TIMING_PORT=t0` to send this line to /t0 instead.
+This lets a diagnostic SysGo measure console startup with a stock loader
+and kernel. The early marks require rebuilding their respective components.
+
+Run the focused QEMU checks from the repository root.
+
+```sh
+python3 kernel/ports/arm64/tests/sysgo_test.py --boot-only
+Q9_BOOT_TIMING=1 python3 kernel/ports/arm64/tests/sysgo_test.py --boot-only
+```
+
+For an idle Pi 400 with Wi-Fi autostart and a USB shell, run
+`python3 kernel/ports/arm64/tests/usb/responsiveness_test.py PORT --reboot`.
+This reboots the board and measures USB enumeration and shell responses.
+USB enumeration and HDMI sign-on are separate events.
+Add `--background-wifi` for a startup script ending in `wifijoin auto &`.
+The test checks for a waiting shell under SysGo while the detached join
+is still running, then verifies gateway connectivity.

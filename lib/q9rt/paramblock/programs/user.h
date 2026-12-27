@@ -7,6 +7,7 @@ struct result { int64_t value; uint64_t extra; };
 extern struct result q9_program_service(unsigned, uint64_t, uint64_t, uint64_t, uint64_t);
 static inline struct result call4(unsigned op,uint64_t a,uint64_t b,uint64_t c,uint64_t d)
 { return q9_program_service(op,a,b,c,d); }
+#include "../../perr.h"
 static inline struct result call3(unsigned op,uint64_t a,uint64_t b,uint64_t c)
 { return call4(op,a,b,c,0); }
 static inline struct result call(unsigned op,uint64_t a,uint64_t b)

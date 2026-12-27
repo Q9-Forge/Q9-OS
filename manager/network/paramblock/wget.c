@@ -1,4 +1,5 @@
 /* HTTP with optional verified TLS for public data. No credentials, redirects or replacement. */
+#include "q9help.h"
 #include <netdb.h>
 #include <sys/select.h>
 #include <unistd.h>
@@ -79,6 +80,10 @@ static int request(struct transfer *t,const char *path,const char *authority)
 }
 int32_t q9_main(void *state,const Q9X_ForkParam *fp)
 {
+    if (fp && q9_help_requested(fp->params, fp->param_size)) {
+        q9_putln(1, "Usage: wget [-O newfile] URL");
+        return 0;
+    }
     (void)state;
     char args[1024],authority[261],host[254];
     if(!fp || !fp->params) goto usage;

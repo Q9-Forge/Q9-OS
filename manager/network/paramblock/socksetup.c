@@ -1,5 +1,6 @@
 /* Trusted serial RAM bundle. Validate the contiguous group and installed
  * base before changing any file, then publish the base last. */
+#include "q9help.h"
 #include "net_install.h"
 #define COMPONENT(dir,name,kind) +1
 enum { SETUP_FILES=0 Q9_NET_COMPONENTS(COMPONENT) };
@@ -7,6 +8,10 @@ enum { SETUP_FILES=0 Q9_NET_COMPONENTS(COMPONENT) };
 
 int32_t q9_main(void *state,const Q9X_ForkParam *fp)
 {
+    if (fp && q9_help_requested(fp->params, fp->param_size)) {
+        q9_putln(1, "Usage: socksetup");
+        return 0;
+    }
     (void)state;
     if(!fp || fp->owner || !fp->mod_head || (fp->param_size &&
        (!fp->params || (fp->params[0] && fp->params[0]!='\r')))) return Q9_ERR_PARAM;

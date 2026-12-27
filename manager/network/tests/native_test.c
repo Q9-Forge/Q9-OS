@@ -109,6 +109,7 @@ int main(void)
     for(int i=0;i<3;i++) {
         j.op=i==2?NET_STATS:Q9_GATEWAY;
         assert(io(0,Q9R_WRITE,&j)==sizeof j);
+        if(!i) assert(!size && tick<10); /* DHCP cannot spin inside Write. */
         assert(io(1,Q9R_WRITE,&j)==-Q9_ERR_EVBUSY);
         assert(io(1,Q9R_READ,&j)<0);
         for(int k=0;k<10;k++) assert(!q9a_driver_dispatch(NULL,Q9D_POLL,0,0));

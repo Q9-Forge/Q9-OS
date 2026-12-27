@@ -1,4 +1,5 @@
 /* Explicit, bounded bench test. Only the serial-paired peer may connect. */
+#include "q9help.h"
 #include "q9socket.h"
 enum { CLIENTS=2, PORT=19009 };
 struct client { int fd;unsigned sent,len,total,closing;uint8_t data[440]; };
@@ -29,6 +30,10 @@ static int step(struct client *c)
 }
 int32_t q9_main(void *state,const Q9X_ForkParam *fp)
 {
+    if (fp && q9_help_requested(fp->params, fp->param_size)) {
+        q9_putln(1, "Usage: tcpecho [port]");
+        return 0;
+    }
     (void)state;(void)fp;
     struct client clients[CLIENTS]={0};
     int listener=q9_socket(Q9_SOCK_STREAM);
@@ -64,6 +69,7 @@ int32_t q9_main(void *state,const Q9X_ForkParam *fp)
     for(unsigned i=0;i<accepted;i++) if(clients[i].fd>=0) q9_close(clients[i].fd);
     q9_close(listener);
     if(done==CLIENTS) { q9_putln(1,"TCP echo complete");return 0; }
-    q9_puts(2,"TCP echo stopped ");q9_putu32(2,-rc);q9_putln(2,"");
+    q9_putln(2,"TCP echo stopped");
+    q9_perr(2,rc<0?-rc:Q9_ERR_NOTRDY);
     return rc<0?-rc:Q9_ERR_NOTRDY;
 }

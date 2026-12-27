@@ -9,6 +9,7 @@ static inline struct result call4(unsigned service, uint64_t a, uint64_t b, uint
     struct q9_native_result r = q9_native_call(service,a,b,c,d);
     return (struct result){r.value,r.extra};
 }
+#include "../../perr.h"
 static inline struct result call3(unsigned service, uint64_t a, uint64_t b, uint64_t c)
 { return call4(service,a,b,c,0); }
 static inline struct result call(unsigned service, uint64_t a, uint64_t b)

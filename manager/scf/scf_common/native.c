@@ -2,8 +2,9 @@
 #include "../../../include/q9errno.h"
 #include "../../../include/q9scf_native.h"
 #include "terminal.h"
+#include "line.h"
 #include "../../../include/q9io_abi.h"
-struct path { unsigned int open, length, mode; unsigned char line[256]; struct q9a_scf_path_options options; };
+struct path { unsigned int open, length, mode, cursor; unsigned char line[256]; struct q9a_scf_path_options options; };
 struct state {
     struct q9a_char_ops driver;
     struct q9a_scf_path_options defaults;
@@ -13,6 +14,8 @@ struct state {
     unsigned char output[1024];
     uint8_t skip_lf;
     unsigned int reader;
+    struct q9_scf_preset preset;
+    uint8_t escape;
 };
 _Static_assert(sizeof(struct path) == 832, "descriptor path allocation size");
 _Static_assert(sizeof(struct state) <= Q9A_SCF_STATE_SIZE, "SCF state capacity");
@@ -76,9 +79,25 @@ static int read_path(void *ctx, unsigned int path, void *buffer, unsigned int co
     unsigned char *out = buffer;
     if (s->redraw[path]) {
         s->redraw[path] = 0;
-        if (line && o->pd_echo) for (unsigned int i=0;i<p->length;i++) byte(s,p->line[i]);
+        if (line && o->pd_echo) {
+            for (unsigned i=0;i<p->length;i++) byte(s,p->line[i]);
+            for (unsigned i=p->length;i>p->cursor;i--) byte(s,o->pd_bspch);
+        }
     }
     struct scf_source source = {s,p};
+    if (s->preset.breaks) {
+        struct output sink = {s,0,0};
+        struct scf_stream stream = scf_stream_for(o,&sink,emit_byte);
+        int more = 0;
+        int n = !line || count < 255 ? -Q9_ERR_PARAM :
+            line_input(&source,input_byte,&stream,&s->skip_lf,&s->preset,&s->escape,&more);
+        if (n == Q9A_IO_AGAIN) return n;
+        if (n > 0) copy(out,s->preset.text,n);
+        s->preset.breaks = s->escape = 0;
+        if (more) return Q9A_IO_MORE | n;
+        s->reader = 0;
+        return n;
+    }
     if (!line) {
         unsigned n = 0;
         int result = scf_input(&source,input_byte,0,0,out,&n,count,count,0);
@@ -87,6 +106,8 @@ static int read_path(void *ctx, unsigned int path, void *buffer, unsigned int co
     if (p->length >= count || (p->length && p->line[p->length-1] == o->pd_eorch)) { s->reader=0; return deliver(p, out, count); }
     struct output sink = {s,0,0};
     struct scf_stream stream = scf_stream_for(o,&sink,emit_byte);
+    if (!p->length) p->cursor = 0;
+    stream.cursor = &p->cursor;
     s->reader=path+1;
     int result = scf_input(&source,input_byte,&stream,&s->skip_lf,p->line,
                            &p->length,sizeof(p->line),count,1);
@@ -124,7 +145,7 @@ static void cancel_read(void *ctx, unsigned int path)
     struct state *s = ctx;
     if (path < sizeof(s->paths)/sizeof(s->paths[0])) {
         s->paths[path].length = s->redraw[path] = 0;
-        if (s->reader==path+1) s->reader=0;
+        if (s->reader==path+1) s->reader=s->preset.breaks=s->escape=0;
     }
 }
 static int close_path(void *ctx, unsigned int path)
@@ -147,11 +168,21 @@ static int set_status(void *ctx, unsigned int path, unsigned int code, const voi
 {
     struct state *s = ctx;
     if (path >= 64 || !s->paths[path].open) return -201;
+    if (code == Q9A_SS_PRELOAD) {
+        const struct q9_scf_preset *r = buffer;
+        if (!(s->paths[path].mode & 1)) return -Q9_ERR_BMODE;
+        if (size != sizeof(*r) || !valid_preset(r)) return -Q9_ERR_PARAM;
+        if ((s->reader && s->reader != path+1) || s->paths[path].length) return -Q9_ERR_DEVBSY;
+        copy(&s->preset,r,sizeof(*r));
+        s->redraw[path] = s->escape = 0;
+        s->reader = r->breaks ? path+1 : 0;
+        return r->breaks ? Q9A_IO_MORE : 0;
+    }
     if (code != Q9A_SS_PATHOPT) return -208;
     if (!buffer || size != sizeof(struct q9a_scf_path_options)) return -225;
     struct path *p = &s->paths[path];
     /* Do not change editing rules halfway through a pending line. */
-    if (p->length) return -250;
+    if (p->length || s->reader==path+1) return -250;
     return scf_set_options(&p->options, &s->unit, buffer);
 }
 int q9a_scf_start(void *ctx, size_t size, const struct q9a_char_ops *driver,

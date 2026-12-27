@@ -252,6 +252,14 @@ int brcm_start(struct brcm_boot *b,const struct q9_firmware_source *src)
 
 int brcm_start_chip(struct brcm_boot *b,const struct q9_firmware_source *src,uint32_t chip)
 {
+    TRY(brcm_start_begin(b,src,chip));
+    int rc;
+    do rc=brcm_start_step(b,src); while(rc==BRCM_PENDING);
+    return rc;
+}
+
+int brcm_start_begin(struct brcm_boot *b,const struct q9_firmware_source *src,uint32_t chip)
+{
     struct q9_sd *host=b->host;
     int r4=chip==BRCM_43456_ID;
     *b=(struct brcm_boot){.host=host,.window=UINT32_MAX,.stage="scratch"};
@@ -281,9 +289,25 @@ int brcm_start_chip(struct brcm_boot *b,const struct q9_firmware_source *src,uin
     b->stage=r4?"R4 TCM":"SOCRAM";
     TRY(passive(b));
     b->stage="firmware readback";
-    TRY(upload(b,0,fw,n));
+    b->fw_size=n;
+    b->nv_size=m;
+    return 0;
+}
+
+int brcm_start_step(struct brcm_boot *b,const struct q9_firmware_source *src)
+{
+    int r4=b->base!=0;
+    unsigned capacity=r4?BRCM_43456_SCRATCH:512*1024;
+    if(!src || !src->scratch || src->capacity<capacity || b->uploaded>=b->fw_size)
+        return Q9_SD_RANGE;
+    uint8_t *fw=src->scratch;
+    unsigned n=b->fw_size-b->uploaded;
+    if(n>8192) n=8192;
+    TRY(upload(b,b->uploaded,fw+b->uploaded,n));
+    b->uploaded+=n;
+    if(b->uploaded<b->fw_size) return BRCM_PENDING;
     b->stage="NVRAM readback";
-    TRY(upload(b,b->bytes-m,nv,m));
+    TRY(upload(b,b->bytes-b->nv_size,fw+capacity-32768,b->nv_size));
     b->stage=r4?"R4 start":"M3 start";
     TRY(set(b,b->sdio+0x20,0xffffffff));
     if(r4) {
@@ -411,7 +435,7 @@ int brcm_control(struct brcm_boot *b,const struct q9_firmware_source *src)
     return 0;
 }
 
-int brcm_passive_scan(struct brcm_boot *b,struct brcm_scan *scan)
+int brcm_scan_begin(struct brcm_boot *b,struct brcm_scan *scan)
 {
     uint8_t frame[FRAME_MAX]={0},*out=frame+PAYLOAD,*reply;
     unsigned len;
@@ -442,16 +466,31 @@ int brcm_passive_scan(struct brcm_boot *b,struct brcm_scan *scan)
     for(unsigned i=44;i<60;i++) params[i]=255; /* firmware dwell defaults */
     TRY(transaction(b,frame,78,SET_VAR,&reply,&len));
     b->stage="scan events";
-    uint32_t start=time_ms(b);
-    do {
+    scan->started=time_ms(b);
+    return 0;
+}
+
+int brcm_scan_poll(struct brcm_boot *b,struct brcm_scan *scan)
+{
+    uint8_t frame[FRAME_MAX]={0};
+    for(unsigned i=0;i<8;i++) {
+        if((uint32_t)(time_ms(b)-scan->started)>=8000) return Q9_SD_TIMEOUT;
         unsigned n;
         TRY(receive_frame(b,frame,&n));
-        if(!n) { settle(b);continue; }
+        if(!n) break;
         if((frame[5]&15)!=1) continue;
         TRY(brcm_scan_event(scan,frame+frame[7],n-frame[7]));
         if(scan->complete) return 0;
-    } while((uint32_t)(time_ms(b)-start)<8000);
-    return Q9_SD_TIMEOUT;
+    }
+    return BRCM_SCAN_PENDING;
+}
+
+int brcm_passive_scan(struct brcm_boot *b,struct brcm_scan *scan)
+{
+    TRY(brcm_scan_begin(b,scan));
+    int rc;
+    while((rc=brcm_scan_poll(b,scan))==BRCM_SCAN_PENDING) settle(b);
+    return rc;
 }
 
 /* Keep all credential-bearing transactions in one caller-owned buffer. */
@@ -614,7 +653,6 @@ static int associate(struct brcm_boot *b,uint8_t *p,struct q9_wifi_join *j)
     if(!b->prepared) TRY(prepare_station(b,p));
     b->prepared=0;
     uint8_t *out=p+PAYLOAD;
-    unsigned n;
 #ifdef Q9_HOST_WPA
     if(b->supplicant) {
         b->stage="WPA2 key derivation";
@@ -647,20 +685,27 @@ static int associate(struct brcm_boot *b,uint8_t *p,struct q9_wifi_join *j)
     b->auth_status=b->join_status=UINT32_MAX;
     b->joining=1;
     TRY(issue(b,p,26,36));
-    uint32_t start=time_ms(b);
-    do {
+    b->join_started=time_ms(b);
+    return 0;
+}
+
+static int association_events(struct brcm_boot *b,uint8_t *p)
+{
+    for(unsigned batch=0;batch<8;batch++) {
+        if((uint32_t)(time_ms(b)-b->join_started)>=18000) return Q9_SD_TIMEOUT;
+        unsigned n;
         if(b->link && b->keyed && b->join_status==0) return 0;
         if(b->join_status!=UINT32_MAX && b->join_status) return Q9_SD_RESPONSE;
         TRY(receive_frame(b,p,&n));
-        if(!n) settle(b);
-        else if((p[5]&15)==1) station_event(b,p+p[7],n-p[7]);
+        if(!n) break;
+        if((p[5]&15)==1) station_event(b,p+p[7],n-p[7]);
 #ifdef Q9_HOST_WPA
         else if((p[5]&15)==2 && b->supplicant) TRY(eapol(b,p,n));
         if(b->supplicant && b->link && b->supplicant->phase==WPA_WAIT_M1)
             b->stage="waiting for WPA2 M1";
 #endif
-    } while((uint32_t)(time_ms(b)-start)<18000);
-    return Q9_SD_TIMEOUT;
+    }
+    return BRCM_PENDING;
 }
 
 int brcm_join(struct brcm_boot *b,struct q9_wifi_join *j)
@@ -668,10 +713,42 @@ int brcm_join(struct brcm_boot *b,struct q9_wifi_join *j)
     return brcm_join_profile(b,j,NULL);
 }
 
+static int join_finish(struct brcm_boot *b,int rc)
+{
+#ifdef Q9_HOST_WPA
+    if(b->supplicant) q9_clear_private(b->supplicant,sizeof *b->supplicant);
+    b->supplicant=NULL;
+#endif
+    b->joining=0;
+    if(rc) b->link=b->keyed=0;
+    return rc;
+}
+
+int brcm_join_begin(struct brcm_boot *b,struct q9_wifi_join *j)
+{
+    uint8_t frame[FRAME_MAX]={0};
+    int rc=associate(b,frame,j);
+    q9_clear_private(frame,sizeof frame);
+    q9_clear_private(j,sizeof *j);
+    return rc ? join_finish(b,rc) : BRCM_PENDING;
+}
+
+int brcm_join_poll(struct brcm_boot *b)
+{
+    if(!b->joining) return Q9_SD_RANGE;
+    uint8_t frame[FRAME_MAX]={0};
+    int rc=association_events(b,frame);
+    q9_clear_private(frame,sizeof frame);
+    return rc==BRCM_PENDING ? rc : join_finish(b,rc);
+}
+
 int brcm_join_profile(struct brcm_boot *b,struct q9_wifi_join *j,uint8_t *profile)
 {
     uint8_t frame[FRAME_MAX]={0};
     int rc=associate(b,frame,j);
+    if(!rc) {
+        while((rc=association_events(b,frame))==BRCM_PENDING) settle(b);
+    }
     if(!rc && profile) {
 #ifdef Q9_HOST_WPA
         if(!b->supplicant || !q9_profile_pack(profile,j->ssid,j->ssid_len,b->supplicant->pmk))
@@ -680,13 +757,7 @@ int brcm_join_profile(struct brcm_boot *b,struct q9_wifi_join *j,uint8_t *profil
     }
     q9_clear_private(frame,sizeof frame);
     q9_clear_private(j,sizeof *j);
-#ifdef Q9_HOST_WPA
-    if(b->supplicant) q9_clear_private(b->supplicant,sizeof *b->supplicant);
-    b->supplicant=NULL;
-#endif
-    b->joining=0;
-    if(rc) b->link=b->keyed=0;
-    return rc;
+    return join_finish(b,rc);
 }
 
 /* Short Ethernet frames over SDPCM channel 2. The two alignment bytes

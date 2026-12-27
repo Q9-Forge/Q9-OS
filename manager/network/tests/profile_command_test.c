@@ -5,6 +5,7 @@
 #define Q9A_COMMAND (-32)
 #include "../native/command.c"
 static uint8_t disk[Q9_PROFILE_SIZE],record[Q9_PROFILE_SIZE];
+static unsigned waits;
 static unsigned remaining,offset,file_size;
 static int exists,fail,corrupt,writes,joined,verified;
 int32_t q9_open(const char *name,uint16_t mode)
@@ -58,10 +59,13 @@ int32_t q9_setstat(uint32_t fd,uint16_t code,const void *buf)
     if(fd==4 && code==Q9_SS_WIFI_CHUNK) {
         const struct q9_wifi_chunk *c=buf;
         assert(c->offset==offset && c->length && c->length<=sizeof c->bytes);
+        if(offset+c->length==Q9_43456_FW_SIZE+Q9_43456_NV_SIZE+Q9_43456_CLM_SIZE && waits<3)
+            return -Q9_ERR_EAGAIN;
         offset+=c->length;
         return 0;
     }
     assert(fd==4 && code==Q9_SS_WIFI_PROFILE && !memcmp(buf,record,sizeof record));
+    if(offset && waits<5) return -Q9_ERR_EAGAIN;
     joined++;
     return 0;
 }
@@ -69,7 +73,7 @@ void q9_putln(uint32_t fd,const char *text)
 {
     assert(fd==1 && strstr(text,"verified"));verified++;
 }
-int32_t q9_sleep(uint32_t ticks) { (void)ticks;return -1; }
+int32_t q9_sleep(uint32_t ticks) { assert(ticks==2);waits++;return 0; }
 void q9_puts(uint32_t fd,const char *s) {(void)fd;(void)s;}
 void q9_putu32(uint32_t fd,uint32_t value) {(void)fd;(void)value;}
 int main(void)
@@ -82,6 +86,7 @@ int main(void)
     assert(wifi_join(4,1,0)==-Q9_ERR_CEF && writes==1);
     assert(!wifi_join(4,0,0) && joined==1 && writes==1);
     assert(!wifi_join(4,0,1) && joined==2 && writes==1);
+    assert(waits==5);
     assert(offset==Q9_43456_FW_SIZE+Q9_43456_NV_SIZE+Q9_43456_CLM_SIZE);
     exists=0;
     assert(wifi_join(4,0,1)==-Q9_ERR_PNNF);

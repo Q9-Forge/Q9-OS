@@ -1,4 +1,5 @@
 /* One bounded UDP exchange. No resident task and no network driver dependencies. */
+#include "q9help.h"
 #include <netdb.h>
 #include <sys/select.h>
 #include <unistd.h>
@@ -44,6 +45,10 @@ done:
 
 int32_t q9_main(void *state,const Q9X_ForkParam *fp)
 {
+    if (fp && q9_help_requested(fp->params, fp->param_size)) {
+        q9_putln(1, "Usage: sntp [host|enable|disable]");
+        return 0;
+    }
     (void)state;
     if(!fp || (fp->param_size && !fp->params)) return Q9_ERR_PARAM;
     if(fp->owner) return Q9_ERR_PERMIT;

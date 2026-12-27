@@ -148,6 +148,13 @@ def live64(build):
     boot = (build/'q9boot').read_bytes()
     if boot_names(boot) != resolve('x86-64')['resident']:
         raise ValueError('expected standalone x86-64 boot inventory')
+    # This profile has no CMDS directory. Check each resident program separately.
+    pos = 0
+    for name in resolve('x86-64')['resident']:
+        size = int.from_bytes(boot[pos+4:pos+8], 'little')
+        if boot[pos+18:pos+20] == b'\x01\x01' and name != 'sysgo':
+            validate_commands({'CMDS/'+name: boot[pos:pos+size]})
+        pos += size
     path = build/'q9-usb.img'
     data = path.read_bytes()
     header, blocks = validate(data)
@@ -236,7 +243,20 @@ start_drivewire
     return files,archive
 
 
+def validate_commands(files):
+    """Catch stale update files and missing help strings before distribution."""
+    for path, data in files.items():
+        if not path.upper().startswith('CMDS/'):
+            continue
+        if path.lower().endswith(('.old', '.new')):
+            raise ValueError(f'stale update file: {path}')
+        text = data.lower()
+        if b'usage:' not in text and b'syntax:' not in text:
+            raise ValueError(f'missing command help: {path}')
+
+
 def validate_layout(bom, files, profile):
+    validate_commands(files)
     target = bom['target']
     layout = TARGETS[target]
     expected = set(bom['files']).difference(layout.get('live_exclude', []))

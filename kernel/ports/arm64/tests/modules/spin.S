@@ -1,13 +1,7 @@
-#include "../../../../native/execution_profile.h"
-/* Pure CPU-bound context test: no system calls in the healthy path. */
-.section .text.start, "ax"
-.global q9a_program_entry
-q9a_program_entry:
-    b q9a_native_entry
-    .long 0
-    .quad Q9A_PROFILE_MAGIC
-    .quad Q9A_EXECUTION_ABI
-q9a_native_entry:
+/* CPU-bound context test. The standard program entry handles startup. */
+.text
+.global q9a_spin
+q9a_spin:
     mov x0, #256
     mov x1, #257
     mov x2, #258

@@ -1,4 +1,5 @@
 /* Read-only transport test. Never writes or executes received data. */
+#include "q9help.h"
 #include "fetch.h"
 #include "update.h"
 #include "../../../driver/system/bcm/ram_update.h"
@@ -62,6 +63,10 @@ static int verify(uint32_t ip,uint8_t *b)
 }
 int32_t q9_main(void *state,const Q9X_ForkParam *fp)
 {
+    if (fp && q9_help_requested(fp->params, fp->param_size)) {
+        q9_putln(1, "Usage: netcheck test-peer");
+        return 0;
+    }
     (void)state;
     uint8_t b[Q9_NET_CAP];
     unsigned n=0;

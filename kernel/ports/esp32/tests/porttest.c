@@ -1,4 +1,5 @@
 /* Exercise timer preemption through the existing Q9 process services. */
+#include "q9help.h"
 #include "q9rt.h"
 #include "q9k_svcnum.h"
 
@@ -114,6 +115,10 @@ static int check_sysid(void)
 }
 int32_t q9_main(void *state, const Q9X_ForkParam *fp)
 {
+    if (fp && q9_help_requested(fp->params, fp->param_size)) {
+        q9_putln(1, "Usage: porttest");
+        return 0;
+    }
     uint32_t status;
     int32_t child;
     (void)state;

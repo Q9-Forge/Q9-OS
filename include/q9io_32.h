@@ -90,6 +90,10 @@ typedef struct Q9_Lock {
  * open_count before every request (it needs the number of writers). A
  * manager with per-image state that cannot read open_count leaves it clear. */
 #define Q9_PD_LAST_CLOSE 0x00000004U
+/* Manager requests a device-wide input queue independent of path writes.
+ * The read entry must snapshot caller state before its first wait. */
+#define Q9_FM_MORE 0x7fffffffU          // successful input, keep the device lock
+#define Q9_PD_DEVICE_READ 0x00000008U
 #define Q9_PD_CALLBACK  0x00000002U     // the I/O manager offers the callback below
 
 // Value of the reserved word of a device table entry after a power-fail signal.
@@ -187,7 +191,9 @@ typedef struct Q9_PathCom {
     Q9_Error (*callback)(struct Q9_PathCom *path, Q9_IocbSave *save, uint32_t code, ...);
                                         // I/O manager callback (with Q9_PD_CALLBACK)
     void *callback_data;                // reserved for the callback
-    uint32_t reserved[5];
+    uint32_t reserved[4];
+    uint16_t input_status;              // optional status queued with device reads
+    uint16_t continued;                 // device input spans multiple operations
 } Q9_PathCom;
 
 // ---- alias list -------------------------------------------------------------------------------

@@ -83,6 +83,12 @@ unreadable, truncated or corrupt primary makes it try `q9boot.old` under
 the same checks. It never executes `q9boot.new`. If both fail, boot stops.
 The kernel still validates the full directory and ABI during startup.
 
+When changing SCF descriptor options, build the kernel, IOMan, SCF,
+`scpicns` and all console descriptors together. IOMan and the console
+driver compile the descriptor validator into their modules. A mixed build
+can pass the loader CRC checks and then fail before either terminal opens.
+Check the actual bootfile module set against the tested build before rebooting.
+
 New raw streams store their total byte length at offset `0x64` in the
 kernel relocation profile, covered by the kernel module CRC. This detects
 truncation exactly between modules. Legacy profiles with zero there still

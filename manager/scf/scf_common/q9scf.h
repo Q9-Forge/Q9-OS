@@ -20,12 +20,13 @@
 #define Q9SCF_H
 
 #define Q9SCFX_STATE_SIZE   128U        // static storage size of module "scf" (header data field)
-#define Q9SCFX_PD_SIZE      704U        // minimum path descriptor size (Q9_PathCom + SCF options)
+#define Q9SCFX_PD_SIZE      960U        // minimum path descriptor size (Q9_PathCom + SCF options)
 
 #ifndef __ASSEMBLER__
 #include <stddef.h>
 #include <stdint.h>
 #include "q9io_32.h"
+#include "q9io_abi.h"
 #include "q9scf_options.h"
 #include "q9fman_32.h"
 #include "q9scfdrv.h"
@@ -44,6 +45,7 @@ typedef struct {
     struct q9a_scf_path_options options;
     struct q9a_scf_lu_options unit;
     uint8_t skip_lf;
+    struct q9_scf_preset preset;
 } Q9SCFX_PathDesc;
 _Static_assert(sizeof(Q9SCFX_PathDesc) <= Q9SCFX_PD_SIZE, "SCF descriptor too small");
 

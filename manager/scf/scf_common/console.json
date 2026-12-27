@@ -16,13 +16,23 @@
     "pd_nulls": 0,
     "pd_page": 0,
     "mapping": {
+      "1": "moveend",
+      "2": "moveleft",
       "4": "endofile",
+      "6": "moveright",
       "8": "delchrl",
+      "9": "insrtmode",
       "10": "endorec",
+      "11": "truncate",
+      "12": "delwrdl",
       "13": "endorec",
+      "16": "reprint",
+      "18": "delwrdr",
       "21": "deline",
-      "127": "delchrl",
-      "24": "deline"
-    }
+      "24": "deline",
+      "26": "movebeg",
+      "127": "delchrl"
+    },
+    "pd_insm": 255
   }
 }

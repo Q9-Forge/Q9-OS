@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include "native_cpu.h"
 #include "boot_info.h"
+#include "boot_timing.h"
 #include "boot_modules.h"
 #include "q9k_arena.h"
 #include "q9errno.h"
@@ -78,10 +79,12 @@ void q9a_main(const struct q9a_boot_info *boot_info, const struct q9a_boot_envir
     environment=env;
     if((uintptr_t)boot_info>=env->loader_start && (uintptr_t)boot_info<=env->loader_end-sizeof(*boot_info))
         early_console=boot_info->early_put;
+    boot_mark(q9a_puts,"kernel entry",q9k64_counter_frequency(env->firmware_context));
     boot_info=prepare_boot(boot_info);
     if(!boot_info) {
         q9a_puts("Q9 kernel: invalid boot module stream\r\n");goto fail;
     }
+    boot_mark(q9a_puts,"modules placed",q9k64_counter_frequency(env->firmware_context));
     if(env->activate_memory) {
         uintptr_t entry=(uintptr_t)env->activate_memory;
         if(entry<env->loader_start || entry>=env->loader_end) goto fail;
@@ -118,6 +121,7 @@ void q9a_main(const struct q9a_boot_info *boot_info, const struct q9a_boot_envir
     if (Q9X_ArenaFree(&arena, second, b) != Q9_ERR_OK) goto fail;
     if (arena.free_size != total) goto fail;
     frequency=q9k64_counter_frequency(env->firmware_context);
+    boot_mark(q9a_puts,"runtime",frequency);
     start=q9k64_counter();
     if (frequency == 0) goto fail;
     do { now=q9k64_counter(); } while (now == start);
