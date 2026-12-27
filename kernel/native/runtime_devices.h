@@ -95,6 +95,9 @@ static int instantiate_io_module(void *context,const struct q9a_module_view *vie
 }
 static const char *io_program(uint32_t pid)
 { struct process *p=find_process(pid);return p?p->module_name:0; }
+/* An unknown process gets no privileges: group 0xFFFF is never the superuser. */
+static uint32_t io_owner(uint32_t pid)
+{ struct process *p=find_process(pid);return p?p->owner:0xFFFFFFFFU; }
 static int io_signal(uint32_t pid,uint32_t code)
 { struct process *p=find_process(pid);return p?queue_signal(p,code):-224; }
 static int bind_path_services(void)
@@ -115,7 +118,7 @@ static int bind_path_services(void)
     struct q9a_io_dependencies deps = {.switch_fiber=q9a_switch_fiber,.counter=counter,.allocate=system_allocate, .release=system_release, .link_module = link_io_module,
         .unlink_module=unlink_io_module,.create_descriptor=create_io_descriptor,.instantiate=instantiate_io_module,.path_limit=init_config.paths,.remote_count=Q9A_REMOTE_DEVICES,
         .services={Q9A_DRIVER_ABI,0,q9a_early_putchar},.boot_context=q9a_boot_context(),.system_device=init_config.system_device};
-    deps.services.mailbox=q9a_firmware_call;deps.send_signal=io_signal;deps.program=io_program;
+    deps.services.mailbox=q9a_firmware_call;deps.send_signal=io_signal;deps.program=io_program;deps.owner=io_owner;
     q9a_io_init init = (q9a_io_init)(uintptr_t)(m->module + m->info.exec_offset);
     if (init(state, Q9A_IO_STATE_SIZE, &deps, &ops) || ops.abi != Q9A_IO_ABI ||
         !ticker_function((uintptr_t)ops.fork, m) || !ticker_function((uintptr_t)ops.exit, m) ||
