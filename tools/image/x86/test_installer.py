@@ -38,6 +38,12 @@ def command(vm,text,marker):
     return result
 
 
+def boot(vm):
+    # USB images print the init banner on the VGA console (/term); COM1 is /t0
+    # and shows only the shell prompt, so wait for that instead of the banner.
+    return command(vm,None,b'q9$ ')
+
+
 def dialog(vm,steps,marker):
     for text,prompt in steps:
         vm.stdin.write(text.encode()+b'\r')
@@ -76,7 +82,7 @@ def test(installer,target,disk,is64):
             assert left==before[0]
     suffix=' '+str(GUID)
     with guest(disk,installer) as vm:
-        command(vm,None,b'Q9-OS/x86 ')
+        boot(vm)
         command(vm,'install status',str(GUID).encode())
         command(vm,'install fresh invalid',b'Stopped at partition ID')
         check_guard(True)
@@ -92,8 +98,8 @@ def test(installer,target,disk,is64):
     check_map(disk,target,is64)
     print('PASS disk map and neighboring partitions',flush=True)
     with guest(disk) as vm:
-        boot=command(vm,None,b'Q9-OS/x86-64 0.2' if is64 else b'Q9-OS/x86 0.1')
-        assert b'recovery' not in boot,boot
+        boot_log=boot(vm)
+        assert b'recovery' not in boot_log,boot_log
         command(vm,'mdir',b'kernel')
         command(vm,'mfree',b'Current total free RAM')
         command(vm,'dir /dd',b'CMDS')
@@ -101,14 +107,14 @@ def test(installer,target,disk,is64):
     print('PASS disk-only boot',flush=True)
     root='/h0/Q9X64' if is64 else '/h0'
     with guest(disk,installer) as vm:
-        command(vm,None,b'Q9-OS/x86 ')
+        boot(vm)
         command(vm,'list '+root+'/proof',b'persisted')
         command(vm,'install rollback'+suffix,b'Rollback verified.')
         command(vm,'list '+root+'/proof',b'persisted')
     check_guard(True)
     print('PASS rollback and user file preservation',flush=True)
     with guest(disk,installer) as vm:
-        command(vm,None,b'Q9-OS/x86 ')
+        boot(vm)
         command(vm,'install fresh'+suffix,b'Installation verified.')
         command(vm,'echo local >-'+root+'/startup',b'q9$ ')
         command(vm,'install rollback'+suffix,b'Rollback verified.')
@@ -122,7 +128,7 @@ def interrupted(installer,disk):
     guard=outside(disk)
     suffix=' '+str(GUID)
     with guest(disk,installer) as vm:
-        command(vm,None,b'Q9-OS/x86 ')
+        boot(vm)
         command(vm,'q9format'+suffix,b'FAT32 mounted')
         vm.stdin.write(('install fresh'+suffix+'\r').encode())
         vm.stdin.flush()
@@ -137,7 +143,7 @@ def interrupted(installer,disk):
         time.sleep(.2)
     assert outside(disk)==guard
     with guest(disk,installer) as vm:
-        command(vm,None,b'Q9-OS/x86 ')
+        boot(vm)
         command(vm,'install status',b'Rollback record present')
         command(vm,'install fresh'+suffix,b'Stopped at /h0/q9undo.bin')
         command(vm,'install rollback'+suffix,b'Rollback verified.')
@@ -152,7 +158,7 @@ def maintenance(installer,target,disk,is64):
     root='/h0/Q9X64' if is64 else '/h0'
     suffix=' '+str(GUID)
     with guest(disk,installer) as vm:
-        command(vm,None,b'Q9-OS/x86 ')
+        boot(vm)
         command(vm,'q9format'+suffix,b'FAT32 mounted')
         command(vm,'install fresh'+suffix,b'Installation verified.')
         command(vm,'install finalize'+suffix,b'Installation finalized.')
@@ -184,7 +190,7 @@ def invalid(installer,disk):
                 f.write(b'foreign loader')
         guard=outside(disk)
         with guest(disk,installer) as vm:
-            command(vm,None,b'Q9-OS/x86 ')
+            boot(vm)
             command(vm,'install fresh '+str(GUID),b'Stopped at disk')
         assert outside(disk)==guard
         with disk.open('rb') as f:
