@@ -32,6 +32,7 @@ static struct q9a_rfm_job *remote_job(struct remote_device *r,unsigned int opera
     j->token=s->token;j->operation=operation;j->path=path;j->count=count;j->argument=argument;
     j->value=value;j->mode=mode;j->permissions=permissions;j->initial_size=initial_size;
     j->name_size=name_size;j->name=name_size?(char *)(j+1)+data_size:0;
+    j->owner=s->deps.owner?s->deps.owner(p->pid):0xFFFFFFFFU;
     if(name_size) memcpy(j->name,name,name_size);
     if(count && operation==Q9R_STATUS) memset(j->data,0,count);
     if(count && (operation==Q9R_WRITE || operation==Q9R_WRITLN || operation==Q9R_SETSTAT)) memcpy(j->data,s->buffer,count);
