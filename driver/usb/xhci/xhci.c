@@ -70,17 +70,38 @@ void q9_xhci_poll(struct q9_xhci *s)
  }
  wr(s,s->operational+4,rd(s,s->operational+4)&((1U<<3)|(1U<<4)));
 }
+static void wait_command(struct q9_xhci *s,uint32_t timeout)
+{
+ uint32_t start=now(s);
+ while(!s->command_done && !s->broken && (uint32_t)(now(s)-start)<timeout) {
+  q9_xhci_poll(s);
+  if(!s->command_done) s->platform.delay(s->platform.ctx,1);
+ }
+}
 static int command_raw(struct q9_xhci *s,uint32_t control,uint64_t parameter)
 {
  if(s->broken) return -1;
  s->command_done=0;s->command_address=enqueue(s,&s->commands,parameter,0,control);
- barrier();wr(s,s->doorbells,0);uint32_t start=now(s);
- while(!s->command_done && !s->broken && (uint32_t)(now(s)-start)<1000) {
-  q9_xhci_poll(s);
-  if(!s->command_done) s->platform.delay(s->platform.ctx,1);
+ barrier();wr(s,s->doorbells,0);
+ wait_command(s,1000);
+ if(s->command_done) return s->command_code==1?0:-1;
+
+ /* Address Device can hang on a USB 2 device that never answers SET_ADDRESS.
+  * Disable only its root port, preserving power and avoiding change bits.
+  * Never disable an upstream hub for a downstream device. Even a late
+  * success needs a fresh slot because the port is now disabled. */
+ unsigned int slot=control>>24;
+ if(!s->broken && ((control>>10)&63)==11 && slot && slot<=s->slots) {
+  const struct q9_xhci_slot *d=&s->slot[slot];
+  if(!d->parent && d->speed<=Q9_USB_HIGH && d->root_port && d->root_port<=s->ports) {
+   unsigned off=s->operational+0x400+(d->root_port-1)*16;
+   wr(s,off,(rd(s,off)&(1U<<9))|2);
+   wait_command(s,500);
+  }
  }
- if(!s->command_done) { s->broken=1;return -1; }
- return s->command_code==1?0:-1;
+ /* No completion means DMA may still be live. Keep the rings quarantined. */
+ if(!s->command_done) s->broken=1;
+ return -1;
 }
 static int command(struct q9_xhci *s,unsigned int type,unsigned int slot,uint64_t parameter)
 { return command_raw(s,(type<<10)|(slot<<24),parameter); }

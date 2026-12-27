@@ -6,6 +6,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]/'packaging'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]/'tools'))
 from release import fat
 from test_q9_volume import prepare, START, outside
 from test_usb import exchange
@@ -18,7 +19,14 @@ def test(out, work, source):
             for p in root.rglob('*') if p.is_file()}
     primary = tree['Q9X64/q9boot']
     # A valid backup must win over a truncated stream. Ignore an uncommitted stage.
-    if source != 'primary':
+    if source == 'invalid-shim':
+        from q9build.module_format import seal
+        n = int.from_bytes(primary[4:8], 'little')
+        kernel = bytearray(primary[:n])
+        kernel[0x80c:0x810] = (0xffffffff).to_bytes(4, 'little')
+        tree['Q9X64/q9boot'] = seal(kernel) + primary[n:]
+        tree['Q9X64/q9boot.old'] = primary
+    elif source != 'primary':
         tree['Q9X64/q9boot'] = primary[:-1]
         tree['Q9X64/q9boot.new'] = primary
         if source == 'backup':
@@ -31,7 +39,7 @@ def test(out, work, source):
         src.seek(int.from_bytes(src.read(512)[454:458], 'little')*512)
         dst.seek(START*512)
         shutil.copyfileobj(src, dst)
-    args = ['qemu-system-x86_64', '-cpu', 'max', '-m', '8192', '-usb',
+    args = ['qemu-system-x86_64', '-cpu', 'max', '-rtc', 'base=2028-02-29T12:34:00,clock=vm', '-m', '8192', '-usb',
             '-drive', f'file={out}/q9-usb.img,format=raw,if=none,id=u,readonly=on',
             '-device', 'usb-storage,drive=u,bootindex=1', '-nodefaults',
             '-device', 'ich9-ahci,id=sata', '-display', 'none', '-serial', 'stdio',
@@ -43,12 +51,13 @@ def test(out, work, source):
         try:
             boot = exchange(vm)
             expected = {'primary':b'Q9X64/q9boot', 'backup':b'Q9X64/q9boot.old',
-                        'recovery':b'embedded x86-64 recovery'}[source]
+                        'invalid-shim':b'Q9X64/q9boot.old', 'recovery':b'embedded x86-64 recovery'}[source]
             lines = [line for line in boot.splitlines() if line and line != b'Q9USB1?']
             if source != 'primary':
                 assert lines.pop(0) == b'Q9Boot: '+expected, boot
             assert lines == [b'Q9-OS/x86-64 0.2', b'q9$ '], boot
             assert b'wrong-root' not in boot and b'x86-64 0.2' in boot
+            assert b'February 29, 2028 12:34:' in exchange(vm, 'date')
             assert b'Q9-OS/' not in exchange(vm, 'q9sh')
             assert b'Q9-OS/' not in exchange(vm, 'exit')
             for command in ('chd /dd/no-such-directory', 'free /dd/no-such-directory'):
@@ -60,7 +69,12 @@ def test(out, work, source):
             assert b'MODULES' in exchange(vm, 'dir /dd')
             assert b'netip' in exchange(vm, 'mdir')
             assert b'Total RAM' in exchange(vm, 'mfree -s')
-            assert b'Master volume' in exchange(vm, 'volume')
+            assert b'Master volume 17%' in exchange(vm, 'volume 17')
+            assert b'Master volume 17%' in exchange(vm, 'volume')
+            assert b'Master volume 25%' in exchange(vm, 'volume 25')
+            # QEMU's analog codec lacks HDMI. A lost selector would request auto.
+            reply = exchange(vm, 'play -o hdmi')
+            assert b'cannot select output' in reply and b'Error #000:246' in reply, reply
             if source != 'recovery':
                 assert b'Gateway reply' in exchange(vm, 'ping')
             assert b'Q9' in exchange(vm, 'echo Q9')
@@ -71,6 +85,6 @@ def test(out, work, source):
 
 
 if __name__ == '__main__':
-    for source in ('primary', 'backup', 'recovery'):
+    for source in ('primary', 'backup', 'invalid-shim', 'recovery'):
         with tempfile.TemporaryDirectory() as work:
             test(Path(sys.argv[1]).resolve(), Path(work), source)

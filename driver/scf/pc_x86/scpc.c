@@ -250,11 +250,17 @@ static void stop_manager(void)
     screen.pixels = 0;
 }
 
+static void start_usb(void)
+{
+    if (usb.entry) return;
+    if (!load_driver("usbpc", &host, &usb) && q9a_driver_call(&usb, Q9D_START, 0, 0))
+        unload_driver(&host, &usb);
+}
+
 static int start_manager(struct wm_start *console)
 {
     if (load_driver("winman", &manager, &instance)) goto fail;
-    if (!load_driver("usbpc", &host, &usb) && q9a_driver_call(&usb, Q9D_START, 0, 0))
-        unload_driver(&host, &usb);
+    start_usb();
     console->keyboard_only = !usb.entry;
     if (wm(Q9D_START, (uintptr_t)console, sizeof(*console))) goto fail;
     return 0;
@@ -293,8 +299,11 @@ uint32_t pc_init(void *globals, Q9_DevList *dev)
 {
     (void)globals;
     const struct pc_video *v = PC_VIDEO;
-    if (v->magic != PC_VIDEO_MAGIC || !pc_video_valid(v))
-        return dev->unit ? 221 : vga_init(&keyboard);
+    if (v->magic != PC_VIDEO_MAGIC || !pc_video_valid(v)) {
+        if (dev->unit) return 221;
+        start_usb();
+        return vga_init(&keyboard);
+    }
     if (dev->unit >= WM_COUNT) return 221;
     if (!attached) {
         screen.pixels = (volatile uint32_t *)v->base;
@@ -326,7 +335,7 @@ uint32_t pc_term(void *globals, Q9_DevList *dev)
         if (dev->unit) wm(Q9D_WINDOW_END, 0, dev->unit);
         attached &= ~(1U << dev->unit);
         if (!attached) stop_manager();
-    }
+    } else unload_driver(&host, &usb);
     return 0;
 }
 
@@ -348,8 +357,9 @@ int32_t pc_ready(void *globals, Q9_DevList *dev)
         poll_console();
         return wm(Q9D_RX_COUNT, 0, dev->unit);
     }
+    if (usb.entry) q9a_driver_call(&usb, Q9D_POLL, 0, 0);
     if (!keyboard.pending) {
-        int key = get_key();
+        int key = physical(NULL, Q9D_READ, 0, 0);
         if (key > 0) keyboard.pending = key;
     }
     return keyboard.pending != 0;

@@ -37,4 +37,16 @@ int main(void)
     B(sd+3)=8;
     L(sd+4)=0;
     assert(poll()==-205);
+    assert(q9a_driver_dispatch(NULL,Q9D_CONTROL,0,0)<0);
+    engines[0].enabled=1;
+    selected=Q9A_SND_SPEAKER;
+    memset(dma->pcm,1,sizeof dma->pcm);
+    queued=5;
+    assert(!q9a_driver_dispatch(NULL,Q9D_CONTROL,0,0));
+    assert(!running && !head && !queued && W(sd+18)==FORMAT);
+    for (unsigned i=0;i<sizeof dma->pcm;i++) assert(!((unsigned char *)dma->pcm)[i]);
+    B(sd+3)=0; /* Hardware clears the acknowledged error flags. */
+    struct audio_block block={0};
+    assert(q9a_driver_dispatch(NULL,Q9D_TX_WRITE,(uintptr_t)&block,BYTES)==BYTES);
+    assert(running && queued==3 && !poll());
 }

@@ -25,6 +25,10 @@ static int stream_request(struct q9_net_job *job)
     int h=(int)job->address,rc;
     unsigned n=job->length;
     job->length=0;
+    /* A socket may have started DHCP. Retry until the lease arrives. */
+    if((net.phase==DISCOVER || net.phase==REQUEST) &&
+       (job->op==NET_BIND || job->op==Q9_CONN_OPEN ||
+        job->op==NET_UDP_BIND || job->op==NET_UDP_SEND)) return -Q9_ERR_EAGAIN;
     switch(job->op) {
     case NET_TCP_STATS: {
         struct q9_tcp_stats info={.version=1};

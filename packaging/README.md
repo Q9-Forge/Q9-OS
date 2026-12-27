@@ -147,8 +147,8 @@ network absent. Keep a separate recovery profile for disk failures.
 | Pi Zero | 14 | Root startup loads window descriptors and pseudo-terminal support. |
 | x86 BIOS | 29 | The USB preview loads window descriptors and sound from MODULES. The recovery build keeps 40 modules. |
 | x86 IDE | 17 | Root startup on RBF. Physical boot verification pending. |
-| x86-64 | 40 | Keep standalone USB boot independent of SSD files. |
-| x86-64 disk | 18 | Load networking and sound from MODULES on the native volume. |
+| x86-64 | 41 | Keep standalone USB boot independent of SSD files. |
+| x86-64 disk | 19 | Load networking and sound from MODULES on the native volume. |
 | ESP32 | 16 | Root startup on mapped flash. Physical boot verification pending. |
 | RISC-V 64 | 13 | Keep the RFM path and its transport available until the first remote load. |
 | ARM64 virt | 16 | Check the remote execution directory and dependencies before moving pipes and window selection. |

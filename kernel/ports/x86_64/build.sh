@@ -12,7 +12,7 @@ compile() {
     source=$1
     shift
     name=$(basename "$source")
-    clang --target=x86_64-none-elf -O2 -std=c11 -ffreestanding -fno-builtin -fno-stack-protector \
+    clang --target=x86_64-none-elf "${Q9_X64_OPT:--O2}" -std=c11 -ffreestanding -fno-builtin -fno-stack-protector \
         -fno-pic -mno-red-zone -mgeneral-regs-only -Wall -Wextra -Werror "$@" \
         -DQ9X_MODULE_SYNC=${sync}U -DQ9_PC_MAP_LIMIT=0x1000000000ULL -I. -I../x86 -I../../native -I../../core \
         -I../../../include -I"$pc" -c "$source" -o "$out/${name%.*}.o"

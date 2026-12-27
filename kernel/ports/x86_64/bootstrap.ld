@@ -14,9 +14,15 @@ SECTIONS {
         . = 0x400800;
         q9a_kernel_entry = .;
         BYTE(0xe9); LONG(q9a_main - q9a_kernel_entry - 5);
+        /* Q9L1 follows the entry jump. Packaging fills the copy before sealing. */
+        . = ALIGN(8);
+        LONG(0x314c3951); LONG(SIZEOF(.loader));
+        __pc_loader_image = .;
+        . += SIZEOF(.loader);
         *(.text*) *(.rodata*) *(.data*)
         . = ALIGN(16); LONG(0);
     }
+    ASSERT(start == 0x100010 && __pc_loader_image == 0x400810, "Q9L1 layout changed")
     __bss_start = .;
     .bss (NOLOAD) : { *(.bss*) *(COMMON) . = ALIGN(16); __bss_end = .; __data_end = .; . += 65536; __stack_top = .; }
     /DISCARD/ : { *(.eh_frame*) *(.comment) *(.note*) }

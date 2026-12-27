@@ -57,7 +57,7 @@
       "defaults": {"disk": "h0", "ssh_modules": [], "exec_tools": []},
       "secure": ["rawfm", "pkdvr", "pcrng", "sctty", "pty", "rng", "tty0", "tty1"],
       "abi": "native", "media": "BIOS standalone", "startup": null,
-      "core": ["platform", "tkpc", "ioman", "scf", "sc16550", "t0", "rbahci", "fatfm", "$disk", "winman", "pcvideo", "usbpc", "scpc", "term", "w", "$windows", "init", "sysgo"],
+      "core": ["platform", "tkpc", "rtcpc", "ioman", "scf", "sc16550", "t0", "rbahci", "fatfm", "$disk", "winman", "pcvideo", "usbpc", "scpc", "term", "w", "$windows", "init", "sysgo"],
       "utilities": ["mfree", "mdir", "dir", "list", "del"],
       "clients": ["ping", "netstat", "dnslookup", "tcpcheck"],
       "boot": ["@core", "q9sh", "window", "reboot", "@utilities", "$exec_tools", "e1000", "netip", "net", "sock", "@clients", "$ssh_modules"],
@@ -67,7 +67,7 @@
     "x86-64-disk": {
       "abi": "native", "media": "BIOS FAT32", "startup": "startup", "resources": ["SYS/q9ready"],
       "optional_commands": ["@ssh"],
-      "boot": ["platform", "tkpc", "ioman", "scf", "sc16550", "t0", "rbahci", "fatfm", "dd", "winman", "pcvideo", "usbpc", "scpc", "term", "init", "sysgo", "sctty"],
+      "boot": ["platform", "tkpc", "rtcpc", "ioman", "scf", "sc16550", "t0", "rbahci", "fatfm", "dd", "winman", "pcvideo", "usbpc", "scpc", "term", "init", "sysgo", "sctty"],
       "modules": ["$windows", "w", "@audio", "e1000", "netip", "net", "sock", "$extra"],
       "defaults": {"sound":"sndhda"},
       "security": ["rawfm", "pkdvr", "pcrng", "pty", "rng", "tty0", "tty1"],

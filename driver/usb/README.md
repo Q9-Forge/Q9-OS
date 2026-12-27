@@ -82,6 +82,11 @@ The current Pi 400 build in `kernel/ports/arm64/tools_build_drivers.py` compiles
 The Pi 400's `/term` descriptor binds `usbhost` as console input, `vidpi` as output, `usbdev` as the maintenance transport, and `maintpi` as control. The separate `/t0` descriptor binds USB CDC for serial input and output; `/dd/startup` starts a second `q9sh` there, independently of the HDMI/keyboard shell. Its `/dd` descriptor binds `fatfm` to the SD-card driver `sdpi`. There is no USB disk descriptor or USB MSC driver yet.
 
 The PC builds the same bus, HID and xHCI sources with [its PCI binding](pc_x86/usbpc.c) as `usbpc`.
+
+The host leaves standalone storage devices addressed but unconfigured. A USB 2 device that stalls during Address Device can block the controller's command ring. For a directly connected device, xHCI disables only that port and waits up to another 500 ms for completion. If the command completes, the slot can be released, other ports can enumerate, and the next scan retries the device. If it never completes, the controller retains its DMA buffers until a successful halt. A hub child cannot trigger a reset of the upstream hub.
+
+Run `python3 driver/usb/tests/usb_host_test.py` for timeout and DMA lifetime tests and `python3 driver/usb/tests/usb_xhci_test.py` for direct and hub input with and without a storage device on the first port.
+
 The [host test](tests/host_test.c) exercises the
 [console adapter](host/console.c). Neither production image links that adapter.
 

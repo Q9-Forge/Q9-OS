@@ -58,7 +58,12 @@ def extract(elf, section):
 elf = out / "runtime.elf"
 raw, symbols = extract(elf, ".kernel")
 assert len(raw) == symbols["__bss_start"] - symbols["q9a_kernel_module"]
-add("kernel", fixed_kernel(bytearray(raw), symbols, sync))
+loader, _ = extract(elf, ".loader")
+offset = symbols["__pc_loader_image"] - symbols["q9a_kernel_module"]
+assert offset + len(loader) <= len(raw) - 4
+raw = bytearray(raw)
+raw[offset:offset + len(loader)] = loader
+add("kernel", fixed_kernel(raw, symbols, sync))
 sp.check_call(["llvm-objcopy", "--update-section", ".kernel="+str(modules/"kernel.mod"),
                elf, out/"sealed.elf"])
 sp.check_call(["llvm-objcopy", "-O", "elf32-i386", out/"sealed.elf", out/"shell.elf"])
@@ -120,6 +125,8 @@ def build(name, kind, entry, sources, extra=(), scratch=0):
 
 build("platform", 0xc01, "q9a_platform_start", ["platform_module.c"])
 build("tkpc", 0xc01, "q9a_ticker_start", ["ticker_module.c"])
+rtc = repo/"driver/rtc/pc_x86"
+build("rtcpc", 0xc01, "q9a_rtc_start", [rtc/"native.c", rtc/"rtcpc.c"], ["-I../../paramblock"])
 build("ioman", 0xc01, "q9a_ioman_start", [repo/"ioman/native/ioman.c", repo/"ioman/core/q9ioman.c"])
 build("scf", 0xd01, "q9a_scf_start", [repo/"manager/scf/scf_common/native.c"])
 build("sc16550", 0xe01, "q9a_16550_start", [repo/"driver/scf/sc16550/sc16550.c"],
@@ -155,8 +162,8 @@ for unit in BOOT_WINDOW_UNITS:
     add(name, build_descriptor(dict(term, name=name, port=unit, bindings=selector["bindings"]), sync))
 add("init", build_init(dict(install_name="Q9-OS/x86-64", initial_program="sysgo", parameters="", system_device="/dd",
     console="/term", processes=8, paths=64, tick_rate=100, time_slice=1, max_signals=32,
-    system_priority=128, min_priority=0, max_age=0, compat=4, ticker="tkpc",
-    rtc="rtpc", ioman="ioman"), module_sync=sync))
+    system_priority=128, min_priority=0, max_age=0, compat=0, ticker="tkpc",
+    rtc="rtcpc", ioman="ioman"), module_sync=sync))
 rt = repo/"lib/q9rt"
 common = [rt/"native_entry.c", rt/"q9rt_native.c"]
 sys.path.insert(0, str(repo/"tools/image/common"))
@@ -257,7 +264,7 @@ else:
 # Keep the BIOS packaging separate from the Multiboot ELF used by QEMU.
 sys.path.insert(0, str(repo/"tools/image/x86"))
 from pack_usb import pack_banks
-loader, _ = extract(out/"runtime.elf", ".loader")
+
 assert len(loader) <= 0x200000 and symbols["__loader_end"] <= 0x200000
 assert symbols["__stack_top"] <= 0x600000 and len(stream) <= 0x100000
 stub = out/"usb_entry.o"
@@ -285,5 +292,5 @@ sp.check_call(["ld.lld", "-m", "elf_i386", "--oformat=binary", "--image-base=0",
                "--gc-sections", *link, "-o", out/"usb_entry.bin", *objects])
 stage = (out/"usb_entry.bin").read_bytes()
 assert len(stage) <= 65536
-payload = bytearray(stage.ljust(65536, b"\0") + loader.ljust(0x200000, b"\0") + stream)
+payload = bytearray(stage.ljust(65536, b"\0") + (b"" if disk_profile else loader).ljust(0x200000, b"\0") + stream)
 pack_banks(out, 0x200000, payload, video=True, high_ram=True)

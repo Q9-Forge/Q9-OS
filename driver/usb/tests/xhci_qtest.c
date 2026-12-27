@@ -69,6 +69,16 @@ int main(int argc,char **argv) {
  assert(!q9_usb_init(bus,&ops));q9_usb_poll(bus);
  unsigned int keyboards=0;for(unsigned int i=0;i<Q9_USB_DEVICES;i++)keyboards+=bus->devices[i].keyboards;
  fprintf(stderr,"enumerated %u devices, %u keyboards, errors %u\n",devices(bus),keyboards,bus->errors);assert(keyboards==1);
+ if(strstr(argv[4],"-storage")) {
+  /* A standalone drive should stay addressed but unconfigured. */
+  assert(devices(bus)==(strncmp(argv[4],"hub",3)==0?4U:3U));
+  struct q9_usb_device *disk=&bus->devices[0];
+  assert(disk->active && !disk->keyboards && !disk->mouse.endpoint && !disk->hub_ports);
+  struct q9_usb_setup get_config={0x80,8,0,0,1};
+  unsigned actual=0;uint8_t value=255;
+  assert(!ops.control(ops.ctx,disk->handle,&get_config,&value,&actual));
+  assert(actual==1 && value==0);
+ }
  qmp(&host,"{\"execute\":\"send-key\",\"arguments\":{\"keys\":[{\"type\":\"qcode\",\"data\":\"a\"}],\"hold-time\":20}}");
  pump(&host,bus,50);assert(q9_usb_getchar(bus)=='a');assert(q9_usb_getchar(bus)==-1);
  qmp(&host,"{\"execute\":\"send-key\",\"arguments\":{\"keys\":[{\"type\":\"qcode\",\"data\":\"shift\"},{\"type\":\"qcode\",\"data\":\"b\"}],\"hold-time\":20}}");
@@ -79,6 +89,11 @@ int main(int argc,char **argv) {
  int dx=0,dy=0,buttons=0;int64_t ev;
  while((ev=q9_usb_mouse_event(bus))>0) {dx+=(int8_t)(ev>>8);dy+=(int8_t)(ev>>16);buttons=ev&7;}
  assert(dx==17 && dy==-9 && buttons==1 && q9_usb_getchar(bus)==-1);
+ if(strstr(argv[4],"-storage")) {
+  qmp(&host,"{\"execute\":\"device_del\",\"arguments\":{\"id\":\"storage\"}}");
+  pump(&host,bus,300);
+  assert(!bus->devices[0].active && bus->mice==1 && !hc->broken);
+ }
  qmp(&host,"{\"execute\":\"device_del\",\"arguments\":{\"id\":\"mouse\"}}");pump(&host,bus,300);
  assert(!bus->mice && q9_usb_mouse_event(bus)==0);
  /* A routine hub status scan must not insert a millisecond sleep per port. */

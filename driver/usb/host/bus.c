@@ -26,10 +26,10 @@ static void remove_device(struct q9_usb_bus *s,unsigned int index)
  if(s->hc.close(s->hc.ctx,d->handle)) { d->active=2;s->errors++; }
  else zero(d,sizeof(*d));
 }
-static int configure(struct q9_usb_bus *s,struct q9_usb_device *d,const uint8_t *c,unsigned int length)
+static int configure(struct q9_usb_bus *s,struct q9_usb_device *d,const uint8_t *c,unsigned int length,int hub)
 {
  struct q9_usb_mouse mouse={0};
- unsigned int eligible=0,interface=0,hub=0;
+ unsigned int eligible=0,interface=0;
  for(unsigned int offset=0;offset<length;) {
   if(length-offset<2 || c[offset]<2 || c[offset]>length-offset) return -1;
   unsigned int n=c[offset],type=c[offset+1];const uint8_t *v=c+offset;
@@ -59,6 +59,9 @@ static int configure(struct q9_usb_bus *s,struct q9_usb_device *d,const uint8_t 
   }
   offset+=n;
  }
+ /* Keep unclaimed devices addressed so scans see the same port occupant,
+  * but do not enable storage or other functions this host cannot service. */
+ if(!hub && !d->keyboards && !mouse.endpoint) return 0;
  if(request(s,d->handle,0,9,c[5],0,0,0,0)<0) return -1;
  for(unsigned int i=0;i<d->keyboards;i++) {
   struct q9_usb_keyboard *k=&d->keyboard[i];
@@ -94,8 +97,8 @@ static int enumerate(struct q9_usb_bus *s,unsigned int parent,unsigned int port,
  if(total<9 || total>sizeof(configuration)) goto bad;
  if(request(s,d->handle,0x80,6,0x200,0,configuration,(uint16_t)total,total)<0 ||
     configuration[0]!=9 || configuration[1]!=2 || le16(configuration+2)!=total || !configuration[5]) goto bad;
- int hub=configure(s,d,configuration,total);if(hub<0) goto bad;
- if(hub || desc[4]==9) {
+ int hub=configure(s,d,configuration,total,desc[4]==9);if(hub<0) goto bad;
+ if(hub) {
   uint8_t info[7];
   /* USB3 hubs need a different descriptor/port protocol, implemented separately. */
   if(speed==Q9_USB_SUPER || request(s,d->handle,0xa0,6,0x2900,0,info,7,7)<0 || info[0]<7 || info[1]!=0x29 || !info[2] || info[2]>Q9_USB_PORTS) goto bad;
