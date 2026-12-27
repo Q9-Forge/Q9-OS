@@ -10,7 +10,7 @@ echo "PASS station bridge with mock SDK"
 (
     cd ../../..
     cc -std=c11 -Wall -Werror -fsanitize=address,undefined -Iinclude -Ikernel/core \
-        -DQ9X_HOSTED -DQ9_TCP_SLOTS=1 -DQ9_UDP_SLOTS=1 -DQ9_DNS_CACHE=2 -DQ9_TCP_LINGER=8 \
+        -DQ9X_HOSTED -DQ9_TCP_SLOTS=1 -DQ9_UDP_SLOTS=1 -DQ9_DNS_CACHE=2 -DQ9_TCP_LINGER=32 \
         manager/network/tests/resident_test.c manager/network/common/module.c \
         manager/network/common/service.c manager/network/common/tcp.c \
         manager/network/common/dns.c manager/network/common/route.c -o "$tmp/resident"

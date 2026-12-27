@@ -32,6 +32,7 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
       result.extend(chunk);log.extend(chunk)
      text=result.decode(errors='replace');print(text)
      assert 'PANIC' not in text and not re.search(r'\bfault\b',text,re.IGNORECASE),text
+     assert 'Q9X: kernel stack of process' not in text,text
      if success and command != 'porttest': assert 'ended with status' not in text,text
      return text
     boot=prompt();assert 'Q9-OS/ESP32' in boot

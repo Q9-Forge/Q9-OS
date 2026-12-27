@@ -49,7 +49,9 @@ int q9_radio_start(struct esp_sta *s,wifi_config_t *config)
     if(rc) goto fail;
     rc=esp_wifi_start();
     if(!rc) {
-        rc=q9_radio_bind(s);
+        /* Avoid DTIM bursts overflowing the two-frame receive queue. */
+        rc=esp_wifi_set_ps(WIFI_PS_NONE);
+        if(!rc) rc=q9_radio_bind(s);
         if(!rc) return config ? esp_wifi_connect() : ESP_OK;
         esp_wifi_stop();
     }

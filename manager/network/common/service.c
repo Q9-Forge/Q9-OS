@@ -40,7 +40,9 @@ static int dhcp_send(struct q9_net_service *s,int request)
     wr16(udp,68);wr16(udp+2,67);
     d[0]=1;d[1]=1;d[2]=6;wr32(d+4,s->xid);
     if(renew) wr32(d+12,s->iface.address);
-    else d[10]=128;
+    /* Raw Ethernet can receive a unicast offer or ACK before an address
+     * is installed. Try that on retry, then fall back to broadcast. */
+    else if(s->attempts!=2) d[10]=128;
     memcpy(d+28,s->mac,6);wr32(d+236,0x63825363);
     uint8_t *o=d+240;
     *o++=53;*o++=1;*o++=request?3:1;
@@ -410,15 +412,21 @@ int q9_stream_assign(struct q9_net_service *s,struct q9_tcp *t)
 int q9_stream_connect(struct q9_net_service *s,uint32_t dst,uint16_t port,uint32_t isn)
 {
     if(!s->lease || s->phase==OFFLINE) return Q9_STREAM_ROUTE;
+    int full=Q9_STREAM_FULL;
     for(unsigned i=0;i<Q9_TCP_SLOTS;i++) {
         struct q9_tcp *t=&s->streams[i];
+        /* Last close can leave a FIN in flight. Let blocking connect
+         * cover the 1 + 2 + 4 second FIN retry schedule plus one poll margin. */
+        if(!t->handle && !t->parent && t->shutdown &&
+           t->phase>=TCP_ESTABLISHED && t->phase<TCP_TIME_WAIT &&
+           s->millis()-t->activity<8000U) full=Q9_STREAM_AGAIN;
         if(t->handle || (t->phase!=TCP_UNUSED && t->phase!=TCP_DONE &&
                          t->phase!=TCP_FAILED)) continue;
         int rc=open_tcp(s,t,dst,port,isn);
         if(rc) return rc;
         return q9_stream_assign(s,t);
     }
-    return Q9_STREAM_FULL;
+    return full;
 }
 int q9_net_tcp_query(struct q9_net_service *s,uint32_t dst,uint16_t port,uint32_t isn,
                      const void *data,unsigned n)

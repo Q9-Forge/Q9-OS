@@ -31,6 +31,12 @@ int esp_wifi_internal_tx(int i,void *p,uint16_t n)
 }
 int main(void)
 {
+    unsigned failures=0;
+    assert(q9_radio_rejoin(&failures,0));
+    assert(!q9_radio_rejoin(&failures,10));
+    assert(q9_radio_rejoin(&failures,12) && !failures);
+    assert(!q9_radio_rejoin(&failures,1));
+    assert(q9_radio_rejoin(&failures,0) && !failures);
     struct esp_sta s={0};
     uint8_t buf[1514];
     wifi_config_t cfg={0};
@@ -84,3 +90,5 @@ int esp_wifi_scan_start(wifi_scan_config_t *p,bool sync)
 { assert(p->scan_type==WIFI_SCAN_TYPE_PASSIVE && sync); return 0; }
 int esp_wifi_scan_get_ap_num(uint16_t *n) { *n=5;return 0; }
 int esp_wifi_clear_ap_list(void) { return 0; }
+
+int esp_wifi_set_ps(int mode) { assert(mode==WIFI_PS_NONE);return 0; }

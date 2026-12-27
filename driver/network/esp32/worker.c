@@ -126,6 +126,7 @@ static void run(void *unused)
     if(active==0x120000 || active==0x140000) sta_store(&r->flash_ready,Q9_RADIO_MAGIC);
     service.link.dev=(struct q9a_driver_instance){&r->sta,q9_esp_station};
     service.link.millis=millis;
+    unsigned failures=0,rx_start=0;
     for(;;) {
         flash_service(r,active);
         sta_store(&r->ms,(uint32_t)(esp_timer_get_time()/1000));
@@ -141,10 +142,15 @@ static void run(void *unused)
         if(generation!=previous_generation) {
             service.active=service.leased=service.pending=0;
             previous_generation=generation;
+            failures=0;
+            if(up) delay_seconds=1;
             retry=up?now:now+1000;
         }
         if(reconnect && !service.active && (int32_t)(now-retry)>=0) {
-            if(up) q9_resident_begin(&service);
+            if(up) {
+                rx_start=service.rx;
+                q9_resident_begin(&service);
+            }
             else esp_wifi_connect();
             retry=now+delay_seconds*1000;
             delay_seconds=q9_net_backoff(delay_seconds);
@@ -155,8 +161,16 @@ static void run(void *unused)
             sta_store(&r->request,RADIO_IDLE);
             op=RADIO_IDLE;
         }
+        int acquiring=service.active && !service.leased;
         int status=q9_resident_poll(&service,op==RADIO_PING);
-        if(service.leased) delay_seconds=1;
+        if(service.leased) { delay_seconds=1;failures=0; }
+        else if(acquiring && !service.active && reconnect && up &&
+                q9_radio_rejoin(&failures,service.rx-rx_start)) {
+            /* An associated station can stop receiving without a link
+             * event. Keep the RAM-only configuration for the next join. */
+            esp_wifi_disconnect();
+            retry=now+1000;
+        }
         if(sta_load(&r->socket_pending)) {
             struct q9_net_job job;
             _Static_assert(sizeof job<=sizeof r->socket_job,"socket mailbox");

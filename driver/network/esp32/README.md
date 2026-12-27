@@ -46,8 +46,16 @@ temporary connection. To disconnect and disable automatic reuse, run
 `wifijoin off` then `del /dd/SYS/ESP32.PMK`. Deletion does not securely erase
 flash. Repeat enrollment to replace a profile.
 
+The station disables modem sleep to reduce receive bursts on its two-frame
+queue. This increases idle power consumption. During initial address
+acquisition, the worker rejoins Wi-Fi after one failed DHCP round with no
+incoming frames, or two failed rounds if other traffic arrives. Recovery
+uses the current station configuration and leaves the saved profile alone.
+
 The resident Q9 service runs on core 0 with one TCP slot, one UDP slot
-and two DNS cache entries. Programs use the shared `q9socket.h` API and
+and two DNS cache entries. It also keeps 32 compact TIME_WAIT records
+so completed connections can release the TCP slot while late packets
+are still acknowledged. Programs use the shared `q9socket.h` API and
 `/sock`. The radio build maps the parameter-block sockman and sock descriptor
 from flash. Each open path has its own state. The ESP32 adapter copies one
 nonblocking job at a time through a 512-byte slot in reserved shared DRAM.

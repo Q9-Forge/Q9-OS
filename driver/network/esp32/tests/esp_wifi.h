@@ -22,3 +22,6 @@ typedef struct { int scan_type; } wifi_scan_config_t;
 int esp_wifi_scan_start(wifi_scan_config_t *,bool);
 int esp_wifi_scan_get_ap_num(uint16_t *);
 int esp_wifi_clear_ap_list(void);
+
+enum { WIFI_PS_NONE=0 };
+int esp_wifi_set_ps(int);

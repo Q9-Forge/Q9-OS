@@ -153,7 +153,7 @@ The allocator covers these ranges (end addresses are exclusive):
 The ROM data reservations follow [Espressif's ESP32 memory layout](https://github.com/espressif/esp-idf/blob/v5.4.3/components/heap/port/esp32/memory_layout.c).
 The boot/system stack keeps 16 KiB at 0x3ffdc000–0x3ffe0000. Instruction-only
 and cache RAM are not added to the byte allocator; instruction aliases are not
-counted twice. Each user process currently also reserves a 10 KiB kernel stack
+counted twice. Each user process currently also reserves a 6 KiB kernel stack
 in addition to its module data and user stack. `porttest` allocates, writes,
 re-reads and frees over 128 KiB and checks that the free-memory count recovers.
 
