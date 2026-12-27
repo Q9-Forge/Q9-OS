@@ -16,7 +16,6 @@ static int wm_unit(const char *name)
     static unsigned initialized;
     if (n > WM_BASE && !(initialized & (1U << (n-1)))) {
         struct q9a_window_defaults defaults = {0};
-        wm_grid_fallback(&defaults, n-1);
         if (wm_query(Q9D_WINDOW_DEFAULTS, (uintptr_t)&defaults, n-1)) return -1;
         initialized |= 1U << (n-1);
     }

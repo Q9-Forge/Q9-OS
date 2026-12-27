@@ -67,6 +67,9 @@ def test(out, work, source):
             assert b'free: /dd/no-such-directory - Error #000:216' in exchange(vm, 'list /dd/perr-test')
             assert b'/dd' in exchange(vm, 'pwd')
             assert b'MODULES' in exchange(vm, 'dir /dd')
+            # Without VGA the 80x24 desktop must fit all five grid columns.
+            if source == 'primary':
+                assert b'14 x 4' in exchange(vm, 'window /w4 size')
             assert b'netip' in exchange(vm, 'mdir')
             assert b'Total RAM' in exchange(vm, 'mfree -s')
             assert b'Master volume 17%' in exchange(vm, 'volume 17')

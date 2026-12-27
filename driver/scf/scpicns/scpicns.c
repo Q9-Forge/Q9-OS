@@ -213,8 +213,7 @@ int q9a_picns_start(void *ctx,size_t size,const struct q9a_device_config *config
         if(error && !(i==1 && descriptor.bindings[Q9_BIND_MIRROR].module[0] &&
                       !descriptor.bindings[Q9_BIND_CONTROL].module[0])) return error;
     }
-    if(s->window) wm_grid_fallback(&descriptor.window, s->window - 1);
-    if(s->window && descriptor.window.type &&
+    if(s->window && (s->window > 1 || descriptor.window.type) &&
        q9a_driver_call(&s->winman,Q9D_WINDOW_DEFAULTS,(uintptr_t)&descriptor.window,s->window-1)) return -225;
     if(s->window && q9a_driver_call(&s->winman,Q9D_GRID,0,s->window-1)<=0) return -205;
     if(environment->terminate) *environment->terminate=terminate;

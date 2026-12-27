@@ -1323,6 +1323,8 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
         if (!a)
             return -225;
         struct q9a_window_defaults d = *(const struct q9a_window_defaults *)a;
+        if (!d.type && b)
+            d = wm_grid_defaults(b, native_cols, native_rows);
         if (d.type == 255 && (d.x + d.width > native_cols || d.y + d.height > native_rows ||
                               d.width < 4 || d.height < 3))
             return -225;
