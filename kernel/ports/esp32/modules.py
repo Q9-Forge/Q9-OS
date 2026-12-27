@@ -2,7 +2,7 @@
 import sys,os,subprocess,struct,json
 from relocations import relocation_table
 from pathlib import Path
-from flash_layout import VOLUME_BASE, SECTORS
+from flash_layout import VOLUME_BASE, SECTORS, RADIO
 from sync_config import COMMAND_ORIGIN, COMMAND_LIMIT, BLOCK_SIZE
 from build import ROOT,HERE,OUT,CC,FLAGS,run
 TOOLS=Path(os.environ.get('Q9_TOOLS_ROOT', ROOT.parent/'Q9-Tools')).resolve()
@@ -50,20 +50,21 @@ mod_start:
   obj=work/f'{num}.o'
   source_flags=flags.copy()
   if platform and Path(src).name=='flash_rom.c':
-   source_flags=[f for f in source_flags if f!='-mabi=call0']+['-mabi=windowed']
+   source_flags=[f for f in source_flags if f!='-mabi=call0']+['-mabi=windowed']+(['-mlongcalls'] if RADIO else [])
   if canonical and Path(src).name=='q9rt.c':
    source_flags += ['-Dq9_gblkmp=q9_native_gblkmp','-Dmemcpy=q9_low_memcpy','-Dmemset=q9_low_memset']
   run([CC,*source_flags,'-c',src,'-o',obj]);objects.append(obj)
  script=work/'module.ld'
  iram=''
  if platform:
-  iram=f""" .platform_iram 0x40080000 : AT(SIZEOF(.text)+SIZEOF(.rodata)) {{
+  origin=0x40090000 if RADIO else 0x40080000
+  iram=f""" .platform_iram {origin:#x} : AT(SIZEOF(.text)+SIZEOF(.rodata)) {{
     *2.o(.literal* .text*) *3.o(.literal* .iram.context) . = ALIGN(4);
   }}
   __platform_iram_start = ADDR(.platform_iram);
   __platform_iram_end = ADDR(.platform_iram)+SIZEOF(.platform_iram);
   __platform_iram_load = {dbase:#x}+SIZEOF(.text)+SIZEOF(.rodata);
-  ASSERT(__platform_iram_end<=0x40084000,"platform IRAM overlaps kernel vectors")
+  ASSERT(__platform_iram_end<={origin+0x4000:#x},"platform IRAM overlaps kernel vectors")
 """
  script.write_text(f'''ENTRY(mod_entry)
 SECTIONS {{
@@ -124,6 +125,20 @@ flash_name='f0'
 build(flash_name,[ROOT/'tools/image/common/desc_dd.S'],config=True,extra=[f'-DQ9_DD_NAME="{flash_name}"',f'-DQ9_DD_PORT={VOLUME_BASE}','-DQ9_DD_DRIVER="rbesp32"'])
 build('pipeman',[ROOT/'manager/pipe/pipe_esp32/entry.c',ROOT/'manager/pipe/pipe_common/q9pipe.c',ROOT/'manager/pipe/pipe_common/pipe.c',ROOT/'kernel/core/q9k_string.c'],kind=13,data=2560,extra=['-I'+str(ROOT/'manager/pipe/pipe_common')])
 build('pipe',[ROOT/'tools/image/common/desc_pipe.S'],config=True)
+if RADIO:
+ build('sockman',[ROOT/'manager/network/esp32/entry.c',ROOT/'manager/network/paramblock/sockman.c',
+       ROOT/'driver/network/esp32/socket.c',ROOT/'kernel/core/q9k_string.c'],kind=13,data=128)
+ build('sock',[ROOT/'tools/image/common/desc_sock.S'],config=True)
+ rt=ROOT/'lib/q9rt'
+ bsd=rt/'paramblock'
+ build('wget',[rt/'esp32/tools_entry.S',SYSCALL,rt/'q9rt.c',ROOT/'kernel/core/q9k_string.c',
+       ROOT/'driver/network/esp32/control.c',bsd/'resolver.c',bsd/'sockets.c',ROOT/'manager/rbf/rbf_esp32/bswap.c',
+       ROOT/'manager/network/paramblock/wget.c'],data=384,stack=10240,
+       extra=['-D__Q9_XTENSA__','-ffixed-a12','-I'+str(rt),'-I'+str(bsd/'SPF/BSD'),
+              '-DQ9_BSD_STATE="esp32/bsd_state.h"','-DQ9_RESOLVER_TRANSPORT=q9_radio_resolve'])
+ if os.environ.get("Q9E_SOCKPROBE")=="1":
+  build('sockprobe',[ROOT/'lib/q9rt/esp32/entry.S',SYSCALL,ROOT/'lib/q9rt/q9rt.c',ROOT/'kernel/core/q9k_string.c',
+        ROOT/'manager/network/tests/sockprobe.c'],stack=8192,extra=['-D__Q9_XTENSA__','-I'+str(ROOT/'lib/q9rt')])
 # Only sysgo resides in Q9Boot; the shell and session programs load from disk.
 session_flags=['-I'+str(ROOT/'lib/q9rt'),'-DQ9_PLATFORM_NAME="ESP32"']
 build('sysgo',[ROOT/'lib/q9rt/esp32/entry.S',SYSCALL,ROOT/'lib/q9rt/q9rt.c',ROOT/'cmds/sysgo/sysgo.c'],data=256,stack=8192,extra=session_flags+[f'-DQ9_DEFAULT_DISK="/{flash_name}"'])
@@ -154,3 +169,21 @@ for name,data,flags in [
 ]:
  build(name,[ROOT/'lib/q9rt/esp32/entry.S',SYSCALL,ROOT/'lib/q9rt/q9rt.c',TOOLS/shared[name]],
        data=data,stack=8192,extra=['-I'+str(ROOT/'lib/q9rt'),*flags])
+
+# Opt-in offline diagnostic, never a resident boot module.
+if os.environ.get('Q9E_NETPROBE')=='1':
+ net=ROOT/'manager/network/common'
+ build('netprobe',[ROOT/'lib/q9rt/esp32/entry.S',SYSCALL,ROOT/'lib/q9rt/q9rt.c',
+       TOOLS/'ports/common/paramblock/arithmetic.c',ROOT/'kernel/core/q9k_string.c',
+       ROOT/'driver/network/esp32/station.c',net/'service.c',net/'route.c',net/'tcp.c',
+       HERE/'tests/netprobe.c'],data=40960,stack=8192,
+       extra=['-DQ9_PROBE_BYTES=40960','-D__Q9_XTENSA__','-I'+str(ROOT/'lib/q9rt')])
+
+if RADIO:
+ drv=ROOT/'driver/network/esp32'
+ for name in ('wifijoin','ping','netstat'):
+  source='wifijoin.c' if name=='wifijoin' else 'status.c'
+  build(name,[ROOT/'lib/q9rt/esp32/entry.S',SYSCALL,ROOT/'lib/q9rt/q9rt.c',
+        ROOT/'kernel/core/q9k_string.c',drv/'control.c',ROOT/'manager/network/esp32'/source],
+        data=256,stack=8192,extra=['-D__Q9_XTENSA__','-I'+str(ROOT/'lib/q9rt'),
+        '-I'+str(drv),*(['-DQ9_PING'] if name=='ping' else [])])

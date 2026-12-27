@@ -4,8 +4,12 @@
 #define Q9_TCP_MSS 440U
 #define Q9_TCP_LAN_MSS 1460U
 #define Q9_TCP_BUFFER (4U*Q9_TCP_MSS)
+#ifndef Q9_TCP_SLOTS
 #define Q9_TCP_SLOTS 4U
+#endif
+#ifndef Q9_TCP_LINGER
 #define Q9_TCP_LINGER 128U
+#endif
 
 /* After active close, only the tuple and final ACK are needed for 2MSL. */
 struct q9_tcp_linger {

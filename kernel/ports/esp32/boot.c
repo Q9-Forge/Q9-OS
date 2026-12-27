@@ -3,6 +3,14 @@
 #include <stdint.h>
 #include "platform.h"
 #include "../../core/module_format.h"
+#ifdef Q9E_RADIO
+#include "../../../driver/network/esp32/shared.h"
+#define BOOT_CPU 1
+#define DATA_BASE 0x3ffcd000U
+#else
+#define BOOT_CPU 0
+#define DATA_BASE 0x3ffb0000U
+#endif
 #define REG(a) (*(volatile uint32_t *)(a))
 extern void Cache_Read_Disable_rom(unsigned),Cache_Read_Enable_rom(unsigned),Cache_Flush_rom(unsigned);
 extern int cache_flash_mmu_set_rom(unsigned,unsigned,unsigned,unsigned,unsigned,unsigned);
@@ -76,10 +84,10 @@ static uint32_t q9e_prepare(void)
     /* RBF keeps its linear view. Alias the selected physical pages into
      * both the linked instruction and constant address ranges. */
     unsigned physical=Q9E_VOLUME_OFFSET+first*512;
-    Cache_Read_Disable_rom(0);Cache_Flush_rom(0);
-    int error=cache_flash_mmu_set_rom(0,0,0x400e0000,physical,64,Q9E_BANK_SIZE>>16);
-    error|=cache_flash_mmu_set_rom(0,0,Q9E_BOOT_BASE,physical,64,Q9E_BANK_SIZE>>16);
-    Cache_Read_Enable_rom(0);
+    Cache_Read_Disable_rom(BOOT_CPU);Cache_Flush_rom(BOOT_CPU);
+    int error=cache_flash_mmu_set_rom(BOOT_CPU,0,0x400e0000,physical,64,Q9E_BANK_SIZE>>16);
+    error|=cache_flash_mmu_set_rom(BOOT_CPU,0,Q9E_BOOT_BASE,physical,64,Q9E_BANK_SIZE>>16);
+    Cache_Read_Enable_rom(BOOT_CPU);
     if(error)failed();
     const uint8_t *kernel=(const void *)Q9E_BOOT_BASE;
     struct q9e_boot_handoff *handoff=Q9E_HANDOFF;
@@ -88,8 +96,11 @@ static uint32_t q9e_prepare(void)
     handoff->boot_lsn=first;
     q9_boot_memory_init(&h->memory);
     uint32_t entry=q9a_read32(kernel+36),data_size=q9a_read32(kernel+44);
-    uint32_t heap_start=0x3ffb0000U+data_size;
+    uint32_t heap_start=DATA_BASE+data_size;
+    if(heap_start>=0x3ffdc000U)failed();
+#ifndef Q9E_RADIO
     q9_boot_memory_add(&h->memory,0,0x3ffae6e0U,0,0x1920,Q9_BOOT_RAM_BYTE,0);
+#endif
     q9_boot_memory_add(&h->memory,0,heap_start,0,0x3ffdc000U-heap_start,Q9_BOOT_RAM_BYTE,0);
     q9_boot_memory_add(&h->memory,0,0x3ffe0440U,0,0x3ae0,Q9_BOOT_RAM_BYTE,0);
     q9_boot_memory_add(&h->memory,0,0x3ffe4350U,0,0x1bcb0,Q9_BOOT_RAM_BYTE,0);
@@ -102,15 +113,21 @@ static uint32_t q9e_prepare(void)
 }
 void q9e_boot(void)
 {
+#ifndef Q9E_RADIO
     REG(0x3ff0002c)|=1;REG(0x3ff00030)&=~1U;
     REG(0x3ff480a4)=0x50d83aa1;REG(0x3ff4808c)=0;REG(0x3ff480a4)=0;
     for(unsigned base=0x3ff5f000;base<=0x3ff60000;base+=0x1000){REG(base+0x64)=0x50d83aa1;REG(base+0x48)=0;REG(base+0x64)=0;}
-    Cache_Read_Disable_rom(0);Cache_Flush_rom(0);
-    int error=cache_flash_mmu_set_rom(0,0,Q9E_VOLUME_BASE,Q9E_VOLUME_OFFSET,64,Q9E_SECTORS/128);
+#endif
+    Cache_Read_Disable_rom(BOOT_CPU);Cache_Flush_rom(BOOT_CPU);
+    int error=cache_flash_mmu_set_rom(BOOT_CPU,0,Q9E_VOLUME_BASE,Q9E_VOLUME_OFFSET,64,Q9E_SECTORS/128);
     if(error) for(;;) {}
-    REG(0x3ff00044)&=~0x15U; /* unmask IROM0, IRAM0 and DROM0 */
-    Cache_Read_Enable_rom(0);
+    REG(BOOT_CPU ? 0x3ff0005c : 0x3ff00044)&=~0x15U; /* unmask IROM0, IRAM0 and DROM0 */
+    Cache_Read_Enable_rom(BOOT_CPU);
     uint32_t entry=q9e_prepare();
+#ifdef Q9E_RADIO
+    Q9_RADIO->active_bank=Q9E_VOLUME_OFFSET+Q9E_HANDOFF->boot_lsn*512;
+    sta_store(&Q9_RADIO->booted,1);
+#endif
     ((void (*)(void))(uintptr_t)entry)();
     failed();
 }

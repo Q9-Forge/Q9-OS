@@ -1,7 +1,9 @@
 ENTRY(_start)
+q9_dram = DEFINED(radio_core) ? 0x3ffcd000 : 0x3ffb0000;
+q9_iram = DEFINED(radio_core) ? 0x40090000 : 0x40080000;
 SECTIONS {
- .iram 0x40080000 : { *(.iram.boot) *boot.o(.literal* .text*) }
- .kernel_iram 0x40084000 : {
+ .iram q9_iram : { *(.iram.boot) *boot.o(.literal* .text*) }
+ .kernel_iram (q9_iram+0x4000) : {
    *entry.o(.literal*) *(.iram.vectors .iram.context)
    . = ALIGN(16);
  }
@@ -12,10 +14,10 @@ SECTIONS {
    *(.rodata .rodata.*) . = ALIGN(16);
  }
  __data_load = ADDR(.rodata) + SIZEOF(.rodata);
- .data 0x3ffb0000 : AT(SIZEOF(.text) + SIZEOF(.rodata)) {
+ .data q9_dram : AT(SIZEOF(.text) + SIZEOF(.rodata)) {
    __data_start = .; *(.data .data.* .sdata .sdata.*) . = ALIGN(16); __data_end = .;
  }
- .bss (0x3ffb0000 + SIZEOF(.data)) (NOLOAD) : { __bss_start = .; *(.bss .bss.* .sbss .sbss.* COMMON) . = ALIGN(16); __bss_end = .; }
+ .bss (q9_dram + SIZEOF(.data)) (NOLOAD) : { __bss_start = .; *(.bss .bss.* .sbss .sbss.* COMMON) . = ALIGN(16); __bss_end = .; }
  __kernel_entry_offset = q9e_enter - 0x400e0000;
  __kernel_data_size = __bss_end - __data_start;
  __kernel_iram_load = 0x3f410000 + SIZEOF(.text) + SIZEOF(.rodata) + SIZEOF(.data);
@@ -25,9 +27,9 @@ SECTIONS {
  __boot_stack_top = 0x3ffe0000;
  __modules_start = 0x3f440000;
  __modules_end = 0x3f540000;
- ASSERT(ADDR(.iram)+SIZEOF(.iram) <= 0x40084000, "loader overlaps kernel IRAM")
+ ASSERT(ADDR(.iram)+SIZEOF(.iram) <= (q9_iram+0x4000), "loader overlaps kernel IRAM")
  ASSERT(__kernel_iram_end <= 0x400a0000, "IRAM overlaps DRAM heap alias")
- ASSERT(__heap_start < __heap_end - 65536, "insufficient Q9 RAM")
+ ASSERT(__heap_start < __heap_end - (DEFINED(radio_core) ? 32768 : 65536), "insufficient Q9 RAM")
  ASSERT(SIZEOF(.text)+SIZEOF(.rodata)+SIZEOF(.data) < 0x30000, "kernel flash overlaps modules")
  /DISCARD/ : { *(.eh_frame .comment .note.*) }
  .xtensa.info 0 : { *(.xtensa.info) }

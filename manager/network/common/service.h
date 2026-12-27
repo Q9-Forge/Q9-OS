@@ -4,13 +4,17 @@
 #include "tcp.h"
 #include "q9sock.h"
 #define Q9_DNS_SERVERS 3
+#ifndef Q9_DNS_CACHE
 #define Q9_DNS_CACHE 8
+#endif
 struct q9_dns_name { uint8_t size,wire[255]; };
 struct q9_dns_record {
     struct q9_dns_name name;
     uint32_t address,started,lifetime;
 };
+#ifndef Q9_UDP_SLOTS
 #define Q9_UDP_SLOTS 4
+#endif
 #define Q9_UDP_DEPTH 2
 struct q9_udp_packet { uint32_t from;uint16_t port,size;uint8_t bytes[Q9_NET_CAP]; };
 struct q9_udp_path {

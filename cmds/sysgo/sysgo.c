@@ -21,6 +21,7 @@
 
 #include "../../kernel/core/boot_output.h"
 #include "q9rt.h"
+#include "../../kernel/core/module_format.h"
 #if Q9_BOOT_TIMING
 #include <programs/user.h>
 static uint32_t boot_ticks(void) { return (uint32_t)call(Q9A_TICKS, 0, 0).value; }
@@ -179,9 +180,25 @@ static int32_t sysgo_run(int run_once)
         const char *script = Q9_STARTUP_PATH;
         int32_t sp = q9_open(script, Q9_READ);
         if (sp >= 0) {
-            int32_t spid;
-            (void)q9_close((uint32_t)sp);
-            spid = q9_fork_load("q9sh", script, q9_strlen(script) + 1U, 3U);
+            /* Feed the procedure to the shell once. Asking another shell
+             * to execute its pathname would keep both resident until EOF. */
+            int32_t spid = -1;
+            uint8_t prefix[4];
+            int32_t n = q9_read(sp, prefix, sizeof prefix);
+            if (n > 0 && !q9_module_revision_valid(prefix,(size_t)n) && !q9_seek(sp,0)) {
+                int32_t saved = q9_dup(0);
+                if (saved >= 0) {
+                    if (!q9_close(0)) {
+                        if (q9_dup(sp) == 0) {
+                            spid = q9_fork_load("q9sh", "", 1U, 3U);
+                            (void)q9_close(0);
+                        }
+                        if (q9_dup(saved) != 0) return 1;
+                    }
+                    (void)q9_close(saved);
+                }
+            }
+            (void)q9_close(sp);
             if (spid > 0) {
                 for (;;) {
                     uint32_t st = 0U;

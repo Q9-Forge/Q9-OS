@@ -41,6 +41,12 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
     assert 'Q9X:' not in boot and 'platform module bound' not in boot
     assert 'RUNTIME_OK 4294967298 7' in prompt('runtimecheck')
     prompt('del /dd/runtime-check')
+    if list((ROOT/'build/modules').glob('*-netprobe.bin')):
+     first=prompt('mfree')
+     for _ in range(2):
+      probe=prompt('netprobe').splitlines()
+      assert 'DHCP OK' in probe and 'ARP and ICMP OK' in probe and 'TCP echo OK' in probe
+     assert prompt('mfree')==first, 'network probe leaked memory'
     prompt('porttest dirs')
     check_paths(prompt, '/term', '/f0')
     prompt('copy -?')

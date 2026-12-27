@@ -28,6 +28,11 @@
 #ifndef Q9X_CFG_NMODULES
 #define Q9X_CFG_NMODULES     128U      /* module directory size */
 #endif
+/* Per-user-process system stack. Deep file manager calls such as SPF
+ * need the full default. Smaller profiles may set a measured budget. */
+#ifndef Q9X_CFG_KSTACK_SIZE
+#define Q9X_CFG_KSTACK_SIZE  0x4000U
+#endif
 #define Q9X_CFG_MIN_STACK    2048U     /* smallest process stack in bytes */
 #define Q9X_CFG_PRIORITY     128U      /* default process priority */
 #define Q9X_CFG_STARTUP      "sysgo"   /* first process module */

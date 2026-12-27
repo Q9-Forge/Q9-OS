@@ -883,7 +883,14 @@ static long start(Q9SH_State *st, char *name, char *args)
         mod = try_load(name, Q9_READ, &proc);
     }
     if (mod >= 0) {
+#ifdef Q9SH_Q9_RUNTIME
+        /* Load returns the validated header. A copied file can have a
+         * different leaf name from its resident module directory entry. */
+        d = (char *)(uintptr_t)mod;
+        d += q9a_read32((const uint8_t *)d + 12);
+#else
         d = base_name(name);
+#endif
         pid = fork_it(st, d, args);
 #ifdef Q9SH_Q9_RUNTIME
         q9_unlink((const void *)(uintptr_t)mod);

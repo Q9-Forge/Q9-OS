@@ -35,9 +35,6 @@
 
 #define EXC_FRAME_SIZE 0x14U    /* bytes an exception routine finds on its stack */
 
-/* Ring 0 stack of a user-state process (16 KiB); file managers such as
- * SPF nest deeply and need that much. */
-#define KSTACK_SIZE      0x4000U
 #define KSTACK_GUARD     0x51394B53U /* lowest word of a kernel stack */
 #define FORK_PARAM_LIMIT 0x00100000U /* largest parameter area (1 MiB) */
 
@@ -299,7 +296,7 @@ static uint32_t create_process(size_t memory_size, int user_state,
     Q9X_Process *p = NULL;
     void *memory = NULL;
     void *kstack = NULL;
-    size_t kstack_size = KSTACK_SIZE;
+    size_t kstack_size = Q9X_CFG_KSTACK_SIZE;
     uint32_t error;
 
     Q9X_TaskReap();                     /* recycle a dead process first */
@@ -1818,7 +1815,7 @@ uint32_t Q9X_TaskThreadCreate(uint8_t *block, uint32_t edition)
     void *stack = NULL;
     size_t stack_size = 0U;
     void *kstack = NULL;
-    size_t kstack_size = KSTACK_SIZE;
+    size_t kstack_size = Q9X_CFG_KSTACK_SIZE;
     uint32_t statics;
     uint32_t error = Q9_ERR_OK;
 
