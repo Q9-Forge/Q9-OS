@@ -442,8 +442,8 @@ static void check_defaults(void)
     struct q9a_window_defaults primary = wm_overlapping(0);
     assert(primary.type == 2 && primary.width == 80 && primary.height == 24);
     struct q9a_window_defaults d = {0};
-    wm_grid_fallback(&d, 0);
-    assert(!d.type);
+    struct q9a_window_defaults fourth = wm_grid_defaults(3, 80, 24);
+    assert(fourth.x == 48 && fourth.width == 16 && fourth.height == 6);
     const unsigned colors[] = {0, 1, 5, 3};
     for (unsigned id = 1; id < WM_COUNT; ++id) {
         d = wm_overlapping(id);
@@ -454,11 +454,13 @@ static void check_defaults(void)
             assert(d.bg == id % 7 + 1 && d.width == 60 && d.height == 26);
             assert(d.x == 16 * (id % WM_ACROSS) && d.y == 4 * (id / WM_ACROSS));
         }
-        struct q9a_window_defaults explicit_options = d;
-        wm_grid_fallback(&d, id);
-        assert(!memcmp(&d, &explicit_options, sizeof d));
-        d = (struct q9a_window_defaults){0};
-        wm_grid_fallback(&d, id);
+        for (unsigned cols = 16; cols <= WM_COLS; cols += 8)
+            for (unsigned rows = 8; rows <= WM_ROWS; ++rows) {
+                d = wm_grid_defaults(id, cols, rows);
+                assert(d.width >= 4 && d.height >= 3);
+                assert(d.x + d.width <= cols && d.y + d.height <= rows);
+            }
+        d = wm_grid_defaults(id, WM_COLS, WM_ROWS);
         assert(d.type == 255 && d.bg == 0 && d.pointer == 0xcc01);
         if (id < WM_BASE) {
             unsigned column = id % WM_ACROSS;
@@ -586,7 +588,6 @@ static void check_scaled_spans(void)
 static void check_expanded_grid(void)
 {
     struct q9a_window_defaults d = {0};
-    wm_grid_fallback(&d,WM_COUNT-1);
     assert(!q9a_driver_dispatch(0,Q9D_WINDOW_DEFAULTS,(uintptr_t)&d,WM_COUNT-1));
     action(WM_MOSAIC);
     for (unsigned row=0; row<4; ++row) {
@@ -726,6 +727,12 @@ int main(int argc, char **argv)
         q9a_driver_dispatch(0, Q9D_POLL, 0, 0);
         assert(focus == cycle[i].expected);
         check_frame(defaults[focus == 0 ? 11 : 8]);
+        /* Home reaches the active path as CSI H. The shifted test also repeats. */
+        if (cycle[i].code == 0x4a) {
+            const char *sequence = cycle[i].mod ? "\033[H\033[H" : "\033[H";
+            while (*sequence)
+                assert(q9a_driver_dispatch(0, Q9D_READ, 0, focus) == *sequence++);
+        }
         for (unsigned n = 0; n < 4; ++n)
             assert(q9a_driver_dispatch(0, Q9D_READ, 0, n) == -1);
     }

@@ -28,7 +28,7 @@ def build_server(out, root, port, flags, common, ssl, ssh, sync):
 def private_program(elf, objects, sync, scratch=0):
     # IDREF carries static pointers. Relative references need no fixups.
     sp.check_call(['ld.lld', '-static', '--gc-sections', '--undefined=q9a_module_name',
-                   f'--defsym=__scratch={scratch}', '--emit-relocs', '--no-relax', '-T', 'private.ld', '-o', elf, *objects])
+                   f'--defsym=__scratch={scratch}', '--emit-relocs', '--no-relax', '-T', Path(__file__).with_name('private.ld'), '-o', elf, *objects])
     image = ELF64(elf.read_bytes(), 62)
     data = image.by_name['.data']
     bias = data[3]

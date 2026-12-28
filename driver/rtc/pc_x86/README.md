@@ -22,10 +22,18 @@ operating systems see. Q9 does not change it just by booting.
 Run the simulated CMOS tests from the repository root.
 
 ```sh
-cc -std=c11 -O2 -Wall -Wextra -Werror -Iinclude -Ikernel/core \
+cc -std=c11 -O2 -Wall -Wextra -Werror -Iinclude -Ikernel/paramblock \
     driver/rtc/pc_x86/test_rtcpc.c -o /tmp/test_rtcpc
 /tmp/test_rtcpc
 ```
 
 The x86 USB test also sets a leap-day timestamp in QEMU and verifies it
 after a simulated PC reset.
+
+The x86-64 native binding in native.c wraps the same CMOS implementation.
+The native RTC ABI has no error return for read or write. An invalid CMOS
+read returns zero, so the calendar starts at the Unix epoch in that case.
+Boot only reads the clock. The native disk profile includes rtcpc in
+q9boot because the module loader restricts system modules to the boot
+stream. Adding it to an existing installation requires a matching BIOS
+loader. Test primary, backup and recovery with kernel/ports/x86_64/test_disk.py.

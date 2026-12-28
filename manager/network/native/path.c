@@ -18,12 +18,28 @@ static unsigned local_path(unsigned fd)
 {
     return manager.resolve?manager.resolve(manager.context,fd):0;
 }
+/* A listener can be the first network user after boot. */
+static int start_link(void)
+{
+    if(q9a_driver_call(&link.dev,Q9D_CONNECTED,0,0)!=1) return -Q9_ERR_NOTRDY;
+    if(!online) {
+        if(netip_begin(&link)) return -Q9_ERR_NOTRDY;
+        online=1;
+    }
+    return 0;
+}
 static int sock_request(struct q9_net_job *r,void *param)
 {
     /* Payload size and direction have already been checked at the job boundary. */
     if(param) return 0;
-    if(!online || !r) return -Q9_ERR_NOTRDY;
+    if(!r) return -Q9_ERR_NOTRDY;
     if((r->op==NET_BIND || r->op==Q9_CONN_OPEN) && r->rtt) return -Q9_ERR_PARAM;
+    if(!online) {
+        if(r->op!=NET_BIND && r->op!=Q9_CONN_OPEN && r->op!=NET_UDP_BIND &&
+           r->op!=NET_UDP_SEND) return -Q9_ERR_NOTRDY;
+        if(start_link()) return -Q9_ERR_NOTRDY;
+        return -Q9_ERR_EAGAIN;
+    }
     r->ticket=++serial;
     if(netip_entry(NULL,Q9_NET_PATH_ABI,NULL,r)) return -Q9_ERR_NOTRDY;
     return (int32_t)r->address;
@@ -56,11 +72,7 @@ static int request(struct q9a_rfm_job *j)
     if(input.op!=Q9_GATEWAY && input.op!=Q9_ECHO_HOST && input.op!=Q9_RESOLVE &&
        input.op!=NET_STATS && input.op!=NET_IFINFO && input.op!=NET_TCP_STATS) return -Q9_ERR_UNKSVC;
     if(input.op==Q9_RESOLVE && (!input.length || input.length>253)) return -Q9_ERR_PARAM;
-    if(q9a_driver_call(&link.dev,Q9D_CONNECTED,0,0)!=1) return -Q9_ERR_NOTRDY;
-    if(!online) {
-        if(netip_begin(&link)) return -Q9_ERR_NOTRDY;
-        online=1;
-    }
+    if(start_link()) return -Q9_ERR_NOTRDY;
     memset(&job,0,sizeof job);
     job.op=input.op;
     if(input.op==Q9_RESOLVE) memcpy(job.bytes,input.bytes,input.length);

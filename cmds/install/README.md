@@ -11,7 +11,7 @@ system by filename. An x86-64 installation requires a 64-bit CPU.
 | Image | Installed root | BIOS files at partition root | Boot modules |
 | --- | --- | --- | --- |
 | Q9-x86.img.gz | /h0 | q9bios.sys, q9ram.sys | 40 |
-| Q9-x86-64.img.gz | /h0/Q9X64 | q964bios.sys, q964ram.sys | 18 |
+| Q9-x86-64.img.gz | /h0/Q9X64 | q964bios.sys, q964ram.sys | 19 |
 
 The 32-bit SATA loader still requires its full boot inventory. The 64-bit
 profile loads additional modules from MODULES. The two ABIs have separate

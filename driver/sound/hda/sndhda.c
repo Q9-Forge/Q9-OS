@@ -244,18 +244,18 @@ static int select_output(unsigned wanted)
     selected=choice->output;
     return failed ? -205 : 0;
 }
-static int prepare(void)
+static int reset_stream(void)
 {
-    enable_controller(&buses[current]);
-    engines[current].enabled=1;
-    if (!rings()) return -246;
-    sd=0x80+32*((W(0)>>8)&15);
     B(sd)=0;
     if (!wait_bit(sd,2,0)) return -246;
     B(sd)=1;
     if (!wait_bit(sd,1,1)) return -246;
     B(sd)=0;
-    if (!wait_bit(sd,1,0) || !discover()) return -246;
+    if (!wait_bit(sd,1,0)) return -246;
+    return 0;
+}
+static void configure_stream(void)
+{
     for (unsigned i=0;i<PERIODS;i++) {
         dma->bdl[i][0]=bus_address(&dma->pcm[i]);
         dma->bdl[i][2]=BYTES;
@@ -267,6 +267,30 @@ static int prepare(void)
     W(sd+18)=FORMAT;
     B(sd+2)=0x10;
     B(sd+3)=0x1c;
+}
+/* sndfm retries a failed sink on the next open. Reset just the output
+ * stream, retaining the selected codec route and the command rings. */
+static int recover_stream(void)
+{
+    current=active;
+    if (!dma || !selected || !sd || !engines[current].enabled) return -246;
+    if (reset_stream()) return -205;
+    running=head=queued=0;
+    volatile struct audio_block *pcm=dma->pcm;
+    for (unsigned i=0;i<PERIODS;i++)
+        for (unsigned j=0;j<AUDIO_FRAMES;j++)
+            pcm[i].samples[j][0]=pcm[i].samples[j][1]=0;
+    configure_stream();
+    return 0;
+}
+static int prepare(void)
+{
+    enable_controller(&buses[current]);
+    engines[current].enabled=1;
+    if (!rings()) return -246;
+    sd=0x80+32*((W(0)>>8)&15);
+    if (reset_stream() || !discover()) return -246;
+    configure_stream();
     return 0;
 }
 static int halt(void)
@@ -355,6 +379,7 @@ int64_t q9a_driver_dispatch(void *ctx,uint64_t op,uintptr_t a,uintptr_t b)
         return -208;
     case AUDIO_SET: return a==Q9A_SS_SND_OUTPUT ? select_output(b) : -208;
     case Q9D_STOP: return stop();
+    case Q9D_CONTROL: return (a || b) ? -225 : recover_stream();
     case Q9D_POLL: return poll();
     case Q9D_TX_FLUSH: return queued;
     case Q9D_TX_SPACE: return selected ? queued<6 : -246;

@@ -3,13 +3,14 @@ from contextlib import contextmanager
 from pathlib import Path
 import os
 import select
+import socket
 import subprocess
 import sys
 import tempfile
 import time
 
 from test_q9_volume import machine, prepare, outside, GUID, START
-from test_usb import exchange
+from test_usb import exchange, qmp
 from internal_boot import build, plan
 
 
@@ -39,9 +40,14 @@ def command(vm,text,marker):
 
 
 def boot(vm):
-    # USB images print the init banner on the VGA console (/term); COM1 is /t0
-    # and shows only the shell prompt, so wait for that instead of the banner.
-    return command(vm,None,b'q9$ ')
+    return command(vm, None, b'q9$ ')
+
+
+def installer_prompt(vm):
+    # Sysgo signs on at /term. The installer script opens a second shell
+    # on /t0, where we verify the running command instead of a banner.
+    command(vm, None, b'q9$ ')
+    command(vm, 'install -?', b'Usage: install status')
 
 
 def dialog(vm,steps,marker):
@@ -82,7 +88,7 @@ def test(installer,target,disk,is64):
             assert left==before[0]
     suffix=' '+str(GUID)
     with guest(disk,installer) as vm:
-        boot(vm)
+        installer_prompt(vm)
         command(vm,'install status',str(GUID).encode())
         command(vm,'install fresh invalid',b'Stopped at partition ID')
         check_guard(True)
@@ -107,14 +113,14 @@ def test(installer,target,disk,is64):
     print('PASS disk-only boot',flush=True)
     root='/h0/Q9X64' if is64 else '/h0'
     with guest(disk,installer) as vm:
-        boot(vm)
+        installer_prompt(vm)
         command(vm,'list '+root+'/proof',b'persisted')
         command(vm,'install rollback'+suffix,b'Rollback verified.')
         command(vm,'list '+root+'/proof',b'persisted')
     check_guard(True)
     print('PASS rollback and user file preservation',flush=True)
     with guest(disk,installer) as vm:
-        boot(vm)
+        installer_prompt(vm)
         command(vm,'install fresh'+suffix,b'Installation verified.')
         command(vm,'echo local >-'+root+'/startup',b'q9$ ')
         command(vm,'install rollback'+suffix,b'Rollback verified.')
@@ -128,7 +134,7 @@ def interrupted(installer,disk):
     guard=outside(disk)
     suffix=' '+str(GUID)
     with guest(disk,installer) as vm:
-        boot(vm)
+        installer_prompt(vm)
         command(vm,'q9format'+suffix,b'FAT32 mounted')
         vm.stdin.write(('install fresh'+suffix+'\r').encode())
         vm.stdin.flush()
@@ -143,7 +149,7 @@ def interrupted(installer,disk):
         time.sleep(.2)
     assert outside(disk)==guard
     with guest(disk,installer) as vm:
-        boot(vm)
+        installer_prompt(vm)
         command(vm,'install status',b'Rollback record present')
         command(vm,'install fresh'+suffix,b'Stopped at /h0/q9undo.bin')
         command(vm,'install rollback'+suffix,b'Rollback verified.')
@@ -152,13 +158,43 @@ def interrupted(installer,disk):
     print('PASS interruption during staging and rollback',flush=True)
 
 
+def text_keyboard(installer, disk):
+    """Limit VGA memory so VBE cannot provide the graphical console."""
+    prepare(disk)
+    monitor = disk.parent/'monitor'
+    cells = disk.parent/'cells'
+    for usb in (True, False):
+        devices = ['-device', 'usb-kbd,bus=xhci.0'] if usb else []
+        with machine(disk, installer, '-vga', 'none', '-device', 'VGA,vgamem_mb=1',
+                     '-qmp', f'unix:{monitor},server=on,wait=off', *devices, xhci=True) as vm:
+            try:
+                exchange(vm, timeout=45)
+                with socket.socket(socket.AF_UNIX) as sock:
+                    sock.settimeout(5)
+                    sock.connect(str(monitor))
+                    with sock.makefile('rwb') as stream:
+                        execute = qmp(stream)
+                        time.sleep(1)  # Allow HID enumeration after the serial prompt.
+                        for key in 'install status':
+                            code = 'spc' if key == ' ' else key
+                            execute('send-key', keys=[dict(type='qcode', data=code)],
+                                    **{'hold-time': 70})
+                            time.sleep(.18)
+                        execute('pmemsave', val=0xb8000, size=4000, filename=str(cells))
+                        text = cells.read_bytes()[::2]
+                        assert b'q9$ install status' in text, text[:240]
+                        print('PASS VGA text input', 'USB' if usb else 'PS/2', flush=True)
+            finally:
+                vm.kill()
+
+
 def maintenance(installer,target,disk,is64):
     prepare(disk)
     guard=outside(disk)
     root='/h0/Q9X64' if is64 else '/h0'
     suffix=' '+str(GUID)
     with guest(disk,installer) as vm:
-        boot(vm)
+        installer_prompt(vm)
         command(vm,'q9format'+suffix,b'FAT32 mounted')
         command(vm,'install fresh'+suffix,b'Installation verified.')
         command(vm,'install finalize'+suffix,b'Installation finalized.')
@@ -190,7 +226,7 @@ def invalid(installer,disk):
                 f.write(b'foreign loader')
         guard=outside(disk)
         with guest(disk,installer) as vm:
-            boot(vm)
+            installer_prompt(vm)
             command(vm,'install fresh '+str(GUID),b'Stopped at disk')
         assert outside(disk)==guard
         with disk.open('rb') as f:
@@ -205,7 +241,9 @@ if __name__=='__main__':
         target=Path(sys.argv[2]).resolve()
         disk=Path(folder)/'virtual.raw'
         native='--native64' in sys.argv
-        if '--interrupted' in sys.argv:
+        if '--text-keyboard' in sys.argv:
+            text_keyboard(installer,disk)
+        elif '--interrupted' in sys.argv:
             interrupted(installer,disk)
         elif '--maintenance' in sys.argv:
             maintenance(installer,target,disk,native)

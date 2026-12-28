@@ -137,13 +137,41 @@ descriptors and leaves the SSH service off. The disk profile retains sctty even 
 upgrade can still run an existing SSH installation. All three SSH commands run from /dd/CMDS.
 
 The BIOS shim uses the PC AHCI and read-only FAT loader. It requires
-Q9X64/SYS/q9ready and checks the CRC, module order, types, names and
-exact linked kernel. It tries Q9X64/q9boot, then Q9X64/q9boot.old,
-then its embedded stream. The embedded stream still needs the disk
-command tree. Keep independent standalone recovery media. Updating
-ordinary commands and optional modules does not require rebuilding
-the BIOS files. Changing the kernel or boot inventory requires a
-matching loader. Never move BIOS files referenced by a boot sector.
+Q9X64/SYS/q9ready and checks CRCs, module order, types, names and the
+Q9L1 handoff. It tries Q9X64/q9boot, then Q9X64/q9boot.old, then its
+embedded stream. The embedded stream still needs the disk command tree.
+Keep independent standalone recovery media. A valid kernel that hangs
+after selection needs manual recovery. CRCs detect corruption and do
+not authenticate code.
+
+Q9L1 puts the kernel's linked long-mode startup code inside the sealed
+kernel module. After the entry jump at 0x800, offsets 0x808 and 0x80c
+hold the Q9L1 tag and little-endian byte count. The shim at 0x810 loads
+at 1 MiB with entry at +16. The kernel loads at 4 MiB. Its image, BSS
+and 64 KiB stack must fit below the staging area at 6 MiB.
+
+Older disk loaders require a one-time installer upgrade. After that,
+keep a known working Q9L1 bootfile and send a replacement from the
+same disk profile through the existing authenticated SSH service.
+Use the Mac's Ethernet or Wi-Fi interface name in place of en0.
+
+```sh
+python3 tools/image/q9ssh.py --identity ~/.ssh/q9-dell --discover en0 --send /tmp/q9-native/q9boot --reboot
+```
+
+Check SSH and the console after restart. To revert while SSH works,
+repeat with the saved bootfile named q9boot. A changed boot inventory
+or handoff format still requires a matching installer. Never move BIOS
+files referenced by a boot sector.
+
+For a simulated round trip, supply an SSH-enabled disk build as the
+second argument and a differently optimized base build as the third.
+The test reads physical kernel memory after each restart.
+
+```sh
+Q9_X64_OPT=-Os Q9_X64_DISK=1 sh kernel/ports/x86_64/build.sh /tmp/q9-small
+python3 kernel/ports/x86_64/test_ssh_upgrade.py /tmp/q9-native /tmp/q9-ssh /tmp/q9-small
+```
 
 The disk test uses a temporary GPT disk, a conflicting volume root,
 emulated Ethernet and HD Audio. It exercises primary, backup and
