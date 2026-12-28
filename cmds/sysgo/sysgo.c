@@ -185,7 +185,10 @@ static int32_t sysgo_run(int run_once)
             int32_t spid = -1;
             uint8_t prefix[4];
             int32_t n = q9_read(sp, prefix, sizeof prefix);
-            if (n > 0 && !q9_module_revision_valid(prefix,(size_t)n) && !q9_seek(sp,0)) {
+            if (n > 0 && q9_module_revision_valid(prefix, (size_t)n)) {
+                /* A startup module must still be executed by pathname. */
+                spid = q9_fork_load("q9sh", script, q9_strlen(script) + 1U, 3U);
+            } else if (n > 0 && !q9_seek(sp, 0)) {
                 int32_t saved = q9_dup(0);
                 if (saved >= 0) {
                     if (!q9_close(0)) {
