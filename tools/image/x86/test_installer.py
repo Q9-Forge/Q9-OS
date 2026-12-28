@@ -104,8 +104,8 @@ def test(installer,target,disk,is64):
     check_map(disk,target,is64)
     print('PASS disk map and neighboring partitions',flush=True)
     with guest(disk) as vm:
-        boot=command(vm,None,b'Q9-OS/x86-64 0.2' if is64 else b'Q9-OS/x86 0.1')
-        assert b'recovery' not in boot,boot
+        boot_log=boot(vm)
+        assert b'recovery' not in boot_log,boot_log
         command(vm,'mdir',b'kernel')
         command(vm,'mfree',b'Current total free RAM')
         command(vm,'dir /dd',b'CMDS')
