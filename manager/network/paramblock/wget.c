@@ -144,9 +144,19 @@ int32_t q9_main(void *state,const Q9X_ForkParam *fp)
     if(!h) { q9_putln(2,"Host lookup failed");return Q9_ERR_NOTRDY; }
     struct sockaddr_in a={.sin_family=AF_INET,.sin_port=htons(port)};
     memcpy(&a.sin_addr,h->h_addr,4);
-    struct transfer t={socket(AF_INET,SOCK_STREAM,0),-1,0};
-    if(t.socket<0 || connect(t.socket,(struct sockaddr *)&a,sizeof a)) {
-        if(t.socket>=0) close(t.socket);
+    struct transfer t={-1,-1,0};
+    /* A handshake timeout can outlive a stale flow. Retry with a new
+     * local port only before sending TLS or HTTP or opening the file. */
+    for(unsigned attempt=0;attempt<2;attempt++) {
+        t.socket=socket(AF_INET,SOCK_STREAM,0);
+        if(t.socket<0) break;
+        if(!connect(t.socket,(struct sockaddr *)&a,sizeof a)) break;
+        int reason=errno;
+        close(t.socket);
+        t.socket=-1;
+        if(reason!=ENETDOWN) break;
+    }
+    if(t.socket<0) {
         q9_putln(2,"HTTP connection failed");return Q9_ERR_NOTRDY;
     }
 #ifdef Q9_TLS
@@ -171,6 +181,16 @@ int32_t q9_main(void *state,const Q9X_ForkParam *fp)
     }
     struct http_reader reader={.read=receive,.write=save,.context=&t};
     int failed=http_response(&reader);
+    /* Connection: close asks the server to close first. A length-delimited
+     * response may finish a packet before its FIN. Give that FIN a chance
+     * to arrive so short downloads do not exhaust local TIME_WAIT slots.
+     * Never wait indefinitely for a server that keeps the connection open. */
+    if(!failed && !t.secure) {
+        fd_set rd;
+        FD_ZERO(&rd);FD_SET(t.socket,&rd);
+        struct timeval grace={0,250000};
+        (void)select(t.socket+1,&rd,NULL,NULL,&grace);
+    }
     if(!stdout_only && q9_close(t.file)) failed=1;
     finish(&t);
     if(failed) {

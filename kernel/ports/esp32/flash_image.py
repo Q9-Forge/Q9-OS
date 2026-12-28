@@ -1,5 +1,5 @@
 """Assemble the ESP32 loader and RBF volume for development or release."""
-from flash_layout import VOLUME_OFFSET, boot_volume
+from flash_layout import RADIO, VOLUME_OFFSET, boot_volume
 from sync_config import COMMAND_ORIGIN
 
 
@@ -19,7 +19,7 @@ def assemble(loader, boot, programs):
     commands=disk.mkdir(disk.root_fd,'CMDS')
     system=disk.mkdir(disk.root_fd,'SYS')
     disk.add_file(system,'motd',b'Q9-OS on ESP32. /dd is persistent flash storage.\r\n')
-    disk.add_file(disk.root_fd,'startup',b'')
+    disk.add_file(disk.root_fd,'startup',b'wifijoin auto\r' if RADIO else b'')
     for name, data in programs:
         disk.add_file(commands,name,data,att=0x2d)
     if VOLUME_OFFSET+len(disk.img)>len(flash):

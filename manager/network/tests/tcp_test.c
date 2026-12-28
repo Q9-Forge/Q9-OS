@@ -440,5 +440,22 @@ int main(void)
     assert(s.stats.retransmits==s.stats.syn+s.stats.fin+s.stats.data+s.stats.fast+
            s.stats.duplicate_syn+s.stats.duplicate_fin);
     repeated_close();
+    int ids[Q9_TCP_SLOTS];
+    for(unsigned i=0;i<Q9_TCP_SLOTS;i++) ids[i]=connect_stream();
+    int last=ids[Q9_TCP_SLOTS-1];
+    assert(!q9_stream_shutdown(&s,last));
+    assert(!q9_stream_release(&s,last));
+    assert(q9_stream_connect(&s,server,9000,1)==Q9_STREAM_AGAIN);
+    q9_net_step(&s);
+    segment(UINT32_MAX-1,102,TCP_ACK|TCP_FIN,40,"");
+    q9_net_step(&s);
+    last=connect_stream();
+    assert(!q9_stream_shutdown(&s,last) && !q9_stream_release(&s,last));
+    q9_net_step(&s);
+    now+=3001;
+    assert(q9_stream_connect(&s,server,9000,1)==Q9_STREAM_AGAIN);
+    now+=5000;
+    assert(q9_stream_connect(&s,server,9000,1)==Q9_STREAM_FULL);
+    puts("PASS retry during last close, reuse after FIN and bounded wait");
     puts("PASS TCP handshake, retransmit, sequence wrap, reordering, duplicate, FIN, reset and timeout");
 }

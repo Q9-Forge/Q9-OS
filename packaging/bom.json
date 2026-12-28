@@ -83,7 +83,7 @@
     "esp32": {
       "defaults": {"disk": "f0"},
       "abi": "paramblock", "media": "mapped flash", "startup": "startup",
-      "boot": ["platform", "init", "ioman", "scf", "scesp32", "term", "w", "nuldrv", "null", "rbf", "rbesp32", "$disk", "@pipe", "sysgo"],
+      "boot": ["platform", "init", "ioman", "scf", "scesp32", "term", "w", "nuldrv", "null", "rbf", "rbesp32", "$disk", "@pipe", "$extra", "sysgo"],
       "commands": ["@sessions", "$tools", "porttest", "runtimecheck", "$esp"],
       "resources": ["SYS/motd"], "bootfile": "Q9Boot"
     },

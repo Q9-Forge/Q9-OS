@@ -1,6 +1,7 @@
 import os,subprocess,sys
 from pathlib import Path
 from flash_image import assemble, disk_commands
+from flash_layout import RADIO
 from sync_config import COMMAND_ORIGIN
 ROOT=Path(__file__).resolve().parent
 OUT=ROOT/'build'
@@ -26,10 +27,13 @@ for p in sorted(mods.glob('*.bin')):
  name=p.stem.split('-',1)[1]
  resident.append('rbf' if name=='rbf32' else name)
  boot.extend(p.read_bytes())
-check_boot('esp32',resident)
+check_boot('esp32',resident,extra=['sockman','sock','wget']+(['sockprobe'] if os.environ.get('Q9E_SOCKPROBE')=='1' else []) if RADIO else [])
 (OUT/'Q9Boot').write_bytes(boot)
 # Use the repository's RBF image builder and preserve a volume above the 64-KiB ROM-loader reservation.
 sys.path.insert(0, str(ROOT.parents[2]/'tools/image/common'))
 flash,disk=assemble((OUT/'loader.bin').read_bytes(),boot,disk_commands(mods))
 (OUT/'disk.img').write_bytes(disk)
+if RADIO:
+    from radio_image import combine
+    flash=combine(OUT,prefix,disk)
 (OUT/'q9esp32-flash.bin').write_bytes(flash)

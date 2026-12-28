@@ -2,6 +2,12 @@
 #include "SPF/BSD/netdb.h"
 #include "SPF/BSD/arpa/inet.h"
 #include "q9query.h"
+#ifdef Q9_BSD_STATE
+#include Q9_BSD_STATE
+#endif
+#ifdef Q9_RESOLVER_TRANSPORT
+extern int Q9_RESOLVER_TRANSPORT(const char *,unsigned,uint32_t *);
+#endif
 
 int inet_pton(int family,const char *name,void *dst)
 {
@@ -26,7 +32,11 @@ in_addr_t inet_addr(const char *name)
 }
 char *inet_ntoa(struct in_addr a)
 {
+#ifdef Q9_BSD_STATE
+    char *text=q9_bsd_state()->dotted;
+#else
     static char text[16];
+#endif
     char *p=text;
     for(unsigned i=0;i<4;i++) {
         unsigned n=a.bytes[i];
@@ -40,25 +50,39 @@ char *inet_ntoa(struct in_addr a)
 }
 struct hostent *gethostbyname(const char *name)
 {
+#ifdef Q9_BSD_STATE
+    struct q9_bsd_state *s=q9_bsd_state();
+    char *text=s->name,**addresses=s->addresses,**aliases=s->aliases;
+    struct in_addr *ip=&s->ip;
+    struct hostent *result=&s->host;
+#else
     static char text[254],*addresses[2],*aliases[1];
-    static struct in_addr ip;
-    static struct hostent result;
+    static struct in_addr storage;
+    static struct hostent entry;
+    struct in_addr *ip=&storage;
+    struct hostent *result=&entry;
+#endif
     unsigned n=0,numeric=1;
     if(!name || !*name) return NULL;
     while(name[n]) {
-        if(n>=sizeof text-1) return NULL;
+        if(n>=253) return NULL;
         if(name[n]!='.' && (name[n]<'0' || name[n]>'9')) numeric=0;
         text[n]=name[n];n++;
     }
     text[n]=0;
     if(numeric) {
-        if(inet_pton(AF_INET,text,&ip)!=1) return NULL;
+        if(inet_pton(AF_INET,text,ip)!=1) return NULL;
     } else {
         uint32_t resolved=0;
-        if(q9_query(Q9_RESOLVE,&resolved,0,text,n,sizeof text)<0 || !resolved) return NULL;
-        ip.s_addr=htonl(resolved);
+#ifdef Q9_RESOLVER_TRANSPORT
+        if(Q9_RESOLVER_TRANSPORT(text,n,&resolved)<0 || !resolved) return NULL;
+#else
+        if(q9_query(Q9_RESOLVE,&resolved,0,text,n,254)<0 || !resolved) return NULL;
+#endif
+        ip->s_addr=htonl(resolved);
     }
-    addresses[0]=(char *)&ip;
-    result=(struct hostent){text,aliases,AF_INET,4,addresses};
-    return &result;
+    addresses[0]=(char *)ip;
+    addresses[1]=aliases[0]=NULL;
+    *result=(struct hostent){text,aliases,AF_INET,4,addresses};
+    return result;
 }

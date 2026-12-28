@@ -1,14 +1,19 @@
 """The ROM maps flash in 64 KiB pages. Keep the disk separate from boot aliases."""
+import os
+RADIO = os.environ.get("Q9E_RADIO") == "1"
 PAGE = 65536
-VOLUME_OFFSET = PAGE
+VOLUME_OFFSET = 0x110000 if RADIO else PAGE
 BOOT_BASE = 0x3f410000
 BANK_SIZE = 2 * PAGE
 VOLUME_BASE = BOOT_BASE + BANK_SIZE
-SECTORS = (0x3f800000 - VOLUME_BASE) // 512
+SECTORS = min(0x400000 - VOLUME_OFFSET, 0x3f800000 - VOLUME_BASE) // 512
 FLAGS = [f'-DQ9E_VOLUME_OFFSET={VOLUME_OFFSET}U', f'-DQ9E_VOLUME_BASE={VOLUME_BASE}U',
          f'-DQ9E_BOOT_BASE={BOOT_BASE}U', f'-DQ9E_BANK_SIZE={BANK_SIZE}U',
          f'-DQ9E_SECTORS={SECTORS}U']
 
+
+if RADIO:
+    FLAGS.append("-DQ9E_RADIO=1")
 
 def boot_volume(boot):
     """Reserve both boot banks before allocating any ordinary RBF files."""

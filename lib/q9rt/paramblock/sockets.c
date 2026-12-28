@@ -7,7 +7,9 @@
 #include "q9socket.h"
 #include "q9net.h"
 
+#ifndef Q9_BSD_STATE
 int errno;
+#endif
 static int result(int value)
 {
     if(value>=0) return value;

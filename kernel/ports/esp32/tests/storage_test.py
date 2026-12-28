@@ -76,9 +76,9 @@ with tempfile.TemporaryDirectory(prefix='q9-storage-') as folder:
   assert '\nident\r' not in guest.command('mdir -u')
   guest.command('copy -v /dd/CMDS/echo /dd/moved-echo')
   guest.command('del /dd/CMDS/echo')
-  assert 'MOVED_COMMAND_OK' in guest.command('/dd/moved-echo MOVED_COMMAND_OK')
+  assert 'MOVED_COMMAND_OK' in guest.command('/dd/moved-echo MOVED_COMMAND_OK').splitlines()
   guest.command('copy -v /dd/moved-echo /dd/CMDS/echo')
-  assert 'REINSTALLED_OK' in guest.command(ECHO+' REINSTALLED_OK')
+  assert 'REINSTALLED_OK' in guest.command(ECHO+' REINSTALLED_OK').splitlines()
   guest.command('echo PERSIST_AFTER_RESET >/dd/persistent')
   for name in ['one','two','three']:
    guest.command('copy -v /dd/CMDS/ident /dd/'+name)
@@ -91,7 +91,7 @@ with tempfile.TemporaryDirectory(prefix='q9-storage-') as folder:
  guest=Guest(image,folder)
  try:
   assert BANNER in guest.read()
-  assert 'MOVED_AFTER_RESET' in guest.command('/dd/moved-echo MOVED_AFTER_RESET')
+  assert 'MOVED_AFTER_RESET' in guest.command('/dd/moved-echo MOVED_AFTER_RESET').splitlines()
   boot_ident=guest.command('ident /dd/Q9Boot')
   check_boot_inventory(boot_ident)
   assert 'PERSIST_AFTER_RESET' in guest.command('list /dd/persistent')

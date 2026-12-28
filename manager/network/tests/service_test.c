@@ -17,7 +17,7 @@ static int exchange(struct q9_net_service *s)
     while(s->result==1) q9_net_step(s);
     return s->result;
 }
-static unsigned joins,leases;
+static unsigned joins,leases,broadcast_loss,unicast_retries;
 static unsigned bad_read,bad_write,connected=1;
 static int64_t flaky(void *ctx,uint64_t op,uintptr_t a,uintptr_t n)
 {
@@ -29,6 +29,10 @@ static int64_t flaky(void *ctx,uint64_t op,uintptr_t a,uintptr_t n)
     if(op==Q9D_CONNECTED) return connected;
     if(op==Q9D_READ && bad_read) { bad_read--;return -1; }
     if(op==Q9D_WRITE && bad_write) { bad_write--;return -1; }
+    if(broadcast_loss && op==Q9D_WRITE && n==342 && rd16((uint8_t *)a+34)==68) {
+        if(((uint8_t *)a)[52]&128) return 0;
+        unicast_retries++;
+    }
     return simulated_peer(ctx,op,a,n);
 }
 static int acquire(void *ctx,unsigned abi,struct q9_net_link *link,struct q9_net_job *job)
@@ -137,6 +141,12 @@ static void trial(void)
 }
 int main(void)
 {
+    struct q9_net_service retry={.dev.entry=flaky,.mac={2,0,0,0,0,1},.millis=ms};
+    mode=OK;
+    broadcast_loss=1;
+    assert(!exchange(&retry) && unicast_retries==2);
+    broadcast_loss=0;
+    puts("PASS lost broadcast offer and ACK recovered by unicast");
     trial();
     struct q9_net_service s={.dev.entry=simulated_peer,.mac={2,0,0,0,0,1},.millis=ms};
     losses();

@@ -2,6 +2,7 @@
 #include "q9help.h"
 #include "q9rt.h"
 #include "q9k_svcnum.h"
+#include "q9k_config.h"
 
 /* Q9 exception callbacks enter with a1 pointing at a four-word record:
  * old EPC, Xtensa EXCCAUSE, old a1, old a2. Resume manually, as an x86
@@ -78,7 +79,7 @@ static int check_accounting(uint32_t pid)
 {
     uint32_t desc[128],count=sizeof(desc),before,after;
     if(q9_gprdsc(pid,1,desc,&count)<0)return 5;
-    before=desc[0xc0/4]; if(before<16384+4096+256+512+1152)return 5;
+    before=desc[0xc0/4]; if(before<Q9X_CFG_KSTACK_SIZE+4096+256+512+1152)return 5;
     uint32_t b[10]={Q9_SVC_SRQMEM|0x10000U,0,40,0,1024};
     if(q9rt_syscall(b))return 5;
     uint32_t address=b[3],size=b[4]; count=sizeof(desc);

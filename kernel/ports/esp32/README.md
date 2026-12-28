@@ -138,7 +138,7 @@ subdirectories cannot truncate the module listing. Editions 1 and 2 are unchange
 
 The current image manages about 305 KiB of byte-accessible internal RAM. With
 sysgo, q9sh, the mounted flash filesystem, and mfree running, the QEMU test reports
-about 165 KiB free. `mfree -e` shows the total and remaining free segments; its
+about 154 KiB free. `mfree -e` shows the total and remaining free segments; its
 own allocations are included in the measurement.
 
 The allocator covers these ranges (end addresses are exclusive):
@@ -153,7 +153,7 @@ The allocator covers these ranges (end addresses are exclusive):
 The ROM data reservations follow [Espressif's ESP32 memory layout](https://github.com/espressif/esp-idf/blob/v5.4.3/components/heap/port/esp32/memory_layout.c).
 The boot/system stack keeps 16 KiB at 0x3ffdc000–0x3ffe0000. Instruction-only
 and cache RAM are not added to the byte allocator; instruction aliases are not
-counted twice. Each user process currently also reserves a 16 KiB kernel stack
+counted twice. Each user process currently also reserves a 6 KiB kernel stack
 in addition to its module data and user stack. `porttest` allocates, writes,
 re-reads and frees over 128 KiB and checks that the free-memory count recovers.
 
@@ -269,3 +269,40 @@ ARM64 and ESP32 use this importer. The 68k path is unchanged.
 processor identifier `0x4C5836` encodes LX6 in ASCII. The module sync
 word remains `0x5854`. The bootfile includes the `w` selector. Until a
 window driver is loaded, `/w` returns error 221 and `/term` remains the UART.
+
+## Resident Wi-Fi
+
+The optional `Q9E_RADIO=1` build has its own flash layout and writable RBF
+disk. See the [build and enrollment instructions](../../../driver/network/esp32/README.md)
+before flashing. Use `wifijoin save` once to enable automatic connection on
+boot. The saved key is readable on flash. Wait for `netstat` to show
+`netip up` before testing the gateway with `ping`.
+
+### DNS and HTTP
+
+The radio build runs the shared HTTP-only `wget` from mapped flash. After
+`netstat` shows `netip up`, try the following commands. Use a new filename
+for each download. The client refuses to overwrite existing files.
+
+```text
+wget -O - http://example.com/
+wget -O /dd/example.htm http://example.com/
+list /dd/example.htm
+del /dd/example.htm
+```
+
+The BSD resolver uses the DNS servers supplied by DHCP and the resident
+Q9 IPv4 resolver and cache. Numeric IPv4 addresses bypass DNS. HTTP is
+unencrypted. Use public data only. This build supports neither HTTPS nor
+redirects. The optional socket diagnostic is described in the
+[station documentation](../../../driver/network/esp32/README.md).
+
+## Offline TCP/IP diagnostic
+
+Set `Q9E_NETPROBE=1` when running `build_all.py` to include the optional
+`netprobe` command on /dd. It runs the shared Q9 service, route and TCP code
+through an ESP32 station driver instance. A simulated Ethernet peer supplies
+DHCP, ARP, ICMP and TCP echo replies. No credentials or radio are used.
+Run `mfree`, `netprobe`, then `mfree` to check process memory recovery.
+The command is separate from Q9Boot. See the
+[radio integration notes](../../../driver/network/esp32/README.md).
