@@ -2,6 +2,8 @@
 #include <stdio.h>
 #include "q9filejob.h"
 #include "q9errno.h"
+#include "q9wifi_profile.h"
+#include "q9wifi_files.h"
 #include "../common/socket.h"
 #define PEER_CHECK(x) assert(x)
 #include "peer.h"
@@ -52,6 +54,27 @@ static int control(unsigned path,unsigned op,unsigned code,void *param,size_t le
     assert(!q9a_driver_dispatch(NULL,Q9D_FILE_JOB,(uintptr_t)&j,sizeof j) && j.done);
     if(op==Q9R_STATUS && !j.result) assert(!j.value);
     return j.result;
+}
+static int wifi_control(uint32_t owner,unsigned op,unsigned code,size_t length)
+{
+    static uint8_t record[Q9_PROFILE_SIZE+1];
+    struct q9a_rfm_job j={.operation=op,.path=3,.argument=code,.value=length,.data=record,
+        .data_size=length,.owner=owner};
+    assert(!q9a_driver_dispatch(NULL,Q9D_FILE_JOB,(uintptr_t)&j,sizeof j) && j.done);
+    return j.result;
+}
+static void wifi_rights(void)
+{
+    const uint32_t user=0x00010001U,root=0x00000005U;
+    assert(!io(3,Q9R_OPEN,NULL));
+    assert(wifi_control(user,Q9R_SETSTAT,Q9_SS_WIFI_CHUNK,sizeof(struct q9_wifi_chunk))==-Q9_ERR_PERMIT);
+    assert(wifi_control(user,Q9R_SETSTAT,Q9_SS_WIFI_PROFILE,Q9_PROFILE_SIZE)==-Q9_ERR_PERMIT);
+    assert(wifi_control(user,Q9R_STATUS,Q9_SS_WIFI_PROFILE,Q9_PROFILE_SIZE)==-Q9_ERR_PERMIT);
+    /* The superuser passes the privilege check and reaches the size check. */
+    assert(wifi_control(root,Q9R_SETSTAT,Q9_SS_WIFI_CHUNK,1)==-Q9_ERR_PARAM);
+    assert(wifi_control(root,Q9R_SETSTAT,Q9_SS_WIFI_PROFILE,Q9_PROFILE_SIZE+1)==-Q9_ERR_PARAM);
+    assert(!io(3,Q9R_CLOSE,NULL));
+    puts("PASS native Wi-Fi firmware and profile codes are superuser only");
 }
 static unsigned resolve(void *ctx,unsigned path)
 {
@@ -122,6 +145,7 @@ int main(void)
     assert(!io(0,Q9R_CLOSE,NULL));
     for(int k=0;k<10;k++) assert(!q9a_driver_dispatch(NULL,Q9D_POLL,0,0));
     sockets();
+    wifi_rights();
     connected=0;
     assert(io(1,Q9R_WRITE,&j)==-Q9_ERR_NOTRDY);
     puts("PASS native netip DHCP, repeated ping, stats, isolation, abandoned query and link down");

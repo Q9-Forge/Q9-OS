@@ -22,5 +22,7 @@ struct q9a_rfm_job {
     /* Optional pathname and payload follow the job in the same allocation. */
     char *name;size_t name_size;
     unsigned char *data;size_t data_size;
+    /* Owner (group.user) of the calling process; group 0 is the superuser. */
+    uint32_t owner;
 };
 #endif

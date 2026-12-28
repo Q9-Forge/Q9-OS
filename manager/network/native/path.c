@@ -12,6 +12,8 @@ static struct q9_net_job job;
 static unsigned joining;
 static unsigned online,owner,serial,phase,started,last_poll;
 static struct q9_local_manager_config manager;
+/* Wi-Fi firmware and keys change the radio for every user: superuser only. */
+static int privileged(const struct q9a_rfm_job *j) { return (j->owner>>16)==0; }
 static unsigned local_path(unsigned fd)
 {
     return manager.resolve?manager.resolve(manager.context,fd):0;
@@ -103,6 +105,8 @@ static int operation(struct q9a_rfm_job *j)
     if(j->operation==Q9R_STATUS || j->operation==Q9R_SETSTAT) {
         /* IOMAN supplies the input size in value. Return zero on success. */
         j->value=0;
+        if((j->argument==Q9_SS_WIFI_CHUNK || j->argument==Q9_SS_WIFI_PROFILE) && !privileged(j))
+            return -Q9_ERR_PERMIT;
         if(j->argument==Q9_SS_WIFI_CHUNK && j->operation==Q9R_SETSTAT) {
             if(joining) return -Q9_ERR_EVBUSY;
             if(!j->data || j->data_size!=sizeof(struct q9_wifi_chunk) || p->type || online)

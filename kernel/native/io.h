@@ -35,6 +35,8 @@ struct q9a_io_dependencies {
     const char *system_device;
     int (*send_signal)(uint32_t,uint32_t);
     const char *(*program)(uint32_t);
+    /* Owner (group.user) of a process, so managers can enforce privileged codes. */
+    uint32_t (*owner)(uint32_t);
     /* Register a resident descriptor with one link owned by the attachment. */
     int (*create_descriptor)(void *,const struct q9a_module_view *,
                              const struct q9a_instance_request *,struct q9a_module_view *);

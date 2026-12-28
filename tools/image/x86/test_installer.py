@@ -39,6 +39,10 @@ def command(vm,text,marker):
     return result
 
 
+def boot(vm):
+    return command(vm, None, b'q9$ ')
+
+
 def installer_prompt(vm):
     # Sysgo signs on at /term. The installer script opens a second shell
     # on /t0, where we verify the running command instead of a banner.
