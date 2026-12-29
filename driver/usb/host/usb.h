@@ -3,6 +3,7 @@
 #define Q9_USB_HOST_H
 #include <stdint.h>
 #include <stddef.h>
+#include "../../../include/q9keymap.h"
 #define Q9_USB_DEVICES 32
 #define Q9_USB_INTERFACES 4
 #define Q9_USB_CONFIG_MAX 1024
@@ -49,6 +50,8 @@ struct q9_usb_bus {
  uint64_t motion[32];
  unsigned motion_in,motion_out,mice;
  uint32_t next_scan;unsigned int polling,errors;
+ /* Loaded layout for letter, digit and punctuation keys; US when keymap_loaded is zero. */
+ struct q9_keymap keymap;unsigned keymap_loaded;
 };
 int q9_usb_init(struct q9_usb_bus *,const struct q9_usb_controller *);
 void q9_usb_poll(struct q9_usb_bus *);
@@ -62,4 +65,7 @@ void q9_usb_shutdown(struct q9_usb_bus *);
 /* Boot-protocol keyboard reports; also used by the controller-independent tests. */
 void q9_usb_keyboard_report(struct q9_usb_bus *,struct q9_usb_keyboard *,const uint8_t [8],unsigned int,uint32_t);
 void q9_usb_keyboard_repeat(struct q9_usb_bus *,struct q9_usb_keyboard *,uint32_t);
+/* Install a layout (null restores US) and report its name (NUL padded, Q9_KEYMAP_NAME bytes). */
+int q9_usb_keymap_set(struct q9_usb_bus *,const struct q9_keymap *,size_t);
+int q9_usb_keymap_name(const struct q9_usb_bus *,char *,size_t);
 #endif

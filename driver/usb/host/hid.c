@@ -1,6 +1,9 @@
-/* USB HID boot keyboard (US layout) and mouse report translation. */
+/* USB HID boot keyboard and mouse report translation. The built-in layout is US;
+ * setkey can install another layout for letter, digit and punctuation keys. */
 #include "usb.h"
 #include "../../../include/q9keys.h"
+#include "../../../include/q9errno.h"
+#define Q9_USB_LOCK_CAPS 2U /* q9_usb_keyboard.locks bit toggled by Caps Lock */
 #include "../../video/winman/window.h"
 static void emit(struct q9_usb_bus *s,unsigned c)
 {
@@ -10,8 +13,33 @@ static void emit(struct q9_usb_bus *s,unsigned c)
 }
 static int contains(const uint8_t *r,unsigned int key)
 { for(unsigned int i=2;i<8;i++) if(r[i]==key) return 1;return 0; }
+/* Ctrl turns letters and @ to _ into control codes, as on the built-in layout. */
+static unsigned char control_code(unsigned char c)
+{
+ if(c>='a' && c<='z') return (unsigned char)(c-'a'+1);
+ if(c>='@' && c<='_') return (unsigned char)(c-'@');
+ return c;
+}
+/* The modifier that selects the AltGr layer of the loaded layout, if any. */
+static unsigned altgr_modifier(const struct q9_usb_bus *s)
+{ return s->keymap_loaded && (s->keymap.flags&Q9_KEYMAP_ALTGR) ? Q9_HID_RIGHT_ALT : 0; }
+static void mapped(struct q9_usb_bus *s,struct q9_usb_keyboard *k,unsigned int code)
+{
+ const struct q9_keymap *m=&s->keymap;
+ unsigned altgr_key=altgr_modifier(s),altgr=(k->modifiers&altgr_key)!=0;
+ unsigned shift=(k->modifiers&(Q9_HID_LEFT_SHIFT|Q9_HID_RIGHT_SHIFT))!=0;
+ unsigned ctrl=(k->modifiers&(Q9_HID_LEFT_CTRL|Q9_HID_RIGHT_CTRL))!=0;
+ if(((m->caps[code/8]>>(code%8))&1) && (k->locks&Q9_USB_LOCK_CAPS)) shift=!shift;
+ unsigned char c=altgr?m->altgr[code]:shift?m->shift[code]:m->plain[code];
+ if(!c) return;
+ if(ctrl && !altgr) c=control_code(c);
+ /* Alt without AltGr meaning sends an escape prefix, as on the built-in layout. */
+ if(k->modifiers&(Q9_HID_LEFT_ALT|Q9_HID_RIGHT_ALT)&~altgr_key) emit(s,27);
+ emit(s,c);
+}
 static void key(struct q9_usb_bus *s,struct q9_usb_keyboard *k,unsigned int code)
 {
+ if(s->keymap_loaded && q9_keymap_assignable(code)) { mapped(s,k,code);return; }
  unsigned int shift=(k->modifiers&0x22)!=0,ctrl=(k->modifiers&0x11)!=0;
  unsigned char c=0;
  if(code>=4 && code<=29) {
@@ -28,7 +56,7 @@ static void key(struct q9_usb_bus *s,struct q9_usb_keyboard *k,unsigned int code
   case 44:if(ctrl) { emit(s,0);return; }c=' ';break;
   case 45:c=shift?'_':'-';break;case 46:c=shift?'+':'=';break;
   case 47:c=ctrl?27:shift?'{':'[';break;case 48:c=ctrl?29:shift?'}':']';break;
-  case 49:c=ctrl?28:shift?'|':'\\';break;case 51:c=shift?':':';';break;
+  case 49:case 50:c=ctrl?28:shift?'|':'\\';break;case 51:c=shift?':':';';break;
   case 52:c=shift?'"':'\'';break;case 53:c=shift?'~':'`';break;
   case 54:c=shift?'<':',';break;case 55:c=shift?'>':'.';break;
   case 56:c=shift?'?':'/';break;
@@ -86,7 +114,8 @@ void q9_usb_keyboard_report(struct q9_usb_bus *s,struct q9_usb_keyboard *k,const
  for(unsigned int i=2;i<8;i++) if(r[i] && !contains(k->previous,r[i])) {
   int duplicate=0;for(unsigned int j=2;j<i;j++) if(r[j]==r[i]) duplicate=1;
   if(duplicate) continue;
-  unsigned event=s->window_keys?shortcut(r[i],k->modifiers):0;
+  /* AltGr characters must not trigger window shortcuts. */
+  unsigned event=s->window_keys?shortcut(r[i],k->modifiers&~altgr_modifier(s)):0;
   if(event) {emit(s,event);k->repeat_key=0;continue;}
   if(r[i]==57) k->locks^=2;
   else if(r[i]==83) k->locks^=1;
@@ -94,6 +123,21 @@ void q9_usb_keyboard_report(struct q9_usb_bus *s,struct q9_usb_keyboard *k,const
  }
  if(k->repeat_key && !contains(r,k->repeat_key)) k->repeat_key=0;
  for(unsigned int i=0;i<8;i++) k->previous[i]=r[i];
+}
+int q9_usb_keymap_set(struct q9_usb_bus *s,const struct q9_keymap *map,size_t size)
+{
+ if(!map) { s->keymap_loaded=0;return 0; }
+ if(!q9_keymap_valid(map,size)) return -Q9_ERR_PARAM;
+ s->keymap_loaded=0;
+ const uint8_t *from=(const uint8_t *)map;uint8_t *to=(uint8_t *)&s->keymap;
+ for(size_t i=0;i<sizeof(*map);i++) to[i]=from[i];
+ s->keymap_loaded=1;return 0;
+}
+int q9_usb_keymap_name(const struct q9_usb_bus *s,char *name,size_t size)
+{
+ if(!name || size!=Q9_KEYMAP_NAME) return -Q9_ERR_PARAM;
+ for(size_t i=0;i<Q9_KEYMAP_NAME;i++) name[i]=s->keymap_loaded?s->keymap.name[i]:i<2?"us"[i]:0;
+ return 0;
 }
 void q9_usb_keyboard_repeat(struct q9_usb_bus *s,struct q9_usb_keyboard *k,uint32_t now)
 {
