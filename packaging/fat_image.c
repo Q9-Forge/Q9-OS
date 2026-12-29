@@ -5,7 +5,13 @@
 #include "ff.h"
 #include "diskio.h"
 
-#define SECTORS (128u * 2048u)
+/* Volume size in MiB (release.py --fat-size). Larger volumes use 4 KiB clusters so the
+ * two FATs stay small enough to mount and scan quickly on the target. */
+#ifndef Q9_FAT_MIB
+#define Q9_FAT_MIB 128u
+#endif
+#define SECTORS ((unsigned)Q9_FAT_MIB * 2048u)
+#define CLUSTER (Q9_FAT_MIB > 512u ? 4096u : 512u)
 static FILE *image;
 DSTATUS disk_initialize(BYTE n) { return n ? STA_NOINIT : 0; }
 DSTATUS disk_status(BYTE n) { return disk_initialize(n); }
@@ -65,7 +71,7 @@ int main(int argc, char **argv)
 {
     FATFS fs;
     BYTE work[8192];
-    MKFS_PARM fmt={.fmt=FM_FAT32,.n_fat=2,.au_size=512};
+    MKFS_PARM fmt={.fmt=FM_FAT32,.n_fat=2,.au_size=CLUSTER};
     if (argc<3 || !(image=fopen(argv[1],"w+bx"))) return 1;
     if (fseek(image,SECTORS*512L-1,SEEK_SET) || fputc(0,image)==EOF) return 1;
     CHECK(f_mkfs("",&fmt,work,sizeof work));

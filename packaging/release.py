@@ -74,10 +74,13 @@ def sd(target, build, firmware, work, minimal):
     return files
 
 
+FAT_MIB=128
+
+
 def fat(files, work):
     vendor=root/'manager/fatfm/vendor'
     tool=work/'fat'
-    subprocess.run([os.getenv('HOSTCC','cc'),'-O2','-DFF_USE_MKFS=1','-I',vendor,
+    subprocess.run([os.getenv('HOSTCC','cc'),'-O2','-DFF_USE_MKFS=1',f'-DQ9_FAT_MIB={FAT_MIB}u','-I',vendor,
                     here/'fat_image.c',vendor/'ff.c',vendor/'ffunicode.c','-o',tool],check=True)
     tree=work/'card'
     write_files(tree,files)
@@ -337,9 +340,15 @@ def main():
     parser.add_argument('--build',action='append',default=[],metavar='TARGET=PATH')
     parser.add_argument('--firmware',action='append',default=[],metavar='TARGET=PATH')
     parser.add_argument('--games',type=Path)
+    parser.add_argument('--fat-size',type=int,default=128,metavar='MIB',
+                        help='size of the FAT32 volume of SD images in MiB (64-16384, default 128)')
     parser.add_argument('--pi400-wifi-firmware', type=Path,
                         help='verified BCM43456 files for a complete Pi 400 image')
     args=parser.parse_args()
+    if not 64<=args.fat_size<=16384:
+        parser.error('--fat-size must be between 64 and 16384 MiB')
+    global FAT_MIB
+    FAT_MIB=args.fat_size
     if not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9._-]{0,48}',args.version):
         parser.error('invalid version')
     targets=args.target or [t for t in spec['targets'] if t!='x86-64' or args.profile=='standard']
