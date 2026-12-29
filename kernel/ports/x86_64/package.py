@@ -202,7 +202,7 @@ if disk_profile:
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(utility, manifest))
-    for name in ("merge", "display", "play", "volume", "gplist"):
+    for name in ("merge", "display", "play", "volume", "gplist", "setkey"):
         build(name, None, None, [tools/utilities[name], *([rt/"q9rt_native.c"] if name=="merge" else [])])
     from q9build.device_descriptor import build_sound_descriptor
     for name in ("sndfm", "sndmix"):

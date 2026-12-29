@@ -107,6 +107,13 @@ static int set_status(void *ctx,uint32_t code,const void *buffer,size_t size)
 {
     struct state *s=ctx;
     if(code!=Q9A_SS_KEYMAP) return -208;
+    if(size==Q9_KEYMAP_NAME) {
+        /* A bare name selects a built-in layout. US is the only one. */
+        const char *name=buffer;
+        for(unsigned i=0;i<Q9_KEYMAP_NAME;i++)
+            if(name[i]!=(i<2?"us"[i]:0)) return -225;
+        return keymap_call(s,Q9D_KEYMAP_SET,0,0);
+    }
     return keymap_call(s,Q9D_KEYMAP_SET,(uintptr_t)buffer,size);
 }
 static int get_status(void *ctx,uint32_t code,void *buffer,size_t size)

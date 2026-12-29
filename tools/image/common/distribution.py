@@ -6,6 +6,7 @@ import sys
 import shutil
 
 from cursors import cursor_files
+from keymaps import keymap_files
 from procedures import startup, window_package
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -34,6 +35,7 @@ def desktop(names, *, after=b''):
         **{'SCRIPTS/'+name: data for name, data in scripts.items()},
         **{'SYS/FONTS/'+font.name: font for font in fonts},
         **{'SYS/CURSORS/'+name: data for name, data in cursor_files().items()},
+        **{'SYS/KEYMAPS/'+name: data for name, data in keymap_files().items()},
         'startup': startup(after=after),
     }
 
