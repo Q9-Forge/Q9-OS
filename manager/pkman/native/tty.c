@@ -25,6 +25,6 @@ int q9_tty_init(void *state,size_t size,const struct q9a_device_config *config,
     t->unit=config->port-1;
     if(invoke(t,Q9_TTY_OPEN,0)) return -246;
     *env->terminate=terminate;
-    *ops=(struct q9a_char_ops){Q9A_IO_ABI,t,input,output,control,0,0};
+    *ops=(struct q9a_char_ops){Q9A_IO_ABI,t,input,output,control,0,0,0};
     return 0;
 }
