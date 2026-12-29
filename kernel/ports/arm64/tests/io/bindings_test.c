@@ -258,10 +258,11 @@ int test(void)
     unsigned char line[80];
     for (unsigned i=0;i<80;i++) line[i]='a';
     unsigned start_frames=frames;
-    if(dispatch(Q9A_I_WRITE,0,line,80,0)!=80 || frames-start_frames!=2) return 35;
+    /* The cursor waits on the full line. The next record then touches three lines. */
+    if(dispatch(Q9A_I_WRITE,0,line,80,0)!=80 || frames-start_frames!=1) return 35;
     start_frames=frames;
     line[60]=13;
-    if(dispatch(Q9A_I_WRITLN,0,line,80,0)!=61 || frames-start_frames!=2) return 36;
+    if(dispatch(Q9A_I_WRITLN,0,line,80,0)!=61 || frames-start_frames!=3) return 36;
     unsigned serial_writes=writes[2];
     if(dispatch(Q9A_I_WRITE,1,line,80,0)!=80 || writes[2]-serial_writes!=80) return 37;
     for(unsigned i=2;i<6;i++)
