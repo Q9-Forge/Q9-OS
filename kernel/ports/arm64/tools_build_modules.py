@@ -284,9 +284,11 @@ programs.append((name,-9))
 # attaches up to Q9A_REMOTE_DEVICES drives; a descriptor with the manager, driver and port of
 # an attached drive is another name for that drive (for example /h1 for the /dd hardware).
 extra_names = []
-# A Pi 400 also gets the RBF volume /r0 on SD partition 2 (manager rbf); see pi400/native/r0.json.
-default_extra = str(here/'pi400/native/r0.json') if pi400 else ''
-for extra_path in [p for p in os.environ.get('Q9A_EXTRA_DEVICES', default_extra).split(os.pathsep) if p]:
+# A Pi 400 always has the RBF volume /r0 on SD partition 2 (manager rbf, listed in the BOM);
+# see pi400/native/r0.json. Q9A_EXTRA_DEVICES adds further descriptors.
+extra_paths = [str(here/'pi400/native/r0.json')] if pi400 else []
+extra_paths += [p for p in os.environ.get('Q9A_EXTRA_DEVICES', '').split(os.pathsep) if p]
+for extra_path in extra_paths:
     extra = json.loads(Path(extra_path).read_text())
     name = extra['name']
     built = {n for n, _ in programs}

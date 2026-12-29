@@ -25,7 +25,7 @@
       "optional_commands": ["@ssh"],
       "defaults": {"disk": "sd0", "serial": ["t0"], "network": []},
       "abi": "native", "media": "SD", "startup": "startup",
-      "core": ["platform", "tkbcm", "init", "ioman", "fatfm", "sdpi", "$disk", "scf", "vidpi", "winman", "usbhost", "usbdev", "maintpi", "scpicns", "$term", "$serial", "@pipe", "sysgo"],
+      "core": ["platform", "tkbcm", "init", "ioman", "fatfm", "sdpi", "$disk", "rbf", "r0", "scf", "vidpi", "winman", "usbhost", "usbdev", "maintpi", "scpicns", "$term", "$serial", "@pipe", "sysgo"],
       "boot": ["@core", "$network"],
       "modules": ["$windows", "w"],
       "commands": ["$pi_programs", "$tools", "$shared", "$graphics"],
