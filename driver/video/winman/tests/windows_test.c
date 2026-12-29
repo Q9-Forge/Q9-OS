@@ -863,11 +863,14 @@ int main(int argc, char **argv)
     unsigned fw = frame_font.bytes ? frame_font.width : 8;
     unsigned fh = frame_font.bytes ? frame_font.height : 8;
     for (unsigned y = 0; y < cell_height; ++y) {
-        uint64_t row = glyph_row('1', ((y + 1) * fh - 1) / cell_height, fw, &frame_font);
+        unsigned glyph_y = ((y + 1) * fh - 1) / cell_height;
+        uint64_t name[] = {glyph_row('/', glyph_y, fw, &frame_font),
+                           glyph_row('w', glyph_y, fw, &frame_font), glyph_row('1', glyph_y, fw, &frame_font)};
         for (unsigned x = 0; x < cell_width; ++x) {
             unsigned glyph_x = ((x + 1) * fw - 1) / cell_width;
-            assert((pixels[offset_y + y][offset_x + 4 * cell_width + x] == 0xf0f5fa) ==
-                   (((row >> (2 * glyph_x)) & 3) == 3));
+            for (unsigned i = 0; i < 3; ++i)
+                assert((pixels[offset_y + y][offset_x + (2 + i) * cell_width + x] == 0xf0f5fa) ==
+                       (((name[i] >> (2 * glyph_x)) & 3) == 3));
         }
     }
     const struct { unsigned mod, code, expected; } cycle[] = {

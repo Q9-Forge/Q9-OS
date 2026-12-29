@@ -151,7 +151,7 @@ static void paint_frame(unsigned id, unsigned y, unsigned left, unsigned right, 
     struct wm_cell line[WM_COLS];
     const unsigned char *title = w->title[0] ? w->title : w->program;
     unsigned unit = id + 1;
-    char label[] = "   W  ";
+    char label[] = "  /w  ";
     label[4] = '0' + (unit < 10 ? unit : unit / 10);
     if (unit >= 10) label[5] = '0' + unit % 10;
     unsigned background = y ? BODY : HEADER;
