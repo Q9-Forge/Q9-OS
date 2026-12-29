@@ -141,7 +141,8 @@ static void check_native_font(unsigned columns, unsigned width, unsigned height)
     const uint32_t palette[16] = {0x0000ff, 0xff0000};
     const uint32_t shades[] = {0x0000ff, 0x5500aa, 0xaa0055, 0xff0000};
     struct wm_cell cell = {' ', 1, 0};
-    unsigned slot = height == 22 ? 4 : height == 45 ? 5 : width == 8 ? 1 : width == 12 ? 2 : 3;
+    unsigned slot = width == 30 ? 6 : height == 22 ? 4 : height == 45 ? 5 :
+                    width == 8 ? 1 : width == 12 ? 2 : 3;
     assert(display_cell_pixels());
     struct wm_font_view font = font_view(0xc800 + slot);
     assert(font.width == width && font.height == height && font.format == 0x85);
@@ -766,7 +767,11 @@ static void uhd_text_test(void)
     assert(uhd[45][0] == 0xffffff && uhd[45][47] == 0);
     assert(uhd[45][23] > uhd[45][24] && uhd[45][23] < 0xffffff && uhd[45][24] > 0);
     assert(uhd[45][48] == 0);
-    puts("PASS 4K glyph smoothing stays within the cell");
+    assert(grid(0) == (128 | (48 << 16)));
+    assert(display_cell_pixels());
+    assert(font_view(0).version == lookup(0xc806)->version);
+    check_native_font(0, 30, 45);
+    puts("PASS 4K smoothing and native 30 × 45 shell and title glyphs");
 }
 
 int main(int argc, char **argv)
@@ -800,7 +805,7 @@ int main(int argc, char **argv)
             assert(windows[id].font == (200 + i) << 8);
         }
     }
-    assert(gp_used == 4 * 173568);
+    assert(gp_used == 4 * 173568 + 92160);
     screen_mode(40);
     for (unsigned id = 0; id < 4; ++id)
         assert(font_view(windows[id].font).version == lookup(((200 + id) << 8) + 3)->version);
@@ -813,7 +818,7 @@ int main(int argc, char **argv)
             kill_buffer((200 + id) << 8);
         }
     }
-    assert(gp_used == 173568);
+    assert(gp_used == 173568 + 92160);
     screen_mode(80);
     for (unsigned id = 1; id < WM_COUNT; ++id)
         windows[id].hidden = 1; /* Restore the single-shell startup layout. */
@@ -849,7 +854,7 @@ int main(int argc, char **argv)
     send(1, legacy + 1023, 1);
     assert(!pixels[0][offset_x] && pixels[0][offset_x + 11] == 0xffffff);
     SEND(0, "\033\052\011\000");
-    assert(!lookup(0x901) && gp_used == 173568);
+    assert(!lookup(0x901) && gp_used == 173568 + 92160);
     SEND(0, "\033\072\000\000\014");
     SEND(1, "\033\072\000\000");
     SEND(1, "\033\053\011\001\005\000\010\000\010\000\003\033\015\000");

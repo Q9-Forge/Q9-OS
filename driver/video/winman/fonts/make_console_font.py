@@ -3,6 +3,7 @@
 Usage: python3 make_console_font.py path/to/font.ttf
        python3 make_console_font.py --refresh-extended
        python3 make_console_font.py --add-1080p path/to/font.ttf
+       python3 make_console_font.py --add-4k path/to/font.ttf
 Set NITROS9_ROOT to the NitrOS-9 checkout for the extended WildBits glyphs.
 Sources under https://raw.githubusercontent.com/
   adobe-fonts/source-code-pro/release/TTF/SourceCodePro-Medium.ttf
@@ -40,10 +41,10 @@ def banner_font():
     return glyphs
 
 
-def ascii_glyph(code, width, height):
+def ascii_glyph(code, width, height, ink_limit=20):
     image = Image.new('L', (advance, cell))
     ImageDraw.Draw(image).text((0, baseline), chr(code), font=font, fill=255, anchor='ls')
-    ink = min(width, 20)
+    ink = min(width, ink_limit)
     sample = image.resize((ink, height), Image.Resampling.LANCZOS)
     image = Image.new('L', (width, height))
     image.paste(sample, ((width - ink) // 2, 0))
@@ -104,6 +105,54 @@ def build(name, group, refresh=False, add_hd=False):
         raise ValueError(path)
     path.write_bytes(out)
 
+
+def add_4k(name, group):
+    """Append the native UHD grid font, preserving all existing slots."""
+    path = Path(__file__).with_name(name + '.fnt')
+    old = path.read_bytes()
+    pos = 0
+    previous = None
+    while pos < len(old):
+        header_size = 13 if old[pos + 1] == 0x6e else 11
+        slot = old[pos + 3]
+        length = int.from_bytes(old[pos + 9:pos + header_size], 'big')
+        end = pos + header_size + length
+        if slot == 5:
+            previous = old[pos + header_size:end]
+        if slot == 6:
+            old = old[:pos]
+            break
+        pos = end
+    if previous is None or len(previous) != 24 * 45 * 256 // 4:
+        raise ValueError(f'Missing full glyph set in slot 5 of {path}')
+    width, height = 30, 45
+    stride = (width + 3) // 4
+    out = bytearray(load_header(group, 6, width, height, 256 * stride * height))
+    for code in range(256):
+        if 32 <= code <= 126:
+            rows = ascii_glyph(code, width, height, 25)
+        else:
+            # Extend the companion 24×45 font's existing non-ASCII glyphs.
+            start = code * height * 6
+            def old_rows():
+                for y in range(height):
+                    offset = start + y * 6
+                    bits = int.from_bytes(previous[offset:offset + 6], 'little')
+                    yield sum(((bits >> (2 * (x * 24 // width))) & 3) << (2 * x)
+                              for x in range(width))
+            rows = old_rows()
+        for bits in rows:
+            out += bits.to_bytes(stride, 'little')
+    path.write_bytes(old + out)
+
+
+if sys.argv[1] == '--add-4k':
+    path = Path(sys.argv[-1])
+    name, group, cell, baseline = faces[sha256(path.read_bytes()).hexdigest()]
+    font = ImageFont.truetype(str(path), 120)
+    advance = round(font.getlength('M'))
+    add_4k(name, group)
+    sys.exit(0)
 
 banner = banner_font()
 if sys.argv[1:] == ['--refresh-extended']:

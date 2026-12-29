@@ -335,7 +335,7 @@ static int blit_cells(const struct wm_span *s)
             }
             uint64_t changed = same ? bits ^ coverage(*old, y, w, h, &s->font) : (UINT64_C(1) << (2 * w)) - 1;
             /* Collapse each pair to one dirty bit. Never read video memory. */
-            changed = (changed | (changed >> 1)) & UINT64_C(0x555555555555);
+            changed = (changed | (changed >> 1)) & UINT64_C(0x5555555555555555);
             while (changed) {
                 unsigned shift = __builtin_ctzll(changed), x = shift / 2;
                 changed &= changed - 1;

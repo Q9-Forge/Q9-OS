@@ -27,7 +27,13 @@ int64_t q9a_driver_dispatch(void *data,uint64_t op,uintptr_t a,uintptr_t b)
         }
         return 0;
     }
-    case Q9D_READ: return uart_receive(&port);
+    case Q9D_READ: {
+        unsigned status = reg_read(&port, UART_LSR);
+        if (!(status & LSR_DR)) return -1;
+        int byte = reg_read(&port, UART_DATA);
+        /* A physical serial BREAK returns maintenance input to /w1. */
+        return (status & LSR_BREAK) ? WM_FIRST : byte;
+    }
     case Q9D_WRITE: uart_transmit(&port,a,UART_TX_LIMIT);return 0;
     case Q9D_STOP: return 0;
     default:

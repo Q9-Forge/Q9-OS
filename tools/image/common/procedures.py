@@ -17,13 +17,13 @@ def select_font(name, group):
 
 
 def font_group(font):
-    """Validate a legacy or widescreen font family with no selection commands."""
+    """Validate a font family with optional high-resolution slots."""
     data = font.read_bytes()
     group = data[2] if len(data) >= 3 else 0
     pos = 0
-    sizes = ((8, 16), (12, 32), (24, 32), (15, 22), (24, 45))
+    sizes = ((8, 16), (12, 32), (24, 32), (15, 22), (24, 45), (30, 45))
     for slot, (width, height) in enumerate(sizes, 1):
-        if slot == 4 and pos == len(data):
+        if slot in (4, 6) and pos == len(data):
             break
         size = 256 * height * ((width + 3) // 4)
         if size > 65535:
