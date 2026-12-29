@@ -39,6 +39,63 @@ def banner_font():
     return glyphs
 
 
+def extended():
+    """Return the characters after the 256 slots, in the order of unicode.h."""
+    text = (Path(__file__).parents[1]/'unicode.h').read_text()
+    table = re.search(r'wm_extra\[\] = \{(.*?)\}', text, re.S)[1]
+    return [*range(0xa0, 0x100), *(int(c, 16) for c in re.findall(r'0x[0-9a-f]+', table))]
+
+
+def block_glyph(code, width, height):
+    """Draw half blocks, shades and marks that a typeface may lack or misalign."""
+    ink = min(width, 20)
+    left, middle = (width - ink) // 2, height // 2
+    for y in range(height):
+        row = 0
+        for x in range(width):
+            u, v = x - left, (y - height // 4) * 2
+            on = {0x2580: y < middle, 0x2584: y >= middle, 0x2588: True,
+                  0x2591: not (x + 2*y) % 4, 0x2592: not (x + y) % 2, 0x2593: bool((x + 2*y) % 4),
+                  0x25a0: 0 < u < ink - 1 and 0 <= v < height,
+                  0x25b2: 0 <= v < height and abs(2*u - ink + 1) * height <= ink * v,
+                  0x25bc: 0 <= v < height and abs(2*u - ink + 1) * height <= ink * (height - v),
+                  0x25cf: (2*u - ink + 1)**2 * height**2 + (2*v - height)**2 * ink**2 <= (ink * height)**2 * 3 // 4,
+                  }[code]
+            row |= 3*on << (2*x)
+        yield row
+
+
+arrows = range(0x2190, 0x2195)
+blocks = {0x2580, 0x2584, 0x2588, 0x2591, 0x2592, 0x2593, 0x25a0, 0x25b2, 0x25bc, 0x25cf}
+
+
+def arrow_glyph(code, width, height):
+    """Draw a one-cell arrow for a typeface without one."""
+    ink = min(width, 20)
+    left, reach = (width - ink) // 2, ink / 2
+    for y in range(height):
+        row = 0
+        for x in range(width):
+            u, v = x - left - (ink - 1) / 2, y - (height - 1) / 2
+            if code in (0x2191, 0x2193):
+                u, v = v, u
+            heads = {0x2190: (-1,), 0x2191: (-1,), 0x2192: (1,), 0x2193: (1,), 0x2194: (-1, 1)}[code]
+            on = abs(v) <= reach / 6 and abs(u) < reach - 1
+            for side in heads:
+                tip = reach - side * u
+                on = on or (0 <= tip <= reach / 1.5 and abs(v) <= tip)
+            row |= 3*on << (2*x)
+        yield row
+
+
+def extended_glyph(code, width, height):
+    if code in blocks:
+        return block_glyph(code, width, height)
+    if code in arrows and bytes(font.getmask(chr(code))) == bytes(font.getmask('\U000f1234')):
+        return arrow_glyph(code, width, height)
+    return ascii_glyph(code, width, height)
+
+
 def ascii_glyph(code, width, height):
     image = Image.new('L', (advance, cell))
     ImageDraw.Draw(image).text((0, baseline), chr(code), font=font, fill=255, anchor='ls')
@@ -58,15 +115,14 @@ def build(name, group, refresh):
     for slot, (width, height) in enumerate(((8, 16), (12, 32), (24, 32)), 1):
         stride = width // 4
         size = stride * height
-        header = struct.pack('>5B2H', 27, 0x2b, group, slot, 0x85, width, height)
-        out += header + struct.pack('>H', 256 * size)
+        header = struct.pack('>5B2H', 27, 0x6e, group, slot, 0x85, width, height)
+        out += header + struct.pack('>I', (256 + len(extra)) * size)
         if refresh:
-            length = struct.unpack_from('>H', old, pos+9)[0]
-            if not old.startswith(header, pos) or length not in (95*size, 256*size):
+            length = struct.unpack_from('>I', old, pos+9)[0]
+            if not old.startswith(header, pos) or length != (256 + len(extra))*size:
                 raise ValueError(path)
-            pos += 11
-            start = pos + (32*size if length == 256*size else 0)
-            pos += length
+            start = pos + 13 + 32*size
+            pos += 13 + length
         for code, glyph in enumerate(banner):
             if 32 <= code <= 126:
                 if refresh:
@@ -79,12 +135,19 @@ def build(name, group, refresh):
                             if glyph[y*8//height] & (128 >> (x*8//width))) for y in range(height))
             for bits in rows:
                 out += bits.to_bytes(stride, 'little')
+        if refresh:
+            out += old[start+224*size:pos]
+            continue
+        for code in extra:
+            for bits in extended_glyph(code, width, height):
+                out += bits.to_bytes(stride, 'little')
     if refresh and pos != len(old):
         raise ValueError(path)
     path.write_bytes(out)
 
 
 banner = banner_font()
+extra = extended()
 if sys.argv[1:] == ['--refresh-extended']:
     for name, group, _, _ in faces.values():
         build(name, group, True)

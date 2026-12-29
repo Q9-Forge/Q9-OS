@@ -1,9 +1,11 @@
 /* Span renderer for the native video module. Leave the bootstrap console alone. */
 #include "../winman/window.h"
+enum { FONT_BOOT = 128, FONT_SLOTS = 256 };
 extern char font8x8_basic[128][8] __attribute__((visibility("hidden")));
 struct drawn {
     uint32_t fg, bg, version;
-    unsigned char glyph, style;
+    uint16_t glyph;
+    unsigned char style;
     uint16_t cursor;
 };
 static struct drawn shadow[WM_ROWS][WM_COLS];
@@ -33,12 +35,15 @@ static int64_t grid(unsigned columns)
             screen.pixels[y * screen.pitch + x] = 0;
     for (unsigned y = 0; y < h; y++)
         for (unsigned x = 0; x < w; x++)
-            shadow[y][x] = (struct drawn){0, 0, 0, ' ', 0, 0};
+            shadow[y][x] = (struct drawn){.glyph = ' '};
     return w | (h << 16);
 }
 static uint64_t glyph_row(unsigned glyph, unsigned y, unsigned w, const struct wm_font_view *font)
 {
     uint64_t bits = 0;
+    /* An older or missing font has no slot for an extended character. */
+    if (glyph >= FONT_SLOTS && glyph >= (font->bytes ? font->glyphs : FONT_BOOT))
+        glyph = '?';
     if (font->format == 0x85) {
         unsigned index = font->glyphs == 95 ? glyph - 32u : glyph;
         if (index < font->glyphs) {
@@ -47,7 +52,7 @@ static uint64_t glyph_row(unsigned glyph, unsigned y, unsigned w, const struct w
             for (unsigned i = 0; i < stride; i++)
                 bits |= (uint64_t)row[i] << (8 * i);
         }
-    } else if (glyph < (font->bytes ? font->glyphs : 128u)) {
+    } else if (glyph < (font->bytes ? font->glyphs : FONT_BOOT)) {
         /* Level 2 rows start with the high bit. The boot font starts with the low bit. */
         unsigned row = font->bytes ? font->bytes[glyph * 8 + y] : (uint8_t)font8x8_basic[glyph][y];
         for (unsigned x = 0; x < w; x++)
@@ -71,6 +76,8 @@ static uint64_t coverage(struct drawn c, unsigned y, unsigned w, unsigned h, con
             if (c.style & WM_LINE_E)
                 bits |= full & (full << (w - 2));
         }
+        if ((c.style & WM_CURSOR) && y >= h - 2)
+            bits ^= full;
         return bits;
     }
     uint64_t bits = glyph_row(c.glyph, y, w, font);

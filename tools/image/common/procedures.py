@@ -21,10 +21,16 @@ def font_group(font):
     data = font.read_bytes()
     group = data[2] if len(data) >= 3 else 0
     pos = 0
+    glyphs = 0
     for slot, (width, height) in enumerate(((8, 16), (12, 32), (24, 32)), 1):
-        size = 256 * height * (width // 4)
-        header = struct.pack('>5B3H', 27, 0x2b, group, slot, 0x85, width, height, size)
-        if not group or not data.startswith(header, pos):
+        cell = height * (width // 4)
+        # Fonts with 256 slots fit GPLoad. Unicode letters need the 32-bit GPLoadX.
+        size = struct.unpack_from('>I', data, pos+9)[0] if data[pos+1:pos+2] == b'\x6e' and len(data) >= pos+13 else 0
+        extended = struct.pack('>5B2HI', 27, 0x6e, group, slot, 0x85, width, height, size)
+        plain = struct.pack('>5B3H', 27, 0x2b, group, slot, 0x85, width, height, 256 * cell)
+        header, size = (extended, size) if size else (plain, 256 * cell)
+        glyphs = glyphs or size // cell
+        if not group or not data.startswith(header, pos) or glyphs < 256 or size != glyphs * cell:
             raise ValueError('Invalid GPLoad header in ' + font.name)
         pos += len(header) + size
     if pos != len(data):
