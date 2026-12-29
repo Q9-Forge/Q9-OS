@@ -12,8 +12,9 @@ struct pc_video {
 
 static inline int pc_video_valid(const struct pc_video *v)
 {
-    return v->width == 1024 && v->height == 768 &&
-           v->pitch >= 4096 && v->pitch <= 16384 && !(v->pitch & 3) &&
+    return ((v->width == 1024 && v->height == 768) ||
+            (v->width == 1920 && v->height == 1080)) &&
+           v->pitch >= v->width * 4 && v->pitch <= 16384 && !(v->pitch & 3) &&
            v->base >= 0x1000000 && !(v->base & 3) &&
            v->base <= UINT32_MAX - v->height * v->pitch;
 }

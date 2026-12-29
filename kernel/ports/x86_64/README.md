@@ -22,7 +22,9 @@ The build also generates q9-usb.img, an 8 MiB raw image for a dedicated
 test stick. It reuses the PC dual-bank BIOS loader with a 64-bit firmware
 map limit. The 32-bit USB entry stages the stream in RAM and hands off to
 the same Multiboot shim as QEMU. Select legacy USB from the F12 menu.
-The BIOS requests 1024×768 XRGB8888 VBE. COM1 at 115200 8N1 shares the
+The BIOS requests 1920×1080 XRGB8888 VBE when available and falls back to
+1024×768. Existing installations need a matching BIOS loader to select
+the larger mode. COM1 at 115200 8N1 shares the
 primary session with the local console. The Multiboot path has no BIOS
 video handoff and can run headless. Use a trusted serial connection.
 
