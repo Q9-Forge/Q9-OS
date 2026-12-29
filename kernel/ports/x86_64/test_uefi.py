@@ -29,7 +29,9 @@ def test(build, firmware, work, expected):
     shutil.copyfile(build / "q9x64.efi", loader)
     variables = work / "vars.fd"
     shutil.copyfile(firmware / "edk2-i386-vars.fd", variables)
-    card = "VGA" if expected == (1920, 1080) else "VGA,vgamem_mb=4"
+    card = {(3840, 2160): "VGA,vgamem_mb=64,xres=3840,yres=2160",
+            (1920, 1080): "VGA",
+            (1024, 768): "VGA,vgamem_mb=4"}[expected]
     args = ["qemu-system-x86_64", "-m", "1024", "-machine", "q35", "-cpu", "max",
             "-nodefaults", "-device", card,
             "-drive", f"if=pflash,format=raw,readonly=on,file={firmware}/edk2-x86_64-code.fd",
@@ -69,6 +71,6 @@ if __name__ == "__main__":
     parser.add_argument("build", type=Path)
     parser.add_argument("firmware", type=Path)
     args = parser.parse_args()
-    for size in ((1920, 1080), (1024, 768)):
+    for size in ((3840, 2160), (1920, 1080), (1024, 768)):
         with tempfile.TemporaryDirectory(prefix="q9-efi-") as tmp:
             test(args.build.resolve(), args.firmware.resolve(), Path(tmp), size)

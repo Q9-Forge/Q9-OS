@@ -213,8 +213,8 @@ sh kernel/ports/x86_64/uefi/build.sh /tmp/q9-native-uefi
 
 Launch `q9x64.efi` from a FAT filesystem visible to the UEFI firmware. Add
 a separate firmware boot entry for it. Q9 still mounts the dedicated Q9 GPT
-partition on SATA port zero as `/dd`. The loader requests 1920×1080 over GOP,
-then tries 1024×768, and prints the firmware's mode list and selected
+partition on SATA port zero as `/dd`. The loader tries 3840×2160, 1920×1080,
+then 1024×768 over GOP and prints the firmware's mode list and selected
 framebuffer on COM1. It requires a linear XRGB8888 framebuffer below 4 GiB.
 
 The EFI loader reads the usual `Q9X64/q9boot` and `q9boot.old` files on the

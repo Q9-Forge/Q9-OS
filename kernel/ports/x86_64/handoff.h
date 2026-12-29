@@ -2,7 +2,7 @@
 #define PC_SHIM 0x810
 
 /* Private Multiboot extension for the disk staging buffer owned by UEFI. */
-#define PC_EFI_SHIM_MAGIC 0x32453951
+#define PC_EFI_SHIM_MAGIC 0x33453951
 #define PC_EFI_DISK_FLAG 0x80000000
 #define PC_EFI_DISK_SLOT 64
 #define PC_EFI_VIDEO_SLOT 80

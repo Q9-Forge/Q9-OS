@@ -96,12 +96,12 @@ static int video_mode(struct efi_gop *gop, uint32_t mode,
 }
 
 struct mode_choices {
-    uint32_t hd, fallback;
+    uint32_t uhd, hd, fallback;
 };
 
 static struct mode_choices modes(struct efi_boot *boot, struct efi_gop *gop)
 {
-    struct mode_choices choices = {UINT32_MAX, UINT32_MAX};
+    struct mode_choices choices = {UINT32_MAX, UINT32_MAX, UINT32_MAX};
     if (!gop || !gop->mode) return choices;
     for (uint32_t mode = 0; mode < gop->mode->max_mode; ++mode) {
         struct efi_gop_info *info = NULL;
@@ -110,6 +110,7 @@ static struct mode_choices modes(struct efi_boot *boot, struct efi_gop *gop)
         if (info && bytes >= sizeof(*info)) {
             number(info->width); serial("x"); number(info->height);
             serial("/"); number(info->format); serial(" ");
+            if (supported(info, 3840, 2160) && choices.uhd == UINT32_MAX) choices.uhd = mode;
             if (supported(info, 1920, 1080) && choices.hd == UINT32_MAX) choices.hd = mode;
             if (supported(info, 1024, 768) && choices.fallback == UINT32_MAX)
                 choices.fallback = mode;
@@ -128,6 +129,7 @@ static int graphics_setup(struct efi_system *system, struct pc_video *video)
         boot->locate_protocol(&graphics, NULL, (void **)&console)) return 0;
     serial("Q9 UEFI console GOP modes (width x height / pixel format):\r\n");
     struct mode_choices main = modes(boot, console);
+    if (main.uhd != UINT32_MAX && video_mode(console, main.uhd, 3840, 2160, video)) return 1;
     if (main.hd != UINT32_MAX && video_mode(console, main.hd, 1920, 1080, video)) return 1;
 
     size_t count = 0;
@@ -141,9 +143,11 @@ static int graphics_setup(struct efi_system *system, struct pc_video *video)
             serial("Q9 UEFI alternate GOP modes:\r\n");
             struct mode_choices alternate = modes(boot, output);
             struct display_edid *edid = NULL;
-            if (alternate.hd != UINT32_MAX &&
-                !boot->handle_protocol(handles[i], &active_edid, (void **)&edid) &&
-                edid && edid->size >= 128 && edid->data)
+            if (boot->handle_protocol(handles[i], &active_edid, (void **)&edid) ||
+                !edid || edid->size < 128 || !edid->data) continue;
+            if (alternate.uhd != UINT32_MAX)
+                selected = video_mode(output, alternate.uhd, 3840, 2160, video);
+            if (!selected && alternate.hd != UINT32_MAX)
                 selected = video_mode(output, alternate.hd, 1920, 1080, video);
         }
         boot->free_pool(handles);
