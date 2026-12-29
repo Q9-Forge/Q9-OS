@@ -33,7 +33,8 @@ struct efi_boot {
     efi_status (*handle_protocol)(void *, const struct efi_guid *, void **);
     void *before_exit_boot[9];
     efi_status (*exit_boot)(void *, size_t);
-    void *before_locate_protocol[10];
+    void *before_locate_handles[9];
+    efi_status (*locate_handles)(uint32_t, const struct efi_guid *, void *, size_t *, void ***);
     efi_status (*locate_protocol)(const struct efi_guid *, void *, void **);
 };
 
@@ -75,6 +76,7 @@ struct efi_memory {
 _Static_assert(offsetof(struct efi_system, boot) == 96, "UEFI system table");
 _Static_assert(offsetof(struct efi_boot, handle_protocol) == 152, "UEFI handle services");
 _Static_assert(offsetof(struct efi_boot, exit_boot) == 232, "UEFI exit service");
+_Static_assert(offsetof(struct efi_boot, locate_handles) == 312, "UEFI handles lookup");
 _Static_assert(offsetof(struct efi_boot, locate_protocol) == 320, "UEFI locate service");
 _Static_assert(sizeof(struct efi_gop_info) == 36, "UEFI GOP mode information");
 _Static_assert(sizeof(struct efi_memory) == 40, "UEFI memory descriptor");

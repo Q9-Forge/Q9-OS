@@ -3,6 +3,8 @@
 #include "boot_info.h"
 #include "e820.h"
 #include "pc_clock.h"
+#include "pc_video.h"
+#include "handoff.h"
 #include "q9k64_arch.h"
 #include "q9k_arena.h"
 #include "q9k_string.h"
@@ -80,6 +82,13 @@ void pc_boot(const uint32_t *mb)
 {
     outb(0x3fb,0x80);outb(0x3f8,1);outb(0x3f9,0);outb(0x3fb,3);
     if (Q9_BOOT_DEBUG) print("Q9 x86-64: long mode\r\n");
+    const struct pc_video *video = PC_VIDEO;
+    if (mb[0] & PC_EFI_DISK_FLAG)
+        video = (const void *)((const uint8_t *)mb + PC_EFI_VIDEO_SLOT);
+    if (video->magic == PC_VIDEO_MAGIC && pc_video_valid(video))
+        *PC_X64_VIDEO = *video;
+    else
+        PC_X64_VIDEO->magic = 0;
     if (!(mb[0]&(1U<<6))) goto fail;
     uintptr_t pos=mb[12], end=pos+mb[11];
     if (!pos || end>UINT64_C(0x100000000)) goto fail;

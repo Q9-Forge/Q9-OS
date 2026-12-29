@@ -25,6 +25,15 @@ static const struct efi_guid graphics = {
     0x9042a9de, 0x23dc, 0x4a38, {0x96, 0xfb, 0x7a, 0xde, 0xd0, 0x80, 0x51, 0x6a}
 };
 
+static const struct efi_guid active_edid = {
+    0xbd8c1056, 0x9f36, 0x44ec, {0x92, 0xa8, 0xa6, 0x33, 0x7f, 0x81, 0x79, 0x86}
+};
+
+struct display_edid {
+    uint32_t size;
+    const uint8_t *data;
+};
+
 static void outb(uint16_t port, uint8_t value)
 {
     __asm__ volatile("outb %0,%1" :: "a"(value), "Nd"(port));
@@ -86,16 +95,14 @@ static int video_mode(struct efi_gop *gop, uint32_t mode,
     return pc_video_valid(video) && active->size >= (size_t)video->pitch * height;
 }
 
-static int graphics_setup(struct efi_system *system, struct pc_video *video)
-{
-    struct efi_boot *boot = system->boot;
-    struct efi_gop *gop = NULL;
-    if (boot->handle_protocol(system->output_handle, &graphics, (void **)&gop) &&
-        boot->locate_protocol(&graphics, NULL, (void **)&gop)) return 0;
-    if (!gop || !gop->mode) return 0;
+struct mode_choices {
+    uint32_t hd, fallback;
+};
 
-    uint32_t hd = UINT32_MAX, fallback = UINT32_MAX;
-    serial("Q9 UEFI GOP modes (width x height / pixel format):\r\n");
+static struct mode_choices modes(struct efi_boot *boot, struct efi_gop *gop)
+{
+    struct mode_choices choices = {UINT32_MAX, UINT32_MAX};
+    if (!gop || !gop->mode) return choices;
     for (uint32_t mode = 0; mode < gop->mode->max_mode; ++mode) {
         struct efi_gop_info *info = NULL;
         size_t bytes = 0;
@@ -103,14 +110,46 @@ static int graphics_setup(struct efi_system *system, struct pc_video *video)
         if (info && bytes >= sizeof(*info)) {
             number(info->width); serial("x"); number(info->height);
             serial("/"); number(info->format); serial(" ");
-            if (supported(info, 1920, 1080) && hd == UINT32_MAX) hd = mode;
-            if (supported(info, 1024, 768) && fallback == UINT32_MAX) fallback = mode;
+            if (supported(info, 1920, 1080) && choices.hd == UINT32_MAX) choices.hd = mode;
+            if (supported(info, 1024, 768) && choices.fallback == UINT32_MAX)
+                choices.fallback = mode;
         }
         if (info) boot->free_pool(info);
     }
     serial("\r\n");
-    return (hd != UINT32_MAX && video_mode(gop, hd, 1920, 1080, video)) ||
-        (fallback != UINT32_MAX && video_mode(gop, fallback, 1024, 768, video));
+    return choices;
+}
+
+static int graphics_setup(struct efi_system *system, struct pc_video *video)
+{
+    struct efi_boot *boot = system->boot;
+    struct efi_gop *console = NULL;
+    if (boot->handle_protocol(system->output_handle, &graphics, (void **)&console) &&
+        boot->locate_protocol(&graphics, NULL, (void **)&console)) return 0;
+    serial("Q9 UEFI console GOP modes (width x height / pixel format):\r\n");
+    struct mode_choices main = modes(boot, console);
+    if (main.hd != UINT32_MAX && video_mode(console, main.hd, 1920, 1080, video)) return 1;
+
+    size_t count = 0;
+    void **handles = NULL;
+    if (!boot->locate_handles(2, &graphics, NULL, &count, &handles)) {
+        int selected = 0;
+        for (size_t i = 0; i < count && !selected; ++i) {
+            struct efi_gop *output = NULL;
+            if (boot->handle_protocol(handles[i], &graphics, (void **)&output) ||
+                output == console) continue;
+            serial("Q9 UEFI alternate GOP modes:\r\n");
+            struct mode_choices alternate = modes(boot, output);
+            struct display_edid *edid = NULL;
+            if (alternate.hd != UINT32_MAX &&
+                !boot->handle_protocol(handles[i], &active_edid, (void **)&edid) &&
+                edid && edid->size >= 128 && edid->data)
+                selected = video_mode(output, alternate.hd, 1920, 1080, video);
+        }
+        boot->free_pool(handles);
+        if (selected) return 1;
+    }
+    return main.fallback != UINT32_MAX && video_mode(console, main.fallback, 1024, 768, video);
 }
 
 static unsigned convert_map(size_t bytes, size_t stride, const struct pc_video *video)
@@ -158,36 +197,28 @@ efi_status efi_main(void *handle, struct efi_system *system)
 
     struct efi_boot *boot = system->boot;
     size_t pages = (RESERVED_END - SHIM_BASE) / PAGE_SIZE;
-    uint64_t base = SHIM_BASE, video_page = (uintptr_t)PC_VIDEO;
+    uint64_t base = SHIM_BASE;
     efi_status status = boot->allocate_pages(EFI_ALLOCATE_ADDRESS, EFI_LOADER_CODE, pages, &base);
     if (status) {
         serial("Q9 UEFI: could not reserve the native boot region\r\n");
         return status;
     }
-    status = boot->allocate_pages(EFI_ALLOCATE_ADDRESS, EFI_LOADER_DATA, 1, &video_page);
-    if (status) {
-        serial("Q9 UEFI: could not reserve the video handoff page\r\n");
-        boot->free_pages(base, pages);
-        return status;
-    }
-
-    uint64_t disk_buffer = UINT32_MAX;
+    uint64_t disk_buffer = UINT32_MAX - PAGE_SIZE;
     status = boot->allocate_pages(EFI_ALLOCATE_MAX_ADDRESS, EFI_LOADER_DATA,
                                   DISK_PAGES, &disk_buffer);
     if (status) {
-        boot->free_pages(video_page, 1);
         boot->free_pages(base, pages);
         return status;
     }
 
     clear((void *)SHIM_BASE, RESERVED_END - SHIM_BASE);
-    *PC_VIDEO = video;
     copy((void *)DISK_STAGE, q9_disk_stage, stage_size);
     copy((void *)STREAM, q9_bootfile, boot_size);
     copy((void *)PC_EFI_TRAMPOLINE, q9_transition, stub_size);
 
     uint32_t *info = (void *)PC_EFI_INFO;
     uint32_t *module = info + 32;
+    copy((uint8_t *)info + PC_EFI_VIDEO_SLOT, &video, sizeof(video));
     info[0] = 0x48 | PC_EFI_DISK_FLAG;
     info[PC_EFI_DISK_SLOT / sizeof(*info)] = (uint32_t)disk_buffer;
     info[5] = 1;
@@ -208,7 +239,6 @@ efi_status efi_main(void *handle, struct efi_system *system)
             serial("Q9 UEFI: incompatible firmware memory map\r\n");
             if (!attempt) {
                 boot->free_pages(disk_buffer, DISK_PAGES);
-                boot->free_pages(video_page, 1);
                 boot->free_pages(base, pages);
             }
             return status;

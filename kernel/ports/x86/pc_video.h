@@ -4,6 +4,8 @@
 #include <stdint.h>
 
 #define PC_VIDEO ((struct pc_video *)0x5000)
+/* The native x86-64 loader publishes a copy inside its reserved image. */
+#define PC_X64_VIDEO ((struct pc_video *)0x1ff000)
 #define PC_VIDEO_MAGIC 0x31424651U
 
 struct pc_video {
