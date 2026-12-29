@@ -11,8 +11,17 @@
 #include "../../driver/block/common/gpt.h"
 
 #define ROOT Q9_SATA_VOLUME
+#if INSTALL_LOADER_ONLY
+#define JOURNAL ROOT "/q9hdundo.bin"
+#define FINALIZING ROOT "/q9hddone.bin"
+#define OLD_SUFFIX ".q9hdold"
+#define NEW_SUFFIX ".q9hdnew"
+#else
 #define JOURNAL ROOT "/q9undo.bin"
 #define FINALIZING ROOT "/q9done.bin"
+#define OLD_SUFFIX ".q9old"
+#define NEW_SUFFIX ".q9new"
+#endif
 #define PACKAGE Q9_RECOVERY_VOLUME "/SYS/system.pak"
 #define MAX_FILE 2097152U
 #define say(s) q9_puts(1,s)
@@ -180,8 +189,8 @@ static int record(struct job *j,int fresh)
         j->at=e->name;
         CHECK(!parents(e->name));
         char sibling[112];
-        cat(sibling,e->name,".q9old");CHECK(!exists(sibling));
-        cat(sibling,e->name,".q9new");CHECK(!exists(sibling));
+        cat(sibling,e->name,OLD_SUFFIX);CHECK(!exists(sibling));
+        cat(sibling,e->name,NEW_SUFFIX);CHECK(!exists(sibling));
         int found=readfile(e->name,j->data,MAX_FILE,&p->size);
         CHECK(found>=0 && !(fresh && found));
         if(!found) p->action=ADD;
@@ -213,7 +222,7 @@ static int stage(struct job *j)
         if(j->undo.files[i].action==KEEP) continue;
         char temp[112];
         j->at=e->name;
-        cat(temp,e->name,".q9new");
+        cat(temp,e->name,NEW_SUFFIX);
         CHECK(!unpack(j,e) && !create(j,temp,j->data,e->size));
     }
     say("Staged and verified.\r");
@@ -228,8 +237,8 @@ static int publish(struct job *j)
         if(p->action==KEEP) continue;
         char temp[112],old[112];
         j->at=e->name;
-        cat(temp,e->name,".q9new");
-        cat(old,e->name,".q9old");
+        cat(temp,e->name,NEW_SUFFIX);
+        cat(old,e->name,OLD_SUFFIX);
         CHECK(matches(j,temp,e->size,e->crc));
         if(p->action==REPLACE) {
             CHECK(matches(j,e->name,p->size,p->crc) && !move(e->name,old));
@@ -260,7 +269,7 @@ static int undo_ready(struct job *j)
         struct entry *e=j->files+i;
         char old[112];
         j->at=e->name;
-        cat(old,e->name,".q9old");
+        cat(old,e->name,OLD_SUFFIX);
         int backup=exists(old),active=exists(e->name);
         CHECK(backup>=0 && active>=0);
         if(backup) CHECK(p->action==REPLACE && matches(j,old,p->size,p->crc));
@@ -293,8 +302,8 @@ static int finish(struct job *j,int rollback)
         struct entry *e=j->files+i;
         j->at=e->name;
         char old[112],temp[112];
-        cat(old,e->name,".q9old");
-        cat(temp,e->name,".q9new");
+        cat(old,e->name,OLD_SUFFIX);
+        cat(temp,e->name,NEW_SUFFIX);
         int backup=exists(old),active=exists(e->name);
         CHECK(backup>=0 && active>=0);
         if(backup) CHECK(p->action==REPLACE && matches(j,old,p->size,p->crc));
@@ -341,14 +350,27 @@ static int run_install(struct job *j,const char *cmd,char *id)
     say(installed?"Existing Q9 bootfile. Use upgrade to update this system.\r":"No installed bootfile.\r");
     if(exists(FINALIZING)==1) say("Finish cleanup with install finalize.\r");
     if(exists(JOURNAL)==1) say("Rollback record present. Use the same installation medium.\r");
-    if(!*cmd || status_only) {
-        say("A blank Q9 partition requires q9format ID.\r"
-            "install fresh|upgrade|repair|verify|rollback|finalize [ID]\r");
-        if(status_only) return 0;
+#if INSTALL_LOADER_ONLY
+    int other_transaction=exists(ROOT "/q9done.bin");
+    if(exists(ROOT "/q9undo.bin")==1) say("Prior system rollback record retained.\r");
+    if(other_transaction==1) say("Finish the prior system install cleanup first.\r");
+#else
+    int other_transaction=exists(ROOT "/q9hdundo.bin");
+    if(!other_transaction) other_transaction=exists(ROOT "/q9hddone.bin");
+    if(other_transaction==1) say("Resolve the 1080p loader transaction with its installer first.\r");
+#endif
+    if(status_only) return 0;
+    j->at="another installation transaction";
+    CHECK(other_transaction==0);
+    if(!*cmd) {
         say("Choose an operation or press Return to cancel.\r");
         char choice[8];
+#if INSTALL_LOADER_ONLY
+        say("2 Upgrade loader   4 Verify   5 Rollback   6 Finalize\rChoice? ");
+#else
         if(!installed) say("1 Fresh   ");
         say("2 Upgrade   3 Repair   4 Verify   5 Rollback   6 Finalize\rChoice? ");
+#endif
         int n=q9_readln(0,choice,sizeof(choice));
         if(n!=2 || (choice[1]!='\r' && choice[1]!='\n')) goto cancel;
         switch(choice[0]) {
@@ -400,7 +422,11 @@ static int run_install(struct job *j,const char *cmd,char *id)
     }
     int fresh=q9_strieq(cmd,"fresh");
     j->at="operation or existing installation";
+#if INSTALL_LOADER_ONLY
+    CHECK(q9_strieq(cmd,"upgrade"));
+#else
     CHECK(fresh || q9_strieq(cmd,"repair") || q9_strieq(cmd,"upgrade"));
+#endif
     if(!fresh) {
         CHECK(matches(j,INSTALL_ROOT "/SYS/q9ready",8,crc("Q9ROOT1\r",8)));
         if(q9_strieq(cmd,"upgrade")) CHECK(exists(INSTALL_ROOT "/q9boot")==1);
