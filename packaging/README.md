@@ -101,6 +101,11 @@ list just the artifacts that were built. Use an unmodified standalone
 x86-64 build for PC64. This target is available only in standard.
 The disk and SSH profiles are excluded from live media.
 
+SD images (Pi 400, Pi Zero) hold a 128 MiB FAT32 volume with 512-byte clusters.
+`--fat-size MIB` (64–16384) sets another size; above 512 MiB the volume uses
+4 KiB clusters, for example `--fat-size 4096` for 4 GiB. The image file grows
+accordingly, while the compressed download stays small.
+
 Use minimal for the smaller command set. Complete requires a reviewed games
 manifest and notices. Packaging reuses compiled binaries, including ESP32
 modules. Rebuild from pinned sources before publishing. The preview omits
