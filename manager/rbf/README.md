@@ -20,6 +20,18 @@ path options that programs read with `SS_Opt`. The driver interface and the disk
 | `rbf_68k/q9rbf_68k_entry.a` | module header, entry table, driver and kernel adapters |
 | `build.sh` | build of the 68k module with the QCC chain (`build/rbf`, owner 0.0); `rbf32`: `tools/image/x86/build_manager.sh rbf` (x86 image), `kernel/ports/esp32/modules.py` (ESP32) |
 
+## Native manager (ARM64, Pi 400)
+
+`rbf_native/rbffm.c` builds the module `rbf` for the 64-bit ports. It includes the shared disk code
+of `rbf_common/q9rbf.c` (classic and OS-9000 RBF) and implements the native block-manager
+interface of `fatfm`: one instance per volume, sector I/O through the shared block driver, one MBR
+primary partition or the whole device. On the Pi 400 the descriptor `/r0`
+(`kernel/ports/arm64/pi400/native/r0.json`) names SD partition 2; `packaging/release.py --rbf-size`
+adds it unformatted, and Q9-Tools `format /r0` creates the file system. `/r0@` opens the raw
+partition for `format`; raw writes into a FAT partition are refused. Native managers have no clock
+yet, so new OS-9000 time stamps stay 0. Host test:
+`python3 kernel/ports/arm64/tests/rbf/manager_test.py` (needs the Q9-Tools `rbf` tool).
+
 Test: `manager/tests/run_io_chain_test.sh` (emulator, together with scf and the drivers).
 
 The 32-bit manager also recognizes little- and big-endian OS-9000 RBF with 512-byte blocks: it reads, creates, writes, renames and deletes files and directories there (SetStat: SS_Size and SS_Rename). Directory entries keep their native 64-byte format, which Q9-Tools `dir` supports. The 68k manager refuses OS-9000 volumes with error 249 (bad type). Details and host tests: [common/README.md](common/README.md).

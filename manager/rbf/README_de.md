@@ -20,6 +20,18 @@ und Datenträgeraufbau stehen in [docs/abi_de.md](docs/abi_de.md).
 | `rbf_68k/q9rbf_68k_entry.a` | Modulkopf, Einsprungtabelle, Treiber- und Kernel-Adapter |
 | `build.sh` | Bau des 68k-Moduls mit der QCC-Kette (`build/rbf`, Besitzer 0.0); `rbf32`: `tools/image/x86/build_manager.sh rbf` (x86-Image), `kernel/ports/esp32/modules.py` (ESP32) |
 
+## Nativer Manager (ARM64, Pi 400)
+
+`rbf_native/rbffm.c` baut das Modul `rbf` für die 64-Bit-Ports. Er bindet den gemeinsamen
+Plattencode aus `rbf_common/q9rbf.c` ein (klassisches und OS-9000-RBF) und setzt die native
+Blockmanager-Schnittstelle von `fatfm` um: eine Instanz je Laufwerk, Sektorzugriffe über den
+gemeinsamen Blocktreiber, eine primäre MBR-Partition oder das ganze Gerät. Auf dem Pi 400 nennt die
+Beschreibung `/r0` (`kernel/ports/arm64/pi400/native/r0.json`) die SD-Partition 2;
+`packaging/release.py --rbf-size` legt sie unformatiert an, und Q9-Tools `format /r0` erzeugt das
+Dateisystem. `/r0@` öffnet die Partition roh für `format`; rohes Schreiben in eine FAT-Partition wird
+abgewiesen. Native Manager haben noch keine Uhr, neue OS-9000-Zeitstempel bleiben daher 0.
+Host-Test: `python3 kernel/ports/arm64/tests/rbf/manager_test.py` (braucht das Q9-Tools-Werkzeug `rbf`).
+
 Test: `manager/tests/run_io_chain_test.sh` (Emulator, zusammen mit scf und den Treibern).
 
 Der 32-Bit-Manager erkennt außerdem OS-9000-RBF in beiden Byte-Reihenfolgen mit 512-Byte-Blöcken: Er liest, legt Dateien und Verzeichnisse an, schreibt, benennt um und löscht dort (SetStat: SS_Size und SS_Rename). Verzeichniseinträge behalten ihr natives 64-Byte-Format; Q9-Tools `dir` unterstützt beide Formate. Der 68k-Manager weist OS-9000-Datenträger mit Fehler 249 (falscher Typ) ab. Details und Hosttests: [common/README.md](common/README.md).
