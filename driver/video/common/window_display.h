@@ -272,6 +272,50 @@ static int blit_cells(const struct wm_span *s)
     return 0;
 }
 
+static uint32_t label_pixel(uint32_t fg, uint32_t bg, unsigned alpha)
+{
+    uint32_t result = 0;
+    for (unsigned shift = 0; shift < 24; shift += 8) {
+        unsigned a = (fg >> shift) & 255, b = (bg >> shift) & 255;
+        result |= ((a * alpha + b * (12 - alpha) + 6) / 12) << shift;
+    }
+    return result;
+}
+
+/* Sample the console glyph at the output pixel, after drawing the indexed
+ * canvas. Two samples per axis retain thin strokes when a pane is small. */
+static void raster_labels(const struct wm_raster *s, unsigned vx, unsigned vy, unsigned vw, unsigned vh,
+                          struct wm_clip clip)
+{
+    struct wm_font_view font = s->label_font;
+    unsigned fw = font.bytes ? font.width : 8, fh = font.bytes ? font.height : 8;
+    for (unsigned i = 0; i < s->label_count; ++i) {
+        struct wm_label label = s->labels[i];
+        unsigned x0 = vx + (label.x * vw + WM_WIDTH - 1) / WM_WIDTH;
+        unsigned x1 = vx + ((label.x + WM_LABEL_WIDTH) * vw + WM_WIDTH - 1) / WM_WIDTH;
+        unsigned y0 = vy + (label.y * vh + WM_HEIGHT - 1) / WM_HEIGHT;
+        unsigned y1 = vy + ((label.y + WM_LABEL_HEIGHT) * vh + WM_HEIGHT - 1) / WM_HEIGHT;
+        unsigned left = x0 > clip.x ? x0 : clip.x, right = x1 < clip.x + clip.w ? x1 : clip.x + clip.w;
+        unsigned top = y0 > clip.y ? y0 : clip.y, bottom = y1 < clip.y + clip.h ? y1 : clip.y + clip.h;
+        if (left >= right || top >= bottom) continue;
+        unsigned w = x1 - x0, h = y1 - y0;
+        uint32_t fg = pixel_color(s->palette[label.color]);
+        for (unsigned y = top; y < bottom; ++y) {
+            unsigned dy = 4 * (y - y0);
+            uint64_t upper = glyph_row(label.glyph, (dy + 1) * fh / (4 * h), fw, &font);
+            uint64_t lower = glyph_row(label.glyph, (dy + 3) * fh / (4 * h), fw, &font);
+            volatile uint32_t *out = screen.pixels + (offset_y + y) * screen.pitch + offset_x;
+            for (unsigned x = left; x < right; ++x) {
+                unsigned dx = 4 * (x - x0);
+                unsigned a = 2 * ((dx + 1) * fw / (4 * w)), b = 2 * ((dx + 3) * fw / (4 * w));
+                unsigned alpha = ((upper >> a) & 3) + ((upper >> b) & 3) +
+                                 ((lower >> a) & 3) + ((lower >> b) & 3);
+                if (alpha) out[x] = alpha == 12 ? fg : label_pixel(fg, out[x], alpha);
+            }
+        }
+    }
+}
+
 /* Scale 320x200 to the largest centered 4:3 viewport. Only draw the
  * unobscured part of one cell row, using the pitch supplied by firmware. */
 static int raster_cells_span(const struct wm_raster *s)
@@ -353,6 +397,9 @@ static int raster_cells_span(const struct wm_raster *s)
         }
         for (unsigned x = right; x < end; ++x) dst[x] = 0;
     }
+    if (s->label_count)
+        raster_labels(s, origin_x + ox, origin_y + oy, vw, vh,
+                      (struct wm_clip){origin_x + first, origin_y + top, end - first, bottom - top, 0, 0});
     return 0;
 }
 

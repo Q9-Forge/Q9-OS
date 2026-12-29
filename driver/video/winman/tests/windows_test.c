@@ -542,7 +542,7 @@ static void pointer_test(void)
     assert(pixels[0][offset_x] == defaults[1]);
     static uint8_t surface[WM_WIDTH * WM_HEIGHT];
     static const uint32_t pal[256] = {0x123456};
-    struct wm_raster r = {0,0,80,24,0,0,80,surface,pal,0,0,WM_WIDTH,WM_HEIGHT,{0},0,0};
+    struct wm_raster r = {0,0,80,24,0,0,80,surface,pal,0,0,WM_WIDTH,WM_HEIGHT,{0},0,0,NULL,0,{0}};
     move_mouse(60,28,0);
     assert(!raster(&r) && pixels[28][offset_x + 80] == 0xffffff);
     move_mouse(20,0,0);
@@ -689,7 +689,7 @@ static void check_scaled_spans(void)
             for (unsigned left=0; left<width; left+=7) {
                 unsigned count=width-left<7 ? width-left : 7;
                 struct wm_raster part = {0,0,width,height,left,row,count,source,colors,
-                                         0,0,WM_WIDTH,WM_HEIGHT,{0},0,0};
+                                         0,0,WM_WIDTH,WM_HEIGHT,{0},0,0,NULL,0,{0}};
                 assert(!raster_cells_span(&part));
             }
         }

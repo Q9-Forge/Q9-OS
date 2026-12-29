@@ -88,6 +88,27 @@ static void graphics_test(void)
     assert(pixels[16][533] == 0x27215a); /* unpresented palette and pixels */
     SEND(1, "\033\172");
     assert(pixels[16][533] == 0x646566 && pixels[367][1001] == 0x646566);
+    struct surface *surface = &surfaces[1];
+    SEND(1, "\033\146\033\147\000\024\024W\017");
+    assert(surface->pending_labels == 1 && !surface->label_count);
+    SEND(1, "\033\172");
+    assert(surface->label_count == 1 && surface->front[20 * WM_WIDTH + 20] == 1);
+    unsigned foreground = 0, antialias = 0;
+    for (unsigned y = 52; y < 73; ++y)
+        for (unsigned x = 563; x < 575; ++x) {
+            uint32_t rgb = pixels[y][x];
+            foreground += rgb == surface->palette[15];
+            antialias += rgb != surface->palette[15] && rgb != 0x646566;
+        }
+    assert(foreground && antialias);
+    memcpy(incremental, pixels, sizeof pixels);
+    redraw();
+    assert(!memcmp(incremental, pixels, sizeof pixels));
+    SEND(1, "\033\146\033\172");
+    assert(!surface->label_count);
+    for (unsigned y = 52; y < 73; ++y)
+        for (unsigned x = 563; x < 575; ++x)
+            assert(pixels[y][x] == 0x646566);
     screen.rgb_bytes = 1;
     redraw();
     assert(pixels[16][533] == 0x666564 && pixels[367][1001] == 0x666564);

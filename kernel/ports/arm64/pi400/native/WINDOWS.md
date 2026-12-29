@@ -407,6 +407,8 @@ text palette. Higher entries use RGB332.
 
 | Hex bytes | Operation |
 |---|---|
+| 1B 66 | Clear pending console-font labels |
+| 1B 67 x y character color | Add a console-font ASCII glyph with an 8×12 canvas footprint |
 | 1B 71 mode | 00 text, 01 G1, 02 G2 |
 | 1B 72 index red green blue | Set one graphics palette entry with 8-bit channels |
 | 1B 73 color | Clear canvas |
@@ -416,11 +418,16 @@ text palette. Higher entries use RGB332.
 | 1B 77 x y x2 y2 color | Filled rectangle |
 | 1B 78 x y radius color | Circle outline |
 | 1B 79 x y width height data | Upload a row-major block of width × height indices |
-| 1B 7A | Present pending graphics and palette changes |
+| 1B 7A | Present pending graphics, palette and label changes |
 | 1B 7B x y character color | Draw a transparent 8×8 ASCII glyph |
 | 1B 7C x y color | Four-connected flood fill |
 | 1B 7D x y width height x2 y2 | Copy pending pixels to x2,y2 within this pane |
 | 1B 7E x y width height key data | Draw a row-major sprite, skipping indices equal to key |
+
+Console-font labels are an overlay on the full canvas. WINMAN samples their
+glyphs at framebuffer resolution and keeps up to 512 glyphs per pane. The
+label layer is separate from indexed-pixel copies and clears. Programs can
+query `Q9A_SS_CANVAS_TEXT` before using the label commands on older systems.
 
 Copy and sprite dimensions follow the block limits below. Copies read the
 back buffer, including changes made since the last Present. Overlapping

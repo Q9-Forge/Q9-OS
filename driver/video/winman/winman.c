@@ -282,9 +282,16 @@ static void canvas_run(unsigned id, unsigned row, unsigned left, unsigned right,
     struct rect b = w->box, r = w->pixel_remainder;
     struct surface *g = &surfaces[id];
     unsigned pad = inset();
+    struct wm_font_view label_font = {0};
+    if (g->label_count) {
+        label_font = font_view(0xc804);
+        if (!label_font.bytes)
+            label_font = font_view(0);
+    }
     struct wm_raster run = {b.x + pad, b.y + pad, b.w - 2 * pad + !!r.w, b.h - 2 * pad + !!r.h,
                             left, row, right - left, g->front, g->palette,
-                            0, 0, WM_WIDTH, WM_HEIGHT, clip, r.w ? cw - r.w : 0, r.h ? ch - r.h : 0};
+                            0, 0, WM_WIDTH, WM_HEIGHT, clip, r.w ? cw - r.w : 0, r.h ? ch - r.h : 0,
+                            g->labels, g->label_count, label_font};
     if (only == id) {
         run.x0 = g->x0;
         run.y0 = g->y0;
@@ -503,6 +510,9 @@ static void present(unsigned id)
             g->front[y * WM_WIDTH + x] = g->back[y * WM_WIDTH + x];
     for (unsigned i = 0; i < 256; i++)
         g->palette[i] = g->colors[i];
+    for (unsigned i = 0; i < g->pending_labels; i++)
+        g->labels[i] = g->label_back[i];
+    g->label_count = g->pending_labels;
     struct rect b = windows[id].box;
     if (shown(id))
         compose(b.x, b.y, b.w, b.h, id);
@@ -524,6 +534,7 @@ static void graphics_mode(unsigned id, unsigned mode)
     windows[id].scale = 0;
     g->mode = mode;
     g->remaining = 0;
+    g->pending_labels = g->label_count = 0;
     if (mode) {
         for (unsigned i = 0; i < 256; i++)
             g->colors[i] =
@@ -1142,6 +1153,16 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
                 lut[a[0]] = (a[1] << 16) | (a[2] << 8) | a[3];
             }
             break;
+        case 0x66:
+            if (surfaces[id].mode) {
+                surfaces[id].pending_labels = 0;
+                dirty_all(&surfaces[id]);
+            }
+            return;
+        case 0x67:
+            if (surfaces[id].mode)
+                canvas_label(&surfaces[id], a);
+            return;
         case 0x32:
             if (a[0] < 16)
                 w->fg = a[0];
@@ -1177,7 +1198,7 @@ static unsigned parameters(unsigned prefix, unsigned code)
         4,4,4,4,4,4,4,4, 4,4,4,4,0,0,4,0,
         2,4,12,2,4
     };
-    if (code == 0x60 || code == 0x61) return 5;
+    if (code == 0x60 || code == 0x61 || code == 0x67) return 5;
     if (code == 0x6d) return 6;
     if (code == 0x6e) return 11;
     if (code == 0x6f)

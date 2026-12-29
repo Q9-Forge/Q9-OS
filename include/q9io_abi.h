@@ -62,6 +62,7 @@ struct q9a_fd_info { uint32_t id; unsigned char fd[256]; };
 #define Q9A_SS_GPLIST 0x4750U
 #define Q9A_SS_MOUSE 0x4d53U
 #define Q9A_SS_CANVAS_MOUSE 0x4d43U
+#define Q9A_SS_CANVAS_TEXT 0x4d54U /* uint32_t, 1 when native canvas text is supported */
 struct q9a_canvas_mouse {
     uint32_t inside, x, y, buttons, sequence, press_x, press_y;
 };

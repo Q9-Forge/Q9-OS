@@ -92,6 +92,10 @@ static int get_status(void *ctx,uint32_t code,void *buffer,size_t size)
     struct state *s=ctx;
     if(s->window && code==Q9A_SS_CANVAS_MOUSE && buffer && size==sizeof(struct q9a_canvas_mouse))
         return (int)q9a_driver_call(&s->winman,Q9D_CANVAS_MOUSE,(uintptr_t)buffer,s->window-1);
+    if(s->window && code==Q9A_SS_CANVAS_TEXT && buffer && size==sizeof(uint32_t)) {
+        *(uint32_t *)buffer = 1;
+        return 0;
+    }
     if(s->window && code==Q9A_SS_GPGROUP && buffer && size==sizeof(uint32_t)) {
         int group=(int)q9a_driver_call(&s->winman,Q9D_GP_GROUP,0,s->window-1);
         if(group<0) return group;
