@@ -44,6 +44,7 @@ static int send_firmware(int fd,const char *name,unsigned size,unsigned offset)
     int closed=q9_close(file);
     return rc?rc:closed;
 }
+enum { RADIO_ATTEMPTS=3, RADIO_PAUSE=100 };
 static int wifi_join(int fd,int save,int automatic)
 {
     uint8_t record[Q9_PROFILE_SIZE+1]={0},check[Q9_PROFILE_SIZE+1]={0};
@@ -55,13 +56,22 @@ static int wifi_join(int fd,int save,int automatic)
     if(save && !rc) { rc=-Q9_ERR_CEF;goto done; }
     if(rc && !(save && rc==-Q9_ERR_PNNF)) goto done;
     if(automatic) {
-        rc=send_firmware(fd,"/dd/" Q9_43456_FW,Q9_43456_FW_SIZE,0);
-        if(!rc) rc=send_firmware(fd,"/dd/" Q9_43456_NV,Q9_43456_NV_SIZE,Q9_43456_FW_SIZE);
-        if(!rc) rc=send_firmware(fd,"/dd/" Q9_43456_CLM,Q9_43456_CLM_SIZE,Q9_43456_FW_SIZE+Q9_43456_NV_SIZE);
+        /* The radio does not always come up at the first power cycle. */
+        for(unsigned i=0;i<RADIO_ATTEMPTS;i++) {
+            if(i) q9_sleep(RADIO_PAUSE);
+            rc=send_firmware(fd,"/dd/" Q9_43456_FW,Q9_43456_FW_SIZE,0);
+            if(!rc) rc=send_firmware(fd,"/dd/" Q9_43456_NV,Q9_43456_NV_SIZE,Q9_43456_FW_SIZE);
+            if(!rc) rc=send_firmware(fd,"/dd/" Q9_43456_CLM,Q9_43456_CLM_SIZE,Q9_43456_FW_SIZE+Q9_43456_NV_SIZE);
+            /* Only a radio failure is worth another try, not a missing file. */
+            if(rc!=-Q9_ERR_NOTRDY) break;
+        }
+        if(rc==-Q9_ERR_NOTRDY) q9_putln(2,"Wi-Fi radio did not start");
     } else rc=q9_power(7);
     if(rc) goto done;
     if(!save) {
         rc=wifi_request(fd,Q9_SS_WIFI_PROFILE,record);
+        if(rc) q9_putln(2,"Wi-Fi not connected yet, Q9 keeps trying in the background");
+        else q9_putln(1,"Wi-Fi connected");
         goto done;
     }
     rc=q9_getstat(fd,Q9_SS_WIFI_PROFILE,record);
@@ -135,6 +145,15 @@ static int query(int fd,struct q9_net_job *j)
     }
     return Q9_ERR_NOTRDY;
 }
+static void put_address(const char *label,const uint8_t *address)
+{
+    q9_puts(1,label);
+    for(unsigned i=0;i<4;i++) {
+        if(i) q9_puts(1,".");
+        q9_putu32(1,address[i]);
+    }
+    q9_putln(1,"");
+}
 static int run(int fd,const char *args,unsigned n)
 {
     struct q9_net_job j={0};
@@ -153,14 +172,11 @@ static int run(int fd,const char *args,unsigned n)
         if(n==2 && args[0]=='-' && args[1]=='i') {
             j.op=NET_IFINFO;
             int rc=query(fd,&j);
-            if(rc) return rc;
+            if(rc) { q9_putln(2,"Not connected");return rc; }
             const struct q9_socket_info *s=(void *)j.bytes;
-            q9_puts(1,"IPv4 ");
-            for(unsigned i=0;i<4;i++) {
-                if(i) q9_puts(1,".");
-                q9_putu32(1,s->address[i]);
-            }
-            q9_putln(1,"");
+            put_address("IPv4 ",s->address);
+            put_address("Mask ",s->mask);
+            put_address("Gateway ",s->gateway);
             return 0;
         }
         if(n && (n!=2 || args[0]!='-' || args[1]!='s')) return Q9_ERR_PARAM;

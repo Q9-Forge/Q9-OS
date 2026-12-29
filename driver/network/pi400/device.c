@@ -24,6 +24,7 @@ int64_t q9a_driver_dispatch(void *state,uint64_t op,uintptr_t a,uintptr_t n)
         pi400_cancel_join(&station,&services);
         return 0;
     }
+    if(op==Q9D_RECONNECT) return pi400_reconnect(&station,&services,a!=0);
     if(op==Q9D_WRITE_RECORD && a && n==sizeof(struct q9_wifi_chunk))
         return pi400_stage(&station,&services,(void *)a);
     if(op==Q9D_CONTROL && a && n==Q9_PROFILE_SIZE)

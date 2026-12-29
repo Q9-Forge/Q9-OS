@@ -20,3 +20,5 @@ int brcm_scan_begin(struct brcm_boot *,struct brcm_scan *);
 int brcm_scan_poll(struct brcm_boot *,struct brcm_scan *);
 int brcm_passive_scan(struct brcm_boot *,struct brcm_scan *);
 int brcm_scan_contains(const struct brcm_scan *,const uint8_t *,unsigned);
+/* Strongest access point that announces this name, or NULL. */
+const struct brcm_ap *brcm_scan_best(const struct brcm_scan *,const uint8_t *,unsigned);

@@ -14,6 +14,13 @@
 #define F1_MAX 64U
 #define IOCTRL 0x408
 #define RESET 0x800
+/* Firmware events that end an association (besides a link event). */
+enum { EVENT_SET_SSID=0, EVENT_DEAUTH=5, EVENT_DEAUTH_IND=6, EVENT_DISASSOC_IND=12,
+       EVENT_LINK=16, EVENT_PSK_SUP=46 };
+enum { SET_SSID=26, DISASSOC=52, SET_PM=86 };
+enum { REASON_LEAVING=3, BEACON_LOSS_SECONDS=4 };
+/* SSID record, then BSSID, channel count and an empty channel list. */
+enum { SSID_SIZE=36, JOIN_SIZE=SSID_SIZE+16 };
 #define TRY(op) do { int result=(op); if(result) return result; } while(0)
 
 static uint32_t time_ms(struct brcm_boot *b)
@@ -358,16 +365,20 @@ static void station_event(struct brcm_boot *b,const uint8_t *p,unsigned n)
     p+=off;
     if(p[12]!=0x88 || p[13]!=0x6c || p[19] || p[20]!=16 || p[21]!=24) return;
     uint32_t type=be32(p+28),status=be32(p+32);
-    if(type==16) {
+    if(type==EVENT_LINK) {
         b->link=!status && (p[27]&1);
         if(!b->link) b->keyed=0;
-    } else if(type==46) {
+    } else if(type==EVENT_DEAUTH || type==EVENT_DEAUTH_IND || type==EVENT_DISASSOC_IND) {
+        /* Rejected during the handshake: do not wait for the join timeout. */
+        if(b->joining && b->link) b->join_status=type;
+        b->link=b->keyed=0;
+    } else if(type==EVENT_PSK_SUP) {
 #ifdef Q9_HOST_WPA
         if(b->supplicant) return;
 #endif
         b->auth_status=status;
         b->keyed=status==6;
-    } else if(type==0) b->join_status=status;
+    } else if(type==EVENT_SET_SSID) b->join_status=status;
 }
 
 static int transaction(struct brcm_boot *b,uint8_t *p,unsigned size,uint32_t cmd,
@@ -390,7 +401,7 @@ static int transaction(struct brcm_boot *b,uint8_t *p,unsigned size,uint32_t cmd
         TRY(receive_frame(b,p,&n));
         if(!n) { settle(b);continue; }
         if((p[5]&15)!=0) {
-            if(b->joining && (p[5]&15)==1) station_event(b,p+p[7],n-p[7]);
+            if((b->joining || b->keyed) && (p[5]&15)==1) station_event(b,p+p[7],n-p[7]);
             continue;
         }
         return control_reply(b,p,n,cmd,reply,length);
@@ -514,6 +525,10 @@ static int setting(struct brcm_boot *b,uint8_t *p,const char *name,uint32_t valu
     for(unsigned j=i+4;j&3;j++) p[PAYLOAD+j]=0;
     return issue(b,p,SET_VAR,i+4);
 }
+#ifdef Q9_HOST_WPA
+/* The firmware may refuse a tuning request. Only a dead bus is an error. */
+static int optional(int rc) { return rc==Q9_SD_RESPONSE?0:rc; }
+#endif
 static int prepare_station(struct brcm_boot *b,uint8_t *p)
 {
     uint8_t *out=p+PAYLOAD,*reply;
@@ -551,7 +566,9 @@ host_wpa:
     if(n<16) return Q9_SD_RESPONSE;
     uint8_t mask[16];
     for(unsigned i=0;i<16;i++) mask[i]=reply[i];
-    mask[0]|=1;mask[2]|=1;mask[5]|=64; /* SET_SSID, LINK, PSK_SUP */
+    static const uint8_t events[]={EVENT_SET_SSID,EVENT_DEAUTH,EVENT_DEAUTH_IND,
+        EVENT_DISASSOC_IND,EVENT_LINK,EVENT_PSK_SUP};
+    for(unsigned i=0;i<sizeof events;i++) mask[events[i]/8]|=1U<<(events[i]%8);
     for(unsigned i=0;i<11;i++) out[i]="event_msgs"[i];
     for(unsigned i=0;i<16;i++) out[11+i]=mask[i];
     out[27]=0;
@@ -564,6 +581,14 @@ host_wpa:
         memcpy(out,"wpaie",6);
         memcpy(out+6,q9_wpa_rsn,22);
         TRY(issue(b,p,SET_VAR,28));
+        /* A handshake is tied to one access point. Several with the same name
+         * would let the firmware move on its own and lose the keys, so Q9
+         * chooses the access point and joins again when the link is gone. */
+        TRY(optional(setting(b,p,"roam_off",1)));
+        TRY(optional(setting(b,p,"bcn_timeout",BEACON_LOSS_SECONDS)));
+        /* Stay awake: a sleeping station answers broadcast ARP late or never. */
+        b->stage="power mode";
+        put32(out,0);TRY(optional(issue(b,p,SET_PM,4)));
         return 0;
     }
 #endif
@@ -576,6 +601,15 @@ host_wpa:
     }
     settle(b);
     return 0;
+}
+int brcm_leave(struct brcm_boot *b)
+{
+    uint8_t frame[FRAME_MAX]={0};
+    b->stage="leaving";
+    put32(frame+PAYLOAD,REASON_LEAVING);
+    int rc=issue(b,frame,DISASSOC,12);
+    b->link=b->keyed=0;
+    return rc==Q9_SD_RESPONSE?0:rc; /* nothing to leave */
 }
 int brcm_prepare_station(struct brcm_boot *b)
 {
@@ -632,14 +666,16 @@ static int eapol(struct brcm_boot *b,uint8_t *frame,unsigned size)
         f=s->plain;
     }
     b->stage=s->phase==WPA_WAIT_M1?"WPA2 M1":"WPA2 M3";
+    int complete=s->phase==WPA_COMPLETE;
     int reply=q9_wpa_input(s,f,n-offset);
     if(reply<0) return Q9_SD_RESPONSE;
     if(!reply) return 0;
     b->stage=s->phase==WPA_COMPLETE?"WPA2 M4":"WPA2 M2";
     TRY(send_frame(b,s->response,reply));
     if(s->phase==WPA_COMPLETE) {
-        TRY(install_key(b,frame,0));
-        TRY(install_key(b,frame,1));
+        /* Never reset a pairwise key that is already in use. */
+        if(!complete) TRY(install_key(b,frame,0));
+        if(s->fresh) TRY(install_key(b,frame,1));
         b->keyed=1;
     } else b->stage="waiting for WPA2 M3";
     return 0;
@@ -681,10 +717,16 @@ static int associate(struct brcm_boot *b,uint8_t *p,struct q9_wifi_join *j)
     b->stage="association";
     put32(out,j->ssid_len);
     for(unsigned i=0;i<32;i++) out[4+i]=i<j->ssid_len?j->ssid[i]:0;
+    unsigned chosen=0;
+    for(unsigned i=0;i<JOIN_SIZE-SSID_SIZE;i++) out[SSID_SIZE+i]=0;
+    for(unsigned i=0;i<6;i++) {
+        chosen|=out[SSID_SIZE+i]=b->target[i];
+        b->target[i]=0;
+    }
     b->link=b->keyed=0;
     b->auth_status=b->join_status=UINT32_MAX;
     b->joining=1;
-    TRY(issue(b,p,26,36));
+    TRY(issue(b,p,SET_SSID,chosen?JOIN_SIZE:SSID_SIZE));
     b->join_started=time_ms(b);
     return 0;
 }
@@ -716,8 +758,11 @@ int brcm_join(struct brcm_boot *b,struct q9_wifi_join *j)
 static int join_finish(struct brcm_boot *b,int rc)
 {
 #ifdef Q9_HOST_WPA
-    if(b->supplicant) q9_clear_private(b->supplicant,sizeof *b->supplicant);
-    b->supplicant=NULL;
+    /* Group key updates and a repeated M3 need the session keys. */
+    if(rc && b->supplicant) {
+        q9_clear_private(b->supplicant,sizeof *b->supplicant);
+        b->supplicant=NULL;
+    }
 #endif
     b->joining=0;
     if(rc) b->link=b->keyed=0;
@@ -760,6 +805,19 @@ int brcm_join_profile(struct brcm_boot *b,struct q9_wifi_join *j,uint8_t *profil
     return join_finish(b,rc);
 }
 
+#ifdef Q9_HOST_WPA
+/* Answer key frames of the running association. p owns the buffer behind f. */
+static int rekey(struct brcm_boot *b,uint8_t *p,uint8_t *f,unsigned n)
+{
+    int reply=q9_wpa_input(b->supplicant,f,n);
+    if(reply<=0) return 0;
+    int rc=send_frame(b,b->supplicant->response,reply);
+    if(!rc && b->supplicant->fresh) rc=install_key(b,p,1);
+    /* Without the current group key every broadcast is lost. Join again. */
+    if(rc) b->link=b->keyed=0;
+    return rc;
+}
+#endif
 /* Short Ethernet frames over SDPCM channel 2. The two alignment bytes
  * after the SDPCM header align the IPv4 header to a word boundary. */
 int brcm_send(struct brcm_boot *b,const uint8_t *data,unsigned n)
@@ -791,6 +849,10 @@ int brcm_receive(struct brcm_boot *b,uint8_t *data,unsigned capacity)
     if((p[5]&15)!=2 || n<4 || (bdc[0]>>4)!=2) return 0;
     unsigned offset=4+4U*bdc[3];
     if(n<offset+14 || n-offset>capacity) return 0;
+#ifdef Q9_HOST_WPA
+    uint8_t *f=bdc+offset;
+    if(f[12]==0x88 && f[13]==0x8e) return b->supplicant?rekey(b,p,f,n-offset):0;
+#endif
     for(unsigned i=0;i<n-offset;i++) data[i]=bdc[offset+i];
     return (int)(n-offset);
 }

@@ -34,6 +34,11 @@ int main(void)
         assert(!brcm_scan_event(&s,data,sizeof data));
     }
     assert(s.count==BRCM_SCAN_COUNT && s.overflow && !s.complete);
+    /* A stronger access point replaces the weakest of a full table. */
+    a[8]=99;a[78]=226;a[18]=4;
+    assert(!brcm_scan_event(&s,data,sizeof data) && s.count==BRCM_SCAN_COUNT);
+    const struct brcm_ap *best=brcm_scan_best(&s,a+19,4);
+    assert(best && best->bssid[0]==99 && best->rssi==-30);
     e[35]=0;e[47]=0;
     assert(!brcm_scan_event(&s,data,80) && s.complete);
 }
