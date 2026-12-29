@@ -403,7 +403,7 @@ static void desktop_test(void)
     select_window(task_at(0));
     assert(shown(1) && focus==1 && task_at(0)==WM_COUNT);
     title_control(0, '_');
-    expected_task_label = " W1  ";
+    expected_task_label = " /w1 ";
     task_strip();
     assert(!expected_task_label);
     select_window(task_at(0));

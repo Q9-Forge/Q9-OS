@@ -131,6 +131,15 @@ static uint32_t frame_edge(unsigned id)
     const struct window *w = &windows[id];
     return id == focus ? w->palette[w->border] : defaults[8];
 }
+static unsigned window_descriptor(unsigned id, char name[4])
+{
+    unsigned unit = id + 1;
+    name[0] = '/';
+    name[1] = 'w';
+    name[2] = '0' + (unit < 10 ? unit : unit / 10);
+    name[3] = unit < 10 ? ' ' : '0' + unit % 10;
+    return unit < 10 ? 3 : 4;
+}
 
 static void paint_frame(unsigned id, unsigned y, unsigned left, unsigned right, unsigned shift,
                         struct wm_clip clip)
@@ -150,10 +159,8 @@ static void paint_frame(unsigned id, unsigned y, unsigned left, unsigned right, 
     };
     struct wm_cell line[WM_COLS];
     const unsigned char *title = w->title[0] ? w->title : w->program;
-    unsigned unit = id + 1;
-    char label[] = "  /w  ";
-    label[4] = '0' + (unit < 10 ? unit : unit / 10);
-    if (unit >= 10) label[5] = '0' + unit % 10;
+    char label[] = "      ";
+    window_descriptor(id, label + 2);
     unsigned background = y ? BODY : HEADER;
     for (unsigned x = left; x < right; ++x) {
         unsigned edges = (x == 0 ? WM_FRAME_LEFT : 0) | (x + 1 == b.w ? WM_FRAME_RIGHT : 0) |
@@ -231,14 +238,9 @@ static void task_strip(void)
         struct window *w=&windows[i];
         if (switch_until ? (w->hidden && !w->minimized) : !w->minimized) continue;
         unsigned attr = i == focus ? 0x20 : 0x10;
-        unsigned unit = i + 1;
-        char label[] = " W   ";
-        label[2] = '0' + (unit < 10 ? unit : unit / 10);
-        if (unit >= 10) label[3] = '0' + unit % 10;
-        const char *start = label;
-        if (step == 3 || (step == 2 && unit < 10)) start++;
-        if (step == 2 && unit >= 10) start += 2;
-        if (step == 1) start += unit < 10 ? 2 : 3;
+        char label[] = "     ";
+        unsigned length = window_descriptor(i, label + 1);
+        const char *start = step == 5 ? label : label + 1 + (length > step ? length - step : 0);
         for (unsigned j=0;j<step && n<cols;j++)
             strip[n++]=(struct wm_cell){start[j],attr,WM_FRAME_CHROME};
     }
