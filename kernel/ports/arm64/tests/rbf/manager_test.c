@@ -118,7 +118,10 @@ int main(int argc, char **argv)
     assert(SEEK(1, 4090) == 0 && READ(1, back, 20) == 20 && !memcmp(back, buf + 4090, 20));
     unsigned char fd[256];
     assert(job(Q9R_DESCRIPTOR, 1, 0, 0, 0, 0, fd, sizeof(fd), 0) == 0);
-    assert(!(fd[0] & 0x80) && fd[9] == 0 && fd[10] == 0 && fd[11] == 0x17 && fd[12] == 0x70);
+    if (os9000)     /* disk layout: sync word, size u32 LE at 20 */
+        assert(fd[0] == 0xfd && fd[1] == 0xb0 && fd[20] == 0x70 && fd[21] == 0x17 && !fd[22] && !fd[23]);
+    else
+        assert(!(fd[0] & 0x80) && fd[9] == 0 && fd[10] == 0 && fd[11] == 0x17 && fd[12] == 0x70);
     assert(CLOSE(1) == 0);
 
     /* append and truncate on create */
