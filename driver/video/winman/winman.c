@@ -120,8 +120,8 @@ static unsigned control_icon(unsigned control)
     }
 }
 
-static uint32_t frame_body(unsigned id) { return id == focus ? 0x1c2935 : 0x1b242d; }
-static uint32_t frame_header(unsigned id) { return id == focus ? 0x263f54 : 0x27323c; }
+static uint32_t frame_body(unsigned id) { return id == focus ? 0x1b3046 : 0x222b39; }
+static uint32_t frame_header(unsigned id) { return id == focus ? 0x28547c : 0x303d51; }
 static uint32_t frame_edge(unsigned id)
 {
     const struct window *w = &windows[id];
@@ -140,34 +140,35 @@ static void paint_frame(unsigned id, unsigned y, unsigned left, unsigned right, 
         [HEADER] = frame_header(id),
         [EDGE] = frame_edge(id),
         [LABEL] = active ? 0xf0f5fa : 0xc2ccd6,
-        [BUTTON] = active ? 0x3a5267 : 0x34414e,
-        [CLOSE] = active ? 0x8c414d : 0x634049,
-        [BADGE] = active ? 0x1c3042 : 0x202931,
+        [BUTTON] = active ? 0x3a688b : 0x455266,
+        [CLOSE] = active ? 0xa13f57 : 0x724550,
+        [BADGE] = active ? 0x173c57 : 0x222f42,
     };
     struct wm_cell line[WM_COLS];
     const unsigned char *title = w->title[0] ? w->title : w->program;
     unsigned unit = id + 1;
-    char label[] = "  /w  ";
+    char label[] = "   W  ";
     label[4] = '0' + (unit < 10 ? unit : unit / 10);
     if (unit >= 10) label[5] = '0' + unit % 10;
     unsigned background = y ? BODY : HEADER;
     for (unsigned x = left; x < right; ++x) {
         unsigned edges = (x == 0 ? WM_FRAME_LEFT : 0) | (x + 1 == b.w ? WM_FRAME_RIGHT : 0) |
                          (y + 1 == b.h ? WM_FRAME_BOTTOM : 0);
-        line[x] = (struct wm_cell){' ', EDGE + 16 * background, edges};
+        unsigned chrome = y ? 0 : WM_FRAME_CHROME;
+        line[x] = (struct wm_cell){' ', EDGE + 16 * background, edges | chrome};
         if (y || edges)
             continue;
         unsigned control = keyboard_only ? 0 : button(id, x);
         if (control) {
             unsigned fill = control == 'X' || control == '?' ? CLOSE : BUTTON;
-            line[x] = (struct wm_cell){control_icon(control), LABEL + 16 * fill, WM_FRAME_ICON};
+            line[x] = (struct wm_cell){control_icon(control), LABEL + 16 * fill, WM_FRAME_ICON | chrome};
         } else if (b.w >= 7 && x == 1) {
-            line[x] = (struct wm_cell){WM_ICON_ACTIVE, EDGE + 16 * BADGE, WM_FRAME_ICON};
+            line[x] = (struct wm_cell){WM_ICON_ACTIVE, EDGE + 16 * BADGE, WM_FRAME_ICON | chrome};
         } else if (b.w >= 7 && x > 1 && x < 6) {
-            line[x] = (struct wm_cell){label[x], LABEL + 16 * BADGE, 0};
+            line[x] = (struct wm_cell){label[x], LABEL + 16 * BADGE, chrome};
         } else if (x >= 7 && x < 19 && title[x - 7] &&
                    (layout != CUSTOM || x + 6 < b.w)) {
-            line[x] = (struct wm_cell){title[x - 7], LABEL + 16 * HEADER, 0};
+            line[x] = (struct wm_cell){title[x - 7], LABEL + 16 * HEADER, chrome};
         }
     }
     span(b.x + left + shift, b.y + y, right - left, line + left, colors, colors, 0, 0, clip);
@@ -182,6 +183,7 @@ static void paint_text(unsigned id, unsigned y, unsigned left, unsigned right, s
         line[x] = w->text[y - pad][x - pad];
         if (blink_off && (line[x].style & WM_BLINK))
             line[x].glyph = ' ';
+        line[x].style &= ~WM_BLINK;
         if (id == focus && w->visible && !cursor_off && w->row + w->area.y + pad == y &&
             w->col + w->area.x + pad == x)
             line[x].style |= WM_CURSOR;
@@ -217,18 +219,26 @@ static unsigned task_at(unsigned x)
 static void task_strip(void)
 {
     if (!switch_until && layout!=CUSTOM) return;
+    static const uint32_t colors[16] = {0xf0f5fa, 0x303d51, 0x28547c};
     struct wm_cell strip[WM_COLS];
     unsigned n=0, step=cols/units;
     if (step>5 || !switch_until) step=5;
     for (unsigned i=0;i<units;i++) {
         struct window *w=&windows[i];
         if (switch_until ? (w->hidden && !w->minimized) : !w->minimized) continue;
-        unsigned attr=i==focus ? 0xb0 : 0x1f;
-        char label[]={' ','w','0'+(i+1)/10,'0'+(i+1)%10,' '};
+        unsigned attr = i == focus ? 0x20 : 0x10;
+        unsigned unit = i + 1;
+        char label[] = " W   ";
+        label[2] = '0' + (unit < 10 ? unit : unit / 10);
+        if (unit >= 10) label[3] = '0' + unit % 10;
+        const char *start = label;
+        if (step == 3 || (step == 2 && unit < 10)) start++;
+        if (step == 2 && unit >= 10) start += 2;
+        if (step == 1) start += unit < 10 ? 2 : 3;
         for (unsigned j=0;j<step && n<cols;j++)
-            strip[n++]=(struct wm_cell){label[step<4 ? 2+j : j],attr,0};
+            strip[n++]=(struct wm_cell){start[j],attr,WM_FRAME_CHROME};
     }
-    if(n) span(0,rows-1,n,strip,defaults,defaults,0,0,(struct wm_clip){0});
+    if(n) span(0,rows-1,n,strip,colors,colors,0,0,(struct wm_clip){0});
 }
 static unsigned min_pixel(unsigned a, unsigned b) { return a < b ? a : b; }
 
@@ -354,14 +364,13 @@ static void window_pixel_region(unsigned id, struct rect outer, struct wm_clip c
     unsigned right = outer.x + outer.w, bottom = outer.y + outer.h;
     unsigned extra = w->pixel_remainder.w;
     unsigned split = extra && w->box.w >= 14 ? w->box.w - 6 : w->box.w - 1;
-    unsigned title_end = outer.x + (w->box.w - 1) * cw + extra;
     uint32_t edge = frame_edge(id), body = frame_body(id);
     pixel_title(id, outer, 0, split, 0, clip);
     if (extra) {
-        fill_pixels((struct rect){outer.x + split * cw, outer.y, extra, ch}, clip, frame_header(id));
-        pixel_title(id, outer, split, w->box.w - 1, extra, clip);
+        struct rect gap = {outer.x + split * cw, outer.y, extra, ch};
+        pixel_title(id, outer, split, split + 1, 0, intersect_pixels(clip, gap));
     }
-    fill_pixels((struct rect){title_end, outer.y, cw, ch}, clip, frame_header(id));
+    pixel_title(id, outer, split, w->box.w, extra, clip);
     fill_pixels((struct rect){outer.x, outer.y + ch, cw, outer.h - ch}, clip, body);
     fill_pixels((struct rect){right - cw, outer.y + ch, cw, outer.h - ch}, clip, body);
     fill_pixels((struct rect){outer.x + cw, bottom - ch, outer.w - 2 * cw, ch}, clip, body);

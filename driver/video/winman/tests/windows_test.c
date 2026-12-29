@@ -22,6 +22,7 @@ static struct q9_usb_bus keyboard;
 static struct q9_usb_keyboard keys;
 static uint32_t pixels[768][1032];
 static unsigned text_blits, text_cells, raster_cells;
+static const char *expected_task_label;
 static int64_t display(void *ctx, uint64_t op, uintptr_t a, uintptr_t b)
 {
     (void)ctx;
@@ -30,8 +31,15 @@ static int64_t display(void *ctx, uint64_t op, uintptr_t a, uintptr_t b)
         raster_cells += ((const struct wm_raster *)a)->count;
     } else if (op == Q9D_BLIT) {
         assert(b == sizeof(struct wm_span));
+        const struct wm_span *span = (const struct wm_span *)a;
         ++text_blits;
-        text_cells += ((const struct wm_span *)a)->count;
+        text_cells += span->count;
+        if (expected_task_label) {
+            assert(span->y == rows - 1 && span->count == 5);
+            for (unsigned i = 0; i < span->count; ++i)
+                assert(span->cells[i].glyph == expected_task_label[i]);
+            expected_task_label = NULL;
+        }
     }
     return wm_display_op(op, a, b);
 }
@@ -89,15 +97,15 @@ static void check_size(unsigned w, unsigned h)
 static void check_frame(uint32_t color)
 {
     unsigned active = focus == 0;
-    uint32_t title = pixel_color(active ? 0x263f54 : 0x27323c);
-    uint32_t surround = pixel_color(active ? 0x1c2935 : 0x1b242d);
+    uint32_t title = pixel_color(active ? 0x28547c : 0x303d51);
+    uint32_t surround = pixel_color(active ? 0x1b3046 : 0x222b39);
     for (unsigned y = 0; y < 384; ++y) {
         for (unsigned x = 0; x < 512; ++x) {
             if (y < 16 && x >= 8 && x < 19 * 8)
                 continue;
             if (x >= 8 && x < 504 && y >= 16 && y < 368)
                 continue;
-            uint32_t expected = !x || x == 511 || y == 383 ? color : y < 16 ? title : surround;
+            uint32_t expected = !x || x == 511 || y == 383 ? color : y < 16 ? chrome_row(title, y) : surround;
             assert(pixels[y][x] == expected);
         }
     }
@@ -152,6 +160,17 @@ static void check_native_font(unsigned columns, unsigned width, unsigned height)
                        shades[(row >> (2 * x)) & 3]);
         }
     }
+    cell.glyph = 'W';
+    cell.style = WM_FRAME_CHROME;
+    assert(!blit(&span));
+    for (unsigned y = 0; y < height; ++y) {
+        uint32_t bg = chrome_row(palette[0], ((y + 1) * 16 - 1) / height);
+        const uint32_t chrome[] = {bg, shade(palette[1], bg), shade(bg, palette[1]), palette[1]};
+        uint64_t row = glyph_row('W', y, width, &font);
+        for (unsigned x = 0; x < width; ++x)
+            assert(screen.pixels[(offset_y + y) * screen.pitch + offset_x + x] == chrome[(row >> (2 * x)) & 3]);
+    }
+    cell.glyph = 255;
     for (unsigned i=0; i<256; ++i) {
         struct drawn cursor = {0,0,1,' ',WM_CURSOR,i+1};
         for (unsigned y=0; y<height; ++y)
@@ -332,7 +351,8 @@ static void desktop_test(void)
     assert(!memcmp(w->program,"q9sh",4));
     unsigned close_x = offset_x + (b.x + b.w - 3) * cell_width;
     unsigned title_y = offset_y + b.y * cell_height;
-    assert(pixels[title_y][close_x] == 0x8c414d);
+    assert(pixels[title_y][close_x] == chrome_row(0xa13f57, 0));
+    assert(pixels[title_y + 10][close_x] == 0xa13f57);
     assert(pixels[title_y + 5][close_x + 1] == 0xf0f5fa);
     mouse.y=8;
     title_press(1,(b.x+6)*cw,b.y*ch+8,1000);
@@ -366,13 +386,20 @@ static void desktop_test(void)
     for (unsigned right = 7; right <= 15; right += 2) {
         assert(!button(1, b.w - right));
         unsigned x = offset_x + (b.x + b.w - right) * cell_width;
-        assert(pixels[title_y][x] == 0x263f54);
+        assert(pixels[title_y][x] == chrome_row(0x28547c, 0));
+        assert(pixels[title_y + 10][x] == 0x28547c);
     }
     assert(!q9a_driver_dispatch(0,Q9D_SESSION,(uintptr_t)&info,1) && info.volume==100);
     title_control(1,'_');
     assert(!shown(1) && focus!=1 && task_at(0)==1);
     select_window(task_at(0));
     assert(shown(1) && focus==1 && task_at(0)==WM_COUNT);
+    title_control(0, '_');
+    expected_task_label = " W1  ";
+    task_strip();
+    assert(!expected_task_label);
+    select_window(task_at(0));
+    select_window(1);
     keypress(4,43);
     q9a_driver_dispatch(0,Q9D_POLL,0,4000);
     assert(switch_until && focus==2);
@@ -824,7 +851,17 @@ int main(int argc, char **argv)
     screen.rgb_bytes = 0;
     redraw();
     check_frame(defaults[11]);
-    assert(shadow[0][4].glyph == '1');
+    struct wm_font_view frame_font = font_view(0);
+    unsigned fw = frame_font.bytes ? frame_font.width : 8;
+    unsigned fh = frame_font.bytes ? frame_font.height : 8;
+    for (unsigned y = 0; y < cell_height; ++y) {
+        uint64_t row = glyph_row('1', ((y + 1) * fh - 1) / cell_height, fw, &frame_font);
+        for (unsigned x = 0; x < cell_width; ++x) {
+            unsigned glyph_x = ((x + 1) * fw - 1) / cell_width;
+            assert((pixels[offset_y + y][offset_x + 4 * cell_width + x] == 0xf0f5fa) ==
+                   (((row >> (2 * glyph_x)) & 3) == 3));
+        }
+    }
     const struct { unsigned mod, code, expected; } cycle[] = {
         {2, 0x9c, 3}, {0, 0x9c, 0}, {0, 0x9c, 1}, {32, 0x9c, 0},
         {2, 0xd8, 3}, {0, 0xd8, 0}, {0, 0xd8, 1}, {32, 0xd8, 0},

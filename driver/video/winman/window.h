@@ -48,6 +48,9 @@ struct wm_span {
     struct wm_clip clip;
 };
 enum { WM_UNDERLINE = 1, WM_CURSOR = 2, WM_BLINK = 4, WM_BOLD = 128 };
+/* The compositor resolves text blink before sending cells to the renderer.
+ * On a rendered span, that bit identifies shaded frame cells. */
+enum { WM_FRAME_CHROME = WM_BLINK };
 /* Frame cells use 8×16 pixel art independent of the terminal font. */
 enum { WM_FRAME_ICON = 8, WM_FRAME_BOTTOM = 16, WM_FRAME_LEFT = 32, WM_FRAME_RIGHT = 64 };
 #define WM_FRAME (WM_FRAME_ICON | WM_FRAME_BOTTOM | WM_FRAME_LEFT | WM_FRAME_RIGHT)

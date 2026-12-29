@@ -61,7 +61,7 @@ static uint64_t glyph_row(unsigned glyph, unsigned y, unsigned w, const struct w
 static uint64_t frame_coverage(struct drawn c, unsigned y)
 {
     static const uint8_t icons[][8] = {
-        [WM_ICON_ACTIVE]   = {0x00, 0x08, 0x1c, 0x3e, 0x1c, 0x08, 0x00, 0x00},
+        [WM_ICON_ACTIVE]   = {0x00, 0x3e, 0x22, 0x3e, 0x22, 0x22, 0x3e, 0x00},
         [WM_ICON_CLOSE]    = {0x00, 0x22, 0x14, 0x08, 0x14, 0x22, 0x00, 0x00},
         [WM_ICON_PENDING]  = {0x00, 0x00, 0x1c, 0x14, 0x1c, 0x00, 0x00, 0x00},
         [WM_ICON_MINIMIZE] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x3e, 0x00, 0x00},
@@ -110,6 +110,16 @@ static uint32_t shade(uint32_t fg, uint32_t bg)
         result |= ((((fg >> shift) & 255) + 2 * ((bg >> shift) & 255) + 1) / 3) << shift;
     return result;
 }
+/* The title-bar highlight is indexed in frame pixels so clipped redraws
+ * keep the same shading while a window moves or resizes. */
+static uint32_t chrome_row(uint32_t bg, unsigned y)
+{
+    if (y == 0) return shade(0xffffff, bg);
+    if (y < 5) return shade(0xffffff, shade(0, bg));
+    if (y < 8) return shade(shade(0xffffff, bg), bg);
+    if (y == 15) return shade(0, shade(0, bg));
+    return y < 13 ? bg : shade(0, bg);
+}
 static inline uint32_t pixel_color(uint32_t rgb)
 {
     return screen.rgb_bytes ? __builtin_bswap32(rgb) >> 8 : rgb;
@@ -126,6 +136,13 @@ static int valid_clip(struct wm_clip c)
     unsigned width = grid_cols * cell_width, height = grid_rows * cell_height;
     return c.h && c.x < width && c.y < height && c.w <= width - c.x && c.h <= height - c.y &&
            c.dx < cell_width && c.dy < cell_height;
+}
+
+static struct drawn drawn_cell(const struct wm_span *s, struct wm_cell cell)
+{
+    return (struct drawn){pixel_color(s->palette[cell.attr & 15]),
+                         pixel_color(s->background[cell.attr >> 4]), s->font.version,
+                         cell.glyph, cell.style, (cell.style & WM_CURSOR) ? s->cursor : 0};
 }
 
 static void blit_clipped(const struct wm_span *s)
@@ -148,9 +165,7 @@ static void blit_clipped(const struct wm_span *s)
         if (left >= right)
             continue;
         struct wm_cell cell = s->cells[n];
-        struct drawn drawn = {pixel_color(s->palette[cell.attr & 15]),
-                              pixel_color(s->background[cell.attr >> 4]),
-                              s->font.version, cell.glyph, cell.style, s->cursor};
+        struct drawn drawn = drawn_cell(s, cell);
         unsigned w = s->font.bytes ? s->font.width : 8;
         unsigned h = s->font.bytes ? s->font.height : 8;
         if (cell.style & WM_FRAME) {
@@ -161,6 +176,12 @@ static void blit_clipped(const struct wm_span *s)
         for (unsigned y = first; y < bottom; ++y) {
             unsigned source_y = ((y - top + 1) * h - 1) / cell_height;
             uint64_t bits = coverage(drawn, source_y, w, h, &s->font);
+            if (cell.style & WM_FRAME_CHROME) {
+                unsigned frame_y = ((y - top + 1) * 16 - 1) / cell_height;
+                colors[0] = chrome_row(drawn.bg, frame_y);
+                colors[1] = shade(drawn.fg, colors[0]);
+                colors[2] = shade(colors[0], drawn.fg);
+            }
             volatile uint32_t *out = screen.pixels + (offset_y + y) * screen.pitch + offset_x;
             unsigned local = left - origin;
             if (w == cell_width) {
@@ -191,13 +212,21 @@ static int blit_cells(const struct wm_span *s)
         blit_clipped(s);
         return 0;
     }
+    if (s->count && (s->cells[0].style & WM_FRAME_CHROME)) {
+        struct wm_span frame = *s;
+        frame.clip = (struct wm_clip){s->x * cell_width, s->y * cell_height,
+                                      s->count * cell_width, cell_height, 0, 0};
+        blit_clipped(&frame);
+        for (unsigned n = 0; n < s->count; ++n)
+            shadow[s->y][s->x + n] = drawn_cell(s, s->cells[n]);
+        return 0;
+    }
     for (unsigned n = 0; n < s->count; n++) {
         struct wm_cell c = s->cells[n];
         struct drawn *old = &shadow[s->y][s->x + n];
-        struct drawn next = {pixel_color(s->palette[c.attr & 15]), pixel_color(s->background[c.attr >> 4]),
-                             s->font.version, c.glyph, c.style, (c.style & WM_CURSOR) ? s->cursor : 0};
+        struct drawn next = drawn_cell(s, c);
         int valid = old->cursor != UINT16_MAX; /* all 256 glyph bytes are valid */
-        int same = valid && !!(old->style & WM_FRAME) == !!(next.style & WM_FRAME) &&
+        int same = valid && !((old->style ^ next.style) & (WM_FRAME | WM_FRAME_CHROME)) &&
                     old->version == next.version && old->fg == next.fg && old->bg == next.bg;
         if (same && old->glyph == next.glyph && old->style == next.style && old->cursor == next.cursor)
             continue;
