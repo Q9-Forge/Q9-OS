@@ -116,46 +116,82 @@ static unsigned button(unsigned id, unsigned x)
     if (right == 11) return '-';
     return 0;
 }
-static void paint(unsigned id, unsigned y, unsigned left, unsigned right, struct wm_clip clip)
+static unsigned control_icon(unsigned control)
 {
-    struct window *w = &windows[id];
+    switch (control) {
+    case 'X': return WM_ICON_CLOSE;
+    case '?': return WM_ICON_PENDING;
+    case '_': return WM_ICON_MINIMIZE;
+    case '+': return WM_ICON_PLUS;
+    case '-': return WM_ICON_MINUS;
+    case 'M': return WM_ICON_MUTED;
+    default: return WM_ICON_VOLUME;
+    }
+}
+
+static void paint_frame(unsigned id, unsigned y, unsigned left, unsigned right, struct wm_clip clip)
+{
+    const struct window *w = &windows[id];
     struct rect b = w->box;
+    int active = id == focus;
+    enum { BODY, HEADER, EDGE, LABEL, BUTTON, CLOSE, BADGE };
+    const uint32_t colors[16] = {
+        [BODY] = active ? 0x1c2935 : 0x1b242d,
+        [HEADER] = active ? 0x263f54 : 0x27323c,
+        [EDGE] = active ? w->palette[w->border] : defaults[8],
+        [LABEL] = active ? 0xf0f5fa : 0xc2ccd6,
+        [BUTTON] = active ? 0x3a5267 : 0x34414e,
+        [CLOSE] = active ? 0x8c414d : 0x634049,
+        [BADGE] = active ? 0x1c3042 : 0x202931,
+    };
     struct wm_cell line[WM_COLS];
-    unsigned color = id == focus ? w->border : 8;
-    for (unsigned x = left; x < right; x++) {
-        if (inset() && (!x || x == b.w - 1 || !y || y == b.h - 1)) {
-            unsigned edges = 0;
-            if (!y || y == b.h - 1)
-                edges |= (x ? WM_LINE_W : 0) | (x + 1 < b.w ? WM_LINE_E : 0);
-            if (!x || x == b.w - 1)
-                edges |= (y ? WM_LINE_N : 0) | (y + 1 < b.h ? WM_LINE_S : 0);
-            line[x] = (struct wm_cell){' ', color, edges};
-            unsigned char *title = w->title[0] ? w->title : w->program;
-            unsigned control = !keyboard_only && !y ? button(id,x) : 0;
-            if (control)
-                line[x] = (struct wm_cell){control, control=='X'||control=='?' ? 12 : color, 0};
-            else if (!keyboard_only && !y && layout==CUSTOM && b.w>=32 && x+15>=b.w && x+13<=b.w) {
-                unsigned n=w->muted?0:w->gain;
-                unsigned divisor=x+15==b.w?100:x+14==b.w?10:1;
-                line[x]=(struct wm_cell){'0'+n/divisor%10,color,0};
-            } else if (!y && b.w >= 7 && x > 0 && x < 6) {
-                unsigned unit = id + 1;
-                char label[] = "  /w  ";
-                label[4] = '0' + (unit < 10 ? unit : unit / 10);
-                if (unit >= 10) label[5] = '0' + unit % 10;
-                line[x] = (struct wm_cell){label[x], color, 0};
-            } else if (!y && x >= 7 && x < 19 && x+1 < b.w && title[x-7] &&
-                       (layout!=CUSTOM || x+(b.w>=24?12:6)<b.w))
-                line[x] = (struct wm_cell){title[x-7], color, 0};
-        } else {
-            line[x] = w->text[y - inset()][x - inset()];
-            if (blink_off && (line[x].style & WM_BLINK))
-                line[x].glyph = ' ';
-            if (id == focus && w->visible && !cursor_off && w->row + w->area.y + inset() == y && w->col + w->area.x + inset() == x)
-                line[x].style |= WM_CURSOR;
+    const unsigned char *title = w->title[0] ? w->title : w->program;
+    unsigned unit = id + 1;
+    char label[] = "  /w  ";
+    label[4] = '0' + (unit < 10 ? unit : unit / 10);
+    if (unit >= 10) label[5] = '0' + unit % 10;
+    unsigned background = y ? BODY : HEADER;
+    for (unsigned x = left; x < right; ++x) {
+        unsigned edges = (x == 0 ? WM_FRAME_LEFT : 0) | (x + 1 == b.w ? WM_FRAME_RIGHT : 0) |
+                         (y + 1 == b.h ? WM_FRAME_BOTTOM : 0);
+        line[x] = (struct wm_cell){' ', EDGE + 16 * background, edges};
+        if (y || edges)
+            continue;
+        unsigned control = keyboard_only ? 0 : button(id, x);
+        if (control) {
+            unsigned fill = control == 'X' || control == '?' ? CLOSE : BUTTON;
+            line[x] = (struct wm_cell){control_icon(control), LABEL + 16 * fill, WM_FRAME_ICON};
+        } else if (!keyboard_only && layout == CUSTOM && b.w >= 32 && x + 15 >= b.w && x + 13 <= b.w) {
+            unsigned gain = w->muted ? 0 : w->gain;
+            unsigned divisor = x + 15 == b.w ? 100 : x + 14 == b.w ? 10 : 1;
+            line[x] = (struct wm_cell){'0' + gain / divisor % 10, LABEL + 16 * HEADER, 0};
+        } else if (b.w >= 7 && x == 1) {
+            line[x] = (struct wm_cell){WM_ICON_ACTIVE, EDGE + 16 * BADGE, WM_FRAME_ICON};
+        } else if (b.w >= 7 && x > 1 && x < 6) {
+            line[x] = (struct wm_cell){label[x], LABEL + 16 * BADGE, 0};
+        } else if (x >= 7 && x < 19 && title[x - 7] &&
+                   (layout != CUSTOM || x + (b.w >= 24 ? 12 : 6) < b.w)) {
+            line[x] = (struct wm_cell){title[x - 7], LABEL + 16 * HEADER, 0};
         }
     }
-    span(b.x + left, b.y + y, right - left, line + left, w->palette, w->background, w->font, w->cursor, clip);
+    span(b.x + left, b.y + y, right - left, line + left, colors, colors, 0, 0, clip);
+}
+
+static void paint_text(unsigned id, unsigned y, unsigned left, unsigned right, struct wm_clip clip)
+{
+    const struct window *w = &windows[id];
+    struct wm_cell line[WM_COLS];
+    unsigned pad = inset();
+    for (unsigned x = left; x < right; ++x) {
+        line[x] = w->text[y - pad][x - pad];
+        if (blink_off && (line[x].style & WM_BLINK))
+            line[x].glyph = ' ';
+        if (id == focus && w->visible && !cursor_off && w->row + w->area.y + pad == y &&
+            w->col + w->area.x + pad == x)
+            line[x].style |= WM_CURSOR;
+    }
+    span(w->box.x + left, w->box.y + y, right - left, line + left,
+         w->palette, w->background, w->font, w->cursor, clip);
 }
 /* Cache the topmost window at each cell. Only geometry, visibility and
  * stacking changes affect ownership. Text and graphics writes reuse it. */
@@ -220,20 +256,24 @@ static void window_run(unsigned id, unsigned row, unsigned left, unsigned right,
     struct rect b = windows[id].box;
     struct surface *g = &surfaces[id];
     unsigned pad = inset();
-    if (!g->mode || row < pad || row >= b.h - pad) {
-        paint(id, row, left, right, clip);
+    if (row < pad || row >= b.h - pad) {
+        paint_frame(id, row, left, right, clip);
         return;
     }
     if (left < pad) {
-        paint(id, row, 0, 1, clip);
+        paint_frame(id, row, 0, 1, clip);
         left = pad;
     }
     if (right > b.w - pad) {
-        paint(id, row, b.w - 1, b.w, clip);
+        paint_frame(id, row, b.w - 1, b.w, clip);
         right = b.w - pad;
     }
     if (left >= right)
         return;
+    if (!g->mode) {
+        paint_text(id, row, left, right, clip);
+        return;
+    }
     struct wm_raster run = {b.x + pad, b.y + pad, b.w - 2 * pad, b.h - 2 * pad,
                             left - pad, row - pad, right - left, g->front, g->palette,
                             0, 0, WM_WIDTH, WM_HEIGHT, clip};

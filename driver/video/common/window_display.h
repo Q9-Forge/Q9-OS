@@ -56,23 +56,36 @@ static uint64_t glyph_row(unsigned glyph, unsigned y, unsigned w, const struct w
     }
     return bits;
 }
+static uint64_t frame_coverage(struct drawn c, unsigned y)
+{
+    static const uint8_t icons[][8] = {
+        [WM_ICON_ACTIVE]   = {0x00, 0x08, 0x1c, 0x3e, 0x1c, 0x08, 0x00, 0x00},
+        [WM_ICON_CLOSE]    = {0x00, 0x22, 0x14, 0x08, 0x14, 0x22, 0x00, 0x00},
+        [WM_ICON_PENDING]  = {0x00, 0x00, 0x1c, 0x14, 0x1c, 0x00, 0x00, 0x00},
+        [WM_ICON_MINIMIZE] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x3e, 0x00, 0x00},
+        [WM_ICON_VOLUME]   = {0x00, 0x08, 0x4c, 0x5e, 0x5e, 0x4c, 0x08, 0x00},
+        [WM_ICON_MUTED]    = {0x00, 0x08, 0x4c, 0x3e, 0x5e, 0x0c, 0x08, 0x00},
+        [WM_ICON_PLUS]     = {0x00, 0x08, 0x08, 0x3e, 0x08, 0x08, 0x00, 0x00},
+        [WM_ICON_MINUS]    = {0x00, 0x00, 0x00, 0x3e, 0x00, 0x00, 0x00, 0x00},
+    };
+    if ((c.style & WM_FRAME_BOTTOM) && y == 15)
+        return 0xffff;
+    uint64_t bits = 0;
+    if (c.style & WM_FRAME_LEFT) bits |= 3;
+    if (c.style & WM_FRAME_RIGHT) bits |= 3 << 14;
+    if ((c.style & WM_FRAME_ICON) && c.glyph < sizeof icons / sizeof icons[0] && y - 4 < 8) {
+        unsigned row = icons[c.glyph][y - 4];
+        for (unsigned x = 0; row; ++x, row >>= 1)
+            if (row & 1) bits |= 3u << (2 * x);
+    }
+    return bits;
+}
+
 static uint64_t coverage(struct drawn c, unsigned y, unsigned w, unsigned h, const struct wm_font_view *font)
 {
     uint64_t full = (UINT64_C(1) << (2 * w)) - 1;
-    if (c.style & (WM_LINE_N | WM_LINE_S | WM_LINE_W | WM_LINE_E)) {
-        /* Draw solid, connected strokes independently of the typeface. */
-        unsigned mid = h / 2 - 2;
-        uint64_t bits = 0;
-        if ((y < mid + 2 && (c.style & WM_LINE_N)) || (y >= mid && (c.style & WM_LINE_S)))
-            bits = 15u << (w - 2);
-        if (y == mid || y == mid + 1) {
-            if (c.style & WM_LINE_W)
-                bits |= full >> (w - 2);
-            if (c.style & WM_LINE_E)
-                bits |= full & (full << (w - 2));
-        }
-        return bits;
-    }
+    if (c.style & WM_FRAME)
+        return frame_coverage(c, y);
     uint64_t bits = glyph_row(c.glyph, y, w, font);
     if (c.style & WM_BOLD)
         bits |= (bits << 2) & full;
@@ -142,7 +155,7 @@ static void blit_clipped(const struct wm_span *s)
                               s->font.version, cell.glyph, cell.style, s->cursor};
         unsigned w = s->font.bytes ? s->font.width : 8;
         unsigned h = s->font.bytes ? s->font.height : 8;
-        if (cell.style & (WM_LINE_N | WM_LINE_S | WM_LINE_W | WM_LINE_E)) {
+        if (cell.style & WM_FRAME) {
             w = 8;
             h = 16;
         }
@@ -186,8 +199,7 @@ static int blit_cells(const struct wm_span *s)
         struct drawn next = {pixel_color(s->palette[c.attr & 15]), pixel_color(s->background[c.attr >> 4]),
                              s->font.version, c.glyph, c.style, (c.style & WM_CURSOR) ? s->cursor : 0};
         int valid = old->cursor != UINT16_MAX; /* all 256 glyph bytes are valid */
-        unsigned lines = WM_LINE_N | WM_LINE_S | WM_LINE_W | WM_LINE_E;
-        int same = valid && !!(old->style & lines) == !!(next.style & lines) &&
+        int same = valid && !!(old->style & WM_FRAME) == !!(next.style & WM_FRAME) &&
                     old->version == next.version && old->fg == next.fg && old->bg == next.bg;
         if (same && old->glyph == next.glyph && old->style == next.style && old->cursor == next.cursor)
             continue;
@@ -195,7 +207,7 @@ static int blit_cells(const struct wm_span *s)
                                  (s->x + n) * cell_width;
         unsigned w = s->font.bytes ? s->font.width : 8;
         unsigned h = s->font.bytes ? s->font.height : 8;
-        if (c.style & (WM_LINE_N | WM_LINE_S | WM_LINE_W | WM_LINE_E)) {
+        if (c.style & WM_FRAME) {
             w = 8;
             h = 16;
         }

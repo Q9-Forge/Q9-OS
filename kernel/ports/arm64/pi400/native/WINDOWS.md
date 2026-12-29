@@ -336,8 +336,9 @@ button bits (left 1, right 2, middle 4), cumulative wheel motion and the
 window containing the hotspot. Three-byte boot reports have no wheel.
 
 Alt-Tab and Shift-Alt-Tab display the switcher and cycle through windows.
-An explicit title takes priority over the foreground program name.
-In custom layouts, title buttons appear at 14 columns and sound controls
+A filled title bar and thin outline identify each bordered pane. The active
+pane uses its configured accent color. An explicit title takes priority over
+the foreground program name. In custom layouts, title buttons appear at 14 columns and sound controls
 at 24 columns. The volume number appears at 32 columns.
 
 - Click `_` to minimize, then click its numbered task at the bottom to

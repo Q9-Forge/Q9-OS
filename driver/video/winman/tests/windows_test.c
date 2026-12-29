@@ -85,18 +85,20 @@ static void check_size(unsigned w, unsigned h)
 {
     assert(q9a_driver_dispatch(0, Q9D_GRID, 0, focus) == (int64_t)(w + (h << 16)));
 }
-/* Inspect the 64x24 upper-left pane, excluding its title and text. */
+/* Inspect the filled header and one-pixel outline of the upper-left pane. */
 static void check_frame(uint32_t color)
 {
+    unsigned active = focus == 0;
+    uint32_t title = pixel_color(active ? 0x263f54 : 0x27323c);
+    uint32_t surround = pixel_color(active ? 0x1c2935 : 0x1b242d);
     for (unsigned y = 0; y < 384; ++y) {
         for (unsigned x = 0; x < 512; ++x) {
-            if (y < 16 && x >= 8 && x < 48)
+            if (y < 16 && x >= 8 && x < 19 * 8)
                 continue;
             if (x >= 8 && x < 504 && y >= 16 && y < 368)
                 continue;
-            int horizontal = (y == 6 || y == 7 || y == 374 || y == 375) && x >= 3 && x <= 508;
-            int vertical = (x == 3 || x == 4 || x == 507 || x == 508) && y >= 6 && y <= 375;
-            assert(pixels[y][x] == (horizontal || vertical ? color : 0));
+            uint32_t expected = !x || x == 511 || y == 383 ? color : y < 16 ? title : surround;
+            assert(pixels[y][x] == expected);
         }
     }
 }
@@ -285,6 +287,10 @@ static void desktop_test(void)
     struct q9a_session info={"q9sh",7,100,0,1};
     assert(!q9a_driver_dispatch(0,Q9D_SESSION,(uintptr_t)&info,1));
     assert(!memcmp(w->program,"q9sh",4));
+    unsigned close_x = offset_x + (b.x + b.w - 3) * cell_width;
+    unsigned title_y = offset_y + b.y * cell_height;
+    assert(pixels[title_y][close_x] == 0x8c414d);
+    assert(pixels[title_y + 5][close_x + 1] == 0xf0f5fa);
     mouse.y=8;
     title_press(1,(b.x+6)*cw,b.y*ch+8,1000);
     drag=WM_COUNT;

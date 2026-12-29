@@ -47,8 +47,11 @@ struct wm_span {
     struct wm_clip clip;
 };
 enum { WM_UNDERLINE = 1, WM_CURSOR = 2, WM_BLINK = 4, WM_BOLD = 128 };
-/* Border segments connect the center of a cell to its edges. */
-enum { WM_LINE_N = 8, WM_LINE_S = 16, WM_LINE_W = 32, WM_LINE_E = 64 };
+/* Frame cells use 8×16 pixel art independent of the terminal font. */
+enum { WM_FRAME_ICON = 8, WM_FRAME_BOTTOM = 16, WM_FRAME_LEFT = 32, WM_FRAME_RIGHT = 64 };
+#define WM_FRAME (WM_FRAME_ICON | WM_FRAME_BOTTOM | WM_FRAME_LEFT | WM_FRAME_RIGHT)
+enum { WM_ICON_ACTIVE, WM_ICON_CLOSE, WM_ICON_PENDING, WM_ICON_MINIMIZE,
+       WM_ICON_VOLUME, WM_ICON_MUTED, WM_ICON_PLUS, WM_ICON_MINUS };
 /* Q9D_STATUS reports the zero-based keyboard destination and its working area. */
 struct wm_status { unsigned focus, columns, rows, graphics; };
 
