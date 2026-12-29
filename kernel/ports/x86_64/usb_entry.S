@@ -11,7 +11,15 @@ _start:
     mov 24(%ebx),%ebp
 #ifdef Q9_SATA_BOOT
     mov $0x780000,%esp
-    sub $12,%esp
+    mov $0x800000,%eax
+    mov (%ebx),%edx
+    and $PC_EFI_DISK_FLAG,%edx
+    jz 2f
+    mov PC_EFI_DISK_SLOT(%ebx),%eax
+2:
+    sub $4,%esp
+    push %edx
+    push %eax
     push %ebp
     call select_disk_stream
     add $16,%esp

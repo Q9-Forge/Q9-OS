@@ -91,7 +91,7 @@ void pc_boot(const uint32_t *mb)
         raw[count++]=(struct bios_range){r->base,r->length,r->type,1};
         pos+=4UL+r->size;
     }
-    unsigned ranges=q9_e820_map(raw,count,map)/sizeof(*map);
+    unsigned ranges=q9_pc_ram_map(raw,count,map)/sizeof(*map);
     env.magic=Q9A_BOOT_ENV_MAGIC;
     env.abi=Q9A_BOOT_ENV_ABI;
     env.size=sizeof env;
