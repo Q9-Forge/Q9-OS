@@ -27,7 +27,8 @@ def ssh_sources(ssl, ssh):
     server = checkout(ssh, 'wolfssh') / 'src'
     return [directory / (name + '.c') for directory, names in (
         (server, 'ssh internal io port log ossh'),
-        (crypto, 'aes asn ecc hash hmac memory coding signature random sha256 sha512 sp_int wc_port wolfmath wc_encrypt error'),
+        (crypto, 'aes asn ecc hash hmac memory coding signature random sha256 sha512 sp_int wc_port wolfmath wc_encrypt error '
+                 'ed25519 fe_low_mem ge_low_mem fe_operations ge_operations'),
     ) for name in names.split()]
 
 

@@ -4,6 +4,7 @@
 #include <string.h>
 #include <assert.h>
 #include "session.h"
+#include "authorized.h"
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -79,9 +80,19 @@ static int finish(int publish)
 static const struct q9_files files={info,begin,fetch,store,finish};
 int main(void)
 {
-    byte host[1024],pub[1024];
+    byte host[1024],pub[1024],keys[Q9_SSH_KEYS_LIST];
     static byte buf[65539];
-    struct q9_ssh_identity id={host,pub,load("host.der",host),load("blob",pub)};
+    /* A "keys" file in authorized_keys form takes precedence over the single "blob". */
+    int size;
+    FILE *text=fopen("keys","rb");
+    if(text) {
+        static char lines[Q9_SSH_KEYS_TEXT];
+        unsigned n=fread(lines,1,sizeof lines,text);
+        fclose(text);
+        size=q9_ssh_keys_parse(lines,n,keys,sizeof keys);
+    } else size=q9_ssh_key_add(keys,0,sizeof keys,pub,load("blob",pub));
+    if(size<=0) { fprintf(stderr,"keys rejected\n");return 2; }
+    struct q9_ssh_identity id={host,keys,load("host.der",host),(unsigned)size};
     struct q9_upload out={buf,sizeof buf,&files,commit};
     assert(wolfSSH_Init()==0);
     WOLFSSH_CTX *ctx=q9_ssh_context(&id);
