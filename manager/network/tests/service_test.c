@@ -139,6 +139,93 @@ static void trial(void)
     while(s.phase==RESOLVE || s.phase==ECHO) q9_net_step(&s);
     assert(s.phase==IDLE && !s.result && s.rtt);
 }
+/* A station behind an access point that drops broadcasts, or some of them. */
+static uint8_t station[6]={2,9,9,9,9,1};
+static const uint32_t station_address=0xc0000209U;
+static unsigned broadcasts,directs,deaf;
+static int64_t wireless(void *ctx,uint64_t op,uintptr_t a,uintptr_t n)
+{
+    const uint8_t *f=(const void *)a;
+    if(op!=Q9D_WRITE) return simulated_peer(ctx,op,a,n);
+    int lookup=rd16(f+12)==0x806;
+    if(lookup && rd16(f+20)==ARP_REQUEST && rd32(f+38)==station_address) {
+        if(f[0]&1) { broadcasts++;if(deaf) { deaf--;return 0; } }
+        else { directs++;if(memcmp(f,station,6)) return 0; }
+        assert(!size);
+        memset(pending,0,60);
+        ethernet(pending,f+6,station,0x806);
+        memcpy(pending+14,f+14,6);
+        wr16(pending+20,ARP_REPLY);memcpy(pending+22,station,6);wr32(pending+28,station_address);
+        memcpy(pending+32,f+6,6);wr32(pending+38,addr);
+        size=60;
+        return 0;
+    }
+    if(!lookup && f[23]==1 && rd32(f+30)==station_address) {
+        assert(!size && !memcmp(f,station,6));
+        memset(pending,0,60);
+        ethernet(pending,f+6,station,0x800);
+        ip_header(pending+14,36,1,station_address,addr);
+        memcpy(pending+38,f+38,12);
+        wr16(pending+36,checksum(pending+34,16,0));
+        size=60;
+        return 0;
+    }
+    if(lookup && rd16(f+20)==ARP_REPLY) return 0;
+    return simulated_peer(ctx,op,a,n);
+}
+static void announce(struct q9_net_service *s,uint32_t from,const uint8_t *mac)
+{
+    memset(pending,0,60);
+    ethernet(pending,broadcast,mac,0x806);
+    wr16(pending+14,1);wr16(pending+16,0x800);pending[18]=6;pending[19]=4;
+    wr16(pending+20,ARP_REQUEST);memcpy(pending+22,mac,6);wr32(pending+28,from);
+    wr32(pending+38,addr);
+    size=60;
+    q9_net_step(s);
+    assert(!size);
+}
+static int reach(struct q9_net_service *s)
+{
+    broadcasts=directs=0;
+    assert(!q9_net_echo(s,station_address));
+    while(s->result==1) q9_net_step(s);
+    return s->result;
+}
+static void neighbors(void)
+{
+    struct q9_net_service s={.dev.entry=wireless,.mac={2,0,0,0,0,1},.millis=ms};
+    assert(!exchange(&s));
+    /* Five lost broadcasts are survivable, six are not. */
+    deaf=5;assert(!reach(&s) && broadcasts==6 && !directs);
+    q9_net_start(&s);
+    while(s.phase!=IDLE) q9_net_step(&s);
+    deaf=6;
+    uint32_t begin=clock_ms;
+    assert(reach(&s)==-4 && broadcasts==6 && s.phase==IDLE && s.lease);
+    assert(clock_ms-begin>=ARP_TRIES*ARP_WAIT && clock_ms-begin<ARP_TRIES*ARP_WAIT+500);
+    /* The station introduces itself, then no broadcast ever gets through. */
+    announce(&s,station_address,station);
+    deaf=1000;
+    for(unsigned i=0;i<100;i++) assert(!reach(&s) && directs==1 && !broadcasts);
+    /* A new hardware address is found by the broadcast in between. */
+    deaf=0;station[5]=2;
+    assert(!reach(&s) && directs==1 && broadcasts==1);
+    deaf=1000;
+    assert(!reach(&s) && directs==1 && !broadcasts);
+    /* A busy network replaces the entry unheard for longest, never this one. */
+    for(unsigned i=0;i<3*Q9_ARP_SLOTS;i++) {
+        uint8_t mac[6]={2,7,7,7,7,(uint8_t)i};
+        clock_ms+=1000;
+        announce(&s,0xc0000220U+i,mac);
+        assert(!reach(&s) && directs==1 && !broadcasts);
+    }
+    /* Foreign subnets are never remembered. */
+    uint8_t foreign[6]={2,8,8,8,8,8};
+    announce(&s,0xcb007109U,foreign);
+    assert(!neighbor(&s,0xcb007109U));
+    deaf=0;station[5]=1;
+    puts("PASS direct lookup of known stations, lost broadcasts, changed address and eviction");
+}
 int main(void)
 {
     struct q9_net_service retry={.dev.entry=flaky,.mac={2,0,0,0,0,1},.millis=ms};
@@ -151,6 +238,7 @@ int main(void)
     struct q9_net_service s={.dev.entry=simulated_peer,.mac={2,0,0,0,0,1},.millis=ms};
     losses();
     routed_echo();
+    neighbors();
     clock_ms=UINT32_MAX-25;
     assert(!exchange(&s) && s.lease==3600 && s.tx==4 && s.rx==4 && s.rtt);
     assert(s.phase==IDLE && s.sequence==1 && s.dns[0]==server);
