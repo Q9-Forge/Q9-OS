@@ -95,7 +95,9 @@ static inline int q9_resolve(char out[256], const char *base, const char *input)
             char c=part[i];
             if(device) {
                 if(c>='A'&&c<='Z') c+='a'-'A';
-                if((c<'a'||c>'z') && (!i||c<'0'||c>'9')) return -215;
+                /* "/<device>@" alone names the raw device (OS-9 convention). */
+                int raw=c=='@' && i && i==size-1 && !*p;
+                if(!raw && (c<'a'||c>'z') && (!i||c<'0'||c>'9')) return -215;
             }
             out[used++]=c;
         }

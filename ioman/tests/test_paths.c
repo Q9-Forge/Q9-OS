@@ -69,6 +69,9 @@ int main(void)
     assert(!q9_resolve(path,0,"/DD/one/two/..../File"));
     assert(!strcmp(path,"/dd/File"));
     assert(q9_resolve(path,0,"relative") == -215);
+    assert(!q9_resolve(path,0,"/R0@") && !strcmp(path,"/r0@"));          /* raw device */
+    assert(q9_resolve(path,0,"/r0@/file") == -215);
+    assert(q9_resolve(path,0,"/@") == -215 && q9_resolve(path,0,"/r@0") == -215);
     assert(q9_resolve(path,0,"/dd/name\r") == -215);
     char name[253];
     memset(name,'x',sizeof(name));
