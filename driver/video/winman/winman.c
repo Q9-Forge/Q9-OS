@@ -8,6 +8,7 @@ struct window {
     struct wm_cell text[WM_ROWS][WM_COLS];
     unsigned press_sequence, press_x, press_y;
     struct rect box;
+    unsigned dx, dy, normal_dx, normal_dy;
     uint32_t palette[16], background[16];
     unsigned col, row, fg, bg, border, visible, cursor, cursor_ms, reverse, style, hidden;
     unsigned pointer, font, prefix, command, need, used;
@@ -39,6 +40,8 @@ enum { BLINK_MS = 500 };
 static unsigned blink_off, has_blink, cursor_off, cursor_focus = WM_COUNT;
 static uint32_t cursor_epoch;
 static struct rect saved[WM_COUNT];
+static unsigned saved_dx[WM_COUNT], saved_dy[WM_COUNT];
+static unsigned cw, ch;
 static unsigned saved_hidden[WM_COUNT];
 static unsigned order[WM_COUNT], units = WM_BASE;
 static uint64_t switch_until, clock_ms;
@@ -81,9 +84,10 @@ static void clear(struct window *w)
 static void redraw(void);
 #include "buffers.h"
 static void span(unsigned x, unsigned y, unsigned count, const struct wm_cell *cells,
-                 const uint32_t *palette, const uint32_t *background, unsigned font, unsigned cursor)
+                 const uint32_t *palette, const uint32_t *background, unsigned font, unsigned cursor,
+                 struct wm_clip clip)
 {
-    struct wm_span s = {x, y, count, cells, palette, font_view(font), background, cursor};
+    struct wm_span s = {x, y, count, cells, palette, font_view(font), background, cursor, clip};
     q9a_driver_call(&devices.output, Q9D_BLIT, (uintptr_t)&s, sizeof(s));
 }
 static int shown(unsigned id)
@@ -112,7 +116,7 @@ static unsigned button(unsigned id, unsigned x)
     if (right == 11) return '-';
     return 0;
 }
-static void paint(unsigned id, unsigned y, unsigned left, unsigned right)
+static void paint(unsigned id, unsigned y, unsigned left, unsigned right, struct wm_clip clip)
 {
     struct window *w = &windows[id];
     struct rect b = w->box;
@@ -151,7 +155,7 @@ static void paint(unsigned id, unsigned y, unsigned left, unsigned right)
                 line[x].style |= WM_CURSOR;
         }
     }
-    span(b.x + left, b.y + y, right - left, line + left, w->palette, w->background, w->font, w->cursor);
+    span(b.x + left, b.y + y, right - left, line + left, w->palette, w->background, w->font, w->cursor, clip);
 }
 /* Cache the topmost window at each cell. Only geometry, visibility and
  * stacking changes affect ownership. Text and graphics writes reuse it. */
@@ -192,10 +196,131 @@ static void task_strip(void)
         for (unsigned j=0;j<step && n<cols;j++)
             strip[n++]=(struct wm_cell){label[step<4 ? 2+j : j],attr,0};
     }
-    if(n) span(0,rows-1,n,strip,defaults,defaults,0,0);
+    if(n) span(0,rows-1,n,strip,defaults,defaults,0,0,(struct wm_clip){0});
 }
+static struct rect pixel_box(struct rect b, unsigned dx, unsigned dy)
+{
+    return (struct rect){b.x * cw + dx, b.y * ch + dy, b.w * cw, b.h * ch};
+}
+
+static int shifted_windows(void)
+{
+    if (layout == CUSTOM && cw && ch)
+        for (unsigned i = 0; i < units; ++i)
+            if (windows[i].dx || windows[i].dy)
+                return 1;
+    return 0;
+}
+
+/* Paint the visible part of a row of one window. A clip is needed when
+ * a screen interval cuts through a cell belonging to this window. */
+static void window_run(unsigned id, unsigned row, unsigned left, unsigned right,
+                       unsigned only, struct wm_clip clip)
+{
+    struct rect b = windows[id].box;
+    struct surface *g = &surfaces[id];
+    unsigned pad = inset();
+    if (!g->mode || row < pad || row >= b.h - pad) {
+        paint(id, row, left, right, clip);
+        return;
+    }
+    if (left < pad) {
+        paint(id, row, 0, 1, clip);
+        left = pad;
+    }
+    if (right > b.w - pad) {
+        paint(id, row, b.w - 1, b.w, clip);
+        right = b.w - pad;
+    }
+    if (left >= right)
+        return;
+    struct wm_raster run = {b.x + pad, b.y + pad, b.w - 2 * pad, b.h - 2 * pad,
+                            left - pad, row - pad, right - left, g->front, g->palette,
+                            0, 0, WM_WIDTH, WM_HEIGHT, clip};
+    if (only == id) {
+        run.x0 = g->x0;
+        run.y0 = g->y0;
+        run.x1 = g->x1;
+        run.y1 = g->y1;
+    }
+    q9a_driver_call(&devices.output, Q9D_RASTER, (uintptr_t)&run, sizeof(run));
+}
+
+static const struct wm_cell blank[WM_COLS] = {0};
+
+/* Find visible rectangles at window edges, without a per-pixel owner map.
+ * A band ends at a window edge or the next row of the visible window. */
+static void compose_pixels(struct rect damage, unsigned only)
+{
+    struct rect boxes[WM_COUNT];
+    unsigned ids[WM_COUNT], count = 0;
+    for (unsigned i = 0; i < WM_COUNT; ++i) {
+        unsigned id = order[i];
+        if (!shown(id)) continue;
+        struct window *w = &windows[id];
+        boxes[count] = pixel_box(w->box, w->dx, w->dy);
+        ids[count++] = id;
+    }
+    unsigned bottom = damage.y + damage.h, right = damage.x + damage.w;
+    for (unsigned y = damage.y; y < bottom;) {
+        unsigned next_y = bottom;
+        for (unsigned i = 0; i < count; ++i) {
+            struct rect b = boxes[i];
+            if (b.x >= right || b.x + b.w <= damage.x) continue;
+            if (y < b.y && b.y < next_y) next_y = b.y;
+            if (y - b.y < b.h) {
+                unsigned row_end = b.y + ((y - b.y) / ch + 1) * ch;
+                if (row_end < next_y) next_y = row_end;
+            }
+        }
+        for (unsigned x = damage.x; x < right;) {
+            unsigned next_x = right, top = count;
+            for (unsigned i = 0; i < count; ++i) {
+                struct rect b = boxes[i];
+                if (y - b.y >= b.h) continue;
+                if (x - b.x < b.w) {
+                    top = i;
+                    if (b.x + b.w < next_x) next_x = b.x + b.w;
+                } else if (x < b.x && b.x < next_x) {
+                    next_x = b.x;
+                }
+            }
+            struct wm_clip clip = {x, y, next_x - x, next_y - y, 0, 0};
+            if (top < count) {
+                unsigned id = ids[top];
+                if (only == WM_COUNT || only == id) {
+                    struct rect b = boxes[top];
+                    clip.dx = windows[id].dx;
+                    clip.dy = windows[id].dy;
+                    window_run(id, (y - b.y) / ch, (x - b.x) / cw,
+                               (next_x - b.x + cw - 1) / cw, only, clip);
+                }
+            } else if (only == WM_COUNT) {
+                unsigned left = x / cw, end = (next_x + cw - 1) / cw;
+                for (unsigned row = y / ch; row * ch < next_y; ++row)
+                    span(left, row, end - left, blank, defaults, defaults, 0, 0, clip);
+            }
+            x = next_x;
+        }
+        y = next_y;
+    }
+    if (bottom > (rows - 1) * ch) task_strip();
+}
+
 static void compose(unsigned x, unsigned y, unsigned wide, unsigned high, unsigned only)
 {
+    if (shifted_windows()) {
+        if (only < WM_COUNT && !shown(only)) return;
+        unsigned dx = only == WM_COUNT ? 0 : windows[only].dx;
+        unsigned dy = only == WM_COUNT ? 0 : windows[only].dy;
+        struct rect b = pixel_box((struct rect){x, y, wide, high}, dx, dy);
+        if (only == WM_COUNT) {
+            if (x + wide < cols) b.w += cw - 1;
+            if (y + high < rows) b.h += ch - 1;
+        }
+        compose_pixels(b, only);
+        return;
+    }
     for (unsigned r = y; r < y + high; ++r) {
         const uint8_t *owner = owners[r];
         for (unsigned k = x; k < x + wide;) {
@@ -205,42 +330,14 @@ static void compose(unsigned x, unsigned y, unsigned wide, unsigned high, unsign
             if (only != WM_COUNT && id != only)
                 continue;
             if (id == WM_COUNT) {
-                /* Clear exposed desktop gaps without blanking visible windows. */
-                static const struct wm_cell blank[WM_COLS] = {0};
-                span(left, r, k - left, blank, defaults, defaults, 0, 0);
+                span(left, r, k - left, blank, defaults, defaults, 0, 0, (struct wm_clip){0});
                 continue;
             }
             struct rect b = windows[id].box;
-            struct surface *g = &surfaces[id];
-            unsigned pad = inset(), row = r - b.y;
-            if (!g->mode || row < pad || row >= b.h - pad) {
-                paint(id, row, left - b.x, k - b.x);
-                continue;
-            }
-            unsigned end = k;
-            if (left < b.x + pad) {
-                paint(id, row, 0, 1);
-                ++left;
-            }
-            if (end > b.x + b.w - pad) {
-                paint(id, row, b.w - 1, b.w);
-                --end;
-            }
-            if (left >= end)
-                continue;
-            struct wm_raster run = {b.x + pad, b.y + pad,  b.w - 2 * pad, b.h - 2 * pad, left - b.x - pad,
-                                    row - pad, end - left, g->front,      g->palette,    0,
-                                    0,         WM_WIDTH,   WM_HEIGHT};
-            if (only == id) {
-                run.x0 = g->x0;
-                run.y0 = g->y0;
-                run.x1 = g->x1;
-                run.y1 = g->y1;
-            }
-            q9a_driver_call(&devices.output, Q9D_RASTER, (uintptr_t)&run, sizeof(run));
+            window_run(id, r - b.y, left - b.x, k - b.x, only, (struct wm_clip){0});
         }
     }
-    if (y+high>=rows) task_strip();
+    if (y + high >= rows) task_strip();
 }
 static void damage(unsigned x, unsigned y, unsigned wide, unsigned high)
 {
@@ -309,6 +406,10 @@ static int focus_cell(unsigned id, unsigned x, unsigned y)
 }
 static void repaint_focus(unsigned old, int closing)
 {
+    if (shifted_windows()) {
+        redraw();
+        return;
+    }
     struct rect b = windows[focus].box;
     for (unsigned y = 0; y < rows; ++y) {
         unsigned start = cols;
@@ -369,18 +470,30 @@ static void arrange(unsigned mode)
         for (unsigned i = 0; i < WM_COUNT; i++) {
             saved[i] = windows[i].box;
             saved_hidden[i] = windows[i].hidden;
+            saved_dx[i] = windows[i].dx;
+            saved_dy[i] = windows[i].dy;
         }
     }
-    if (layout == FULL && mode == CUSTOM)
+    if (layout == FULL && mode == CUSTOM) {
+        int64_t size = q9a_driver_call(&devices.output, Q9D_VIEWPORT, 0, 0);
+        if (size > 0) {
+            cw = size & 65535;
+            ch = size >> 16;
+        }
         for (unsigned i = 0; i < WM_COUNT; i++) {
             windows[i].box = saved[i];
+            windows[i].dx = saved_dx[i];
+            windows[i].dy = saved_dy[i];
             windows[i].hidden = i != focus && saved_hidden[i];
         }
+    }
     unsigned half = cols / 2, mid = rows / 2;
     layout = mode;
     unsigned count=across();
     for (unsigned i = 0; i < WM_COUNT; i++) {
         struct window *w = &windows[i];
+        if (mode != CUSTOM)
+            w->dx = w->dy = 0;
         if (mode!=CUSTOM && mode!=FULL) w->minimized=w->maximized=0;
         if (mode == MOSAIC) {
             if (i>=units) { w->hidden=1; continue; }
@@ -427,6 +540,7 @@ static void cascade(void)
     for (unsigned i = 0; i < WM_COUNT; i++) {
         order[i] = i;
         windows[i].minimized=windows[i].maximized=0;
+        windows[i].dx = windows[i].dy = 0;
         windows[i].hidden = windows[i].ended || i>=units;
         place(&windows[i], (struct rect){i%count*dx, (i% (count*4))/count*dy, wide, high});
     }
@@ -527,6 +641,7 @@ static void restore_window(unsigned id, int activate)
             if (!focus) return_columns = original;
         }
         w->box = (struct rect){d.x, d.y, d.width, d.height};
+        w->dx = w->dy = 0;
         /* Opening a redirect must leave keyboard input with the shell. */
         unsigned old = focus;
         raise_window(id);
@@ -727,7 +842,7 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
             break;
         case 0x20: { /* DWSet: the current screen omits the border parameter. */
             struct rect b = {a[1], a[2], a[3], a[4]};
-            if (!a[0] && intersects_protected(id, b))
+            if (!a[0] && overlaps_protected(id, b, 0, 0))
                 return;
             if (a[0] == 3 || a[0] == 4 || a[0] > 8)
                 return;
@@ -777,6 +892,7 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
             layout = CUSTOM;
             w->maximized=0;
             w->box = b;
+            w->dx = w->dy = 0;
             w->fg = a[5];
             w->bg = a[6];
             if (a[0])
@@ -815,6 +931,7 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
                 repaint_focus(old, 1);
                 if (minimized || switch_until) damage(0, rows - 1, cols, 1);
             } else redraw();
+            w->dx = w->dy = 0;
             return;
         }
         case 0x6f: /* Q9 title, padded with NULs */
@@ -1091,8 +1208,8 @@ static void put_gc(unsigned id, unsigned x, unsigned y)
     struct rect r = viewport(&surfaces[id]);
     if (x >= r.w || y >= r.h || !shown(id) || !pointer_grid())
         return;
-    mouse.x = (w->box.x + inset()) * cw + (r.x+x) * (w->box.w-2*inset()) * cw / WM_WIDTH;
-    mouse.y = (w->box.y + inset()) * ch + (r.y+y) * (w->box.h-2*inset()) * ch / WM_HEIGHT;
+    mouse.x = (w->box.x + inset()) * cw + w->dx + (r.x+x) * (w->box.w-2*inset()) * cw / WM_WIDTH;
+    mouse.y = (w->box.y + inset()) * ch + w->dy + (r.y+y) * (w->box.h-2*inset()) * ch / WM_HEIGHT;
     snap_pointer();
 }
 /* Use the same millisecond clock on every display. Input restarts only

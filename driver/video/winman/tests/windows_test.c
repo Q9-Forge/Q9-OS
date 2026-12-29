@@ -133,7 +133,7 @@ static void check_native_font(unsigned columns, unsigned width, unsigned height)
     struct wm_cell cell = {' ', 1, 0};
     struct wm_font_view font = font_view(width == 8 ? 0xc801 : width == 12 ? 0xc802 : 0xc803);
     assert(font.width == width && font.height == height && font.format == 0x85);
-    struct wm_span span = {0, 0, 1, &cell, palette, font, palette, 0};
+    struct wm_span span = {0, 0, 1, &cell, palette, font, palette, 0, {0}};
     assert(font.glyphs == 256);
     for (unsigned i = 0; i < 256; ++i) {
         cell.glyph = i;
@@ -286,24 +286,24 @@ static void desktop_test(void)
     assert(!q9a_driver_dispatch(0,Q9D_SESSION,(uintptr_t)&info,1));
     assert(!memcmp(w->program,"q9sh",4));
     mouse.y=8;
-    title_press(1,b.x+6,b.y,1000);
+    title_press(1,(b.x+6)*cw,b.y*ch+8,1000);
     drag=WM_COUNT;
-    title_press(1,b.x+6,b.y,1300);
+    title_press(1,(b.x+6)*cw,b.y*ch+8,1300);
     assert(w->maximized && w->box.w==cols && w->box.h==rows);
-    title_press(1,6,0,2000);
-    title_press(1,6,0,2170);
+    title_press(1,6*cw,8,2000);
+    title_press(1,6*cw,8,2170);
     assert(!w->maximized && !memcmp(&b,&w->box,sizeof b));
     for(unsigned edge=1;edge<=10;edge++) {
         if(edge==3 || edge==7) continue;
         unsigned x=edge&1?b.x:edge&2?b.x+b.w-1:b.x+5;
         unsigned y=edge&4?b.y:edge&8?b.y+b.h-1:b.y+4;
         mouse.y=y*ch;
-        title_press(1,x,y,3000);
+        title_press(1,x*cw,y*ch,3000);
         assert(drag==1 && resizing==edge);
-        drag_window(x+1,y+1);
+        drag_window((x+1)*cw,(y+1)*ch);
         assert(w->box.w==b.w+(edge&2?1:0)-(edge&1?1:0));
         assert(w->box.h==b.h+(edge&8?1:0)-(edge&4?1:0));
-        drag_window(x,y);
+        drag_window(x*cw,y*ch);
         drag=WM_COUNT;
         assert(!memcmp(&w->box,&b,sizeof b));
     }
@@ -346,7 +346,7 @@ static void pointer_test(void)
     assert(lookup(0xcc01) && !font_view(0xcc01).bytes);
     move_mouse(7, 8, 0);
     assert(mouse.connected && mouse.window == 4 && overlay.width == 4);
-    assert(!resize_corner(3, cols-1, rows-1));
+    assert(!resize_corner(3, cols*cw-1, rows*ch-1));
     graphics_mode(3, 1);
     assert(!canvas_mouse(3).inside); /* frame */
     move_mouse(120, 88, 0);
@@ -402,12 +402,42 @@ static void pointer_test(void)
     assert(mouse.window == 3 && overlay.width == 4);
     SEND(2, "\033\071\314\002");
     assert(windows[2].pointer == 0xcc01);
-    /* A title click raises a custom pane. Motion drags by cell increments. */
+    /* A title click raises a pane and preserves the exact pixel grab point. */
     SEND(1, "\033\040\000\074\030\020\010\007\000");
     move_mouse(0, 0, 1);
     assert(focus == 1 && drag == 1);
-    move_mouse(16, 16, 1);
-    assert(windows[1].box.x == 62 && windows[1].box.y == 25);
+    struct rect before = pixel_box(windows[1].box, 0, 0);
+    move_mouse(3, 5, 1);
+    struct window *moving = &windows[1];
+    assert(moving->dx == 3 && moving->dy == 5);
+    assert(target_at(before.x + 2, before.y + 8) != 1);
+    assert(target_at(before.x + before.w + 2, before.y + 8) == 1);
+
+    graphics_mode(1, 1);
+    memset(surfaces[1].back, 3, sizeof surfaces[1].back);
+    dirty_all(&surfaces[1]);
+    present(1);
+    assert(pixels[before.y + before.h/2 + 5][before.x + before.w/2 + 3] == defaults[3]);
+    unsigned mx_shifted = mouse.x, my_shifted = mouse.y;
+    unsigned active_drag = drag;
+    drag = WM_COUNT;
+    mouse.x = before.x + before.w/2 + 3;
+    mouse.y = before.y + before.h/2 + 5;
+    struct q9a_canvas_mouse shifted = canvas_mouse(1);
+    assert(shifted.inside && shifted.x == 160 && shifted.y == 100);
+    mouse.x = mx_shifted;
+    mouse.y = my_shifted;
+    drag = active_drag;
+    memcpy(incremental, pixels, sizeof pixels);
+    redraw();
+    assert(!memcmp(incremental, pixels, sizeof pixels));
+
+    graphics_mode(1, 0);
+    move_mouse(13, 11, 1);
+    assert(moving->box.x == 62 && moving->box.y == 25 && !moving->dx && !moving->dy);
+    memcpy(incremental, pixels, sizeof pixels);
+    redraw();
+    assert(!memcmp(incremental, pixels, sizeof pixels));
     move_mouse(0, 0, 0);
     assert(drag == WM_COUNT);
     resize_test();
@@ -421,7 +451,7 @@ static void pointer_test(void)
     assert(pixels[0][offset_x] == defaults[1]);
     static uint8_t surface[WM_WIDTH * WM_HEIGHT];
     static const uint32_t pal[256] = {0x123456};
-    struct wm_raster r = {0,0,80,24,0,0,80,surface,pal,0,0,WM_WIDTH,WM_HEIGHT};
+    struct wm_raster r = {0,0,80,24,0,0,80,surface,pal,0,0,WM_WIDTH,WM_HEIGHT,{0}};
     move_mouse(60,28,0);
     assert(!raster(&r) && pixels[28][offset_x + 80] == 0xffffff);
     move_mouse(20,0,0);
@@ -568,7 +598,7 @@ static void check_scaled_spans(void)
             for (unsigned left=0; left<width; left+=7) {
                 unsigned count=width-left<7 ? width-left : 7;
                 struct wm_raster part = {0,0,width,height,left,row,count,source,colors,
-                                         0,0,WM_WIDTH,WM_HEIGHT};
+                                         0,0,WM_WIDTH,WM_HEIGHT,{0}};
                 assert(!raster_cells_span(&part));
             }
         }

@@ -292,12 +292,16 @@ static void level2_draw(unsigned id, unsigned code, const uint8_t *a)
     present(id);
 }
 
-static int intersects_protected(unsigned id, struct rect b)
+static int overlaps_protected(unsigned id, struct rect b, unsigned dx, unsigned dy)
 {
+    if (cw && ch)
+        b = pixel_box(b, dx, dy);
     for (unsigned i = 0; i < WM_COUNT; i++) {
         if (i == id || !windows[i].protect || !shown(i))
             continue;
         struct rect a = windows[i].box;
+        if (cw && ch)
+            a = pixel_box(a, windows[i].dx, windows[i].dy);
         if (a.x < b.x+b.w && b.x < a.x+a.w && a.y < b.y+b.h && b.y < a.y+a.h)
             return 1;
     }

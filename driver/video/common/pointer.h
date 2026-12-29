@@ -84,11 +84,11 @@ static int set_pointer(const struct wm_pointer *p)
         overlay.image[i] = p->image[i];
     return 0;
 }
-static int intersects_pointer(unsigned x, unsigned y, unsigned count)
+static int intersects_pointer(unsigned x, unsigned y, unsigned width, unsigned height)
 {
     if (!overlay.width)
         return 0;
-    unsigned left = offset_x + x * cell_width, top = offset_y + y * cell_height;
-    return left < overlay.x + overlay.width && left + count * cell_width > overlay.x &&
-           top < overlay.y + overlay.height && top + cell_height > overlay.y;
+    unsigned left = offset_x + x, top = offset_y + y;
+    return left < overlay.x + overlay.width && left + width > overlay.x &&
+           top < overlay.y + overlay.height && top + height > overlay.y;
 }

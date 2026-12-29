@@ -321,8 +321,9 @@ both its current entry and the pending replacement.
 
 Plug in a USB HID boot mouse. The pointer appears when the mouse is
 detected. Left-click to focus the top visible pane under the pointer.
-In `wstack` or the Alt-S cascade, drag a title to move the window.
-Double-click the title to maximize or restore. Drag any corner or edge
+In `wstack` or the Alt-S cascade, drag a title to move the window by pixels.
+The title stays under the original grab point. Text keeps its character grid
+inside the window. Double-click the title to maximize or restore. Drag any corner or edge
 to resize in character steps. Use the top four pixels for the top edge.
 The opposite edge or corner stays put. Graphics scale live. Text outside the visible area is
 clipped and becomes visible again when the window grows. The text cursor

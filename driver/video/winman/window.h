@@ -12,13 +12,17 @@ static inline void wm_fit_canvas(unsigned width, unsigned height, unsigned *vw, 
     *vw = width * 3 > height * 4 ? height * 4 / 3 : width;
     *vh = height * 4 > width * 3 ? width * 3 / 4 : height;
 }
-/* Destination and clip in grid cells. Dirty source bounds are half-open. */
+/* An optional pixel clip in grid-relative coordinates. dx/dy shift the
+ * destination without changing its character grid. Width zero uses cell mode. */
+struct wm_clip { unsigned x, y, w, h, dx, dy; };
+/* Destination in grid cells. Dirty source bounds are half-open. */
 struct wm_raster {
     unsigned x, y, w, h;
     unsigned left, row, count;
     const uint8_t *pixels;
     const uint32_t *palette;
     unsigned x0, y0, x1, y1;
+    struct wm_clip clip;
 };
 struct wm_cell {
     uint8_t glyph, attr, style;
@@ -40,6 +44,7 @@ struct wm_span {
     struct wm_font_view font;
     const uint32_t *background;
     unsigned cursor; /* zero for underline, otherwise 1 + font character */
+    struct wm_clip clip;
 };
 enum { WM_UNDERLINE = 1, WM_CURSOR = 2, WM_BLINK = 4, WM_BOLD = 128 };
 /* Border segments connect the center of a cell to its edges. */

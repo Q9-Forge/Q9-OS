@@ -103,11 +103,83 @@ static inline uint32_t pixel_color(uint32_t rgb)
 {
     return screen.rgb_bytes ? __builtin_bswap32(rgb) >> 8 : rgb;
 }
+static void invalidate_cells(struct wm_clip c)
+{
+    for (unsigned y = c.y / cell_height; y <= (c.y + c.h - 1) / cell_height; ++y)
+        for (unsigned x = c.x / cell_width; x <= (c.x + c.w - 1) / cell_width; ++x)
+            shadow[y][x].cursor = UINT16_MAX;
+}
+
+static int valid_clip(struct wm_clip c)
+{
+    unsigned width = grid_cols * cell_width, height = grid_rows * cell_height;
+    return c.h && c.x < width && c.y < height && c.w <= width - c.x && c.h <= height - c.y &&
+           c.dx < cell_width && c.dy < cell_height;
+}
+
+static void blit_clipped(const struct wm_span *s)
+{
+    struct wm_clip c = s->clip;
+    unsigned top = s->y * cell_height + c.dy;
+    unsigned first = top > c.y ? top : c.y;
+    unsigned bottom = top + cell_height;
+    if (bottom > c.y + c.h)
+        bottom = c.y + c.h;
+    if (first >= bottom)
+        return;
+    invalidate_cells((struct wm_clip){c.x, first, c.w, bottom - first, 0, 0});
+    for (unsigned n = 0; n < s->count; n++) {
+        unsigned origin = (s->x + n) * cell_width + c.dx;
+        unsigned left = origin > c.x ? origin : c.x;
+        unsigned right = origin + cell_width;
+        if (right > c.x + c.w)
+            right = c.x + c.w;
+        if (left >= right)
+            continue;
+        struct wm_cell cell = s->cells[n];
+        struct drawn drawn = {pixel_color(s->palette[cell.attr & 15]),
+                              pixel_color(s->background[cell.attr >> 4]),
+                              s->font.version, cell.glyph, cell.style, s->cursor};
+        unsigned w = s->font.bytes ? s->font.width : 8;
+        unsigned h = s->font.bytes ? s->font.height : 8;
+        if (cell.style & (WM_LINE_N | WM_LINE_S | WM_LINE_W | WM_LINE_E)) {
+            w = 8;
+            h = 16;
+        }
+        uint32_t colors[] = {drawn.bg, shade(drawn.fg, drawn.bg), shade(drawn.bg, drawn.fg), drawn.fg};
+        for (unsigned y = first; y < bottom; ++y) {
+            unsigned source_y = ((y - top + 1) * h - 1) / cell_height;
+            uint64_t bits = coverage(drawn, source_y, w, h, &s->font);
+            volatile uint32_t *out = screen.pixels + (offset_y + y) * screen.pitch + offset_x;
+            unsigned local = left - origin;
+            if (w == cell_width) {
+                bits >>= 2 * local;
+                for (unsigned x = left; x < right; ++x, bits >>= 2)
+                    out[x] = colors[bits & 3];
+                continue;
+            }
+            unsigned sx = ((local + 1) * w - 1) / cell_width;
+            for (unsigned x = left; x < right; ++x) {
+                while (local >= (sx + 1) * cell_width / w)
+                    ++sx;
+                out[x] = colors[(bits >> (2 * sx)) & 3];
+                ++local;
+            }
+        }
+    }
+}
+
 static int blit_cells(const struct wm_span *s)
 {
     if (!s || !s->cells || !s->palette || !s->background || s->y >= grid_rows || s->x >= grid_cols ||
         s->count > grid_cols - s->x)
         return -1;
+    if (s->clip.w) {
+        if (!valid_clip(s->clip))
+            return -1;
+        blit_clipped(s);
+        return 0;
+    }
     for (unsigned n = 0; n < s->count; n++) {
         struct wm_cell c = s->cells[n];
         struct drawn *old = &shadow[s->y][s->x + n];
@@ -172,6 +244,19 @@ static int raster_cells_span(const struct wm_raster *s)
     unsigned ox = (bw - vw) / 2, oy = (bh - vh) / 2;
     unsigned first = s->left * cell_width, end = first + s->count * cell_width;
     unsigned top = s->row * cell_height, bottom = top + cell_height;
+    unsigned origin_x = s->x * cell_width + s->clip.dx;
+    unsigned origin_y = s->y * cell_height + s->clip.dy;
+    if (s->clip.w) {
+        struct wm_clip c = s->clip;
+        if (!valid_clip(c))
+            return -1;
+        if (c.x > origin_x + first) first = c.x - origin_x;
+        if (c.y > origin_y + top) top = c.y - origin_y;
+        if (c.x + c.w <= origin_x || c.y + c.h <= origin_y)
+            return 0;
+        if (c.x + c.w < origin_x + end) end = c.x + c.w - origin_x;
+        if (c.y + c.h < origin_y + bottom) bottom = c.y + c.h - origin_y;
+    }
     /* Partial updates leave the letterbox untouched. */
     if (s->x0 || s->y0 || s->x1 != WM_WIDTH || s->y1 != WM_HEIGHT) {
         unsigned l = ox + (s->x0 * vw + WM_WIDTH - 1) / WM_WIDTH;
@@ -189,8 +274,11 @@ static int raster_cells_span(const struct wm_raster *s)
     }
     if (first >= end || top >= bottom)
         return 0;
-    for (unsigned i = 0; i < s->count; ++i)
-        shadow[s->y + s->row][s->x + s->left + i].cursor = UINT16_MAX;
+    if (s->clip.w)
+        invalidate_cells((struct wm_clip){origin_x + first, origin_y + top, end - first, bottom - top, 0, 0});
+    else
+        for (unsigned i = 0; i < s->count; ++i)
+            shadow[s->y + s->row][s->x + s->left + i].cursor = UINT16_MAX;
     /* Compute the horizontal nearest-neighbor sequence with one quotient
      * and a remainder. Restart at the absolute clip edge, so split spans
      * sample the same columns as a whole frame, even when shrinking. */
@@ -200,8 +288,8 @@ static int raster_cells_span(const struct wm_raster *s)
     unsigned src0 = column / vw, phase0 = column % vw;
     unsigned step = WM_WIDTH / vw, remainder = WM_WIDTH % vw;
     for (unsigned y = top; y < bottom; ++y) {
-        volatile uint32_t *dst = screen.pixels + (offset_y + s->y * cell_height + y) * screen.pitch +
-                                 offset_x + s->x * cell_width;
+        volatile uint32_t *dst = screen.pixels + (offset_y + origin_y + y) * screen.pitch +
+                                 offset_x + origin_x;
         if (y - oy >= vh || left >= right) {
             for (unsigned x = first; x < end; ++x)
                 dst[x] = 0;
@@ -227,7 +315,9 @@ static int raster_cells_span(const struct wm_raster *s)
 /* Refresh saved pixels only for spans that actually intersect the pointer. */
 static int blit(const struct wm_span *s)
 {
-    int hit = s && intersects_pointer(s->x, s->y, s->count);
+    int hit = s && (s->clip.w ? intersects_pointer(s->clip.x, s->clip.y, s->clip.w, s->clip.h) :
+                    intersects_pointer(s->x * cell_width, s->y * cell_height,
+                                       s->count * cell_width, cell_height));
     if (hit) pointer_pixels(0);
     int result = blit_cells(s);
     if (hit) pointer_pixels(1);
@@ -235,7 +325,9 @@ static int blit(const struct wm_span *s)
 }
 static int raster(const struct wm_raster *s)
 {
-    int hit = s && intersects_pointer(s->x + s->left, s->y + s->row, s->count);
+    int hit = s && (s->clip.w ? intersects_pointer(s->clip.x, s->clip.y, s->clip.w, s->clip.h) :
+                    intersects_pointer((s->x + s->left) * cell_width, (s->y + s->row) * cell_height,
+                                       s->count * cell_width, cell_height));
     if (hit) pointer_pixels(0);
     int result = raster_cells_span(s);
     if (hit) pointer_pixels(1);
