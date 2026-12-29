@@ -187,53 +187,18 @@ static uint32_t classic_empty(Q9RBFX_PathDesc *pd)
 }
 
 //-------------------------------------------------------------------------------------------------
-// Function:     classic_fd
-// Description:  Fill the first 256 bytes of a classic RBF file descriptor for a path or LSN. On
-//               OS-9000 volumes the classic fields (attributes, size, link count, dates) are
-//               derived from the native descriptor.
+// Function:     raw_fd
+// Description:  Copy the first bytes of a file descriptor in its disk layout, as SS_FD of the
+//               32-bit manager does: classic RBF, or OS-9000 (recognized by its sync word).
+//               Q9-Tools dir and the runtime's stat handle both layouts.
 //-------------------------------------------------------------------------------------------------
-static void civil(uint32_t seconds, uint8_t *out)
+static int raw_fd(Q9RBFX_PathDesc *pd, uint32_t lsn, uint8_t *out, uint32_t count)
 {
-    uint32_t days = seconds / 86400U, rest = seconds % 86400U;
-    // Days since 1970-01-01 to year/month/day (H. Hinnant's civil_from_days).
-    int64_t z = (int64_t)days + 719468, era = z / 146097;
-    uint32_t doe = (uint32_t)(z - era * 146097);
-    uint32_t yoe = (doe - doe / 1460U + doe / 36524U - doe / 146096U) / 365U;
-    uint32_t doy = doe - (365U * yoe + yoe / 4U - yoe / 100U);
-    uint32_t mp = (5U * doy + 2U) / 153U;
-    uint32_t d = doy - (153U * mp + 2U) / 5U + 1U, m = mp < 10U ? mp + 3U : mp - 9U;
-    int64_t y = (int64_t)yoe + era * 400 + (m <= 2U);
-    out[0] = (uint8_t)(y - 1900); out[1] = (uint8_t)m; out[2] = (uint8_t)d;
-    out[3] = (uint8_t)(rest / 3600U); out[4] = (uint8_t)(rest / 60U % 60U);
-}
-
-static int classic_fd(Q9RBFX_PathDesc *pd, uint32_t lsn, uint8_t *out, uint32_t count)
-{
-    uint8_t fd[Q9RBF_SEC_SIZE], classic[256];
+    uint8_t fd[Q9RBF_SEC_SIZE];
     if (!lsn || lsn >= pd->dd_tot) return -Q9_ERR_PARAM;
     uint32_t err = sec_read(&device, lsn, fd);
     if (err) return fail(err);
-    if (!pd->disk_format) { memcpy(out, fd, count); return 0; }
-    q9_rbf_volume volume = os9k_volume(pd);
-    q9_rbf_fd info;
-    if (q9_rbf_decode_fd(&volume, fd, sizeof(fd), &info)) return -Q9_ERR_BTYP;
-    q9_rbf_format f = os9k_format(pd);
-    uint32_t perm = q9_rbf_u32(f, fd + 8U), mtime = q9_rbf_u32(f, fd + OS9K_FD_MTIME);
-    memset(classic, 0, sizeof(classic));
-    classic[0] = (uint8_t)((info.directory ? 0x80U : 0U) | (perm & 1U ? 0x01U : 0U) |
-                           (perm & 2U ? 0x02U : 0U) | (perm & 4U ? 0x04U : 0U) |
-                           (perm & 0x100U ? 0x08U : 0U) | (perm & 0x200U ? 0x10U : 0U) |
-                           (perm & 0x400U ? 0x20U : 0U));
-    classic[1] = (uint8_t)q9_rbf_u16(f, fd + OS9K_FD_GROUP);    // FD_OWN: group, user
-    classic[2] = (uint8_t)q9_rbf_u16(f, fd + OS9K_FD_OWNER);
-    if (mtime) {
-        uint8_t date[5];
-        civil(mtime + ((pd->disk_format & OS9K_TIME80) ? OS9K_EPOCH_1980 : 0U), date);
-        memcpy(classic + 3U, date, 5U);
-    }
-    classic[8] = (uint8_t)(info.links > 255U ? 255U : info.links);
-    put_be32(classic, 9U, info.size);
-    memcpy(out, classic, count);
+    memcpy(out, fd, count);
     return 0;
 }
 
@@ -440,7 +405,7 @@ static int run(struct q9a_rfm_job *j)
         return status(p, j);
     case Q9R_DESCRIPTOR: case Q9R_INFO:
         if (p->raw || j->count > 256U) return -Q9_ERR_PARAM;
-        return classic_fd(&p->pd, j->operation == Q9R_INFO ? j->argument : p->pd.fd_lsn, j->data, j->count);
+        return raw_fd(&p->pd, j->operation == Q9R_INFO ? j->argument : p->pd.fd_lsn, j->data, j->count);
     case Q9R_SETSTAT:
         return setstat(p, j);
     default:
