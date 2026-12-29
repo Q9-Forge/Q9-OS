@@ -120,7 +120,11 @@ static unsigned control_icon(unsigned control)
     }
 }
 
-static uint32_t frame_body(unsigned id) { return id == focus ? 0x1b3046 : 0x222b39; }
+static uint32_t pane_background(unsigned id)
+{
+    const struct window *w = &windows[id];
+    return surfaces[id].mode ? 0 : w->background[0];
+}
 static uint32_t frame_header(unsigned id) { return id == focus ? 0x28547c : 0x303d51; }
 static uint32_t frame_edge(unsigned id)
 {
@@ -136,7 +140,7 @@ static void paint_frame(unsigned id, unsigned y, unsigned left, unsigned right, 
     int active = id == focus;
     enum { BODY, HEADER, EDGE, LABEL, BUTTON, CLOSE, BADGE };
     const uint32_t colors[16] = {
-        [BODY] = frame_body(id),
+        [BODY] = pane_background(id),
         [HEADER] = frame_header(id),
         [EDGE] = frame_edge(id),
         [LABEL] = active ? 0xf0f5fa : 0xc2ccd6,
@@ -364,7 +368,7 @@ static void window_pixel_region(unsigned id, struct rect outer, struct wm_clip c
     unsigned right = outer.x + outer.w, bottom = outer.y + outer.h;
     unsigned extra = w->pixel_remainder.w;
     unsigned split = extra && w->box.w >= 14 ? w->box.w - 6 : w->box.w - 1;
-    uint32_t edge = frame_edge(id), body = frame_body(id);
+    uint32_t edge = frame_edge(id), body = pane_background(id);
     pixel_title(id, outer, 0, split, 0, clip);
     if (extra) {
         struct rect gap = {outer.x + split * cw, outer.y, extra, ch};
@@ -375,7 +379,7 @@ static void window_pixel_region(unsigned id, struct rect outer, struct wm_clip c
     fill_pixels((struct rect){right - cw, outer.y + ch, cw, outer.h - ch}, clip, body);
     fill_pixels((struct rect){outer.x + cw, bottom - ch, outer.w - 2 * cw, ch}, clip, body);
     fill_pixels((struct rect){outer.x, outer.y + ch, 1, outer.h - ch}, clip, edge);
-    fill_pixels((struct rect){right - 1, outer.y, 1, outer.h}, clip, edge);
+    fill_pixels((struct rect){right - 1, outer.y + ch, 1, outer.h - ch}, clip, edge);
     fill_pixels((struct rect){outer.x, bottom - 1, outer.w, 1}, clip, edge);
 
     struct rect inner = {outer.x + cw, outer.y + ch, outer.w - 2 * cw, outer.h - 2 * ch};

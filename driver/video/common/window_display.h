@@ -66,11 +66,7 @@ static uint64_t frame_coverage(struct drawn c, unsigned y)
         [WM_ICON_PENDING]  = {0x00, 0x00, 0x1c, 0x14, 0x1c, 0x00, 0x00, 0x00},
         [WM_ICON_MINIMIZE] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x3e, 0x00, 0x00},
     };
-    if ((c.style & WM_FRAME_BOTTOM) && y == 15)
-        return 0xffff;
     uint64_t bits = 0;
-    if (c.style & WM_FRAME_LEFT) bits |= 3;
-    if (c.style & WM_FRAME_RIGHT) bits |= 3 << 14;
     if ((c.style & WM_FRAME_ICON) && c.glyph < sizeof icons / sizeof icons[0] && y - 4 < 8) {
         unsigned row = icons[c.glyph][y - 4];
         for (unsigned x = 0; row; ++x, row >>= 1)
@@ -188,15 +184,22 @@ static void blit_clipped(const struct wm_span *s)
                 bits >>= 2 * local;
                 for (unsigned x = left; x < right; ++x, bits >>= 2)
                     out[x] = colors[bits & 3];
-                continue;
+            } else {
+                unsigned sx = ((local + 1) * w - 1) / cell_width;
+                for (unsigned x = left; x < right; ++x) {
+                    while (local >= (sx + 1) * cell_width / w)
+                        ++sx;
+                    out[x] = colors[(bits >> (2 * sx)) & 3];
+                    ++local;
+                }
             }
-            unsigned sx = ((local + 1) * w - 1) / cell_width;
-            for (unsigned x = left; x < right; ++x) {
-                while (local >= (sx + 1) * cell_width / w)
-                    ++sx;
-                out[x] = colors[(bits >> (2 * sx)) & 3];
-                ++local;
-            }
+            /* Outline edges are one physical pixel at every font scale. */
+            if ((cell.style & WM_FRAME_LEFT) && left == origin)
+                out[left] = drawn.fg;
+            if ((cell.style & WM_FRAME_RIGHT) && right == origin + cell_width)
+                out[right - 1] = drawn.fg;
+            if ((cell.style & WM_FRAME_BOTTOM) && y == top + cell_height - 1)
+                for (unsigned x = left; x < right; ++x) out[x] = drawn.fg;
         }
     }
 }
@@ -212,7 +215,7 @@ static int blit_cells(const struct wm_span *s)
         blit_clipped(s);
         return 0;
     }
-    if (s->count && (s->cells[0].style & WM_FRAME_CHROME)) {
+    if (s->count && (s->cells[0].style & (WM_FRAME | WM_FRAME_CHROME))) {
         struct wm_span frame = *s;
         frame.clip = (struct wm_clip){s->x * cell_width, s->y * cell_height,
                                       s->count * cell_width, cell_height, 0, 0};

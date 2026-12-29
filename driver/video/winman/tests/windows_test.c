@@ -98,7 +98,7 @@ static void check_frame(uint32_t color)
 {
     unsigned active = focus == 0;
     uint32_t title = pixel_color(active ? 0x28547c : 0x303d51);
-    uint32_t surround = pixel_color(active ? 0x1b3046 : 0x222b39);
+    uint32_t surround = pixel_color(windows[0].background[0]);
     for (unsigned y = 0; y < 384; ++y) {
         for (unsigned x = 0; x < 512; ++x) {
             if (y < 16 && x >= 8 && x < 19 * 8)
@@ -170,6 +170,14 @@ static void check_native_font(unsigned columns, unsigned width, unsigned height)
         for (unsigned x = 0; x < width; ++x)
             assert(screen.pixels[(offset_y + y) * screen.pitch + offset_x + x] == chrome[(row >> (2 * x)) & 3]);
     }
+    cell.glyph = ' ';
+    cell.style = WM_FRAME_LEFT | WM_FRAME_RIGHT | WM_FRAME_BOTTOM;
+    assert(!blit(&span));
+    for (unsigned y = 0; y < height; ++y)
+        for (unsigned x = 0; x < width; ++x) {
+            unsigned edge = x == 0 || x == width - 1 || y == height - 1;
+            assert(screen.pixels[(offset_y + y) * screen.pitch + offset_x + x] == palette[edge]);
+        }
     cell.glyph = 255;
     for (unsigned i=0; i<256; ++i) {
         struct drawn cursor = {0,0,1,' ',WM_CURSOR,i+1};
