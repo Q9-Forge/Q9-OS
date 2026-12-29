@@ -1,9 +1,10 @@
 #pragma once
 #include <wolfssh/ssh.h>
 
-/* The caller owns both keys and the session. No default credentials. */
+/* The caller owns both keys and the session. No default credentials.
+ * authorized_keys is a list of length-prefixed public-key blobs (authorized.h). */
 struct q9_ssh_identity {
-    const unsigned char *host_der,*authorized_blob;
+    const unsigned char *host_der,*authorized_keys;
     unsigned host_size,authorized_size;
 };
 int q9_path_type(const char *,unsigned);
