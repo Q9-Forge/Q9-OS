@@ -37,8 +37,8 @@ static Q9IOMAN_u16 q9ioman_prefix_length(const char *text);
 //-------------------------------------------------------------------------------------------------
 // Function:     q9ioman_find_backend
 // Description:  Finds the backend whose prefix is the longest one matching the start of the
-//               name. A prefix matches only at a name boundary ("/dd" matches "/dd/x" but not
-//               "/ddx").
+//               name. A prefix matches only at a name boundary ("/dd" matches "/dd/x" and the
+//               raw device name "/dd@", but not "/ddx").
 // Parameter:    Q9IOMAN_Manager *manager         manager state
 //               const char *path                 name to route
 // Return:       Q9IOMAN_BackendRegistration *    selected registration, or 0 if none matches
@@ -65,7 +65,8 @@ static Q9IOMAN_BackendRegistration *q9ioman_find_backend(Q9IOMAN_Manager *manage
             for (pos = 0; pos < length && pos < path_length &&
                  entry->prefix[pos] == path[pos]; ++pos) { }
             if (pos == length && length <= path_length &&
-                (path[length] == '\0' || path[length] == '/') &&
+                (path[length] == '\0' || path[length] == '/' ||
+                 (path[length] == '@' && path[length + 1] == '\0')) &&
                 length > selected_length) {
                 selected = entry;
                 selected_length = length;
