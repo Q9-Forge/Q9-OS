@@ -14,7 +14,7 @@ struct window {
     unsigned pointer, font, prefix, command, need, used;
     unsigned terminal, saved_fg, saved_bg, saved_style, saved_reverse, saved_visible;
     struct q9a_window_defaults initial;
-    unsigned ended, detached, depth, minimized, maximized, owner, closing, gain, muted;
+    unsigned ended, detached, depth, minimized, maximized, owner, closing;
     unsigned char program[12];
     struct rect normal;
     uint64_t generation;
@@ -109,23 +109,14 @@ static unsigned button(unsigned id, unsigned x)
     if (layout != CUSTOM || w->box.w < 14) return 0;
     unsigned right = w->box.w - x;
     if (right == 3 && id) return w->closing ? '?' : 'X';
-    if (right == 5) return '_';
-    if (w->box.w < 24) return 0;
-    if (right == 7) return w->muted ? 'M' : 'V';
-    if (right == 9) return '+';
-    if (right == 11) return '-';
-    return 0;
+    return right == 5 ? '_' : 0;
 }
 static unsigned control_icon(unsigned control)
 {
     switch (control) {
     case 'X': return WM_ICON_CLOSE;
     case '?': return WM_ICON_PENDING;
-    case '_': return WM_ICON_MINIMIZE;
-    case '+': return WM_ICON_PLUS;
-    case '-': return WM_ICON_MINUS;
-    case 'M': return WM_ICON_MUTED;
-    default: return WM_ICON_VOLUME;
+    default: return WM_ICON_MINIMIZE;
     }
 }
 
@@ -161,16 +152,12 @@ static void paint_frame(unsigned id, unsigned y, unsigned left, unsigned right, 
         if (control) {
             unsigned fill = control == 'X' || control == '?' ? CLOSE : BUTTON;
             line[x] = (struct wm_cell){control_icon(control), LABEL + 16 * fill, WM_FRAME_ICON};
-        } else if (!keyboard_only && layout == CUSTOM && b.w >= 32 && x + 15 >= b.w && x + 13 <= b.w) {
-            unsigned gain = w->muted ? 0 : w->gain;
-            unsigned divisor = x + 15 == b.w ? 100 : x + 14 == b.w ? 10 : 1;
-            line[x] = (struct wm_cell){'0' + gain / divisor % 10, LABEL + 16 * HEADER, 0};
         } else if (b.w >= 7 && x == 1) {
             line[x] = (struct wm_cell){WM_ICON_ACTIVE, EDGE + 16 * BADGE, WM_FRAME_ICON};
         } else if (b.w >= 7 && x > 1 && x < 6) {
             line[x] = (struct wm_cell){label[x], LABEL + 16 * BADGE, 0};
         } else if (x >= 7 && x < 19 && title[x - 7] &&
-                   (layout != CUSTOM || x + (b.w >= 24 ? 12 : 6) < b.w)) {
+                   (layout != CUSTOM || x + 6 < b.w)) {
             line[x] = (struct wm_cell){title[x - 7], LABEL + 16 * HEADER, 0};
         }
     }
@@ -1360,7 +1347,6 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
             w->initial = i ? wm_text_window(i & 1 ? cols / 2 : 0, i & 2 ? rows / 2 : 0,
                                             cols / 2, rows / 2, 0) : wm_primary();
             w->scale = 1;
-            w->gain=100;
             w->pointer = 0xcc01;
             w->fg = 15;
             w->border = 11;
@@ -1426,7 +1412,7 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
     if (op == Q9D_SESSION) {
         struct q9a_session *session=(void *)a;
         if (!session) return -225;
-        session->volume=w->muted?0:w->gain;
+        session->volume = 100;
         if (w->closing && w->closing==session->pid && w->generation==session->generation && b && session->pid>1) {
             session->signal=Q9A_S_QUIT;
             w->closing=0;
@@ -1465,7 +1451,6 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
         w->initial=initial;
         w->box=box;
         w->hidden=w->ended=w->detached=1;
-        w->gain=100;
         reset_palette(w);
         while(units>WM_BASE && windows[units-1].detached) units--;
         if (return_columns && !focus) {

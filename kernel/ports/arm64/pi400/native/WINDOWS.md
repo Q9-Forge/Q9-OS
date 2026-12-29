@@ -338,8 +338,8 @@ window containing the hotspot. Three-byte boot reports have no wheel.
 Alt-Tab and Shift-Alt-Tab display the switcher and cycle through windows.
 A filled title bar and thin outline identify each bordered pane. The active
 pane uses its configured accent color. An explicit title takes priority over
-the foreground program name. In custom layouts, title buttons appear at 14 columns and sound controls
-at 24 columns. The volume number appears at 32 columns.
+the foreground program name. In custom layouts, title buttons appear at
+14 columns. Use the `volume` command to adjust the master sound level.
 
 - Click `_` to minimize, then click its numbered task at the bottom to
   restore. At least one window stays visible.
@@ -348,7 +348,6 @@ at 24 columns. The volume number appears at 32 columns.
   closes when its last path and explicit attachment are released.
   The primary console has no close button. Output redirection alone does
   not give the terminal control over a process.
-- Click `-` or `+` for 10% volume steps and `V` to mute or `M` to unmute.
 
 Startup loads CC 01 for the arrow, CC 02 and 05 for diagonals, CC 03
 for horizontal resizing and CC 04 for vertical resizing. WINMAN centers

@@ -225,10 +225,6 @@ static void title_control(unsigned id, unsigned cmd)
     } else if (cmd=='X' && id) {
         if (w->owner>1) w->closing=w->owner;
         else escape(id,27,0x24);
-    } else if (cmd=='V' || cmd=='M') w->muted=!w->muted;
-    else if (cmd=='-' || cmd=='+') {
-        w->gain=clamp_position((int)w->gain+(cmd=='+'?10:-10),100);
-        w->muted=0;
     }
     if (shown(id)) damage(w->box.x,w->box.y,w->box.w,1);
 }

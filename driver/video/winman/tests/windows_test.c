@@ -313,12 +313,12 @@ static void desktop_test(void)
         drag=WM_COUNT;
         assert(!memcmp(&w->box,&b,sizeof b));
     }
-    title_control(1,'-');
-    assert(!q9a_driver_dispatch(0,Q9D_SESSION,(uintptr_t)&info,1) && info.volume==90);
-    title_control(1,'V');
-    assert(!q9a_driver_dispatch(0,Q9D_SESSION,(uintptr_t)&info,1) && !info.volume);
-    title_control(1,'M');
-    assert(!q9a_driver_dispatch(0,Q9D_SESSION,(uintptr_t)&info,1) && info.volume==90);
+    for (unsigned right = 7; right <= 15; right += 2) {
+        assert(!button(1, b.w - right));
+        unsigned x = offset_x + (b.x + b.w - right) * cell_width;
+        assert(pixels[title_y][x] == 0x263f54);
+    }
+    assert(!q9a_driver_dispatch(0,Q9D_SESSION,(uintptr_t)&info,1) && info.volume==100);
     title_control(1,'_');
     assert(!shown(1) && focus!=1 && task_at(0)==1);
     select_window(task_at(0));
@@ -343,7 +343,7 @@ static void desktop_test(void)
     memcpy(incremental, pixels, sizeof pixels);
     redraw();
     assert(!memcmp(incremental, pixels, sizeof pixels));
-    puts("PASS eight resize directions, maximize, taskbar, switcher, title, volume and close");
+    puts("PASS eight resize directions, maximize, taskbar, switcher, title and close");
 }
 static void pointer_test(void)
 {
