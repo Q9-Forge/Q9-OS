@@ -21,7 +21,8 @@ struct wm_raster {
     unsigned x0, y0, x1, y1;
 };
 struct wm_cell {
-    uint8_t glyph, attr, style;
+    uint16_t glyph; /* font slot, see unicode.h above 255 */
+    uint8_t attr, style;
 };
 /* The cursor image is borrowed for a synchronous call. Coordinates are
  * pixels relative to the grid. A null image hides the pointer. */

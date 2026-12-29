@@ -176,7 +176,7 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
                 for font in (root/'driver/video/winman/fonts').glob('*.fnt'):
                     assert actual['sys/fonts/'+font.name]==font.read_bytes()
                     group = {'console':'c8', 'jet':'c9', 'plex':'ca', 'vt323':'cb'}[font.stem]
-                    assert len(font.read_bytes()) == 81953
+                    assert len(font.read_bytes()) == 126439
                     assert actual['scripts/f'+font.stem] == (
                         f'merge /dd/SYS/FONTS/{font.name}\rdisplay 1b 3a {group} 00\r').encode()
                 arrow=actual['sys/cursors/arrow.cur']

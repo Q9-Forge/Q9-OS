@@ -47,10 +47,12 @@ static int transfer_rect(struct window *w, struct surface *g, unsigned key, stru
                 struct wm_cell *c = &w->text[y][x];
                 if (get) {
                     *p++ = c->glyph;
+                    *p++ = c->glyph >> 8;
                     *p++ = c->attr;
                     *p++ = c->style;
                 } else {
-                    c->glyph = *p++;
+                    c->glyph = p[0] | p[1] << 8;
+                    p += 2;
                     c->attr = *p++;
                     c->style = *p++;
                 }
@@ -134,6 +136,7 @@ static void area_command(unsigned id, unsigned code, const uint8_t *a)
             kill_buffer(o->key);
         }
         w->area = o->area;
+        w->pending = w->top = w->bottom = 0;
         w->col = o->col;
         w->row = o->row;
         w->fg = o->fg;
@@ -188,6 +191,7 @@ static void area_command(unsigned id, unsigned code, const uint8_t *a)
         w->style = w->reverse = 0;
     }
     w->area = r;
+    w->pending = w->top = w->bottom = 0;
     w->text_x = w->col = w->row = 0;
     w->pen_x = w->pen_y = 0;
     if (g) {

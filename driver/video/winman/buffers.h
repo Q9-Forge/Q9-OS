@@ -1,3 +1,4 @@
+#include "unicode.h"
 /* One arena allocation per GP buffer, including the descriptor. The index
  * has one head per protocol group, with buffers ordered by number. */
 static uint64_t gp_used;
@@ -153,7 +154,7 @@ static void begin_load(unsigned id, const uint8_t *a, int extended)
         if ((w != 6 && w != 8) || h != 8 || (n != 1024 && n != 2048))
             return;
     } else if (a[2] != 0x85 || !((w == 8 && h == 16) || ((w == 12 || w == 24) && h == 32)) ||
-               (n != 95 * h * (w / 4) && n != 256 * h * (w / 4)))
+               (n != 95 * h * (w / 4) && n != WM_SLOTS * h * (w / 4) && n != WM_GLYPHS * h * (w / 4)))
         return;
     /* Reuse a reserved but empty buffer. Stage replacements separately. */
     struct buffer *b = old && !old->format ? old : reserve(key, old ? old->capacity : n);
