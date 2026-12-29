@@ -751,6 +751,24 @@ static void widescreen_test(void)
     puts("PASS 1080p grid and native-resolution console glyphs");
 }
 
+static void uhd_text_test(void)
+{
+    static uint32_t uhd[2160][3848];
+    q9_fb_init(&screen,&uhd[0][0],3840,2160,3848,2160,NULL,NULL);
+    grid_cols = grid_rows = 0;
+    assert(grid(80) == (80 | (24 << 16)));
+    assert(cell_width == 48 && cell_height == 90);
+    const uint8_t glyph = 3;
+    const uint32_t fg[16] = {0xffffff}, bg[16] = {0};
+    struct wm_cell cell = {0};
+    struct wm_span span = {0, 0, 1, &cell, fg, {&glyph, 2, 1, 0x85, 1, 1}, bg, 0, {0}};
+    assert(!blit(&span));
+    assert(uhd[45][0] == 0xffffff && uhd[45][47] == 0);
+    assert(uhd[45][23] > uhd[45][24] && uhd[45][23] < 0xffffff && uhd[45][24] > 0);
+    assert(uhd[45][48] == 0);
+    puts("PASS 4K glyph smoothing stays within the cell");
+}
+
 int main(int argc, char **argv)
 {
     check_defaults();
@@ -983,6 +1001,7 @@ int main(int argc, char **argv)
         for (unsigned x = 1024; x < 1032; x++)
             assert(pixels[y][x] == 0x5a5a5a5a);
     widescreen_test();
+    uhd_text_test();
     assert(!q9a_driver_dispatch(0, Q9D_STOP, 0, 0) && !gp_live && !gp_used);
     puts("PASS Pi windows: geometry, keyboard routing, palette, controls, overlap, scroll and pitch");
 }

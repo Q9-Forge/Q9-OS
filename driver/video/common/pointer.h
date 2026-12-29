@@ -14,6 +14,8 @@ static uint32_t pointer_color(unsigned ink, uint32_t under)
 }
 static void pointer_pixels(int show)
 {
+    if (show)
+        framebuffer_read_barrier();
     for (unsigned y = 0; y < overlay.height && overlay.y + y < screen.height; y++) {
         volatile uint32_t *dst = screen.pixels + (overlay.y + y) * screen.pitch + overlay.x;
         for (unsigned x = 0; x < overlay.width && overlay.x + x < screen.width; x++) {
@@ -50,6 +52,7 @@ static int set_pointer(const struct wm_pointer *p)
      * Reuse saved background at overlaps, including for inverted pixels. */
     static uint32_t next_under[1024];
     unsigned left = offset_x + p->x, top = offset_y + p->y;
+    framebuffer_read_barrier();
     for (unsigned y = top; y < top + p->height && y < screen.height; ++y) {
         volatile uint32_t *row = screen.pixels + y * screen.pitch;
         for (unsigned x = left; x < left + p->width && x < screen.width; ++x) {

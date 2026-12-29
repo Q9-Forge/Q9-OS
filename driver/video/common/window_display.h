@@ -8,6 +8,13 @@ struct drawn {
 };
 static struct drawn shadow[WM_ROWS][WM_COLS];
 static unsigned grid_cols, grid_rows, cell_width, cell_height, offset_x, offset_y;
+static inline void framebuffer_read_barrier(void)
+{
+#if defined(__x86_64__)
+    if (screen.width >= 3840)
+        __asm__ volatile("mfence" ::: "memory");
+#endif
+}
 #include "pointer.h"
 static int64_t grid(unsigned columns)
 {
@@ -141,6 +148,42 @@ static struct drawn drawn_cell(const struct wm_span *s, struct wm_cell cell)
                          cell.glyph, cell.style, (cell.style & WM_CURSOR) ? s->cursor : 0};
 }
 
+/* Map a destination pixel center to a source sample in quarter pixels. */
+static unsigned glyph_coordinate(unsigned pixel, unsigned source, unsigned destination)
+{
+    unsigned coordinate = (2 * pixel + 1) * (2 * source) / destination;
+    unsigned last = 4 * (source - 1);
+    return coordinate < 2 ? 0 : coordinate - 2 > last ? last : coordinate - 2;
+}
+
+static unsigned glyph_alpha(uint64_t upper, uint64_t lower, unsigned x, unsigned y_weight)
+{
+    unsigned shift = 2 * (x >> 2), wx = x & 3;
+    upper >>= shift;
+    lower >>= shift;
+    unsigned a = (upper & 3) * (4 - wx) + ((upper >> 2) & 3) * wx;
+    unsigned b = (lower & 3) * (4 - wx) + ((lower >> 2) & 3) * wx;
+    return a * (4 - y_weight) + b * y_weight;
+}
+
+static uint32_t blend_glyph(uint32_t fg, uint32_t bg, unsigned alpha)
+{
+    uint32_t result = 0;
+    for (unsigned shift = 0; shift < 24; shift += 8) {
+        unsigned a = (fg >> shift) & 255, b = (bg >> shift) & 255;
+        result |= ((a * alpha + b * (48 - alpha) + 24) / 48) << shift;
+    }
+    return result;
+}
+
+enum { WM_UPSCALE_LIMIT = 128 };
+
+static int smooth_glyph(unsigned style, unsigned width, unsigned height)
+{
+    return screen.width >= 3840 && !(style & WM_FRAME) && cell_width <= WM_UPSCALE_LIMIT &&
+           cell_width > width && cell_height > height;
+}
+
 static void blit_clipped(const struct wm_span *s)
 {
     struct wm_clip c = s->clip;
@@ -152,6 +195,9 @@ static void blit_clipped(const struct wm_span *s)
     if (first >= bottom)
         return;
     invalidate_cells((struct wm_clip){c.x, first, c.w, bottom - first, 0, 0});
+    uint8_t samples[WM_UPSCALE_LIMIT];
+    uint32_t ramp[49], ramp_fg = 0, ramp_bg = UINT32_MAX;
+    unsigned sample_width = 0;
     for (unsigned n = 0; n < s->count; n++) {
         unsigned origin = (s->x + n) * cell_width + c.dx;
         unsigned left = origin > c.x ? origin : c.x;
@@ -169,8 +215,15 @@ static void blit_clipped(const struct wm_span *s)
             h = 16;
         }
         uint32_t colors[] = {drawn.bg, shade(drawn.fg, drawn.bg), shade(drawn.bg, drawn.fg), drawn.fg};
+        int smooth = smooth_glyph(cell.style, w, h);
+        if (smooth && sample_width != w) {
+            for (unsigned x = 0; x < cell_width; ++x)
+                samples[x] = glyph_coordinate(x, w, cell_width);
+            sample_width = w;
+        }
         for (unsigned y = first; y < bottom; ++y) {
-            unsigned source_y = ((y - top + 1) * h - 1) / cell_height;
+            unsigned sample_y = smooth ? glyph_coordinate(y - top, h, cell_height) : 0;
+            unsigned source_y = smooth ? sample_y >> 2 : ((y - top + 1) * h - 1) / cell_height;
             uint64_t bits = coverage(drawn, source_y, w, h, &s->font);
             if (cell.style & WM_FRAME_CHROME) {
                 unsigned frame_y = ((y - top + 1) * 16 - 1) / cell_height;
@@ -180,17 +233,34 @@ static void blit_clipped(const struct wm_span *s)
             }
             volatile uint32_t *out = screen.pixels + (offset_y + y) * screen.pitch + offset_x;
             unsigned local = left - origin;
-            if (w == cell_width) {
+            if (smooth) {
+                unsigned weight = sample_y & 3;
+                uint64_t lower = weight ? coverage(drawn, source_y + 1, w, h, &s->font) : bits;
+                if (bits || lower) {
+                    if (ramp_fg != drawn.fg || ramp_bg != colors[0]) {
+                        ramp_fg = drawn.fg;
+                        ramp_bg = colors[0];
+                        for (unsigned a = 0; a <= 48; ++a)
+                            ramp[a] = blend_glyph(ramp_fg, ramp_bg, a);
+                    }
+                    for (unsigned x = left; x < right; ++x)
+                        out[x] = ramp[glyph_alpha(bits, lower, samples[x - origin], weight)];
+                } else {
+                    for (unsigned x = left; x < right; ++x) out[x] = colors[0];
+                }
+            } else if (!bits) {
+                for (unsigned x = left; x < right; ++x) out[x] = colors[0];
+            } else if (w == cell_width) {
                 bits >>= 2 * local;
                 for (unsigned x = left; x < right; ++x, bits >>= 2)
                     out[x] = colors[bits & 3];
             } else {
                 unsigned sx = ((local + 1) * w - 1) / cell_width;
-                for (unsigned x = left; x < right; ++x) {
-                    while (local >= (sx + 1) * cell_width / w)
-                        ++sx;
-                    out[x] = colors[(bits >> (2 * sx)) & 3];
-                    ++local;
+                for (unsigned x = left; x < right; ++sx) {
+                    unsigned end = origin + (sx + 1) * cell_width / w;
+                    if (end > right) end = right;
+                    uint32_t color = colors[(bits >> (2 * sx)) & 3];
+                    while (x < end) out[x++] = color;
                 }
             }
             /* Outline edges are one physical pixel at every font scale. */
@@ -240,6 +310,17 @@ static int blit_cells(const struct wm_span *s)
         if (c.style & WM_FRAME) {
             w = 8;
             h = 16;
+        }
+        if (smooth_glyph(c.style, w, h)) {
+            struct wm_span one = *s;
+            one.x += n;
+            one.count = 1;
+            one.cells += n;
+            one.clip = (struct wm_clip){one.x * cell_width, one.y * cell_height,
+                                        cell_width, cell_height, 0, 0};
+            blit_clipped(&one);
+            *old = next;
+            continue;
         }
         uint32_t colors[4] = {next.bg, shade(next.fg, next.bg), shade(next.bg, next.fg), next.fg};
         for (unsigned y = 0; y < h; y++) {
@@ -300,7 +381,25 @@ static void raster_labels(const struct wm_raster *s, unsigned vx, unsigned vy, u
         if (left >= right || top >= bottom) continue;
         unsigned w = x1 - x0, h = y1 - y0;
         uint32_t fg = pixel_color(s->palette[label.color]);
+        uint8_t samples[WM_UPSCALE_LIMIT];
+        int smooth = screen.width >= 3840 && w <= WM_UPSCALE_LIMIT && w > fw && h > fh;
+        if (smooth)
+            for (unsigned x = left; x < right; ++x)
+                samples[x - left] = glyph_coordinate(x - x0, fw, w);
         for (unsigned y = top; y < bottom; ++y) {
+            if (smooth) {
+                unsigned sample_y = glyph_coordinate(y - y0, fh, h);
+                unsigned weight = sample_y & 3;
+                uint64_t upper = glyph_row(label.glyph, sample_y >> 2, fw, &font);
+                uint64_t lower = weight ? glyph_row(label.glyph, (sample_y >> 2) + 1, fw, &font) : upper;
+                if (!(upper | lower)) continue;
+                volatile uint32_t *out = screen.pixels + (offset_y + y) * screen.pitch + offset_x;
+                for (unsigned x = left; x < right; ++x) {
+                    unsigned alpha = glyph_alpha(upper, lower, samples[x - left], weight);
+                    if (alpha) out[x] = alpha == 48 ? fg : blend_glyph(fg, out[x], alpha);
+                }
+                continue;
+            }
             unsigned dy = 4 * (y - y0);
             uint64_t upper = glyph_row(label.glyph, (dy + 1) * fh / (4 * h), fw, &font);
             uint64_t lower = glyph_row(label.glyph, (dy + 3) * fh / (4 * h), fw, &font);
@@ -397,9 +496,11 @@ static int raster_cells_span(const struct wm_raster *s)
         }
         for (unsigned x = right; x < end; ++x) dst[x] = 0;
     }
-    if (s->label_count)
+    if (s->label_count) {
+        framebuffer_read_barrier();
         raster_labels(s, origin_x + ox, origin_y + oy, vw, vh,
                       (struct wm_clip){origin_x + first, origin_y + top, end - first, bottom - top, 0, 0});
+    }
     return 0;
 }
 
