@@ -591,6 +591,16 @@ static void place(struct window *w, struct rect box)
     if (w->col >= width(w))
         w->col = width(w) - 1;
 }
+static int display_cell_pixels(void)
+{
+    int64_t size = q9a_driver_call(&devices.output, Q9D_VIEWPORT, 0, 0);
+    if (size <= 0 || !(size & 65535) || !(size >> 16))
+        return 0;
+    cw = size & 65535;
+    ch = size >> 16;
+    return 1;
+}
+
 static void arrange(unsigned mode)
 {
     if (mode != CUSTOM) return_columns=0;
@@ -601,6 +611,7 @@ static void arrange(unsigned mode)
         q9a_driver_call(&devices.output, Q9D_GRID, 0, 0);
         cols = native_cols;
         rows = native_rows;
+        display_cell_pixels();
     }
     if (mode == FULL && layout != FULL) {
         previous = layout;
@@ -611,11 +622,6 @@ static void arrange(unsigned mode)
         }
     }
     if (layout == FULL && mode == CUSTOM) {
-        int64_t size = q9a_driver_call(&devices.output, Q9D_VIEWPORT, 0, 0);
-        if (size > 0) {
-            cw = size & 65535;
-            ch = size >> 16;
-        }
         for (unsigned i = 0; i < WM_COUNT; i++) {
             windows[i].box = saved[i];
             windows[i].pixel_remainder = saved_remainder[i];
@@ -730,6 +736,7 @@ static void screen_mode(unsigned columns)
         return;
     cols = size & 65535;
     rows = size >> 16;
+    display_cell_pixels();
     arrange(FULL);
 }
 /* Device defaults survive DWEnd, like CoWin IT.VAL/IT.STY. SCF owns

@@ -17,13 +17,19 @@ def select_font(name, group):
 
 
 def font_group(font):
-    """Require a complete family of three GPLoad records and no selection code."""
+    """Validate a legacy or widescreen font family with no selection commands."""
     data = font.read_bytes()
     group = data[2] if len(data) >= 3 else 0
     pos = 0
-    for slot, (width, height) in enumerate(((8, 16), (12, 32), (24, 32)), 1):
-        size = 256 * height * (width // 4)
-        header = struct.pack('>5B3H', 27, 0x2b, group, slot, 0x85, width, height, size)
+    sizes = ((8, 16), (12, 32), (24, 32), (15, 22), (24, 45))
+    for slot, (width, height) in enumerate(sizes, 1):
+        if slot == 4 and pos == len(data):
+            break
+        size = 256 * height * ((width + 3) // 4)
+        if size > 65535:
+            header = struct.pack('>5B2HI', 27, 0x6e, group, slot, 0x85, width, height, size)
+        else:
+            header = struct.pack('>5B3H', 27, 0x2b, group, slot, 0x85, width, height, size)
         if not group or not data.startswith(header, pos):
             raise ValueError('Invalid GPLoad header in ' + font.name)
         pos += len(header) + size

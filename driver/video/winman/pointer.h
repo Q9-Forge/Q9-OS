@@ -55,11 +55,8 @@ static int pointer_grid(void)
 {
     if (pointer_cols == cols && pointer_rows == rows)
         return 1;
-    int64_t size = q9a_driver_call(&devices.output, Q9D_VIEWPORT, 0, 0);
-    if (size <= 0 || !(size & 65535) || !(size >> 16))
+    if (!display_cell_pixels())
         return 0;
-    cw = size & 65535;
-    ch = size >> 16;
     pointer_cols = cols;
     pointer_rows = rows;
     mouse.x = clamp_position(mouse.x, cols * cw - 1);

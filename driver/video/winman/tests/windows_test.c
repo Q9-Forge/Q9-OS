@@ -133,7 +133,9 @@ static void check_native_font(unsigned columns, unsigned width, unsigned height)
     const uint32_t palette[16] = {0x0000ff, 0xff0000};
     const uint32_t shades[] = {0x0000ff, 0x5500aa, 0xaa0055, 0xff0000};
     struct wm_cell cell = {' ', 1, 0};
-    struct wm_font_view font = font_view(width == 8 ? 0xc801 : width == 12 ? 0xc802 : 0xc803);
+    unsigned slot = height == 22 ? 4 : height == 45 ? 5 : width == 8 ? 1 : width == 12 ? 2 : 3;
+    assert(display_cell_pixels());
+    struct wm_font_view font = font_view(0xc800 + slot);
     assert(font.width == width && font.height == height && font.format == 0x85);
     struct wm_span span = {0, 0, 1, &cell, palette, font, palette, 0, {0}};
     assert(font.glyphs == 256);
@@ -142,10 +144,12 @@ static void check_native_font(unsigned columns, unsigned width, unsigned height)
         assert(!blit(&span));
         for (unsigned y = 0; y < height; ++y) {
             uint64_t row = 0;
-            for (unsigned j = 0; j < width / 4; j++)
-                row |= (uint64_t)font.bytes[(i * height + y) * (width / 4) + j] << (8 * j);
+            unsigned stride = (width + 3) / 4;
+            for (unsigned j = 0; j < stride; j++)
+                row |= (uint64_t)font.bytes[(i * height + y) * stride + j] << (8 * j);
             for (unsigned x = 0; x < width; ++x)
-                assert(pixels[offset_y + y][offset_x + x] == shades[(row >> (2 * x)) & 3]);
+                assert(screen.pixels[(offset_y + y) * screen.pitch + offset_x + x] ==
+                       shades[(row >> (2 * x)) & 3]);
         }
     }
     for (unsigned i=0; i<256; ++i) {
@@ -155,10 +159,10 @@ static void check_native_font(unsigned columns, unsigned width, unsigned height)
     }
     cell.style = WM_UNDERLINE;
     assert(!blit(&span));
-    assert(pixels[offset_y + height - 1][offset_x + width - 1] == palette[1]);
+    assert(screen.pixels[(offset_y + height - 1) * screen.pitch + offset_x + width - 1] == palette[1]);
     cell.style |= WM_CURSOR;
     assert(!blit(&span));
-    assert(pixels[offset_y + height - 1][offset_x + width - 1] == palette[0]);
+    assert(screen.pixels[(offset_y + height - 1) * screen.pitch + offset_x + width - 1] == palette[0]);
     cell.glyph = ' ';
     cell.style = WM_CURSOR;
     const unsigned shapes[] = {0xb0, 0xb1, 0xf0};
@@ -170,7 +174,7 @@ static void check_native_font(unsigned columns, unsigned width, unsigned height)
                 unsigned row=y*8/height, col=x*8/width;
                 unsigned on = i==2 ? (row==1 || row==3 || row==5) && col<7 :
                                     (col+i*row)%2 == 0;
-                assert(pixels[offset_y+y][offset_x+x] == palette[on]);
+                assert(screen.pixels[(offset_y + y) * screen.pitch + offset_x + x] == palette[on]);
             }
     }
     span.cursor = 'A'+1;
@@ -179,7 +183,7 @@ static void check_native_font(unsigned columns, unsigned width, unsigned height)
     assert(!blit(&span));
     for (unsigned y=0; y<height; ++y)
         for (unsigned x=0; x<width; ++x)
-            assert(pixels[offset_y+y][offset_x+x] == palette[0]);
+            assert(screen.pixels[(offset_y + y) * screen.pitch + offset_x + x] == palette[0]);
     uint8_t custom[2048] = {0};
     custom[0xb1*8] = 0x40;
     struct wm_font_view face = {custom,8,8,5,1,256};
@@ -189,7 +193,7 @@ static void check_native_font(unsigned columns, unsigned width, unsigned height)
     assert(coverage(cursor,0,8,8,&face)==0);
     /* A legacy native font starts at space. Never index past its last row. */
     struct wm_font_view legacy = font;
-    legacy.bytes += 32*height*(width/4);
+    legacy.bytes += 32 * height * ((width + 3) / 4);
     legacy.glyphs = 95;
     for (unsigned y=0; y<height; ++y) {
         assert(glyph_row('A',y,width,&legacy)==glyph_row('A',y,width,&font));
@@ -703,7 +707,13 @@ static void widescreen_test(void)
     assert(cell_width == 24 && cell_height == 45 && !offset_x && !offset_y);
     assert(grid(40) == (40 | (24 << 16)));
     assert(cell_width == 48 && cell_height == 45 && !offset_x && !offset_y);
-    puts("PASS 1080p placement in native, 80-column and 40-column modes");
+    assert(display_cell_pixels());
+    assert(font_view(0).version == lookup(0xc805)->version);
+    check_native_font(80, 24, 45);
+    assert(font_view(0).version == lookup(0xc805)->version);
+    check_native_font(0, 15, 22);
+    assert(font_view(0).version == lookup(0xc804)->version);
+    puts("PASS 1080p grid and native-resolution console glyphs");
 }
 
 int main(int argc, char **argv)
@@ -737,7 +747,7 @@ int main(int argc, char **argv)
             assert(windows[id].font == (200 + i) << 8);
         }
     }
-    assert(gp_used == 4 * 81920);
+    assert(gp_used == 4 * 173568);
     screen_mode(40);
     for (unsigned id = 0; id < 4; ++id)
         assert(font_view(windows[id].font).version == lookup(((200 + id) << 8) + 3)->version);
@@ -750,7 +760,7 @@ int main(int argc, char **argv)
             kill_buffer((200 + id) << 8);
         }
     }
-    assert(gp_used == 81920);
+    assert(gp_used == 173568);
     screen_mode(80);
     for (unsigned id = 1; id < WM_COUNT; ++id)
         windows[id].hidden = 1; /* Restore the single-shell startup layout. */
@@ -786,7 +796,7 @@ int main(int argc, char **argv)
     send(1, legacy + 1023, 1);
     assert(!pixels[0][offset_x] && pixels[0][offset_x + 11] == 0xffffff);
     SEND(0, "\033\052\011\000");
-    assert(!lookup(0x901) && gp_used == 81920);
+    assert(!lookup(0x901) && gp_used == 173568);
     SEND(0, "\033\072\000\000\014");
     SEND(1, "\033\072\000\000");
     SEND(1, "\033\053\011\001\005\000\010\000\010\000\003\033\015\000");
@@ -921,10 +931,10 @@ int main(int argc, char **argv)
     desktop_test();
     gp_test();
     check_expanded_grid();
-    assert(!q9a_driver_dispatch(0, Q9D_STOP, 0, 0) && !gp_live && !gp_used);
     for (unsigned y = 0; y < 768; y++)
         for (unsigned x = 1024; x < 1032; x++)
             assert(pixels[y][x] == 0x5a5a5a5a);
     widescreen_test();
+    assert(!q9a_driver_dispatch(0, Q9D_STOP, 0, 0) && !gp_live && !gp_used);
     puts("PASS Pi windows: geometry, keyboard routing, palette, controls, overlap, scroll and pitch");
 }

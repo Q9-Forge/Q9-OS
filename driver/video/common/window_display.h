@@ -43,10 +43,11 @@ static uint64_t glyph_row(unsigned glyph, unsigned y, unsigned w, const struct w
     if (font->format == 0x85) {
         unsigned index = font->glyphs == 95 ? glyph - 32u : glyph;
         if (index < font->glyphs) {
-            unsigned stride = w / 4;
+            unsigned stride = (w + 3) / 4;
             const uint8_t *row = font->bytes + (index * font->height + y) * stride;
             for (unsigned i = 0; i < stride; i++)
                 bits |= (uint64_t)row[i] << (8 * i);
+            bits &= (UINT64_C(1) << (2 * w)) - 1;
         }
     } else if (glyph < (font->bytes ? font->glyphs : 128u)) {
         /* Level 2 rows start with the high bit. The boot font starts with the low bit. */

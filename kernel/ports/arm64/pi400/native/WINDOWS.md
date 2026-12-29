@@ -134,8 +134,9 @@ The four grid panes each occupy 64×24 cells including a one-cell border,
 leaving **62×22** for text. The 40×24 and 80×24 modes use the entire text
 area. The Pi video driver requests a 1920×1080 framebuffer, with a 1024×768
 fallback if firmware rejects it. At 1080p the 40- and 80-column modes use
-the full framebuffer. The 128×48 desktop uses 15×22 pixel cells with 12 pixels
-of padding above and below. At 1024×768 the driver uses 24×32, 12×32 and 8×16
+the full framebuffer. At 1080p the 80-column console uses 24×45 glyphs,
+and the 40-column console doubles those glyphs horizontally. The 128×48
+desktop uses native 15×22 glyphs with 12 pixels of padding above and below. At 1024×768 the driver uses 24×32, 12×32 and 8×16
 bitmap fonts at their native sizes for 40, 80 and 128 columns. The first two
 modes leave 32 pixels on each side. Each glyph stores two bits of coverage per pixel so its edges
 blend with the cell background. The fonts are generated offline with `driver/video/winman/fonts/make_console_font.py`.
@@ -298,10 +299,11 @@ their group and buffer number across deletion and reloading.
 - Format 05 supports Level 2 6×8 and 8×8 bitmaps of 128 or 256 characters.
   Each row starts at the most significant bit.
 - Q9 format 85 stores 256 glyphs in byte order, top row first,
-  four pixels per byte starting at the low two bits. Coverage runs from
-  zero (background) to three (foreground). The legacy 95-glyph layout
+  four pixels per byte starting at the low two bits, padding the last byte
+  in rows that are not a multiple of four pixels. Coverage runs from zero
+  (background) to three (foreground). The legacy 95-glyph layout
   starting at ASCII 32 is recognized by length. Each current family uses
-  81,920 bytes of GP data. Codes 32–126 retain the native typeface.
+  173,568 bytes of GP data. Codes 32–126 retain the native typeface.
   Other slots come from the NitrOS-9 WildBits banner font. The console
   interprets bytes below 32 as controls during text output. `05 22 ch`
   accepts every index including 00 and FF. Run
@@ -309,9 +311,10 @@ their group and buffer number across deletion and reloading.
   with NITROS9_ROOT set to refresh the extended glyphs from the pinned tree.
 - Q9 slot 00 follows the grid within a family. Group 00 defaults to C8.
   In each family, buffers 01, 02 and 03
-  hold 8×16, 12×32 and 24×32 respectively. Missing fonts fall back to
-  the built-in monochrome face. Selecting a different size explicitly
-  scales it to the window cells. Graphics text and AGI are independent.
+  hold 8×16, 12×32 and 24×32 respectively. Buffers 04 and 05 hold
+  15×22 and 24×45 glyphs for 1080p. Missing fonts fall back to the built-in
+  monochrome face. Selecting a different size explicitly scales it to the
+  window cells. Graphics text and AGI are independent.
 
 ## USB mouse and Get/Put buffers
 

@@ -2,6 +2,7 @@
 
 Usage: python3 make_console_font.py path/to/font.ttf
        python3 make_console_font.py --refresh-extended
+       python3 make_console_font.py --add-1080p path/to/font.ttf
 Set NITROS9_ROOT to the NitrOS-9 checkout for the extended WildBits glyphs.
 Sources under https://raw.githubusercontent.com/
   adobe-fonts/source-code-pro/release/TTF/SourceCodePro-Medium.ttf
@@ -50,23 +51,43 @@ def ascii_glyph(code, width, height):
         yield sum(min(3, (image.getpixel((x, y)) + 42) // 80) << (2*x) for x in range(width))
 
 
-def build(name, group, refresh):
+legacy_sizes = ((8, 16), (12, 32), (24, 32))
+sizes = legacy_sizes + ((15, 22), (24, 45))
+
+
+def load_header(group, slot, width, height, length):
+    if length > 65535:
+        return struct.pack('>5B2HI', 27, 0x6e, group, slot, 0x85, width, height, length)
+    return struct.pack('>5B3H', 27, 0x2b, group, slot, 0x85, width, height, length)
+
+
+def build(name, group, refresh=False, add_hd=False):
     path = Path(__file__).with_name(name + '.fnt')
-    old = path.read_bytes() if refresh else None
+    old = path.read_bytes() if refresh or add_hd else None
     pos = 0
     out = bytearray()
-    for slot, (width, height) in enumerate(((8, 16), (12, 32), (24, 32)), 1):
-        stride = width // 4
+    for slot, (width, height) in enumerate(sizes, 1):
+        stride = (width + 3) // 4
         size = stride * height
-        header = struct.pack('>5B2H', 27, 0x2b, group, slot, 0x85, width, height)
-        out += header + struct.pack('>H', 256 * size)
-        if refresh:
-            length = struct.unpack_from('>H', old, pos+9)[0]
-            if not old.startswith(header, pos) or length not in (95*size, 256*size):
+        header = load_header(group, slot, width, height, 256 * size)
+        if refresh or (add_hd and slot <= len(legacy_sizes)):
+            length_bytes = 4 if old[pos + 1] == 0x6e else 2
+            length = int.from_bytes(old[pos + 9:pos + 9 + length_bytes], 'big')
+            if length not in (95 * size, 256 * size):
                 raise ValueError(path)
-            pos += 11
-            start = pos + (32*size if length == 256*size else 0)
-            pos += length
+            old_header = load_header(group, slot, width, height, length)
+            if not old.startswith(old_header, pos):
+                raise ValueError(path)
+            start = pos + len(old_header)
+            end = start + length
+            if add_hd:
+                out += old[pos:end]
+                pos = end
+                continue
+            if length == 256 * size:
+                start += 32 * size
+            pos = end
+        out += header
         for code, glyph in enumerate(banner):
             if 32 <= code <= 126:
                 if refresh:
@@ -89,8 +110,9 @@ if sys.argv[1:] == ['--refresh-extended']:
     for name, group, _, _ in faces.values():
         build(name, group, True)
 else:
-    path = Path(sys.argv[1])
+    path = Path(sys.argv[-1])
+    add_hd = sys.argv[1] == '--add-1080p'
     name, group, cell, baseline = faces[sha256(path.read_bytes()).hexdigest()]
     font = ImageFont.truetype(str(path), 120)
     advance = round(font.getlength('M'))
-    build(name, group, False)
+    build(name, group, add_hd=add_hd)
