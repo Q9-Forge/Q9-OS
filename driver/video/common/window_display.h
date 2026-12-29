@@ -24,8 +24,9 @@ static int64_t grid(unsigned columns)
     overlay.width = 0; /* The entire backing surface is cleared below. */
     grid_cols = w;
     grid_rows = h;
-    cell_width = columns ? (screen.width / 80) * 80 / w : 8;
-    cell_height = columns ? screen.height / h : 16;
+    /* Preserve the native grid on large framebuffers and scale glyphs to fit it. */
+    cell_width = columns ? (screen.width / 80) * 80 / w : screen.width / w;
+    cell_height = screen.height / h;
     offset_x = (screen.width - w * cell_width) / 2;
     offset_y = (screen.height - h * cell_height) / 2;
     for (unsigned y = 0; y < screen.height; y++)
@@ -244,14 +245,16 @@ static int raster_cells_span(const struct wm_raster *s)
 {
     if (!s || !s->pixels || !s->palette || !s->w || !s->h || s->x >= grid_cols || s->y >= grid_rows ||
         s->w > grid_cols - s->x || s->h > grid_rows - s->y || s->row >= s->h || s->left >= s->w ||
-        s->count > s->w - s->left)
+        s->count > s->w - s->left || s->trim_right >= cell_width || s->trim_bottom >= cell_height)
         return -1;
-    unsigned bw = s->w * cell_width, bh = s->h * cell_height;
+    unsigned bw = s->w * cell_width - s->trim_right, bh = s->h * cell_height - s->trim_bottom;
     unsigned vw, vh;
     wm_fit_canvas(bw, bh, &vw, &vh);
     unsigned ox = (bw - vw) / 2, oy = (bh - vh) / 2;
     unsigned first = s->left * cell_width, end = first + s->count * cell_width;
     unsigned top = s->row * cell_height, bottom = top + cell_height;
+    if (end > bw) end = bw;
+    if (bottom > bh) bottom = bh;
     unsigned origin_x = s->x * cell_width + s->clip.dx;
     unsigned origin_y = s->y * cell_height + s->clip.dy;
     if (s->clip.w) {

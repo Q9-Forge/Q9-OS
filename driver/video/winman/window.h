@@ -23,6 +23,7 @@ struct wm_raster {
     const uint32_t *palette;
     unsigned x0, y0, x1, y1;
     struct wm_clip clip;
+    unsigned trim_right, trim_bottom; /* unused pixels of the last cell in each direction */
 };
 struct wm_cell {
     uint8_t glyph, attr, style;

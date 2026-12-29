@@ -132,13 +132,15 @@ more shells.
 
 The four grid panes each occupy 64×24 cells including a one-cell border,
 leaving **62×22** for text. The 40×24 and 80×24 modes use the entire text
-area. At 1024×768 the Pi video driver uses separate 24×32, 12×32 and 8×16
-bitmap fonts for 40, 80 and 128 columns. The first two modes leave 32 pixels
-on each side. Each glyph stores two bits of coverage per pixel so its edges
+area. The Pi video driver requests a 1920×1080 framebuffer, with a 1024×768
+fallback if firmware rejects it. At 1080p the 40- and 80-column modes use
+the full framebuffer. The 128×48 desktop uses 15×22 pixel cells with 12 pixels
+of padding above and below. At 1024×768 the driver uses 24×32, 12×32 and 8×16
+bitmap fonts at their native sizes for 40, 80 and 128 columns. The first two
+modes leave 32 pixels on each side. Each glyph stores two bits of coverage per pixel so its edges
 blend with the cell background. The fonts are generated offline with `driver/video/winman/fonts/make_console_font.py`.
-The default modes use the glyphs at their native sizes. Switching modes keeps the HDMI signal
-unchanged. Resizing clips existing lines and may scroll the cursor into
-view. It does not reflow text. Programs with wide tables work best maximized.
+Switching column modes keeps the HDMI signal unchanged. Resizing clips
+existing lines and keeps the cursor inside the available text grid. It does not reflow text. Programs with wide tables work best maximized.
 
 ## Keyboard
 
@@ -323,9 +325,10 @@ Plug in a USB HID boot mouse. The pointer appears when the mouse is
 detected. Left-click to focus the top visible pane under the pointer.
 In `wstack` or the Alt-S cascade, drag a title to move the window by pixels.
 The title stays under the original grab point. Text keeps its character grid
-inside the window. Double-click the title to maximize or restore. Drag any corner or edge
-to resize in character steps. Use the top four pixels for the top edge.
-The opposite edge or corner stays put. Graphics scale live. Text outside the visible area is
+inside the window. Double-click the title to maximize or restore. Drag any
+corner or edge to resize by pixels. Use the top four pixels for the top edge.
+The opposite edge or corner stays put, and graphics scale with the moving
+edge. The text viewport reports the number of complete cells. Text outside the visible area is
 clipped and becomes visible again when the window grows. The text cursor
 stays within the visible area. The minimum outer size is 4×3 cells, or
 larger if needed to fit a defined working area. Close nested overlays

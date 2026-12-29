@@ -268,6 +268,45 @@ static void resize_test(void)
     move_mouse(16, -16, 1);
     assert(w->box.w == 18 && w->box.h == 7 && surfaces[1].front[0] == 3);
     assert(w->box.x == x && w->box.y == y && owners[y+6][x+17] == 1);
+    struct rect before = window_pixels(w);
+    move_mouse(3, 5, 1);
+    struct rect after = window_pixels(w);
+    assert(after.x == before.x && after.y == before.y);
+    assert(after.w == before.w + 3 && after.h == before.h + 5);
+    assert(w->box.w == 18 && w->box.h == 7); /* Whole text cells. */
+    unsigned title_control_x = after.x + after.w - 3 * cw;
+    assert(!button_at_pixel(1, after, title_control_x - 1));
+    assert(button_at_pixel(1, after, title_control_x) == 'X');
+    unsigned border_x = offset_x + after.x + after.w - 1;
+    unsigned middle_y = offset_y + after.y + after.h / 2;
+    assert(pixels[middle_y][border_x] == pixel_color(frame_edge(1)));
+
+    /* Check the resized graphics mapping on screen and under the mouse. */
+    for (unsigned yy = 0; yy < WM_HEIGHT; ++yy)
+        for (unsigned xx = 0; xx < WM_WIDTH; ++xx)
+            surfaces[1].back[yy * WM_WIDTH + xx] = 1 + (xx + yy) % 14;
+    dirty_all(&surfaces[1]);
+    present(1);
+    struct rect canvas = canvas_pixels(w);
+    unsigned vw, vh;
+    wm_fit_canvas(canvas.w, canvas.h, &vw, &vh);
+    unsigned px = canvas.x + (canvas.w - vw) / 2 + vw / 3;
+    unsigned py = canvas.y + (canvas.h - vh) / 2 + vh / 4;
+    unsigned sx = (vw / 3) * WM_WIDTH / vw, sy = (vh / 4) * WM_HEIGHT / vh;
+    assert(pixels[offset_y + py][offset_x + px] == defaults[1 + (sx + sy) % 14]);
+    unsigned saved_drag = drag, saved_x = mouse.x, saved_y = mouse.y;
+    drag = WM_COUNT;
+    mouse.x = px;
+    mouse.y = py;
+    struct q9a_canvas_mouse hit = canvas_mouse(1);
+    assert(hit.inside && hit.x == sx && hit.y == sy);
+    mouse.x = saved_x;
+    mouse.y = saved_y;
+    drag = saved_drag;
+    memcpy(incremental, pixels, sizeof pixels);
+    redraw();
+    assert(!memcmp(incremental, pixels, sizeof pixels));
+    move_mouse(-3, -5, 1);
     memcpy(incremental, pixels, sizeof pixels);
     redraw();
     assert(!memcmp(incremental, pixels, sizeof pixels));
@@ -306,6 +345,13 @@ static void desktop_test(void)
         mouse.y=y*ch;
         title_press(1,x*cw,y*ch,3000);
         assert(drag==1 && resizing==edge);
+        struct rect before = window_pixels(w);
+        drag_window(x * cw + 1, y * ch + 1);
+        struct rect after = window_pixels(w);
+        assert(after.x == before.x + !!(edge & LEFT_EDGE));
+        assert(after.y == before.y + !!(edge & TOP_EDGE));
+        assert(after.w == before.w + !!(edge & RIGHT_EDGE) - !!(edge & LEFT_EDGE));
+        assert(after.h == before.h + !!(edge & BOTTOM_EDGE) - !!(edge & TOP_EDGE));
         drag_window((x+1)*cw,(y+1)*ch);
         assert(w->box.w==b.w+(edge&2?1:0)-(edge&1?1:0));
         assert(w->box.h==b.h+(edge&8?1:0)-(edge&4?1:0));
@@ -343,7 +389,7 @@ static void desktop_test(void)
     memcpy(incremental, pixels, sizeof pixels);
     redraw();
     assert(!memcmp(incremental, pixels, sizeof pixels));
-    puts("PASS eight resize directions, maximize, taskbar, switcher, title and close");
+    puts("PASS eight one-pixel resize directions, maximize, taskbar, switcher, title and close");
 }
 static void pointer_test(void)
 {
@@ -412,10 +458,10 @@ static void pointer_test(void)
     SEND(1, "\033\040\000\074\030\020\010\007\000");
     move_mouse(0, 0, 1);
     assert(focus == 1 && drag == 1);
-    struct rect before = pixel_box(windows[1].box, 0, 0);
+    struct rect before = window_pixels(&windows[1]);
     move_mouse(3, 5, 1);
     struct window *moving = &windows[1];
-    assert(moving->dx == 3 && moving->dy == 5);
+    assert(moving->pixel_remainder.x == 3 && moving->pixel_remainder.y == 5);
     assert(target_at(before.x + 2, before.y + 8) != 1);
     assert(target_at(before.x + before.w + 2, before.y + 8) == 1);
 
@@ -440,7 +486,7 @@ static void pointer_test(void)
 
     graphics_mode(1, 0);
     move_mouse(13, 11, 1);
-    assert(moving->box.x == 62 && moving->box.y == 25 && !moving->dx && !moving->dy);
+    assert(moving->box.x == 62 && moving->box.y == 25 && !moving->pixel_remainder.x && !moving->pixel_remainder.y);
     memcpy(incremental, pixels, sizeof pixels);
     redraw();
     assert(!memcmp(incremental, pixels, sizeof pixels));
@@ -457,7 +503,7 @@ static void pointer_test(void)
     assert(pixels[0][offset_x] == defaults[1]);
     static uint8_t surface[WM_WIDTH * WM_HEIGHT];
     static const uint32_t pal[256] = {0x123456};
-    struct wm_raster r = {0,0,80,24,0,0,80,surface,pal,0,0,WM_WIDTH,WM_HEIGHT,{0}};
+    struct wm_raster r = {0,0,80,24,0,0,80,surface,pal,0,0,WM_WIDTH,WM_HEIGHT,{0},0,0};
     move_mouse(60,28,0);
     assert(!raster(&r) && pixels[28][offset_x + 80] == 0xffffff);
     move_mouse(20,0,0);
@@ -604,7 +650,7 @@ static void check_scaled_spans(void)
             for (unsigned left=0; left<width; left+=7) {
                 unsigned count=width-left<7 ? width-left : 7;
                 struct wm_raster part = {0,0,width,height,left,row,count,source,colors,
-                                         0,0,WM_WIDTH,WM_HEIGHT,{0}};
+                                         0,0,WM_WIDTH,WM_HEIGHT,{0},0,0};
                 assert(!raster_cells_span(&part));
             }
         }
@@ -640,6 +686,24 @@ static void check_expanded_grid(void)
     assert(status.focus==focus && status.columns==width(&windows[focus]));
     assert(q9a_driver_dispatch(0,Q9D_STATUS,(uintptr_t)&status,sizeof status-1)<0);
     puts("PASS 24 windows across six contiguous columns and focus query");
+}
+
+static void widescreen_test(void)
+{
+    static uint32_t wide[1080][1928];
+    q9_fb_init(&screen, &wide[0][0], 1920, 1080, 1928, 1080, NULL, NULL);
+    grid_cols = grid_rows = 0;
+    assert(grid(0) == (128 | (48 << 16)));
+    assert(cell_width == 15 && cell_height == 22 && offset_x == 0 && offset_y == 12);
+    const uint32_t colors[16] = {0x123456};
+    struct wm_span edge = {127, 47, 1, blank, colors, {0}, colors, 0, {0}};
+    assert(!blit(&edge));
+    assert(wide[1067][1919] == colors[0] && wide[1068][1919] == 0);
+    assert(grid(80) == (80 | (24 << 16)));
+    assert(cell_width == 24 && cell_height == 45 && !offset_x && !offset_y);
+    assert(grid(40) == (40 | (24 << 16)));
+    assert(cell_width == 48 && cell_height == 45 && !offset_x && !offset_y);
+    puts("PASS 1080p placement in native, 80-column and 40-column modes");
 }
 
 int main(int argc, char **argv)
@@ -861,5 +925,6 @@ int main(int argc, char **argv)
     for (unsigned y = 0; y < 768; y++)
         for (unsigned x = 1024; x < 1032; x++)
             assert(pixels[y][x] == 0x5a5a5a5a);
+    widescreen_test();
     puts("PASS Pi windows: geometry, keyboard routing, palette, controls, overlap, scroll and pitch");
 }
