@@ -239,7 +239,7 @@ if pi400:
     sink=os.environ.get('Q9A_SOUND_DRIVER','sndpi')
     (folder/'snd.mod').write_bytes(build_sound_descriptor(sink))
     programs += [('sndfm',-27),('sndmix',-28),(sink,-29),('snd',-30)]
-    programs += [('vidpi',-11),('usbhost',-12),('usbdev',-13),('sdpi',-14),('fatfm',-15),('maintpi',-16),('winman',-26)]
+    programs += [('vidpi',-11),('usbhost',-12),('usbdev',-13),('sdpi',-14),('fatfm',-15),('maintpi',-16),('winman',-26),('rbf',-49)]
 # A descriptor is constant data, not a callable program or system initializer.
 descriptor_path = Path(os.environ.get('Q9A_TERM_CONFIG', here.parents[2]/'driver/scf/scpl011/desc/term.json'))
 descriptor = json.loads(descriptor_path.read_text())
@@ -284,14 +284,17 @@ programs.append((name,-9))
 # attaches up to Q9A_REMOTE_DEVICES drives; a descriptor with the manager, driver and port of
 # an attached drive is another name for that drive (for example /h1 for the /dd hardware).
 extra_names = []
-for extra_path in [p for p in os.environ.get('Q9A_EXTRA_DEVICES', '').split(os.pathsep) if p]:
+# A Pi 400 also gets the RBF volume /r0 on SD partition 2 (manager rbf); see pi400/native/r0.json.
+default_extra = str(here/'pi400/native/r0.json') if pi400 else ''
+for extra_path in [p for p in os.environ.get('Q9A_EXTRA_DEVICES', default_extra).split(os.pathsep) if p]:
     extra = json.loads(Path(extra_path).read_text())
     name = extra['name']
     built = {n for n, _ in programs}
     if name in built | {'init', 'kernel'}: raise SystemExit(f'duplicate remote descriptor name {name}')
     for needed in (extra['manager'], extra['driver']):
         if needed not in built: raise SystemExit(f'{name}: {needed} is not part of this build')
-    (folder/(name+'.mod')).write_bytes(build_remote_descriptor(extra))
+    # A descriptor with a partition is a local block volume (manager over the shared block driver).
+    (folder/(name+'.mod')).write_bytes(build_block_descriptor(extra) if 'partition' in extra else build_remote_descriptor(extra))
     programs.append((name, -9)); extra_names.append(name)
 from q9build.device_descriptor import build_pipe_descriptor
 pipe_config=json.loads((here.parents[2]/'manager/pipe/pipe_arm64/desc/pipe.json').read_text())
