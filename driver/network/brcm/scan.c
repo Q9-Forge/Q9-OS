@@ -16,7 +16,15 @@ static void remember(struct brcm_scan *s,const uint8_t *p)
         while(i<6 && s->ap[slot].bssid[i]==p[8+i]) i++;
         if(i==6) break;
     }
-    if(slot==BRCM_SCAN_COUNT) { s->overflow=1;return; }
+    int rssi=(int16_t)le16(p+78);
+    if(slot==BRCM_SCAN_COUNT) {
+        /* A crowded band must not hide a nearby access point. */
+        s->overflow=1;
+        slot=0;
+        for(unsigned i=1;i<BRCM_SCAN_COUNT;i++) if(s->ap[i].rssi<s->ap[slot].rssi) slot=i;
+        if(s->ap[slot].rssi>=rssi) return;
+        s->ap[slot]=(struct brcm_ap){0};
+    }
     if(slot==s->count) s->count++;
     struct brcm_ap *a=&s->ap[slot];
     for(unsigned i=0;i<6;i++) a->bssid[i]=p[8+i];
@@ -25,7 +33,7 @@ static void remember(struct brcm_scan *s,const uint8_t *p)
         for(unsigned i=0;i<a->length;i++) a->ssid[i]=p[19+i];
     }
     a->channel=p[72];
-    a->rssi=(int16_t)le16(p+78);
+    a->rssi=rssi;
 }
 
 /* Input starts at the BDC header. Ethernet and event headers are in
@@ -60,14 +68,21 @@ int brcm_scan_event(struct brcm_scan *s,const uint8_t *p,unsigned n)
     return 0;
 }
 
-int brcm_scan_contains(const struct brcm_scan *s,const uint8_t *name,unsigned n)
+const struct brcm_ap *brcm_scan_best(const struct brcm_scan *s,const uint8_t *name,unsigned n)
 {
+    const struct brcm_ap *best=0;
     if(!n || n>32) return 0;
     for(unsigned i=0;i<s->count;i++) {
-        if(s->ap[i].length!=n) continue;
+        const struct brcm_ap *a=&s->ap[i];
+        if(a->length!=n) continue;
         unsigned j=0;
-        while(j<n && name[j]==s->ap[i].ssid[j]) j++;
-        if(j==n) return 1;
+        while(j<n && name[j]==a->ssid[j]) j++;
+        if(j==n && (!best || a->rssi>best->rssi)) best=a;
     }
-    return 0;
+    return best;
+}
+
+int brcm_scan_contains(const struct brcm_scan *s,const uint8_t *name,unsigned n)
+{
+    return brcm_scan_best(s,name,n)!=0;
 }

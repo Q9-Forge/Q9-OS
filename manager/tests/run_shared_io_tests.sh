@@ -65,6 +65,19 @@ subprocess.run([os.getenv('CC','cc'), '-std=c11', '-O1', '-fsanitize=address,und
                 *wpa_sources(wolf), '-o', out+'/test'], check=True)
 PY
     "$out/test"
+    PYTHONPATH=tools python3 - "$Q9_WOLFSSL" "$out" <<'PY'
+import os, subprocess, sys
+from q9build.wolf import wpa_sources
+wolf, out = sys.argv[1:]
+wpa = 'manager/network/wpa2'
+brcm = 'driver/network/brcm'
+subprocess.run([os.getenv('CC','cc'), '-std=c11', '-O1', '-fsanitize=address,undefined',
+                '-fno-sanitize-recover=all', '-DQ9_HOST_WPA', '-DWOLFSSL_USER_SETTINGS',
+                '-Iinclude', '-I'+wpa, '-I'+wolf, 'driver/network/pi400/tests/reconnect_test.c',
+                brcm+'/firmware.c', brcm+'/scan.c', wpa+'/supplicant.c',
+                *wpa_sources(wolf), '-o', out+'/test'], check=True)
+PY
+    "$out/test"
 fi
 check manager/network/tests/native_test.c manager/network/native/path.c manager/network/common/module.c \
     manager/network/common/service.c manager/network/common/route.c manager/network/common/tcp.c \

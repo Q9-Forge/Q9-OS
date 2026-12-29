@@ -3,12 +3,19 @@
 #include "q9errno.h"
 #include "q9wifi_profile.h"
 #include "q9private_line.h"
+#include <string.h>
 #ifdef Q9_HOST_WPA
 #include "supplicant.h"
 #include "../../scf/bcmrng/rng200.h"
 #endif
 static struct q9a_driver_instance transport;
 #ifdef Q9_HOST_WPA
+/* Session keys and network credentials live here, in driver memory only, from
+ * the join until the radio is switched off. */
+static struct q9_wpa session;
+static struct q9_wifi_join network;
+static enum { RECONNECT_IDLE, RECONNECT_SCAN, RECONNECT_JOIN } reconnecting;
+static unsigned attempts;
 static struct q9_sd *clock_host;
 static uint32_t q9_pi_millis(void) { return clock_host->io.millis(clock_host->io.context); }
 #endif
@@ -24,18 +31,28 @@ static int local_key(void)
 {
     return (int)q9a_driver_call(&transport,Q9D_READ,0,0);
 }
-static int join_trial(struct pi400_station *station,void *scratch,uint8_t *profile,int enroll)
+#ifdef Q9_HOST_WPA
+static int new_session(struct pi400_station *station)
+{
+    clock_host=&station->host;
+    q9_clear_private(&session,sizeof session);
+    station->boot.supplicant=&session;
+    return rng200_read((void *)(uintptr_t)0xfe104000,q9_pi_millis,session.snonce,32)?-1:0;
+}
+#endif
+/* Several access points may share one name. Join the strongest. */
+static void choose(struct pi400_station *station,const struct q9_wifi_join *join)
+{
+    const struct brcm_ap *ap=brcm_scan_best(&station->scan,join->ssid,join->ssid_len);
+    for(unsigned i=0;i<sizeof station->boot.target;i++)
+        station->boot.target[i]=ap?ap->bssid[i]:0;
+}
+static int join_trial(struct pi400_station *station,uint8_t *profile,int enroll)
 {
     struct q9_wifi_join join={0};
     int n;
-    (void)scratch;
 #ifdef Q9_HOST_WPA
-    /* The firmware buffer is free after CLM upload. */
-    struct q9_wpa *wpa=scratch;
-    if(rng200_read((void *)(uintptr_t)0xfe104000,q9_pi_millis,wpa->snonce,32)) {
-        say("Wi-Fi: RNG unavailable\r\n");return -1;
-    }
-    station->boot.supplicant=wpa;
+    if(new_session(station)) { say("Wi-Fi: RNG unavailable\r\n");return -1; }
 #endif
     int setup=brcm_prepare_station(&station->boot);
     if(setup) {
@@ -46,8 +63,11 @@ static int join_trial(struct pi400_station *station,void *scratch,uint8_t *profi
         return -1;
     }
     if(profile && !enroll) {
-        if(!q9_profile_unpack(&join,profile,Q9_PROFILE_SIZE) ||
-           !brcm_scan_contains(&station->scan,join.ssid,join.ssid_len)) goto cancel;
+        /* One passive scan can miss a beacon. The join itself decides. */
+        if(!q9_profile_unpack(&join,profile,Q9_PROFILE_SIZE)) goto cancel;
+#ifdef Q9_HOST_WPA
+        network=join;
+#endif
         say("Wi-Fi: using saved profile\r\n");
         goto authenticate;
     }
@@ -68,6 +88,12 @@ static int join_trial(struct pi400_station *station,void *scratch,uint8_t *profi
     join.key_len=n;
 authenticate:
     say("Wi-Fi: joining\r\n");
+    choose(station,&join);
+#ifdef Q9_HOST_WPA
+    uint8_t ssid[sizeof join.ssid];
+    unsigned ssid_len=join.ssid_len;
+    memcpy(ssid,join.ssid,sizeof ssid);
+#endif
     if(profile && !enroll) {
         int rc=brcm_join_begin(&station->boot,&join);
         return rc==BRCM_PENDING ? -Q9_ERR_EAGAIN : rc;
@@ -77,7 +103,14 @@ authenticate:
         return -1;
     }
     say("Wi-Fi: WPA2 authenticated\r\n");
-
+#ifdef Q9_HOST_WPA
+    /* The driver reads this passphrase once. Reconnect with the derived key. */
+    if(station->boot.supplicant) {
+        network=(struct q9_wifi_join){.ssid_len=ssid_len,.key_len=sizeof session.pmk,.binary_pmk=1};
+        memcpy(network.ssid,ssid,sizeof ssid);
+        memcpy(network.key,session.pmk,sizeof session.pmk);
+    }
+#endif
     return 0;
 cancel:
     q9_clear_private(&join,sizeof join);
@@ -87,22 +120,21 @@ cancel:
 /* A privileged scan arms one enrollment or profile join.
  * Keep only the resident keyboard service, never a staging buffer pointer. */
 static int armed;
-#ifdef Q9_HOST_WPA
-static struct q9_wpa profile_state;
-#endif
 static void finish_trial(struct pi400_station *station,const struct q9a_driver_services *services,int stop)
 {
     if(stop) {
+#ifdef Q9_HOST_WPA
+        q9_clear_private(&session,sizeof session);
+        q9_clear_private(&network,sizeof network);
+        reconnecting=RECONNECT_IDLE;
+        station->boot.supplicant=NULL;
+        clock_host=0;
+#endif
         station->boot.joining=station->boot.keyed=station->boot.link=0;
         if(station->ready) (void)q9_pi400_radio_off(services);
         station->ready=0;
     }
     q9_clear_private(&station->scan,sizeof station->scan);
-#ifdef Q9_HOST_WPA
-    q9_clear_private(&profile_state,sizeof profile_state);
-    station->boot.supplicant=NULL;
-    clock_host=0;
-#endif
     transport=(struct q9a_driver_instance){0};
     armed=0;
 }
@@ -123,15 +155,66 @@ int pi400_profile(struct pi400_station *station,const struct q9a_driver_services
     } else {
         if(!armed || station->boot.keyed) return -1;
         armed=0;
-        rc=join_trial(station,&profile_state,profile,enroll);
+        rc=join_trial(station,profile,enroll);
         if(rc==-Q9_ERR_EAGAIN) return rc;
     }
 #else
     (void)profile;(void)enroll;
     int rc=-1;
 #endif
-    finish_trial(station,services,rc!=0);
+    int retry=0;
+#ifdef Q9_HOST_WPA
+    /* A saved network stays the goal while the radio works. */
+    retry=rc && !enroll && network.binary_pmk;
+    if(retry) station->boot.link=station->boot.keyed=0;
+    reconnecting=RECONNECT_IDLE;
+#endif
+    finish_trial(station,services,rc && !retry);
     return rc;
+}
+int pi400_reconnect(struct pi400_station *station,const struct q9a_driver_services *services,int force)
+{
+    (void)services;
+#ifdef Q9_HOST_WPA
+    struct brcm_boot *b=&station->boot;
+    if(!station->ready || station->uploading || station->scanning || armed || !network.binary_pmk) return -1;
+    int rc;
+    switch(reconnecting) {
+    case RECONNECT_IDLE:
+        if(b->joining) return -1; /* the join command owns this attempt */
+        if(b->link && b->keyed && !force) return 0;
+        rc=brcm_leave(b);
+        if(!rc) rc=brcm_scan_begin(b,&station->scan);
+        if(rc) return rc;
+        reconnecting=RECONNECT_SCAN;
+        return -Q9_ERR_EAGAIN;
+    case RECONNECT_SCAN: {
+        rc=brcm_scan_poll(b,&station->scan);
+        if(rc==BRCM_SCAN_PENDING) return -Q9_ERR_EAGAIN;
+        reconnecting=RECONNECT_IDLE;
+        if(rc && rc!=Q9_SD_TIMEOUT) return rc;
+        struct q9_wifi_join join=network;
+        /* Let the firmware pick every other time, should a choice not work. */
+        if(attempts++&1) q9_clear_private(b->target,sizeof b->target);
+        else choose(station,&join);
+        rc=new_session(station);
+        if(!rc) rc=brcm_join_begin(b,&join);
+        q9_clear_private(&join,sizeof join);
+        if(rc!=BRCM_PENDING) return rc?rc:-1;
+        reconnecting=RECONNECT_JOIN;
+        return -Q9_ERR_EAGAIN;
+    }
+    case RECONNECT_JOIN:
+        rc=b->joining?brcm_join_poll(b):-1;
+        if(rc==BRCM_PENDING) return -Q9_ERR_EAGAIN;
+        reconnecting=RECONNECT_IDLE;
+        if(!rc) attempts=0;
+        return rc;
+    }
+#else
+    (void)station;(void)force;
+#endif
+    return -1;
 }
 int pi400_trial(struct pi400_station *station,const struct q9a_driver_services *services,
                 const struct radio_trial *t)
@@ -147,13 +230,12 @@ int pi400_trial(struct pi400_station *station,const struct q9a_driver_services *
     int rc=q9_pi400_wifi_probe(&local,station,&src,0);
     (void)q9a_driver_call(&transport,Q9D_TX_FLUSH,rc!=0,0);
     if(!rc && t->join==2) { armed=1;return 0; }
-    if(!rc && t->join) rc=join_trial(station,t->scratch,NULL,0);
+    if(!rc && t->join) rc=join_trial(station,NULL,0);
     finish_trial(station,services,rc || !t->join);
     return rc;
 }
 
 #include "q9wifi_files.h"
-#include <string.h>
 /* Reuse the normal upload scratch in place. NVRAM expansion needs 32 KiB,
  * so keep regulatory data separate until the firmware consumes it. */
 static uint8_t image[BRCM_43456_SCRATCH],clm[Q9_43456_CLM_SIZE];
@@ -203,7 +285,11 @@ int pi400_stage(struct pi400_station *station,const struct q9a_driver_services *
         q9_pi400_radio_off(services);
         finish_trial(station,services,1);
     }
-    if(!off) { staged=0;armed=0; }
+    if(!off) {
+        /* A new upload ends the background search for the previous network. */
+        if(station->ready) finish_trial(station,services,1);
+        staged=0;armed=0;
+    }
     if(off!=staged) return -1;
     uint8_t *dst=image;
     unsigned end=Q9_43456_FW_SIZE;

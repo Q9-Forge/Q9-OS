@@ -1097,8 +1097,19 @@ q9ssh daemon &
 Automatic mode reads all three firmware files from FATFM, sends ordered
 chunks to the device and uses the same probe, CRC checks, WPA2 handshake
 and DHCP service as the USB-assisted trial. A missing profile or file
-fails without prompting. This is a boot-time join. It does not implement
-background reassociation or WPA2 group rekey.
+fails without prompting. A radio that does not start is tried three times.
+
+After the join the network service keeps the link. Several access points may
+share the network name: the driver scans, joins the strongest one by its
+BSSID and tells the firmware not to roam, because the WPA2 keys belong to one
+access point. The driver answers group key renewals and a repeated third
+handshake message for as long as it is associated. When the link is lost,
+when no DHCP lease arrives, or when a gateway that has answered before stays
+silent for three checks (one every 20 seconds), it scans and joins again.
+Failed attempts are repeated after 2 seconds, then at growing intervals of up
+to 30 seconds. The first join gets the same treatment. The derived key stays
+in driver memory until the radio is switched off. TCP connections do not
+survive a new join. The SSH daemon reopens its listener.
 
 SSH uses TCP 2222 and UDP 2222 for discovery. The daemon shares the Zero's
 wolfSSH service, shell bridge, SFTP transfer code and verified installer.

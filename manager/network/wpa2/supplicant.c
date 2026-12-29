@@ -51,19 +51,23 @@ static int derive(struct q9_wpa *s)
     }
     return 0;
 }
-static int keys(struct q9_wpa *s,const uint8_t *encrypted,unsigned n)
+/* The RSN element must accompany the pairwise exchange. Group updates carry
+ * only the key. */
+static int keys(struct q9_wpa *s,const uint8_t *encrypted,unsigned n,int group)
 {
     if(n<24 || n>sizeof s->plain || n%8) return -1;
     int len=wc_AesKeyUnWrap(s->ptk+16,16,encrypted,n,s->plain,sizeof s->plain,NULL);
     if(len!=(int)n-8) return -1;
-    int found=0,rsn=0;
+    int found=0,rsn=group;
+    uint8_t index=0;
+    const uint8_t *gtk=s->plain;
     for(int at=0;at<len;) {
         const uint8_t *e=s->plain+at;
         if(e[0]==221 && (len-at==1 || !e[1])) break;
         if(len-at<2 || e[1]>len-at-2) return -1;
         if(e[0]==48) {
             /* Require CCMP group, CCMP pairwise and PSK among the AP suites. */
-            if(rsn || e[1]<18 || memcmp(e+2,q9_wpa_rsn+2,6)) return -1;
+            if((rsn && !group) || e[1]<18 || memcmp(e+2,q9_wpa_rsn+2,6)) return -1;
             unsigned off=8,end=2+e[1];
             for(unsigned k=0;k<2;k++) {
                 if(off+2>end) return -1;
@@ -80,22 +84,29 @@ static int keys(struct q9_wpa *s,const uint8_t *encrypted,unsigned n)
         }
         if(e[0]==221 && e[1]==22 && !memcmp(e+2,"\x00\x0f\xac\x01",4)) {
             if(found) return -1;
-            s->gtk_index=e[6]&3;
-            memcpy(s->gtk,e+8,16);found=1;
+            index=e[6]&3;gtk=e+8;found=1;
         }
         at+=2+e[1];
     }
-    return found && rsn?0:-1;
+    if(!found || !rsn) return -1;
+    s->fresh=s->phase!=WPA_COMPLETE || index!=s->gtk_index || memcmp(gtk,s->gtk,16);
+    s->gtk_index=index;
+    memcpy(s->gtk,gtk,16);
+    return 0;
 }
+enum { INFO_M1=0x008a, INFO_M3=0x13ca, INFO_GROUP=0x1382 };
 int q9_wpa_input(struct q9_wpa *s,uint8_t *f,unsigned n)
 {
+    s->fresh=0;
     if(n<113 || memcmp(f,s->sta,6) || memcmp(f+6,s->ap,6) || be(f+12)!=0x888e) return 0;
     uint8_t *p=f+14;
     unsigned size=4+be(p+2),info=be(p+5);
     if((p[0]!=1 && p[0]!=2) || p[1]!=3 || p[4]!=2 || size>n-14 ||
-       size!=99+be(p+97) || be(p+7)!=16) return 0;
-    int first=info==0x008a;
-    if(!first && info!=0x13ca) return 0;
+       size!=99+be(p+97)) return 0;
+    int first=info==INFO_M1,group=info==INFO_GROUP;
+    if(!first && !group && info!=INFO_M3) return 0;
+    /* Access points may leave the key length of a group message at zero. */
+    if(be(p+7)!=16 && !(group && !be(p+7))) return 0;
     int cmp=memcmp(p+9,s->replay,8);
     if(first) {
         if(s->phase==WPA_COMPLETE || (s->phase==WPA_WAIT_M3 &&
@@ -103,21 +114,24 @@ int q9_wpa_input(struct q9_wpa *s,uint8_t *f,unsigned n)
         memcpy(s->anonce,p+17,32);
         if(derive(s)) return -1;
     } else {
-        if(s->phase!=WPA_WAIT_M3 || cmp<=0 || memcmp(p+17,s->anonce,32)) return 0;
+        int joined=s->phase==WPA_COMPLETE;
+        if(cmp<=0) return 0;
+        if(group?!joined:s->phase==WPA_WAIT_M1 || memcmp(p+17,s->anonce,32)) return 0;
         uint8_t received[16],expected[16];
         memcpy(received,p+81,16);memset(p+81,0,16);
         if(mac(s->ptk,16,p,size,expected,16)) return -1;
         volatile unsigned diff=0;
         for(unsigned i=0;i<16;i++) diff|=expected[i]^received[i];
-        if(diff || keys(s,p+99,size-99)) return -1;
-        memcpy(s->rsc,p+65,6);
+        /* Once associated, a bad frame is dropped. It cannot end the session. */
+        if(diff || keys(s,p+99,size-99,group)) return joined?0:-1;
+        if(s->fresh) memcpy(s->rsc,p+65,6);
     }
     memcpy(s->replay,p+9,8);
     uint8_t *out=s->response,*r=out+14;
     memset(out,0,sizeof s->response);
     memcpy(out,s->ap,6);memcpy(out+6,s->sta,6);put(out+12,0x888e);
     r[0]=p[0];r[1]=3;r[4]=2;
-    put(r+5,first?0x10a:0x30a);
+    put(r+5,first?0x10a:group?0x302:0x30a);
     memcpy(r+9,s->replay,8);
     unsigned len=99;
     if(first) {
