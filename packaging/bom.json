@@ -19,7 +19,7 @@
     "zero_graphics": ["display", "window", "gplist"],
     "ssh": ["q9ssh", "ssh", "scp"]
   },
-  "arm64_network_ids": {"wifiprobe": -31, "wifijoin": -32, "ping": -33, "netstat": -34, "dnslookup": -35, "tcpcheck": -39},
+  "arm64_network_ids": {"wifiprobe": -31, "wifijoin": -32, "ping": -33, "netstat": -34, "dnslookup": -35, "tcpcheck": -39, "wifiscan": -42},
   "targets": {
     "pi400": {
       "optional_commands": ["@ssh"],

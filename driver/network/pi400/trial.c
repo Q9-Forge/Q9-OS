@@ -3,6 +3,7 @@
 #include "q9errno.h"
 #include "q9wifi_profile.h"
 #include "q9private_line.h"
+#include "q9wifi_scan.h"
 #include <string.h>
 #ifdef Q9_HOST_WPA
 #include "supplicant.h"
@@ -120,9 +121,15 @@ cancel:
 /* A privileged scan arms one enrollment or profile join.
  * Keep only the resident keyboard service, never a staging buffer pointer. */
 static int armed;
+static struct brcm_scan survey;
+static enum { SURVEY_NONE, SURVEY_RUNNING, SURVEY_DONE } surveying;
+static unsigned survey_next;
 static void finish_trial(struct pi400_station *station,const struct q9a_driver_services *services,int stop)
 {
     if(stop) {
+        station->boot.survey=0;
+        surveying=SURVEY_NONE;
+        q9_clear_private(&survey,sizeof survey);
 #ifdef Q9_HOST_WPA
         q9_clear_private(&session,sizeof session);
         q9_clear_private(&network,sizeof network);
@@ -172,6 +179,78 @@ int pi400_profile(struct pi400_station *station,const struct q9a_driver_services
     finish_trial(station,services,rc && !retry);
     return rc;
 }
+static int survey_active(struct pi400_station *station)
+{
+    return surveying==SURVEY_RUNNING && !survey.complete &&
+           (uint32_t)(station->host.io.millis(station->host.io.context)-survey.started)<BRCM_SURVEY_LIMIT;
+}
+static int survey_expired(struct pi400_station *station)
+{
+    enum { GRACE=1000 };
+    return (uint32_t)(station->host.io.millis(station->host.io.context)-survey.started)>BRCM_SURVEY_LIMIT+GRACE;
+}
+static int radio_joining(const struct pi400_station *station)
+{
+#ifdef Q9_HOST_WPA
+    if(reconnecting!=RECONNECT_IDLE) return 1;
+#endif
+    return station->boot.joining!=0;
+}
+int pi400_survey(struct pi400_station *station)
+{
+    if(station->uploading || station->scanning) return -Q9_ERR_EVBUSY;
+    if(!station->ready) return -Q9_ERR_NOTRDY;
+    /* An abandoned search does not answer a much later question, and the
+     * events of an unfinished one belong to whoever joins now. */
+    if(surveying==SURVEY_RUNNING && (survey_expired(station) || (!survey.complete && radio_joining(station)))) {
+        station->boot.survey=0;
+        surveying=SURVEY_NONE;
+    }
+    if(surveying!=SURVEY_RUNNING) {
+        if(radio_joining(station)) return -Q9_ERR_EVBUSY;
+        surveying=SURVEY_NONE;
+        int rc=brcm_survey_begin(&station->boot,&survey);
+        if(rc) return rc==Q9_SD_RESPONSE?-Q9_ERR_EVBUSY:-Q9_WIFI_SCAN_FAILED; /* refused for now, or a dead bus */
+        surveying=SURVEY_RUNNING;
+        return -Q9_ERR_EAGAIN;
+    }
+    int rc=brcm_survey_poll(&station->boot,&survey);
+    if(rc==BRCM_SCAN_PENDING) return -Q9_ERR_EAGAIN;
+    surveying=SURVEY_NONE;
+    if(rc==Q9_SD_RESPONSE) return -Q9_ERR_EVBUSY;
+    /* Whatever a search that ran out of time has found is still true. */
+    if(rc && (rc!=Q9_SD_TIMEOUT || !survey.count)) return -Q9_WIFI_SCAN_FAILED;
+    for(unsigned i=1;i<survey.count;i++) for(unsigned j=i;j && survey.ap[j].rssi>survey.ap[j-1].rssi;j--) {
+        struct brcm_ap ap=survey.ap[j];
+        survey.ap[j]=survey.ap[j-1];survey.ap[j-1]=ap;
+    }
+    surveying=SURVEY_DONE;
+    survey_next=0;
+    return 0;
+}
+int pi400_survey_page(struct pi400_station *station,struct q9_wifi_scan *page)
+{
+    if(surveying!=SURVEY_DONE) return -Q9_ERR_NOTRDY;
+    memset(page,0,sizeof *page);
+    page->total=survey.count;
+    page->overflow=survey.overflow;
+    while(page->count<Q9_WIFI_PAGE && survey_next<survey.count) {
+        const struct brcm_ap *ap=&survey.ap[survey_next++];
+        struct q9_wifi_network *n=&page->network[page->count++];
+        memcpy(n->bssid,ap->bssid,sizeof n->bssid);
+        memcpy(n->ssid,ap->ssid,sizeof n->ssid);
+        n->length=ap->length;n->channel=ap->channel;n->flags=ap->security;
+        n->rssi=ap->rssi<INT8_MIN?INT8_MIN:ap->rssi>0?0:ap->rssi;
+#ifdef Q9_HOST_WPA
+        const struct brcm_boot *b=&station->boot;
+        if(b->link && b->keyed && b->supplicant && !memcmp(b->supplicant->ap,ap->bssid,sizeof ap->bssid))
+            n->flags|=Q9_WIFI_CURRENT;
+#else
+        (void)station;
+#endif
+    }
+    return 0;
+}
 int pi400_reconnect(struct pi400_station *station,const struct q9a_driver_services *services,int force)
 {
     (void)services;
@@ -183,6 +262,11 @@ int pi400_reconnect(struct pi400_station *station,const struct q9a_driver_servic
     case RECONNECT_IDLE:
         if(b->joining) return -1; /* the join command owns this attempt */
         if(b->link && b->keyed && !force) return 0;
+        /* Let a survey finish. It ends by itself even if its caller is gone. */
+        if(survey_active(station)) {
+            if(!(b->link && b->keyed)) (void)brcm_survey_poll(b,&survey);
+            return -Q9_ERR_EVBUSY;
+        }
         rc=brcm_leave(b);
         if(!rc) rc=brcm_scan_begin(b,&station->scan);
         if(rc) return rc;

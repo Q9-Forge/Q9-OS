@@ -381,6 +381,14 @@ static void station_event(struct brcm_boot *b,const uint8_t *p,unsigned n)
     } else if(type==EVENT_SET_SSID) b->join_status=status;
 }
 
+/* A survey shares the event channel with the association. */
+static void survey_event(struct brcm_boot *b,const uint8_t *p,unsigned n)
+{
+    struct brcm_scan *s=b->survey;
+    if(!s || s->complete || !brcm_scan_event(s,p,n)) return;
+    /* A damaged record is skipped. A refused or aborted search is over. */
+    if(s->status && s->status!=8) s->complete=1;
+}
 static int transaction(struct brcm_boot *b,uint8_t *p,unsigned size,uint32_t cmd,
                        uint8_t **reply,unsigned *length)
 {
@@ -401,7 +409,10 @@ static int transaction(struct brcm_boot *b,uint8_t *p,unsigned size,uint32_t cmd
         TRY(receive_frame(b,p,&n));
         if(!n) { settle(b);continue; }
         if((p[5]&15)!=0) {
-            if((b->joining || b->keyed) && (p[5]&15)==1) station_event(b,p+p[7],n-p[7]);
+            if((p[5]&15)==1) {
+                if(b->joining || b->keyed) station_event(b,p+p[7],n-p[7]);
+                survey_event(b,p+p[7],n-p[7]);
+            }
             continue;
         }
         return control_reply(b,p,n,cmd,reply,length);
@@ -446,11 +457,12 @@ int brcm_control(struct brcm_boot *b,const struct q9_firmware_source *src)
     return 0;
 }
 
-int brcm_scan_begin(struct brcm_boot *b,struct brcm_scan *scan)
+static int scan_start(struct brcm_boot *b,struct brcm_scan *scan,int beside)
 {
     uint8_t frame[FRAME_MAX]={0},*out=frame+PAYLOAD,*reply;
     unsigned len;
-    *scan=(struct brcm_scan){.sync=0x5139};
+    enum { SYNC=0x5139, SYNC_BESIDE=0x6000 };
+    *scan=(struct brcm_scan){.sync=beside?SYNC_BESIDE|(b->sequence&0xfff):SYNC};
     b->stage="event mask";
     for(unsigned i=0;i<11;i++) out[i]="event_msgs"[i];
     TRY(transaction(b,frame,128,GET_VAR,&reply,&len));
@@ -462,9 +474,11 @@ int brcm_scan_begin(struct brcm_boot *b,struct brcm_scan *scan)
     for(unsigned i=0;i<16;i++) out[11+i]=mask[i];
     out[27]=0;
     TRY(transaction(b,frame,27,SET_VAR,&reply,&len));
-    b->stage="interface up";
-    put32(out,0);
-    TRY(transaction(b,frame,4,WLC_UP,&reply,&len));
+    if(!beside) {
+        b->stage="interface up";
+        put32(out,0);
+        TRY(transaction(b,frame,4,WLC_UP,&reply,&len));
+    }
     b->stage="passive scan";
     for(unsigned i=0;i<80;i++) out[i]=0;
     for(unsigned i=0;i<6;i++) out[i]="escan"[i];
@@ -475,10 +489,39 @@ int brcm_scan_begin(struct brcm_boot *b,struct brcm_scan *scan)
     params[42]=2; /* any BSS */
     params[43]=1; /* passive only */
     for(unsigned i=44;i<60;i++) params[i]=255; /* firmware dwell defaults */
+    scan->started=time_ms(b);
+    if(beside) b->survey=scan; /* results can overtake the reply */
     TRY(transaction(b,frame,78,SET_VAR,&reply,&len));
     b->stage="scan events";
-    scan->started=time_ms(b);
     return 0;
+}
+int brcm_scan_begin(struct brcm_boot *b,struct brcm_scan *scan)
+{
+    b->survey=0;
+    return scan_start(b,scan,0);
+}
+int brcm_survey_begin(struct brcm_boot *b,struct brcm_scan *scan)
+{
+    b->survey=0;
+    int rc=scan_start(b,scan,1);
+    if(rc) b->survey=0;
+    return rc;
+}
+int brcm_survey_poll(struct brcm_boot *b,struct brcm_scan *scan)
+{
+    /* Without an association nobody else empties the queue. */
+    if(!(b->link && b->keyed) && !b->joining) for(unsigned i=0;i<8 && !scan->complete;i++) {
+        uint8_t frame[FRAME_MAX]={0};
+        unsigned n;
+        TRY(receive_frame(b,frame,&n));
+        if(!n) break;
+        if((frame[5]&15)==1) survey_event(b,frame+frame[7],n-frame[7]);
+    }
+    int rc=BRCM_SCAN_PENDING;
+    if(scan->complete) rc=scan->status?Q9_SD_RESPONSE:0;
+    else if((uint32_t)(time_ms(b)-scan->started)>=BRCM_SURVEY_LIMIT) rc=Q9_SD_TIMEOUT;
+    if(rc!=BRCM_SCAN_PENDING) b->survey=0;
+    return rc;
 }
 
 int brcm_scan_poll(struct brcm_boot *b,struct brcm_scan *scan)
@@ -845,7 +888,10 @@ int brcm_receive(struct brcm_boot *b,uint8_t *data,unsigned capacity)
     if(!n) return 0;
     uint8_t *bdc=p+p[7];
     n-=p[7];
-    if((p[5]&15)==1) station_event(b,bdc,n);
+    if((p[5]&15)==1) {
+        station_event(b,bdc,n);
+        survey_event(b,bdc,n);
+    }
     if((p[5]&15)!=2 || n<4 || (bdc[0]>>4)!=2) return 0;
     unsigned offset=4+4U*bdc[3];
     if(n<offset+14 || n-offset>capacity) return 0;

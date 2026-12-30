@@ -50,7 +50,7 @@ check driver/block/sd/tests/bcm_sdhost_test.c driver/block/sd/bcm/sdhost.c
 check driver/sdio/tests/discover_test.c driver/sdio/common/discover.c driver/network/brcm/chip.c
 check driver/sdio/tests/transfer_test.c driver/sdio/common/discover.c
 check driver/network/brcm/tests/firmware_test.c driver/network/brcm/firmware.c driver/network/brcm/scan.c -Iinclude
-check driver/network/brcm/tests/scan_test.c driver/network/brcm/scan.c
+check driver/network/brcm/tests/scan_test.c driver/network/brcm/scan.c -Iinclude
 check driver/network/brcm/tests/private_line_test.c -Iinclude
 if [ -n "${Q9_WOLFSSL:-}" ]; then
     # Keep the same pinned sources as the target build, including paths with spaces.
@@ -84,4 +84,5 @@ check manager/network/tests/native_test.c manager/network/native/path.c manager/
     manager/network/common/dns.c -Iinclude -Ikernel/core -DQ9X_HOSTED
 check manager/network/tests/query_wait_test.c -Iinclude -Ilib/q9rt -Ikernel/native
 check manager/network/tests/profile_command_test.c -Iinclude -Ilib/q9rt -Ikernel/native
+check manager/network/tests/ping_scan_test.c -Iinclude -Ilib/q9rt -Ikernel/native
 check manager/pkman/tests/native_test.c -Iinclude

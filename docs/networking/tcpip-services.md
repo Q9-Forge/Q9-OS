@@ -1021,8 +1021,16 @@ current native path exposes one outstanding query per interface.
 The manager continues polling between commands and across path closes.
 It obtains a lease on the first request after association.
 
-- `ping` sends a gateway echo. `ping hostname` resolves a name, while
-  `ping 192.0.2.1` accepts a dotted IPv4 literal; both send a host echo.
+- `ping` sends four echo requests, one per second, and reports each reply
+  with its hop limit and time, then the loss and the round-trip times.
+  Without a host it asks the gateway. `ping hostname` resolves a name, while
+  `ping 192.0.2.1` accepts a dotted IPv4 literal. `-c count` changes the
+  number. A lost request is reported, not repeated.
+- `wifiscan` (Pi 400) lists the access points in range with signal, channel,
+  hardware address, protection and name, strongest first. It works beside a
+  running association and marks the current access point. If the radio is
+  off, the superuser starts it from the firmware files in `/dd/SYS/WIFI`.
+  Programs use `Q9_SS_WIFI_SCAN` from `q9wifi_scan.h` on a `/net` path.
 - `dnslookup hostname` checks name resolution without printing the address.
 - `netstat` and `netstat -s` show receive, transmit, drop and retransmission counters.
 - `tcpcheck example.com` resolves a host, connects to port 80, sends an HTTP

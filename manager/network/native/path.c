@@ -4,13 +4,14 @@
 #include "q9errno.h"
 #include "q9wifi_profile.h"
 #include "q9wifi_files.h"
+#include "q9wifi_scan.h"
 #include "../common/socket.h"
 #include "../common/recovery.h"
 #include <string.h>
 extern int netip_entry(void *,unsigned,struct q9_net_link *,struct q9_net_job *);
 static struct q9_net_link link;
 static struct q9_net_job job;
-static unsigned joining;
+static unsigned joining,surveying; /* path plus one that owns the radio, or its survey */
 static unsigned online,owner,serial,phase,started,last_poll;
 /* Link care. A lost link or lease is restored in the background. While online,
  * the gateway is asked now and then, because an access point can forget a
@@ -133,7 +134,7 @@ static int request(struct q9a_rfm_job *j)
     memset(&job,0,sizeof job);
     job.op=input.op;
     if(input.op==Q9_RESOLVE) memcpy(job.bytes,input.bytes,input.length);
-    if(input.op==Q9_ECHO_HOST) job.address=input.address;
+    if(input.op==Q9_ECHO_HOST) { job.address=input.address;job.length=input.length; }
     if(!++serial) serial++;
     job.ticket=serial;
     phase=Q9_PING_PENDING;
@@ -147,6 +148,7 @@ static void close_path(unsigned path)
         (void)q9a_driver_call(&link.dev,Q9D_CONTROL,0,0);
         joining=0;
     }
+    if(surveying==path+1) surveying=0;
     socket_close(&sockets[path],path+1);
     if(owner==path+1) owner=0;
 }
@@ -164,6 +166,17 @@ static int operation(struct q9a_rfm_job *j)
         j->value=0;
         if((j->argument==Q9_SS_WIFI_CHUNK || j->argument==Q9_SS_WIFI_PROFILE) && !privileged(j))
             return -Q9_ERR_PERMIT;
+        if(j->argument==Q9_SS_WIFI_SCAN) {
+            if(!j->data || j->data_size!=sizeof(struct q9_wifi_scan) || p->type) return -Q9_ERR_PARAM;
+            int start=j->operation==Q9R_SETSTAT;
+            if(joining || (surveying && surveying!=id)) return -Q9_ERR_EVBUSY;
+            if(!start && !surveying) return -Q9_ERR_NOTRDY;
+            int rc=(int)q9a_driver_call(&link.dev,start?Q9D_CONTROL:Q9D_STATUS,(uintptr_t)j->data,j->data_size);
+            surveying=!rc || rc==-Q9_ERR_EAGAIN?id:0;
+            return !rc || rc==-Q9_ERR_EAGAIN || rc==-Q9_ERR_EVBUSY || rc==-Q9_ERR_NOTRDY?rc:-Q9_WIFI_SCAN_FAILED;
+        }
+        if((j->argument==Q9_SS_WIFI_CHUNK || j->argument==Q9_SS_WIFI_PROFILE) && surveying && surveying!=id)
+            return -Q9_ERR_EVBUSY;
         if(j->argument==Q9_SS_WIFI_CHUNK && j->operation==Q9R_SETSTAT) {
             if(joining) return -Q9_ERR_EVBUSY;
             if(!j->data || j->data_size!=sizeof(struct q9_wifi_chunk) || p->type || online)

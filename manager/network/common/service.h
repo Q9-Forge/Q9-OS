@@ -54,6 +54,7 @@ struct q9_net_service {
     enum net_phase phase;
     uint32_t started,clock,age,renew,rebind,retry;
     unsigned attempts,sequence,renewing;
+    unsigned once,hops; /* no echo retry for this request, hop limit of the last answer */
     int result;
     enum net_phase after_arp;
     struct q9_neighbor neighbors[Q9_ARP_SLOTS];
