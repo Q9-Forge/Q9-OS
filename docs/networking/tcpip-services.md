@@ -737,7 +737,8 @@ pseudo-terminal. The remote shell runs with **system privileges**.
 Only start this on a trusted development network. Run `q9ssh` locally
 for one connection. The command exits after the session. Rerun it
 for another shell or one upload, or run `q9ssh daemon &` for up to two
-simultaneous sessions on TCP port 2222. The server verifies the username `q9` and one public key.
+simultaneous sessions on TCP port 2222. The server verifies the username `q9` and
+the authorized public keys. User keys may be Ed25519 or ECDSA P-256; RSA is not built.
 There is no password login, forwarding or general file browsing. The existing lab q9term protocol remains unencrypted.
 
 Autostart is opt-in. On a provisioned development system, use
@@ -755,14 +756,19 @@ build artifacts, version control and ordinary distribution sync.
 | Location | Contents |
 | --- | --- |
 | /dd/SYS/sshhost.der | Pi private ECDSA P-256 host key in DER with named curve |
-| /dd/SYS/sshuser.bin | Authorized client's decoded SSH public-key blob |
+| /dd/SYS/sshkeys | Authorized client keys, one `ssh-ed25519` or `ecdsa-sha2-nistp256` line each, as in OpenSSH authorized_keys |
+| /dd/SYS/sshuser.bin | Older single decoded public-key blob, used only when sshkeys is absent |
 | ~/.ssh/q9-zero | Mac private client key, mode 0600 |
 | ~/.ssh/q9-zero.known_hosts | Pinned host public key under alias q9-zero |
 
 FAT provides no key isolation. Local programs and anyone holding the
 card can read the host key and replace the authorization file. Protect
 the card, and replace both identities after any suspected exposure.
-Remove sshuser.bin to disable new sessions. End an active session
+`sshkeys` takes the text of OpenSSH `.pub` files. Blank lines and lines
+starting with `#` are skipped. Lines with options such as `from=`, other key
+types or damaged base64 reject the whole file, so a typing error never drops
+a key silently; the server then reports `/dd/SYS/sshkeys rejected`.
+Remove sshkeys and sshuser.bin to disable new sessions. End an active session
 separately. The keys and the Wi-Fi profile serve different purposes.
 
 The Mac can discover an idle SSH daemon on a selected LAN interface.
@@ -1078,8 +1084,8 @@ and a carriage return. SysGo can then start the interactive shell while
 the radio joins. Wait for a successful `ping` before using the network.
 Keep the join in the foreground when a subsequent command needs the link.
 
-With a unique ECDSA P-256 host key in `/dd/SYS/sshhost.der`, one authorized
-client public key blob in `/dd/SYS/sshuser.bin`, and the corresponding host
+With a unique ECDSA P-256 host key in `/dd/SYS/sshhost.der`, the authorized
+client keys in `/dd/SYS/sshkeys` (or one blob in `/dd/SYS/sshuser.bin`), and the corresponding host
 public key pinned on the Mac, append these two CR-terminated lines to the
 root `/dd/startup` file
 

@@ -12,6 +12,8 @@ def test(root,exe):
         return sp.run(args,cwd=root,check=True,capture_output=True).stdout
     for key in ('client','wrong','host'):
         run('ssh-keygen','-q','-t','ecdsa','-b','256','-m','PEM','-N','','-f',key)
+    for key in ('ed','ed2','edwrong'):
+        run('ssh-keygen','-q','-t','ed25519','-N','','-C',key+' comment','-f',key)
     run('openssl','ec','-param_enc','named_curve','-in','host','-outform','DER','-out','host.der')
     (root/'blob').write_bytes(base64.b64decode((root/'client.pub').read_bytes().split()[1]))
     (root/'known').write_bytes(b'q9-test '+(root/'host.pub').read_bytes())
@@ -49,6 +51,22 @@ def test(root,exe):
                         if ok and not target: assert out==b'pong\n'
     attempt(key='wrong',ok=False)
     attempt()
+    # authorized_keys text: Ed25519 and ECDSA lines, comments, blank lines, CRLF endings.
+    keys=root/'keys'
+    keys.write_bytes(b'# Q9 users\r\n\r\n'+(root/'ed.pub').read_bytes().replace(b'\n',b'\r\n')+
+                     b'  '+(root/'ed2.pub').read_bytes()+(root/'client.pub').read_bytes())
+    for key,ok in (('ed',True),('ed2',True),('client',True),('edwrong',False),('wrong',False)):
+        attempt(key=key,ok=ok)
+    keys.write_bytes((root/'ed2.pub').read_bytes())
+    attempt(key='ed2')
+    attempt(key='ed',ok=False)
+    for bad in (b'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ== x\n',
+                b'ssh-ed25519 AAAA!!!! x\n',
+                b'from="10.0.0.1" '+(root/'ed.pub').read_bytes(),
+                b'ecdsa-sha2-nistp256 '+(root/'ed.pub').read_bytes().split()[1]+b'\n'):
+        keys.write_bytes((root/'ed.pub').read_bytes()+bad)
+        attempt(key='ed',ok=False)
+    keys.unlink()
     attempt(command='sample -x foo')
     attempt(command='sample -x foo',key='wrong',ok=False)
     for bad in ['sample | foo','sample >foo','../sample','sample\rfoo','sample;foo','x'*512]:
@@ -81,7 +99,7 @@ def test(root,exe):
         assert (root/'copy').read_bytes()==data
         (root/'result').unlink()
         (root/'copy').unlink()
-    print('PASS OpenSSH shell channel, wrong key rejection, scp round trips, interrupted writes and destination restrictions')
+    print('PASS OpenSSH shell channel, Ed25519 and ECDSA keys from authorized_keys text, wrong key rejection, scp round trips, interrupted writes and destination restrictions')
 
 if __name__=='__main__':
     with tempfile.TemporaryDirectory() as tmp:
