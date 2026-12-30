@@ -94,6 +94,23 @@ static void ansi_sequences(void)
     assert(w->ansi);
     puts("PASS ANSI colors, reports, regions, last column, Level 2 mix, records and off switch");
 }
+/* The selected font has distinct ink for each extended letter, and a shorter font falls back. */
+static void extended_ink(void)
+{
+    struct wm_font_view f = font_view(0);
+    assert(f.glyphs == WM_GLYPHS);
+    for (unsigned g = WM_SLOTS + 1; g < WM_GLYPHS; g++) {
+        uint64_t ink = 0, differs = 0;
+        for (unsigned y = 0; y < f.height; y++) {
+            ink |= glyph_row(g, y, f.width, &f);
+            differs |= glyph_row(g, y, f.width, &f) ^ glyph_row('?', y, f.width, &f);
+        }
+        assert(ink && differs);
+    }
+    f.glyphs = WM_SLOTS;
+    for (unsigned y = 0; y < f.height; y++)
+        assert(glyph_row(WM_GLYPHS - 1, y, f.width, &f) == glyph_row('?', y, f.width, &f));
+}
 static void unicode_text(void)
 {
     struct window *w = &windows[0];
@@ -108,9 +125,21 @@ static void unicode_text(void)
     cursor_is(0, 1);
     /* Box drawing connects without help from the font. */
     SEND(0, "\014\342\224\214\342\224\200\342\225\256\033(0lqk\033(B" "q");
-    assert(w->text[0][0].style == (WM_LINE_S | WM_LINE_E) && w->text[0][1].style == (WM_LINE_W | WM_LINE_E));
-    assert(w->text[0][2].style == (WM_LINE_S | WM_LINE_W) && w->text[0][3].style == w->text[0][0].style);
-    assert(w->text[0][5].style == w->text[0][2].style && glyph_at(0, 6) == 'q' && !w->text[0][6].style);
+    enum { TOP_LEFT = WM_STROKES | WM_STROKE_S | WM_STROKE_E, ACROSS = WM_STROKES | WM_STROKE_W | WM_STROKE_E,
+           TOP_RIGHT = WM_STROKES | WM_STROKE_S | WM_STROKE_W };
+    static const uint16_t box[] = {TOP_LEFT, ACROSS, TOP_RIGHT, TOP_LEFT, ACROSS, TOP_RIGHT, 'q'};
+    for (unsigned i = 0; i < 7; i++) assert(glyph_at(0, i) == box[i] && !w->text[0][i].style);
+    /* Strokes meet at the cell edges and in the middle for every cell size, odd widths included. */
+    static const uint8_t sizes[][2] = {{8, 16}, {12, 32}, {24, 32}, {15, 22}, {24, 45}, {30, 45}};
+    for (unsigned i = 0; i < 6; i++) {
+        unsigned wide = sizes[i][0], high = sizes[i][1], middle = high / 2 - 2, center = 2 * (wide / 2 - 1);
+        uint64_t full = (UINT64_C(1) << (2 * wide)) - 1, post = UINT64_C(15) << center;
+        assert(stroke_row(ACROSS, middle, wide, high) == full && !stroke_row(ACROSS, 0, wide, high));
+        assert(stroke_row(WM_STROKES | WM_STROKE_N | WM_STROKE_S, 0, wide, high) == post);
+        assert(stroke_row(TOP_LEFT, high - 1, wide, high) == post && !stroke_row(TOP_LEFT, middle - 1, wide, high));
+        assert((stroke_row(TOP_LEFT, middle, wide, high) | stroke_row(TOP_RIGHT, middle, wide, high)) == full);
+        assert((stroke_row(TOP_LEFT, middle, wide, high) & stroke_row(TOP_RIGHT, middle, wide, high)) == post);
+    }
     /* Bytes that are no UTF-8 keep their old symbols. */
     SEND(0, "\014\344x\300\200\355\240\200\303\303\244\r\n\342\202\033[1mB\033[0m\377");
     static const uint16_t old[] = {0344, 'x', 0300, 0200, 0355, 0240, 0200, 0303, WM_SLOTS + 0xe4 - WM_LATIN_FIRST};
@@ -123,19 +152,7 @@ static void unicode_text(void)
     static const unsigned columns[] = {80, 40, 0};
     for (unsigned i = 0; i < 3; i++) {
         grid(columns[i]); cols = grid_cols; rows = grid_rows;
-        struct wm_font_view f = font_view(0);
-        assert(f.glyphs == WM_GLYPHS);
-        for (unsigned g = WM_SLOTS + 1; g < WM_GLYPHS; g++) {
-            uint64_t ink = 0, same = 0;
-            for (unsigned y = 0; y < f.height; y++) {
-                ink |= glyph_row(g, y, f.width, &f);
-                same |= glyph_row(g, y, f.width, &f) ^ glyph_row('?', y, f.width, &f);
-            }
-            assert(ink && same);
-        }
-        f.glyphs = 256;
-        for (unsigned y = 0; y < f.height; y++)
-            assert(glyph_row(WM_GLYPHS - 1, y, f.width, &f) == glyph_row('?', y, f.width, &f));
+        extended_ink();
     }
     screen_mode(80);
     SEND(0, "\014");

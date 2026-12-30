@@ -18,5 +18,6 @@ struct __attribute__((packed)) mb_range {
 _Static_assert(sizeof(struct bios_range) == 24 && sizeof(struct mb_range) == 24,
                "BIOS and Multiboot record sizes");
 
+unsigned q9_pc_ram_map(const struct bios_range *raw, unsigned count, struct mb_range *out);
 unsigned q9_e820_map(const struct bios_range *raw, unsigned count, struct mb_range *out);
 #endif

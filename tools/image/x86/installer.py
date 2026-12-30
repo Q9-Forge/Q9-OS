@@ -23,7 +23,7 @@ from build_dist import graphics
 from q9build.bom import expand
 
 
-def payload(target, work, native):
+def payload(target, work, native, loader_only):
     image=(target/'q9-usb.img').read_bytes()
     stub,bios=build(image,native64=native)
     stream=(target/'q9boot').read_bytes()
@@ -52,8 +52,14 @@ def payload(target, work, native):
     # ready marker last so a partial fresh tree cannot be selected.
     prefix='Q9X64/' if native else ''
     ready=prefix+'SYS/q9ready'
-    files={**bios, **files}
-    files[ready]=files.pop(ready)
+    if loader_only:
+        bios = {'q9hdbios.sys': bios['q964bios.sys'], 'q9hdram.sys': bios['q964ram.sys']}
+        files = {name: data for name, data in files.items()
+                 if name == prefix+'q9boot' or name.startswith(prefix+'SYS/FONTS/')}
+        files = {**bios, **files}
+    else:
+        files = {**bios, **files}
+        files[ready] = files.pop(ready)
     data=bytearray()
     for path,raw in files.items():
         check_path(path)
@@ -64,7 +70,7 @@ def payload(target, work, native):
     return stub,data,len(files)
 
 
-def make(recovery,target,out,native):
+def make(recovery,target,out,native,loader_only=False):
     if out.exists():
         raise ValueError('Use a new destination')
     out.mkdir(parents=True)
@@ -74,13 +80,14 @@ def make(recovery,target,out,native):
         if hashlib.sha256(src.read_bytes()).hexdigest()!=json.loads((recovery/'recovery-only.json').read_text())[name]:
             raise ValueError('Expected RAM-only recovery build')
         shutil.copyfile(src,out/name)
-    stub,data,count=payload(target,out,native)
+    stub,data,count=payload(target,out,native,loader_only)
     if len(data)>1900000:
         raise ValueError(f'{len(data)} bytes of payload, check local LZ4 availability')
     (out/'install_stub.h').write_text('static const unsigned char install_stub[440]={'+
         ','.join(map(str,stub))+'};\n'+
         f'#define PACKAGE_CRC {zlib.crc32(data)}U\n#define PACKAGE_COUNT {count}\n'+
-        f'#define INSTALL_BITS {64 if native else 32}\n')
+        f'#define INSTALL_BITS {64 if native else 32}\n'
+        f'#define INSTALL_LOADER_ONLY {int(loader_only)}\n')
     env=dict(os.environ,CC='clang',LD='ld.lld',Q9_INSTALL_INCLUDE=str(out),OUT=str(out/'ahci'))
     subprocess.run(['sh',here/'build_block.sh','rbahci'],check=True,env=env)
     subprocess.run(['sh',repo/'manager/fatfm/service/build.sh',out/'fatfm',recovery/'kernel/q9x86_modfix'],
@@ -114,5 +121,9 @@ if __name__=='__main__':
     parser.add_argument('target',type=Path)
     parser.add_argument('out',type=Path)
     parser.add_argument('--native64',action='store_true')
+    parser.add_argument('--1080p-loader', dest='loader_only', action='store_true',
+                        help='Upgrade an existing native installation and retain any prior system rollback')
     args=parser.parse_args()
-    make(args.recovery.resolve(),args.target.resolve(),args.out.resolve(),args.native64)
+    if args.loader_only and not args.native64:
+        parser.error('--1080p-loader requires --native64')
+    make(args.recovery.resolve(),args.target.resolve(),args.out.resolve(),args.native64,args.loader_only)

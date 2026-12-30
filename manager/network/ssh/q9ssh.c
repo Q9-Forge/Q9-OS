@@ -5,6 +5,7 @@
 #include "client.h"
 #include <wolfssl/wolfcrypt/hash.h>
 #include "q9socket.h"
+#include "q9errno.h"
 #include "q9pty.h"
 #ifdef Q9_NATIVE_SSH
 #include "abi.h"
@@ -25,13 +26,21 @@ static int load(const char *name,byte *p,unsigned limit)
     int ok=!q9_getstat(fd,Q9A_SS_SIZE,&n) && n && n<=limit && q9_read(fd,p,n)==(int)n;
     return q9_close(fd) || !ok ? 0:(int)n;
 }
-/* Authorized user keys: sshkeys (several, text) or the older single sshuser.bin. */
+/* Only a missing file counts as absent. Any other open error does not. */
+static int absent(const char *name)
+{
+    int fd=q9_open(name,Q9_READ);
+    if(fd>=0) { q9_close(fd);return 0; }
+    return fd==-Q9_ERR_PNNF;
+}
+/* Authorized user keys: sshkeys (several, text) or the older single sshuser.bin.
+ * An empty, oversized or unreadable sshkeys must not revive the older key. */
 static int load_keys(byte *list,unsigned capacity)
 {
     static char text[Q9_SSH_KEYS_TEXT];
     int n=load(Q9_SSH_KEYS_FILE,(byte *)text,sizeof text);
-    if(n) {
-        int used=q9_ssh_keys_parse(text,(unsigned)n,list,capacity);
+    if(n || !absent(Q9_SSH_KEYS_FILE)) {
+        int used=n?q9_ssh_keys_parse(text,(unsigned)n,list,capacity):0;
         memset(text,0,sizeof text);
         if(used<=0) q9_putln(2,"SSH: " Q9_SSH_KEYS_FILE " rejected");
         return used>0?used:0;

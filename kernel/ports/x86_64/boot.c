@@ -3,6 +3,8 @@
 #include "boot_info.h"
 #include "e820.h"
 #include "pc_clock.h"
+#include "pc_video.h"
+#include "handoff.h"
 #include "q9k64_arch.h"
 #include "q9k_arena.h"
 #include "q9k_string.h"
@@ -68,6 +70,25 @@ static int probe(uintptr_t top)
 
 #ifndef Q9A_TEST
 extern uint64_t dirs[];
+/* This port enters on one CPU with an identity map and no firmware page
+ * tables. Map only complete large pages inside the verified GOP aperture. */
+static void framebuffer_write_combine(const struct pc_video *video)
+{
+    const uint64_t page = 0x200000;
+    uint64_t first = (video->base + page - 1) / page;
+    uint64_t end = (video->base + (uint64_t)video->pitch * video->height) / page;
+    uint32_t eax, ebx, ecx, edx;
+    __asm__ volatile("cpuid" : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx) : "0"(1));
+    if (!(edx & (1U << 16)) || first >= end) return;
+
+    /* All normal mappings select PAT slot zero. Use slot one (PWT) for
+     * framebuffer stores while retaining the firmware's other entries. */
+    __asm__ volatile("rdmsr" : "=a"(eax), "=d"(edx) : "c"(0x277U));
+    eax = (eax & ~(255U << 8)) | (1U << 8);
+    __asm__ volatile("wbinvd; wrmsr" :: "a"(eax), "d"(edx), "c"(0x277U) : "memory");
+    for (uint64_t i = first; i < end; ++i) dirs[i] |= 8;
+    __asm__ volatile("mov %%cr3,%%rax; mov %%rax,%%cr3" ::: "rax", "memory");
+}
 static void activate(void)
 {
     /* After unpacking, protect the immutable module pool from user writes. */
@@ -80,6 +101,13 @@ void pc_boot(const uint32_t *mb)
 {
     outb(0x3fb,0x80);outb(0x3f8,1);outb(0x3f9,0);outb(0x3fb,3);
     if (Q9_BOOT_DEBUG) print("Q9 x86-64: long mode\r\n");
+    const struct pc_video *video = PC_VIDEO;
+    if (mb[0] & PC_EFI_DISK_FLAG)
+        video = (const void *)((const uint8_t *)mb + PC_EFI_VIDEO_SLOT);
+    if (video->magic == PC_VIDEO_MAGIC && pc_video_valid(video))
+        *PC_X64_VIDEO = *video;
+    else
+        PC_X64_VIDEO->magic = 0;
     if (!(mb[0]&(1U<<6))) goto fail;
     uintptr_t pos=mb[12], end=pos+mb[11];
     if (!pos || end>UINT64_C(0x100000000)) goto fail;
@@ -91,7 +119,7 @@ void pc_boot(const uint32_t *mb)
         raw[count++]=(struct bios_range){r->base,r->length,r->type,1};
         pos+=4UL+r->size;
     }
-    unsigned ranges=q9_e820_map(raw,count,map)/sizeof(*map);
+    unsigned ranges=q9_pc_ram_map(raw,count,map)/sizeof(*map);
     env.magic=Q9A_BOOT_ENV_MAGIC;
     env.abi=Q9A_BOOT_ENV_ABI;
     env.size=sizeof env;
@@ -136,6 +164,11 @@ void pc_boot(const uint32_t *mb)
         print("Arena MiB: ");decimal(total>>20);
         print("  Tested page MiB: ");decimal((top-4096)>>20);print("\r\n");
     }
+#ifndef Q9A_TEST
+    if ((mb[0] & PC_EFI_DISK_FLAG) && PC_X64_VIDEO->magic == PC_VIDEO_MAGIC &&
+        PC_X64_VIDEO->width == 3840)
+        framebuffer_write_combine(PC_X64_VIDEO);
+#endif
     info.early_put=console;
     q9a_main(&info,&env);
 fail:

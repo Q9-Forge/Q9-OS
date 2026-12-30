@@ -296,12 +296,13 @@ static void level2_draw(unsigned id, unsigned code, const uint8_t *a)
     present(id);
 }
 
-static int intersects_protected(unsigned id, struct rect b)
+/* Candidates use pixels once the display has reported its cell metrics. */
+static int overlaps_protected(unsigned id, struct rect b)
 {
     for (unsigned i = 0; i < WM_COUNT; i++) {
         if (i == id || !windows[i].protect || !shown(i))
             continue;
-        struct rect a = windows[i].box;
+        struct rect a = cw && ch ? window_pixels(&windows[i]) : windows[i].box;
         if (a.x < b.x+b.w && b.x < a.x+a.w && a.y < b.y+b.h && b.y < a.y+a.h)
             return 1;
     }

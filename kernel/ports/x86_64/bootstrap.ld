@@ -5,7 +5,7 @@ SECTIONS {
     .loader : { KEEP(*(.multiboot)) *(.loader) *boot.o(.text* .rodata* .data*) }
     .tables (NOLOAD) : { *(.tables) *boot.o(.bss*) }
     __loader_end = ALIGN(4096);
-    ASSERT(__loader_end <= 0x200000, "PC loader overlaps module pool")
+    ASSERT(__loader_end <= 0x1ff000, "PC loader overlaps framebuffer handoff page")
     . = 0x200000;
     .user : { *(.user) }
     . = 0x400000;

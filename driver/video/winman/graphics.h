@@ -10,6 +10,8 @@ struct surface {
     uint16_t start, key; /* 256 selects an opaque upload. */
     uint32_t colors[256], palette[256];
     uint8_t back[WM_HEIGHT * WM_WIDTH], front[WM_HEIGHT * WM_WIDTH];
+    unsigned pending_labels, label_count;
+    struct wm_label label_back[WM_LABEL_CAPACITY], labels[WM_LABEL_CAPACITY];
 };
 static struct surface surfaces[WM_COUNT];
 
@@ -24,6 +26,16 @@ static void dirty_all(struct surface *s)
     s->x0 = s->y0 = 0;
     s->x1 = WM_WIDTH;
     s->y1 = WM_HEIGHT;
+}
+static void canvas_label(struct surface *s, const uint8_t *args)
+{
+    unsigned x = 256u * args[0] + args[1], y = args[2];
+    if (s->clip.w || x + WM_LABEL_WIDTH > WM_WIDTH || y + WM_LABEL_HEIGHT > WM_HEIGHT ||
+        args[3] < 32 || args[3] >= 127 || s->pending_labels == WM_LABEL_CAPACITY)
+        return;
+    unsigned color = s->mode == 1 ? args[4] & 15 : args[4];
+    s->label_back[s->pending_labels++] = (struct wm_label){x, y, args[3], color};
+    dirty_all(s);
 }
 static void dirty_rect(struct surface *s, unsigned x, unsigned y, unsigned w, unsigned h)
 {

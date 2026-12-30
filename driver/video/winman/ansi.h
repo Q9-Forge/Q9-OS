@@ -2,6 +2,7 @@
  * working next to them. A graphics window reads Level 2 codes only, so the
  * drawing codes that share ESC D, ESC E and ESC M never compete with ANSI. */
 #include "unicode.h"
+#include "../../../include/q9utf8.h"
 
 enum { ANSI_CSI = 0x100, ANSI_STRING, ANSI_CHARSET }; /* prefixes above any byte */
 enum { ANSI_MAX = 9999, TAB_STOP = 8, REPLACEMENT = '?' };
@@ -131,7 +132,7 @@ static void wipe(unsigned id, struct text_damage *d, unsigned y, unsigned left, 
 {
     struct window *w = &windows[id];
     for (unsigned x = left; x < right; x++)
-        w->text[w->area.y + y][w->area.x + x] = blank(w);
+        w->text[w->area.y + y][w->area.x + x] = blank_cell(w);
     touch(id, d, y, left, right);
 }
 /* A window that shrinks invalidates its scroll region. */
@@ -164,13 +165,11 @@ static void wrap(unsigned id, struct text_damage *d)
     }
     w->pending = 0;
 }
-static void put_cell(unsigned id, struct text_damage *d, unsigned glyph, unsigned lines)
+static void put_cell(unsigned id, struct text_damage *d, unsigned glyph)
 {
     struct window *w = &windows[id];
     wrap(id, d);
-    struct wm_cell c = cell(w, glyph);
-    c.style |= lines;
-    w->text[w->area.y + w->row][w->area.x + w->col] = c;
+    w->text[w->area.y + w->row][w->area.x + w->col] = cell(w, glyph);
     touch(id, d, w->row, w->col, w->col + 1);
     if (w->col + 1 < width(w)) w->col++;
     else w->pending = !w->nowrap;
@@ -178,7 +177,7 @@ static void put_cell(unsigned id, struct text_damage *d, unsigned glyph, unsigne
 static void put_code(unsigned id, struct text_damage *d, unsigned code)
 {
     struct window *w = &windows[id];
-    unsigned glyph = REPLACEMENT, lines = 0;
+    unsigned glyph = REPLACEMENT;
     /* Joiners, combining marks and variation selectors take no cell. */
     if ((code >= 0x80 && code < WM_LATIN_FIRST) || (code >= 0x300 && code <= 0x36f) ||
         (code >= 0x200b && code <= 0x200f) || (code >= 0xfe00 && code <= 0xfe0f) || code == 0xfeff)
@@ -186,34 +185,27 @@ static void put_code(unsigned id, struct text_damage *d, unsigned code)
     if (code < 0x80) glyph = code;
     else if (code <= WM_LATIN_LAST) glyph = WM_SLOTS + code - WM_LATIN_FIRST;
     else if (code >= WM_BOX_FIRST && code <= WM_BOX_LAST) {
-        lines = (unsigned)wm_box[code - WM_BOX_FIRST] << WM_BOX_SHIFT;
-        glyph = lines ? ' ' : code == 0x2571 ? '/' : code == 0x2572 ? '\\' : 'X';
+        unsigned strokes = wm_box[code - WM_BOX_FIRST];
+        glyph = strokes ? WM_STROKES | strokes : code == 0x2571 ? '/' : code == 0x2572 ? '\\' : 'X';
     } else
         for (unsigned i = 0; i < WM_EXTRA; i++)
             if (wm_extra[i] == code) glyph = WM_SLOTS + WM_LATIN + i;
     w->last = code;
-    put_cell(id, d, glyph, lines);
+    put_cell(id, d, glyph);
 }
 /* Bytes that are no UTF-8 show the font slot they always did. */
 static void utf_flush(unsigned id, struct text_damage *d)
 {
     struct window *w = &windows[id];
-    for (unsigned i = 0; i < w->utf_used; i++) put_cell(id, d, w->utf[i], 0);
+    for (unsigned i = 0; i < w->utf_used; i++) put_cell(id, d, w->utf[i]);
     w->utf_used = w->utf_need = 0;
 }
 static void utf_byte(unsigned id, struct text_damage *d, uint8_t c)
 {
     struct window *w = &windows[id];
     if (w->utf_need) {
-        /* Reject overlong forms, surrogates and values above U+10FFFF. */
-        unsigned low = 0x80, high = 0xbf, lead = w->utf[0];
-        if (w->utf_used == 1) {
-            if (lead == 0xe0) low = 0xa0;
-            if (lead == 0xed) high = 0x9f;
-            if (lead == 0xf0) low = 0x90;
-            if (lead == 0xf4) high = 0x8f;
-        }
-        if (c >= low && c <= high) {
+        unsigned lead = w->utf[0];
+        if (q9_utf8_next(lead, w->utf_used, c)) {
             w->utf[w->utf_used++] = c;
             if (w->utf_used < w->utf_need) return;
             unsigned code = lead & (0x7fu >> w->utf_need);
@@ -224,10 +216,10 @@ static void utf_byte(unsigned id, struct text_damage *d, uint8_t c)
         }
         utf_flush(id, d);
     }
-    if (c >= 0xc2 && c <= 0xf4) {
+    if (q9_utf8_need(c) > 1) {
         w->utf[w->utf_used++] = c;
-        w->utf_need = c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4;
-    } else put_cell(id, d, c, 0);
+        w->utf_need = q9_utf8_need(c);
+    } else put_cell(id, d, c);
 }
 /* Programs read replies as keyboard input. Send all of one or nothing. */
 static void reply(struct window *w, const char *text, unsigned count)

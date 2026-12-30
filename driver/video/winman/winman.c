@@ -8,12 +8,13 @@ struct window {
     struct wm_cell text[WM_ROWS][WM_COLS];
     unsigned press_sequence, press_x, press_y;
     struct rect box;
+    struct rect pixel_remainder, normal_remainder;
     uint32_t palette[16], background[16];
     unsigned col, row, fg, bg, border, visible, cursor, cursor_ms, reverse, style, hidden;
     unsigned pointer, font, prefix, command, need, used;
     unsigned terminal, saved_fg, saved_bg, saved_style, saved_reverse, saved_visible;
     struct q9a_window_defaults initial;
-    unsigned ended, detached, depth, minimized, maximized, owner, closing, gain, muted;
+    unsigned ended, detached, depth, minimized, maximized, owner, closing;
     unsigned char program[12];
     struct rect normal;
     uint64_t generation;
@@ -46,6 +47,8 @@ enum { BLINK_MS = 500 };
 static unsigned blink_off, has_blink, cursor_off, cursor_focus = WM_COUNT;
 static uint32_t cursor_epoch;
 static struct rect saved[WM_COUNT];
+static struct rect saved_remainder[WM_COUNT];
+static unsigned cw, ch;
 static unsigned saved_hidden[WM_COUNT];
 static unsigned order[WM_COUNT], units = WM_BASE;
 static uint64_t switch_until, clock_ms;
@@ -78,14 +81,14 @@ static struct wm_cell cell(const struct window *w, unsigned glyph)
     return (struct wm_cell){glyph, attr, w->style};
 }
 /* ANSI erases to the background alone. Level 2 also keeps style and reverse. */
-static struct wm_cell blank(const struct window *w)
+static struct wm_cell blank_cell(const struct window *w)
 {
     return w->ansi_pen ? (struct wm_cell){' ', w->fg + 16 * w->bg, 0} : cell(w, ' ');
 }
 static void erase(struct window *w, unsigned row, unsigned x)
 {
     for (; x < (w->area.w ? w->area.w : WM_COLS); x++)
-        w->text[row + w->area.y][x + w->area.x] = blank(w);
+        w->text[row + w->area.y][x + w->area.x] = blank_cell(w);
 }
 static void clear(struct window *w)
 {
@@ -96,9 +99,10 @@ static void clear(struct window *w)
 static void redraw(void);
 #include "buffers.h"
 static void span(unsigned x, unsigned y, unsigned count, const struct wm_cell *cells,
-                 const uint32_t *palette, const uint32_t *background, unsigned font, unsigned cursor)
+                 const uint32_t *palette, const uint32_t *background, unsigned font, unsigned cursor,
+                 struct wm_clip clip)
 {
-    struct wm_span s = {x, y, count, cells, palette, font_view(font), background, cursor};
+    struct wm_span s = {x, y, count, cells, palette, font_view(font), background, cursor, clip};
     q9a_driver_call(&devices.output, Q9D_BLIT, (uintptr_t)&s, sizeof(s));
 }
 static int shown(unsigned id)
@@ -120,53 +124,98 @@ static unsigned button(unsigned id, unsigned x)
     if (layout != CUSTOM || w->box.w < 14) return 0;
     unsigned right = w->box.w - x;
     if (right == 3 && id) return w->closing ? '?' : 'X';
-    if (right == 5) return '_';
-    if (w->box.w < 24) return 0;
-    if (right == 7) return w->muted ? 'M' : 'V';
-    if (right == 9) return '+';
-    if (right == 11) return '-';
-    return 0;
+    return right == 5 ? '_' : 0;
 }
-static void paint(unsigned id, unsigned y, unsigned left, unsigned right)
+static unsigned control_icon(unsigned control)
 {
-    struct window *w = &windows[id];
+    switch (control) {
+    case 'X': return WM_ICON_CLOSE;
+    case '?': return WM_ICON_PENDING;
+    default: return WM_ICON_MINIMIZE;
+    }
+}
+
+static uint32_t pane_background(unsigned id)
+{
+    const struct window *w = &windows[id];
+    return surfaces[id].mode ? 0 : w->background[0];
+}
+static uint32_t frame_header(unsigned id) { return id == focus ? 0x28547c : 0x303d51; }
+static uint32_t frame_edge(unsigned id)
+{
+    const struct window *w = &windows[id];
+    return id == focus ? w->palette[w->border] : defaults[8];
+}
+static unsigned window_descriptor(unsigned id, char name[4])
+{
+    unsigned unit = id + 1;
+    name[0] = '/';
+    name[1] = 'w';
+    name[2] = '0' + (unit < 10 ? unit : unit / 10);
+    name[3] = unit < 10 ? ' ' : '0' + unit % 10;
+    return unit < 10 ? 3 : 4;
+}
+
+static void paint_frame(unsigned id, unsigned y, unsigned left, unsigned right, unsigned shift,
+                        struct wm_clip clip)
+{
+    const struct window *w = &windows[id];
     struct rect b = w->box;
+    int active = id == focus;
+    enum { BODY, HEADER, EDGE, LABEL, BUTTON, CLOSE, BADGE };
+    const uint32_t colors[16] = {
+        [BODY] = pane_background(id),
+        [HEADER] = frame_header(id),
+        [EDGE] = frame_edge(id),
+        [LABEL] = active ? 0xf0f5fa : 0xc2ccd6,
+        [BUTTON] = active ? 0x3a688b : 0x455266,
+        [CLOSE] = active ? 0xa13f57 : 0x724550,
+        [BADGE] = active ? 0x173c57 : 0x222f42,
+    };
     struct wm_cell line[WM_COLS];
-    unsigned color = id == focus ? w->border : 8;
-    for (unsigned x = left; x < right; x++) {
-        if (inset() && (!x || x == b.w - 1 || !y || y == b.h - 1)) {
-            unsigned edges = 0;
-            if (!y || y == b.h - 1)
-                edges |= (x ? WM_LINE_W : 0) | (x + 1 < b.w ? WM_LINE_E : 0);
-            if (!x || x == b.w - 1)
-                edges |= (y ? WM_LINE_N : 0) | (y + 1 < b.h ? WM_LINE_S : 0);
-            line[x] = (struct wm_cell){' ', color, edges};
-            unsigned char *title = w->title[0] ? w->title : w->program;
-            unsigned control = !keyboard_only && !y ? button(id,x) : 0;
-            if (control)
-                line[x] = (struct wm_cell){control, control=='X'||control=='?' ? 12 : color, 0};
-            else if (!keyboard_only && !y && layout==CUSTOM && b.w>=32 && x+15>=b.w && x+13<=b.w) {
-                unsigned n=w->muted?0:w->gain;
-                unsigned divisor=x+15==b.w?100:x+14==b.w?10:1;
-                line[x]=(struct wm_cell){'0'+n/divisor%10,color,0};
-            } else if (!y && b.w >= 7 && x > 0 && x < 6) {
-                unsigned unit = id + 1;
-                char label[] = "  /w  ";
-                label[4] = '0' + (unit < 10 ? unit : unit / 10);
-                if (unit >= 10) label[5] = '0' + unit % 10;
-                line[x] = (struct wm_cell){label[x], color, 0};
-            } else if (!y && x >= 7 && x < 19 && x+1 < b.w && title[x-7] &&
-                       (layout!=CUSTOM || x+(b.w>=24?12:6)<b.w))
-                line[x] = (struct wm_cell){title[x-7], color, 0};
-        } else {
-            line[x] = w->text[y - inset()][x - inset()];
-            if (blink_off && (line[x].style & WM_BLINK))
-                line[x].glyph = ' ';
-            if (id == focus && w->visible && !cursor_off && w->row + w->area.y + inset() == y && w->col + w->area.x + inset() == x)
-                line[x].style |= WM_CURSOR;
+    const unsigned char *title = w->title[0] ? w->title : w->program;
+    char label[] = "      ";
+    window_descriptor(id, label + 2);
+    unsigned background = y ? BODY : HEADER;
+    for (unsigned x = left; x < right; ++x) {
+        unsigned edges = (x == 0 ? WM_FRAME_LEFT : 0) | (x + 1 == b.w ? WM_FRAME_RIGHT : 0) |
+                         (y + 1 == b.h ? WM_FRAME_BOTTOM : 0);
+        unsigned chrome = y ? 0 : WM_FRAME_CHROME;
+        line[x] = (struct wm_cell){' ', EDGE + 16 * background, edges | chrome};
+        if (y || edges)
+            continue;
+        unsigned control = keyboard_only ? 0 : button(id, x);
+        if (control) {
+            unsigned fill = control == 'X' || control == '?' ? CLOSE : BUTTON;
+            line[x] = (struct wm_cell){control_icon(control), LABEL + 16 * fill, WM_FRAME_ICON | chrome};
+        } else if (b.w >= 7 && x == 1) {
+            line[x] = (struct wm_cell){WM_ICON_ACTIVE, EDGE + 16 * BADGE, WM_FRAME_ICON | chrome};
+        } else if (b.w >= 7 && x > 1 && x < 6) {
+            line[x] = (struct wm_cell){label[x], LABEL + 16 * BADGE, chrome};
+        } else if (x >= 7 && x < 19 && title[x - 7] &&
+                   (layout != CUSTOM || x + 6 < b.w)) {
+            line[x] = (struct wm_cell){title[x - 7], LABEL + 16 * HEADER, chrome};
         }
     }
-    span(b.x + left, b.y + y, right - left, line + left, w->palette, w->background, w->font, w->cursor);
+    span(b.x + left + shift, b.y + y, right - left, line + left, colors, colors, 0, 0, clip);
+}
+
+static void paint_text(unsigned id, unsigned y, unsigned left, unsigned right, struct wm_clip clip)
+{
+    const struct window *w = &windows[id];
+    struct wm_cell line[WM_COLS];
+    unsigned pad = inset();
+    for (unsigned x = left; x < right; ++x) {
+        line[x] = w->text[y - pad][x - pad];
+        if (blink_off && (line[x].style & WM_BLINK))
+            line[x].glyph = ' ';
+        line[x].style &= ~WM_BLINK;
+        if (id == focus && w->visible && !cursor_off && w->row + w->area.y + pad == y &&
+            w->col + w->area.x + pad == x)
+            line[x].style |= WM_CURSOR;
+    }
+    span(w->box.x + left, w->box.y + y, right - left, line + left,
+         w->palette, w->background, w->font, w->cursor, clip);
 }
 /* Cache the topmost window at each cell. Only geometry, visibility and
  * stacking changes affect ownership. Text and graphics writes reuse it. */
@@ -196,21 +245,256 @@ static unsigned task_at(unsigned x)
 static void task_strip(void)
 {
     if (!switch_until && layout!=CUSTOM) return;
+    static const uint32_t colors[16] = {0xf0f5fa, 0x303d51, 0x28547c};
     struct wm_cell strip[WM_COLS];
     unsigned n=0, step=cols/units;
     if (step>5 || !switch_until) step=5;
     for (unsigned i=0;i<units;i++) {
         struct window *w=&windows[i];
         if (switch_until ? (w->hidden && !w->minimized) : !w->minimized) continue;
-        unsigned attr=i==focus ? 0xb0 : 0x1f;
-        char label[]={' ','w','0'+(i+1)/10,'0'+(i+1)%10,' '};
+        unsigned attr = i == focus ? 0x20 : 0x10;
+        char label[] = "     ";
+        unsigned length = window_descriptor(i, label + 1);
+        const char *start = step == 5 ? label : label + 1 + (length > step ? length - step : 0);
         for (unsigned j=0;j<step && n<cols;j++)
-            strip[n++]=(struct wm_cell){label[step<4 ? 2+j : j],attr,0};
+            strip[n++]=(struct wm_cell){start[j],attr,WM_FRAME_CHROME};
     }
-    if(n) span(0,rows-1,n,strip,defaults,defaults,0,0);
+    if(n) span(0,rows-1,n,strip,colors,colors,0,0,(struct wm_clip){0});
 }
+static unsigned min_pixel(unsigned a, unsigned b) { return a < b ? a : b; }
+
+static struct rect pixel_box(struct rect b, struct rect remainder)
+{
+    return (struct rect){b.x * cw + remainder.x, b.y * ch + remainder.y,
+                         b.w * cw + remainder.w, b.h * ch + remainder.h};
+}
+
+static struct rect window_pixels(const struct window *w)
+{
+    return pixel_box(w->box, w->pixel_remainder);
+}
+
+static struct rect canvas_pixels(const struct window *w)
+{
+    struct rect b = window_pixels(w);
+    unsigned pad = inset();
+    return (struct rect){b.x + pad * cw, b.y + pad * ch, b.w - 2 * pad * cw, b.h - 2 * pad * ch};
+}
+
+static int pixel_composition(void)
+{
+    if (layout == CUSTOM && cw && ch)
+        for (unsigned i = 0; i < units; ++i) {
+            struct rect r = windows[i].pixel_remainder;
+            if (r.x || r.y || r.w || r.h)
+                return 1;
+        }
+    return 0;
+}
+
+static void canvas_run(unsigned id, unsigned row, unsigned left, unsigned right,
+                       unsigned only, struct wm_clip clip)
+{
+    const struct window *w = &windows[id];
+    struct rect b = w->box, r = w->pixel_remainder;
+    struct surface *g = &surfaces[id];
+    unsigned pad = inset();
+    struct wm_font_view label_font = {0};
+    if (g->label_count) {
+        label_font = font_view(0xc804);
+        if (!label_font.bytes)
+            label_font = font_view(0);
+    }
+    struct wm_raster run = {b.x + pad, b.y + pad, b.w - 2 * pad + !!r.w, b.h - 2 * pad + !!r.h,
+                            left, row, right - left, g->front, g->palette,
+                            0, 0, WM_WIDTH, WM_HEIGHT, clip, r.w ? cw - r.w : 0, r.h ? ch - r.h : 0,
+                            g->labels, g->label_count, label_font};
+    if (only == id) {
+        run.x0 = g->x0;
+        run.y0 = g->y0;
+        run.x1 = g->x1;
+        run.y1 = g->y1;
+    }
+    q9a_driver_call(&devices.output, Q9D_RASTER, (uintptr_t)&run, sizeof(run));
+}
+
+static void window_run(unsigned id, unsigned row, unsigned left, unsigned right,
+                       unsigned only)
+{
+    struct rect b = windows[id].box;
+    struct wm_clip clip = {0};
+    unsigned pad = inset();
+    if (row < pad || row >= b.h - pad) {
+        paint_frame(id, row, left, right, 0, clip);
+        return;
+    }
+    if (left < pad) {
+        paint_frame(id, row, 0, 1, 0, clip);
+        left = pad;
+    }
+    if (right > b.w - pad) {
+        paint_frame(id, row, b.w - 1, b.w, 0, clip);
+        right = b.w - pad;
+    }
+    if (left >= right)
+        return;
+    if (surfaces[id].mode)
+        canvas_run(id, row - pad, left - pad, right - pad, only, clip);
+    else
+        paint_text(id, row, left, right, clip);
+}
+
+static const struct wm_cell blank[WM_COLS] = {0};
+
+static struct wm_clip intersect_pixels(struct wm_clip clip, struct rect b)
+{
+    unsigned right = min_pixel(clip.x + clip.w, b.x + b.w);
+    unsigned bottom = min_pixel(clip.y + clip.h, b.y + b.h);
+    if (clip.x < b.x) clip.x = b.x;
+    if (clip.y < b.y) clip.y = b.y;
+    clip.w = right > clip.x ? right - clip.x : 0;
+    clip.h = bottom > clip.y ? bottom - clip.y : 0;
+    return clip;
+}
+
+static void fill_pixels(struct rect b, struct wm_clip clip, uint32_t color)
+{
+    clip = intersect_pixels(clip, b);
+    if (!clip.w || !clip.h) return;
+    unsigned left = clip.x / cw, end = (clip.x + clip.w + cw - 1) / cw;
+    unsigned bottom = clip.y + clip.h;
+    for (unsigned row = clip.y / ch; row * ch < bottom; ++row) {
+        struct wm_clip run = intersect_pixels(clip, (struct rect){0, row * ch, cols * cw, ch});
+        span(left, row, end - left, blank, &color, &color, 0, 0, run);
+    }
+}
+
+static void pixel_title(unsigned id, struct rect outer, unsigned first, unsigned end,
+                        unsigned shift, struct wm_clip clip)
+{
+    const struct window *w = &windows[id];
+    unsigned origin = outer.x + shift;
+    struct wm_clip title = intersect_pixels(clip, (struct rect){origin + first * cw, outer.y,
+                                                               (end - first) * cw, ch});
+    if (!title.w || !title.h) return;
+    unsigned offset = w->pixel_remainder.x + shift;
+    title.dx = offset % cw;
+    title.dy = w->pixel_remainder.y;
+    paint_frame(id, 0, (title.x - origin) / cw, (title.x + title.w - origin + cw - 1) / cw,
+                offset / cw, title);
+}
+
+/* Borders follow the exact outer edges. The text grid stays anchored at
+ * the inner origin, leaving any fraction of a cell as background. */
+static void window_pixel_region(unsigned id, struct rect outer, struct wm_clip clip, unsigned only)
+{
+    const struct window *w = &windows[id];
+    unsigned right = outer.x + outer.w, bottom = outer.y + outer.h;
+    unsigned extra = w->pixel_remainder.w;
+    unsigned split = extra && w->box.w >= 14 ? w->box.w - 6 : w->box.w - 1;
+    uint32_t edge = frame_edge(id), body = pane_background(id);
+    pixel_title(id, outer, 0, split, 0, clip);
+    if (extra) {
+        struct rect gap = {outer.x + split * cw, outer.y, extra, ch};
+        pixel_title(id, outer, split, split + 1, 0, intersect_pixels(clip, gap));
+    }
+    pixel_title(id, outer, split, w->box.w, extra, clip);
+    fill_pixels((struct rect){outer.x, outer.y + ch, cw, outer.h - ch}, clip, body);
+    fill_pixels((struct rect){right - cw, outer.y + ch, cw, outer.h - ch}, clip, body);
+    fill_pixels((struct rect){outer.x + cw, bottom - ch, outer.w - 2 * cw, ch}, clip, body);
+    fill_pixels((struct rect){outer.x, outer.y + ch, 1, outer.h - ch}, clip, edge);
+    fill_pixels((struct rect){right - 1, outer.y + ch, 1, outer.h - ch}, clip, edge);
+    fill_pixels((struct rect){outer.x, bottom - 1, outer.w, 1}, clip, edge);
+
+    struct rect inner = {outer.x + cw, outer.y + ch, outer.w - 2 * cw, outer.h - 2 * ch};
+    struct wm_clip content = intersect_pixels(clip, inner);
+    if (!content.w || !content.h) return;
+    int graphics = surfaces[id].mode;
+    if (!graphics) {
+        unsigned text_w = inner.w - w->pixel_remainder.w;
+        unsigned text_h = inner.h - w->pixel_remainder.h;
+        uint32_t bg = w->background[w->reverse ? w->fg : w->bg];
+        if (text_w < inner.w)
+            fill_pixels((struct rect){inner.x + text_w, inner.y, inner.w - text_w, text_h}, content, bg);
+        if (text_h < inner.h)
+            fill_pixels((struct rect){inner.x, inner.y + text_h, inner.w, inner.h - text_h}, content, bg);
+        content = intersect_pixels(content, (struct rect){inner.x, inner.y, text_w, text_h});
+        if (!content.w || !content.h) return;
+    }
+    content.dx = w->pixel_remainder.x;
+    content.dy = w->pixel_remainder.y;
+    unsigned left = (content.x - inner.x) / cw;
+    unsigned end = (content.x + content.w - inner.x + cw - 1) / cw;
+    unsigned limit = content.y + content.h;
+    for (unsigned row = (content.y - inner.y) / ch; inner.y + row * ch < limit; ++row) {
+        struct wm_clip run = intersect_pixels(content, (struct rect){inner.x, inner.y + row * ch, inner.w, ch});
+        if (graphics)
+            canvas_run(id, row, left, end, only, run);
+        else
+            paint_text(id, row + 1, left + 1, end + 1, run);
+    }
+}
+
+/* Find visible rectangles at window edges without a per-pixel owner map. */
+static void compose_pixels(struct rect damage, unsigned only)
+{
+    struct rect boxes[WM_COUNT];
+    unsigned ids[WM_COUNT], count = 0;
+    for (unsigned i = 0; i < WM_COUNT; ++i) {
+        unsigned id = order[i];
+        if (!shown(id)) continue;
+        struct window *w = &windows[id];
+        boxes[count] = window_pixels(w);
+        ids[count++] = id;
+    }
+    unsigned bottom = damage.y + damage.h, right = damage.x + damage.w;
+    for (unsigned y = damage.y; y < bottom;) {
+        unsigned next_y = bottom;
+        for (unsigned i = 0; i < count; ++i) {
+            struct rect b = boxes[i];
+            if (b.x >= right || b.x + b.w <= damage.x) continue;
+            if (y < b.y && b.y < next_y) next_y = b.y;
+            if (y - b.y < b.h && b.y + b.h < next_y) next_y = b.y + b.h;
+        }
+        for (unsigned x = damage.x; x < right;) {
+            unsigned next_x = right, top = count;
+            for (unsigned i = 0; i < count; ++i) {
+                struct rect b = boxes[i];
+                if (y - b.y >= b.h) continue;
+                if (x - b.x < b.w) {
+                    top = i;
+                    if (b.x + b.w < next_x) next_x = b.x + b.w;
+                } else if (x < b.x && b.x < next_x) {
+                    next_x = b.x;
+                }
+            }
+            struct wm_clip clip = {x, y, next_x - x, next_y - y, 0, 0};
+            if (top < count) {
+                unsigned id = ids[top];
+                if (only == WM_COUNT || only == id)
+                    window_pixel_region(id, boxes[top], clip, only);
+            } else if (only == WM_COUNT) {
+                fill_pixels(damage, clip, defaults[0]);
+            }
+            x = next_x;
+        }
+        y = next_y;
+    }
+    if (bottom > (rows - 1) * ch) task_strip();
+}
+
 static void compose(unsigned x, unsigned y, unsigned wide, unsigned high, unsigned only)
 {
+    if (pixel_composition()) {
+        if (only < WM_COUNT && !shown(only)) return;
+        struct rect extra = only < WM_COUNT ? windows[only].pixel_remainder :
+                              (struct rect){0, 0, 2 * (cw - 1), 2 * (ch - 1)};
+        struct rect b = pixel_box((struct rect){x, y, wide, high}, extra);
+        b.w = min_pixel(b.w, cols * cw - b.x);
+        b.h = min_pixel(b.h, rows * ch - b.y);
+        compose_pixels(b, only);
+        return;
+    }
     for (unsigned r = y; r < y + high; ++r) {
         const uint8_t *owner = owners[r];
         for (unsigned k = x; k < x + wide;) {
@@ -220,42 +504,14 @@ static void compose(unsigned x, unsigned y, unsigned wide, unsigned high, unsign
             if (only != WM_COUNT && id != only)
                 continue;
             if (id == WM_COUNT) {
-                /* Clear exposed desktop gaps without blanking visible windows. */
-                static const struct wm_cell blank[WM_COLS] = {0};
-                span(left, r, k - left, blank, defaults, defaults, 0, 0);
+                span(left, r, k - left, blank, defaults, defaults, 0, 0, (struct wm_clip){0});
                 continue;
             }
             struct rect b = windows[id].box;
-            struct surface *g = &surfaces[id];
-            unsigned pad = inset(), row = r - b.y;
-            if (!g->mode || row < pad || row >= b.h - pad) {
-                paint(id, row, left - b.x, k - b.x);
-                continue;
-            }
-            unsigned end = k;
-            if (left < b.x + pad) {
-                paint(id, row, 0, 1);
-                ++left;
-            }
-            if (end > b.x + b.w - pad) {
-                paint(id, row, b.w - 1, b.w);
-                --end;
-            }
-            if (left >= end)
-                continue;
-            struct wm_raster run = {b.x + pad, b.y + pad,  b.w - 2 * pad, b.h - 2 * pad, left - b.x - pad,
-                                    row - pad, end - left, g->front,      g->palette,    0,
-                                    0,         WM_WIDTH,   WM_HEIGHT};
-            if (only == id) {
-                run.x0 = g->x0;
-                run.y0 = g->y0;
-                run.x1 = g->x1;
-                run.y1 = g->y1;
-            }
-            q9a_driver_call(&devices.output, Q9D_RASTER, (uintptr_t)&run, sizeof(run));
+            window_run(id, r - b.y, left - b.x, k - b.x, only);
         }
     }
-    if (y+high>=rows) task_strip();
+    if (y + high >= rows) task_strip();
 }
 static void damage(unsigned x, unsigned y, unsigned wide, unsigned high)
 {
@@ -271,6 +527,9 @@ static void present(unsigned id)
             g->front[y * WM_WIDTH + x] = g->back[y * WM_WIDTH + x];
     for (unsigned i = 0; i < 256; i++)
         g->palette[i] = g->colors[i];
+    for (unsigned i = 0; i < g->pending_labels; i++)
+        g->labels[i] = g->label_back[i];
+    g->label_count = g->pending_labels;
     struct rect b = windows[id].box;
     if (shown(id))
         compose(b.x, b.y, b.w, b.h, id);
@@ -292,6 +551,7 @@ static void graphics_mode(unsigned id, unsigned mode)
     windows[id].scale = 0;
     g->mode = mode;
     g->remaining = 0;
+    g->pending_labels = g->label_count = 0;
     if (mode) {
         for (unsigned i = 0; i < 256; i++)
             g->colors[i] =
@@ -324,6 +584,10 @@ static int focus_cell(unsigned id, unsigned x, unsigned y)
 }
 static void repaint_focus(unsigned old, int closing)
 {
+    if (pixel_composition()) {
+        redraw();
+        return;
+    }
     struct rect b = windows[focus].box;
     for (unsigned y = 0; y < rows; ++y) {
         unsigned start = cols;
@@ -368,6 +632,16 @@ static void place(struct window *w, struct rect box)
     if (w->col >= width(w))
         w->col = width(w) - 1;
 }
+static int display_cell_pixels(void)
+{
+    int64_t size = q9a_driver_call(&devices.output, Q9D_VIEWPORT, 0, 0);
+    if (size <= 0 || !(size & 65535) || !(size >> 16))
+        return 0;
+    cw = size & 65535;
+    ch = size >> 16;
+    return 1;
+}
+
 static void arrange(unsigned mode)
 {
     if (mode != CUSTOM) return_columns=0;
@@ -378,24 +652,30 @@ static void arrange(unsigned mode)
         q9a_driver_call(&devices.output, Q9D_GRID, 0, 0);
         cols = native_cols;
         rows = native_rows;
+        display_cell_pixels();
     }
     if (mode == FULL && layout != FULL) {
         previous = layout;
         for (unsigned i = 0; i < WM_COUNT; i++) {
             saved[i] = windows[i].box;
             saved_hidden[i] = windows[i].hidden;
+            saved_remainder[i] = windows[i].pixel_remainder;
         }
     }
-    if (layout == FULL && mode == CUSTOM)
+    if (layout == FULL && mode == CUSTOM) {
         for (unsigned i = 0; i < WM_COUNT; i++) {
             windows[i].box = saved[i];
+            windows[i].pixel_remainder = saved_remainder[i];
             windows[i].hidden = i != focus && saved_hidden[i];
         }
+    }
     unsigned half = cols / 2, mid = rows / 2;
     layout = mode;
     unsigned count=across();
     for (unsigned i = 0; i < WM_COUNT; i++) {
         struct window *w = &windows[i];
+        if (mode != CUSTOM)
+            w->pixel_remainder = (struct rect){0};
         if (mode!=CUSTOM && mode!=FULL) w->minimized=w->maximized=0;
         if (mode == MOSAIC) {
             if (i>=units) { w->hidden=1; continue; }
@@ -442,6 +722,7 @@ static void cascade(void)
     for (unsigned i = 0; i < WM_COUNT; i++) {
         order[i] = i;
         windows[i].minimized=windows[i].maximized=0;
+        windows[i].pixel_remainder = (struct rect){0};
         windows[i].hidden = windows[i].ended || i>=units;
         place(&windows[i], (struct rect){i%count*dx, (i% (count*4))/count*dy, wide, high});
     }
@@ -497,6 +778,7 @@ static void screen_mode(unsigned columns)
         return;
     cols = size & 65535;
     rows = size >> 16;
+    display_cell_pixels();
     arrange(FULL);
 }
 /* Device defaults survive DWEnd, like CoWin IT.VAL/IT.STY. SCF owns
@@ -545,6 +827,7 @@ static void restore_window(unsigned id, int activate)
             if (!focus) return_columns = original;
         }
         w->box = (struct rect){d.x, d.y, d.width, d.height};
+        w->pixel_remainder = (struct rect){0};
         /* Opening a redirect must leave keyboard input with the shell. */
         unsigned old = focus;
         raise_window(id);
@@ -628,7 +911,7 @@ static void scroll_rows(struct window *w, unsigned top, unsigned bottom, unsigne
     for (unsigned i = 0; i < count; i++) {
         unsigned r = w->area.y + (down ? bottom - i : top + i);
         for (unsigned x = w->area.x; x < w->area.x + wide; x++)
-            w->text[r][x] = i + n < count ? w->text[down ? r - n : r + n][x] : blank(w);
+            w->text[r][x] = i + n < count ? w->text[down ? r - n : r + n][x] : blank_cell(w);
     }
 }
 static void scroll(struct window *w)
@@ -756,7 +1039,7 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
             break;
         case 0x20: { /* DWSet: the current screen omits the border parameter. */
             struct rect b = {a[1], a[2], a[3], a[4]};
-            if (!a[0] && intersects_protected(id, b))
+            if (!a[0] && overlaps_protected(id, cw && ch ? pixel_box(b, (struct rect){0}) : b))
                 return;
             if (a[0] == 3 || a[0] == 4 || a[0] > 8)
                 return;
@@ -806,6 +1089,7 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
             layout = CUSTOM;
             w->maximized=0;
             w->box = b;
+            w->pixel_remainder = (struct rect){0};
             w->fg = a[5];
             w->bg = a[6];
             if (a[0])
@@ -844,6 +1128,7 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
                 repaint_focus(old, 1);
                 if (minimized || switch_until) damage(0, rows - 1, cols, 1);
             } else redraw();
+            w->pixel_remainder = (struct rect){0};
             return;
         }
         case 0x6f: /* Q9 title, padded with NULs */
@@ -899,6 +1184,16 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
                 lut[a[0]] = (a[1] << 16) | (a[2] << 8) | a[3];
             }
             break;
+        case 0x66:
+            if (surfaces[id].mode) {
+                surfaces[id].pending_labels = 0;
+                dirty_all(&surfaces[id]);
+            }
+            return;
+        case 0x67:
+            if (surfaces[id].mode)
+                canvas_label(&surfaces[id], a);
+            return;
         case 0x32:
             if (a[0] < 16)
                 w->fg = a[0];
@@ -934,7 +1229,7 @@ static unsigned parameters(unsigned prefix, unsigned code)
         4,4,4,4,4,4,4,4, 4,4,4,4,0,0,4,0,
         2,4,12,2,4
     };
-    if (code == 0x60 || code == 0x61) return 5;
+    if (code == 0x60 || code == 0x61 || code == 0x67) return 5;
     if (code == 0x6d) return 6;
     if (code == 0x6e) return 11;
     if (code == 0x6f)
@@ -1123,8 +1418,9 @@ static void put_gc(unsigned id, unsigned x, unsigned y)
     struct rect r = viewport(&surfaces[id]);
     if (x >= r.w || y >= r.h || !shown(id) || !pointer_grid())
         return;
-    mouse.x = (w->box.x + inset()) * cw + (r.x+x) * (w->box.w-2*inset()) * cw / WM_WIDTH;
-    mouse.y = (w->box.y + inset()) * ch + (r.y+y) * (w->box.h-2*inset()) * ch / WM_HEIGHT;
+    struct rect b = canvas_pixels(w);
+    mouse.x = b.x + (r.x + x) * b.w / WM_WIDTH;
+    mouse.y = b.y + (r.y + y) * b.h / WM_HEIGHT;
     snap_pointer();
 }
 /* Use the same millisecond clock on every display. Input restarts only
@@ -1235,7 +1531,6 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
             w->initial = i ? wm_text_window(i & 1 ? cols / 2 : 0, i & 2 ? rows / 2 : 0,
                                             cols / 2, rows / 2, 0) : wm_primary();
             w->scale = 1;
-            w->gain=100;
             w->pointer = 0xcc01;
             w->fg = 15;
             w->border = 11;
@@ -1301,7 +1596,7 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
     if (op == Q9D_SESSION) {
         struct q9a_session *session=(void *)a;
         if (!session) return -225;
-        session->volume=w->muted?0:w->gain;
+        session->volume = 100;
         if (w->closing && w->closing==session->pid && w->generation==session->generation && b && session->pid>1) {
             session->signal=Q9A_S_QUIT;
             w->closing=0;
@@ -1340,7 +1635,6 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
         w->initial=initial;
         w->box=box;
         w->hidden=w->ended=w->detached=1;
-        w->gain=100;
         reset_palette(w);
         while(units>WM_BASE && windows[units-1].detached) units--;
         if (return_columns && !focus) {

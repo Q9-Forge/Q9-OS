@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "../../../include/q9scf_fields.h"
+#include "../../../include/q9utf8.h"
 
 enum scf_action {
     SCF_LEFT = Q9A_EDIT_MOVELEFT, SCF_RIGHT = Q9A_EDIT_MOVERIGHT,
@@ -15,6 +16,14 @@ enum scf_action {
     SCF_DELETE = Q9A_EDIT_DELINE, SCF_TOGGLE = Q9A_EDIT_INSRTMODE,
     SCF_END = Q9A_EDIT_ENDOREC, SCF_EOF = Q9A_EDIT_ENDOFILE,
     SCF_DATA, SCF_IGNORE
+};
+/* Input state between two bytes. Zero is idle. The bytes of a character are
+ * echoed together, because a terminal cannot show half a character. */
+enum {
+    SCF_SKIP_LF = 1,    /* a CR came, drop the LF of the pair */
+    SCF_HELD = 0x40,    /* plus the number of bytes before the cursor not echoed yet */
+    SCF_DROP = 0x80,    /* plus the number of bytes left of a character that did not fit */
+    SCF_COUNT = 3
 };
 enum scf_result { SCF_MORE, SCF_RECORD, SCF_EMPTY_EOF };
 struct scf_stream {
@@ -65,14 +74,32 @@ static inline void scf_echo(const struct scf_stream *s, uint8_t c)
     if (s->echo) s->emit(s->context,c);
 }
 
+/* Show the text behind the cursor and return to it. old counts the columns it had. */
 static inline void scf_tail(const struct scf_stream *s, const uint8_t *buf,
-    unsigned start, unsigned length, unsigned cursor, unsigned old)
+    unsigned at, unsigned length, unsigned old)
 {
     if (!s->echo) return;
-    unsigned i = start;
-    while (i < length) scf_echo(s,buf[i++]);
-    if (s->erase) while (i < old) { scf_echo(s,' '); ++i; }
-    while (i > cursor) { scf_echo(s,s->backspace); --i; }
+    unsigned columns = q9_utf8_columns(buf,at,length);
+    for (unsigned i = at; i < length; ++i) scf_echo(s,buf[i]);
+    if (s->erase) while (columns < old) { scf_echo(s,' '); ++columns; }
+    while (columns--) scf_echo(s,s->backspace);
+}
+
+/* Number of bytes held back before the cursor. Ignore a state that the buffer outlived. */
+static inline unsigned scf_held(unsigned state, const uint8_t *buf, unsigned at)
+{
+    unsigned held = state & SCF_HELD ? state & SCF_COUNT : 0;
+    return held && held <= at && q9_utf8_need(buf[at-held]) > held ? held : 0;
+}
+
+/* Show held bytes, complete or not, and the text they moved. */
+static inline void scf_show(const struct scf_stream *s, const uint8_t *buf,
+    unsigned held, unsigned at, unsigned length)
+{
+    if (!held || !s->echo) return;
+    if (s->column) *s->column += q9_utf8_columns(buf,at-held,at);
+    for (unsigned i = at-held; i < at; ++i) scf_echo(s,buf[i]);
+    scf_tail(s,buf,at,length,0);
 }
 
 static inline int scf_space(uint8_t c) { return c == ' ' || c == 9; }
@@ -83,11 +110,29 @@ static inline enum scf_result scf_edit(const struct scf_stream *s, uint8_t c,
     enum scf_action action, uint8_t *skip_lf, uint8_t *buf, unsigned *length,
     unsigned capacity, unsigned requested, int reserve_eor)
 {
-    int paired = *skip_lf && c == 10;
-    *skip_lf = c == 13;
-    if (paired || action == SCF_IGNORE) return SCF_MORE;
-    unsigned n = *length, at = s->cursor ? *s->cursor : n;
+    unsigned state = *skip_lf, n = *length, at = s->cursor ? *s->cursor : n;
     if (at > n) at = n;
+    unsigned held = scf_held(state,buf,at);
+    if (action == SCF_IGNORE && held) return SCF_MORE;
+    *skip_lf = c == 13 ? SCF_SKIP_LF : 0;
+    if ((state == SCF_SKIP_LF && c == 10) || action == SCF_IGNORE) return SCF_MORE;
+    if ((state & SCF_DROP) && action == SCF_DATA && (c & 0xc0) == 0x80) {
+        if ((state & SCF_COUNT) > 1) *skip_lf = state-1;
+        return SCF_MORE;
+    }
+    if (held) {
+        uint8_t lead = buf[at-held];
+        if (action == SCF_DATA && n < capacity && q9_utf8_next(lead,held,c)) {
+            for (unsigned i=n; i>at; --i) buf[i] = buf[i-1];
+            buf[at++] = c;
+            *length = ++n;
+            if (s->cursor) *s->cursor = at;
+            if (++held == q9_utf8_need(lead) || n >= requested) scf_show(s,buf,held,at,n);
+            else *skip_lf = SCF_HELD | held;
+            return n >= requested ? SCF_RECORD : SCF_MORE;
+        }
+        scf_show(s,buf,held,at,n);
+    }
     unsigned left = at, right = at;
     switch (action) {
     case SCF_EOF:
@@ -98,32 +143,36 @@ static inline enum scf_result scf_edit(const struct scf_stream *s, uint8_t c,
         if (s->echo) scf_cooked(s,s->eor);
         return SCF_RECORD;
     case SCF_DATA: {
-        int grow = at == n || !s->insert || *s->insert;
-        if (grow && (n >= capacity || (reserve_eor && n+1 == capacity))) {
+        /* Overwriting replaces one character, whatever its length. */
+        unsigned old = at == n || !s->insert || *s->insert ? 0 : q9_utf8_size(buf+at,n-at);
+        unsigned need = q9_utf8_need(c), room = reserve_eor ? need+1 : 1;
+        if (n-old+room > capacity) {
             if (s->bell) scf_echo(s,s->bell);
+            if (need > 1) *skip_lf = SCF_DROP | (need-1);
             return SCF_MORE;
         }
-        if (grow) {
-            for (unsigned i=n; i>at; --i) buf[i] = buf[i-1];
-            ++*length;
-        }
-        buf[at] = scf_case(s,c);
-        if (s->echo) scf_cooked(s,buf[at]);
-        ++at;
-        if (grow) scf_tail(s,buf,at,*length,at,n);
+        for (unsigned i=at+old; old > 1 && i<n; ++i) buf[i-old+1] = buf[i];
+        for (unsigned i=n; !old && i>at; --i) buf[i] = buf[i-1];
+        *length = n = n-old+1;
+        buf[at++] = scf_case(s,c);
         if (s->cursor) *s->cursor = at;
-        return *length >= requested ? SCF_RECORD : SCF_MORE;
+        if (need > 1 && n < requested) *skip_lf = SCF_HELD | 1;
+        else {
+            if (s->echo) scf_cooked(s,buf[at-1]);
+            if (!old) scf_tail(s,buf,at,n,0);
+        }
+        return n >= requested ? SCF_RECORD : SCF_MORE;
     }
     case SCF_LEFT: case SCF_HOME:
         while (at) {
-            --at;
+            at -= q9_utf8_back(buf,at);
             scf_echo(s,s->backspace);
             if (action == SCF_LEFT) break;
         }
         break;
     case SCF_RIGHT: case SCF_LAST:
         while (at < n) {
-            scf_echo(s,buf[at++]);
+            for (unsigned i=q9_utf8_size(buf+at,n-at); i; --i) scf_echo(s,buf[at++]);
             if (action == SCF_RIGHT) break;
         }
         break;
@@ -136,8 +185,8 @@ static inline enum scf_result scf_edit(const struct scf_stream *s, uint8_t c,
     case SCF_TOGGLE:
         if (s->insert) *s->insert = *s->insert ? 0 : 255;
         break;
-    case SCF_BACK: if (left) --left; break;
-    case SCF_UNDER: if (right < n) ++right; break;
+    case SCF_BACK: if (left) left -= q9_utf8_back(buf,left); break;
+    case SCF_UNDER: if (right < n) right += q9_utf8_size(buf+right,n-right); break;
     case SCF_WORD_LEFT:
         while (left && scf_space(buf[left-1])) --left;
         while (left && !scf_space(buf[left-1])) --left;
@@ -151,14 +200,15 @@ static inline enum scf_result scf_edit(const struct scf_stream *s, uint8_t c,
     default: return SCF_MORE;
     }
     if (left < right) {
-        unsigned removed = right-left;
+        unsigned removed = right-left, columns = q9_utf8_columns(buf,left,n);
+        unsigned back = q9_utf8_columns(buf,left,at);
         for (unsigned i=right; i<n; ++i) buf[i-removed] = buf[i];
         *length -= removed;
         if (s->echo && action == SCF_DELETE && !s->erase_line)
             scf_cooked(s,s->eor);
         else {
-            while (at > left) { --at; scf_echo(s,s->backspace); }
-            scf_tail(s,buf,left,*length,left,n);
+            while (back--) scf_echo(s,s->backspace);
+            scf_tail(s,buf,left,*length,columns);
         }
         at = left;
     }

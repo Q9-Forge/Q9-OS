@@ -7,7 +7,7 @@ static inline int valid_preset(const struct q9_scf_preset *r)
     if (!r || r->length > 254 || r->cursor > r->length ||
         (r->breaks & ~((1U<<9)|(1U<<14)|(1U<<16)))) return 0;
     for (unsigned i=0; i<r->length; ++i)
-        if ((unsigned char)r->text[i]<32 || (unsigned char)r->text[i]>=127) return 0;
+        if ((unsigned char)r->text[i]<32 || r->text[i]==127) return 0;
     return 1;
 }
 
@@ -48,6 +48,7 @@ static inline int line_input(void *ctx, int (*next)(void *,enum scf_action *),
         enum scf_action action = SCF_DATA;
         int c = next(ctx,&action);
         if (c < 0) return c;
+        if (c >= 0x80) *escape = 0; /* Alt with a letter outside ASCII types the letter. */
         if (*escape || (c == 27 && action != SCF_EOF)) {
             int key = line_key(escape,c);
             if (!key) continue;
@@ -64,13 +65,15 @@ static inline int line_input(void *ctx, int (*next)(void *,enum scf_action *),
             (action == SCF_IGNORE || action == SCF_DATA ||
              (c == 9 && action == SCF_TOGGLE) || (c == 16 && action == SCF_REPRINT))) {
             /* Short record, with the requested key at the insertion point. */
+            scf_show(s,(uint8_t *)r->text,scf_held(*skip,(uint8_t *)r->text,r->cursor),r->cursor,r->length);
+            *skip = 0;
             for (unsigned i=r->length; i>r->cursor; --i) r->text[i]=r->text[i-1];
             r->text[r->cursor]=c;
             *more = 1;
             return r->length+1;
         } else if (action == SCF_EOF && r->length) {
             action = SCF_UNDER;
-        } else if (action == SCF_DATA && (c < 32 || c >= 127)) {
+        } else if (action == SCF_DATA && (c < 32 || c == 127)) {
             continue;
         }
         unsigned length = r->length, cursor = r->cursor;

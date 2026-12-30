@@ -133,13 +133,16 @@ more shells.
 
 The four grid panes each occupy 64×24 cells including a one-cell border,
 leaving **62×22** for text. The 40×24 and 80×24 modes use the entire text
-area. At 1024×768 the Pi video driver uses separate 24×32, 12×32 and 8×16
-bitmap fonts for 40, 80 and 128 columns. The first two modes leave 32 pixels
-on each side. Each glyph stores two bits of coverage per pixel so its edges
+area. The Pi video driver requests a 1920×1080 framebuffer, with a 1024×768
+fallback if firmware rejects it. At 1080p the 40- and 80-column modes use
+the full framebuffer. At 1080p the 80-column console uses 24×45 glyphs,
+and the 40-column console doubles those glyphs horizontally. The 128×48
+desktop uses native 15×22 glyphs with 12 pixels of padding above and below. At 1024×768 the driver uses 24×32, 12×32 and 8×16
+bitmap fonts at their native sizes for 40, 80 and 128 columns. The first two
+modes leave 32 pixels on each side. Each glyph stores two bits of coverage per pixel so its edges
 blend with the cell background. The fonts are generated offline with `driver/video/winman/fonts/make_console_font.py`.
-The default modes use the glyphs at their native sizes. Switching modes keeps the HDMI signal
-unchanged. Resizing clips existing lines and may scroll the cursor into
-view. It does not reflow text. Programs with wide tables work best maximized.
+Switching column modes keeps the HDMI signal unchanged. Resizing clips
+existing lines and keeps the cursor inside the available text grid. It does not reflow text. Programs with wide tables work best maximized.
 
 ## ANSI sequences and UTF-8
 
@@ -330,10 +333,12 @@ their group and buffer number across deletion and reloading.
   Each row starts at the most significant bit.
 - Q9 format 85 stores 256 glyphs in byte order, optionally followed by the
   Unicode characters listed in `winman/unicode.h`, top row first,
-  four pixels per byte starting at the low two bits. Coverage runs from
-  zero (background) to three (foreground). The legacy 95-glyph layout
+  four pixels per byte starting at the low two bits, padding the last byte
+  in rows that are not a multiple of four pixels. Coverage runs from zero
+  (background) to three (foreground). The legacy 95-glyph layout
   starting at ASCII 32 is recognized by length. Each current family uses
-  126,400 bytes of GP data, sent as GPLoadX records. Codes 32–126 retain the native typeface.
+  267,810 bytes of GP data, and `console` another 142,200 for 4K. Codes
+  32–126 retain the native typeface.
   Other slots come from the NitrOS-9 WildBits banner font. The console
   interprets bytes below 32 as controls during text output. `05 22 ch`
   accepts every index including 00 and FF. Run
@@ -341,9 +346,10 @@ their group and buffer number across deletion and reloading.
   with NITROS9_ROOT set to refresh the WildBits glyphs from the pinned tree.
 - Q9 slot 00 follows the grid within a family. Group 00 defaults to C8.
   In each family, buffers 01, 02 and 03
-  hold 8×16, 12×32 and 24×32 respectively. Missing fonts fall back to
-  the built-in monochrome face. Selecting a different size explicitly
-  scales it to the window cells. Graphics text and AGI are independent.
+  hold 8×16, 12×32 and 24×32 respectively. Buffers 04 and 05 hold
+  15×22 and 24×45 glyphs for 1080p. Missing fonts fall back to the built-in
+  monochrome face. Selecting a different size explicitly scales it to the
+  window cells. Graphics text and AGI are independent.
 
 ## USB mouse and Get/Put buffers
 
@@ -355,10 +361,12 @@ both its current entry and the pending replacement.
 
 Plug in a USB HID boot mouse. The pointer appears when the mouse is
 detected. Left-click to focus the top visible pane under the pointer.
-In `wstack` or the Alt-S cascade, drag a title to move the window.
-Double-click the title to maximize or restore. Drag any corner or edge
-to resize in character steps. Use the top four pixels for the top edge.
-The opposite edge or corner stays put. Graphics scale live. Text outside the visible area is
+In `wstack` or the Alt-S cascade, drag a title to move the window by pixels.
+The title stays under the original grab point. Text keeps its character grid
+inside the window. Double-click the title to maximize or restore. Drag any
+corner or edge to resize by pixels. Use the top four pixels for the top edge.
+The opposite edge or corner stays put, and graphics scale with the moving
+edge. The text viewport reports the number of complete cells. Text outside the visible area is
 clipped and becomes visible again when the window grows. The text cursor
 stays within the visible area. The minimum outer size is 4×3 cells, or
 larger if needed to fit a defined working area. Close nested overlays
@@ -369,9 +377,10 @@ button bits (left 1, right 2, middle 4), cumulative wheel motion and the
 window containing the hotspot. Three-byte boot reports have no wheel.
 
 Alt-Tab and Shift-Alt-Tab display the switcher and cycle through windows.
-An explicit title takes priority over the foreground program name.
-In custom layouts, title buttons appear at 14 columns and sound controls
-at 24 columns. The volume number appears at 32 columns.
+A filled title bar and thin outline identify each bordered pane. The active
+pane uses its configured accent color. An explicit title takes priority over
+the foreground program name. In custom layouts, title buttons appear at
+14 columns. Use the `volume` command to adjust the master sound level.
 
 - Click `_` to minimize, then click its numbered task at the bottom to
   restore. At least one window stays visible.
@@ -380,7 +389,6 @@ at 24 columns. The volume number appears at 32 columns.
   closes when its last path and explicit attachment are released.
   The primary console has no close button. Output redirection alone does
   not give the terminal control over a process.
-- Click `-` or `+` for 10% volume steps and `V` to mute or `M` to unmute.
 
 Startup loads CC 01 for the arrow, CC 02 and 05 for diagonals, CC 03
 for horizontal resizing and CC 04 for vertical resizing. WINMAN centers
@@ -434,6 +442,8 @@ text palette. Higher entries use RGB332.
 
 | Hex bytes | Operation |
 |---|---|
+| 1B 66 | Clear pending console-font labels |
+| 1B 67 x y character color | Add a console-font ASCII glyph with an 8×12 canvas footprint |
 | 1B 71 mode | 00 text, 01 G1, 02 G2 |
 | 1B 72 index red green blue | Set one graphics palette entry with 8-bit channels |
 | 1B 73 color | Clear canvas |
@@ -443,11 +453,16 @@ text palette. Higher entries use RGB332.
 | 1B 77 x y x2 y2 color | Filled rectangle |
 | 1B 78 x y radius color | Circle outline |
 | 1B 79 x y width height data | Upload a row-major block of width × height indices |
-| 1B 7A | Present pending graphics and palette changes |
+| 1B 7A | Present pending graphics, palette and label changes |
 | 1B 7B x y character color | Draw a transparent 8×8 ASCII glyph |
 | 1B 7C x y color | Four-connected flood fill |
 | 1B 7D x y width height x2 y2 | Copy pending pixels to x2,y2 within this pane |
 | 1B 7E x y width height key data | Draw a row-major sprite, skipping indices equal to key |
+
+Console-font labels are an overlay on the full canvas. WINMAN samples their
+glyphs at framebuffer resolution and keeps up to 512 glyphs per pane. The
+label layer is separate from indexed-pixel copies and clears. Programs can
+query `Q9A_SS_CANVAS_TEXT` before using the label commands on older systems.
 
 Copy and sprite dimensions follow the block limits below. Copies read the
 back buffer, including changes made since the last Present. Overlapping

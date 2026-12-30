@@ -4,6 +4,8 @@
 #include <stdint.h>
 
 #define PC_VIDEO ((struct pc_video *)0x5000)
+/* The native x86-64 loader publishes a copy inside its reserved image. */
+#define PC_X64_VIDEO ((struct pc_video *)0x1ff000)
 #define PC_VIDEO_MAGIC 0x31424651U
 
 struct pc_video {
@@ -12,8 +14,10 @@ struct pc_video {
 
 static inline int pc_video_valid(const struct pc_video *v)
 {
-    return v->width == 1024 && v->height == 768 &&
-           v->pitch >= 4096 && v->pitch <= 16384 && !(v->pitch & 3) &&
+    return ((v->width == 1024 && v->height == 768) ||
+            (v->width == 1920 && v->height == 1080) ||
+            (v->width == 3840 && v->height == 2160)) &&
+           v->pitch >= v->width * 4 && v->pitch <= 16384 && !(v->pitch & 3) &&
            v->base >= 0x1000000 && !(v->base & 3) &&
            v->base <= UINT32_MAX - v->height * v->pitch;
 }

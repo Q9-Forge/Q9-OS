@@ -4,7 +4,7 @@
 # Description:  Build the keyboard layout records for /dd/SYS/KEYMAPS from the text sources in
 #               driver/usb/keymaps. The record layout is struct q9_keymap in include/q9keymap.h.
 # Owner:        cla / afoe
-# Version:      0.10
+# Version:      0.20
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -13,6 +13,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-12-29| 0.10| Initial version                                                          | cla
+# 26-12-30| 0.20| Latin-1 characters and the euro sign                                     | cla
 #---------+-----+--------------------------------------------------------------------------+------
 """Encode the text keyboard layouts as q9_keymap records."""
 from pathlib import Path
@@ -25,6 +26,7 @@ VERSION = 1
 KEYS = 104                       # Q9_KEYMAP_KEYS
 NAME = 8                         # Q9_KEYMAP_NAME
 ALTGR = 0x01                     # Q9_KEYMAP_ALTGR
+EURO = 0x80                      # Q9_KEYMAP_EURO
 SIZE = 8 + NAME + 3*KEYS + KEYS//8
 # Usages a layout may assign, see q9_keymap_assignable()
 ASSIGNABLE = set(range(4, 40)) | set(range(45, 57)) | {100}
@@ -36,14 +38,17 @@ ASSIGNABLE = set(range(4, 40)) | set(range(45, 57)) | {100}
 # Parameter:    str field                        one character, 0xNN or --
 #               str where                        file and line for error messages
 # Return:       int                              byte value, 0 for no character
+#                                                (ASCII, Latin-1, or EURO, see q9keymap.h)
 #-------------------------------------------------------------------------------------------------
 def character(field, where):
     if field == '--':
         return 0
     if re.fullmatch(r'0x[0-9a-fA-F]{2}', field):
         value = int(field, 16)
-    elif len(field) == 1 and ' ' < field <= '~':
+    elif len(field) == 1 and (' ' < field <= '~' or '\xa0' < field <= '\xff'):
         value = ord(field)
+    elif field == '€':
+        value = EURO
     else:
         raise ValueError(f'{where}: invalid character {field!r}')
     if not value:
