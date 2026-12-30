@@ -10,7 +10,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
 from q9build.bom import expand
 from q9build.module_format import seal, FORMAT_REVISION, MODULE_SYNC
-from q9build.device_descriptor import (BOOT_WINDOW_UNITS, window_selector, build_descriptor,
+from q9build.device_descriptor import (BOOT_WINDOW_UNITS, REMOTE_TABS, window_selector, build_descriptor,
                                        build_remote_descriptor, build_block_descriptor)
 from system_image import BASE_PROGRAMS, PI_PROGRAMS, DISK_COMMANDS, PI_DISK_COMMANDS, stage
 import subprocess
@@ -231,7 +231,8 @@ if pi400:
         for unit in range(2):
             dev='tty'+str(unit)
             config=dict(name=dev,manager='scf',driver='sctty',port=1+unit,
-                        irq=1,mode=3,baud=9600,clock=1,path_options='console')
+                        irq=1,mode=3,baud=9600,clock=1,path_options='console',
+                        path_changes=REMOTE_TABS)
             (folder/(dev+'.mod')).write_bytes(build_descriptor(config))
         programs += [(name,-42-i) for i,name in enumerate(('pty','rng','tty0','tty1','rawfm','pkdvr','bcmrng'))]
         programs += [('sock',-40),('net',-36),('netip',-37),('wifipi',-38)]
