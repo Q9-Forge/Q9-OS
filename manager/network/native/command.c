@@ -10,6 +10,7 @@
 static int read_profile(uint8_t *record)
 {
     int file=q9_open(Q9_WIFI_NATIVE_PATH,Q9_READ);
+    if(file==-Q9_ERR_PNNF) file=q9_open(Q9_WIFI_FORMER_PATH,Q9_READ);
     if(file<0) return file;
     int n=q9_read(file,record,Q9_PROFILE_SIZE+1);
     int rc=q9_close(file);
@@ -81,6 +82,7 @@ static int wifi_join(int fd,int save,int automatic)
     }
     rc=q9_getstat(fd,Q9_SS_WIFI_PROFILE,record);
     if(rc<0) goto done;
+    (void)q9_makdir(Q9_NETWORK_DIR,Q9_WRITE,Q9A_PERM_DEFAULT); /* may exist, create reports the rest */
     int file=q9_create(Q9_WIFI_NATIVE_PATH,Q9_WRITE|Q9A_MODE_EXCL,3);
     if(file<0) { rc=file;goto done; }
     int n=q9_write(file,record,Q9_PROFILE_SIZE);

@@ -6,7 +6,9 @@
  * only. Anyone with read access to this file can use the network. */
 #define Q9_WIFI_PROFILE_PATH "Q9LOCAL/ZERO.PMK"
 enum { Q9_PROFILE_DATA=65, Q9_PROFILE_SIZE=8+Q9_PROFILE_DATA+4 };
-#define Q9_WIFI_NATIVE_PATH "/dd/SYS/PI400.PMK"
+#define Q9_NETWORK_DIR "/dd/ETC"                    /* network settings of this computer */
+#define Q9_WIFI_NATIVE_PATH Q9_NETWORK_DIR "/wifi.pmk"
+#define Q9_WIFI_FORMER_PATH "/dd/SYS/PI400.PMK"     /* read when the file above is missing */
 enum { Q9_SS_WIFI_PROFILE=0x7310 };
 static inline int q9_profile_pack(uint8_t *frame,const uint8_t *ssid,unsigned len,const uint8_t *pmk)
 {

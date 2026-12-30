@@ -26,6 +26,11 @@ static int load(const char *name,byte *p,unsigned limit)
     int ok=!q9_getstat(fd,Q9A_SS_SIZE,&n) && n && n<=limit && q9_read(fd,p,n)==(int)n;
     return q9_close(fd) || !ok ? 0:(int)n;
 }
+static int load_host(byte *p,unsigned limit)
+{
+    int n=load(Q9_SSH_HOST_FILE,p,limit);
+    return n?n:load(Q9_SSH_FORMER_HOST,p,limit);
+}
 /* Only a missing file counts as absent. Any other open error does not. */
 static int absent(const char *name)
 {
@@ -362,7 +367,7 @@ static int serve(int resident)
     if(q9_seed(probe,sizeof probe)) {
         q9_putln(2,"SSH requires an entropy device");return Q9_ERR_NOTRDY;
     }
-    struct q9_ssh_identity id={host,keys,load("/dd/SYS/sshhost.der",host,sizeof host),
+    struct q9_ssh_identity id={host,keys,load_host(host,sizeof host),
         (unsigned)load_keys(keys,sizeof keys)};
     if(!id.host_size || !id.authorized_size || wolfSSH_Init()) {
         q9_putln(2,"SSH identity unavailable");return Q9_ERR_NOTRDY;

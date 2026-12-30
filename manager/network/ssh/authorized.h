@@ -5,7 +5,7 @@
 //               OpenSSH authorized_keys form "type base64 [comment]". The server keeps the decoded
 //               blobs as a list of entries, each a 32-bit big-endian length and the blob.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,10 +14,13 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-29| 0.10| Initial version: Ed25519 and ECDSA P-256 keys, several keys per file     | cla
+// 26-12-31| 0.11| Host key in /dd/ETC                                                      | cla
 //---------+-----+--------------------------------------------------------------------------+------
 #pragma once
 #include <string.h>
 
+#define Q9_SSH_HOST_FILE    "/dd/ETC/sshhost.der" // private host key
+#define Q9_SSH_FORMER_HOST  "/dd/SYS/sshhost.der" // used when the file above is missing
 #define Q9_SSH_KEYS_FILE    "/dd/SYS/sshkeys"     // authorized_keys text, preferred
 #define Q9_SSH_USER_FILE    "/dd/SYS/sshuser.bin" // single decoded blob, older installations
 #define Q9_SSH_KEYS_TEXT    4096U                 // largest sshkeys file read

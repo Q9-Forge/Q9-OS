@@ -7,7 +7,7 @@
 static uint8_t disk[Q9_PROFILE_SIZE],record[Q9_PROFILE_SIZE];
 static unsigned waits;
 static unsigned remaining,offset,file_size;
-static int exists,fail,corrupt,writes,joined,verified,connected,refused,background,pauses;
+static int exists,former,directory,fail,corrupt,writes,joined,verified,connected,refused,background,pauses;
 static int radio_fail,join_fail;
 int32_t q9_open(const char *name,uint16_t mode)
 {
@@ -15,15 +15,23 @@ int32_t q9_open(const char *name,uint16_t mode)
     if(!strcmp(name,"/dd/" Q9_43456_FW)) remaining=Q9_43456_FW_SIZE;
     else if(!strcmp(name,"/dd/" Q9_43456_NV)) remaining=Q9_43456_NV_SIZE;
     else if(!strcmp(name,"/dd/" Q9_43456_CLM)) remaining=Q9_43456_CLM_SIZE;
-    else assert(!strcmp(name,Q9_WIFI_NATIVE_PATH));
     if(remaining) {file_size=remaining;return 7;}
+    if(!strcmp(name,Q9_WIFI_FORMER_PATH)) { assert(!exists);return former?5:-Q9_ERR_PNNF; }
+    assert(!strcmp(name,Q9_WIFI_NATIVE_PATH));
     return exists?5:-Q9_ERR_PNNF;
 }
 int32_t q9_create(const char *name,uint16_t mode,uint32_t perm)
 {
     assert(!strcmp(name,Q9_WIFI_NATIVE_PATH) && mode==(Q9_WRITE|Q9A_MODE_EXCL) && perm==3);
-    assert(!exists);
+    assert(!exists && directory);
     return 6;
+}
+int32_t q9_makdir(const char *name,uint16_t mode,uint32_t perm)
+{
+    assert(!strcmp(name,Q9_NETWORK_DIR) && mode==Q9_WRITE && perm==Q9A_PERM_DEFAULT);
+    if(directory) return -Q9_ERR_CEF;
+    directory=1;
+    return 0;
 }
 int32_t q9_read(uint32_t fd,void *buf,uint32_t len)
 {
@@ -115,6 +123,10 @@ int main(void)
     join_fail=0;
     exists=0;
     assert(wifi_join(4,0,1)==-Q9_ERR_PNNF);
+    former=1; /* a card from before the network directory */
+    assert(!wifi_join(4,0,1) && joined==4 && writes==1);
+    assert(wifi_join(4,1,0)==-Q9_ERR_CEF && writes==1);
+    former=0;
     corrupt=1;
     assert(wifi_join(4,1,0)<0 && verified==1);
     puts("PASS profile save, positive GetStat, readback, no replacement and reuse");

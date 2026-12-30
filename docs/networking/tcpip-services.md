@@ -774,7 +774,7 @@ build artifacts, version control and ordinary distribution sync.
 
 | Location | Contents |
 | --- | --- |
-| /dd/SYS/sshhost.der | Pi private ECDSA P-256 host key in DER with named curve |
+| /dd/ETC/sshhost.der | Pi private ECDSA P-256 host key in DER with named curve. Older cards keep it in /dd/SYS, which is read when this file is missing |
 | /dd/SYS/sshkeys | Authorized client keys, one `ssh-ed25519` or `ecdsa-sha2-nistp256` line each, as in OpenSSH authorized_keys |
 | /dd/SYS/sshuser.bin | Older single decoded public-key blob, used only when sshkeys is absent |
 | ~/.ssh/q9-zero | Mac private client key, mode 0600 |
@@ -1019,7 +1019,7 @@ intended for short development sessions.
 With a writable SD installation, use `wifijoin save` once in place of
 `wifijoin`. Use the same firmware sender and enter both fields on the Pi
 keyboard. After successful host WPA2 authentication, the command creates
-`/dd/SYS/PI400.PMK` exclusively, closes it and compares a fresh read with
+`/dd/ETC/wifi.pmk` exclusively, closes it and compares a fresh read with
 the original record. Existing files are never replaced. A failed write
 can leave an incomplete record. Remove it before retrying.
 
@@ -1027,7 +1027,8 @@ This uses the [77-byte PMK format](bench-profile.md) shared with the Zero.
 The file contains the SSID and a derived WPA2 key, with no passphrase.
 **Anyone who can read this FAT file can use the network.** The CRC detects
 corruption only. Exclude the file from shared images, backups and exports.
-Delete `/dd/SYS/PI400.PMK` to prevent reuse on future joins. Deletion does
+Older cards keep the record in `/dd/SYS/PI400.PMK`, which is read when
+`/dd/ETC/wifi.pmk` is missing. Delete both to prevent reuse on future joins. Deletion does
 not revoke copies or end an active connection.
 
 Later `wifijoin` calls use the file automatically. A missing file selects
@@ -1099,7 +1100,7 @@ entries when updating the rest of the system.
 
 Place the verified 43456 SDIO binary, board settings and CLM files under
 `/dd/SYS/WIFI` using the three names defined in `include/q9wifi_files.h`.
-Keep `/dd/SYS/PI400.PMK` on the individual card. The optional
+Keep `/dd/ETC/wifi.pmk` on the individual card. The optional
 `Q9_ENROLL_PI400` build of the removable ddsync receiver accepts just those
 three additional firmware paths and the two SSH identity files. Use that
 receiver only in a trusted RAM session for initial provisioning. The normal
@@ -1111,7 +1112,7 @@ and a carriage return. SysGo can then start the interactive shell while
 the radio joins. Wait for a successful `ping` before using the network.
 Keep the join in the foreground when a subsequent command needs the link.
 
-With a unique ECDSA P-256 host key in `/dd/SYS/sshhost.der`, the authorized
+With a unique ECDSA P-256 host key in `/dd/ETC/sshhost.der`, the authorized
 client keys in `/dd/SYS/sshkeys` (or one blob in `/dd/SYS/sshuser.bin`), and the corresponding host
 public key pinned on the Mac, append these two CR-terminated lines to the
 root `/dd/startup` file
