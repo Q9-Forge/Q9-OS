@@ -190,6 +190,27 @@ static int echoed(struct q9_net_service *s,const uint8_t *f,unsigned n,unsigned 
     return !rd16(p) && !checksum(p,16,0) && rd16(p+4)==(s->xid&65535) &&
            rd16(p+6)==(seq&65535) && rd32(p+8)==s->xid && rd32(p+12)==~s->xid;
 }
+/* Return a ping to our own address in the frame it came in. Stay silent on
+ * broadcasts, so nobody can use us to flood, and on rare IP options. */
+enum { ICMP_ECHO=8, IP_HEADER=20, FRAME_MIN=60, SHORT_MTU=480 };
+static int echo_reply(struct q9_net_service *s,uint8_t *f,unsigned n)
+{
+    if(ipv4(f,n,1)!=IP_HEADER) return 0;
+    uint8_t *ip=f+14,*p=ip+IP_HEADER;
+    unsigned total=rd16(ip+2),len=total-IP_HEADER;
+    uint32_t from=rd32(ip+12);
+    if(rd16(p)!=ICMP_ECHO<<8 || total>(s->mtu?s->mtu:SHORT_MTU) || checksum(p,len,0) ||
+       rd32(ip+16)!=s->iface.address || memcmp(f,s->mac,6) || (f[6]&1) ||
+       !unicast(from) || from==s->iface.address) return 0;
+    unsigned size=14+total;
+    if(size<FRAME_MIN) { memset(f+size,0,FRAME_MIN-size);size=FRAME_MIN; }
+    memset(ip,0,IP_HEADER);
+    ethernet(f,f+6,s->mac,0x800);
+    ip_header(ip,total,1,s->iface.address,from);
+    wr32(p,0); /* type, code and checksum */
+    wr16(p+2,checksum(p,len,0));
+    return transmit(s,f,size)?-1:1;
+}
 static void offline(struct q9_net_service *s,int result)
 {
     q9_tcp_disconnect(s);
@@ -545,6 +566,9 @@ void q9_net_step(struct q9_net_service *s)
         }
         if(!s->lease) continue;
         if(n>=42 && f[23]==17 && rd16(f+12)==0x800) udp_deliver(s,f,n);
+        rc=echo_reply(s,f,n);
+        if(rc<0) { offline(s,rc);return; }
+        if(rc) continue;
         rc=arp_reply(s,f,n);
         if(rc<0) { offline(s,rc);return; }
         if(rc && s->phase==RESOLVE && s->attempts) {

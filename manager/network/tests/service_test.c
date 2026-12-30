@@ -139,6 +139,90 @@ static void trial(void)
     while(s.phase==RESOLVE || s.phase==ECHO) q9_net_step(&s);
     assert(s.phase==IDLE && !s.result && s.rtt);
 }
+/* Pings from outside. The answer replaces the request in the test queue. */
+static uint8_t answer[1536];
+static unsigned answered;
+static const uint8_t *request;
+static unsigned request_size;
+static int64_t pinging(void *ctx,uint64_t op,uintptr_t a,uintptr_t n)
+{
+    if(op==Q9D_READ && request) {
+        assert(request_size<=n);
+        memcpy((void *)a,request,request_size);
+        request=NULL;
+        return request_size;
+    }
+    if(op==Q9D_WRITE && rd16((uint8_t *)a+12)==0x800 && ((uint8_t *)a)[23]==1 && !((uint8_t *)a)[34]) {
+        assert(n<=sizeof answer);
+        memcpy(answer,(void *)a,n);
+        answered=n;
+        return 0;
+    }
+    return simulated_peer(ctx,op,a,n);
+}
+static unsigned knock(struct q9_net_service *s,const uint8_t *f,unsigned n)
+{
+    answered=0;request=f;request_size=n;
+    q9_net_step(s);
+    assert(!request && s->phase==IDLE && s->lease);
+    return answered;
+}
+/* A request as a LAN host sends it, optionally with IP options. */
+static unsigned knocking(uint8_t *f,const struct q9_net_service *s,unsigned payload,unsigned options)
+{
+    unsigned h=20+options,len=payload+8;
+    memset(f,0,1536);
+    ethernet(f,s->mac,peer,0x800);
+    ip_header(f+14,h+len,1,server,s->iface.address);
+    f[14]=0x40|h/4;
+    memset(f+34,1,options);
+    wr16(f+24,0);wr16(f+24,checksum(f+14,h,0));
+    uint8_t *p=f+14+h;
+    p[0]=8;wr16(p+4,0x1234);wr16(p+6,7);
+    for(unsigned i=0;i<payload;i++) p[8+i]=i*11+3;
+    wr16(p+2,checksum(p,len,0));
+    return 14+h+len<60?60:14+h+len;
+}
+static void answers(void)
+{
+    struct q9_net_service s={.dev.entry=pinging,.mac={2,0,0,0,0,1},.millis=ms};
+    uint8_t f[1536];
+    assert(!exchange(&s));
+    s.mtu=1500;
+    static const unsigned payloads[]={0,1,17,18,19,56,57,1471,1472};
+    for(unsigned i=0;i<sizeof payloads/sizeof *payloads;i++) {
+        unsigned len=payloads[i],n=knocking(f,&s,len,0);
+        memset(answer,255,sizeof answer);
+        assert(knock(&s,f,n)==(42+len<60?60:42+len));
+        assert(!memcmp(answer,peer,6) && !memcmp(answer+6,s.mac,6));
+        assert(ipv4(answer,answered,1)==20 && rd16(answer+16)==28+len);
+        assert(rd32(answer+26)==s.iface.address && rd32(answer+30)==server);
+        assert(!rd16(answer+34) && !checksum(answer+34,8+len,0));
+        assert(!memcmp(answer+38,f+38,4+len));
+        for(unsigned j=42+len;j<answered;j++) assert(!answer[j]);
+    }
+    /* Everything that is not an intact ping to this station stays unanswered. */
+    unsigned n=knocking(f,&s,56,0);
+    f[50]^=1;assert(!knock(&s,f,n));
+    n=knocking(f,&s,56,0);f[34]=13;assert(!knock(&s,f,n));
+    n=knocking(f,&s,56,0);memset(f,255,6);assert(!knock(&s,f,n));
+    n=knocking(f,&s,56,0);wr32(f+30,addr|255);wr16(f+24,0);wr16(f+24,checksum(f+14,20,0));assert(!knock(&s,f,n));
+    n=knocking(f,&s,56,0);wr32(f+26,UINT32_MAX);wr16(f+24,0);wr16(f+24,checksum(f+14,20,0));assert(!knock(&s,f,n));
+    n=knocking(f,&s,56,0);wr32(f+26,addr);wr16(f+24,0);wr16(f+24,checksum(f+14,20,0));assert(!knock(&s,f,n));
+    n=knocking(f,&s,56,0);wr16(f+20,0x2000);wr16(f+24,0);wr16(f+24,checksum(f+14,20,0));assert(!knock(&s,f,n));
+    n=knocking(f,&s,56,0);assert(!knock(&s,f,n-1));
+    n=knocking(f,&s,56,4);assert(!knock(&s,f,n));
+    s.mtu=0;
+    n=knocking(f,&s,452,0);assert(knock(&s,f,n)==494);
+    n=knocking(f,&s,453,0);assert(!knock(&s,f,n));
+    /* Our own ping is not disturbed by one from outside. */
+    n=knocking(f,&s,56,0);
+    assert(!q9_net_ping(&s));
+    q9_net_step(&s);answered=0;request=f;request_size=n;
+    while(s.result==1) q9_net_step(&s);
+    assert(!s.result && answered==98);
+    puts("PASS answers to pings, without broadcasts, fragments and damaged frames");
+}
 int main(void)
 {
     struct q9_net_service retry={.dev.entry=flaky,.mac={2,0,0,0,0,1},.millis=ms};
@@ -151,6 +235,7 @@ int main(void)
     struct q9_net_service s={.dev.entry=simulated_peer,.mac={2,0,0,0,0,1},.millis=ms};
     losses();
     routed_echo();
+    answers();
     clock_ms=UINT32_MAX-25;
     assert(!exchange(&s) && s.lease==3600 && s.tx==4 && s.rx==4 && s.rtt);
     assert(s.phase==IDLE && s.sequence==1 && s.dns[0]==server);
