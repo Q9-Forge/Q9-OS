@@ -1,4 +1,4 @@
-# Q9 x86-64 on QEMU and legacy BIOS PCs
+# Q9 x86-64 on QEMU and PCs
 
 With Q9-Tools alongside Q9-OS (or Q9_TOOLS_ROOT set), build from Q9-OS.
 With Clang, LLD, LLVM tools, Python and QEMU installed, run
@@ -22,7 +22,9 @@ The build also generates q9-usb.img, an 8 MiB raw image for a dedicated
 test stick. It reuses the PC dual-bank BIOS loader with a 64-bit firmware
 map limit. The 32-bit USB entry stages the stream in RAM and hands off to
 the same Multiboot shim as QEMU. Select legacy USB from the F12 menu.
-The BIOS requests 1024×768 XRGB8888 VBE. COM1 at 115200 8N1 shares the
+The BIOS requests 1920×1080 XRGB8888 VBE when available and falls back to
+1024×768. Existing installations need a matching BIOS loader to select
+the larger mode. COM1 at 115200 8N1 shares the
 primary session with the local console. The Multiboot path has no BIOS
 video handoff and can run headless. Use a trusted serial connection.
 
@@ -199,3 +201,32 @@ on a physical device.
 For a private build, set Q9_X64_SSH=1 and point Q9_WOLFSSH_ROOT and
 Q9_WOLFSSL_ROOT at the local dependencies. Add --ssh to the inventory
 check. The build supplies no keys and does not enable remote logins.
+
+## UEFI boot from the native SATA volume
+
+Build the native disk profile, then package its boot stream and disk stage as
+an x86-64 EFI application. Clang with the Windows x64 target and `lld-link`
+are required.
+
+```sh
+Q9_X64_DISK=1 sh kernel/ports/x86_64/build.sh /tmp/q9-native-uefi
+sh kernel/ports/x86_64/uefi/build.sh /tmp/q9-native-uefi
+```
+
+Launch `q9x64.efi` from a FAT filesystem visible to the UEFI firmware. Add
+a separate firmware boot entry for it. Q9 still mounts the dedicated Q9 GPT
+partition on SATA port zero as `/dd`. The loader tries 3840×2160, 1920×1080,
+then 1024×768 over GOP and prints the firmware's mode list and selected
+framebuffer on COM1. It requires a linear XRGB8888 framebuffer below 4 GiB.
+
+The EFI loader reads the usual `Q9X64/q9boot` and `q9boot.old` files on the
+Q9 partition. A bootfile built before UEFI support will be skipped in favor of
+the boot stream embedded in the EFI application. The separate legacy BIOS
+entry still accepts those earlier bootfiles.
+
+Run the QEMU test with disposable SATA disks and locally available OVMF
+firmware, such as the EDK II images bundled with QEMU.
+
+```sh
+python3 kernel/ports/x86_64/test_uefi.py /tmp/q9-native-uefi /path/to/qemu/firmware
+```

@@ -5,7 +5,7 @@
 enum {
     UART_DATA = 0, UART_IER = 1, UART_IIR = 2, UART_FCR = 2,
     UART_LCR = 3, UART_MCR = 4, UART_LSR = 5,
-    IER_RX_AVAIL = 1, LSR_DR = 1, LSR_THRE = 0x20, MCR_OUT2 = 8
+    IER_RX_AVAIL = 1, LSR_DR = 1, LSR_BREAK = 0x10, LSR_THRE = 0x20, MCR_OUT2 = 8
 };
 
 static inline void uart_init(uart_bus bus, uint16_t divisor, uint8_t modem)

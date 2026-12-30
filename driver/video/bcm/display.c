@@ -3,7 +3,8 @@
 #include "framebuffer.h"
 #define REG32(a) (*(volatile uint32_t *)(uintptr_t)(a))
 static struct q9_framebuffer screen;
-static unsigned char cells[(1024/8)*(768/16)];
+enum { WIDE_WIDTH = 1920, WIDE_HEIGHT = 1080 };
+static unsigned char cells[(WIDE_WIDTH/8)*(WIDE_HEIGHT/16)];
 #ifdef Q9A_DRIVER_MODULE
 #include "../../../include/q9driver.h"
 static struct q9a_driver_services services;
@@ -14,10 +15,10 @@ extern int q9_pi_mailbox(volatile uint32_t *);
 #endif
 /* Keep scanout at zero. Mirroring bottom-row writes into the top row
  * exposes new text there when firmware scanout trails a pan request. */
-static int allocate_screen(void)
+static int allocate_screen(unsigned desired_width, unsigned desired_height)
 {
     volatile uint32_t request[35] __attribute__((aligned(16)))={
-        140,0,0x48003,8,8,1024,768,0x48004,8,8,1024,768,
+        140,0,0x48003,8,8,desired_width,desired_height,0x48004,8,8,desired_width,desired_height,
         0x48005,4,4,32,0x48006,4,4,1,0x48009,8,8,0,0,
         0x40001,8,8,4096,0,0x40008,4,0,0,0};
     if(!display_mailbox(request) || !request[28] || !request[29] || !request[33]) return 0;
@@ -44,7 +45,7 @@ void q9_pi_video_init(void)
     screen.pixels=0;
     volatile uint32_t power[8] __attribute__((aligned(16)))={32,0,0x28001,8,8,3,3,0};
     (void)display_mailbox(power);
-    if(!allocate_screen()) return;
+    if(!allocate_screen(WIDE_WIDTH,WIDE_HEIGHT) && !allocate_screen(1024,768)) return;
 #if Q9A_PI_DEBUG
     const char *status="HDMI fixed viewport\r\n";
     while(*status) q9_fb_put(&screen,(unsigned char)*status++);

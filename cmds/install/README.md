@@ -62,6 +62,18 @@ full unique partition ID after an operation bypasses interactive confirmation.
   started, resume with `install finalize`. Never delete the journal by hand.
   Rollback cannot recover a torn sector write or a corrupted FAT volume.
 
+## Update just the x86-64 display loader
+
+An already installed x86-64 system can use an installer built with
+`--native64 --1080p-loader`. It applies the widescreen BIOS loader, its
+matching boot bundle and console fonts. It uses separate BIOS files and
+rollback records so an earlier full-system rollback stays available.
+
+Use `install status`, `install upgrade` and `install verify` from the
+loader installer. To undo the loader update, boot the same installer and
+run `install rollback`. Resolve the loader transaction before using
+the earlier full-system rollback.
+
 ## Rebuild and test from Q9-OS
 
 Use a clean 32-bit recovery build and a clean SATA target build. The output

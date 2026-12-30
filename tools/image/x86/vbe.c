@@ -24,11 +24,8 @@ static int usable(const struct pc_video *v)
     return 1;
 }
 
-void video_init(void)
+static int select_mode(struct pc_video *v, unsigned width, unsigned height)
 {
-    struct pc_video *v = PC_VIDEO;
-    v->magic = 0;
-    if (video_request != PC_VIDEO_MAGIC || !vbe_list()) return;
     const uint16_t *modes = (const uint16_t *)0x5200;
     uint8_t *m = (uint8_t *)0x5400;
     for (unsigned i = 0; i < 256 && modes[i] != 0xffff; ++i) {
@@ -44,10 +41,25 @@ void video_init(void)
             continue;
         v->width = word(m + 18);
         v->height = word(m + 20);
+        if (v->width != width || v->height != height) continue;
         v->pitch = word(m + (linear ? 50 : 16));
         v->base = word(m + 40) | ((uint32_t)word(m + 42) << 16);
         if (!usable(v)) continue;
-        if (vbe_set(mode)) v->magic = PC_VIDEO_MAGIC;
-        return;
+        if (vbe_set(mode)) {
+            v->magic = PC_VIDEO_MAGIC;
+            return 1;
+        }
     }
+    return 0;
+}
+
+void video_init(void)
+{
+    struct pc_video *v = PC_VIDEO;
+    v->magic = 0;
+    if (video_request != PC_VIDEO_MAGIC || !vbe_list()) return;
+#ifdef Q9_PC_WIDESCREEN
+    if (select_mode(v, 1920, 1080)) return;
+#endif
+    (void)select_mode(v, 1024, 768);
 }

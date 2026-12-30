@@ -152,9 +152,15 @@ static void begin_load(unsigned id, const uint8_t *a, int extended)
     } else if (a[2] == 5) {
         if ((w != 6 && w != 8) || h != 8 || (n != 1024 && n != 2048))
             return;
-    } else if (a[2] != 0x85 || !((w == 8 && h == 16) || ((w == 12 || w == 24) && h == 32)) ||
-               (n != 95 * h * (w / 4) && n != 256 * h * (w / 4)))
+    } else if (a[2] == 0x85) {
+        unsigned size = h * ((w + 3) / 4);
+        if (!((w == 8 && h == 16) || ((w == 12 || w == 24) && h == 32) ||
+              (w == 15 && h == 22) || ((w == 24 || w == 30) && h == 45)) ||
+            (n != 95 * size && n != 256 * size))
+            return;
+    } else {
         return;
+    }
     /* Reuse a reserved but empty buffer. Stage replacements separately. */
     struct buffer *b = old && !old->format ? old : reserve(key, old ? old->capacity : n);
     if (b) {
@@ -162,7 +168,7 @@ static void begin_load(unsigned id, const uint8_t *a, int extended)
         b->width = w;
         b->height = h;
         b->format = a[2];
-        b->glyphs = a[2] == 5 ? n/8 : a[2] == 0x85 ? n/(h*(w/4)) : 0;
+        b->glyphs = a[2] == 5 ? n/8 : a[2] == 0x85 ? n/(h*((w+3)/4)) : 0;
         t->pending = b;
     }
 }
@@ -189,8 +195,15 @@ static unsigned load_bytes(unsigned id, const uint8_t *src, unsigned count)
 static struct wm_font_view font_view(unsigned key)
 {
     /* Slot zero follows the grid within the selected family. */
-    if (!(key & 255))
-        key = (key ? key : 0xc800) + (rows != 24 ? 1 : cols == 40 ? 3 : 2);
+    if (!(key & 255)) {
+        unsigned group = key ? key : 0xc800;
+        unsigned hd = cw == 15 && ch == 22 ? 4 :
+                      (cw == 24 || cw == 30 || cw == 48) && ch == 45 ? 5 : 0;
+        struct buffer *uhd = cw == 30 && ch == 45 ? lookup(group + 6) : 0;
+        if (uhd && uhd->format == 0x85) hd = 6;
+        struct buffer *wide = hd ? lookup(group + hd) : 0;
+        key = group + (wide && wide->format == 0x85 ? hd : rows != 24 ? 1 : cols == 40 ? 3 : 2);
+    }
     struct buffer *b = lookup(key);
     if (!b || (b->format != 5 && b->format != 0x85))
         return (struct wm_font_view){0};
