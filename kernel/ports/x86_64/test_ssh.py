@@ -1,6 +1,8 @@
 """Test native PC SSH with disposable keys and a temporary Q9 partition."""
 import base64
 import hashlib
+import os
+import shutil
 import time
 import socket
 import subprocess
@@ -11,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]/'tools/image/x86'))
 from test_ssh import fixture_files, sessions
-from test_q9_volume import GUID, machine, prepare
+from test_q9_volume import GUID, START, machine, prepare
 from test_usb import exchange
 from sync_dd import Link, sync
 
@@ -193,29 +195,18 @@ def ed25519_login(out, work, disk, port):
     print('PASS Ed25519 login from /dd/SYS/sshkeys, sshuser.bin ignored while sshkeys exists')
 
 
-def network_directory(out, work, disk, port):
-    """The host key moves from /dd/SYS to /dd/ETC. The client still sees the pinned key."""
-    import q9ssh
-    with guest(out, disk, '+', port) as vm:
-        try:
-            exchange(vm)
-            exchange(vm, 'netstat')
-            exchange(vm, 'makdir /dd/ETC')
-            exchange(vm, 'copy /dd/SYS/sshhost.der /dd/ETC/sshhost.der')
-            exchange(vm, 'del /dd/SYS/sshhost.der')
-            assert b'sshhost.der' not in exchange(vm, 'dir /dd/SYS')
-            assert b'sshhost.der' in exchange(vm, 'dir /dd/ETC')
-            link = Link(vm.stdout.fileno(), vm.stdin.fileno())
-            link.send(b'q9ssh\r')
-            link.wait(b'SSH ready for one connection', 15)
-            time.sleep(.5)
-            cmd = q9ssh.command('127.0.0.1', work/'q9-dell')
-            cmd[cmd.index('Port=2222')] = 'Port='+str(port)
-            client = subprocess.run(cmd+['echo', 'Q9ETC'], capture_output=True, timeout=25)
-            assert client.returncode == 0 and client.stdout.strip() == b'Q9ETC', client
-            link.wait(b'q9$ ', 15)
-        finally:
-            vm.kill()
+def network_directory(work, disk, image, port):
+    """The host key of a new card is in /dd/ETC, that of an older one in /dd/SYS."""
+    offset = f'{disk}@@{START*512}'
+    if not shutil.which('mcopy'):
+        print('SKIP host key in /dd/ETC: needs mtools')
+        return
+    for command in (['mmd', '-i', offset, '::/ETC'],
+                    ['mcopy', '-i', offset, '::/SYS/sshhost.der', str(work/'moved.der')],
+                    ['mcopy', '-i', offset, str(work/'moved.der'), '::/ETC/sshhost.der'],
+                    ['mdel', '-i', offset, '::/SYS/sshhost.der']):
+        subprocess.run(command, check=True, env={**os.environ, 'MTOOLS_SKIP_CHECK': '1'})
+    check(image, work, disk, '+', port)
     print('PASS host key in /dd/ETC')
 
 
@@ -234,4 +225,4 @@ if __name__ == '__main__':
         long_output(Path(sys.argv[1]), work, disk, port)
         unusable_keys(Path(sys.argv[1]), work, disk, port)
         ed25519_login(Path(sys.argv[1]), work, disk, port)
-        network_directory(Path(sys.argv[1]), work, disk, port)
+        network_directory(work, disk, Path(sys.argv[1]), port)
