@@ -38,16 +38,18 @@ altgr yes
 - `usage` ist die dezimale HID-Tastaturnummer. HID benennt die Tasten nach
   der US-Belegung, deshalb ist Nummer 28 auf einer deutschen Tastatur die
   Taste mit der Aufschrift Z.
-- Ein Zeichenfeld ist ein druckbares ASCII-Zeichen, `0xNN` für ein anderes
-  Byte oder `--` für kein Zeichen.
+- Ein Zeichenfeld ist ein druckbares Zeichen aus ASCII oder Latin-1, `€`,
+  `0xNN` für ein anderes Byte oder `--` für kein Zeichen.
 - `caps` lässt die Feststelltaste bei dieser Taste wie Shift wirken.
 - `altgr yes` macht die rechte Alt-Taste zur AltGr-Taste. Die linke Alt-Taste
   behält die Fenster-Kürzel und das Escape-Präfix.
 - Belegbar sind die Nummern 4 bis 39, 45 bis 56 und 100 (die zusätzliche
   ISO-Taste).
 
-Die Konsolenschriften enthalten nur ASCII-Zeichen. Für Zeichen wie Umlaute
-muss vorher der Zeichensatz der Konsole festgelegt werden.
+Im Datensatz steht je Zeichen ein Byte: ASCII, Latin-1 ab `0xA0` und `0x80`
+für das Euro-Zeichen. Der Tastaturtreiber schickt alles außerhalb von ASCII als
+UTF-8, `ä` zum Beispiel als `C3 A4`. Der Zeileneditor von SCF und `q9sh`
+behandeln diese Bytes als ein Zeichen.
 
 ## Grenzen
 

@@ -11,6 +11,16 @@ static void emit(struct q9_usb_bus *s,unsigned c)
  if(next==s->tail) { s->dropped++;return; }
  s->queue[s->head]=c;s->head=next;
 }
+/* Send a layout character as UTF-8, all of its bytes or none. */
+static void emit_character(struct q9_usb_bus *s,unsigned char c)
+{
+ unsigned char bytes[3];unsigned n=0;
+ if(c==Q9_KEYMAP_EURO) { bytes[n++]=0xe2;bytes[n++]=0x82;bytes[n++]=0xac; }
+ else if(c>=Q9_KEYMAP_LATIN) { bytes[n++]=(unsigned char)(0xc0|c>>6);bytes[n++]=(unsigned char)(0x80|(c&63)); }
+ else bytes[n++]=c;
+ if((s->tail+Q9_USB_QUEUE-s->head-1)%Q9_USB_QUEUE<n) { s->dropped++;return; }
+ for(unsigned i=0;i<n;i++) emit(s,bytes[i]);
+}
 static int contains(const uint8_t *r,unsigned int key)
 { for(unsigned int i=2;i<8;i++) if(r[i]==key) return 1;return 0; }
 /* Ctrl turns letters and @ to _ into control codes, as on the built-in layout. */
@@ -35,7 +45,7 @@ static void mapped(struct q9_usb_bus *s,struct q9_usb_keyboard *k,unsigned int c
  if(ctrl && !altgr) c=control_code(c);
  /* Alt without AltGr meaning sends an escape prefix, as on the built-in layout. */
  if(k->modifiers&(Q9_HID_LEFT_ALT|Q9_HID_RIGHT_ALT)&~altgr_key) emit(s,27);
- emit(s,c);
+ emit_character(s,c);
 }
 static void key(struct q9_usb_bus *s,struct q9_usb_keyboard *k,unsigned int code)
 {

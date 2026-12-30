@@ -2,6 +2,7 @@
  * working next to them. A graphics window reads Level 2 codes only, so the
  * drawing codes that share ESC D, ESC E and ESC M never compete with ANSI. */
 #include "unicode.h"
+#include "../../../include/q9utf8.h"
 
 enum { ANSI_CSI = 0x100, ANSI_STRING, ANSI_CHARSET }; /* prefixes above any byte */
 enum { ANSI_MAX = 9999, TAB_STOP = 8, REPLACEMENT = '?' };
@@ -203,15 +204,8 @@ static void utf_byte(unsigned id, struct text_damage *d, uint8_t c)
 {
     struct window *w = &windows[id];
     if (w->utf_need) {
-        /* Reject overlong forms, surrogates and values above U+10FFFF. */
-        unsigned low = 0x80, high = 0xbf, lead = w->utf[0];
-        if (w->utf_used == 1) {
-            if (lead == 0xe0) low = 0xa0;
-            if (lead == 0xed) high = 0x9f;
-            if (lead == 0xf0) low = 0x90;
-            if (lead == 0xf4) high = 0x8f;
-        }
-        if (c >= low && c <= high) {
+        unsigned lead = w->utf[0];
+        if (q9_utf8_next(lead, w->utf_used, c)) {
             w->utf[w->utf_used++] = c;
             if (w->utf_used < w->utf_need) return;
             unsigned code = lead & (0x7fu >> w->utf_need);
@@ -222,9 +216,9 @@ static void utf_byte(unsigned id, struct text_damage *d, uint8_t c)
         }
         utf_flush(id, d);
     }
-    if (c >= 0xc2 && c <= 0xf4) {
+    if (q9_utf8_need(c) > 1) {
         w->utf[w->utf_used++] = c;
-        w->utf_need = c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4;
+        w->utf_need = q9_utf8_need(c);
     } else put_cell(id, d, c);
 }
 /* Programs read replies as keyboard input. Send all of one or nothing. */

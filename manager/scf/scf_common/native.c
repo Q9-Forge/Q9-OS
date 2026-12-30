@@ -80,8 +80,11 @@ static int read_path(void *ctx, unsigned int path, void *buffer, unsigned int co
     if (s->redraw[path]) {
         s->redraw[path] = 0;
         if (line && o->pd_echo) {
-            for (unsigned i=0;i<p->length;i++) byte(s,p->line[i]);
-            for (unsigned i=p->length;i>p->cursor;i--) byte(s,o->pd_bspch);
+            /* Bytes of an unfinished character appear when it is complete. */
+            unsigned held = scf_held(s->skip_lf,p->line,p->cursor);
+            for (unsigned i=0;i<p->length;i++)
+                if (i+held<p->cursor || i>=p->cursor) byte(s,p->line[i]);
+            for (unsigned i=q9_utf8_columns(p->line,p->cursor,p->length);i;i--) byte(s,o->pd_bspch);
         }
     }
     struct scf_source source = {s,p};

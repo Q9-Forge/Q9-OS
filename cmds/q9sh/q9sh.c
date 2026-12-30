@@ -5,7 +5,7 @@
 //               redirection, pipes, background jobs, command lists, environment variables and
 //               procedure files.
 // Owner:        cla / afoe
-// Version:      0.16
+// Version:      0.17
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -21,6 +21,7 @@
 // 26-12-13| 0.14| State of main at file scope (QCC: no static structure locals)           | afoe
 // 26-12-13| 0.15| Inherited environment: zero bytes separate the strings too (start code)  | cla
 // 26-12-13| 0.16| Interactive history, Tab completion, PROMPT expansion, PATH handling     | isa
+// 26-12-30| 0.17| Interactive lines may hold UTF-8, one column per character              | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Syntax (one line):
@@ -56,6 +57,7 @@
 #include "../../lib/q9rt/q9rt.h"
 #include "../../include/q9io_abi.h"
 #include "../../include/q9scf_options.h"
+#include "../../include/q9utf8.h"
 #include "../../kernel/core/module_format.h"
 extern long q9_mkparam(char *buf, long size, char *prog, char *args, char **env, long envc);
 typedef uint32_t q9sh_status_t;
@@ -1926,6 +1928,17 @@ static void hist_add(Q9SH_State *st, char *line)
     }
 }
 
+// Screen columns of a text range. Native terminals show UTF-8, one column per character.
+static long columns(char *text, long from, long to)
+{
+#ifdef Q9SH_Q9_RUNTIME
+    return (long)q9_utf8_columns((const uint8_t *)text, (unsigned)from, (unsigned)to);
+#else
+    (void)text;
+    return to - from;
+#endif
+}
+
 // Keep the prompt and unchanged prefix in place. A CR can advance a
 // record-oriented console, and WinMan handles BS across soft wraps.
 static void edit_tail(char *line, long start, long length, long cursor, int erase)
@@ -1934,19 +1947,20 @@ static void edit_tail(char *line, long start, long length, long cursor, int eras
     long i, n = 0;
     for (i = start; i < length; ++i) output[n++] = line[i];
     for (i = 0; i < erase; ++i) output[n++] = ' ';
-    for (i = length + erase; i > cursor; --i) output[n++] = '\b';
+    for (i = columns(line, cursor, length) + erase; i > 0; --i) output[n++] = '\b';
     if (n) q9_write(PATH_STDOUT, output, n);
 }
 
-static void replace_input(char *line, long length, long cursor, long old_length, long old_cursor)
+static void replace_input(char *line, long length, long cursor, long old_columns, long old_cursor)
 {
+    long now = columns(line, 0, length);
     // Rewind from the actual insertion point, including a partially edited draft.
     while (old_cursor > 0) {
         long count = old_cursor > 16 ? 16 : old_cursor;
         q9_write(PATH_STDOUT, "\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b", count);
         old_cursor -= count;
     }
-    edit_tail(line, 0, length, cursor, old_length > length ? old_length - length : 0);
+    edit_tail(line, 0, length, cursor, old_columns > now ? old_columns - now : 0);
 }
 
 #ifndef Q9SH_Q9_RUNTIME
@@ -2063,7 +2077,7 @@ static void complete_tab(Q9SH_State *st, char *prompt, char *buf, long *length, 
     long add;
     long is_cmd;
 
-    long old_length = *length, old_cursor = *cursor;
+    long old_columns = columns(buf, 0, *length), old_cursor = columns(buf, 0, *cursor);
     wstart = *cursor;
     while (wstart > 0 && !is_space(buf[wstart - 1]) && buf[wstart - 1] != ';' &&
            buf[wstart - 1] != '|' && buf[wstart - 1] != '!' &&
@@ -2196,7 +2210,7 @@ static void complete_tab(Q9SH_State *st, char *prompt, char *buf, long *length, 
         }
         *length = *length + add;
         *cursor = pstart + mlen + (extra != 0 ? 1 : 0);
-        replace_input(buf, *length, *cursor, old_length, old_cursor);
+        replace_input(buf, *length, *cursor, old_columns, old_cursor);
         return;
     }
 
@@ -2210,6 +2224,12 @@ static void complete_tab(Q9SH_State *st, char *prompt, char *buf, long *length, 
         }
         common = k;
     }
+#ifdef Q9SH_Q9_RUNTIME
+    // Names may differ inside a character. Complete whole characters only.
+    while (common > 0 && ((unsigned char)matches[0][common] & 0xC0U) == 0x80U) {
+        common = common - 1;
+    }
+#endif
     if (common > plen) {
         long pstart = (slash >= 0) ? (slash + 1) : wstart;
         add = common - plen;
@@ -2222,7 +2242,7 @@ static void complete_tab(Q9SH_State *st, char *prompt, char *buf, long *length, 
             }
             *length = *length + add;
             *cursor = pstart + common;
-            replace_input(buf, *length, *cursor, old_length, old_cursor);
+            replace_input(buf, *length, *cursor, old_columns, old_cursor);
             return;
         }
     }
@@ -2377,10 +2397,11 @@ static long read_tty_line(Q9SH_State *st, long path, char *line, long max)
             if (key == 9) complete_tab(st,prompt,edit->text,&length,&cursor);
             else if ((key == 16 && pos > 0) || (key == 14 && pos < st->hist_count)) {
                 if (pos == st->hist_count) copy(draft,edit->text,LINE_MAX);
+                long old_columns = columns(edit->text,0,length), old_cursor = columns(edit->text,0,cursor);
                 pos += key == 16 ? -1 : 1;
                 copy(edit->text,pos == st->hist_count ? draft : hist_get(st,pos),LINE_MAX-1);
                 long recalled = len(edit->text);
-                replace_input(edit->text,recalled,recalled,length,cursor);
+                replace_input(edit->text,recalled,recalled,old_columns,old_cursor);
                 cursor = length = recalled;
             }
             edit->length = length;
