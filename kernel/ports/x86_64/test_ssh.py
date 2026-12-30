@@ -6,6 +6,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]/'tools/image/x86'))
@@ -13,6 +14,10 @@ from test_ssh import fixture_files, sessions
 from test_q9_volume import GUID, machine, prepare
 from test_usb import exchange
 from sync_dd import Link, sync
+
+
+LONG = b''.join(b'%05d the quick brown fox jumps over the lazy dog\r' % i for i in range(1200))
+LONG_COPIES = 40    # more than the 2 MiB window of the client
 
 
 def seed(work, disk, image, out, port):
@@ -26,6 +31,7 @@ def seed(work, disk, image, out, port):
     # The client sees the host loopback through QEMU's virtual gateway.
     files['SYS/sshconfig'] = b'peer 10.0.2.2 %d q9 SHA256:%s key\r' % (port, pin)
     files['files/large'] = b'# filler\r'*600
+    files['long'] = LONG
     for name in ('q9ssh', 'ssh', 'scp'):
         path = 'CMDS/'+name
         files[path] = (out/'rootfs/DD'/path).read_bytes()
@@ -106,6 +112,37 @@ def peers(out, disk, port):
             server.kill()
 
 
+def long_output(out, work, disk, port):
+    """A program waits for the terminal, and the terminal for the client."""
+    import q9ssh
+    with guest(out, disk, '+', port) as vm:
+        try:
+            exchange(vm)
+            exchange(vm, 'netstat')
+            link = Link(vm.stdout.fileno(), vm.stdin.fileno())
+            for copies, pause in ((1, 0), (LONG_COPIES, 5)):
+                link.send(b'q9ssh\r')
+                link.wait(b'SSH ready for one connection', 15)
+                time.sleep(.5)
+                cmd = q9ssh.command('127.0.0.1', work/'q9-dell')
+                cmd[cmd.index('Port=2222')] = 'Port='+str(port)
+                cmd += ['list']+['/dd/long']*copies
+                with subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as client:
+                    guard = threading.Timer(120, client.kill)
+                    guard.start()
+                    time.sleep(pause)
+                    begin = time.monotonic()
+                    text = client.stdout.read().replace(b'\n', b'')
+                    code = client.wait()
+                    guard.cancel()
+                print(f'{len(text)} of {len(LONG)*copies} bytes, status {code}, {time.monotonic()-begin:.1f} s')
+                assert code == 0 and text == LONG*copies
+                link.wait(b'q9$ ', 15)
+        finally:
+            vm.kill()
+    print('PASS long output through a slow client is complete')
+
+
 def unusable_keys(out, work, disk, port):
     """An oversized /dd/SYS/sshkeys still replaces sshuser.bin and admits nobody."""
     import q9ssh
@@ -168,5 +205,6 @@ if __name__ == '__main__':
             check(Path(sys.argv[1]), work, disk, entropy, port)
         print('PASS native entropy refusal, SSH shell, exec and SCP')
         peers(Path(sys.argv[1]), disk, port)
+        long_output(Path(sys.argv[1]), work, disk, port)
         unusable_keys(Path(sys.argv[1]), work, disk, port)
         ed25519_login(Path(sys.argv[1]), work, disk, port)

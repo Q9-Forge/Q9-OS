@@ -122,12 +122,37 @@ static int read_path(void *ctx, unsigned int path, void *buffer, unsigned int co
     s->reader = 0;
     return deliver(p,out,count);
 }
+/* What a WriteLn sends after tab, LF and padding expansion. Stop at the
+ * span every device can take, the caller continues after a short count. */
+static unsigned count_byte(void *ctx, uint8_t c)
+{
+    unsigned *used = ctx;
+    (void)c;
+    if (*used == Q9A_IO_SPAN) return 1;
+    ++*used;
+    return 0;
+}
+static unsigned cooked_size(struct path *p, const unsigned char *bytes, unsigned *count)
+{
+    uint32_t column = p->options.pd_col;
+    unsigned used = 0, sent;
+    struct scf_stream stream = scf_stream_for(&p->options,&used,count_byte);
+    stream.column = &column;
+    scf_output(&stream,bytes,*count,1,&sent);
+    *count = sent;
+    return used;
+}
 static int write_path(void *ctx, unsigned int path, const void *buffer, unsigned int count, int line)
 {
     struct state *s = ctx;
     if (path >= 64 || !s->paths[path].open) return -201;
     struct path *p = &s->paths[path];
     if (!(p->mode & 2)) return -Q9_ERR_BMODE;
+    /* All or nothing, so the kernel can repeat the same request. */
+    if (count && s->driver.accepts) {
+        unsigned size = line ? cooked_size(p,buffer,&count) : count;
+        if (!s->driver.accepts(s->driver.state,size)) return Q9A_IO_AGAIN;
+    }
     /* An intercept may print while ReadLn retains a partially edited line. */
     if (count) for (unsigned int i=0;i<64;i++)
         if (s->paths[i].open && s->paths[i].length) s->redraw[i]=1;

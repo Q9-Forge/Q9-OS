@@ -272,6 +272,39 @@ static int transmit(WOLFSSH *ssh,void *p,word32 n,void *ctx)
     }
     return WS_CBIO_ERR_TIMEOUT;
 }
+enum { SHELL_WAITS=45000,SHELL_POLL=2,SHELL_SPAN=1024 }; /* 15 minutes at 100 ticks */
+/* The client is slow, or keys are being exchanged. Neither ends a session. */
+static int transient(WOLFSSH *ssh,int error)
+{
+    if(error==WS_FATAL_ERROR || error==WS_ERROR) error=wolfSSH_get_error(ssh);
+    return error==WS_WANT_READ || error==WS_WANT_WRITE || error==WS_CHAN_RXD ||
+           error==WS_WINDOW_FULL || error==WS_REKEYING;
+}
+/* Take one packet, if there is one. Window credit and new keys arrive here.
+ * Input data stays queued. A client without input sends its EOF at once. */
+static int progress(WOLFSSH *ssh)
+{
+    int r=wolfSSH_worker(ssh,NULL);
+    return r==WS_SUCCESS || r==WS_EOF || transient(ssh,r)?0:-1;
+}
+/* A slow client closes the channel only after it has written everything.
+ * Disconnecting earlier would discard what it still holds. */
+static void settle(WOLFSSH *ssh)
+{
+    interactive=1;
+    for(unsigned idle=0;idle<SHELL_WAITS && !progress(ssh);idle++) q9_sleep(SHELL_POLL);
+    interactive=0;
+}
+static int show(WOLFSSH *ssh,byte *p,unsigned n)
+{
+    for(unsigned idle=0;n && idle<SHELL_WAITS;idle++) {
+        int r=wolfSSH_stream_send(ssh,p,n);
+        if(r>0 && (unsigned)r<=n) { p+=r;n-=r;idle=0;continue; }
+        if(!transient(ssh,r) || progress(ssh)) return -1;
+        q9_sleep(SHELL_POLL);
+    }
+    return n?-1:0;
+}
 static int shell(WOLFSSH *ssh,const char *name,const char *args)
 {
     if(name && q9_streq(name,"q9sum")) return inventory(ssh,args);
@@ -279,13 +312,17 @@ static int shell(WOLFSSH *ssh,const char *name,const char *args)
     if(name && master<0) return -master;
     if(master<0) { q9_putln(2,"SSH PTY unavailable");return -1; }
     interactive=1;
-    byte in[256],out[256];
+    byte in[256];
+    static byte out[SHELL_SPAN];
     int total=0,at=0,rc=-1;
-    for(unsigned idle=0;idle<45000;idle++) {
+    for(unsigned idle=0;idle<SHELL_WAITS;idle++) {
         if(!name && at==total) {
             int r=wolfSSH_stream_read(ssh,in,sizeof in);
             if(r>0) { total=r;at=0; }
-            else if(wolfSSH_get_error(ssh)!=WS_WANT_READ) break;
+            else {
+                int error=wolfSSH_get_error(ssh);
+                if(error==WS_REKEYING?progress(ssh):error!=WS_WANT_READ) break;
+            }
         }
         if(at<total) {
             int r=q9_write(master,in+at,total-at);
@@ -295,10 +332,12 @@ static int shell(WOLFSSH *ssh,const char *name,const char *args)
         int r=q9_read(master,out,sizeof out);
         if(r==-Q9_ERR_EOF) { rc=0;break; }
         if(r>0) {
-            if(wolfSSH_stream_send(ssh,out,r)!=r) break;
+            if(show(ssh,out,r)) break;
             idle=0;
-        } else if(r!=-Q9_ERR_EAGAIN) break;
-        q9_sleep(2);
+            continue; /* a program may wait for the space */
+        }
+        if(r!=-Q9_ERR_EAGAIN) break;
+        q9_sleep(SHELL_POLL);
     }
     interactive=0;
     q9_close(master);
@@ -338,7 +377,7 @@ static int serve(int resident)
     struct q9_upload up={received,sizeof received,&files,commit};
     int result=ssh?q9_ssh_session(ssh,&id,shell,&up):-1;
     if(result>=0) {
-        wolfSSH_stream_exit(ssh,result);
+        if(!wolfSSH_stream_exit(ssh,result)) settle(ssh);
         rc=0;
     }
     if(resident && client_left) rc=0;

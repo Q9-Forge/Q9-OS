@@ -30,7 +30,8 @@ static void update_waiters(void)
             if(signal) n=-233;
             p->frame.x[0]=(uint64_t)(p->io_legacy?n>0?p->input_byte:-1:n);
             if(signal) p->frame.x[1]=signal;
-            if(n>0) p->read_bytes+=(uint64_t)n;
+            int wrote=p->io_request.service==Q9A_I_WRITE || p->io_request.service==Q9A_I_WRITLN;
+            if(n>0) *(wrote?&p->written_bytes:&p->read_bytes)+=(uint64_t)n;
             p->io_pending=0; p->read_events=0; make_ready(p);
             if(signal) (void)queue_signal(p,signal);
         }

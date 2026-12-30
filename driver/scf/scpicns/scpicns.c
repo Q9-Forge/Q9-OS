@@ -252,5 +252,5 @@ int q9a_picns_start(void *ctx,size_t size,const struct q9a_device_config *config
     if(s->window && q9a_driver_call(&s->winman,Q9D_GRID,0,s->window-1)<=0) return -205;
     if(environment->terminate) *environment->terminate=terminate;
     if(s->window && environment->session) *environment->session=session;
-    *ops=(struct q9a_char_ops){Q9A_IO_ABI,ctx,read_byte,write_byte,control,s->window?write_span:0,get_status,set_status};return 0;
+    *ops=(struct q9a_char_ops){Q9A_IO_ABI,ctx,read_byte,write_byte,control,s->window?write_span:0,get_status,set_status,0};return 0;
 }
