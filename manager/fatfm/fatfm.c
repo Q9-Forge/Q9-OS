@@ -422,6 +422,16 @@ static int run(struct q9a_rfm_job *j)
             if(j->count!=sizeof(struct q9a_rename)) return -225;
             return rename_file(p,(const struct q9a_rename *)j->data);
         }
+        if(j->argument==Q9A_SS_FILE_TIME) {
+            struct q9a_file_time t;
+            if(j->count!=sizeof t) return -225;
+            memcpy(&t,j->data,sizeof t);
+            if(t.year<1980 || t.year>2107 || !t.month || t.month>12 || !t.day || t.day>31 ||
+               t.hour>23 || t.minute>59 || t.second>59) return -225;
+            info.fdate=(WORD)((t.year-1980)<<9|t.month<<5|t.day);
+            info.ftime=(WORD)(t.hour<<11|t.minute<<5|t.second/2);
+            return error(f_utime(p->name,&info));
+        }
         if(j->argument==Q9A_SS_ATTR) {
             if(j->value&~0x8777U) return -Q9_ERR_BMODE;
             return error(f_chmod(p->name,j->value&0x222?0:AM_RDO,AM_RDO));

@@ -17,6 +17,7 @@
     "zero_network": ["wifipi", "netip", "sockman", "sock"],
     "zero_clients": ["ping", "sntp", "wget", "netcheck", "netget", "ifconfig", "netstat", "tcpecho"],
     "zero_graphics": ["display", "window", "gplist"],
+    "net_tools": ["host", "ifconfig", "proto", "q9ai", "service", "sntp", "tcprecv", "tcpsend", "telnet", "tftp", "wget"],
     "ssh": ["q9ssh", "ssh", "scp"]
   },
   "arm64_network_ids": {"wifiprobe": -31, "wifijoin": -32, "ping": -33, "netstat": -34, "dnslookup": -35, "tcpcheck": -39, "wifiscan": -42},
@@ -71,7 +72,7 @@
       "modules": ["$windows", "w", "@audio", "e1000", "netip", "net", "sock", "$extra"],
       "defaults": {"sound":"sndhda"},
       "security": ["rawfm", "pkdvr", "pcrng", "pty", "rng", "tty0", "tty1"],
-      "commands": ["$tools", "q9sh", "merge", "reboot", "$graphics", "ping", "netstat", "dnslookup", "tcpcheck"],
+      "commands": ["$tools", "q9sh", "merge", "reboot", "$graphics", "ping", "netstat", "dnslookup", "tcpcheck", "@net_tools"],
       "desktop": true
     },
     "x86-ide": {

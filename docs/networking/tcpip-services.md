@@ -413,6 +413,25 @@ registers or radio operations are exposed in the C API.
   HTTP does not authenticate the source. Use SSH for system updates.
   Failed downloads attempt to remove the partial file.
 
+### Programs of the 64-bit systems
+
+`tools/q9build/net_tools.py` lists the TCP and UDP programs that ARM64 and
+x86-64 share: host, ifconfig, proto, service, sntp, tcprecv, tcpsend,
+telnet, tftp, wget and the AI console q9ai. They use the BSD socket library
+of `lib/q9rt/paramblock` on the native `/sock` and `/net` devices.
+`lib/q9rt/native/net` adds the parts that differ: the clock, name lookups
+and the fixed service and protocol tables.
+
+The x86-64 disk profile builds them into the image. For the Pi 400 run
+`kernel/ports/arm64/build_net_tools.py --out BUILD --tools Q9-Tools` after
+`build.sh` and copy the modules to `/dd/CMDS`. Check them in QEMU with
+`test_net_tools.py`, `test_q9ai.py` and `test_system_tools.py` in
+`kernel/ports/x86_64`, each with the build directory as its argument.
+
+Datagrams are limited to 452 bytes and there is no broadcast or multicast.
+For this reason beam, bootptest, bootpwait, msend and mrecv are not
+included. tftp asks for blocks of 448 bytes.
+
 ### Synchronize UTC with SNTP
 
 Run `sntp` as the system user for one IPv4 time sample from

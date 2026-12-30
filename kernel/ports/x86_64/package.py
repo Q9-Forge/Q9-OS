@@ -222,6 +222,14 @@ for name in ("net", "sock"):
 for name in expand("x86-64", "clients"):
     build(name, None, None, [net/"native/command.c", *common, repo/"kernel/core/q9k_string.c"],
           ["-DQ9_PLAIN_ARGUMENTS", f"-DQ9A_COMMAND={NETWORK_COMMANDS[name]}"])
+if disk_profile:
+    from q9build import net_tools
+    for name in net_tools.PROGRAMS:
+        source_files, session = net_tools.sources(name, tools)
+        build(name, None, None, [*source_files, *net_tools.library(tools), rt/"q9rt_native.c",
+                                 *([rt/"native_entry.c"] if session else [])],
+              ["-DQ9_PLAIN_ARGUMENTS", f'-DQ9A_TOOL_NAME="{name}"', *net_tools.options(tools),
+               *net_tools.OPTIONS.get(name, [])])
 assert resident[0] == "kernel"
 if ssh_enabled:
     build("rawfm", 0xd01, dispatch, [repo/"manager/raw/native.c"])
@@ -252,7 +260,8 @@ if disk_profile:
     from distribution import desktop, stage
     from procedures import startup, module_loads
     check_boot(target, resident[1:])
-    assert set(files)=={"CMDS/"+n for n in disk_commands} | {"MODULES/"+n for n in disk_modules}
+    wanted = {"CMDS/"+n for n in disk_commands} | {"MODULES/"+n for n in disk_modules}
+    assert set(files) == wanted, sorted(set(files) ^ wanted)
     files.update(desktop(disk_commands))
     files["startup"] = startup(serial=False, before=module_loads("MODULES/"+n for n in disk_modules))
     files["SYS/q9ready"] = b"Q9ROOT1\r"

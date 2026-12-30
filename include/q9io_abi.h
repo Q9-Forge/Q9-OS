@@ -42,6 +42,10 @@ struct q9_block_report {
 /* Q9 extension: rename a closed file within an open directory. */
 #define Q9A_SS_RENAME 0x5139U
 struct q9a_rename { char old_name[64], new_name[64]; };
+/* Set the modification time of an open file or directory. Local time, as the
+ * file descriptor report gives it. A file system rounds to its own unit. */
+#define Q9A_SS_FILE_TIME 0x7326U
+struct q9a_file_time { uint16_t year;uint8_t month, day, hour, minute, second, reserved; };
 #define Q9A_SS_PERR 0x7321U /* IOMan print-error request: uint32_t group:number. */
 #define Q9A_I_DELETE 0x87
 #define Q9A_I_CHDIR 0x86

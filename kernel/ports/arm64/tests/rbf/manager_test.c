@@ -124,6 +124,33 @@ int main(int argc, char **argv)
         assert(!(fd[0] & 0x80) && fd[9] == 0 && fd[10] == 0 && fd[11] == 0x17 && fd[12] == 0x70);
     assert(CLOSE(1) == 0);
 
+    /* modification time of files and directories, and classic permissions */
+    struct q9a_file_time when = {2028, 2, 29, 12, 34, 56, 0}, bad = {2028, 13, 1, 0, 0, 0, 0};
+    assert(OPEN(1, "/r0/new.dat", 1) == 0);
+    assert(job(Q9R_SETSTAT, 1, 0, 0, Q9A_SS_FILE_TIME, 0, &when, sizeof(when), 0) == 0);
+    assert(job(Q9R_SETSTAT, 1, 0, 0, Q9A_SS_FILE_TIME, 0, &bad, sizeof(bad), 0) < 0);
+    assert(job(Q9R_SETSTAT, 1, 0, 0, Q9A_SS_FILE_TIME, 0, &when, 4, 0) < 0);
+    memset(fd, 0, sizeof(fd));
+    assert(job(Q9R_DESCRIPTOR, 1, 0, 0, 0, 0, fd, sizeof(fd), 0) == 0);
+    if (os9000) {
+        uint32_t seconds = 1835440496U, found = 0;              /* 2028-02-29 12:34:56 */
+        for (unsigned i = 0; i + 4 <= 64; i += 4) {
+            uint32_t v = fd[i] | (uint32_t)fd[i + 1] << 8 | (uint32_t)fd[i + 2] << 16 | (uint32_t)fd[i + 3] << 24;
+            if (v == seconds || v == seconds - 315532800U) ++found;
+        }
+        assert(found == 1);
+        assert(job(Q9R_SETSTAT, 1, 0, 0, Q9A_SS_ATTR, 0x101, 0, 0, 0) == -(int)Q9_ERR_UNKSVC);
+    } else {
+        static const unsigned char date[5] = {128, 2, 29, 12, 34};
+        assert(!memcmp(fd + 3, date, sizeof(date)));
+        unsigned char before = fd[0];
+        assert(job(Q9R_SETSTAT, 1, 0, 0, Q9A_SS_ATTR, 0x101, 0, 0, 0) == 0);
+        assert(job(Q9R_DESCRIPTOR, 1, 0, 0, 0, 0, fd, sizeof(fd), 0) == 0 && fd[0] == 0x09);
+        assert(job(Q9R_SETSTAT, 1, 0, 0, Q9A_SS_ATTR, (unsigned)((before & 0x38) << 5 | (before & 7)), 0, 0, 0) == 0);
+        assert(job(Q9R_DESCRIPTOR, 1, 0, 0, 0, 0, fd, sizeof(fd), 0) == 0 && fd[0] == before);
+    }
+    assert(CLOSE(1) == 0);
+
     /* append and truncate on create */
     assert(OPEN(1, "/r0/new.dat", 0x100 | Q9A_MODE_APPEND | 3) == 0);
     assert(WRITE(1, "END", 3) == 3 && CLOSE(1) == 0);

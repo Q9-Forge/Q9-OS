@@ -317,6 +317,64 @@ static int status(struct path *p, struct q9a_rfm_job *j)
     return -Q9_ERR_UNKSVC;
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:     set_time
+// Description:  Store a modification time. The classic layout keeps five bytes to the minute,
+//               the OS-9000 layout seconds since 1970, or 1980 on some media.
+// Parameter:    Q9RBFX_PathDesc *pd                    open file or directory
+//               const struct q9a_file_time *t          new time
+// Return:       uint32_t                               0 or an OS error
+//-------------------------------------------------------------------------------------------------
+static uint32_t set_time(Q9RBFX_PathDesc *pd, const struct q9a_file_time *t)
+{
+    static const uint16_t before[12] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334};
+    uint8_t fd[Q9RBF_SEC_SIZE];
+    if (t->year < 1970U || t->year > 2099U || !t->month || t->month > 12U || !t->day ||
+        t->day > 31U || t->hour > 23U || t->minute > 59U || t->second > 59U) return Q9_ERR_PARAM;
+    uint32_t err = sec_read(pd->com.dev, pd->fd_lsn, fd);
+    if (err != Q9_ERR_OK) return err;
+    if (!pd->disk_format) {
+        fd[3] = (uint8_t)(t->year - 1900U);
+        fd[4] = t->month;
+        fd[5] = t->day;
+        fd[6] = t->hour;
+        fd[7] = t->minute;
+        return sec_write(pd->com.dev, pd->fd_lsn, fd);
+    }
+    q9_rbf_volume volume = os9k_volume(pd);
+    if (q9_rbf_check_descriptor(&volume, fd, sizeof(fd))) return Q9_ERR_PARAM;
+    uint32_t years = t->year - 1970U;           // every fourth year is a leap year up to 2099
+    uint32_t days = years * 365U + (years + 1U) / 4U + before[t->month - 1U] + t->day - 1U +
+                    (t->month > 2U && !(t->year % 4U));
+    uint32_t seconds = days * 86400U + t->hour * 3600U + t->minute * 60U + t->second;
+    if (pd->disk_format & OS9K_TIME80) {
+        if (seconds < OS9K_EPOCH_1980) return Q9_ERR_PARAM;
+        seconds -= OS9K_EPOCH_1980;
+    }
+    q9_rbf_put32(os9k_format(pd), fd + OS9K_FD_MTIME, seconds);
+    return os9k_store_fd(pd, pd->fd_lsn, fd);
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     set_attributes
+// Description:  Store the permissions of a classic descriptor. It has no group bits; the type
+//               of the entry stays as it is.
+// Parameter:    Q9RBFX_PathDesc *pd                    open file or directory
+//               uint32_t mode                          permission word (owner, group, public)
+// Return:       uint32_t                               0 or an OS error
+//-------------------------------------------------------------------------------------------------
+static uint32_t set_attributes(Q9RBFX_PathDesc *pd, uint32_t mode)
+{
+    uint8_t fd[Q9RBF_SEC_SIZE];
+    if (pd->disk_format) return Q9_ERR_UNKSVC;
+    if (mode & ~0xC777U) return Q9_ERR_BMODE;
+    uint32_t err = sec_read(pd->com.dev, pd->fd_lsn, fd);
+    if (err != Q9_ERR_OK) return err;
+    fd[0] = (uint8_t)((fd[0] & 0x80U) | ((mode & 0x4000U) ? 0x40U : 0U) |
+                      ((mode >> 8 & 7U) << 3) | (mode & 7U));
+    return sec_write(pd->com.dev, pd->fd_lsn, fd);
+}
+
 static int setstat(struct path *p, struct q9a_rfm_job *j)
 {
     Q9RBFX_PathDesc *pd = &p->pd;
@@ -330,6 +388,13 @@ static int setstat(struct path *p, struct q9a_rfm_job *j)
         pd->com.mode = saved;
         return fail(err);
     }
+    if (j->argument == Q9A_SS_FILE_TIME) {
+        struct q9a_file_time t;
+        if (j->count != sizeof(t)) return -Q9_ERR_PARAM;
+        memcpy(&t, j->data, sizeof(t));
+        return fail(set_time(pd, &t));
+    }
+    if (j->argument == Q9A_SS_ATTR) return fail(set_attributes(pd, (uint32_t)j->value));
     if (j->argument == Q9A_SS_SIZE) {
         uint8_t size[4];
         if (!(p->mode & 2U) || pd->is_dir) return -Q9_ERR_BMODE;
