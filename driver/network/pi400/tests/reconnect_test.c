@@ -35,6 +35,7 @@ static uint8_t installed[16],installed_index;
 static uint32_t ticks;
 static struct { uint8_t data[1024];unsigned size; } queue[64];
 static unsigned head,tail,offset;
+static uint8_t sync[2];
 static const uint8_t station_mac[6]={2,0,0,0,0,9};
 
 static uint32_t ms(void *ctx) { (void)ctx;return ++ticks; }
@@ -137,15 +138,17 @@ static void join(const uint8_t *p,unsigned n)
     key_message(INFO_M1);
 }
 static void drop(void) { joined=NULL;event(6,0,0);event(16,0,0); }
+static unsigned mute;
 static void announce(void)
 {
     scans++;
+    if(mute) { mute--;return; }
     for(unsigned i=0;i<sizeof air/sizeof *air;i++) if(air[i].up) {
         uint8_t *p=frame(1,4+72+128);
         p[0]=0x20;p+=4;
         p[12]=0x88;p[13]=0x6c;p[20]=16;p[21]=24;p[31]=69;p[35]=8;p[47]=128;
         uint8_t *r=p+72,*a=r+12;
-        r[0]=128;r[8]=0x39;r[9]=0x51;r[10]=1;
+        r[0]=128;r[8]=sync[0];r[9]=sync[1];r[10]=1;
         a[0]=109;a[4]=116;a[8]=2;a[13]=air[i].id;
         a[18]=strlen(air[i].name);memcpy(a+19,air[i].name,a[18]);
         a[78]=air[i].rssi;a[79]=255;
@@ -184,7 +187,7 @@ static void control(const uint8_t *p,unsigned n)
     if(error) { r[8]|=1;r[12]=(uint8_t)-(int)error;r[13]=r[14]=r[15]=255; }
     memcpy(r+16,reply,sizeof reply);
     if(cmd==26) join(in,n);
-    if(cmd==263 && IS("escan")) announce();
+    if(cmd==263 && IS("escan")) { memcpy(sync,in+12,2);announce(); }
     (void)name_is;
 }
 int q9_sdio_default_speed(struct q9_sd *s) { (void)s;return 0; }
@@ -246,6 +249,63 @@ static void check_traffic(void)
     assert(n==sizeof f && !memcmp(f,back,sizeof f));
     assert(!memcmp(installed,gtk,16) && installed_index==gtk_index);
 }
+static struct q9_wifi_scan page;
+static int search(int associated)
+{
+    int rc;
+    for(unsigned i=0;(rc=pi400_survey(&st))==-Q9_ERR_EAGAIN;i++) {
+        assert(i<100000);
+        if(associated) { uint8_t f[1536];(void)brcm_receive(&st.boot,f,sizeof f); }
+    }
+    return rc;
+}
+static void surveys(void)
+{
+    /* Traffic, a new group key and the search share one association. */
+    unsigned before=group_installs;
+    assert(pi400_survey(&st)==-Q9_ERR_EAGAIN);
+    new_group_key(3);
+    key_message(INFO_GROUP);
+    assert(!search(1) && !pi400_survey_page(&st,&page));
+    assert(page.count==4 && page.total==4 && !page.overflow);
+    static const int order[]={4,2,3,1};
+    for(unsigned i=0;i<4;i++) {
+        const struct q9_wifi_network *n=&page.network[i];
+        assert(n->bssid[5]==order[i] && n->rssi==air[order[i]-1].rssi);
+        assert(!(n->flags&Q9_WIFI_CURRENT)==(order[i]!=joined->id));
+    }
+    assert(!pi400_survey_page(&st,&page) && !page.count);
+    receive_all();
+    assert(group_installs==before+1);
+    check_traffic();
+
+    /* A search without an answer ends and leaves the association alone. */
+    mute=1;
+    assert(search(1)==-Q9_WIFI_SCAN_FAILED && !st.boot.survey);
+    assert(pi400_survey_page(&st,&page)==-Q9_ERR_NOTRDY);
+    check_traffic();
+
+    /* Its caller is gone and the link is lost: the way back is only delayed. */
+    mute=1;
+    assert(pi400_survey(&st)==-Q9_ERR_EAGAIN);
+    drop();receive_all();
+    assert(!st.boot.link && pi400_reconnect(&st,&services,0)==-Q9_ERR_EVBUSY);
+    unsigned i=0;
+    while(pi400_reconnect(&st,&services,0)==-Q9_ERR_EVBUSY) assert(++i<100000);
+    assert(pi400_survey(&st)==-Q9_ERR_EVBUSY);
+    int rc=settle_link(0);
+    if(rc) rc=settle_link(0);
+    assert(!rc);
+    check_traffic();
+
+    /* An answer nobody fetched is not shown to a much later question. */
+    assert(pi400_survey(&st)==-Q9_ERR_EAGAIN);
+    receive_all();
+    unsigned seen=scans;
+    ticks+=60000;
+    assert(!search(1) && scans==seen+1);
+    puts("PASS lists the networks in range beside a working association");
+}
 static int join_saved(void)
 {
     uint8_t profile[Q9_PROFILE_SIZE];
@@ -265,6 +325,7 @@ int main(void)
     new_group_key(1);
 
     assert(pi400_reconnect(&st,&services,0)==-1);
+    assert(pi400_survey(&st)==-Q9_ERR_NOTRDY && pi400_survey_page(&st,&page)==-Q9_ERR_NOTRDY);
     assert(!join_saved() && joined==&air[1] && direct==1);
     assert(roam_off==1 && awake==1 && pairwise_installs==1 && group_installs==1);
     check_traffic();
@@ -294,6 +355,8 @@ int main(void)
     assert(group_replies==2 && group_installs==2 && st.boot.keyed);
     puts("PASS group key renewal, repeat, replay and forgery");
 
+    surveys();
+    assert(joined==&air[1]);
     air[1].up=0;drop();
     receive_all();
     assert(!st.boot.link && !st.boot.keyed);
@@ -333,6 +396,7 @@ int main(void)
     st.boot=(struct brcm_boot){.host=&st.host,.cr4=1,.sdio=SDIO_BASE};
     head=tail;offset=0;staged=0;joined=NULL;
     assert(join_saved()<0 && st.ready && radio_off_calls==1);
+    assert(!search(0) && !pi400_survey_page(&st,&page) && !page.count);
     air[2].up=1;
     rc=settle_link(0);
     if(rc) rc=settle_link(0);

@@ -223,8 +223,10 @@ static int echoed(struct q9_net_service *s,const uint8_t *f,unsigned n,unsigned 
     if(!h || rd16(f+16)!=h+16 || rd32(f+26)!=s->target ||
        rd32(f+30)!=s->iface.address || memcmp(f+6,s->peer,6)) return 0;
     const uint8_t *p=f+14+h;
-    return !rd16(p) && !checksum(p,16,0) && rd16(p+4)==(s->xid&65535) &&
-           rd16(p+6)==(seq&65535) && rd32(p+8)==s->xid && rd32(p+12)==~s->xid;
+    if(rd16(p) || checksum(p,16,0) || rd16(p+4)!=(s->xid&65535) ||
+       rd16(p+6)!=(seq&65535) || rd32(p+8)!=s->xid || rd32(p+12)!=~s->xid) return 0;
+    s->hops=f[22];
+    return 1;
 }
 /* Return a ping to our own address in the frame it came in. Stay silent on
  * broadcasts, so nobody can use us to flood, and on rare IP options. */
@@ -310,7 +312,7 @@ static int resolve(struct q9_net_service *s,uint32_t dst)
     s->target=dst;
     s->next_hop=r.next_hop;
     s->phase=RESOLVE;
-    s->attempts=s->rtt=0;
+    s->attempts=s->rtt=s->once=0;
     s->result=1;
     return 0;
 }
@@ -572,7 +574,7 @@ void q9_net_step(struct q9_net_service *s)
         int lookup=s->phase==RESOLVE;
         unsigned wait=dhcp?DHCP_WAIT:lookup?ARP_WAIT:REPLY_WAIT;
         if(!s->attempts || now-s->started>=wait) {
-            if(s->attempts==(lookup?ARP_TRIES:TRIES)) {
+            if(s->attempts==(lookup?ARP_TRIES:s->phase==ECHO && s->once?1:TRIES)) {
                 if(dhcp) offline(s,-4);
                 else { q9_tcp_resolved(s,0);s->result=-4;s->phase=IDLE; }
                 return;

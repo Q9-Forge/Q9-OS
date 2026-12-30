@@ -2,6 +2,7 @@
 #include "chip.h"
 #include "q9wifi.h"
 #include "q9firmware.h"
+struct brcm_scan;
 struct brcm_boot {
     struct q9_sd *host;
 #ifdef Q9_HOST_WPA
@@ -17,6 +18,7 @@ struct brcm_boot {
     uint8_t target[6]; /* access point for the next join, zero for any */
     uint32_t auth_status,join_status,join_started;
     unsigned fw_size,nv_size,uploaded;
+    struct brcm_scan *survey; /* search beside the association, or NULL */
 };
 #define BRCM_43456_ID 0x15294345U
 #define BRCM_43456_SCRATCH (640U*1024)

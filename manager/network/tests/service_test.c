@@ -117,7 +117,38 @@ static void routed_echo(void)
     assert(!q9_net_echo(&s,destination) && s.next_hop==server);
     q9_net_step(&s);q9_net_step(&s);
     assert(s.phase==IDLE && !s.result);
+    assert(s.hops==64);
     puts("PASS routed host echo uses gateway MAC and remote IPv4 destination");
+}
+static unsigned echoes,lost;
+static int64_t lossy(void *ctx,uint64_t op,uintptr_t a,uintptr_t n)
+{
+    const uint8_t *f=(const void *)a;
+    if(op==Q9D_WRITE && rd16(f+12)==0x800 && f[23]==1) {
+        echoes++;
+        if(lost) { lost--;return 0; }
+    }
+    return routed(ctx,op,a,n);
+}
+/* A caller that counts losses must see every one of them. */
+static void single_echo(void)
+{
+    struct q9_net_service s={.dev.entry=simulated_peer,.mac={2,0,0,0,0,1},.millis=ms};
+    assert(!exchange(&s));
+    s.dev.entry=lossy;
+    for(unsigned once=0;once<2;once++) {
+        echoes=0;lost=1;
+        assert(!q9_net_echo(&s,destination));
+        s.once=once;
+        while(s.result==1) q9_net_step(&s);
+        assert(once?s.result==-4 && echoes==1:!s.result && echoes==2);
+    }
+    /* The next request and the next lease have their retries back. */
+    echoes=0;lost=2;
+    assert(!q9_net_echo(&s,destination) && !s.once);
+    while(s.result==1) q9_net_step(&s);
+    assert(!s.result && echoes==3);
+    puts("PASS single echo without a hidden retry");
 }
 static int64_t trial_peer(void *ctx,uint64_t op,uintptr_t a,uintptr_t n)
 {
@@ -322,6 +353,7 @@ int main(void)
     struct q9_net_service s={.dev.entry=simulated_peer,.mac={2,0,0,0,0,1},.millis=ms};
     losses();
     routed_echo();
+    single_echo();
     neighbors();
     answers();
     clock_ms=UINT32_MAX-25;
