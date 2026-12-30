@@ -21,6 +21,9 @@ struct q9a_char_ops {
     /* Optional synchronous output. The source is borrowed for this call only. */
     void (*write_span)(void *, const unsigned char *, unsigned int);
     int (*get_status)(void *, uint32_t, void *, size_t);
+    /* Optional Q$SetStt codes the manager does not handle itself. Callers zero
+       the structure, so drivers that predate this member leave it null. */
+    int (*set_status)(void *, uint32_t, const void *, size_t);
 };
 struct q9a_device_config { uint64_t port; uint32_t irq, baud, clock, mode, timeout_ms, slots, stride; };
 struct q9a_module_view;

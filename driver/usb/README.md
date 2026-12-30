@@ -46,7 +46,7 @@ For Pi 400, PCIe bridge setup, VL805 firmware reset, fixed address mappings, and
 
 ### USB class drivers
 
-- **HID boot keyboard:** claims supported HID interfaces, translates reports to characters, and exposes a Q9 character input driver for SCF.
+- **HID boot keyboard:** claims supported HID interfaces, translates reports to characters, and exposes a Q9 character input driver for SCF. The translation uses the built-in US layout or a [loaded layout](keymaps/README.md).
 - **Mass storage (MSC):** claims USB mass-storage interfaces, implements Bulk-Only Transport and the needed SCSI commands, and exposes Q9 block operations (`Q9D_BLOCK_READ`, `Q9D_BLOCK_WRITE`, `Q9D_BLOCK_INFO`, and `Q9D_BLOCK_SYNC`).
 - **CDC device:** remains on the USB device/peripheral side. Share Q9 CDC policy or descriptors only when another port actually uses them; keep DWC2 register and PHY setup Pi-specific.
 

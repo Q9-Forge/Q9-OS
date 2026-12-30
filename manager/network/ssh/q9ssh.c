@@ -1,9 +1,11 @@
 /* One-shot or opt-in supervised SSH service. Each worker owns one PTY. */
 #include "session.h"
+#include "authorized.h"
 #include "q9help.h"
 #include "client.h"
 #include <wolfssl/wolfcrypt/hash.h>
 #include "q9socket.h"
+#include "q9errno.h"
 #include "q9pty.h"
 #ifdef Q9_NATIVE_SSH
 #include "abi.h"
@@ -23,6 +25,30 @@ static int load(const char *name,byte *p,unsigned limit)
     uint32_t n=0;
     int ok=!q9_getstat(fd,Q9A_SS_SIZE,&n) && n && n<=limit && q9_read(fd,p,n)==(int)n;
     return q9_close(fd) || !ok ? 0:(int)n;
+}
+/* Only a missing file counts as absent. Any other open error does not. */
+static int absent(const char *name)
+{
+    int fd=q9_open(name,Q9_READ);
+    if(fd>=0) { q9_close(fd);return 0; }
+    return fd==-Q9_ERR_PNNF;
+}
+/* Authorized user keys: sshkeys (several, text) or the older single sshuser.bin.
+ * An empty, oversized or unreadable sshkeys must not revive the older key. */
+static int load_keys(byte *list,unsigned capacity)
+{
+    static char text[Q9_SSH_KEYS_TEXT];
+    int n=load(Q9_SSH_KEYS_FILE,(byte *)text,sizeof text);
+    if(n || !absent(Q9_SSH_KEYS_FILE)) {
+        int used=n?q9_ssh_keys_parse(text,(unsigned)n,list,capacity):0;
+        memset(text,0,sizeof text);
+        if(used<=0) q9_putln(2,"SSH: " Q9_SSH_KEYS_FILE " rejected");
+        return used>0?used:0;
+    }
+    byte blob[Q9_SSH_KEY_MAX];
+    n=load(Q9_SSH_USER_FILE,blob,sizeof blob);
+    int used=n?q9_ssh_key_add(list,0,capacity,blob,(unsigned)n):0;
+    return used>0?used:0;
 }
 static int commit(const char *name,const byte *data,unsigned n)
 {
@@ -292,12 +318,13 @@ static int shell(WOLFSSH *ssh,const char *name,const char *args)
 }
 static int serve(int resident)
 {
-    byte host[1024],pub[512],probe[32];
+    byte host[1024],probe[32];
+    static byte keys[Q9_SSH_KEYS_LIST];
     if(q9_seed(probe,sizeof probe)) {
         q9_putln(2,"SSH requires an entropy device");return Q9_ERR_NOTRDY;
     }
-    struct q9_ssh_identity id={host,pub,load("/dd/SYS/sshhost.der",host,sizeof host),
-        load("/dd/SYS/sshuser.bin",pub,sizeof pub)};
+    struct q9_ssh_identity id={host,keys,load("/dd/SYS/sshhost.der",host,sizeof host),
+        (unsigned)load_keys(keys,sizeof keys)};
     if(!id.host_size || !id.authorized_size || wolfSSH_Init()) {
         q9_putln(2,"SSH identity unavailable");return Q9_ERR_NOTRDY;
     }
@@ -377,11 +404,17 @@ static void discover(int *path)
     if(len==40 && equal(packet.data,"Q9SSH?02",8)) {
         /* Select by public identity without broadcasting a stable identifier.
          * Only the SSH handshake authenticates the peer. */
-        static byte material[16+512];
+        static byte material[16+Q9_SSH_KEY_MAX],keys[Q9_SSH_KEYS_LIST];
         byte hash[32];
-        int n=load("/dd/SYS/sshuser.bin",material+16,512);
+        const byte *blob;
+        unsigned n,offset=0,size=(unsigned)load_keys(keys,sizeof keys);
+        int match=0;
         memcpy(material,packet.data+8,16);
-        if(!n || wc_Sha256Hash(material,n+16,hash) || !equal(hash,packet.data+24,16)) return;
+        while(!match && q9_ssh_key_next(keys,size,&offset,&blob,&n)) {
+            memcpy(material+16,blob,n);
+            match=!wc_Sha256Hash(material,n+16,hash) && equal(hash,packet.data+24,16);
+        }
+        if(!match) return;
     } else if(len!=24 || !equal(packet.data,"Q9SSH?01",8)) return;
     packet.data[5]='!';
     q9_setstat(*path,Q9_SS_SENDTO,&packet);

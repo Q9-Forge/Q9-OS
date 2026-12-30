@@ -12,7 +12,7 @@ typedef uint32_t map_address;
 #define HIGH 0xfffff000U  // exclusive end representable by the 32-bit loader
 #endif
 
-unsigned q9_e820_map(const struct bios_range *raw, unsigned count, struct mb_range *out)
+unsigned q9_pc_ram_map(const struct bios_range *raw, unsigned count, struct mb_range *out)
 {
     if (!count || count > (RAW_END - RAW_MAP) / sizeof(*raw))
         return 0;
@@ -51,7 +51,13 @@ unsigned q9_e820_map(const struct bios_range *raw, unsigned count, struct mb_ran
         }
         pos = next;
     }
-    // Require the original low-memory staging area before any BIOS copies.
-    if (!used || out[0].base != LOW || out[0].length < 0xf00000U) return 0;
     return used * sizeof(*out);
+}
+
+unsigned q9_e820_map(const struct bios_range *raw, unsigned count, struct mb_range *out)
+{
+    unsigned bytes = q9_pc_ram_map(raw, count, out);
+    // Require the original low-memory staging area before any BIOS copies.
+    if (!bytes || out[0].base != LOW || out[0].length < 0xf00000U) return 0;
+    return bytes;
 }

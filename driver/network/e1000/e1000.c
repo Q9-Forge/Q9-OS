@@ -30,6 +30,63 @@ static uint32_t get(unsigned reg) { return regs[reg/4]; }
 static void put(unsigned reg,uint32_t value) { regs[reg/4]=value; }
 static void barrier(void) { __asm__ volatile("" ::: "memory"); }
 
+#ifdef Q9_NATIVE_DRIVER
+enum {
+    CTRL_MASTER_DISABLE=1U<<2, CTRL_RESET=1U<<26, STATUS_MASTER_PENDING=1U<<19,
+    CTRL_EXT_ORDERED_DMA=1U<<17, EXTCNF_CTRL=0x0f00, EXTCNF_SWFLAG=1U<<5
+};
+
+static void delay_ms(unsigned ms)
+{
+    uint64_t started=pc_cycles();
+    while(pc_cycles()-started<(uint64_t)ms*cycles_ms)
+        __asm__ volatile("pause");
+}
+
+static int reset_pch_mac(uint32_t address_low,uint32_t address_high)
+{
+    /* UEFI can leave the 82579 MAC configured for its network driver.
+     * Stop DMA before resetting the MAC. Keep the negotiated PHY link. */
+    uint32_t control=get(CTRL);
+    uint32_t transmit=get(TCTL);
+    put(IMC,~0U);
+    put(RCTL,0);
+    put(TCTL,1U<<3);
+    (void)get(STATUS);
+    delay_ms(10);
+    put(CTRL,control|CTRL_MASTER_DISABLE);
+    uint64_t started=pc_cycles();
+    while((get(STATUS)&STATUS_MASTER_PENDING) && pc_cycles()-started<20ULL*cycles_ms)
+        __asm__ volatile("pause");
+    if(get(STATUS)&STATUS_MASTER_PENDING) goto resume;
+
+    started=pc_cycles();
+    uint32_t config;
+    while((config=get(EXTCNF_CTRL))&EXTCNF_SWFLAG) {
+        if(pc_cycles()-started>=20ULL*cycles_ms) goto resume;
+        __asm__ volatile("pause");
+    }
+    put(EXTCNF_CTRL,config|EXTCNF_SWFLAG);
+    if(!(get(EXTCNF_CTRL)&EXTCNF_SWFLAG)) goto resume;
+    put(CTRL,control|CTRL_MASTER_DISABLE|CTRL_RESET);
+    /* Register access must wait until the controller has reset. */
+    delay_ms(25);
+    uint32_t reset_control=get(CTRL);
+    if(reset_control==UINT32_MAX || (reset_control&CTRL_RESET)) return -1;
+    put(CTRL,reset_control&~CTRL_MASTER_DISABLE);
+    put(CTRL_EXT,get(CTRL_EXT)|CTRL_EXT_ORDERED_DMA);
+    put(RAL,address_low);
+    put(RAH,address_high);
+    return 0;
+
+resume:
+    /* If firmware still owns the controller, keep the existing handoff. */
+    put(CTRL,control);
+    put(TCTL,transmit&~2U);
+    return 0;
+}
+#endif
+
 static int find(void)
 {
     uint32_t saved=pci_port_read(0xcf8);
@@ -85,6 +142,9 @@ static int start(void)
     int result=find();
     if(result) return result;
     uint32_t lo=get(RAL),hi=get(RAH);
+#ifdef Q9_NATIVE_DRIVER
+    if(pch && reset_pch_mac(lo,hi)) return -1;
+#endif
 
     for(unsigned i=0;i<6;i++) mac[i]=(i<4?lo:hi)>>(8*(i%4));
     put(IMC,~0U);

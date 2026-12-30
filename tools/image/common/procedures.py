@@ -17,18 +17,21 @@ def select_font(name, group):
 
 
 def font_group(font):
-    """Require a complete family of three GPLoad records and no selection code."""
+    """Validate a font family with optional high-resolution slots."""
     data = font.read_bytes()
     group = data[2] if len(data) >= 3 else 0
     pos = 0
     glyphs = 0
-    for slot, (width, height) in enumerate(((8, 16), (12, 32), (24, 32)), 1):
-        cell = height * (width // 4)
-        # Fonts with 256 slots fit GPLoad. Unicode letters need the 32-bit GPLoadX.
-        size = struct.unpack_from('>I', data, pos+9)[0] if data[pos+1:pos+2] == b'\x6e' and len(data) >= pos+13 else 0
-        extended = struct.pack('>5B2HI', 27, 0x6e, group, slot, 0x85, width, height, size)
-        plain = struct.pack('>5B3H', 27, 0x2b, group, slot, 0x85, width, height, 256 * cell)
-        header, size = (extended, size) if size else (plain, 256 * cell)
+    sizes = ((8, 16), (12, 32), (24, 32), (15, 22), (24, 45), (30, 45))
+    for slot, (width, height) in enumerate(sizes, 1):
+        if slot in (4, 6) and pos == len(data):
+            break
+        cell = height * ((width + 3) // 4)
+        # 256 slots, optionally followed by Unicode letters. Above 64 KiB a slot needs GPLoadX.
+        extended = data[pos+1:pos+2] == b'\x6e'
+        size = int.from_bytes(data[pos+9:pos+(13 if extended else 11)], 'big')
+        header = (struct.pack('>5B2HI', 27, 0x6e, group, slot, 0x85, width, height, size) if extended else
+                  struct.pack('>5B3H', 27, 0x2b, group, slot, 0x85, width, height, size))
         glyphs = glyphs or size // cell
         if not group or not data.startswith(header, pos) or glyphs < 256 or size != glyphs * cell:
             raise ValueError('Invalid GPLoad header in ' + font.name)

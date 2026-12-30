@@ -1,15 +1,19 @@
 #include <string.h>
 #include "session.h"
+#include "authorized.h"
 
-/* Only an exact SSH public-key blob match is eligible. wolfSSH verifies
- * the signature before it grants the session. */
+/* Only an exact match with one of the authorized SSH public-key blobs is
+ * eligible. wolfSSH verifies the signature before it grants the session. */
 static int authenticate(byte type,WS_UserAuthData *d,void *arg)
 {
     const struct q9_ssh_identity *id=arg;
-    if(type==WOLFSSH_USERAUTH_PUBLICKEY && id && d && d->usernameSz==2 &&
-       !memcmp(d->username,"q9",2) && d->sf.publicKey.publicKeySz==id->authorized_size &&
-       !memcmp(d->sf.publicKey.publicKey,id->authorized_blob,id->authorized_size))
-        return WOLFSSH_USERAUTH_SUCCESS;
+    if(type!=WOLFSSH_USERAUTH_PUBLICKEY || !id || !d || d->usernameSz!=2 ||
+       memcmp(d->username,"q9",2)) return WOLFSSH_USERAUTH_FAILURE;
+    const unsigned char *blob;
+    unsigned n,offset=0;
+    while(q9_ssh_key_next(id->authorized_keys,id->authorized_size,&offset,&blob,&n))
+        if(d->sf.publicKey.publicKeySz==n && !memcmp(d->sf.publicKey.publicKey,blob,n))
+            return WOLFSSH_USERAUTH_SUCCESS;
     return WOLFSSH_USERAUTH_FAILURE;
 }
 static int methods(WOLFSSH *ssh,void *ctx)
@@ -19,7 +23,7 @@ static int methods(WOLFSSH *ssh,void *ctx)
 }
 WOLFSSH_CTX *q9_ssh_context(const struct q9_ssh_identity *id)
 {
-    if(!id || !id->host_der || !id->host_size || !id->authorized_blob ||
+    if(!id || !id->host_der || !id->host_size || !id->authorized_keys ||
        !id->authorized_size) return NULL;
     WOLFSSH_CTX *ctx=wolfSSH_CTX_new(WOLFSSH_ENDPOINT_SERVER,NULL);
     if(!ctx) return NULL;

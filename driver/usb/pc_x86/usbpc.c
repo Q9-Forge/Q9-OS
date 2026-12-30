@@ -124,7 +124,7 @@ static int start(void)
 
 int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
 {
-    (void)data; (void)a; (void)b;
+    (void)data;
     if (op == Q9D_START) return ready ? 0 : start();
     if (op == Q9D_STOP) {
         ready = 0;
@@ -135,6 +135,8 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
     case Q9D_POLL: q9_usb_poll(&bus); return millis(0);
     case Q9D_READ: return q9_usb_getchar(&bus);
     case Q9D_MOUSE: return q9_usb_mouse_event(&bus);
+    case Q9D_KEYMAP_SET: return q9_usb_keymap_set(&bus, (const struct q9_keymap *)a, (size_t)b);
+    case Q9D_KEYMAP_GET: return q9_usb_keymap_name(&bus, (char *)a, (size_t)b);
     default: return -1;
     }
 }

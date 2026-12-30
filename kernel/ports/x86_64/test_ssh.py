@@ -25,6 +25,7 @@ def seed(work, disk, image, out, port):
     pin = base64.b64encode(hashlib.sha256(host).digest()).rstrip(b'=')
     # The client sees the host loopback through QEMU's virtual gateway.
     files['SYS/sshconfig'] = b'peer 10.0.2.2 %d q9 SHA256:%s key\r' % (port, pin)
+    files['files/large'] = b'# filler\r'*600
     for name in ('q9ssh', 'ssh', 'scp'):
         path = 'CMDS/'+name
         files[path] = (out/'rootfs/DD'/path).read_bytes()
@@ -105,6 +106,56 @@ def peers(out, disk, port):
             server.kill()
 
 
+def unusable_keys(out, work, disk, port):
+    """An oversized /dd/SYS/sshkeys still replaces sshuser.bin and admits nobody."""
+    import q9ssh
+    with guest(out, disk, '+', port) as vm:
+        try:
+            exchange(vm)
+            exchange(vm, 'netstat')
+            exchange(vm, 'list /dd/files/large >/dd/SYS/sshkeys')
+            link = Link(vm.stdout.fileno(), vm.stdin.fileno())
+            link.send(b'q9ssh\r')
+            link.wait(b'SSH ready for one connection', 15)
+            time.sleep(.5)
+            cmd = q9ssh.command('127.0.0.1', work/'q9-dell')
+            cmd[cmd.index('Port=2222')] = 'Port='+str(port)
+            client = subprocess.run(cmd+['echo', 'Q9OLD'], capture_output=True, timeout=25)
+            assert client.returncode and b'Q9OLD' not in client.stdout, client.stdout[:120]
+            assert b'/dd/SYS/sshkeys rejected' in link.wait(b'q9$ ', 15)
+        finally:
+            vm.kill()
+    print('PASS oversized /dd/SYS/sshkeys does not fall back to sshuser.bin')
+
+
+def ed25519_login(out, work, disk, port):
+    """A line in /dd/SYS/sshkeys admits an Ed25519 key and replaces sshuser.bin."""
+    import q9ssh
+    subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', 'ed', '-f', work/'ed'], check=True)
+    line = (work/'ed.pub').read_text().strip()
+    with guest(out, disk, '+', port) as vm:
+        try:
+            exchange(vm)
+            exchange(vm, 'netstat')
+            exchange(vm, 'echo '+line+' >/dd/SYS/sshkeys')
+            assert line.split()[1].encode() in exchange(vm, 'list /dd/SYS/sshkeys').replace(b'\n', b'')
+            link = Link(vm.stdout.fileno(), vm.stdin.fileno())
+            for key, ok in ((work/'ed', True), (work/'q9-dell', False)):
+                link.send(b'q9ssh\r')
+                link.wait(b'SSH ready for one connection', 15)
+                time.sleep(.5)
+                cmd = q9ssh.command('127.0.0.1', work/'q9-dell')
+                cmd[cmd.index('-i')+1] = str(key)
+                cmd[cmd.index('Port=2222')] = 'Port='+str(port)
+                client = subprocess.run(cmd+['echo', 'Q9ED'], capture_output=True, timeout=25)
+                assert (client.returncode == 0 and client.stdout.strip() == b'Q9ED') == ok, \
+                    (key.name, client.returncode, client.stdout[:120])
+                link.wait(b'q9$ ', 15)
+        finally:
+            vm.kill()
+    print('PASS Ed25519 login from /dd/SYS/sshkeys, sshuser.bin ignored while sshkeys exists')
+
+
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
@@ -117,3 +168,5 @@ if __name__ == '__main__':
             check(Path(sys.argv[1]), work, disk, entropy, port)
         print('PASS native entropy refusal, SSH shell, exec and SCP')
         peers(Path(sys.argv[1]), disk, port)
+        unusable_keys(Path(sys.argv[1]), work, disk, port)
+        ed25519_login(Path(sys.argv[1]), work, disk, port)

@@ -3,6 +3,7 @@
 #include "abi.h"
 #include "descriptor.h"
 #include "../../video/winman/defaults.h"
+#include "../../../include/q9keymap.h"
 struct state {
     struct q9a_console_devices devices;
     struct q9a_driver_instance control,winman,physical;
@@ -87,11 +88,44 @@ static void session(void *ctx,struct q9a_session *info)
     struct state *s=ctx;
     q9a_driver_call(&s->winman,Q9D_SESSION,(uintptr_t)info,s->window-1);
 }
+/* The keyboard of the primary console: the merged input source keeps it separately. */
+static const struct q9a_driver_instance *keyboard(struct state *s)
+{
+    if(s->window>1) return 0;
+    if(s->keyboard.entry) return &s->keyboard;
+    return s->devices.input.entry?&s->devices.input:0;
+}
+/* A driver without layout support answers -1. Report that as an unknown service. */
+static int keymap_call(struct state *s,uint64_t operation,uintptr_t buffer,size_t size)
+{
+    const struct q9a_driver_instance *input=keyboard(s);
+    if(!input) return -208;
+    int64_t result=q9a_driver_call(input,operation,buffer,size);
+    return result==-1?-208:(int)result;
+}
+static int set_status(void *ctx,uint32_t code,const void *buffer,size_t size)
+{
+    struct state *s=ctx;
+    if(code!=Q9A_SS_KEYMAP) return -208;
+    if(size==Q9_KEYMAP_NAME) {
+        /* A bare name selects a built-in layout. US is the only one. */
+        const char *name=buffer;
+        for(unsigned i=0;i<Q9_KEYMAP_NAME;i++)
+            if(name[i]!=(i<2?"us"[i]:0)) return -225;
+        return keymap_call(s,Q9D_KEYMAP_SET,0,0);
+    }
+    return keymap_call(s,Q9D_KEYMAP_SET,(uintptr_t)buffer,size);
+}
 static int get_status(void *ctx,uint32_t code,void *buffer,size_t size)
 {
     struct state *s=ctx;
+    if(code==Q9A_SS_KEYMAP) return keymap_call(s,Q9D_KEYMAP_GET,(uintptr_t)buffer,size);
     if(s->window && code==Q9A_SS_CANVAS_MOUSE && buffer && size==sizeof(struct q9a_canvas_mouse))
         return (int)q9a_driver_call(&s->winman,Q9D_CANVAS_MOUSE,(uintptr_t)buffer,s->window-1);
+    if(s->window && code==Q9A_SS_CANVAS_TEXT && buffer && size==sizeof(uint32_t)) {
+        *(uint32_t *)buffer = 1;
+        return 0;
+    }
     if(s->window && code==Q9A_SS_GPGROUP && buffer && size==sizeof(uint32_t)) {
         int group=(int)q9a_driver_call(&s->winman,Q9D_GP_GROUP,0,s->window-1);
         if(group<0) return group;
@@ -218,5 +252,5 @@ int q9a_picns_start(void *ctx,size_t size,const struct q9a_device_config *config
     if(s->window && q9a_driver_call(&s->winman,Q9D_GRID,0,s->window-1)<=0) return -205;
     if(environment->terminate) *environment->terminate=terminate;
     if(s->window && environment->session) *environment->session=session;
-    *ops=(struct q9a_char_ops){Q9A_IO_ABI,ctx,read_byte,write_byte,control,s->window?write_span:0,get_status};return 0;
+    *ops=(struct q9a_char_ops){Q9A_IO_ABI,ctx,read_byte,write_byte,control,s->window?write_span:0,get_status,set_status};return 0;
 }

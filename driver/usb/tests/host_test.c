@@ -6,7 +6,7 @@
  *              with timer wrap, rollover, queue overflow, disconnect, and the read/write
  *              callbacks of the console binding. Built with ASan/UBSan by usb_host_test.py.
  * Owner:       bgp / cla
- * Version:     0.20
+ * Version:     0.30
  *
  * This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
  *
@@ -17,6 +17,7 @@
  * 26-12-01| 0.10| Initial version (branch feature/usb-host)                                | bgp
  * 26-12-11| 0.20| Taken over to main: the console binding is checked through its own      | cla
  *         |     | callbacks instead of the former scusb driver entry                       |
+ * 26-12-29| 0.30| Loaded layouts: German record, AltGr, Caps Lock, shortcuts, reset         | cla
  *---------+-----+--------------------------------------------------------------------------+------
  */
 #include <assert.h>
@@ -24,6 +25,8 @@
 #include <string.h>
 #include "driver/usb/host/usb.h"
 #include "driver/usb/host/console.h"
+#include "driver/video/winman/window.h"
+#include "include/q9errno.h"
 struct fake { unsigned int ms,connected,opens,closes,malformed; };
 static unsigned int ports(void *p) { (void)p;return 1; }
 static int status(void *p,unsigned int port,unsigned int *speed) { assert(port==1);*speed=Q9_USB_FULL;return ((struct fake *)p)->connected; }
@@ -63,7 +66,49 @@ static void delay(void *p,unsigned int ms) { ((struct fake *)p)->ms+=ms; }
 static void output(void *p,unsigned char c) { *(unsigned int *)p=c; }
 static void report(struct q9_usb_bus *s,struct q9_usb_keyboard *k,uint8_t mods,uint8_t code,uint32_t now)
 { uint8_t r[8]={mods,0,code,0,0,0,0,0};q9_usb_keyboard_report(s,k,r,8,now); }
-int main(void) {
+/* Press and release one key, then compare the queued bytes. */
+static void typed(struct q9_usb_bus *s,struct q9_usb_keyboard *k,uint8_t mods,uint8_t code,const char *bytes,unsigned count)
+{
+ report(s,k,mods,code,0);
+ for(unsigned i=0;i<count;i++) assert(q9_usb_getchar(s)==(unsigned char)bytes[i]);
+ assert(q9_usb_getchar(s)==-1);
+ report(s,k,0,0,0);
+}
+/* Install the German record built by tools/image/common/keymaps.py and check its keys. */
+static void keymap_test(const char *path)
+{
+ struct q9_usb_bus bus={0};struct q9_usb_keyboard key={0};struct q9_keymap map;char name[Q9_KEYMAP_NAME];
+ FILE *f=fopen(path,"rb");assert(f);
+ assert(fread(&map,1,sizeof map,f)==sizeof map && fgetc(f)==EOF);fclose(f);
+ assert(q9_usb_keymap_set(&bus,&map,sizeof map-1)==-Q9_ERR_PARAM);
+ map.magic[0]='X';assert(q9_usb_keymap_set(&bus,&map,sizeof map)==-Q9_ERR_PARAM);map.magic[0]='Q';
+ assert(!q9_usb_keymap_name(&bus,name,sizeof name) && !strcmp(name,"us"));
+ typed(&bus,&key,0,50,"\\",1);
+ assert(!q9_usb_keymap_set(&bus,&map,sizeof map));
+ assert(!q9_usb_keymap_name(&bus,name,sizeof name) && !strcmp(name,"de"));
+ typed(&bus,&key,0,28,"z",1);typed(&bus,&key,0,29,"y",1);typed(&bus,&key,2,28,"Z",1);
+ typed(&bus,&key,0,4,"a",1);typed(&bus,&key,0x20,36,"/",1);typed(&bus,&key,2,31,"\"",1);
+ typed(&bus,&key,0,56,"-",1);typed(&bus,&key,2,56,"_",1);typed(&bus,&key,0,48,"+",1);
+ typed(&bus,&key,0,50,"#",1);typed(&bus,&key,0,100,"<",1);typed(&bus,&key,2,100,">",1);
+ typed(&bus,&key,0x40,20,"@",1);typed(&bus,&key,0x40,36,"{",1);typed(&bus,&key,0x40,37,"[",1);
+ typed(&bus,&key,0x40,38,"]",1);typed(&bus,&key,0x40,39,"}",1);typed(&bus,&key,0x40,45,"\\",1);
+ typed(&bus,&key,0x40,48,"~",1);typed(&bus,&key,0x40,100,"|",1);
+ typed(&bus,&key,0,51,"",0);typed(&bus,&key,0x40,8,"",0);         /* umlaut and euro: no glyphs yet */
+ typed(&bus,&key,1,28,"\032",1);typed(&bus,&key,4,29,"\033y",2);   /* Ctrl-Z and Alt-Y by label */
+ report(&bus,&key,0,57,0);report(&bus,&key,0,0,0);                   /* Caps Lock on */
+ typed(&bus,&key,0,29,"Y",1);typed(&bus,&key,2,29,"y",1);typed(&bus,&key,0,30,"1",1);
+ report(&bus,&key,0,57,0);report(&bus,&key,0,0,0);
+ typed(&bus,&key,0,40,"\r",1);typed(&bus,&key,0,80,"\033[D",3);   /* fixed keys stay built in */
+ bus.window_keys=1;
+ typed(&bus,&key,0x40,37,"[",1);                                     /* AltGr is no shortcut */
+ report(&bus,&key,4,37,0);assert(q9_usb_getchar(&bus)==WM_80);report(&bus,&key,0,0,0);
+ assert(!q9_usb_keymap_set(&bus,0,0));
+ assert(!q9_usb_keymap_name(&bus,name,sizeof name) && !strcmp(name,"us"));
+ bus.window_keys=0;typed(&bus,&key,0,28,"y",1);
+ report(&bus,&key,0x40,37,0);assert(q9_usb_getchar(&bus)==27 && q9_usb_getchar(&bus)=='8');report(&bus,&key,0,0,0);
+}
+int main(int argc,char **argv) {
+ assert(argc==2);keymap_test(argv[1]);
  struct q9_usb_bus bus={0};struct q9_usb_keyboard key={0};
  const struct {unsigned code;const char *bytes;} nav[]={
   {73,"\033[2~"},{74,"\033[H"},{76,"\033[3~"},{77,"\033[F"},{80,"\033[D"},
@@ -111,5 +156,5 @@ int main(void) {
   }
   q9_usb_shutdown(&bus);assert(f.opens==1 && f.closes==1);
  }
- puts("PASS USB bus/HID/console: malformed descriptors, modifiers, repeat/wrap, rollover, overflow, disconnect and console binding; ASan/UBSan");return 0;
+ puts("PASS USB bus/HID/console: malformed descriptors, modifiers, repeat/wrap, rollover, overflow, disconnect and console binding, German layout; ASan/UBSan");return 0;
 }

@@ -14,7 +14,7 @@ def bootstrap(out, internal=False, *, high_ram=False):
     bios = out / 'bios_usb.bin'
     cc = [os.getenv('Q9X_CC', 'clang'), '--target=i386-unknown-none-elf', '-march=i386']
     if high_ram:
-        cc.append('-DQ9_PC_MAP_LIMIT=0x1000000000ULL')
+        cc += ['-DQ9_PC_MAP_LIMIT=0x1000000000ULL', '-DQ9_PC_WIDESCREEN']
     if internal:
         cc.append('-DQ9_INTERNAL')
     subprocess.run(cc + ['-c', source, '-o', obj], check=True)

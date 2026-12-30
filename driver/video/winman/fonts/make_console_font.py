@@ -1,7 +1,10 @@
 """Regenerate a display stream with Pillow. Builds use the checked-in .fnt files.
 
 Usage: python3 make_console_font.py path/to/font.ttf
+       python3 make_console_font.py --unicode path/to/font.ttf
        python3 make_console_font.py --refresh-extended
+--unicode keeps the 256 slots of the checked-in file and renders the
+characters of unicode.h after them. --refresh-extended renews the WildBits slots.
 Set NITROS9_ROOT to the NitrOS-9 checkout for the extended WildBits glyphs.
 Sources under https://raw.githubusercontent.com/
   adobe-fonts/source-code-pro/release/TTF/SourceCodePro-Medium.ttf
@@ -46,9 +49,19 @@ def extended():
     return [*range(0xa0, 0x100), *(int(c, 16) for c in re.findall(r'0x[0-9a-f]+', table))]
 
 
+# Cell sizes of GP buffers 1 to 6. The last one serves the default family at 4K.
+sizes = ((8, 16), (12, 32), (24, 32), (15, 22), (24, 45), (30, 45))
+UHD_FAMILY = 'console'
+
+
+def ink_width(width):
+    """Keep the letters of wide cells slimmer than the cell."""
+    return 25 if width == 30 else min(width, 20)
+
+
 def block_glyph(code, width, height):
     """Draw half blocks, shades and marks that a typeface may lack or misalign."""
-    ink = min(width, 20)
+    ink = ink_width(width)
     left, middle = (width - ink) // 2, height // 2
     for y in range(height):
         row = 0
@@ -71,7 +84,7 @@ blocks = {0x2580, 0x2584, 0x2588, 0x2591, 0x2592, 0x2593, 0x25a0, 0x25b2, 0x25bc
 
 def arrow_glyph(code, width, height):
     """Draw a one-cell arrow for a typeface without one."""
-    ink = min(width, 20)
+    ink = ink_width(width)
     left, reach = (width - ink) // 2, ink / 2
     for y in range(height):
         row = 0
@@ -99,7 +112,7 @@ def extended_glyph(code, width, height):
 def ascii_glyph(code, width, height):
     image = Image.new('L', (advance, cell))
     ImageDraw.Draw(image).text((0, baseline), chr(code), font=font, fill=255, anchor='ls')
-    ink = min(width, 20)
+    ink = ink_width(width)
     sample = image.resize((ink, height), Image.Resampling.LANCZOS)
     image = Image.new('L', (width, height))
     image.paste(sample, ((width - ink) // 2, 0))
@@ -107,42 +120,59 @@ def ascii_glyph(code, width, height):
         yield sum(min(3, (image.getpixel((x, y)) + 42) // 80) << (2*x) for x in range(width))
 
 
-def build(name, group, refresh):
+def load_header(group, slot, width, height, length):
+    if length > 65535:
+        return struct.pack('>5B2HI', 27, 0x6e, group, slot, 0x85, width, height, length)
+    return struct.pack('>5B3H', 27, 0x2b, group, slot, 0x85, width, height, length)
+
+
+def read_slots(path, group):
+    """Return the glyph bytes of each buffer in a checked-in file."""
+    data, pos, slots = path.read_bytes(), 0, []
+    while pos < len(data):
+        width, height = sizes[len(slots)]
+        end = pos + (13 if data[pos+1] == 0x6e else 11)
+        length = int.from_bytes(data[pos+9:end], 'big')
+        header = load_header(group, len(slots) + 1, width, height, length)
+        if data[pos:end] != header or end + length > len(data):
+            raise ValueError(path)
+        slots.append(data[end:end+length])
+        pos = end + length
+    return slots
+
+
+def banner_glyph(glyph, width, height):
+    for y in range(height):
+        yield sum(3 << (2*x) for x in range(width) if glyph[y*8//height] & (128 >> (x*8//width)))
+
+
+def build(name, group, mode):
     path = Path(__file__).with_name(name + '.fnt')
-    old = path.read_bytes() if refresh else None
-    pos = 0
+    old = read_slots(path, group) if mode else None
     out = bytearray()
-    for slot, (width, height) in enumerate(((8, 16), (12, 32), (24, 32)), 1):
-        stride = width // 4
+    for slot, (width, height) in enumerate(sizes if name == UHD_FAMILY else sizes[:-1]):
+        stride = (width + 3) // 4
         size = stride * height
-        header = struct.pack('>5B2H', 27, 0x6e, group, slot, 0x85, width, height)
-        out += header + struct.pack('>I', (256 + len(extra)) * size)
-        if refresh:
-            length = struct.unpack_from('>I', old, pos+9)[0]
-            if not old.startswith(header, pos) or length != (256 + len(extra))*size:
-                raise ValueError(path)
-            start = pos + 13 + 32*size
-            pos += 13 + length
+
+        def pack(rows):
+            return b''.join(bits.to_bytes(stride, 'little') for bits in rows)
+
+        def keep(code):
+            glyph = old[slot][code*size:(code+1)*size]
+            if len(glyph) != size:
+                raise ValueError(f'Missing glyph {code} in slot {slot+1} of {path}')
+            return glyph
+
+        body = bytearray()
         for code, glyph in enumerate(banner):
-            if 32 <= code <= 126:
-                if refresh:
-                    offset = start + (code-32)*size
-                    out += old[offset:offset+size]
-                    continue
-                rows = ascii_glyph(code, width, height)
+            letter = 32 <= code <= 126
+            if mode == '--unicode' or (mode and letter):
+                body += keep(code)
             else:
-                rows = (sum(3 << (2*x) for x in range(width)
-                            if glyph[y*8//height] & (128 >> (x*8//width))) for y in range(height))
-            for bits in rows:
-                out += bits.to_bytes(stride, 'little')
-        if refresh:
-            out += old[start+224*size:pos]
-            continue
-        for code in extra:
-            for bits in extended_glyph(code, width, height):
-                out += bits.to_bytes(stride, 'little')
-    if refresh and pos != len(old):
-        raise ValueError(path)
+                body += pack(ascii_glyph(code, width, height) if letter else banner_glyph(glyph, width, height))
+        for index, code in enumerate(extra, 256):
+            body += keep(index) if mode == '--refresh-extended' else pack(extended_glyph(code, width, height))
+        out += load_header(group, slot + 1, width, height, len(body)) + body
     path.write_bytes(out)
 
 
@@ -150,10 +180,10 @@ banner = banner_font()
 extra = extended()
 if sys.argv[1:] == ['--refresh-extended']:
     for name, group, _, _ in faces.values():
-        build(name, group, True)
+        build(name, group, sys.argv[1])
 else:
-    path = Path(sys.argv[1])
+    path = Path(sys.argv[-1])
     name, group, cell, baseline = faces[sha256(path.read_bytes()).hexdigest()]
     font = ImageFont.truetype(str(path), 120)
     advance = round(font.getlength('M'))
-    build(name, group, False)
+    build(name, group, '--unicode' if sys.argv[1] == '--unicode' else None)

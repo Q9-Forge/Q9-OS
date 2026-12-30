@@ -18,8 +18,10 @@ static const uint16_t wm_extra[] = {
 enum { WM_EXTRA = sizeof(wm_extra) / sizeof(wm_extra[0]), WM_GLYPHS = WM_SLOTS + WM_LATIN + WM_EXTRA };
 
 /* U+2500 to U+257F as strokes from the center: 1 up, 2 down, 4 left, 8 right.
- * Every weight and dash style shares one line. Diagonals have no stroke. */
-enum { WM_BOX_FIRST = 0x2500, WM_BOX_LAST = 0x257f, WM_BOX_SHIFT = 3 };
+ * Every weight and dash style shares one line. Diagonals have no stroke.
+ * A cell stores them as WM_STROKES plus the directions, above any font slot. */
+enum { WM_BOX_FIRST = 0x2500, WM_BOX_LAST = 0x257f };
+enum { WM_STROKE_N = 1, WM_STROKE_S = 2, WM_STROKE_W = 4, WM_STROKE_E = 8, WM_STROKES = 0x8000 };
 static const uint8_t wm_box[] = {
     12,12,3,3,12,12,3,3,12,12,3,3,10,10,10,10,
     6,6,6,6,9,9,9,9,5,5,5,5,11,11,11,11,

@@ -14,6 +14,10 @@ struct q9_scf_preset {
     char text[256];
 };
 #define Q9A_SS_SPACE 0x7320U
+/* Keyboard layout of the primary console. Set: struct q9_keymap (q9keymap.h), or
+ * Q9_KEYMAP_NAME bytes naming a built-in layout ("us").
+ * Get: the layout name, Q9_KEYMAP_NAME bytes, NUL padded. */
+#define Q9A_SS_KEYMAP 0x7330U
 #define Q9A_SS_SPACE_STEP 0x7324U /* Advance one bounded batch. Retry EAGAIN. */
 #define Q9A_SS_SPACE_CACHED 0x7323U /* Same result, EAGAIN if a scan is needed. */
 struct q9_volume_space { uint32_t total_units, free_units, bytes_per_unit; };
@@ -62,6 +66,7 @@ struct q9a_fd_info { uint32_t id; unsigned char fd[256]; };
 #define Q9A_SS_GPLIST 0x4750U
 #define Q9A_SS_MOUSE 0x4d53U
 #define Q9A_SS_CANVAS_MOUSE 0x4d43U
+#define Q9A_SS_CANVAS_TEXT 0x4d54U /* uint32_t, 1 when native canvas text is supported */
 struct q9a_canvas_mouse {
     uint32_t inside, x, y, buttons, sequence, press_x, press_y;
 };

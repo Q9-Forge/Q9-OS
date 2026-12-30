@@ -1,7 +1,8 @@
+#include "handoff.h"
 /* Multiboot v1 supplies a flat 32-bit entry and the firmware map in EBX. */
 .section .multiboot,"a"
 .balign 4
-.long 0x1badb002, 3, -(0x1badb002+3)
+.long 0x1badb002, 3, -(0x1badb002+3), PC_EFI_SHIM_MAGIC
 
 .section .loader,"ax"
 .code32

@@ -8,7 +8,7 @@
 #              failed halt). No QEMU needed; tests/usb_xhci_test.py checks against emulated xHCI.
 #              Q9A_HOST_CC selects the host compiler (default cc).
 # Owner:       bgp / cla
-# Version:     0.20
+# Version:     0.30
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -18,10 +18,12 @@
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-12-01| 0.10| Initial version (branch feature/usb-host)                                | bgp
 # 26-12-11| 0.20| Taken over to main without the former scusb driver                       | cla
+# 26-12-29| 0.30| Build the German layout record and pass it to host_test.c               | cla
 #---------+-----+--------------------------------------------------------------------------+------
 from pathlib import Path
 import os
 import subprocess
+import sys
 
 root = Path(__file__).resolve().parents[1]
 repo = root.parents[1]
@@ -33,7 +35,9 @@ flags = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefine
 subprocess.run([cc, *flags, str(root / 'tests/host_test.c'), str(repo / 'driver/usb/host/bus.c'),
                 str(repo / 'driver/usb/host/hid.c'), str(repo / 'driver/usb/host/console.c'),
                 '-o', str(out / 'check')], check=True)
-subprocess.run([str(out / 'check')], check=True)
+subprocess.run([sys.executable, str(repo / 'tools/image/common/keymaps.py'), str(out / 'keymaps')],
+               check=True, stdout=subprocess.DEVNULL)
+subprocess.run([str(out / 'check'), str(out / 'keymaps/de')], check=True)
 
 subprocess.run([cc, *flags, str(root / 'tests/xhci_failure_test.c'), str(repo / 'driver/usb/xhci/xhci.c'),
                 '-o', str(out / 'failure')], check=True)
