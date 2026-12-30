@@ -5,7 +5,7 @@
 //              fixed tables behind getservbyname and getprotobyname. The socket calls
 //              themselves are shared with the parameter-block targets (paramblock/sockets.c).
 // Owner:       afoe / cla
-// Version:     0.10
+// Version:     0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,17 +14,19 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-30| 0.10| Initial version                                                          | cla
+// 26-12-31| 0.11| q9_time runs before the clock is set                                     | cla
 //---------+-----+--------------------------------------------------------------------------+------
 #include <programs/user.h>
 #include "q9query_wait.h"
 #include "../../../../manager/network/common/socket.h"
 #include <SPF/BSD/netdb.h>
 
-enum { BUSY_POLLS=500, NAME_LIMIT=253, STANDARD_TIME=1, TICK_RATE_SHIFT=16 };
+enum { BUSY_POLLS=500, NAME_LIMIT=253, STANDARD_TIME=1, TICK_RATE=100, TICK_RATE_SHIFT=16 };
 
 //-------------------------------------------------------------------------------------------------
 // Function:    q9_time
-// Description: Read the clock.
+// Description: Read the clock. Before it is set, count the time since the system start, so
+//              that timeouts still end.
 // Parameter:   uint32_t *seconds                       seconds since 1970
 //              uint32_t *ticks                         rate in the high half, tick in the low half
 // Return:      int32_t                                 0 or a negative OS error
@@ -34,6 +36,11 @@ int32_t q9_time(uint32_t *seconds,uint32_t *ticks)
     struct q9a_time now={0};
     int32_t rc=(int32_t)call(Q9A_TIME,(uintptr_t)&now,0).value;
     if(rc<0) return rc;
+    if(!now.ticks) {                    /* the clock stands still until somebody sets it */
+        uint64_t up=call(Q9A_TICKS,0,0).value;
+        now.seconds=(uint32_t)(up/TICK_RATE);
+        now.ticks=(uint32_t)TICK_RATE<<TICK_RATE_SHIFT|(uint32_t)(up%TICK_RATE);
+    }
     if(seconds) *seconds=now.seconds;
     if(ticks) *ticks=now.ticks;
     return 0;
