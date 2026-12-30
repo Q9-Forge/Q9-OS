@@ -14,6 +14,10 @@ struct q9_scf_preset {
     char text[256];
 };
 #define Q9A_SS_SPACE 0x7320U
+/* Keyboard layout of the primary console. Set: struct q9_keymap (q9keymap.h), or
+ * Q9_KEYMAP_NAME bytes naming a built-in layout ("us").
+ * Get: the layout name, Q9_KEYMAP_NAME bytes, NUL padded. */
+#define Q9A_SS_KEYMAP 0x7330U
 #define Q9A_SS_SPACE_STEP 0x7324U /* Advance one bounded batch. Retry EAGAIN. */
 #define Q9A_SS_SPACE_CACHED 0x7323U /* Same result, EAGAIN if a scan is needed. */
 struct q9_volume_space { uint32_t total_units, free_units, bytes_per_unit; };

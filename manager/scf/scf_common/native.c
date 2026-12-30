@@ -178,7 +178,8 @@ static int set_status(void *ctx, unsigned int path, unsigned int code, const voi
         s->reader = r->breaks ? path+1 : 0;
         return r->breaks ? Q9A_IO_MORE : 0;
     }
-    if (code != Q9A_SS_PATHOPT) return -208;
+    if (code != Q9A_SS_PATHOPT)
+        return s->driver.set_status ? s->driver.set_status(s->driver.state, code, buffer, size) : -208;
     if (!buffer || size != sizeof(struct q9a_scf_path_options)) return -225;
     struct path *p = &s->paths[path];
     /* Do not change editing rules halfway through a pending line. */

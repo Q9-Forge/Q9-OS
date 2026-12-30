@@ -81,6 +81,8 @@ restarted system call and a privileged-instruction fault at 128 MiB, 4 GiB,
 The desktop test boots the BIOS image with VBE and an emulated xHCI
 controller. It injects keyboard, mouse motion and button events through
 QMP and checks serial output and actual framebuffer changes.
+`test_keymap.py` boots a staged native disk build and types on the USB
+keyboard with the built-in layout, after `setkey de` and after `setkey us`.
 
 For a cross-port storage test, supply the new USB image and a 32-bit USB
 image containing q9format. Only a temporary sparse disk is formatted.
