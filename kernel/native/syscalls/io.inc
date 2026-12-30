@@ -72,7 +72,8 @@
             if (suspended_read(current)) { f->x[0]=(uint64_t)(int64_t)-250; break; }
         }
         int64_t n = io_service(&r);
-        if (n == Q9A_IO_AGAIN && (operation == Q9A_I_READ || operation == Q9A_I_READLN)) {
+        /* Writes wait too, a terminal may have to be read by another process first. */
+        if (n == Q9A_IO_AGAIN && operation >= Q9A_I_READ && operation <= Q9A_I_WRITLN) {
             current->io_request = r; current->io_request.token=current->service_token;current->io_pending = 1; current->io_legacy = 0; current->read_events = 0;
             set_state(current,Q9A_READING);
         } else {
@@ -88,6 +89,10 @@
         if (b <= Q9A_MAX_IO && user_range((const void *)a, (size_t)b, 0)) {
             struct q9a_io_request r = {.service = Q9A_I_WRITE, .pid = current->pid, .path = 1, .buffer = a, .count = b};
             int64_t n = io_service(&r);
+            if (n == Q9A_IO_AGAIN) {
+                current->io_request = r; current->io_request.token=current->service_token;current->io_pending = 1; current->io_legacy = 0; current->read_events = 0;
+                set_state(current,Q9A_READING);
+            }
             if (n >= 0) current->written_bytes += (uint64_t)n;
             f->x[0] = (uint64_t)(n==Q9A_IO_AGAIN?n:n<0?-1:n);
         }

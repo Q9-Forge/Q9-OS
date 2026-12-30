@@ -5,6 +5,7 @@
 #include "q9io_abi.h"
 #define Q9A_IO_EOF (-211)
 #define Q9A_IO_ABI 23U
+#define Q9A_IO_SPAN 4096U
 /* Internal successful result with input ownership retained. */
 #define Q9A_IO_MORE 0x40000000
 #define Q9A_IO_AGAIN (-256)
@@ -24,6 +25,9 @@ struct q9a_char_ops {
     /* Optional Q$SetStt codes the manager does not handle itself. Callers zero
        the structure, so drivers that predate this member leave it null. */
     int (*set_status)(void *, uint32_t, const void *, size_t);
+    /* Optional flow control: nonzero when write can take this many more bytes.
+       An idle device takes at least Q9A_IO_SPAN. Without it write never fails. */
+    int (*accepts)(void *, unsigned int);
 };
 struct q9a_device_config { uint64_t port; uint32_t irq, baud, clock, mode, timeout_ms, slots, stride; };
 struct q9a_module_view;

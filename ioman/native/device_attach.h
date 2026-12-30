@@ -241,6 +241,7 @@ static int attach_for_open(struct state *s,const char *pathname,char *resolved,i
             (chars.control && !callable(&driver,(uintptr_t)chars.control)) ||
             (chars.get_status && !callable(&driver,(uintptr_t)chars.get_status)) ||
             (chars.set_status && !callable(&driver,(uintptr_t)chars.set_status)) ||
+            (chars.accepts && !callable(&driver,(uintptr_t)chars.accepts)) ||
             (chars.write_span && !callable(&driver,(uintptr_t)chars.write_span))) goto invalid;
         q9a_scf_init init_manager=(q9a_scf_init)(uintptr_t)(manager.image+manager.entry);
         if(init_manager(console->manager_state,Q9A_SCF_STATE_SIZE,&chars,&config.path,&config.unit,&binding->ops) ||
