@@ -28,6 +28,7 @@ enum {
 enum scf_result { SCF_MORE, SCF_RECORD, SCF_EMPTY_EOF };
 struct scf_stream {
     uint8_t eor, upper, auto_lf, nulls, echo, backspace, erase, erase_line, bell;
+    uint8_t tab, tab_size;  /* WriteLn shows this character as spaces, zero is off */
     uint32_t *column;
     unsigned *cursor;
     uint8_t *insert;
@@ -51,7 +52,15 @@ static inline unsigned scf_cooked(const struct scf_stream *s, uint8_t c)
         for (unsigned i = 0; !error && i < s->nulls; ++i)
             error = s->emit(s->context, 0);
         if (s->column) *s->column = 0;
-    } else if (s->column) ++*s->column;
+    } else if (s->column && (c & 0xc0) != 0x80) ++*s->column; /* UTF-8: one column per character */
+    return error;
+}
+
+/* Spaces up to the next tab stop. Without a tab size or a column it is one space. */
+static inline unsigned scf_tab(const struct scf_stream *s)
+{
+    unsigned error = 0, n = s->tab_size && s->column ? s->tab_size - *s->column % s->tab_size : 1;
+    while (n-- && !error) error = scf_cooked(s,' ');
     return error;
 }
 
@@ -61,7 +70,8 @@ static inline unsigned scf_output(const struct scf_stream *s, const uint8_t *byt
     *sent = 0;
     while (*sent < count) {
         uint8_t c = bytes[*sent];
-        unsigned error = line ? scf_cooked(s,c) : s->emit(s->context,c);
+        unsigned error = !line ? s->emit(s->context,c) :
+                         s->tab && c == s->tab ? scf_tab(s) : scf_cooked(s,c);
         if (error) return error;
         ++*sent;
         if (line && c == s->eor) break;

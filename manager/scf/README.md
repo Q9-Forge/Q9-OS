@@ -47,6 +47,14 @@ To delete under the cursor, assign a key with `tmode delchru=DEL`.
 Restore the default with `tmode delchrl=DEL`. Signal keys, reserved edit
 codes and custom string mappings are separate from the built-in actions.
 
+## Tabs in WriteLn
+
+WriteLn replaces the tab character of the path (`pd_tabch`) by spaces up to
+the next tab stop (`pd_tabsiz`). The console defaults are tab and 8 columns.
+A tab character of zero turns this off, as on the SSH terminals `tty0` and
+`tty1`, where the remote terminal places tabs. Raw Write never changes a tab:
+in a window that byte is the Level 2 code for cursor up.
+
 ## Interactive ReadLn
 
 Both ABIs use ordinary ReadLn with a byte buffer and count. Raw Read

@@ -11,7 +11,7 @@ out = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(repo / "tools"))
 from q9build.module_format import X86_64_MODULE_SYNC, fixed_kernel, native_system_module
 from q9build.elf import pack_program
-from q9build.device_descriptor import build_descriptor, window_selector, BOOT_WINDOW_UNITS
+from q9build.device_descriptor import build_descriptor, window_selector, BOOT_WINDOW_UNITS, REMOTE_TABS
 from q9build.device_descriptor import build_block_descriptor, BLOCK_MANAGER_VOLUME, build_local_descriptor
 from q9build.init_module import build_init
 
@@ -235,7 +235,8 @@ if ssh_enabled:
     for unit in range(2):
         name = f"tty{unit}"
         add(name, build_descriptor(dict(name=name, manager="scf", driver="sctty",
-            port=1+unit, irq=1, mode=3, baud=9600, clock=1, path_options="console"), sync))
+            port=1+unit, irq=1, mode=3, baud=9600, clock=1, path_options="console",
+            path_changes=REMOTE_TABS), sync))
     from build_ssh import build_server
     add("q9ssh", build_server(out, repo, common_tools, flags, common,
                               Path(os.environ["Q9_WOLFSSL_ROOT"]),
