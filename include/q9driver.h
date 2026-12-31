@@ -18,7 +18,9 @@ enum q9a_driver_operation {
     Q9D_NET_RX_BURST, Q9D_MILLIS, Q9D_BLOCK_REPORT,
     /* Keyboard layout: SET a=struct q9_keymap (0 restores US), b=size;
      * GET a=name buffer, b=Q9_KEYMAP_NAME. */
-    Q9D_KEYMAP_SET, Q9D_KEYMAP_GET
+    Q9D_KEYMAP_SET, Q9D_KEYMAP_GET,
+    /* The indexed canvas uses the preceding operation number. */
+    Q9D_BACKDROP = Q9D_KEYMAP_GET + 2, Q9D_WINDOW_BACKDROP
 };
 struct q9a_session {
     const char *program;

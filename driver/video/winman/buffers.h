@@ -139,9 +139,13 @@ static void begin_load(unsigned id, const uint8_t *a, int extended)
     struct transfer *t = &transfers[id];
     *t = (struct transfer){n, 0, 0};
     struct buffer *old = lookup(key);
-    if (a[0] == 255 || !n || (old && n > old->capacity))
+    int rgb = a[2] == 0x89;
+    if (a[0] == 255 || !n || (old && n > old->capacity && !(rgb && old->format == 0x89)))
         return;
-    if (a[2] == 8 || a[2] == 0x88) {
+    if (rgb) {
+        if (!extended || !w || !h || w > 2048 || h > 2048 || w * h > 1920u * 1080u || n != 3 * w * h)
+            return;
+    } else if (a[2] == 8 || a[2] == 0x88) {
         /* Type 8 pads odd-width rows to a byte. Native indices take one byte. */
         unsigned stride = a[2] == 8 ? (w+1)/2 : w;
         if (!w || !h || n != stride*h) return;
@@ -162,7 +166,7 @@ static void begin_load(unsigned id, const uint8_t *a, int extended)
         return;
     }
     /* Reuse a reserved but empty buffer. Stage replacements separately. */
-    struct buffer *b = old && !old->format ? old : reserve(key, old ? old->capacity : n);
+    struct buffer *b = old && !old->format ? old : reserve(key, old && old->capacity > n ? old->capacity : n);
     if (b) {
         b->version = 0;
         b->width = w;

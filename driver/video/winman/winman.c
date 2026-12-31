@@ -11,7 +11,7 @@ struct window {
     struct rect pixel_remainder, normal_remainder;
     uint32_t palette[16], background[16];
     unsigned col, row, fg, bg, border, visible, cursor, cursor_ms, reverse, style, hidden;
-    unsigned pointer, font, prefix, command, need, used;
+    unsigned pointer, font, backdrop, prefix, command, need, used;
     unsigned terminal, saved_fg, saved_bg, saved_style, saved_reverse, saved_visible;
     struct q9a_window_defaults initial;
     unsigned ended, detached, depth, minimized, maximized, owner, closing;
@@ -34,7 +34,7 @@ struct window {
 static struct window windows[WM_COUNT];
 static struct q9a_console_devices devices;
 static unsigned keyboard_only, preserve_primary;
-static unsigned return_columns;
+static unsigned return_columns, wallpaper;
 static unsigned cols, rows, focus, layout, previous, started, native_cols, native_rows;
 enum { BLINK_MS = 500 };
 static unsigned blink_off, has_blink, cursor_off, cursor_focus = WM_COUNT;
@@ -199,8 +199,21 @@ static void paint_text(unsigned id, unsigned y, unsigned left, unsigned right, s
             w->col + w->area.x + pad == x)
             line[x].style |= WM_CURSOR;
     }
-    span(w->box.x + left, w->box.y + y, right - left, line + left,
-         w->palette, w->background, w->font, w->cursor, clip);
+    unsigned x = w->box.x + left, row = w->box.y + y;
+    struct buffer *image = w->backdrop ? lookup(w->backdrop) : 0;
+    if (image && image->format == 0x89 && cw && ch) {
+        if (!clip.w) clip = (struct wm_clip){x*cw, row*ch, (right-left)*cw, ch, 0, 0};
+        struct wm_image_span run = {
+            {x, row, right-left, line + left, w->palette, font_view(w->font),
+             w->background, w->cursor, clip},
+            image->bytes, image->width, image->height,
+            {(w->box.x + pad)*cw + clip.dx, (w->box.y + pad)*ch + clip.dy,
+             (w->box.w - 2*pad)*cw, (w->box.h - 2*pad)*ch, 0, 0}
+        };
+        if (!q9a_driver_call(&devices.output, Q9D_WINDOW_BACKDROP, (uintptr_t)&run, sizeof(run)))
+            return;
+    }
+    span(x, row, right-left, line + left, w->palette, w->background, w->font, w->cursor, clip);
 }
 /* Cache the topmost window at each cell. Only geometry, visibility and
  * stacking changes affect ownership. Text and graphics writes reuse it. */
@@ -354,6 +367,17 @@ static void fill_pixels(struct rect b, struct wm_clip clip, uint32_t color)
     }
 }
 
+static void paint_wallpaper(struct wm_clip clip)
+{
+    const struct buffer *image = wallpaper ? lookup(wallpaper) : 0;
+    if (image && image->format == 0x89) {
+        struct wm_backdrop run = {image->bytes, image->width, image->height, clip};
+        if (!q9a_driver_call(&devices.output, Q9D_BACKDROP, (uintptr_t)&run, sizeof(run)))
+            return;
+    }
+    fill_pixels((struct rect){clip.x, clip.y, clip.w, clip.h}, clip, defaults[0]);
+}
+
 static void pixel_title(unsigned id, struct rect outer, unsigned first, unsigned end,
                         unsigned shift, struct wm_clip clip)
 {
@@ -459,7 +483,7 @@ static void compose_pixels(struct rect damage, unsigned only)
                 if (only == WM_COUNT || only == id)
                     window_pixel_region(id, boxes[top], clip, only);
             } else if (only == WM_COUNT) {
-                fill_pixels(damage, clip, defaults[0]);
+                paint_wallpaper(clip);
             }
             x = next_x;
         }
@@ -489,7 +513,10 @@ static void compose(unsigned x, unsigned y, unsigned wide, unsigned high, unsign
             if (only != WM_COUNT && id != only)
                 continue;
             if (id == WM_COUNT) {
-                span(left, r, k - left, blank, defaults, defaults, 0, 0, (struct wm_clip){0});
+                if (wallpaper && cw && ch)
+                    paint_wallpaper((struct wm_clip){left*cw, r*ch, (k-left)*cw, ch, 0, 0});
+                else
+                    span(left, r, k - left, blank, defaults, defaults, 0, 0, (struct wm_clip){0});
                 continue;
             }
             struct rect b = windows[id].box;
@@ -1082,6 +1109,7 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
             surfaces[id].remaining=0;
             w->prefix=w->used=w->need=0;
             w->minimized=w->maximized=w->closing=0;
+            w->backdrop = 0;
             w->ended = w->hidden = 1;
             w->head = w->tail = 0;
             surfaces[id].mode = 0;
@@ -1100,6 +1128,17 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
                 if (minimized || switch_until) damage(0, rows - 1, cols, 1);
             } else redraw();
             w->pixel_remainder = (struct rect){0};
+            return;
+        }
+        case 0x68: /* Select a shared RGB desktop backdrop. */
+        case 0x69: { /* Select a backdrop for this text window. */
+            unsigned key = word(a);
+            const struct buffer *image = key ? lookup(key) : 0;
+            if (!key || (image && image->format == 0x89)) {
+                if (code == 0x68) wallpaper = key;
+                else w->backdrop = key;
+                redraw();
+            }
             return;
         }
         case 0x6f: /* Q9 title, padded with NULs */
@@ -1201,6 +1240,7 @@ static unsigned parameters(unsigned prefix, unsigned code)
         2,4,12,2,4
     };
     if (code == 0x60 || code == 0x61 || code == 0x67) return 5;
+    if (code == 0x68 || code == 0x69) return 2;
     if (code == 0x6d) return 6;
     if (code == 0x6e) return 11;
     if (code == 0x6f)
@@ -1519,6 +1559,7 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
         return 0;
     }
     if (op == Q9D_STOP) {
+        wallpaper = 0;
         for (unsigned id = 0; id < WM_COUNT; ++id) end_group(id);
         for (unsigned group = 1; group <= 255; ++group)
             kill_buffer(group << 8);

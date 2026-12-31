@@ -526,6 +526,79 @@ static int raster(const struct wm_raster *s)
     return result;
 }
 
+static int backdrop(const struct wm_backdrop *image)
+{
+    const struct wm_clip c = image->clip;
+    unsigned width = grid_cols * cell_width, height = grid_rows * cell_height;
+    if (!image->rgb || !image->width || !image->height || image->width > 2048 ||
+        image->height > 2048 || !c.w || !valid_clip(c)) return -1;
+    /* Uniform scaling with a centered crop. Start from absolute grid pixels
+     * so disjoint repaint clips sample exactly the same parts of the image. */
+    unsigned sw = image->width << 16, sh = image->height << 16;
+    unsigned step = sw / width < sh / height ? sw / width : sh / height;
+    unsigned start_x = (sw - width * step) / 2 + c.x * step + step / 2;
+    unsigned sy = (sh - height * step) / 2 + c.y * step + step / 2;
+    int hit = intersects_pointer(c.x, c.y, c.w, c.h);
+    if (hit) pointer_pixels(0);
+    invalidate_cells(c);
+    for (unsigned y = c.y; y < c.y + c.h; ++y, sy += step) {
+        const uint8_t *source = image->rgb + 3 * ((sy >> 16) * image->width);
+        volatile uint32_t *out = screen.pixels + (offset_y + y) * screen.pitch + offset_x + c.x;
+        unsigned sx = start_x;
+        for (unsigned x = 0; x < c.w; ++x, sx += step) {
+            const uint8_t *p = source + 3 * (sx >> 16);
+            out[x] = pixel_color((uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2]);
+        }
+    }
+    if (hit) pointer_pixels(1);
+    return 0;
+}
+
+static int window_backdrop(const struct wm_image_span *run)
+{
+    const struct wm_span *s = &run->text;
+    struct wm_clip c = s->clip, pane = run->pane;
+    if (!run->rgb || !run->width || !run->height || run->width > 2048 || run->height > 2048 ||
+        !c.w || !valid_clip(c) || !pane.w || !pane.h ||
+        c.x < pane.x || c.y < pane.y || c.x+c.w > pane.x+pane.w || c.y+c.h > pane.y+pane.h)
+        return -1;
+    unsigned top = s->y * cell_height + c.dy;
+    if (c.y < top || c.y+c.h > top+cell_height)
+        return -1;
+    unsigned sw = run->width << 16, sh = run->height << 16;
+    unsigned step = sw/pane.w < sh/pane.h ? sw/pane.w : sh/pane.h;
+    unsigned sx0 = (sw - pane.w*step)/2 + (c.x-pane.x)*step + step/2;
+    unsigned sy0 = (sh - pane.h*step)/2 + (c.y-pane.y)*step + step/2;
+    unsigned fw = s->font.bytes ? s->font.width : 8;
+    unsigned fh = s->font.bytes ? s->font.height : 8;
+    int hit = intersects_pointer(c.x, c.y, c.w, c.h);
+    if (hit) pointer_pixels(0);
+    invalidate_cells(c);
+    for (unsigned n = 0; n < s->count; ++n) {
+        unsigned origin = (s->x+n)*cell_width + c.dx;
+        unsigned left = origin > c.x ? origin : c.x;
+        unsigned right = origin+cell_width < c.x+c.w ? origin+cell_width : c.x+c.w;
+        if (left >= right) continue;
+        struct drawn cell = drawn_cell(s, s->cells[n]);
+        unsigned sy = sy0;
+        for (unsigned y = c.y; y < c.y+c.h; ++y, sy += step) {
+            const uint8_t *source = run->rgb + 3*(sy >> 16)*run->width;
+            volatile uint32_t *out = screen.pixels + (offset_y+y)*screen.pitch + offset_x;
+            unsigned sx = sx0 + (left-c.x)*step;
+            unsigned gy = ((y-top+1)*fh-1)/cell_height;
+            uint64_t bits = coverage(cell, gy, fw, fh, &s->font);
+            for (unsigned x = left; x < right; ++x, sx += step) {
+                const uint8_t *p = source + 3*(sx >> 16);
+                uint32_t bg = shade(pixel_color((uint32_t)p[0]<<16 | (uint32_t)p[1]<<8 | p[2]), cell.bg);
+                unsigned gx = ((x-origin+1)*fw-1)/cell_width;
+                out[x] = blend_glyph(cell.fg, bg, 16*((bits >> (2*gx)) & 3));
+            }
+        }
+    }
+    if (hit) pointer_pixels(1);
+    return 0;
+}
+
 /* Common framebuffer operations. Platform setup and input stay in the binding. */
 static inline int64_t wm_display_op(uint64_t op, uintptr_t a, uintptr_t b)
 {
@@ -534,6 +607,8 @@ static inline int64_t wm_display_op(uint64_t op, uintptr_t a, uintptr_t b)
     case Q9D_VIEWPORT: return (cell_height << 16) | cell_width;
     case Q9D_BLIT: return a && b == sizeof(struct wm_span) ? blit((void *)a) : -1;
     case Q9D_RASTER: return a && b == sizeof(struct wm_raster) ? raster((void *)a) : -1;
+    case Q9D_WINDOW_BACKDROP: return a && b == sizeof(struct wm_image_span) ? window_backdrop((void *)a) : -1;
+    case Q9D_BACKDROP: return a && b == sizeof(struct wm_backdrop) ? backdrop((void *)a) : -1;
     case Q9D_POINTER: return a && b == sizeof(struct wm_pointer) ? set_pointer((void *)a) : -1;
     default: return -1;
     }
