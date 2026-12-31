@@ -1559,10 +1559,10 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
         return 0;
     }
     if (op == Q9D_STOP) {
-        wallpaper = 0;
         for (unsigned id = 0; id < WM_COUNT; ++id) end_group(id);
         for (unsigned group = 1; group <= 255; ++group)
             kill_buffer(group << 8);
+        wallpaper = 0;
         return 0;
     }
     if (!started)
