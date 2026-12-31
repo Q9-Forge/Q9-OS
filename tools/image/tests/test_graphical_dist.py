@@ -6,7 +6,7 @@ import unittest
 
 image = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(image/'common'), str(image/'x86')]
-from distribution import APPLICATIONS, PC_ONLY, commands, desktop, manifest, stage
+from distribution import APPLICATIONS, PC_ONLY, commands, desktop, manifest, stage, zero_startup
 from sync_dd import tree
 
 
@@ -26,6 +26,14 @@ class GraphicalDistribution(unittest.TestCase):
         self.assertEqual(shared,custom)
         self.assertIn('SYS/FONTS/console.fnt',shared)
         self.assertIn('SYS/CURSORS/resize.cur',shared)
+
+    def test_wallpaper_capable_startup_runs_shared_desktop(self):
+        assets = desktop(('wallpaper',))
+        self.assertIn(b'wdesktop\r', assets['startup'])
+        self.assertIn(b'wdesktop\r', zero_startup(('wallpaper',)))
+        self.assertNotIn(b'wdesktop\r', desktop(())['startup'])
+        self.assertIn(b'wallpaper /dd/IMAGES/bayou-night.jpg\r', assets['SCRIPTS/wdesktop'])
+        self.assertTrue(assets['IMAGES/bayou-night.jpg'].is_file())
 
     def test_collisions_and_records(self):
         base = [('startup',b'echo Q9\r'), ('CMDS/test',b'module')]

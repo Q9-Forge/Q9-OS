@@ -18,7 +18,14 @@ python3 kernel/ports/arm32/test.py
 ```
 
 The distribution is staged in `kernel/ports/arm32/build/rootfs/DD/`.
-Its manifest is `build/rootfs/distribution.json` relative to this directory.
+Its manifest is `build/rootfs/distribution.json` relative to the port directory.
+With the ARM32 Wallpaper tool in the Q9-Tools catalog, the image runs the
+shared `/dd/SCRIPTS/wdesktop` at startup. It opens two shell windows with
+`/dd/IMAGES/bayou-night.jpg` as the desktop background.
+Set `Q9_ZERO_SSH=1` and the pinned `Q9_WOLFSSL` and `Q9_WOLFSSH` checkout
+paths to include the shared SSH commands and entropy modules in this same
+manifest. Network enrollment, SSH keys and daemon startup remain deployment
+configuration.
 Copy the contents of DD to the root of a prepared Pi Zero FAT32 boot
 partition. Preserve the firmware, device trees and config.txt. The firmware
 loads `q9zero.img`. The Zero loader reads `q9boot` from the root of /dd.
@@ -542,6 +549,9 @@ Build with `Q9_UART_UPDATE=1` to include a 1.5-second UART update window
 before the radio probe and generate `system.q9u`. This option is off by
 default. It requires the Zero's GPIO14/15 UART at 115200 8N1. A USB serial
 adapter on the Zero's host hub is a different device.
+
+The update window announces itself on UART only. Build with
+`Q9_BOOT_DEBUG=1` to include kernel and hardware boot diagnostics.
 
 With the development bootfile installed, start the sender on a confirmed
 Mac port before powering up the board. For example, from Q9-OS with

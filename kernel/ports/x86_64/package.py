@@ -248,12 +248,12 @@ if ssh_enabled:
             opts.append("-DQ9_COPY")
         build(name, None, None, [net/"ssh/frontend.c", *common, repo/"kernel/core/q9k_string.c"], opts)
 if disk_profile:
-    from distribution import desktop, stage
-    from procedures import startup, module_loads
+    from distribution import desktop, desktop_startup, stage
+    from procedures import module_loads
     check_boot(target, resident[1:])
     assert set(files)=={"CMDS/"+n for n in disk_commands} | {"MODULES/"+n for n in disk_modules}
     files.update(desktop(disk_commands))
-    files["startup"] = startup(serial=False, before=module_loads("MODULES/"+n for n in disk_modules))
+    files["startup"] = desktop_startup(disk_commands, serial=False, before=module_loads("MODULES/"+n for n in disk_modules))
     files["SYS/q9ready"] = b"Q9ROOT1\r"
     files["q9boot"] = bytes(stream)
     stage(out/"rootfs/Q9X64",files)
