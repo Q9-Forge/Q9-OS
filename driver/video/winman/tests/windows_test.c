@@ -506,7 +506,7 @@ static void pointer_test(void)
     assert(target_at(before.x + before.w + 2, before.y + 8) == 1);
 
     graphics_mode(1, 1);
-    memset(surfaces[1].back, 3, sizeof surfaces[1].back);
+    memset(surfaces[1].back, 3, WM_WIDTH * WM_HEIGHT);
     dirty_all(&surfaces[1]);
     present(1);
     assert(pixels[before.y + before.h/2 + 5][before.x + before.w/2 + 3] == defaults[3]);
@@ -543,7 +543,7 @@ static void pointer_test(void)
     assert(pixels[0][offset_x] == defaults[1]);
     static uint8_t surface[WM_WIDTH * WM_HEIGHT];
     static const uint32_t pal[256] = {0x123456};
-    struct wm_raster r = {0,0,80,24,0,0,80,surface,pal,0,0,WM_WIDTH,WM_HEIGHT,{0},0,0,NULL,0,{0}};
+    struct wm_raster r = {0,0,80,24,0,0,80,surface,pal,0,0,WM_WIDTH,WM_HEIGHT,{0},0,0,NULL,0,{0},WM_WIDTH,WM_HEIGHT};
     move_mouse(60,28,0);
     assert(!raster(&r) && pixels[28][offset_x + 80] == 0xffffff);
     move_mouse(20,0,0);
@@ -690,7 +690,7 @@ static void check_scaled_spans(void)
             for (unsigned left=0; left<width; left+=7) {
                 unsigned count=width-left<7 ? width-left : 7;
                 struct wm_raster part = {0,0,width,height,left,row,count,source,colors,
-                                         0,0,WM_WIDTH,WM_HEIGHT,{0},0,0,NULL,0,{0}};
+                                         0,0,WM_WIDTH,WM_HEIGHT,{0},0,0,NULL,0,{0},WM_WIDTH,WM_HEIGHT};
                 assert(!raster_cells_span(&part));
             }
         }
@@ -774,6 +774,42 @@ static void uhd_text_test(void)
     puts("PASS 4K smoothing and native 30 × 45 shell and title glyphs");
 }
 
+static void wide_canvas_test(void)
+{
+    static char frame[WM_WIDE_WIDTH * WM_WIDE_HEIGHT];
+    const char block[] = {27, 0x79, 0, 0, 0, 2, (char)128, (char)240};
+    size_t allocated = gp_live;
+    gp_fail = 1;
+    SEND(0, "\033\161\003");
+    assert(!q9a_driver_dispatch(0, Q9D_CANVAS_SIZE, 0, 0));
+    gp_fail = 0;
+    SEND(0, "\033\161\003");
+    assert(q9a_driver_dispatch(0, Q9D_CANVAS_SIZE, 0, 0) == (640 | (240 << 16)));
+    for (unsigned y = 0; y < WM_WIDE_HEIGHT; ++y)
+        for (unsigned x = 0; x < WM_WIDE_WIDTH; ++x)
+            frame[y * WM_WIDE_WIDTH + x] = 1 + (x & 1) + 2 * (y & 1);
+    send(0, block, sizeof block);
+    for (unsigned i = 0; i < sizeof frame; i += WM_WIDE_WIDTH)
+        send(0, frame + i, WM_WIDE_WIDTH);
+    SEND(0, "\033\172");
+    assert(!memcmp(surfaces[0].front, frame, sizeof frame));
+    struct rect box = canvas_pixels(&windows[0]);
+    unsigned vw, vh;
+    wm_fit_canvas(box.w, box.h, &vw, &vh);
+    unsigned ox = offset_x + box.x + (box.w - vw) / 2;
+    unsigned oy = offset_y + box.y + (box.h - vh) / 2;
+    assert(vw >= WM_WIDE_WIDTH && vh >= WM_WIDE_HEIGHT);
+    for (unsigned y = 0; y < vh; ++y)
+        for (unsigned x = 0; x < vw; ++x) {
+            unsigned px = x * WM_WIDE_WIDTH / vw, py = y * WM_WIDE_HEIGHT / vh;
+            unsigned color = (uint8_t)frame[py * WM_WIDE_WIDTH + px];
+            assert(pixels[oy + y][ox + x] == pixel_color(surfaces[0].palette[color]));
+        }
+    SEND(0, "\033\161\000");
+    assert(gp_live == allocated);
+    puts("PASS wide canvas retains one-pixel strokes in every column and row");
+}
+
 int main(int argc, char **argv)
 {
     check_defaults();
@@ -783,6 +819,7 @@ int main(int argc, char **argv)
     keyboard.window_keys = 1;
     assert(!q9a_driver_dispatch(0, Q9D_START, (uintptr_t)&dev, sizeof dev));
     check_size(80, 24);
+    wide_canvas_test();
     check_scaled_spans();
     blink_test();
     assert(argc > 4);

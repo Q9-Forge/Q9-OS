@@ -35,6 +35,10 @@ static uint32_t window_status(unsigned unit, uint16_t code, void *param)
         poll_console();
         return wm(Q9D_CANVAS_MOUSE, (uintptr_t)param, unit);
     }
+    if (code == Q9A_SS_CANVAS_SIZE) {
+        *(uint32_t *)param = wm(Q9D_CANVAS_SIZE, 0, unit);
+        return 0;
+    }
     if (code == Q9A_SS_CANVAS_TEXT) {
         *(uint32_t *)param = 1;
         return 0;

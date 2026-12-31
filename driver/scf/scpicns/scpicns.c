@@ -122,6 +122,10 @@ static int get_status(void *ctx,uint32_t code,void *buffer,size_t size)
     if(code==Q9A_SS_KEYMAP) return keymap_call(s,Q9D_KEYMAP_GET,(uintptr_t)buffer,size);
     if(s->window && code==Q9A_SS_CANVAS_MOUSE && buffer && size==sizeof(struct q9a_canvas_mouse))
         return (int)q9a_driver_call(&s->winman,Q9D_CANVAS_MOUSE,(uintptr_t)buffer,s->window-1);
+    if(s->window && code==Q9A_SS_CANVAS_SIZE && buffer && size==sizeof(uint32_t)) {
+        *(uint32_t *)buffer = q9a_driver_call(&s->winman,Q9D_CANVAS_SIZE,0,s->window-1);
+        return 0;
+    }
     if(s->window && code==Q9A_SS_CANVAS_TEXT && buffer && size==sizeof(uint32_t)) {
         *(uint32_t *)buffer = 1;
         return 0;

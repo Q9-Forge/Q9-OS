@@ -278,6 +278,14 @@ int test(void)
        dispatch(Q9A_I_GETSTT,0,&gp,sizeof gp-1,Q9A_SS_GPLIST)!=-225 ||
        dispatch(Q9A_I_GETSTT,1,&gp,sizeof gp,Q9A_SS_GPLIST)!=-208 ||
        dispatch(Q9A_I_GETSTT,0,&mouse,sizeof mouse,Q9A_SS_MOUSE) || mouse.connected) return 42;
+    uint32_t canvas=~0u;
+    unsigned char wide[]={27,0x71,3}, text[]={27,0x71,0};
+    if(dispatch(Q9A_I_GETSTT,0,&canvas,sizeof canvas,Q9A_SS_CANVAS_SIZE) || canvas ||
+       dispatch(Q9A_I_WRITE,0,wide,sizeof wide,0)!=sizeof wide ||
+       dispatch(Q9A_I_GETSTT,0,&canvas,sizeof canvas,Q9A_SS_CANVAS_SIZE) ||
+       canvas!=((WM_WIDE_HEIGHT<<16)|WM_WIDE_WIDTH) ||
+       dispatch(Q9A_I_GETSTT,0,&mouse,sizeof mouse,Q9A_SS_MOUSE) ||
+       dispatch(Q9A_I_WRITE,0,text,sizeof text,0)!=sizeof text) return 87;
     event=WM_GRID;io.poll(io_state);
     if(dispatch(Q9A_I_GETSTT,5,0,0,Q9A_SS_WSIZE)!=((22<<16)|62)) return 25;
     event=WM_FIRST+3;io.poll(io_state);

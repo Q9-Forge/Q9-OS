@@ -5,7 +5,7 @@
 
 /* Character spans are consumed synchronously. No pointers survive a blit. */
 enum { WM_COLS = 128, WM_ROWS = 48, WM_BASE = 20, WM_COUNT = Q9_WINDOW_COUNT, WM_ACROSS = 5, WM_DOWN_COUNT = 4 };
-enum { WM_WIDTH = 320, WM_HEIGHT = 200 };
+enum { WM_WIDTH = 320, WM_HEIGHT = 200, WM_WIDE_WIDTH = 640, WM_WIDE_HEIGHT = 240 };
 enum { WM_LABEL_WIDTH = 8, WM_LABEL_HEIGHT = 12, WM_LABEL_CAPACITY = 512 };
 /* Share the exact integer letterboxing rules between input and rendering. */
 static inline void wm_fit_canvas(unsigned width, unsigned height, unsigned *vw, unsigned *vh)
@@ -36,6 +36,7 @@ struct wm_raster {
     const struct wm_label *labels;
     unsigned label_count;
     struct wm_font_view label_font;
+    unsigned source_width, source_height;
 };
 struct wm_cell {
     uint8_t glyph, attr, style;

@@ -1,8 +1,8 @@
 /* Independent text and graphics surfaces. Only the display backend touches pixels. */
 #include "defaults.h"
 #include "../../../include/q9io_abi.h"
-#include "graphics.h"
 #include "../../../include/q9driver.h"
+#include "graphics.h"
 
 struct window {
     struct wm_cell text[WM_ROWS][WM_COLS];
@@ -292,8 +292,8 @@ static void canvas_run(unsigned id, unsigned row, unsigned left, unsigned right,
     }
     struct wm_raster run = {b.x + pad, b.y + pad, b.w - 2 * pad + !!r.w, b.h - 2 * pad + !!r.h,
                             left, row, right - left, g->front, g->palette,
-                            0, 0, WM_WIDTH, WM_HEIGHT, clip, r.w ? cw - r.w : 0, r.h ? ch - r.h : 0,
-                            g->labels, g->label_count, label_font};
+                            0, 0, surface_width(g), surface_height(g), clip, r.w ? cw - r.w : 0, r.h ? ch - r.h : 0,
+                            g->labels, g->label_count, label_font, surface_width(g), surface_height(g)};
     if (only == id) {
         run.x0 = g->x0;
         run.y0 = g->y0;
@@ -507,9 +507,10 @@ static void present(unsigned id)
     struct surface *g = &surfaces[id];
     if (!g->x1)
         return;
+    unsigned stride = surface_width(g);
     for (unsigned y = g->y0; y < g->y1; y++)
         for (unsigned x = g->x0; x < g->x1; x++)
-            g->front[y * WM_WIDTH + x] = g->back[y * WM_WIDTH + x];
+            g->front[y * stride + x] = g->back[y * stride + x];
     for (unsigned i = 0; i < 256; i++)
         g->palette[i] = g->colors[i];
     for (unsigned i = 0; i < g->pending_labels; i++)
@@ -518,16 +519,33 @@ static void present(unsigned id)
     struct rect b = windows[id].box;
     if (shown(id))
         compose(b.x, b.y, b.w, b.h, id);
-    g->x0 = WM_WIDTH;
-    g->y0 = WM_HEIGHT;
+    g->x0 = stride;
+    g->y0 = surface_height(g);
     g->x1 = g->y1 = 0;
 }
 static void reset_area(struct window *w);
+static void leave_graphics(struct surface *g)
+{
+    if (g->wide_pixels) {
+        devices.release(g->wide_pixels, 2 * WM_WIDE_WIDTH * WM_WIDE_HEIGHT);
+        g->wide_pixels = 0;
+    }
+    g->mode = g->remaining = 0;
+}
 static void graphics_mode(unsigned id, unsigned mode)
 {
-    if (mode > 2)
+    if (mode > 3)
         return;
     struct surface *g = &surfaces[id];
+    if (mode != 3)
+        leave_graphics(g);
+    else if (!g->wide_pixels) {
+        if (!devices.allocate || !devices.release)
+            return;
+        g->wide_pixels = devices.allocate(2 * WM_WIDE_WIDTH * WM_WIDE_HEIGHT);
+        if (!g->wide_pixels)
+            return;
+    }
     if (windows[id].area.w) {
         reset_area(&windows[id]);
         windows[id].row = windows[id].col = 0;
@@ -538,11 +556,14 @@ static void graphics_mode(unsigned id, unsigned mode)
     g->remaining = 0;
     g->pending_labels = g->label_count = 0;
     if (mode) {
+        unsigned pixels = surface_width(g) * surface_height(g);
+        g->back = g->wide_pixels ? g->wide_pixels : g->standard;
+        g->front = g->back + pixels;
         for (unsigned i = 0; i < 256; i++)
             g->colors[i] =
                 i < 16 ? windows[id].palette[i]
                        : (((i >> 5) * 255 / 7) << 16) | ((((i >> 2) & 7) * 255 / 7) << 8) | ((i & 3) * 85);
-        for (unsigned i = 0; i < sizeof(g->back); ++i)
+        for (unsigned i = 0; i < pixels; ++i)
             g->back[i] = 0;
         dirty_all(g);
         present(id);
@@ -906,7 +927,7 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
             if (code == 0x7a)
                 present(id);
             else
-                draw(&surfaces[id], code, a);
+                draw(&surfaces[id], code, a, &devices);
         }
         return;
     }
@@ -1029,7 +1050,7 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
                 w->scale = 1;
                 w->pen_x = w->pen_y = 0;
                 if (w->bg) {
-                    for (unsigned i = 0; i < sizeof(surfaces[id].back); ++i)
+                    for (unsigned i = 0; i < WM_WIDTH * WM_HEIGHT; ++i)
                         surfaces[id].back[i] = w->bg;
                     dirty_all(&surfaces[id]);
                     present(id);
@@ -1040,7 +1061,7 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
                 a[5] < 16 && a[6] < 16 && a[7] < 16) {
                 reset_area(w);
                 w->screen = 0;
-                surfaces[id].mode = 0;
+                leave_graphics(&surfaces[id]);
                 raise_window(id);
                 w->fg = a[5];
                 w->bg = a[6];
@@ -1054,7 +1075,7 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
                 return;
             reset_area(w);
             w->screen = 0;
-            surfaces[id].mode = 0;
+            leave_graphics(&surfaces[id]);
             if (layout == FULL)
                 arrange(GRID);
             layout = CUSTOM;
@@ -1084,7 +1105,7 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
             w->minimized=w->maximized=w->closing=0;
             w->ended = w->hidden = 1;
             w->head = w->tail = 0;
-            surfaces[id].mode = 0;
+            leave_graphics(&surfaces[id]);
             clear(w);
             if (id == focus) {
                 for (unsigned j = WM_COUNT; j; --j) {
@@ -1387,8 +1408,8 @@ static void put_gc(unsigned id, unsigned x, unsigned y)
     if (x >= r.w || y >= r.h || !shown(id) || !pointer_grid())
         return;
     struct rect b = canvas_pixels(w);
-    mouse.x = b.x + (r.x + x) * b.w / WM_WIDTH;
-    mouse.y = b.y + (r.y + y) * b.h / WM_HEIGHT;
+    mouse.x = b.x + (r.x + x) * b.w / surface_width(&surfaces[id]);
+    mouse.y = b.y + (r.y + y) * b.h / surface_height(&surfaces[id]);
     snap_pointer();
 }
 /* Use the same millisecond clock on every display. Input restarts only
@@ -1519,7 +1540,10 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
         return 0;
     }
     if (op == Q9D_STOP) {
-        for (unsigned id = 0; id < WM_COUNT; ++id) end_group(id);
+        for (unsigned id = 0; id < WM_COUNT; ++id) {
+            end_group(id);
+            leave_graphics(&surfaces[id]);
+        }
         for (unsigned group = 1; group <= 255; ++group)
             kill_buffer(group << 8);
         return 0;
@@ -1555,6 +1579,8 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
     if (b >= WM_COUNT)
         return -1;
     struct window *w = &windows[b];
+    if (op == Q9D_CANVAS_SIZE)
+        return surfaces[b].mode ? surface_width(&surfaces[b]) | (surface_height(&surfaces[b]) << 16) : 0;
     if (op == Q9D_CANVAS_MOUSE) {
         if (!a) return -225;
         *(struct q9a_canvas_mouse *)a = canvas_mouse(b);
