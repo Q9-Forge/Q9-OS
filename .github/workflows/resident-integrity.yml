@@ -25,9 +25,9 @@ jobs:
           - port: x86-64
             packages: clang lld llvm qemu-system-x86 ovmf
           - port: arm32
-            packages: gcc-arm-none-eabi binutils-arm-none-eabi qemu-system-arm
+            packages: gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm
           - port: arm64
-            packages: clang lld llvm qemu-system-arm
+            packages: clang lld llvm qemu-system-arm ipxe-qemu
           - port: rv64
             packages: gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf qemu-system-misc
           - port: esp32
@@ -59,9 +59,9 @@ jobs:
           ref: af8fa760c6050a12f52a5fc0fbcb0bc59bcc401b
           path: build/ci-deps/DriveWire
           persist-credentials: false
-      - name: Import Swift signing keys
+      - name: Import the Swift 6 release key
         if: matrix.port == 'rv64'
-        run: curl --fail --silent --show-error --location https://swift.org/keys/all-keys.asc | gpg --batch --import
+        run: curl --fail --silent --show-error --location https://www.swift.org/keys/release-key-swift-6.x.asc | gpg --batch --import
       - name: Install Swift
         if: matrix.port == 'rv64'
         uses: swift-actions/setup-swift@d8e84bc3a450686a95474d7d6fa4a3301498debc
