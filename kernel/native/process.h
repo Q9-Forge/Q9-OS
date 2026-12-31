@@ -4,6 +4,7 @@
 #include "abi.h"
 #include "io.h"
 #include "q9k_moddir.h"
+#include "../core/scheduler.h"
 /* General registers, then the FP/SIMD state of EL0: fpcr, fpsr and q0-q31 (two 64-bit halves
    each). context.S saves and restores all of it on every exception (FRAME_* offsets there). */
 struct frame { uint64_t x[31], sp, pc, pstate; uint64_t fpcr, fpsr; uint64_t q[64]; };
@@ -17,17 +18,24 @@ struct intercept_context {
 };
 #include "../core/q9k_services.h"
 struct process {
-    struct process *queue_prev, *queue_next;
+    union {
+        struct q9_sched_node queue_node;
+        struct {
+            struct q9_sched_link link;
+            uint16_t priority, age;
+            uint64_t deadline;
+        };
+    };
     struct frame frame;
     uint32_t pid, parent, state, status, waiting, read_events, slice_remaining;
     uint32_t debugger,debug_stopped,debug_reason,debug_saved_state;
     uint32_t debug_step,debug_skip,debug_continue,debug_syscall;
     uint64_t debug_syndrome,debug_far,debug_breakpoints[4];
     uint32_t owner;
-    uint16_t priority, age;
     uint64_t wake, wait_deadline;
     uint32_t wait_ticks, wait_id, exit_signal;
-    uint32_t signals[MAX_SIGNALS], signal_head, signal_count, signal_mask, signal_depth;
+    uint32_t signals[MAX_SIGNALS], signal_mask, signal_depth;
+    Q9_SignalQueue signal_queue;
     uintptr_t intercept, intercept_data, intercept_return;
     struct intercept_context intercepts[MAX_INTERCEPT_DEPTH];
     struct q9a_io_request io_request;

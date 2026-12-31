@@ -390,13 +390,9 @@ static uint32_t image_size(const Q9X_ModDirEntry *entry, uint32_t param_area,
     uint32_t stack_size = entry->info.stack_size < Q9X_CFG_MIN_STACK
         ? Q9X_CFG_MIN_STACK : entry->info.stack_size;
 
-    if (extra_memory > UINT32_MAX - stack_size - param_area - Q9X_FP_SIZE)
-        return Q9_ERR_MEMFUL;
-    stack_size += extra_memory + param_area + Q9X_FP_SIZE;
-    if (stack_size > UINT32_MAX - entry->info.data_size - Q9X_ARENA_GRANULE)
-        return Q9_ERR_MEMFUL;
-    *total = entry->info.data_size + stack_size;
-    return Q9_ERR_OK;
+    uint32_t error = q9_process_image_size(entry->info.data_size, stack_size, extra_memory,
+                                           param_area, Q9X_FP_SIZE, total);
+    return error || *total > UINT32_MAX - Q9X_ARENA_GRANULE ? Q9_ERR_MEMFUL : Q9_ERR_OK;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -534,66 +530,94 @@ uint32_t Q9X_TaskFork(const char *name, uint16_t type, uint16_t priority,
 //               uint16_t *process_id             process ID
 // Return:       uint32_t                         Q9_ERR_OK or the error of the failing step.
 //-------------------------------------------------------------------------------------------------
+struct fork_start {
+    Q9X_ModDirEntry *entry;
+    Q9X_Process *process;
+    uint8_t *record;
+    const uint8_t *params;
+    uint32_t param_size, param_area, extra_memory;
+    uint16_t priority, path_count, parent_id, *process_id;
+};
+
+static int fork_reserve(void *context)
+{
+    struct fork_start *start = context;
+    Q9X_ModDirEntry *entry = start->entry;
+    uint32_t total;
+    uint32_t error = check_program(entry, start->params, start->param_size);
+    if (!error)
+        error = image_size(entry, start->param_area, start->extra_memory, &total);
+    if (!error)
+        error = create_process(total, (entry->info.attributes & Q9X_MA_SUPSTAT) == 0U,
+                               start->priority, start->parent_id, Q9X_ModDirName(entry),
+                               &start->process);
+    if (!error) start->process->module_entry = entry;
+    return error;
+}
+
+static int fork_prepare(void *context)
+{
+    struct fork_start *start = context;
+    Q9X_Process *process = start->process;
+    uint32_t error = prepare_statics(start->entry, process->memory);
+    if (error) return error;
+    if (start->param_size)
+        memcpy(param_top(process, start->param_area), start->params, start->param_size);
+    start->record = start_image(process, start->entry, start->priority, start->param_area,
+                                start->param_size, start->path_count);
+    return Q9_ERR_OK;
+}
+
+static int fork_inherit(void *context)
+{
+    struct fork_start *start = context;
+    uint32_t error = io_fork(Q9X_g.sched.current->id, start->process->id, start->path_count);
+    if (error != Q9_ERR_UNKSVC) return error;
+    Q9X_PbPut16(start->record, Q9X_FP_PATHS, 0U);
+    return Q9_ERR_OK;
+}
+
+static int fork_publish(void *context)
+{
+    struct fork_start *start = context;
+    Q9X_Process *process = start->process;
+    if (start->process_id) *start->process_id = process->id;
+    if (!Q9X_DebugForkHook(process))
+        Q9X_SchedActivate(&Q9X_g.sched, process);
+    os_sync(process);
+    return Q9_ERR_OK;
+}
+
+static void fork_discard(void *context)
+{
+    struct fork_start *start = context;
+    Q9X_Process *process = start->process;
+    if (!process) {
+        (void)Q9X_ModDirUnlink(&Q9X_g.moddir, start->entry);
+        return;
+    }
+    /* The image never ran, so no parent can wait on it. */
+    process->parent_id = 0U;
+    process->state = Q9X_PROC_DEAD;
+    Q9X_g.reap_pending = process;
+    Q9X_TaskReap();
+}
+
 uint32_t Q9X_TaskForkModule(Q9X_ModDirEntry *entry, uint16_t priority,
                             const uint8_t *params, uint32_t param_size,
                             uint32_t extra_memory, uint16_t path_count,
                             uint16_t parent_id, uint16_t *process_id)
 {
-    Q9X_Process *process = NULL;
-    uint8_t *record;
-    uint32_t param_area = (param_size + 3U) & ~3U;
-    uint32_t total;
-    uint32_t error;
-
-    error = check_program(entry, params, param_size);
-    if (error == Q9_ERR_OK)
-        error = image_size(entry, param_area, extra_memory, &total);
-    if (error != Q9_ERR_OK) {
-        (void)Q9X_ModDirUnlink(&Q9X_g.moddir, entry);
-        return error;
-    }
-    error = create_process(total,
-                           (entry->info.attributes & Q9X_MA_SUPSTAT) == 0U,
-                           priority, parent_id, Q9X_ModDirName(entry),
-                           &process);
-    if (error != Q9_ERR_OK) {
-        (void)Q9X_ModDirUnlink(&Q9X_g.moddir, entry);
-        return error;
-    }
-    process->module_entry = entry;
-    if (prepare_statics(entry, process->memory) != Q9_ERR_OK) {
-        /* Not started yet: release it right away, nobody waits for it. */
-        process->parent_id = 0U;
-        process->state = Q9X_PROC_DEAD;
-        Q9X_g.reap_pending = process;
-        Q9X_TaskReap();
-        return Q9_ERR_BMID;
-    }
-    if (param_size != 0U)
-        memcpy(param_top(process, param_area), params, param_size);
-    record = start_image(process, entry, priority, param_area, param_size,
-                         path_count);
-
-    /* The I/O manager gives the child its I/O data and inherited paths;
-     * without one (QErr$UnkSvc) the child simply has no paths. The creator
-     * is the parent from the I/O point of view. */
-    error = io_fork(Q9X_g.sched.current->id, process->id, path_count);
-    if (error == Q9_ERR_UNKSVC) {
-        Q9X_PbPut16(record, Q9X_FP_PATHS, 0U);
-    } else if (error != Q9_ERR_OK) {
-        process->parent_id = 0U;
-        process->state = Q9X_PROC_DEAD;
-        Q9X_g.reap_pending = process;
-        Q9X_TaskReap();
-        return error;
-    }
-
-    if (process_id != NULL)
-        *process_id = process->id;
-    if (!Q9X_DebugForkHook(process))    /* Q$Dfork: waits for its debugger */
-        Q9X_SchedActivate(&Q9X_g.sched, process);
-    os_sync(process);
-    return Q9_ERR_OK;
+    static const Q9_ProcessStart ops = {
+        fork_reserve, fork_prepare, fork_inherit, fork_publish, fork_discard
+    };
+    struct fork_start start = {
+        .entry = entry, .params = params, .param_size = param_size,
+        .param_area = (param_size + 3U) & ~3U, .extra_memory = extra_memory,
+        .priority = priority, .path_count = path_count, .parent_id = parent_id,
+        .process_id = process_id,
+    };
+    return q9_process_start(&ops, &start);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -681,7 +705,7 @@ uint32_t Q9X_TaskChain(Q9X_ModDirEntry *entry, uint16_t priority,
     }
     p->icpt_handler = 0U;               /* signals end the new program */
     p->icpt_active = 0U;
-    p->signal_count = 0U;
+    p->signal_queue = (Q9_SignalQueue){0};
     p->sig_mask = 0U;
 
     /* Start the new one in place of the old frame. */
@@ -928,6 +952,30 @@ static void finish_wait(uint8_t *block, Q9X_Process *child)
 // Parameter:    void                             no parameter
 // Return:       void                             Nothing.
 //-------------------------------------------------------------------------------------------------
+static void *reap_child_at(void *context, unsigned slot, Q9_Child *out)
+{
+    Q9X_ProcTable *table = context;
+    Q9X_Process *child = &table->slots[slot];
+    if (child->state == Q9X_PROC_FREE) return NULL;
+    *out = (Q9_Child){child->id, child->parent_id, child->state == Q9X_PROC_ZOMBIE};
+    return child;
+}
+
+static void reap_orphan(void *context, void *record)
+{
+    (void)context;
+    Q9X_Process *child = record;
+    child->parent_id = 0U;
+    if (child->os_desc != NULL)
+        Q9X_PbPut32(child->os_desc, Q9X_OD_PARENT, 0U);
+}
+
+static void reap_orphan_zombie(void *context, void *record)
+{
+    reap_orphan(context, record);
+    free_descriptor(record);
+}
+
 void Q9X_TaskReap(void)
 {
     Q9X_Process *dead = Q9X_g.reap_pending;
@@ -976,18 +1024,11 @@ void Q9X_TaskReap(void)
     dead->kstack = NULL;
     --Q9X_g.forks;
 
-    /* Step 2: orphan the children; nobody will wait for their zombies. */
-    for (i = 0U; i < Q9X_g.procs.capacity; ++i) {
-        Q9X_Process *child = &Q9X_g.procs.slots[i];
-
-        if (child->state == Q9X_PROC_FREE || child->parent_id != dead->id)
-            continue;
-        child->parent_id = 0U;
-        if (child->os_desc != NULL)
-            Q9X_PbPut32(child->os_desc, Q9X_OD_PARENT, 0U);
-        if (child->state == Q9X_PROC_ZOMBIE)
-            free_descriptor(child);
-    }
+    /* Nobody will wait for the departing process's children. */
+    Q9_ProcessFamily family = {
+        Q9X_g.procs.capacity, &Q9X_g.procs, reap_child_at, reap_orphan, reap_orphan_zombie
+    };
+    q9_process_orphan_children(&family, dead->id);
 
     /* Step 3: report to the parent or drop the descriptor. */
     parent = Q9X_ProcLookup(&Q9X_g.procs, dead->parent_id);
@@ -1278,14 +1319,8 @@ uint32_t Q9X_TaskSignalSlots(const Q9X_Process *p)
 //-------------------------------------------------------------------------------------------------
 static uint32_t queue_signal(Q9X_Process *target, uint32_t signal)
 {
-    uint32_t limit = Q9X_TaskSignalSlots(target);
-
-    if (signal > Q9X_SIG_SYSTEM_LAST)
-        --limit;
-    if (target->signal_count >= limit)
-        return Q9_ERR_USIGP;
-    target->signals[target->signal_count++] = signal;
-    return Q9_ERR_OK;
+    return q9_signal_push(&target->signal_queue, target->signals, Q9X_SIG_QUEUE_MAX,
+                          Q9X_TaskSignalSlots(target), signal, Q9_SIGNAL_RESERVE_ALWAYS);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1301,7 +1336,7 @@ uint32_t Q9X_TaskSignalResize(uint32_t signals)
     Q9X_Process *current = Q9X_g.sched.current;
 
     if (signals == 0U ||
-        (signals < Q9X_TaskSignalSlots(current) && current->signal_count != 0U))
+        (signals < Q9X_TaskSignalSlots(current) && current->signal_queue.count != 0U))
         return Q9_ERR_PARAM;
     if (signals > Q9X_SIG_QUEUE_MAX)
         return Q9_ERR_NORAM;
@@ -1322,7 +1357,7 @@ uint32_t Q9X_TaskClearSignals(uint32_t process_id)
 
     if (target == NULL || target->state == Q9X_PROC_FREE)
         return Q9_ERR_IPRCID;
-    target->signal_count = 0U;
+    target->signal_queue = (Q9_SignalQueue){0};
     target->wake_pending = 0U;
     return Q9_ERR_OK;
 }
@@ -1335,13 +1370,7 @@ uint32_t Q9X_TaskClearSignals(uint32_t process_id)
 //-------------------------------------------------------------------------------------------------
 static uint32_t dequeue_signal(Q9X_Process *process)
 {
-    uint32_t signal = process->signals[0];
-    uint8_t i;
-
-    --process->signal_count;
-    for (i = 0U; i < process->signal_count; ++i)
-        process->signals[i] = process->signals[i + 1U];
-    return signal;
+    return q9_signal_pop(&process->signal_queue, process->signals, Q9X_SIG_QUEUE_MAX);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1466,7 +1495,7 @@ void Q9X_TaskUserReturn(Q9X_TrapFrame *frame)
         Q9X_TaskExitCurrent(current->kill_status);
         return;
     }
-    if (current->signal_count != 0U && !current->icpt_active &&
+    if (current->signal_queue.count != 0U && !current->icpt_active &&
         current->sig_mask == 0U) {
         uint32_t signal = dequeue_signal(current);
 
@@ -1512,7 +1541,7 @@ uint32_t Q9X_TaskReturnFromIntercept(void)
     memcpy(frame, current->icpt_saved, frame_size(current));
     current->icpt_active = 0U;
 
-    if (current->signal_count != 0U && current->icpt_handler != 0U &&
+    if (current->signal_queue.count != 0U && current->icpt_handler != 0U &&
         current->sig_mask == 0U)
         enter_intercept(current, frame, dequeue_signal(current));
     Q9X_g.frame_override = frame;       /* resume this frame, not the INT */

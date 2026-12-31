@@ -44,8 +44,7 @@ static struct module_state initial_module_state[INITIAL_MODULE_SLOTS], *module_s
 static void *module_storage;
 static struct process **processes, *current, *retired_current;
 static unsigned int process_capacity;
-struct process_queue { struct process *head, *tail; };
-static struct process_queue process_queues[Q9A_SUSPENDED+1];
+static struct q9_sched_link process_queues[Q9A_SUSPENDED+1];
 static uint64_t boot_counter, counter_frequency, resumed_at;
 static struct q9a_ticker_ops ticker;
 static struct q9a_rtc_ops rtc;

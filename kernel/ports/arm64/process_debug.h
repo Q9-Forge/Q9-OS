@@ -122,7 +122,7 @@ static int64_t debug_service(uintptr_t pointer,uint64_t size)
         if(p->debug_skip) { p->debug_step=1;p->debug_continue=r.operation==Q9DBG_CONTINUE; }
         if(saved==Q9A_SLEEPING || saved==Q9A_WAITING || saved==Q9A_READING) {
             set_state(p,saved);
-            if(p->signal_count && !p->signal_mask) deliver_signal(p);
+            if(p->signal_queue.count && !p->signal_mask) deliver_signal(p);
         } else make_ready(p);
         return 0;
     }
