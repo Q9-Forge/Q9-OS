@@ -9,7 +9,9 @@ cmp -s "$out/q9boot" "$out/rootfs/Q9X64/q9boot" || {
 cc=${Q9_EFI_CC:-clang}
 ld=${Q9_EFI_LD:-lld-link}
 flags='--target=x86_64-pc-windows-msvc -std=c11 -Os -ffreestanding -fno-builtin -fno-stack-protector -mno-red-zone -mgeneral-regs-only -Wall -Wextra -Werror'
-"$cc" $flags -I"$here/../../x86" -I"$here/../../../../tools/image/x86" \
+"$cc" $flags "-DQ9_EFI_PREFERRED_WIDTH=${Q9_EFI_PREFERRED_WIDTH:-3840}" \
+    "-DQ9_EFI_PREFERRED_HEIGHT=${Q9_EFI_PREFERRED_HEIGHT:-2160}" \
+    -I"$here/../../x86" -I"$here/../../../../tools/image/x86" \
     -c "$here/boot.c" -o "$out/efi.obj"
 "$cc" --target=x86_64-pc-windows-msvc \
     "-DQ9_DISK_STAGE=\"$out/usb_entry.bin\"" "-DQ9_BOOTFILE=\"$out/q9boot\"" \
