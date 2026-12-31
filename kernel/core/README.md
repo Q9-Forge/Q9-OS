@@ -20,10 +20,25 @@ ports. The 32-bit port supplies `q9_port.h` and implements `q9k_port_api.h`.
 The native ports supply `native_cpu.h`, `native_call.h` and architecture hooks.
 The legacy Q9X and Q9A prefixes remain in public types and functions.
 
-Shared IOMan path assignment and inheritance live in
-`ioman/core/paths.h`. Both SCF bindings use
-`manager/scf/scf_common/stream.h` for byte transfer, editing and output.
-Waiting, interrupts and partial record storage stay with each binding.
+IOMan path assignment, inheritance, and device-name policy live in
+`ioman/core/paths.h`. Both bindings use `ioman/core/aliases.h` and share manager and driver linking
+in `ioman/core/attachment.h`. The attachment transaction handles rollback and publication for
+parameter-block devices and native console, pipe, remote, and storage devices.
+Each binding provides its descriptor layout, manager calls and device
+registration. Native pipe and remote attachments can be released once their
+paths and jobs drain. Older resident managers and drivers can still attach.
+The updated managers and drivers provide the cleanup callbacks for detach.
+
+FAT32 uses `manager/fatfm/fatfm.c` in both bindings. The parameter-block
+adapter translates calls to the same file jobs as native IOMan. The modern
+pipe adapters share the FIFO, names, and endpoint references in
+`manager/pipe/pipe_common/pipe.c`. SCF shares stream editing, byte transfer
+and output policy in `manager/scf/scf_common/stream.h`. Waiting, interrupts
+and partial record storage stay with each SCF binding. RBF's portable
+parameter-block manager and its format decoder live in
+`manager/rbf/rbf_common/` and `manager/rbf/common/`. The 68k RBF manager
+has its own implementation. SATA and SD images on the Mac Pro, Dell, and Pi boards use FAT32.
+
 Shared window commands live in `Q9-Tools/SYSTEM/`. The Pi and PC
 builders select demos from `tools/image/common/windows/`. The packaging
 helpers in `tools/image/common/procedures.py` write CR-terminated records.

@@ -59,6 +59,7 @@ static int read_data(void *context, void *data, unsigned int size) {
     return -1;
 }
 static void abort_stream(void *context) { (void)context; }
+static int stop_transport(void *context) { (void)context; return 0; }
 static int interrupt(void *context, uint32_t irq) {
     (void)context;
     (void)irq;
@@ -89,5 +90,6 @@ int q9a_dhfdrv_start(void *context, size_t size,
     ops->interrupt = interrupt;
     ops->dhf_version = s->registers[0];
     ops->dhf_command = command;
+    if(config->mode&Q9A_DWIO_WANT_STOP) ops->stop=stop_transport;
     return 0;
 }

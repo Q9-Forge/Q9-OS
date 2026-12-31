@@ -1,6 +1,7 @@
 /* Local path policy shared by the service block and native request bindings. */
 #include "../core/paths.h"
 #include "../core/aliases.h"
+#include "../core/attachment.h"
 #include <stdlib.h>
 #include <assert.h>
 #include <string.h>
@@ -41,9 +42,74 @@ static int retain(void *context, uint32_t id)
     return id == 11; /* Simulate one failed backend reference. */
 }
 
+static void device_names(void)
+{
+    char name[33];
+    assert(q9_device_component("/SD0/CMDS", name, sizeof name) == 4);
+    assert(!strcmp(name, "/sd0"));
+    assert(!q9_device_component("/1disk", name, sizeof name));
+    assert(!q9_device_component("/disk-0", name, sizeof name));
+    assert(q9_device_component("/disk", name, 6) == 5);
+    assert(!q9_device_component("/disk0", name, 6));
+    assert(!strcmp(q9_device_suffix("/sd0", "/sd0/CMDS"), "/CMDS"));
+    assert(!strcmp(q9_device_suffix("/sd0", "/sd0"), ""));
+    assert(!q9_device_suffix("/sd0", "/sd01/CMDS"));
+    assert(q9_device_name_equal("SD0/CMDS", 3, "sd0"));
+    assert(!q9_device_name_equal("SD0", 3, "sd01"));
+}
+
+struct attach_probe {
+    int failure;
+    unsigned prepared, started, published, discarded;
+};
+
+static int prepare_device(void *context)
+{
+    struct attach_probe *probe = context;
+    ++probe->prepared;
+    return probe->failure == 1 ? Q9_ERR_MNF : 0;
+}
+
+static int start_device(void *context)
+{
+    struct attach_probe *probe = context;
+    ++probe->started;
+    return probe->failure == 2 ? Q9_ERR_NOTRDY : 0;
+}
+
+static void publish_device(void *context)
+{
+    struct attach_probe *probe = context;
+    ++probe->published;
+}
+
+static void discard_device(void *context)
+{
+    struct attach_probe *probe = context;
+    ++probe->discarded;
+}
+
+static void attachment(void)
+{
+    const struct q9_attachment_ops ops = {
+        prepare_device, start_device, publish_device, discard_device
+    };
+    struct attach_probe missing = {.failure = 1};
+    struct attach_probe offline = {.failure = 2};
+    struct attach_probe ready = {0};
+    assert(q9_attachment_start(&ops, &missing) == Q9_ERR_MNF);
+    assert(missing.prepared == 1 && !missing.started && !missing.published && missing.discarded == 1);
+    assert(q9_attachment_start(&ops, &offline) == Q9_ERR_NOTRDY);
+    assert(offline.prepared == 1 && offline.started == 1 && !offline.published && offline.discarded == 1);
+    assert(!q9_attachment_start(&ops, &ready));
+    assert(ready.prepared == 1 && ready.started == 1 && ready.published == 1 && !ready.discarded);
+}
+
 int main(void)
 {
+    attachment();
     aliases();
+    device_names();
     uint32_t slots[] = {7,0,11}, extended[] = {9,10}, child[5] = {0};
     struct q9_paths parent = {slots,extended,3,2}, copy = {child,0,5,0};
     assert(q9_path_count(parent) == 5 && q9_free_path(parent) == 1);

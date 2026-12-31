@@ -272,11 +272,14 @@ static int info(void *ctx,uint32_t path,uint32_t id,unsigned char fd[256])
 }
 int q9_pipe_init(void *ctx,size_t size,uint32_t capacity,const struct q9_pipe_services *services,struct q9_pipe_ops *ops)
 {
+    int want_discard=(capacity&Q9_PIPE_WANT_DISCARD)!=0;
+    capacity&=~Q9_PIPE_WANT_DISCARD;
     if(!ctx || size<sizeof(struct manager) || !services || !services->allocate || !services->release ||
        capacity<64 || capacity>65536 || !ops) return -225;
     struct manager *m=ctx;zero(m,sizeof(*m));m->services=*services;m->capacity=capacity;
     ops->abi=Q9_PIPE_ABI;ops->open=open_pipe;ops->reference=reference;ops->close=close_pipe;
     ops->remove=remove_pipe;ops->submit=submit;ops->cancel=cancel;ops->poll=poll;
     ops->status=status;ops->notification=notification;ops->exit=exit_pipe;ops->info=info;
+    if(want_discard) ops->discard_unused=q9_pipe_discard_unused;
     return 0;
 }
