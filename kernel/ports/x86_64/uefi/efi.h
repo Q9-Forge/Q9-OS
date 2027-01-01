@@ -4,8 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-typedef uint64_t efi_status;
-#define EFI_ERROR(n) ((UINT64_C(1) << 63) | (n))
+typedef size_t efi_status;
+#define EFI_ERROR(n) ((SIZE_MAX ^ (SIZE_MAX >> 1)) | (n))
 #define EFI_INVALID_PARAMETER EFI_ERROR(2)
 #define EFI_UNSUPPORTED EFI_ERROR(3)
 #define EFI_OUT_OF_RESOURCES EFI_ERROR(9)
@@ -38,11 +38,17 @@ struct efi_boot {
     efi_status (*locate_protocol)(const struct efi_guid *, void *, void **);
 };
 
+struct efi_text_output {
+    void *reset;
+    efi_status (*write)(struct efi_text_output *, const uint16_t *);
+};
+
 struct efi_system {
     struct efi_header header;
     void *vendor;
     uint32_t revision;
-    void *input_handle, *input, *output_handle, *output;
+    void *input_handle, *input, *output_handle;
+    struct efi_text_output *output;
     void *error_handle, *error_output, *runtime;
     struct efi_boot *boot;
 };
@@ -73,11 +79,12 @@ struct efi_memory {
     uint64_t base, virtual_start, pages, attributes;
 };
 
-_Static_assert(offsetof(struct efi_system, boot) == 96, "UEFI system table");
-_Static_assert(offsetof(struct efi_boot, handle_protocol) == 152, "UEFI handle services");
-_Static_assert(offsetof(struct efi_boot, exit_boot) == 232, "UEFI exit service");
-_Static_assert(offsetof(struct efi_boot, locate_handles) == 312, "UEFI handles lookup");
-_Static_assert(offsetof(struct efi_boot, locate_protocol) == 320, "UEFI locate service");
+_Static_assert(offsetof(struct efi_system, boot) == (sizeof(void *) == 4 ? 60 : 96), "UEFI system table");
+_Static_assert(offsetof(struct efi_boot, handle_protocol) == 24 + 16 * sizeof(void *), "UEFI handle services");
+_Static_assert(offsetof(struct efi_boot, exit_boot) == 24 + 26 * sizeof(void *), "UEFI exit service");
+_Static_assert(offsetof(struct efi_boot, locate_handles) == 24 + 36 * sizeof(void *), "UEFI handles lookup");
+_Static_assert(offsetof(struct efi_boot, locate_protocol) == 24 + 37 * sizeof(void *), "UEFI locate service");
 _Static_assert(sizeof(struct efi_gop_info) == 36, "UEFI GOP mode information");
+_Static_assert(offsetof(struct efi_gop_mode, base) == (sizeof(void *) == 4 ? 16 : 24), "UEFI GOP framebuffer");
 _Static_assert(sizeof(struct efi_memory) == 40, "UEFI memory descriptor");
 #endif

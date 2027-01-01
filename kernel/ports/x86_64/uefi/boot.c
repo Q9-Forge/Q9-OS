@@ -7,6 +7,7 @@
 #define PAGE_SIZE 4096U
 #define SHIM_BASE 0x100000U
 #define DISK_STAGE 0x200000U
+#define STAGED_SHIM 0x210000U
 #define STREAM 0x410000U
 #define RESERVED_END PC_EFI_STACK
 #define EFI_ALLOCATE_MAX_ADDRESS 1U
@@ -19,6 +20,9 @@
 extern const uint8_t q9_transition[], q9_transition_end[];
 extern const uint8_t q9_disk_stage[], q9_disk_stage_end[];
 extern const uint8_t q9_bootfile[], q9_bootfile_end[];
+#ifdef __i386__
+extern const uint8_t q9_bootstrap[], q9_bootstrap_end[];
+#endif
 static _Alignas(8) uint8_t firmware_map[64 * 1024];
 
 static const struct efi_guid graphics = {
@@ -156,6 +160,32 @@ static int graphics_setup(struct efi_system *system, struct pc_video *video)
     return main.fallback != UINT32_MAX && video_mode(console, main.fallback, 1024, 768, video);
 }
 
+#ifdef __i386__
+/* Apple EFI predates GOP. The framebuffer info protocol supplies the
+ * XRGB aperture and pitch that UGA Draw alone cannot describe. */
+struct apple_framebuffer {
+    efi_status (*get)(struct apple_framebuffer *, uint64_t *, uint32_t *, uint32_t *,
+                      uint32_t *, uint32_t *, uint32_t *);
+};
+
+static int apple_graphics(struct efi_system *system, struct pc_video *video)
+{
+    static const struct efi_guid framebuffer = {
+        0xe316e100, 0x0751, 0x4c49, {0x90, 0x56, 0x48, 0x6c, 0x7e, 0x47, 0x29, 0x03}
+    };
+    struct apple_framebuffer *info = NULL;
+    uint64_t base;
+    uint32_t bytes, pitch, width, height, depth;
+    if (system->boot->handle_protocol(system->output_handle, &framebuffer, (void **)&info) &&
+        system->boot->locate_protocol(&framebuffer, NULL, (void **)&info)) return 0;
+    if (!info || info->get(info, &base, &bytes, &pitch, &width, &height, &depth) ||
+        base > UINT32_MAX || depth != 32 || width < 1024 || height < 768) return 0;
+    /* Use a supported 1024x768 viewport with the firmware's scanline pitch. */
+    *video = (struct pc_video){PC_VIDEO_MAGIC, (uint32_t)base, pitch, 1024, 768};
+    return pc_video_valid(video) && bytes >= pitch * video->height;
+}
+#endif
+
 static unsigned convert_map(size_t bytes, size_t stride, const struct pc_video *video)
 {
     struct mb_range *map = (void *)PC_EFI_MAP;
@@ -188,15 +218,27 @@ efi_status efi_main(void *handle, struct efi_system *system)
     size_t stub_size = (uintptr_t)q9_transition_end - (uintptr_t)q9_transition;
     if (!stage_size || stage_size > 65536 || !boot_size || boot_size > 0x100000 ||
         !stub_size || stub_size > PAGE_SIZE) return EFI_UNSUPPORTED;
+#ifdef __i386__
+    size_t shim_size = (uintptr_t)q9_bootstrap_end - (uintptr_t)q9_bootstrap;
+    if (!shim_size || shim_size > STREAM - STAGED_SHIM) return EFI_UNSUPPORTED;
+#endif
 
     outb(0x3fb, 0x80); outb(0x3f8, 1); outb(0x3f9, 0); outb(0x3fb, 3);
     outb(0x3fa, 0xc7); outb(0x3fc, 3);
     struct pc_video video;
-    if (!graphics_setup(system, &video)) {
+    int gop = graphics_setup(system, &video);
+#ifdef __i386__
+    if (!gop && !apple_graphics(system, &video)) {
+#else
+    if (!gop) {
+#endif
+        if (system->output)
+            system->output->write(system->output, u"Q9 EFI: no compatible linear framebuffer\r\n");
         serial("Q9 UEFI: no compatible linear framebuffer\r\n");
         return EFI_UNSUPPORTED;
     }
-    serial("Q9 UEFI GOP active "); number(video.width); serial("x"); number(video.height);
+    serial(gop ? "Q9 UEFI GOP active " : "Q9 EFI Apple framebuffer active ");
+    number(video.width); serial("x"); number(video.height);
     serial(" pitch "); number(video.pitch); serial("\r\n");
 
     struct efi_boot *boot = system->boot;
@@ -204,21 +246,29 @@ efi_status efi_main(void *handle, struct efi_system *system)
     uint64_t base = SHIM_BASE;
     efi_status status = boot->allocate_pages(EFI_ALLOCATE_ADDRESS, EFI_LOADER_CODE, pages, &base);
     if (status) {
+        if (system->output)
+            system->output->write(system->output, u"Q9 EFI: could not reserve the native boot region\r\n");
         serial("Q9 UEFI: could not reserve the native boot region\r\n");
         return status;
     }
-    uint64_t disk_buffer = UINT32_MAX - PAGE_SIZE;
+    uint64_t disk_buffer = 0;
+#ifndef __i386__
+    disk_buffer = UINT32_MAX - PAGE_SIZE;
     status = boot->allocate_pages(EFI_ALLOCATE_MAX_ADDRESS, EFI_LOADER_DATA,
                                   DISK_PAGES, &disk_buffer);
     if (status) {
         boot->free_pages(base, pages);
         return status;
     }
+#endif
 
     clear((void *)SHIM_BASE, RESERVED_END - SHIM_BASE);
     copy((void *)DISK_STAGE, q9_disk_stage, stage_size);
     copy((void *)STREAM, q9_bootfile, boot_size);
     copy((void *)PC_EFI_TRAMPOLINE, q9_transition, stub_size);
+#ifdef __i386__
+    copy((void *)STAGED_SHIM, q9_bootstrap, shim_size);
+#endif
 
     uint32_t *info = (void *)PC_EFI_INFO;
     uint32_t *module = info + 32;
@@ -242,7 +292,7 @@ efi_status efi_main(void *handle, struct efi_system *system)
         if (status) {
             serial("Q9 UEFI: incompatible firmware memory map\r\n");
             if (!attempt) {
-                boot->free_pages(disk_buffer, DISK_PAGES);
+                if (disk_buffer) boot->free_pages(disk_buffer, DISK_PAGES);
                 boot->free_pages(base, pages);
             }
             return status;
