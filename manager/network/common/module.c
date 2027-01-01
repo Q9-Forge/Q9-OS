@@ -9,7 +9,12 @@ static struct q9_dns_query dns;
 static int submit(struct q9_net_job *job)
 {
     switch(job->op) {
-    case Q9_ECHO_HOST: return q9_net_echo(&net,job->address);
+    case Q9_ECHO_HOST: {
+        /* A nonzero length asks for a single request, so the caller can count losses. */
+        int rc=q9_net_echo(&net,job->address);
+        if(!rc) net.once=job->length!=0;
+        return rc;
+    }
     case Q9_GATEWAY: return q9_net_ping(&net);
     case Q9_DATAGRAM: return q9_net_udp_query(&net,job->address,job->port,job->bytes,job->length);
     case Q9_STREAM: return q9_net_tcp_query(&net,job->address,job->port,
@@ -190,6 +195,7 @@ int netip_entry(void *private,unsigned abi,struct q9_net_link *link,struct q9_ne
         job->length=net.length;
         memcpy(job->bytes,net.data,job->length);
     }
+    if(job->op==Q9_ECHO_HOST) { job->bytes[0]=(uint8_t)net.hops;job->length=1; }
     job->rtt=net.rtt;
     return net.result?Q9_PING_TIMEOUT:Q9_PING_DONE;
 }

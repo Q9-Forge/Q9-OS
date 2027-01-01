@@ -7,12 +7,14 @@
 #include "q9sock.h"
 #include "q9wifi_profile.h"
 #include "q9wifi_files.h"
+#include "q9wifi_scan.h"
 static unsigned status_size(unsigned code)
 {
     if(code==Q9A_SS_PRELOAD) return sizeof(struct q9_scf_preset);
     if(code==Q9A_SS_BLOCK_REPORT) return sizeof(struct q9_block_report);
     if(code==Q9A_SS_PATHOPT) return sizeof(struct q9a_scf_path_options);
     if(code==Q9_SS_WIFI_CHUNK) return sizeof(struct q9_wifi_chunk);
+    if(code==Q9_SS_WIFI_SCAN) return sizeof(struct q9_wifi_scan);
     if(code==Q9A_SS_RENAME) return sizeof(struct q9a_rename);
     return code==Q9_SS_WIFI_PROFILE?Q9_PROFILE_SIZE:q9_sock_size(code);
 }

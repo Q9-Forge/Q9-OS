@@ -5,6 +5,9 @@ import re
 import struct
 from .module_format import MODULE_SYNC, FORMAT_REVISION, seal
 
+# The terminal at the other end of a connection places tabs itself.
+REMOTE_TABS = {'pd_tabch': 0, 'pd_tabsiz': 0}
+
 BLOCK_MANAGER_VOLUME = 0xffffffff  # Q9_BLOCK_MANAGER_VOLUME, already sliced by driver
 
 def build_block_descriptor(config, module_sync=MODULE_SYNC):
@@ -45,7 +48,7 @@ def scf_options(config):
         import json
         defaults = Path(__file__).resolve().parents[2]/'manager/scf/scf_common/console.json'
         config = {**json.loads(defaults.read_text()), **{k:v for k,v in config.items() if k!='path_options'}}
-    opts = config['path_options']
+    opts = {**config['path_options'], **config.get('path_changes', {})}
     fields = ['pd_eorch', 'pd_eofch', 'pd_tabch', 'pd_bellch', 'pd_bspch', 'pd_case', 'pd_backsp',
               'pd_delete', 'pd_echo', 'pd_alf', 'pd_pause', 'pd_insm', 'pd_nulls', 'pd_page', 'pd_tabsiz']
     if set(opts) - set(fields) - {'mapping'}: raise ValueError('unknown SCF option')
@@ -56,8 +59,8 @@ def scf_options(config):
         if type(value) is not int or not 0 <= value <= 255: raise ValueError('invalid '+field)
         path[520+index] = value
     if not 1 <= path[520] <= 31 or path[521] > 31: raise ValueError('invalid EOR/EOF')
-    if any(opts.get(k, 0) for k in ('pd_pause', 'pd_tabch', 'pd_tabsiz')):
-        raise ValueError('unsupported SCF option')
+    if opts.get('pd_pause', 0): raise ValueError('unsupported SCF option')
+    if path[522] > 31 or path[522] == path[520]: raise ValueError('invalid tab character')
     # Descriptor encodings follow the same public constants as SCF and tmode.
     from pathlib import Path
     import re
@@ -88,7 +91,7 @@ def scf_options(config):
 
 def build_descriptor(config, module_sync=MODULE_SYNC):
     keys = {'name', 'manager', 'driver', 'port', 'irq', 'mode', 'baud', 'clock', 'path_options'}
-    if set(config) - {'logical_unit_options','bindings','window','candidates'} != keys: raise ValueError('invalid descriptor keys')
+    if set(config) - {'logical_unit_options','path_changes','bindings','window','candidates'} != keys: raise ValueError('invalid descriptor keys')
     for field in ('name', 'manager', 'driver'):
         if not isinstance(config[field], str) or not re.fullmatch('[a-z][a-z0-9]{0,30}', config[field]):
             raise ValueError('descriptor module names must be lowercase')

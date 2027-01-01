@@ -146,15 +146,47 @@ static int dhcp_reply(struct q9_net_service *s,const uint8_t *f,unsigned n,int r
     s->iface.address=address;s->server=server;
     return 1;
 }
-static int arp(struct q9_net_service *s,const uint8_t *target,uint32_t address)
+/* Lookups get as long as before, but in more and shorter attempts. */
+enum { DHCP_WAIT=2500, REPLY_WAIT=1200, ARP_WAIT=600, TRIES=3, ARP_TRIES=6 };
+enum { ARP_REQUEST=1, ARP_REPLY=2 };
+static struct q9_neighbor *neighbor(struct q9_net_service *s,uint32_t address)
+{
+    for(unsigned i=0;i<Q9_ARP_SLOTS;i++)
+        if(s->neighbors[i].address==address) return s->neighbors+i;
+    return NULL;
+}
+/* Only validated ARP from the local subnet arrives here. Reuse the entry
+ * of the station, then a free one, then the one unheard for longest. */
+static void learn(struct q9_net_service *s,uint32_t address,const uint8_t *mac)
+{
+    uint32_t now=s->clock;
+    struct q9_neighbor *slot=neighbor(s,address);
+    if(!slot) slot=neighbor(s,0);
+    if(!slot) {
+        slot=s->neighbors;
+        for(unsigned i=1;i<Q9_ARP_SLOTS;i++)
+            if(now-s->neighbors[i].seen>now-slot->seen) slot=s->neighbors+i;
+    }
+    slot->address=address;slot->seen=now;
+    memcpy(slot->mac,mac,6);
+}
+static int arp(struct q9_net_service *s,unsigned op,const uint8_t *target,uint32_t address)
 {
     uint8_t f[60]={0},*a=f+14;
     ethernet(f,target?target:broadcast,s->mac,0x806);
-    wr16(a,1);wr16(a+2,0x800);a[4]=6;a[5]=4;wr16(a+6,target?2:1);
+    wr16(a,1);wr16(a+2,0x800);a[4]=6;a[5]=4;wr16(a+6,op);
     memcpy(a+8,s->mac,6);wr32(a+14,s->iface.address);
     if(target) memcpy(a+18,target,6);
     wr32(a+24,address);
     return transmit(s,f,sizeof f);
+}
+/* Access points repeat a lost unicast frame, but never a lost broadcast.
+ * Ask a known station directly on odd attempts. Broadcasts in between
+ * find one whose hardware address has changed. */
+static int arp_ask(struct q9_net_service *s)
+{
+    const struct q9_neighbor *known=s->attempts&1?neighbor(s,s->next_hop):NULL;
+    return arp(s,ARP_REQUEST,known?known->mac:NULL,s->next_hop);
 }
 static int arp_reply(struct q9_net_service *s,const uint8_t *f,unsigned n)
 {
@@ -165,9 +197,13 @@ static int arp_reply(struct q9_net_service *s,const uint8_t *f,unsigned n)
     uint32_t sender=rd32(a+14);
     if(sender==s->iface.address || !s->iface.prefix ||
        (sender^s->iface.address)>>(32-s->iface.prefix)) return 0;
-    if(rd16(a+6)==1) return arp(s,a+8,sender);
+    if(rd16(a+6)==ARP_REQUEST) {
+        learn(s,sender,a+8);
+        return arp(s,ARP_REPLY,a+8,sender);
+    }
     if(s->phase!=RESOLVE || sender!=s->next_hop) return 0;
-    if(rd16(a+6)!=2 || memcmp(a+18,s->mac,6)) return 0;
+    if(rd16(a+6)!=ARP_REPLY || memcmp(a+18,s->mac,6)) return 0;
+    learn(s,sender,a+8);
     memcpy(s->peer,a+8,6);
     return 1;
 }
@@ -187,8 +223,31 @@ static int echoed(struct q9_net_service *s,const uint8_t *f,unsigned n,unsigned 
     if(!h || rd16(f+16)!=h+16 || rd32(f+26)!=s->target ||
        rd32(f+30)!=s->iface.address || memcmp(f+6,s->peer,6)) return 0;
     const uint8_t *p=f+14+h;
-    return !rd16(p) && !checksum(p,16,0) && rd16(p+4)==(s->xid&65535) &&
-           rd16(p+6)==(seq&65535) && rd32(p+8)==s->xid && rd32(p+12)==~s->xid;
+    if(rd16(p) || checksum(p,16,0) || rd16(p+4)!=(s->xid&65535) ||
+       rd16(p+6)!=(seq&65535) || rd32(p+8)!=s->xid || rd32(p+12)!=~s->xid) return 0;
+    s->hops=f[22];
+    return 1;
+}
+/* Return a ping to our own address in the frame it came in. Stay silent on
+ * broadcasts, so nobody can use us to flood, and on rare IP options. */
+enum { ICMP_ECHO=8, IP_HEADER=20, FRAME_MIN=60, SHORT_MTU=480 };
+static int echo_reply(struct q9_net_service *s,uint8_t *f,unsigned n)
+{
+    if(ipv4(f,n,1)!=IP_HEADER) return 0;
+    uint8_t *ip=f+14,*p=ip+IP_HEADER;
+    unsigned total=rd16(ip+2),len=total-IP_HEADER;
+    uint32_t from=rd32(ip+12);
+    if(rd16(p)!=ICMP_ECHO<<8 || total>(s->mtu?s->mtu:SHORT_MTU) || checksum(p,len,0) ||
+       rd32(ip+16)!=s->iface.address || memcmp(f,s->mac,6) || (f[6]&1) ||
+       !unicast(from) || from==s->iface.address) return 0;
+    unsigned size=14+total;
+    if(size<FRAME_MIN) { memset(f+size,0,FRAME_MIN-size);size=FRAME_MIN; }
+    memset(ip,0,IP_HEADER);
+    ethernet(f,f+6,s->mac,0x800);
+    ip_header(ip,total,1,s->iface.address,from);
+    wr32(p,0); /* type, code and checksum */
+    wr16(p+2,checksum(p,len,0));
+    return transmit(s,f,size)?-1:1;
 }
 static void offline(struct q9_net_service *s,int result)
 {
@@ -229,6 +288,7 @@ void q9_net_start(struct q9_net_service *s)
      * handle generation so stale descriptors cannot alias new streams. */
     memset(s->streams,0,sizeof s->streams);
     memset(s->udp,0,sizeof s->udp);
+    memset(s->neighbors,0,sizeof s->neighbors);
     s->iface=(struct q9_net_interface){.id=1,.link_up=1};
     s->xid=s->millis()^rd32(s->mac+2)^0x51394e54U;
     s->stats.sample=s->millis();
@@ -252,7 +312,7 @@ static int resolve(struct q9_net_service *s,uint32_t dst)
     s->target=dst;
     s->next_hop=r.next_hop;
     s->phase=RESOLVE;
-    s->attempts=s->rtt=0;
+    s->attempts=s->rtt=s->once=0;
     s->result=1;
     return 0;
 }
@@ -511,9 +571,10 @@ void q9_net_step(struct q9_net_service *s)
     }
     if(s->phase!=IDLE && s->phase!=STREAM) {
         int dhcp=s->phase==DISCOVER || s->phase==REQUEST;
-        unsigned wait=dhcp?2500U:1200U;
+        int lookup=s->phase==RESOLVE;
+        unsigned wait=dhcp?DHCP_WAIT:lookup?ARP_WAIT:REPLY_WAIT;
         if(!s->attempts || now-s->started>=wait) {
-            if(s->attempts==3) {
+            if(s->attempts==(lookup?ARP_TRIES:s->phase==ECHO && s->once?1:TRIES)) {
                 if(dhcp) offline(s,-4);
                 else { q9_tcp_resolved(s,0);s->result=-4;s->phase=IDLE; }
                 return;
@@ -521,7 +582,7 @@ void q9_net_step(struct q9_net_service *s)
             s->attempts++;
             s->started=now;
             rc=dhcp?dhcp_send(s,s->phase==REQUEST):
-               s->phase==RESOLVE?arp(s,0,s->next_hop):
+               lookup?arp_ask(s):
                s->phase==DATAGRAM?datagram(s):echo(s,++s->sequence);
             if(rc) { offline(s,rc);return; }
         }
@@ -545,6 +606,9 @@ void q9_net_step(struct q9_net_service *s)
         }
         if(!s->lease) continue;
         if(n>=42 && f[23]==17 && rd16(f+12)==0x800) udp_deliver(s,f,n);
+        rc=echo_reply(s,f,n);
+        if(rc<0) { offline(s,rc);return; }
+        if(rc) continue;
         rc=arp_reply(s,f,n);
         if(rc<0) { offline(s,rc);return; }
         if(rc && s->phase==RESOLVE && s->attempts) {

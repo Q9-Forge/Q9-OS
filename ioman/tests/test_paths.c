@@ -51,6 +51,9 @@ static void device_names(void)
     assert(!q9_device_component("/disk-0", name, sizeof name));
     assert(q9_device_component("/disk", name, 6) == 5);
     assert(!q9_device_component("/disk0", name, 6));
+    assert(q9_device_component("/R0@", name, sizeof name) == 3 && !strcmp(name, "/r0"));   /* raw device */
+    assert(!q9_device_component("/r0@/file", name, sizeof name));
+    assert(!q9_device_component("/@", name, sizeof name));
     assert(!strcmp(q9_device_suffix("/sd0", "/sd0/CMDS"), "/CMDS"));
     assert(!strcmp(q9_device_suffix("/sd0", "/sd0"), ""));
     assert(!q9_device_suffix("/sd0", "/sd01/CMDS"));
@@ -135,6 +138,9 @@ int main(void)
     assert(!q9_resolve(path,0,"/DD/one/two/..../File"));
     assert(!strcmp(path,"/dd/File"));
     assert(q9_resolve(path,0,"relative") == -215);
+    assert(!q9_resolve(path,0,"/R0@") && !strcmp(path,"/r0@"));          /* raw device */
+    assert(q9_resolve(path,0,"/r0@/file") == -215);
+    assert(q9_resolve(path,0,"/@") == -215 && q9_resolve(path,0,"/r@0") == -215);
     assert(q9_resolve(path,0,"/dd/name\r") == -215);
     char name[253];
     memset(name,'x',sizeof(name));

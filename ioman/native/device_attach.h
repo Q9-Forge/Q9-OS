@@ -14,7 +14,11 @@ static int same_text(const char *a, const char *b)
 }
 static int same_device(const char *device, const char *path)
 {
-    return q9_device_suffix(device,path) != 0;
+    if (q9_device_suffix(device,path)) return 1;
+    /* "<device>@" names the raw device; its manager decides about it. */
+    unsigned int i=0;
+    while (device[i] && device[i]==path[i]) i++;
+    return i>1 && !device[i] && path[i]=='@' && !path[i+1];
 }
 static struct console_device *console_named(struct state *s,const char *path)
 {

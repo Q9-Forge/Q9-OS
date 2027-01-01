@@ -81,6 +81,7 @@ static int console_attach_start(void *context)
 #ifdef Q9_CHAR_HAS_SET_STATUS
        (chars->set_status && !callable(driver,(uintptr_t)chars->set_status)) ||
 #endif
+       (chars->accepts && !callable(driver,(uintptr_t)chars->accepts)) ||
        (chars->write_span && !callable(driver,(uintptr_t)chars->write_span))) return -Q9_ERR_BMODE;
     q9a_scf_init init_manager=(q9a_scf_init)(uintptr_t)(manager->image+manager->entry);
     struct q9a_file_ops *ops=&b->ops;

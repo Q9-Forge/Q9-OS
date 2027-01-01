@@ -4,13 +4,23 @@
 #include "q9errno.h"
 #include "q9wifi_profile.h"
 #include "q9wifi_files.h"
+#include "q9wifi_scan.h"
 #include "../common/socket.h"
+#include "../common/recovery.h"
 #include <string.h>
 extern int netip_entry(void *,unsigned,struct q9_net_link *,struct q9_net_job *);
 static struct q9_net_link link;
 static struct q9_net_job job;
-static unsigned joining;
+static unsigned joining,surveying; /* path plus one that owns the radio, or its survey */
 static unsigned online,owner,serial,phase,started,last_poll;
+/* Link care. A lost link or lease is restored in the background. While online,
+ * the gateway is asked now and then, because an access point can forget a
+ * station without telling it. Only a gateway that has answered before counts. */
+enum { MS=1000, FIRST_RETRY=1, WATCH_INTERVAL=20, WATCH_LIMIT=3, FRUITLESS_LIMIT=2 };
+static struct q9_net_job watch;
+static unsigned watching,silent,answered;
+static unsigned recovering,insist,fruitless,backoff=FIRST_RETRY;
+static uint32_t retry_from,watch_from;
 static struct q9_local_manager_config manager;
 /* Wi-Fi firmware and keys change the radio for every user: superuser only. */
 static int privileged(const struct q9a_rfm_job *j) { return (j->owner>>16)==0; }
@@ -25,8 +35,44 @@ static int start_link(void)
     if(!online) {
         if(netip_begin(&link)) return -Q9_ERR_NOTRDY;
         online=1;
+        recovering=watching=silent=answered=0;
+        watch_from=link.millis();
     }
     return 0;
+}
+/* A radio link that yields no working network twice in a row is not worth
+ * keeping. Neither is one whose gateway fell silent. */
+static void went_offline(uint32_t now,int dead)
+{
+    online=recovering=watching=0;
+    retry_from=now;
+    if(dead || ++fruitless>=FRUITLESS_LIMIT) { insist=1;fruitless=0; }
+}
+/* One bounded step per call. The driver decides whether it still has a
+ * network to return to, and refuses while a command configures the radio. */
+static void recover(uint32_t now)
+{
+    if(joining || (!recovering && now-retry_from<backoff*MS)) return;
+    int rc=(int)q9a_driver_call(&link.dev,Q9D_RECONNECT,insist,0);
+    recovering=rc==-Q9_ERR_EAGAIN;
+    if(recovering || !rc) insist=0;
+    if(recovering) return;
+    if(!rc && !start_link()) return;
+    retry_from=now;
+    backoff=q9_net_backoff(backoff);
+}
+/* Returns nonzero when the gateway has been silent for too long. */
+static int watched(int result,uint32_t now)
+{
+    if(result==Q9_PING_PENDING) return 0;
+    watching=0;
+    watch_from=now;
+    if(result==Q9_PING_DONE) {
+        answered=1;silent=fruitless=0;
+        backoff=FIRST_RETRY;
+        return 0;
+    }
+    return answered && ++silent>=WATCH_LIMIT;
 }
 static int sock_request(struct q9_net_job *r,void *param)
 {
@@ -52,14 +98,26 @@ static uint32_t millis(void)
 }
 static void poll_service(void)
 {
-    if(!online) return;
+    if(!link.dev.entry) return;
     uint32_t now=millis();
     if(now==last_poll) return;
     last_poll=now;
+    if(!online) { recover(now);return; }
     int busy=phase==Q9_PING_PENDING;
-    int result=netip_entry(NULL,Q9_NET_ABI,NULL,busy?&job:NULL);
-    if(busy) phase=result;
-    if(result==Q9_PING_OFFLINE) online=0;
+    if(!busy && !watching && now-watch_from>=WATCH_INTERVAL*MS) {
+        if(!++serial) serial++;
+        watch=(struct q9_net_job){.op=Q9_GATEWAY,.ticket=serial};
+        watching=1;
+    }
+    /* A query that arrives during a gateway check waits for its turn. */
+    int checking=watching;
+    int result=netip_entry(NULL,Q9_NET_ABI,NULL,checking?&watch:busy?&job:NULL);
+    if(busy && (!checking || result==Q9_PING_OFFLINE)) phase=result;
+    if(result==Q9_PING_OFFLINE) went_offline(now,0);
+    else if(checking && watched(result,now)) {
+        if(busy) phase=Q9_PING_OFFLINE;
+        went_offline(now,1);
+    }
     if(!owner && phase!=Q9_PING_PENDING) phase=Q9_PING_DONE;
     if(owner && now-started>60000 && phase!=Q9_PING_PENDING) owner=0;
 }
@@ -76,7 +134,7 @@ static int request(struct q9a_rfm_job *j)
     memset(&job,0,sizeof job);
     job.op=input.op;
     if(input.op==Q9_RESOLVE) memcpy(job.bytes,input.bytes,input.length);
-    if(input.op==Q9_ECHO_HOST) job.address=input.address;
+    if(input.op==Q9_ECHO_HOST) { job.address=input.address;job.length=input.length; }
     if(!++serial) serial++;
     job.ticket=serial;
     phase=Q9_PING_PENDING;
@@ -90,6 +148,7 @@ static void close_path(unsigned path)
         (void)q9a_driver_call(&link.dev,Q9D_CONTROL,0,0);
         joining=0;
     }
+    if(surveying==path+1) surveying=0;
     socket_close(&sockets[path],path+1);
     if(owner==path+1) owner=0;
 }
@@ -107,6 +166,17 @@ static int operation(struct q9a_rfm_job *j)
         j->value=0;
         if((j->argument==Q9_SS_WIFI_CHUNK || j->argument==Q9_SS_WIFI_PROFILE) && !privileged(j))
             return -Q9_ERR_PERMIT;
+        if(j->argument==Q9_SS_WIFI_SCAN) {
+            if(!j->data || j->data_size!=sizeof(struct q9_wifi_scan) || p->type) return -Q9_ERR_PARAM;
+            int start=j->operation==Q9R_SETSTAT;
+            if(joining || (surveying && surveying!=id)) return -Q9_ERR_EVBUSY;
+            if(!start && !surveying) return -Q9_ERR_NOTRDY;
+            int rc=(int)q9a_driver_call(&link.dev,start?Q9D_CONTROL:Q9D_STATUS,(uintptr_t)j->data,j->data_size);
+            surveying=!rc || rc==-Q9_ERR_EAGAIN?id:0;
+            return !rc || rc==-Q9_ERR_EAGAIN || rc==-Q9_ERR_EVBUSY || rc==-Q9_ERR_NOTRDY?rc:-Q9_WIFI_SCAN_FAILED;
+        }
+        if((j->argument==Q9_SS_WIFI_CHUNK || j->argument==Q9_SS_WIFI_PROFILE) && surveying && surveying!=id)
+            return -Q9_ERR_EVBUSY;
         if(j->argument==Q9_SS_WIFI_CHUNK && j->operation==Q9R_SETSTAT) {
             if(joining) return -Q9_ERR_EVBUSY;
             if(!j->data || j->data_size!=sizeof(struct q9_wifi_chunk) || p->type || online)

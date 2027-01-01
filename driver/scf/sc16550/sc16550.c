@@ -115,6 +115,6 @@ int q9a_16550_start(void *context, size_t size, const struct q9a_device_config *
     irq_restore(flags);
     if (bus_connect(&s->bus)) reg_write(&s->bus, UART_IER, IER_RX_AVAIL);
 #endif
-    *ops = (struct q9a_char_ops){Q9A_IO_ABI, s, read_byte, write_byte, control, 0, 0, 0};
+    *ops = (struct q9a_char_ops){Q9A_IO_ABI, s, read_byte, write_byte, control, 0, 0, 0, 0};
     return 0;
 }

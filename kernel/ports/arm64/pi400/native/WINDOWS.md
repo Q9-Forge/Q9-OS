@@ -119,6 +119,7 @@ more shells.
 | `wdraw` | Three copies of a green square with a white X and a yellow circle on the fourth pane. |
 | `wlayer` | Nested pixel overlays. Close the remaining overlay with `display 1b 23 <>/w1` to reveal the ellipse. |
 | `wplot` | Full-screen graphics with bold and proportional text. Use `w80` to return to text. |
+| `wansi`, `wnoansi` | Switch ANSI and UTF-8 on or off for the window that runs the command. |
 | `wprotect` | The second pane stays at upper right when asked to overlap the protected first pane. |
 | `wgrid` | Four labeled panes with navy, dark green, burgundy and purple backgrounds. Use Alt-F1 through Alt-F4 to select a pane. |
 | `wscroll` | 30 numbered lines scroll in the second pane. The message in the first stays in place. |
@@ -142,6 +143,38 @@ modes leave 32 pixels on each side. Each glyph stores two bits of coverage per p
 blend with the cell background. The fonts are generated offline with `driver/video/winman/fonts/make_console_font.py`.
 Switching column modes keeps the HDMI signal unchanged. Resizing clips
 existing lines and keeps the cursor inside the available text grid. It does not reflow text. Programs with wide tables work best maximized.
+
+## ANSI sequences and UTF-8
+
+Every text window reads ANSI control sequences and UTF-8 next to the Level 2
+codes. `man`, `clear`, `qe` and other programs written for a remote terminal
+work on the local display without changes. SSH and serial sessions do not
+pass through WINMAN, so the terminal at the other end stays in charge there.
+
+| Sequences | Effect |
+|---|---|
+| CSI A–H, a, d, e, f, \`, I, Z, s, u, ESC 7, ESC 8 | Move, save and restore the cursor. |
+| CSI J, K, X, @, P, L, M, b | Erase, insert, delete and repeat. |
+| CSI r, S, T, ESC D, ESC E, ESC M | Set a scroll region and scroll it. |
+| CSI m | Bold, dim, underline, blink, reverse, 16 colors. 256 and RGB colors use the nearest of the 16. |
+| CSI 5n, 6n, c, 18t | Reply with status, cursor position, type or window size. |
+| CSI ?7, ?25 h or l | Automatic wrap and cursor visibility. |
+
+Other sequences are consumed without output. There is no alternate screen
+and no mouse reporting. CSI 0m returns to the colors the window had before.
+
+Text covers U+00A0–U+00FF, common punctuation, the euro sign, arrows, blocks
+and box drawing. Lines connect at any font size. Other characters show as
+a question mark. Bytes that are not valid UTF-8 keep their WildBits symbol.
+
+The cursor stays on a full line until the next character arrives, so text in
+the bottom-right cell does not scroll the screen.
+
+Run `wnoansi` to give a window exactly the behavior of earlier releases, for
+programs that print bytes above 127 as symbols. Run `wansi` to switch back.
+They send `05 25 00` and `05 25 01`. Closing a window restores the default.
+Graphics windows and windows in terminal mode (`05 24 01`) read Level 2
+codes only.
 
 ## Keyboard
 
@@ -298,17 +331,19 @@ their group and buffer number across deletion and reloading.
 - Format 88 stores a row-major byte per indexed pixel.
 - Format 05 supports Level 2 6×8 and 8×8 bitmaps of 128 or 256 characters.
   Each row starts at the most significant bit.
-- Q9 format 85 stores 256 glyphs in byte order, top row first,
+- Q9 format 85 stores 256 glyphs in byte order, optionally followed by the
+  Unicode characters listed in `winman/unicode.h`, top row first,
   four pixels per byte starting at the low two bits, padding the last byte
   in rows that are not a multiple of four pixels. Coverage runs from zero
   (background) to three (foreground). The legacy 95-glyph layout
   starting at ASCII 32 is recognized by length. Each current family uses
-  173,568 bytes of GP data. Codes 32–126 retain the native typeface.
+  267,810 bytes of GP data, and `console` another 142,200 for 4K. Codes
+  32–126 retain the native typeface.
   Other slots come from the NitrOS-9 WildBits banner font. The console
   interprets bytes below 32 as controls during text output. `05 22 ch`
   accepts every index including 00 and FF. Run
   `python3 make_console_font.py --refresh-extended` in the font directory
-  with NITROS9_ROOT set to refresh the extended glyphs from the pinned tree.
+  with NITROS9_ROOT set to refresh the WildBits glyphs from the pinned tree.
 - Q9 slot 00 follows the grid within a family. Group 00 defaults to C8.
   In each family, buffers 01, 02 and 03
   hold 8×16, 12×32 and 24×32 respectively. Buffers 04 and 05 hold

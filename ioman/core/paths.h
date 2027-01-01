@@ -84,13 +84,15 @@ static inline int q9_device_name_equal(const char *name, unsigned size, const ch
     return !module[size];
 }
 
-/* Extract the leading device component, including its slash. */
+/* Extract the leading device component, including its slash. The suffix of a raw device name
+ * ("/<device>@" alone) is not part of it. */
 static inline unsigned q9_device_component(const char *path, char *out, unsigned capacity)
 {
     if (!path || *path != '/' || capacity < 3) return 0;
     out[0] = '/';
     unsigned size = 1;
     while (path[size] && path[size] != '/') {
+        if (path[size] == '@' && size > 1 && !path[size + 1]) break;
         char c = q9_device_fold(path[size]);
         if (size == capacity - 1 || !q9_device_char(c, size - 1)) return 0;
         out[size++] = c;
@@ -136,7 +138,9 @@ static inline int q9_resolve(char out[256], const char *base, const char *input)
             char c=part[i];
             if(device) {
                 c = q9_device_fold(c);
-                if (!q9_device_char(c, i)) return -215;
+                /* "/<device>@" alone names the raw device. */
+                int raw = c == '@' && i && i == size - 1 && !*p;
+                if (!raw && !q9_device_char(c, i)) return -215;
             }
             out[used++]=c;
         }

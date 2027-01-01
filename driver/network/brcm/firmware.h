@@ -2,6 +2,7 @@
 #include "chip.h"
 #include "q9wifi.h"
 #include "q9firmware.h"
+struct brcm_scan;
 struct brcm_boot {
     struct q9_sd *host;
 #ifdef Q9_HOST_WPA
@@ -14,8 +15,10 @@ struct brcm_boot {
     char version[40];
     unsigned clm;
     uint8_t mac[6],link,keyed,joining,prepared;
+    uint8_t target[6]; /* access point for the next join, zero for any */
     uint32_t auth_status,join_status,join_started;
     unsigned fw_size,nv_size,uploaded;
+    struct brcm_scan *survey; /* search beside the association, or NULL */
 };
 #define BRCM_43456_ID 0x15294345U
 #define BRCM_43456_SCRATCH (640U*1024)
@@ -33,5 +36,7 @@ int brcm_control(struct brcm_boot *,const struct q9_firmware_source *);
 int brcm_prepare_station(struct brcm_boot *);
 int brcm_join_profile(struct brcm_boot *,struct q9_wifi_join *,uint8_t *);
 int brcm_join(struct brcm_boot *,struct q9_wifi_join *);
+/* Drop the association. The firmware and its event stream stay up. */
+int brcm_leave(struct brcm_boot *);
 int brcm_send(struct brcm_boot *,const uint8_t *,unsigned);
 int brcm_receive(struct brcm_boot *,uint8_t *,unsigned);

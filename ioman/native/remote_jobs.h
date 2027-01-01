@@ -96,7 +96,7 @@ static struct remote_device *remote_named(struct state *s,const char *name)
 static int drive_path(const struct remote_device *r,const char *name,char out[256])
 {
     unsigned int used=0,i=1;
-    while(name[i] && name[i]!='/') i++;
+    while(name[i] && name[i]!='/' && name[i]!='@') i++;   /* keep a raw-device "@" */
     for(unsigned int k=0;r->name[k];k++) out[used++]=r->name[k];
     while(name[i]) { if(used>=255) return -215; out[used++]=name[i++]; }
     out[used]=0;return 0;

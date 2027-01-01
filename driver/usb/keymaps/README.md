@@ -34,15 +34,17 @@ altgr yes
 
 - `usage` is the decimal HID keyboard usage. HID names keys after the US
   layout, so usage 28 is the key labelled Z on a German keyboard.
-- A character field is one printable ASCII character, `0xNN` for another
-  byte, or `--` for no character.
+- A character field is one printable ASCII or Latin-1 character, `€`, `0xNN`
+  for another byte, or `--` for no character.
 - `caps` lets Caps Lock act like Shift for this key.
 - `altgr yes` makes the right Alt key select the AltGr layer. The left Alt key
   keeps the window shortcuts and the escape prefix.
 - Assignable usages are 4 to 39, 45 to 56 and 100 (the extra ISO key).
 
-The console fonts contain ASCII glyphs only. Characters such as umlauts
-need a decision on the console character set first.
+The record holds one byte per character: ASCII, Latin-1 from `0xA0`, and
+`0x80` for the euro sign. The keyboard driver sends everything outside ASCII
+as UTF-8, for example `C3 A4` for `ä`. The SCF line editor and `q9sh` treat
+these bytes as one character.
 
 ## Limits
 

@@ -93,12 +93,22 @@ static void keymap_test(const char *path)
  typed(&bus,&key,0x40,20,"@",1);typed(&bus,&key,0x40,36,"{",1);typed(&bus,&key,0x40,37,"[",1);
  typed(&bus,&key,0x40,38,"]",1);typed(&bus,&key,0x40,39,"}",1);typed(&bus,&key,0x40,45,"\\",1);
  typed(&bus,&key,0x40,48,"~",1);typed(&bus,&key,0x40,100,"|",1);
- typed(&bus,&key,0,51,"",0);typed(&bus,&key,0x40,8,"",0);         /* umlaut and euro: no glyphs yet */
+ typed(&bus,&key,0,52,"\303\244",2);typed(&bus,&key,2,51,"\303\226",2);typed(&bus,&key,0,47,"\303\274",2);
+ typed(&bus,&key,0,45,"\303\237",2);typed(&bus,&key,2,32,"\302\247",2);typed(&bus,&key,2,53,"\302\260",2);
+ typed(&bus,&key,0x40,31,"\302\262",2);typed(&bus,&key,0x40,16,"\302\265",2);typed(&bus,&key,0x40,8,"\342\202\254",3);
+ typed(&bus,&key,0x40,51,"",0);                                      /* no character on this key */
  typed(&bus,&key,1,28,"\032",1);typed(&bus,&key,4,29,"\033y",2);   /* Ctrl-Z and Alt-Y by label */
  report(&bus,&key,0,57,0);report(&bus,&key,0,0,0);                   /* Caps Lock on */
  typed(&bus,&key,0,29,"Y",1);typed(&bus,&key,2,29,"y",1);typed(&bus,&key,0,30,"1",1);
+ typed(&bus,&key,0,52,"\303\204",2);typed(&bus,&key,2,52,"\303\244",2);typed(&bus,&key,0,45,"\303\237",2);
  report(&bus,&key,0,57,0);report(&bus,&key,0,0,0);
  typed(&bus,&key,0,40,"\r",1);typed(&bus,&key,0,80,"\033[D",3);   /* fixed keys stay built in */
+ /* A full queue takes a whole character or nothing. */
+ bus.head=bus.tail=0;bus.dropped=0;
+ for(unsigned i=0;i<Q9_USB_QUEUE-2;i++) { bus.queue[i]='x';bus.head++; }
+ report(&bus,&key,0,52,0);report(&bus,&key,0,0,0);assert(bus.dropped==1 && bus.head==Q9_USB_QUEUE-2);
+ bus.tail=1;report(&bus,&key,0,52,0);report(&bus,&key,0,0,0);assert(bus.dropped==1 && bus.head==0);
+ bus.head=bus.tail=0;
  bus.window_keys=1;
  typed(&bus,&key,0x40,37,"[",1);                                     /* AltGr is no shortcut */
  report(&bus,&key,4,37,0);assert(q9_usb_getchar(&bus)==WM_80);report(&bus,&key,0,0,0);
