@@ -1,0 +1,7 @@
+{
+  "name": "data",
+  "manager": "fatfm",
+  "driver": "sdpi",
+  "partition": 3,
+  "mode": 3
+}

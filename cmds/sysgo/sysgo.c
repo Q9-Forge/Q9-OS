@@ -6,7 +6,7 @@
 //               invoked with parameter "once" (used by automated QEMU smoke tests), sysgo exits
 //               cleanly after q9sh ends; otherwise it restarts q9sh in a loop.
 // Owner:        gud / afoe
-// Version:      0.14
+// Version:      0.15
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -19,6 +19,7 @@
 // 26-12-07| 0.12| Execute /dd/SYS/startup via q9sh before interactive shell (step 3)       | gud
 // 27-01-01| 0.13| 64-bit systems with accounts start tsmon on the console                  | cla
 // 27-01-01| 0.14| Pi 400: /dd is the RBF volume /c0 when it holds a complete system        | cla
+// 27-01-01| 0.15| Pi 400: /boot names the boot volume                                      | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "../../kernel/core/boot_output.h"
@@ -79,9 +80,11 @@ static int available(const char *name, const char *expected)
 #ifdef Q9_SYSTEM_VOLUME
 /* IOMan starts with /dd on the boot volume. Move it to the system volume when
  * that is marked ready and can start a shell. Deleting SYS/q9ready there
- * returns to the boot volume at the next start. */
+ * returns to the boot volume at the next start. The boot files stay visible
+ * as /boot in both cases. */
 static void choose_system(void)
 {
+    (void)call(Q9A_ALIAS, (uintptr_t)"/boot", (uintptr_t)Q9_BOOT_VOLUME);
     if (available(Q9_SYSTEM_VOLUME "/SYS/q9ready", "Q9ROOT1\r") &&
         available(Q9_SYSTEM_VOLUME "/startup", 0) && available(Q9_SYSTEM_VOLUME "/CMDS/q9sh", 0))
         (void)call(Q9A_ALIAS, (uintptr_t)"/dd", (uintptr_t)Q9_SYSTEM_VOLUME);

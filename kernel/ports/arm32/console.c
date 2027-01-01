@@ -468,7 +468,7 @@ cancel:
 static void probe_radio(void)
 {
     struct q9a_driver_instance wifi={0};
-    struct q9a_driver_services services={Q9A_DRIVER_ABI,zero_property,record_radio};
+    struct q9a_driver_services services={Q9A_DRIVER_ABI,zero_property,record_radio,0};
 #ifdef Q9_TEST_WIFI_SD
     extern int64_t synthetic_station(void *,uint64_t,uintptr_t,uintptr_t);
     wifi.entry=synthetic_station;

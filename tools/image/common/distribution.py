@@ -20,6 +20,8 @@ from q9build.bom import NETWORK_COMMANDS, expand
 APPLICATIONS = tuple(programs('graphical'))
 SHARED = ('q9sh', *programs('shared'))
 PC_STARTUP = b''
+# The RAM disk is empty after every start.
+PI_STARTUP = b'format /r0 -t=os9000 -l=RAMDISK -r\r'
 PC_FILES = {'SYS/motd': b'Welcome to Q9-OS/x86 pure Q9 system!\r',
             'SYS/q9ready': b'Q9ROOT1\r'}
 PC_ONLY = ('login', 'tsmon', *programs('pc'))

@@ -272,7 +272,7 @@ if pi400:
     sink=os.environ.get('Q9A_SOUND_DRIVER','sndpi')
     (folder/'snd.mod').write_bytes(build_sound_descriptor(sink))
     programs += [('sndfm',-27),('sndmix',-28),(sink,-29),('snd',-30)]
-    programs += [('vidpi',-11),('usbhost',-12),('usbdev',-13),('sdpi',-14),('fatfm',-15),('maintpi',-16),('winman',-26),('rbf',-49)]
+    programs += [('vidpi',-11),('usbhost',-12),('usbdev',-13),('sdpi',-14),('fatfm',-15),('maintpi',-16),('winman',-26),('rbf',-49),('rbram',-50)]
 # A descriptor is constant data, not a callable program or system initializer.
 descriptor_path = Path(os.environ.get('Q9A_TERM_CONFIG', here.parents[2]/'driver/scf/scpl011/desc/term.json'))
 descriptor = json.loads(descriptor_path.read_text())
@@ -317,9 +317,10 @@ programs.append((name,-9))
 # attaches up to Q9A_REMOTE_DEVICES drives; a descriptor with the manager, driver and port of
 # an attached drive is another name for that drive (for example /h1 for the /dd hardware).
 extra_names = []
-# A Pi 400 always has the RBF volume /c0 on SD partition 2 (manager rbf, listed in the BOM);
-# see pi400/native/c0.json. Q9A_EXTRA_DEVICES adds further descriptors.
-extra_paths = [str(here/'pi400/native/c0.json')] if pi400 else []
+# A Pi 400 always has these volumes (listed in the BOM, see pi400/native/*.json): /c0 is the RBF
+# volume on SD partition 2, /data the free FAT32 volume on SD partition 3, /r0 the RAM disk.
+# Q9A_EXTRA_DEVICES adds further descriptors.
+extra_paths = [str(here/'pi400/native'/(n+'.json')) for n in ('c0', 'data', 'r0')] if pi400 else []
 extra_paths += [p for p in os.environ.get('Q9A_EXTRA_DEVICES', '').split(os.pathsep) if p]
 for extra_path in extra_paths:
     extra = json.loads(Path(extra_path).read_text())
@@ -363,7 +364,7 @@ if unknown: raise SystemExit('Unknown resident commands: '+', '.join(sorted(unkn
 resident_shell=os.environ.get('Q9A_RESIDENT_SHELL')=='1'
 programs=[item for item in programs if (not pi400 or item[0] not in ('rfm','dwio','rtvirt')) and item not in disk_programs and
           (resident_profile=='all' or item[0] in resident_names or item[0] not in disk_commands or (resident_shell and item[0]=='q9sh'))]
-assets = distribution.desktop(built_names) if pi400 else {}
+assets = distribution.desktop(built_names, after=distribution.PI_STARTUP) if pi400 else {}
 procedures = {Path(path).name:data for path,data in assets.items() if path.startswith('SCRIPTS/')}
 stage(out, disk_commands, procedures)
 if pi400:

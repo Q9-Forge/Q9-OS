@@ -62,6 +62,8 @@ struct q9a_driver_services {
     uint64_t abi;
     int (*mailbox)(volatile uint32_t *);
     void (*diagnostic)(unsigned char);
+    /* Zeroed system memory for drivers that own large buffers. May be null. */
+    void *(*allocate)(size_t);
 };
 struct q9a_control_config {
     const void *boot_context;
