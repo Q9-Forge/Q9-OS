@@ -12,6 +12,7 @@
 /* SCF keyboard events, translated to signals and EOS_BSIG by the kernel. */
 #define Q9A_IO_INTR (-257)
 #define Q9A_IO_QUIT (-258)
+#define Q9_CHAR_HAS_SET_STATUS 1
 struct q9a_char_ops {
     uint32_t abi;
     void *state;

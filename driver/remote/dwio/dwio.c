@@ -1,5 +1,5 @@
 /* Dedicated DriveWire byte transport: QEMU virt modern virtio-console.
- * All queue/MMIO state belongs to the caller. Failed streams retire until reboot. */
+ * All queue/MMIO state belongs to the attachment. Failed streams retire until detach. */
 #include "io.h"
 #include "dwio.h"
 #include "queue.h"
@@ -133,6 +133,20 @@ static int write_pair(void *ctx,const void *header,unsigned int size,const void 
 static int read_data(void *ctx, void *buffer, unsigned int count)
 { struct state *s = ctx; return receive(s, buffer, count, s->deadline); }
 static void abort_stream(void *ctx) { ((struct state *)ctx)->broken = 1; }
+static int stop_transport(void *ctx)
+{
+    struct state *s=ctx;
+    if(!s->mmio || reg(s,4)!=2) return 0;
+    /* Even failed negotiation may have installed queue addresses. */
+    wr(s,0x70,0);
+    barrier();
+    uint64_t deadline=now()+s->frequency/10U;
+    while(reg(s,0x70)) {
+        if(now()>=deadline) return -250;
+    }
+    s->ready=0;
+    return 0;
+}
 int q9a_dwio_start(void *ctx, size_t size, const struct q9a_device_config *config, struct q9a_dwio_ops *ops)
 {
     if (size < sizeof(struct state) || (uintptr_t)ctx % 16 || !config->port ||
@@ -152,5 +166,6 @@ int q9a_dwio_start(void *ctx, size_t size, const struct q9a_device_config *confi
     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(s->frequency));
 #endif
     ops->dhf_version = 0; ops->dhf_command = 0; ops->abi = Q9A_DWIO_ABI; ops->state = s; ops->begin = begin; ops->write = write_data; ops->writev=write_pair; ops->set_wait=set_wait; ops->interrupt=interrupt; ops->read = read_data; ops->abort = abort_stream;
+    if(config->mode&Q9A_DWIO_WANT_STOP) ops->stop=stop_transport;
     return 0;
 }

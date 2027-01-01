@@ -2,12 +2,12 @@
 #ifndef Q9_IO_ALIASES_H
 #define Q9_IO_ALIASES_H
 #include <stddef.h>
+#include "paths.h"
 #include "../../include/q9alias.h"
 #include "../../include/q9errno.h"
 
 static inline char *alias_source(Q9_AliasList *e) { return (char *)(e+1); }
 static inline char *alias_target(Q9_AliasList *e) { return alias_source(e)+e->source_size; }
-static inline char alias_fold(char c) { return c>='A' && c<='Z' ? c+'a'-'A' : c; }
 
 static inline Q9_AliasList *alias_lookup(Q9_AliasList *list,const char *path)
 {
@@ -16,7 +16,7 @@ static inline Q9_AliasList *alias_lookup(Q9_AliasList *list,const char *path)
     for(;list;list=list->next) {
         const char *s=alias_source(list);
         unsigned i=0;
-        while(s[i] && alias_fold(s[i])==alias_fold(path[i])) ++i;
+        while(s[i] && q9_device_fold(s[i])==q9_device_fold(path[i])) ++i;
         if(!s[i] && (!path[i] || path[i]=='/')) return list;
     }
     return 0;
@@ -53,8 +53,8 @@ static inline unsigned alias_define(Q9_AliasList **list,const char *source,const
     if(*source=='/') ++source;
     unsigned n=0,t=0;
     while(source[n]) {
-        char c=alias_fold(source[n]);
-        if(n==31 || ((c<'a'||c>'z') && (!n || c<'0'||c>'9'))) return Q9_ERR_BPNAM;
+        char c=q9_device_fold(source[n]);
+        if(n==31 || !q9_device_char(c,n)) return Q9_ERR_BPNAM;
         ++n;
     }
     if(!n) return Q9_ERR_BPNAM;

@@ -304,7 +304,8 @@ int q9a_rfm_start(void *ctx, size_t size, const struct q9a_dwio_ops *driver,
     struct state *s = ctx;
     /* Byte copies keep this reentrant module independent of a C runtime. */
     const unsigned char *from = (const unsigned char *)driver; p = (unsigned char *)&s->driver;
-    for (size_t i = 0; i < sizeof(*driver); i++) p[i] = from[i];
+    /* stop belongs to IOMan and is outside the original transport prefix. */
+    for (size_t i = 0; i < offsetof(struct q9a_dwio_ops,stop); i++) p[i] = from[i];
     from = (const unsigned char *)config; p = (unsigned char *)&s->config;
     for (size_t i = 0; i < sizeof(*config); i++) p[i] = from[i];
     if(config->switch_fiber) {
