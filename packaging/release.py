@@ -81,7 +81,7 @@ RBF_MIB=0
 
 def rbf_partition(path, mib):
     """Append MBR partition 2 (type 0xda, unformatted) after the FAT32 volume, 1 MiB aligned.
-    Q9 mounts it as /r0 (manager rbf); format /r0 creates the file system on the target."""
+    Q9 mounts it as /c0 (manager rbf); format /c0 creates the file system on the target."""
     with path.open('r+b') as image:
         mbr=bytearray(image.read(512))
         start1,count1=struct.unpack_from('<II',mbr,446+8)
@@ -362,7 +362,7 @@ def main():
     parser.add_argument('--fat-size',type=int,default=128,metavar='MIB',
                         help='size of the FAT32 volume of SD images in MiB (64-16384, default 128)')
     parser.add_argument('--rbf-size',type=int,default=0,metavar='MIB',
-                        help='add an unformatted RBF partition 2 of this size to SD images (format /r0 on Q9)')
+                        help='add an unformatted RBF partition 2 of this size to SD images (format /c0 on Q9)')
     parser.add_argument('--pi400-wifi-firmware', type=Path,
                         help='verified BCM43456 files for a complete Pi 400 image')
     args=parser.parse_args()

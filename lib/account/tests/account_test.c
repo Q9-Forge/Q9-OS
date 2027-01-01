@@ -31,11 +31,11 @@ int main(void)
     assert(!account_owner("65536.0", &owner) && !account_owner("1.2x", &owner) && !account_owner("-1.0", &owner));
 
     snprintf(text, sizeof text, "# comment\r*,x,0.0\rsuper,%s,0.0,128,.,/dd,q9sh\n"
-             "broken,,x,128\rada,,1.1,128,.,/r0/HOME/ada,", field);
+             "broken,,x,128\rada,,1.1,128,.,/c0/HOME/ada,", field);
     assert(account_find(text, "super", &a, &line) && !a.owner && !strcmp(a.pass, field) &&
            !strncmp(line, "super,", 6) && !strcmp(a.exec, ".") && !strcmp(a.program, "q9sh"));
     assert(account_find(text, "ada", &a, 0) && a.owner == (1U << 16 | 1U) &&
-           !strcmp(a.data, "/r0/HOME/ada") && !a.program[0]);
+           !strcmp(a.data, "/c0/HOME/ada") && !a.program[0]);
     assert(!account_find(text, "broken", &a, 0) && !account_find(text, "*", &a, 0) &&
            !account_find(text, "", &a, 0) && !account_find(text, "sup", &a, 0));
     memset(text, 'x', 200); strcpy(text+200, ",,0.0\r");           /* too long a name is not cut */

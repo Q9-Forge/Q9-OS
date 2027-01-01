@@ -29,7 +29,7 @@ Ist das Kennwort des Superusers verloren, lässt sich die Datei mit dem SSH-Befe
 
 Ein Kennwort braucht mindestens 8 Zeichen und wird zweimal abgefragt. Gespeichert wird nur ein Hash (PBKDF2 mit SHA-256, 100.000 Runden, eigener Zufallswert je Konto).
 
-Benutzerverzeichnisse liegen unter `/r0/HOME`. Dazu muss `/r0` formatiert sein, sonst dient `/dd` als Benutzerverzeichnis.
+Benutzerverzeichnisse liegen unter `/c0/HOME`. Dazu muss `/c0` formatiert sein, sonst dient `/dd` als Benutzerverzeichnis.
 
 Die Benutzernummer trennt die Sitzungen. Die Dateisysteme der 64-Bit-Systeme prüfen die Rechte an Dateien aber noch nicht: Jeder angemeldete Benutzer kann die Dateien der anderen lesen und ändern.
 

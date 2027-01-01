@@ -29,7 +29,7 @@ If the password of the superuser is lost, delete the file with the SSH command `
 
 A password needs at least 8 characters and is asked for twice. Only a hash is stored (PBKDF2 with SHA-256, 100,000 rounds, a salt of its own for every account).
 
-Home directories are in `/r0/HOME`. This needs a formatted `/r0`, otherwise `/dd` is the home directory.
+Home directories are in `/c0/HOME`. This needs a formatted `/c0`, otherwise `/dd` is the home directory.
 
 The user ID keeps the sessions apart. The file systems of the 64-bit systems do not check file permissions yet: every user who is logged in can read and change the files of the others.
 

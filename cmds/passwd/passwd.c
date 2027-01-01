@@ -28,7 +28,7 @@
 _Static_assert(Q9_PUBLISH_LIMIT == ACCOUNT_FILE_MAX, "the new file fits into the publish buffer");
 
 #define SUPER_NAME      "super"
-#define HOME_ROOT       "/r0/HOME"      // volume with owners and permissions
+#define HOME_ROOT       "/c0/HOME"      // volume with owners and permissions
 #define HOME_PERM       0x003U          // owner reads and writes
 #define ROOT_PERM       0x113U          // owner rw, group and public read
 #define DIR_MODE        Q9_UPDATE       // Q$MakDir takes access bits only, no Q9_DIR

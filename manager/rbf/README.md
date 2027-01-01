@@ -25,9 +25,9 @@ path options that programs read with `SS_Opt`. The driver interface and the disk
 `rbf_native/rbffm.c` builds the module `rbf` for the 64-bit ports. It includes the shared disk code
 of `rbf_common/q9rbf.c` (classic and OS-9000 RBF) and implements the native block-manager
 interface of `fatfm`: one instance per volume, sector I/O through the shared block driver, one MBR
-primary partition or the whole device. On the Pi 400 the descriptor `/r0`
-(`kernel/ports/arm64/pi400/native/r0.json`) names SD partition 2; `packaging/release.py --rbf-size`
-adds it unformatted, and Q9-Tools `format /r0` creates the file system. `/r0@` opens the raw
+primary partition or the whole device. On the Pi 400 the descriptor `/c0`
+(`kernel/ports/arm64/pi400/native/c0.json`) names SD partition 2; `packaging/release.py --rbf-size`
+adds it unformatted, and Q9-Tools `format /c0` creates the file system. `/c0@` opens the raw
 partition for `format`; raw writes into a FAT partition are refused. Native managers have no clock
 yet, so new OS-9000 time stamps stay 0. Host test:
 `python3 kernel/ports/arm64/tests/rbf/manager_test.py` (needs the Q9-Tools `rbf` tool).
