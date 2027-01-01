@@ -209,6 +209,7 @@ int main(void)
     static Q9_u8 modInitRev2[64];
     static Q9_u8 bootList[3 * 8 + 4];  // 3 regions + terminator
     static Q9_u8 region[3 * 64];  // one region with 3 modules
+    unsigned char sealed[sizeof(region)];
     Q9_u32 i;
 
     memset(g_fakeGlobals, 0xCC, sizeof(g_fakeGlobals));
@@ -246,6 +247,11 @@ int main(void)
     buildHeader(region + 0 * 64, 64, 64, "init", 0x0C01, 1);
     buildHeader(region + 1 * 64, 64, 64, "foo",  0x0C01, 1);
     buildHeader(region + 2 * 64, 64, 64, "init", 0x0C01, 2);
+    for (i = 0; i < sizeof(region); i += 64) {
+        Q9_u16 error = 0;
+        checkU32("seal fixture module", Q9M_ModSetCRC((Q9_u32)(unsigned long)(region + i), &error), 1);
+    }
+    memcpy(sealed, region, sizeof(region));
 
     // Q9M_ModDirPopulateFromBootList cannot be tested end to end: boot list entries are 4-byte
     // addresses, and host buffers are often above 4 GB. So the directory logic (add, link by
@@ -613,6 +619,13 @@ int main(void)
                                    &hdr, &data, &past, &err), 0);
         checkU32("and uses $CF (memory full) for it", (Q9_u32)err, 0x00CFUL);
     }
+
+    checkU32("directory bookkeeping preserves all sealed module bytes",
+             memcmp(sealed, region, sizeof(region)) == 0, 1);
+    for (i = 0; i < sizeof(region); i += 64)
+        checkU32("resident fixture CRC remains valid",
+                 Q9M_CrcAccumulate(0xFFFFFFFFUL, (Q9_u32)(unsigned long)(region + i), 64),
+                 0x00800FE3UL);
 
     printf("\n%s\n", failures == 0 ? "ALL TESTS PASSED" : "FAILURES");
     return failures == 0 ? 0 : 1;

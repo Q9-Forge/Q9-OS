@@ -1,13 +1,19 @@
 """Boot the Q9 kernel, then exercise real command modules through q9sh/UART0."""
+import argparse
 import sys,os,re,socket,subprocess,tempfile,time
 from pathlib import Path
 from boot_inventory import check_boot_inventory
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT.parents[2]/'tools/image/common'))
 from path_checks import check_paths
+from resident_integrity import resident_snapshot, assert_resident_unchanged
 # q9sh has a built-in echo without options that ends lines with CR only; the checks of options,
 # stdin, file contents and module reuse name the Q9-Tools command (CR LF) explicitly.
 ECHO='/dd/CMDS/echo'
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--integrity-only', action='store_true',
+                    help='check module CRCs around process, pipe and RBF operations')
+args=parser.parse_args()
 with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
  path=temp+'/uart';log=bytearray()
  with (ROOT/'build/qemu.log').open('wb') as output:
@@ -36,6 +42,20 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
      if success and command != 'porttest': assert 'ended with status' not in text,text
      return text
     boot=prompt();assert 'Q9-OS/ESP32' in boot
+    command=lambda text: prompt(text).encode()
+    module_before=resident_snapshot(command,transient_mdir=True)
+    if args.integrity_only:
+     workload=prompt('porttest')
+     assert 'PREEMPT_WAIT_OK' in workload, workload
+     assert 'DIRECTORY_ORDER_OK' in workload, workload
+     assert '\nCRC_PIPE_OK\n' in prompt('echo CRC_PIPE_OK | '+ECHO+' -z').replace('\r','')
+     prompt(ECHO+' CRC_RBF_OK >/dd/crctest')
+     assert 'CRC_RBF_OK' in prompt('list /dd/crctest')
+     prompt('del /dd/crctest')
+     after=resident_snapshot(command,transient_mdir=True)
+     assert_resident_unchanged(module_before,after)
+     print(f'PASS all {len(after)} checked resident module CRCs after ESP32 system exercises')
+     sys.exit(0)
     uart.sendall(b'partial\x03')
     assert 'partial' in prompt()
     assert '\nESP32_OK\n' in prompt('echo ESP32_OK').replace('\r','')
@@ -138,6 +158,9 @@ with tempfile.TemporaryDirectory(prefix='q9esp-',dir='/tmp') as temp:
      assert '\nAGAIN\n' in prompt('echo AGAIN | '+ECHO+' -z').replace('\r','')
     assert prompt('mfree')==before, 'process or pipe memory leaked'
     assert 'help ver chd chx' in prompt('help')   # built-in list of the shared q9sh
+    after=resident_snapshot(command,transient_mdir=True)
+    assert_resident_unchanged(module_before,after)
+    print(f'PASS all {len(after)} checked resident module CRCs after ESP32 system exercises')
     print('PASS: Q9 boot, commands, RBF writes, pipes, timer preemption, kill/wait and exit status')
   finally:
    process.terminate()
