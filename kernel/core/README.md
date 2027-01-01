@@ -1,16 +1,16 @@
 # Shared kernel code
 
-The four modern ports share this code. Paths in the table are relative to
+The modern ports share this code. Paths in the table are relative to
 this directory.
 
 | Shared source | Consumers | Responsibility |
 |---|---|---|
-| `module_bytes.h`, `module_format.h`, `crc24.h`, `../../tools/q9build/module_format.py` | x86, ESP32, ARM64, RV64 | Little-endian header fields, parity and CRC-24. The port selects the sync word and loader checks. |
-| `q9k_module.c`, `q9k_moddir.c`, `q9k_arena.c`, `q9k_string.c`, `scheduler.h` | x86, ESP32, ARM64, RV64 | Module metadata, directory, memory arena, strings and bounded priority aging. |
-| `sources.txt` and `q9k_services.c` | x86, ESP32, ARM64, RV64 | Common kernel build list and typed services. |
-| `../paramblock/sources.txt` and the listed C files | x86, ESP32 | Parameter-block kernel, including process lifecycle, traps, scheduler and system services. |
+| `module_bytes.h`, `module_format.h`, `crc24.h`, `../../tools/q9build/module_format.py` | x86, ESP32, ARM32, x86-64, ARM64, RV64 | Little-endian header fields, parity and CRC-24. The port selects the sync word and loader checks. |
+| `q9k_module.c`, `q9k_moddir.c`, `q9k_arena.c`, `q9k_string.c`, `scheduler.h` | x86, ESP32, ARM32, x86-64, ARM64, RV64 | Module metadata, directory, memory arena, strings, ready and wait queues, priority aging and timeslices. |
+| `sources.txt` and `q9k_services.c` | x86, ESP32, ARM32, x86-64, ARM64, RV64 | Common kernel build list, typed services, process creation and child cleanup. |
+| `../paramblock/sources.txt` and the listed C files | x86, ESP32, ARM32 | Parameter-block kernel, including process lifecycle, traps, scheduler and system services. |
 | `../../tools/q9build/modfix.c`, `module_header.inc`, `../../tools/image/common/` | x86, ESP32 | Host module finalization, assembly header and startup descriptors. |
-| `../native/` | ARM64, RV64 | Native 64-bit kernel entry, process runtime, syscall dispatch, services, execution ABI. |
+| `../native/` | x86-64, ARM64, RV64 | Native 64-bit kernel entry, process runtime, syscall dispatch, services, execution ABI. |
 | `fdt/`, `../../tools/q9build/init_module.py`, `../../tools/q9build/device_descriptor.py` | ARM64, RV64 | Firmware memory discovery and native module builders. |
 
 The parameter-block and native register interfaces have separate dispatch
@@ -30,7 +30,7 @@ helpers in `tools/image/common/procedures.py` write CR-terminated records.
 
 ## Internal service interface
 
-All four kernel builds compile the files in `sources.txt`. Add portable
+The parameter-block and native builds compile the files in `sources.txt`. Add portable
 implementations there. The parameter-block kernels also compile the files in
 `../paramblock/sources.txt`. The public service numbers and binary layouts remain local
 to each ABI.
@@ -48,14 +48,18 @@ credentials and updates its scheduler or descriptor state afterward.
 - Module linking checks the requested type and optional language before
   running the binding's access check and acquiring a directory reference.
 - Changing priority also resets age. Signal masking supports both the
-  saturating 16-bit level and the checked 32-bit level.
+  saturating 16-bit level and the checked 32-bit level. Both runtimes share
+  signal queue storage operations, FIFO order and system-signal reservation.
+  The parameter-block ABI always reserves a slot for a system signal. The
+  native ABI reserves it only while no system signal is queued.
 - `q9k_sleep.h` converts fractional requests with 64-bit intermediates.
   Parameter-block callers round up. Native callers round down and exclude
   the current tick. The zero fractional request remains a one-tick request
   for parameter blocks and indefinite for the native ABI.
 
-Process creation, waiting, signal delivery, module loading and unloading
-still depend on each runtime's process and module state.
+Both runtimes use the same process creation sequence, image size checks and
+child cleanup. Each binding supplies allocation and context setup, implements
+its wait and signal frames, and applies its module and path ownership rules.
 
 Run the cross-port checks from the repository root. The ARM64 integration
 tests also exercise the native bindings in QEMU. The module loading test

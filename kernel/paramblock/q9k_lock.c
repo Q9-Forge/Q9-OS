@@ -173,9 +173,10 @@ static void hand_over(uint8_t *lock)
 //-------------------------------------------------------------------------------------------------
 static uint32_t wake_signal(const Q9X_Process *p)
 {
-    if (p->kill_pending || p->signal_count == 0U)
+    if (p->kill_pending || p->signal_queue.count == 0U)
         return 0U;
-    return p->signals[p->signal_count - 1U];
+    return q9_signal_at(&p->signal_queue, p->signals, Q9X_SIG_QUEUE_MAX,
+                                     p->signal_queue.count - 1U);
 }
 
 //-------------------------------------------------------------------------------------------------

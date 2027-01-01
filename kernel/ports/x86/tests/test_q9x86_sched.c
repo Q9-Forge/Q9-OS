@@ -144,13 +144,13 @@ int main(void)
         assert(Q9X_SchedSwitch(&sched) == other);
         Q9X_SchedSleep(&sched, other, 7U);
         assert(Q9X_SchedSwitch(&sched) == idle);  /* everybody sleeps */
-        /* Delta list: 4, then +3 (=7), then +3 (=10). */
-        assert(running->sleep_delta == 4U && other->sleep_delta == 3U &&
-               c->sleep_delta == 3U);
+        /* Independently ordered absolute deadlines. */
+        assert(running->deadline == sched.now + 4U && other->deadline == sched.now + 7U &&
+               c->deadline == sched.now + 10U);
 
-        /* Waking the middle sleeper passes its delta to the successor. */
+        /* Waking the middle sleeper leaves the other deadlines intact. */
         assert(Q9X_SchedWake(&sched, other) == Q9_ERR_OK);
-        assert(c->sleep_delta == 6U);
+        assert(c->deadline == sched.now + 10U);
         assert(Q9X_SchedSwitch(&sched) == other);
         for (i = 0; i < 3; ++i)
             (void)Q9X_SchedTick(&sched);
@@ -185,12 +185,12 @@ int main(void)
         assert(queued->link.next == &queued->link);
         assert(Q9X_SchedSwitch(&sched) == running);   /* nobody else left */
 
-        /* Timed sleepers: the successor inherits the removed delta. */
+        /* Unlinking an earlier sleeper leaves the later deadline intact. */
         Q9X_SchedSleep(&sched, queued, 3U);
         Q9X_SchedSleep(&sched, running, 8U);
-        assert(running->sleep_delta == 5U);
+        assert(running->deadline == sched.now + 8U);
         Q9X_SchedRemove(&sched, queued);
-        assert(running->sleep_delta == 8U && queued->sleep_delta == 0U);
+        assert(running->deadline == sched.now + 8U && queued->deadline == 0U);
         Q9X_SchedRemove(&sched, queued);              /* no-op when unqueued */
         assert(Q9X_SchedSwitch(&sched) == idle);
 

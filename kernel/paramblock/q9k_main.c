@@ -135,7 +135,7 @@ static void tick_handler(Q9X_TrapFrame *frame)
                                 p->os_desc != NULL
                                     ? Q9X_PbGet32(p->os_desc, Q9X_OD_LAST_SVC)
                                     : 0U,
-                                p->signal_count, p->sig_mask);
+                                p->signal_queue.count, p->sig_mask);
                 }
             }
         }

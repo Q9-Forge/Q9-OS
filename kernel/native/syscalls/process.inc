@@ -67,7 +67,8 @@
             if (request.priority) current->priority=request.priority;
             int prepared=prepare_program(current,module,parameters,&request);
             if (prepared) { end_process(current,(uint32_t)-prepared); break; }
-            current->signal_head=current->signal_count=current->signal_mask=current->signal_depth=0;
+            current->signal_queue=(Q9_SignalQueue){0};
+            current->signal_mask=current->signal_depth=0;
             current->intercept=current->intercept_data=current->intercept_return=0;
             memset(current->intercepts,0,sizeof(current->intercepts));
             current->io_pending=current->io_legacy=current->read_events=0;

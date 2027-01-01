@@ -13,8 +13,7 @@ source.write_text(r'''
 #include "abi.h"
 #include "scheduler.h"
 #include "process.h"
-struct process_queue { struct process *head,*tail; };
-static struct process_queue process_queues[Q9A_SUSPENDED+1];
+static struct q9_sched_link process_queues[Q9A_SUSPENDED+1];
 static struct { uint16_t min_priority,max_age; } init_config;
 #include "process_queue.h"
 static struct process tasks[64];
@@ -24,25 +23,26 @@ static void check(void) {
     unsigned char seen[64]={0};
     for(unsigned int state=1;state<=Q9A_SUSPENDED;state++) {
         struct process *prev=0;
-        for(struct process *p=process_queues[state].head;p;p=p->queue_next) {
+        for(struct process *p=first_in_queue(state);p;p=next_in_queue(p)) {
             assert(state!=Q9A_RUNNING && state!=Q9A_SUSPENDED);
             assert(p>=tasks && p<tasks+64 && !seen[p-tasks]++);
-            assert(p->state==state && p->queue_prev==prev);
+            assert(p->state==state && p->link.prev==(prev ? &prev->link : &process_queues[state]));
             if(prev && state==Q9A_READY) assert(prev->age>=p->age);
             if(prev && state==Q9A_SLEEPING) assert(prev->wake<=p->wake);
             if(prev && state==Q9A_WAITING) assert(prev->wait_deadline<=p->wait_deadline);
             prev=p;
         }
-        assert(process_queues[state].tail==prev);
+        assert(!prev || process_queues[state].prev==&prev->link);
     }
     for(unsigned int i=0;i<64;i++) {
         struct process *p=&tasks[i];
         assert(seen[i]==(p->state && p->state!=Q9A_RUNNING && p->state!=Q9A_SUSPENDED));
-        if(!seen[i]) assert(!p->queue_prev && !p->queue_next);
+        if(!seen[i]) assert(!p->link.next || p->link.next==&p->link);
         int higher=0;
         for(unsigned int j=0;j<64;j++)
             if(tasks[j].state==Q9A_READY && may_run(&tasks[j]) && tasks[j].priority>p->priority) higher=1;
         assert(higher_priority_ready(p)==higher);
+        if(higher) assert(pick_ready(p->priority));
     }
 }
 int main(void) {

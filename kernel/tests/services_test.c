@@ -78,8 +78,79 @@ static void module_services(void)
     assert(entry.link_count==UINT16_MAX);
 }
 
+static void signal_queues(void)
+{
+    Q9_SignalQueue queue = {0};
+    uint32_t storage[4];
+    /* Fill the last physical slot, wrap, and keep FIFO order. */
+    assert(!q9_signal_push(&queue, storage, 4, 4, 40, Q9_SIGNAL_RESERVE_ALWAYS));
+    assert(!q9_signal_push(&queue, storage, 4, 4, 41, Q9_SIGNAL_RESERVE_ALWAYS));
+    assert(q9_signal_pop(&queue, storage, 4) == 40);
+    assert(!q9_signal_push(&queue, storage, 4, 4, 2, Q9_SIGNAL_RESERVE_ALWAYS));
+    assert(!q9_signal_push(&queue, storage, 4, 4, 42, Q9_SIGNAL_RESERVE_ALWAYS));
+    assert(q9_signal_first_system(&queue, storage, 4) == 2);
+    assert(q9_signal_push(&queue, storage, 4, 4, 43, Q9_SIGNAL_RESERVE_ALWAYS) == Q9_ERR_USIGP);
+    assert(!q9_signal_push(&queue, storage, 4, 4, 43, Q9_SIGNAL_RESERVE_IF_NEEDED));
+    assert(q9_signal_at(&queue, storage, 4, 3) == 43);
+    assert(q9_signal_pop(&queue, storage, 4) == 41);
+    assert(q9_signal_pop(&queue, storage, 4) == 2);
+    assert(q9_signal_pop(&queue, storage, 4) == 42);
+    assert(q9_signal_pop(&queue, storage, 4) == 43);
+    assert(q9_signal_push(&queue, storage, 4, 1, 40, Q9_SIGNAL_RESERVE_IF_NEEDED) == Q9_ERR_USIGP);
+    assert(!q9_signal_push(&queue, storage, 4, 1, 3, Q9_SIGNAL_RESERVE_ALWAYS));
+    assert(q9_signal_push(&queue, storage, 4, 1, 2, Q9_SIGNAL_RESERVE_ALWAYS) == Q9_ERR_USIGP);
+    assert(q9_signal_pop(&queue, storage, 4) == 3 && !queue.count);
+}
+
+struct start_probe {
+    unsigned stage, fail_at, discarded;
+};
+
+static int next_stage(void *context, unsigned stage)
+{
+    struct start_probe *probe = context;
+    assert(++probe->stage == stage);
+    return stage == probe->fail_at ? Q9_ERR_MEMFUL : 0;
+}
+
+static int reserve_process(void *probe) { return next_stage(probe, 1); }
+static int prepare_process(void *probe) { return next_stage(probe, 2); }
+static int inherit_paths(void *probe) { return next_stage(probe, 3); }
+
+static int publish_process(void *probe)
+{
+    assert(!next_stage(probe, 4));
+    return 51;
+}
+
+static void discard_process(void *context)
+{
+    struct start_probe *probe = context;
+    ++probe->discarded;
+}
+
+static void process_services(void)
+{
+    const Q9_ProcessStart ops = {
+        reserve_process, prepare_process, inherit_paths, publish_process, discard_process
+    };
+    for (unsigned stage = 1; stage <= 3; ++stage) {
+        struct start_probe probe = {.fail_at = stage};
+        assert(q9_process_start(&ops, &probe) == Q9_ERR_MEMFUL);
+        assert(probe.stage == stage && probe.discarded == 1);
+    }
+    struct start_probe probe = {0};
+    assert(q9_process_start(&ops, &probe) == 51);
+    assert(probe.stage == 4 && !probe.discarded);
+    uint32_t bytes;
+    assert(!q9_process_image_size(16, 128, 64, 8, 32, &bytes) && bytes == 248);
+    assert(q9_process_image_size(UINT32_MAX, 1, 0, 0, 0, &bytes) == Q9_ERR_MEMFUL);
+    assert(bytes == 248);
+}
+
 int main(void)
 {
+    process_services();
     uint16_t priority=3, age=8;
     uint32_t level=0;
     assert(q9_set_priority(7,0,8,4,&priority,&age)==Q9_ERR_IPRCID);
@@ -102,5 +173,6 @@ int main(void)
     assert(q9_sleep_ticks(UINT32_MAX,UINT32_MAX,Q9_SLEEP_CEILING)==UINT32_MAX);
     memory_services();
     module_services();
+    signal_queues();
     return 0;
 }

@@ -87,6 +87,82 @@ uint32_t q9_signal_mask(uint32_t *level, uint32_t mode, uint32_t limit,
     return Q9_ERR_OK;
 }
 
+/* Both ABIs deliver in arrival order. They differ on whether a pending
+ * system signal frees the reserved slot for another user signal. */
+static unsigned signal_index(const Q9_SignalQueue *queue, unsigned capacity, unsigned index)
+{
+    index += queue->head;
+    return index < capacity ? index : index - capacity;
+}
+
+uint32_t q9_signal_at(const Q9_SignalQueue *queue, const uint32_t *signals,
+                       unsigned capacity, unsigned index)
+{
+    return index < queue->count ? signals[signal_index(queue, capacity, index)] : 0;
+}
+
+uint32_t q9_signal_first_system(const Q9_SignalQueue *queue,
+                                 const uint32_t *signals, unsigned capacity)
+{
+    for (unsigned i = 0; i < queue->count; ++i) {
+        uint32_t code = q9_signal_at(queue, signals, capacity, i);
+        if (code < 32) return code;
+    }
+    return 0;
+}
+
+uint32_t q9_signal_push(Q9_SignalQueue *queue, uint32_t *signals, unsigned capacity,
+                         unsigned limit, uint32_t code, enum q9_signal_reservation reservation)
+{
+    if (limit > capacity) limit = capacity;
+    if (queue->count >= limit) return Q9_ERR_USIGP;
+    if (code >= 32 && queue->count == limit - 1 &&
+        (reservation == Q9_SIGNAL_RESERVE_ALWAYS ||
+         !q9_signal_first_system(queue, signals, capacity)))
+        return Q9_ERR_USIGP;
+    signals[signal_index(queue, capacity, queue->count++)] = code;
+    return Q9_ERR_OK;
+}
+
+uint32_t q9_signal_pop(Q9_SignalQueue *queue, const uint32_t *signals, unsigned capacity)
+{
+    if (!queue->count) return 0;
+    uint32_t code = signals[queue->head];
+    queue->head = (uint16_t)signal_index(queue, capacity, 1);
+    --queue->count;
+    return code;
+}
+
+int q9_process_start(const Q9_ProcessStart *ops, void *context)
+{
+    int error = ops->reserve(context);
+    if (!error) error = ops->prepare(context);
+    if (!error) error = ops->inherit(context);
+    if (!error) return ops->publish(context);
+    ops->discard(context);
+    return error;
+}
+
+void q9_process_orphan_children(const Q9_ProcessFamily *family, uint32_t parent)
+{
+    for (unsigned i = 0; i < family->capacity; ++i) {
+        Q9_Child child;
+        void *process = family->child_at(family->context, i, &child);
+        if (!process || child.parent != parent) continue;
+        if (child.zombie) family->collect(family->context, process);
+        else family->orphan(family->context, process);
+    }
+}
+
+uint32_t q9_process_image_size(uint32_t statics, uint32_t stack, uint32_t extra,
+                               uint32_t parameters, uint32_t overhead, uint32_t *bytes)
+{
+    uint64_t size = (uint64_t)statics + stack + extra + parameters + overhead;
+    if (size > UINT32_MAX) return Q9_ERR_MEMFUL;
+    *bytes = (uint32_t)size;
+    return Q9_ERR_OK;
+}
+
 uint32_t q9_link(Q9X_ModDir *directory, const char *name, uint16_t type,
                  uint16_t language, uint32_t (*authorize)(const Q9X_ModDirEntry *),
                  Q9_Link *result)
