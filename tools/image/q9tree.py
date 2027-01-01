@@ -11,7 +11,7 @@
 #               source. The image writers of the ports (68k/x86/ESP32 RBF disk, ARM64 DHF and RV64
 #               RFM directory) take both.
 # Owner:        afoe
-# Version:      0.10
+# Version:      0.11
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -20,6 +20,7 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-12-12| 0.10| Initial version                                                          | afoe
+# 26-12-29| 0.11| Pages of further commands per tool directory, --man-first directories    | ada
 #---------+-----+--------------------------------------------------------------------------+------
 """Usage: q9tree.py --out DIR --cpu 68K [--sdk DIR] [--cmds DIR]... [--cmds-qcc DIR]
                   [--put SRC:DEST]... [--man Q9-TOOLS] [--errno q9errno.h] [--mkdir PLACE]...
@@ -149,10 +150,35 @@ def clean_manpage(text: str, name: str) -> str:
     return '\n'.join(out) + '\n'
 
 
-def manpages(tools: Path, built: set, work: Path, tree: Tree) -> int:
-    """SYS/MAN/<LANG>/<command>.<sec>: prefer <name>_EN.md / <name>_DE.md (via q9makefile)."""
+def manpages(tools: Path, built: set, work: Path, tree: Tree, first=()) -> int:
+    """SYS/MAN/<LANG>/<command>.<sec>: prefer <name>_EN.md / <name>_DE.md (via q9makefile).
+    Directories in first are searched before Q9-Tools for <command>_EN.md / _DE.md (native
+    commands whose page differs from the Q9-Tools one). A tool directory may also hold pages of
+    further commands built from it (SYSTEM/power: halt_EN.md, reboot_EN.md ...)."""
     count = 0
     seen = set()
+
+    def add_pages(name, man_en, man_de, origin):
+        nonlocal count
+        seen.add(name.lower())
+        for lang, man in (('EN', man_en), ('DE', man_de)):
+            if man is None:
+                continue
+            page = work / f'man_{lang.lower()}_{name}'
+            page.write_text(clean_manpage(man.read_text(errors='replace'), name))
+            tree.add(page, f'SYS/MAN/{lang}/{name}.1', f'{origin}/{man.name}')
+            count += 1
+
+    def extra_pages(directory, origin):
+        for man in sorted(directory.glob('*_EN.md')) + sorted(directory.glob('*_DE.md')):
+            name = man.name[:-6]
+            if name.lower() not in built or name.lower() in seen:
+                continue
+            en, de = directory / f'{name}_EN.md', directory / f'{name}_DE.md'
+            add_pages(name, en if en.exists() else None, de if de.exists() else None, origin)
+
+    for directory in first:
+        extra_pages(Path(directory), str(directory))
     for tool_dir in sorted(tools.glob('*/*')):
         if not tool_dir.is_dir() or tool_dir.name in ('common', 'manpages', 'bash_v1.12.10'):
             continue
@@ -200,6 +226,9 @@ def manpages(tools: Path, built: set, work: Path, tree: Tree) -> int:
             page_de.write_text(clean_manpage(man_de.read_text(errors='replace'), name))
             tree.add(page_de, f'SYS/MAN/DE/{name}.{section}', f'{man_de.relative_to(tools.parent)}')
             count += 1
+    for tool_dir in sorted(tools.glob('*/*')):
+        if tool_dir.is_dir():
+            extra_pages(tool_dir, str(tool_dir.relative_to(tools.parent)))
     # Also include manpages stored directly in Q9-OS/cmds/<name>/ (e.g. q9sh)
     os_cmds = Path(__file__).resolve().parents[2] / 'cmds'
     if os_cmds.is_dir():
@@ -238,6 +267,8 @@ def main() -> int:
     ap.add_argument('--put', action='append', default=[], metavar='SRC:DEST',
                     help='file or directory SRC to the place DEST (relative to /dd)')
     ap.add_argument('--man', type=Path, help='Q9-Tools root: README.md -> SYS/MAN/<command>')
+    ap.add_argument('--man-first', type=Path, action='append', default=[],
+                    help='directory with <command>_EN.md/_DE.md pages that take precedence')
     ap.add_argument('--errno', type=Path, help='q9errno.h -> SYS/errmsg')
     ap.add_argument('--text-cr', action='store_true',
                     help='text files with CR line ends (for RBF images written byte by byte)')
@@ -275,7 +306,7 @@ def main() -> int:
     if args.man:
         built = {p.split('/', 1)[1].lower() for p, _, _ in tree.files.values()
                  if p.upper().startswith('CMDS/')}
-        print(f'  manual pages: {manpages(args.man, built, work, tree)}')
+        print(f'  manual pages: {manpages(args.man, built, work, tree, args.man_first)}')
     for place in args.mkdir:
         tree.dirs.append(place.strip('/'))
     manifest = tree.write()
