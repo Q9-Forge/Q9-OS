@@ -108,7 +108,7 @@ static int local_attach_prepare(void *context)
     };
     unsigned i=0;
     do { attach->start.device[i]=attach->name[i]; } while(attach->name[i++]);
-    int error=native_module(s,config->driver,Q9_ATTACH_DRIVER,0,1,&attach->start.block);
+    int error=native_module(s,config->driver,Q9_ATTACH_DRIVER,0,1,config->port,&attach->start.block);
     if(error) return error;
     memcpy(r->name,attach->start.device,sizeof(r->name));
     if(q9ioman_register_backend(&s->manager,r->name,&r->backend,r)) return -Q9_ERR_BMODE;
@@ -144,8 +144,11 @@ static void local_attach_publish(void *context)
     memcpy(r->manager,config->manager,sizeof(r->manager));
     memcpy(r->driver,config->driver,sizeof(r->driver));
     r->partition=config->partition;
+    r->port=config->port;
     r->mode=config->mode;
     r->attached=1;
+    r->next_local=attach->state->locals;
+    attach->state->locals=r;
 }
 
 static void local_attach_discard(void *context)
@@ -154,6 +157,7 @@ static void local_attach_discard(void *context)
     struct state *s=attach->state;
     if(attach->registered) q9ioman_unregister_backend(&s->manager,attach->device->name);
     if(attach->storage.allocation) s->deps.release(attach->storage.allocation,attach->storage.size);
+    s->deps.release(attach->device,sizeof(*attach->device));
 }
 
 /* Keep one writable view of any partition. Aliases preserve access rights and format. */
@@ -161,15 +165,17 @@ static int attach_local(struct state *s,const char *name,
                          const struct q9a_block_descriptor *config,
                          struct q9a_module_view *manager)
 {
-    struct remote_device *r=0;
-    for(unsigned d=0;d<s->remote_count;++d) {
-        struct remote_device *other=&s->remotes[d];
-        if(!other->attached) { if(!r) r=other; continue; }
-        if(other->partition!=config->partition || !same_text(other->driver,config->driver)) continue;
+    for(struct remote_device *other=s->locals;other;other=other->next_local) {
+        if(other->port!=config->port || other->partition!=config->partition ||
+           !same_text(other->driver,config->driver)) continue;
         if(other->mode!=config->mode || !same_text(other->manager,config->manager)) return -1;
         return register_alias(s,other,name);
     }
+    /* Local disks do not occupy the transport slots reserved for remote drives. */
+    struct remote_device *r=s->deps.allocate(sizeof(*r));
     if(!r) return -Q9_ERR_MEMFUL;
+    *r=(struct remote_device){.owner=s,
+        .backend={.open=remote_open,.operate=remote_operate,.close=remote_close}};
     static const struct q9_attachment_ops ops={
         local_attach_prepare,local_attach_start,local_attach_publish,local_attach_discard
     };
@@ -240,6 +246,9 @@ static struct remote_device *remote_by_handle(struct state *s,uint64_t handle)
         for(unsigned i=0;i<s->remote_count;++i)
             if(s->remotes[i].attached && s->remotes[i].handle==handle) return &s->remotes[i];
     return 0;
+fail:
+    deps->release(r,sizeof(*r));
+    return -1;
 }
 
 #include "attachment_kinds.h"

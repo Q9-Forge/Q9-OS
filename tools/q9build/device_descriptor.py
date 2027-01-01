@@ -11,7 +11,9 @@ REMOTE_TABS = {'pd_tabch': 0, 'pd_tabsiz': 0}
 BLOCK_MANAGER_VOLUME = 0xffffffff  # Q9_BLOCK_MANAGER_VOLUME, already sliced by driver
 
 def build_block_descriptor(config, module_sync=MODULE_SYNC):
-    if set(config)!={'name','manager','driver','partition','mode'}: raise ValueError('invalid block descriptor keys')
+    if set(config)-{'port'}!={'name','manager','driver','partition','mode'}: raise ValueError('invalid block descriptor keys')
+    port=config.get('port',0)
+    if type(port) is not int or not 0<=port<=0xffffffff: raise ValueError('invalid block port')
     for key in ('name','manager','driver'):
         if not isinstance(config[key],str) or not re.fullmatch('[a-z][a-z0-9]{0,30}',config[key]): raise ValueError('invalid '+key)
     if type(config['partition']) is not int or config['partition'] not in (1,2,3,4,BLOCK_MANAGER_VOLUME): raise ValueError('invalid partition')
@@ -23,7 +25,7 @@ def _local_descriptor(config, module_sync, kind):
     manager=len(image);image+=config['manager'].encode()+b'\0'
     driver=len(image);image+=config['driver'].encode()+b'\0'
     name=len(image);image+=config['name'].encode()+b'\0'
-    struct.pack_into('<QHHHHIIHH',image,entry,0,0,40,kind,config['mode'],manager,driver,3,0)
+    struct.pack_into('<QHHHHIIHH',image,entry,config.get('port',0),0,40,kind,config['mode'],manager,driver,3,0)
     struct.pack_into('<8I',image,entry+40,3,72,config['partition'],0,0,0,0,0)
     struct.pack_into('<HHI',image,0,module_sync,FORMAT_REVISION,0)
     struct.pack_into('<I',image,12,name)

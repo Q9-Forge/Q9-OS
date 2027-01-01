@@ -146,6 +146,11 @@ build("fatfm", 0xd01, dispatch,
 volume = "dd" if disk_profile or ssh_enabled else "h0"
 add(volume, build_block_descriptor(dict(name=volume, driver="rbahci", manager="fatfm",
                                       partition=BLOCK_MANAGER_VOLUME, mode=3), sync))
+if disk_profile:
+    for port in range(1, 4):
+        name = f"h{port}"
+        add(name, build_block_descriptor(dict(name=name, driver="rbahci", manager="fatfm",
+                                              partition=BLOCK_MANAGER_VOLUME, mode=3, port=port), sync))
 build("winman", 0xe01, dispatch, [drivers/"video/winman/winman.c"])
 build("pcvideo", 0xe01, dispatch, [drivers/"scf/pc_x86/video.c"])
 build("usbpc", 0xe01, dispatch, [drivers/"usb"/file for file in
