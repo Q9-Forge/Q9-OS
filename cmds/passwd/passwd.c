@@ -31,7 +31,7 @@ _Static_assert(Q9_PUBLISH_LIMIT == ACCOUNT_FILE_MAX, "the new file fits into the
 #define HOME_ROOT       "/r0/HOME"      // volume with owners and permissions
 #define HOME_PERM       0x003U          // owner reads and writes
 #define ROOT_PERM       0x113U          // owner rw, group and public read
-#define DIR_MODE        (Q9_DIR | Q9_UPDATE)
+#define DIR_MODE        Q9_UPDATE       // Q$MakDir takes access bits only, no Q9_DIR
 #define USER_GROUP      1U              // group of a new account
 #define NEW_RECORD      ",128,/dd/CMDS,"   // priority and execution directory
 #define SHELL_FIELD     ",q9sh"
@@ -225,7 +225,7 @@ static void make_home(const char *name, uint32_t owner, char home[ACCOUNT_PATH_M
     memcpy(home, HOME_ROOT "/", n + 1U);
     memcpy(home + n + 1U, name, q9_strlen(name) + 1U);
     if (error < 0 && error != -(int32_t)Q9_ERR_CEF) {
-        (void)fail("no home directory, /dd is used instead. Is /r0 formatted?", 0);
+        (void)fail("can't create " HOME_ROOT ", /dd is used as home directory", error);
         memcpy(home, "/dd", sizeof "/dd");
         return;
     }
