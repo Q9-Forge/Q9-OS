@@ -17,7 +17,7 @@ su [name]
 
 ## Description
 
-`su` asks for the password of the account and starts its shell in the current directory. The superuser is not asked for a password. `ex` returns to the previous shell.
+`su` asks for the password of the account and starts its shell in the current directory. The superuser is not asked for a password. `logout` returns to the previous shell.
 
 ## Examples
 

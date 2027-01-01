@@ -19,7 +19,7 @@ login [name]
 
 `login` fragt nach Name und Kennwort und prüft beides anhand von `/dd/SYS/password`. Das Kennwort erscheint beim Tippen nicht auf dem Bildschirm. Nach drei falschen Versuchen endet der Befehl.
 
-Danach gilt die Benutzernummer des Kontos. `login` wechselt in das Benutzerverzeichnis, setzt `HOME`, `USER`, `SHELL` und `PATH` und startet das Programm des Kontos. `ex` beendet die Sitzung.
+Danach gilt die Benutzernummer des Kontos. `login` wechselt in das Benutzerverzeichnis, setzt `HOME`, `USER`, `SHELL` und `PATH` und startet das Programm des Kontos. `logout` beendet die Sitzung.
 
 Solange es keine Kennwortdatei gibt, startet `login` die Shell ohne Rückfrage. Sobald die Datei existiert, verlangt das System auf der Konsole und in SSH-Sitzungen eine Anmeldung. Konten legt `passwd` an.
 

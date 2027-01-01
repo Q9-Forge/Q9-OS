@@ -17,7 +17,7 @@ su [name]
 
 ## Beschreibung
 
-`su` fragt nach dem Kennwort des Kontos und startet dessen Shell im aktuellen Verzeichnis. Der Superuser wird nicht nach einem Kennwort gefragt. `ex` kehrt zur vorherigen Shell zurück.
+`su` fragt nach dem Kennwort des Kontos und startet dessen Shell im aktuellen Verzeichnis. Der Superuser wird nicht nach einem Kennwort gefragt. `logout` kehrt zur vorherigen Shell zurück.
 
 ## Beispiele
 
