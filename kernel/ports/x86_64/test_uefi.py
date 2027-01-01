@@ -10,6 +10,8 @@ import tempfile
 from test_disk import exchange, fat, prepare, START
 from q9_qmp import qmp
 
+NATIVE_PANEL = (1680, 1050)
+
 
 def test(build, firmware, work, expected):
     root = build / "rootfs"
@@ -30,6 +32,7 @@ def test(build, firmware, work, expected):
     variables = work / "vars.fd"
     shutil.copyfile(firmware / "edk2-i386-vars.fd", variables)
     card = {(3840, 2160): "VGA,vgamem_mb=64,xres=3840,yres=2160",
+            NATIVE_PANEL: "VGA,vgamem_mb=64,xres=1680,yres=1050",
             (1920, 1080): "VGA",
             (1024, 768): "VGA,vgamem_mb=4"}[expected]
     args = ["qemu-system-x86_64", "-m", "1024", "-machine", "q35", "-cpu", "max",
@@ -50,7 +53,12 @@ def test(build, firmware, work, expected):
             assert b"embedded x86-64 recovery" not in boot, boot
             assert b"UEFI SATA readback" in exchange(vm, "list /dd/UEFIPROOF")
             assert b"Gateway reply" in exchange(vm, "ping", timeout=35)
-            assert b"+" in exchange(vm, "fbrowse /dd <>>>/w &")
+            if expected == NATIVE_PANEL:
+                # Select WinMan background palette entry 4, then clear /w1.
+                reply = exchange(vm, "display 1b 33 04 0c")
+                assert b"Error #" not in reply, reply
+            else:
+                assert b"+" in exchange(vm, "fbrowse /dd <>>>/w &")
 
             frame = work / "frame.ppm"
             with socket.socket(socket.AF_UNIX) as sock:
@@ -61,16 +69,25 @@ def test(build, firmware, work, expected):
             with frame.open("rb") as image:
                 assert image.readline() == b"P6\n"
                 assert image.readline() == b"%d %d\n" % expected
+                if expected == NATIVE_PANEL:
+                    assert image.readline() == b"255\n"
+                    assert image.read().count(bytes.fromhex("c03030")) > 10000, (
+                        "GOP selected 1680×1050, but WinMan's background never reached the framebuffer"
+                    )
         finally:
             vm.kill()
-    print("PASS UEFI %d×%d, native SATA volume, Ethernet, and Files" % expected)
+    desktop = "WinMan framebuffer" if expected == NATIVE_PANEL else "Files"
+    print("PASS UEFI %d×%d, native SATA volume, Ethernet, and %s" % (*expected, desktop))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path)
     parser.add_argument("firmware", type=Path)
+    parser.add_argument("--native-panel", action="store_true",
+                        help="test the EFI fixture built for 1680×1050")
     args = parser.parse_args()
-    for size in ((3840, 2160), (1920, 1080), (1024, 768)):
+    sizes = (NATIVE_PANEL,) if args.native_panel else ((3840, 2160), (1920, 1080), (1024, 768))
+    for size in sizes:
         with tempfile.TemporaryDirectory(prefix="q9-efi-") as tmp:
             test(args.build.resolve(), args.firmware.resolve(), Path(tmp), size)
