@@ -12,6 +12,7 @@ from q9build.bom import expand
 from q9build.module_format import seal, FORMAT_REVISION, MODULE_SYNC
 from q9build.device_descriptor import (BOOT_WINDOW_UNITS, REMOTE_TABS, window_selector, build_descriptor,
                                        build_remote_descriptor, build_block_descriptor)
+from q9build import session_programs
 from system_image import BASE_PROGRAMS, PI_PROGRAMS, DISK_COMMANDS, PI_DISK_COMMANDS, stage
 import subprocess
 
@@ -89,9 +90,35 @@ if pi400 and os.environ.get('Q9A_WIFI_PROBE')=='1':
     for name,number in network_commands.items():
         programs.append((name,number))
         native_sources[name]=here.parents[2]/'manager/network/native/command.c'
+
+
+def build_session(name):
+    """Compile and link one of the login programs, which keep private data."""
+    from shared_module import build_shared
+    label = folder/(name+'_name.S')
+    label.write_text('.section .rodata.module_name,"a"\n.global q9a_module_name\n'
+                     'q9a_module_name: .asciz "'+name+'"\n')
+    objects = []
+    for source in (*session_programs.sources(name), label):
+        objects.append(folder/(name+'_'+source.stem+'.o'))
+        subprocess.run([cc, *flags, *session_programs.options(name, 'ARM64'),
+                        '-c', str(source), '-o', str(objects[-1])], check=True)
+    elf = folder/(name+'.elf')
+    subprocess.run([ld, '-m', 'aarch64elf', '-static', '--gc-sections', '--undefined=q9a_module_name',
+                    '--emit-relocs', '--no-relax', '-T', str(here/'programs/shared_program.ld'),
+                    '-o', str(elf), str(folder/'start.o'), *map(str, objects)], check=True)
+    rows = subprocess.check_output(['llvm-nm', str(elf)], text=True).splitlines()
+    offset = next(int(row.split()[0], 16) for row in rows if row.endswith(' q9a_module_name'))
+    (folder/(name+'.mod')).write_bytes(build_shared(elf.read_bytes(), offset, SESSION_STACK))
+
+
+SESSION_STACK = 32768           # the password file and the parameter block live on the stack
 diagnostics = here.parents[2]/'kernel/tests/programs/diagnostics.c'
 for name, command in programs:
     if not re.fullmatch('[a-z][a-z0-9]*', name): raise SystemExit('module names must be lowercase')
+    if name in session_programs.PROGRAMS:
+        build_session(name)
+        continue
     source = native_sources.get(name)
     if name in ('probe','fault'): source = diagnostics
     if name in canonical: source = tools_root/tool_manifest[name]['source']

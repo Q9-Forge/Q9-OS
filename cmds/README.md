@@ -11,11 +11,14 @@ where one is needed. All targets share the same shell source.
 | `sysgo` | [shared](sysgo/sysgo.c) · [68K](sysgo/68k/sysgo.c) | Runs startup and launches the console shell. |
 | `q9sh` | [all targets](q9sh/q9sh.c) | Runs interactive commands and procedure files, including redirection, pipes and background jobs. |
 | `tsmon` | [shared](tsmon/tsmon.c) · [68K](tsmon/68k/tsmon.c) | Waits for input on a terminal and starts `login`. |
-| `login` | [shared](login/login.c) · [68K](login/68k/login.c) | Checks `/dd/SYS/password`, sets up the session and starts the account shell. |
-| `su` | [68K login](login/68k/login.c) with `Q9_SU` | Starts a shell as another user. |
+| `login` | [32-bit](login/login.c) · [64-bit](login/native/login.c) · [68K](login/68k/login.c) | Checks `/dd/SYS/password`, sets up the session and starts the account shell. |
+| `su` | [64-bit](login/native/login.c) and [68K login](login/68k/login.c) with `Q9_SU` | Starts a shell as another user. |
+| `passwd` | [64-bit](passwd/passwd.c) | Changes passwords, adds and removes accounts. |
 
 ARM64 and RV64 build `sysgo` and `q9sh`. The x86 and ESP32 builds also
-include `login` and `tsmon`. The Pi 400 SD and x86 SATA configurations use
+include `login` and `tsmon`, the Pi 400 and x86-64 desktop builds also `su` and
+`passwd`. These two store [password hashes](../lib/account/account.h) and ask for
+a login on the console once `/dd/SYS/password` exists. The Pi 400 SD and x86 SATA configurations use
 `/dd/startup`. The shared [sysgo](sysgo/sysgo.c) defaults to
 `/dd/SYS/startup`. See [68K shell startup](docs/shells.md) for Bash selection
 and the 68K argument block.

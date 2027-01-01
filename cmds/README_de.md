@@ -11,11 +11,14 @@ Unterverzeichnis `68k/`. Alle Plattformen verwenden denselben Shell-Quelltext.
 | `sysgo` | [gemeinsam](sysgo/sysgo.c) · [68K](sysgo/68k/sysgo.c) | Führt die Startdatei aus und startet die Konsolen-Shell. |
 | `q9sh` | [alle Plattformen](q9sh/q9sh.c) | Führt interaktive Befehle und Prozedurdateien aus und unterstützt Umleitungen, Pipes und Hintergrundprozesse. |
 | `tsmon` | [gemeinsam](tsmon/tsmon.c) · [68K](tsmon/68k/tsmon.c) | Wartet auf eine Eingabe am Terminal und startet `login`. |
-| `login` | [gemeinsam](login/login.c) · [68K](login/68k/login.c) | Prüft die Anmeldedaten anhand von `/dd/SYS/password`, richtet die Sitzung ein und startet die Shell des Benutzers. |
-| `su` | [68K-Login](login/68k/login.c) mit `Q9_SU` | Startet eine Shell unter einer anderen Benutzerkennung. |
+| `login` | [32 Bit](login/login.c) · [64 Bit](login/native/login.c) · [68K](login/68k/login.c) | Prüft die Anmeldedaten anhand von `/dd/SYS/password`, richtet die Sitzung ein und startet die Shell des Benutzers. |
+| `su` | [64 Bit](login/native/login.c) und [68K-Login](login/68k/login.c) mit `Q9_SU` | Startet eine Shell unter einer anderen Benutzerkennung. |
+| `passwd` | [64 Bit](passwd/passwd.c) | Ändert Kennwörter, legt Konten an und entfernt sie. |
 
 ARM64 und RV64 bauen `sysgo` und `q9sh`, x86 und ESP32 zusätzlich `login`
-und `tsmon`. Der Pi 400 mit SD-Karte und x86 mit SATA verwenden `/dd/startup`.
+und `tsmon`, der Pi 400 und der x86-64-Desktop außerdem `su` und `passwd`.
+Diese beiden speichern [Kennwort-Hashes](../lib/account/account.h) und verlangen
+auf der Konsole eine Anmeldung, sobald `/dd/SYS/password` existiert. Der Pi 400 mit SD-Karte und x86 mit SATA verwenden `/dd/startup`.
 Die Vorgabe im gemeinsamen [sysgo](sysgo/sysgo.c) ist `/dd/SYS/startup`.
 Der [Shell-Start auf dem 68K](docs/shells_de.md) beschreibt die Auswahl von
 Bash und den 68K-Parameterblock.

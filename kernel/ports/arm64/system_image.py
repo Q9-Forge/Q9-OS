@@ -6,6 +6,8 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]/'tools/image/common'))
 import rootfs
 from distribution import APPLICATIONS
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]/'tools'))
+from q9build.session_programs import PROGRAMS as SESSIONS
 
 # Command ID and disk installation order. Dictionary order preserves the
 # resident module layout. Extra Q9-Tools commands come from its manifest.
@@ -45,6 +47,10 @@ PI_PROGRAMS = {
     'gfxbench': (40, 7),
     'merge': (42, 10),
 }
+
+# The IDs leave room for further applications, which count up from 45.
+for index, name in enumerate(SESSIONS):
+    PI_PROGRAMS[name] = (90+index, 90+index)
 
 # Preserve existing ARM command IDs and disk order independently of the
 # shared application selection. New applications need no port registration.

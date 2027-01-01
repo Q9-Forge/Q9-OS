@@ -213,6 +213,10 @@ if disk_profile:
 else:
     for name in expand(target, "utilities") + (["echo"] if ssh_enabled else []):
         utility(name)
+if disk_profile:
+    from q9build import session_programs
+    for name in session_programs.PROGRAMS:
+        build(name, None, None, session_programs.sources(name), session_programs.options(name, "x86-64"))
 net = repo/"manager/network"
 build("e1000", 0xe01, dispatch, [drivers/"network/e1000/e1000.c"], ["-DQ9_NATIVE_DRIVER"])
 build("netip", 0xd01, dispatch, [net/"native/path.c", *[net/"common"/file for file in

@@ -17,6 +17,7 @@
     "zero_network": ["wifipi", "netip", "sockman", "sock"],
     "zero_clients": ["ping", "sntp", "wget", "netcheck", "netget", "ifconfig", "netstat", "tcpecho"],
     "zero_graphics": ["display", "window", "gplist"],
+    "logins": ["login", "passwd", "su", "tsmon"],
     "net_tools": ["host", "ifconfig", "proto", "q9ai", "service", "sntp", "tcprecv", "tcpsend", "telnet", "tftp", "wget"],
     "ssh": ["q9ssh", "ssh", "scp"]
   },
@@ -29,7 +30,7 @@
       "core": ["platform", "tkbcm", "init", "ioman", "fatfm", "sdpi", "$disk", "rbf", "r0", "scf", "vidpi", "winman", "usbhost", "usbdev", "maintpi", "scpicns", "$term", "$serial", "@pipe", "sysgo"],
       "boot": ["@core", "$network"],
       "modules": ["$windows", "w"],
-      "commands": ["$pi_programs", "$tools", "$shared", "$graphics"],
+      "commands": ["$pi_programs", "$tools", "$shared", "$graphics", "@logins"],
       "desktop": true, "network": "optional", "loader": "q9pi400.img"
     },
     "pizero": {
@@ -72,7 +73,7 @@
       "modules": ["$windows", "w", "@audio", "e1000", "netip", "net", "sock", "$extra"],
       "defaults": {"sound":"sndhda"},
       "security": ["rawfm", "pkdvr", "pcrng", "pty", "rng", "tty0", "tty1"],
-      "commands": ["$tools", "q9sh", "merge", "reboot", "$graphics", "ping", "netstat", "dnslookup", "tcpcheck", "@net_tools"],
+      "commands": ["$tools", "q9sh", "merge", "reboot", "$graphics", "ping", "netstat", "dnslookup", "tcpcheck", "@net_tools", "@logins"],
       "desktop": true
     },
     "x86-ide": {
