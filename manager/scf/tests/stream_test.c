@@ -33,6 +33,31 @@ int main(void)
     out.count=31;
     assert(scf_output(&s,input,7,0,&count)==246 && count==1);
 
+    /* Tab stops count characters, also after UTF-8. Raw output keeps the tab. */
+    static const struct { const char *text, *shown; } tabs[] = {
+        {"1\t/dd\r", "1       /dd\r\n"}, {"1234567\tx\r", "1234567 x\r\n"},
+        {"\tx\r", "        x\r\n"}, {"12345678\tx\r", "12345678        x\r\n"},
+        {"\xc3\xa4\xe2\x82\xac\tx\r", "\xc3\xa4\xe2\x82\xac      x\r\n"}};
+    struct scf_stream t={.eor=13,.auto_lf=1,.tab=9,.tab_size=8,.column=&column,.context=&out,.emit=emit};
+    for (unsigned i=0; i<sizeof tabs/sizeof tabs[0]; ++i) {
+        unsigned n=strlen(tabs[i].text);
+        out.count=0;
+        assert(!scf_output(&t,(const uint8_t *)tabs[i].text,n,1,&count));
+        assert(count==n && !column && out.count==strlen(tabs[i].shown) &&
+               !memcmp(out.bytes,tabs[i].shown,out.count));
+        out.count=0;
+        assert(!scf_output(&t,(const uint8_t *)tabs[i].text,n,0,&count));
+        assert(count==n && out.count==n && !memcmp(out.bytes,tabs[i].text,n));
+    }
+    /* The column survives from one call to the next. */
+    out.count=0;
+    assert(!scf_output(&t,(const uint8_t *)"abc",3,1,&count) && column==3);
+    assert(!scf_output(&t,(const uint8_t *)"\t",1,1,&count) && column==8 && out.count==8);
+    t.tab_size=0; out.count=0;
+    assert(!scf_output(&t,(const uint8_t *)"\t",1,1,&count) && out.count==1 && out.bytes[0]==' ');
+    t.tab=0; out.count=0;
+    assert(!scf_output(&t,(const uint8_t *)"\t",1,1,&count) && out.count==1 && out.bytes[0]==9);
+
     uint8_t line[3], skip=0;
     unsigned len=0;
 #define edit(ch,action) scf_edit(&s,ch,action,&skip,line,&len,sizeof(line),10,1)

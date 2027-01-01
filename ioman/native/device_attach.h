@@ -15,7 +15,8 @@ static int same_device(const char *device, const char *path)
 {
     unsigned int i=0;
     while (device[i] && device[i]==path[i]) i++;
-    return i && !device[i] && (!path[i] || path[i]=='/');
+    /* "<device>@" names the raw device (OS-9 convention); its manager decides about it. */
+    return i && !device[i] && (!path[i] || path[i]=='/' || (path[i]=='@' && !path[i+1]));
 }
 static struct console_device *console_named(struct state *s,const char *path)
 {
@@ -136,12 +137,12 @@ static int attach_for_open(struct state *s,const char *pathname,char *resolved,i
     if (s->sound.entry && same_device(s->sound_name,pathname)) return 0;
     if ((s->pipe_attached && same_device(s->pipe_name,pathname)) || console_named(s,pathname) || remote_named(s,pathname)) return 0;
     char name[33]; name[0]='/'; unsigned int i;
-    for (i=1;i<sizeof(name)-1 && pathname[i] && pathname[i]!='/';i++) {
+    for (i=1;i<sizeof(name)-1 && pathname[i] && pathname[i]!='/' && pathname[i]!='@';i++) {
         char c=pathname[i]; if(c>='A'&&c<='Z') c+='a'-'A';
         if ((c<'a'||c>'z') && (i==1||c<'0'||c>'9')) return -215;
         name[i]=c;
     }
-    if(i==1 || (pathname[i] && pathname[i]!='/')) return -215;
+    if(i==1 || (pathname[i] && pathname[i]!='/' && !(pathname[i]=='@' && !pathname[i+1]))) return -215;
     name[i]=0;
     struct console_device *building=0;
     struct q9a_module_view descriptor={0},manager={0},driver={0};
@@ -241,6 +242,7 @@ static int attach_for_open(struct state *s,const char *pathname,char *resolved,i
             (chars.control && !callable(&driver,(uintptr_t)chars.control)) ||
             (chars.get_status && !callable(&driver,(uintptr_t)chars.get_status)) ||
             (chars.set_status && !callable(&driver,(uintptr_t)chars.set_status)) ||
+            (chars.accepts && !callable(&driver,(uintptr_t)chars.accepts)) ||
             (chars.write_span && !callable(&driver,(uintptr_t)chars.write_span))) goto invalid;
         q9a_scf_init init_manager=(q9a_scf_init)(uintptr_t)(manager.image+manager.entry);
         if(init_manager(console->manager_state,Q9A_SCF_STATE_SIZE,&chars,&config.path,&config.unit,&binding->ops) ||

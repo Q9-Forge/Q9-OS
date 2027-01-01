@@ -10,7 +10,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
 from q9build.bom import expand
 from q9build.module_format import seal, FORMAT_REVISION, MODULE_SYNC
-from q9build.device_descriptor import (BOOT_WINDOW_UNITS, window_selector, build_descriptor,
+from q9build.device_descriptor import (BOOT_WINDOW_UNITS, REMOTE_TABS, window_selector, build_descriptor,
                                        build_remote_descriptor, build_block_descriptor)
 from system_image import BASE_PROGRAMS, PI_PROGRAMS, DISK_COMMANDS, PI_DISK_COMMANDS, stage
 import subprocess
@@ -231,7 +231,8 @@ if pi400:
         for unit in range(2):
             dev='tty'+str(unit)
             config=dict(name=dev,manager='scf',driver='sctty',port=1+unit,
-                        irq=1,mode=3,baud=9600,clock=1,path_options='console')
+                        irq=1,mode=3,baud=9600,clock=1,path_options='console',
+                        path_changes=REMOTE_TABS)
             (folder/(dev+'.mod')).write_bytes(build_descriptor(config))
         programs += [(name,-42-i) for i,name in enumerate(('pty','rng','tty0','tty1','rawfm','pkdvr','bcmrng'))]
         programs += [('sock',-40),('net',-36),('netip',-37),('wifipi',-38)]
@@ -239,7 +240,7 @@ if pi400:
     sink=os.environ.get('Q9A_SOUND_DRIVER','sndpi')
     (folder/'snd.mod').write_bytes(build_sound_descriptor(sink))
     programs += [('sndfm',-27),('sndmix',-28),(sink,-29),('snd',-30)]
-    programs += [('vidpi',-11),('usbhost',-12),('usbdev',-13),('sdpi',-14),('fatfm',-15),('maintpi',-16),('winman',-26)]
+    programs += [('vidpi',-11),('usbhost',-12),('usbdev',-13),('sdpi',-14),('fatfm',-15),('maintpi',-16),('winman',-26),('rbf',-49)]
 # A descriptor is constant data, not a callable program or system initializer.
 descriptor_path = Path(os.environ.get('Q9A_TERM_CONFIG', here.parents[2]/'driver/scf/scpl011/desc/term.json'))
 descriptor = json.loads(descriptor_path.read_text())
@@ -284,14 +285,19 @@ programs.append((name,-9))
 # attaches up to Q9A_REMOTE_DEVICES drives; a descriptor with the manager, driver and port of
 # an attached drive is another name for that drive (for example /h1 for the /dd hardware).
 extra_names = []
-for extra_path in [p for p in os.environ.get('Q9A_EXTRA_DEVICES', '').split(os.pathsep) if p]:
+# A Pi 400 always has the RBF volume /r0 on SD partition 2 (manager rbf, listed in the BOM);
+# see pi400/native/r0.json. Q9A_EXTRA_DEVICES adds further descriptors.
+extra_paths = [str(here/'pi400/native/r0.json')] if pi400 else []
+extra_paths += [p for p in os.environ.get('Q9A_EXTRA_DEVICES', '').split(os.pathsep) if p]
+for extra_path in extra_paths:
     extra = json.loads(Path(extra_path).read_text())
     name = extra['name']
     built = {n for n, _ in programs}
     if name in built | {'init', 'kernel'}: raise SystemExit(f'duplicate remote descriptor name {name}')
     for needed in (extra['manager'], extra['driver']):
         if needed not in built: raise SystemExit(f'{name}: {needed} is not part of this build')
-    (folder/(name+'.mod')).write_bytes(build_remote_descriptor(extra))
+    # A descriptor with a partition is a local block volume (manager over the shared block driver).
+    (folder/(name+'.mod')).write_bytes(build_block_descriptor(extra) if 'partition' in extra else build_remote_descriptor(extra))
     programs.append((name, -9)); extra_names.append(name)
 from q9build.device_descriptor import build_pipe_descriptor
 pipe_config=json.loads((here.parents[2]/'manager/pipe/pipe_arm64/desc/pipe.json').read_text())

@@ -5,7 +5,7 @@
 #include "rfm.h"
 /* Remote drives (RFM/DHF descriptors) IOMan can attach at the same time; the kernel provides
    one manager and one transport state block per drive. */
-#define Q9A_REMOTE_DEVICES 4U
+#define Q9A_REMOTE_DEVICES 8U
 struct q9a_module_view { const uint8_t *image; size_t size; uint32_t entry, name; };
 struct q9a_io_dependencies {
     /* System arena callbacks: allocate returns zeroed storage, release uses requested size. */

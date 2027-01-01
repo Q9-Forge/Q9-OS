@@ -18,9 +18,14 @@ for nic in ("user,model=e1000", "none"):
             if nic == "none":
                 assert b"Cannot open /net" in result, result
             else:
-                assert b"Gateway reply in" in result, result
+                assert b"4 packets transmitted, 4 received, 0% packet loss" in result, result
                 assert b"Frames RX" in exchange(vm, "netstat")
-                assert b"Gateway reply in" in exchange(vm, "ping")
+                result = exchange(vm, "ping -c 2 10.0.2.2")
+                assert b"PING 10.0.2.2 (10.0.2.2)" in result and b"icmp_seq=2 ttl=" in result, result
+                assert b"2 packets transmitted, 2 received, 0% packet loss" in result, result
+                # The user network has no such host, so the only request stays unanswered.
+                result = exchange(vm, "ping -c 1 10.0.2.99")
+                assert b"Request timeout for icmp_seq=1" in result and b"100% packet loss" in result, result
             assert b"alive" in exchange(vm,"echo alive")
             print("PASS", nic)
         finally:

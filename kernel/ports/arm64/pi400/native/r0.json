@@ -1,0 +1,7 @@
+{
+  "name": "r0",
+  "manager": "rbf",
+  "driver": "sdpi",
+  "partition": 2,
+  "mode": 3
+}

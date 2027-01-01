@@ -13,7 +13,9 @@ check() {
 check ioman/tests/test_paths.c
 check manager/scf/tests/stream_test.c
 check manager/scf/tests/line_test.c -Iinclude
+check manager/scf/tests/utf8_test.c -Iinclude
 check manager/scf/tests/mapping_test.c
+check manager/scf/tests/flow_test.c
 check manager/scf/tests/null_test.c driver/scf/null/q9null.c
 check driver/scf/sc16550/tests/uart_test.c
 check driver/scf/sc16550/tests/uart_test.c -DTEST_IRQ
@@ -50,7 +52,7 @@ check driver/block/sd/tests/bcm_sdhost_test.c driver/block/sd/bcm/sdhost.c
 check driver/sdio/tests/discover_test.c driver/sdio/common/discover.c driver/network/brcm/chip.c
 check driver/sdio/tests/transfer_test.c driver/sdio/common/discover.c
 check driver/network/brcm/tests/firmware_test.c driver/network/brcm/firmware.c driver/network/brcm/scan.c -Iinclude
-check driver/network/brcm/tests/scan_test.c driver/network/brcm/scan.c
+check driver/network/brcm/tests/scan_test.c driver/network/brcm/scan.c -Iinclude
 check driver/network/brcm/tests/private_line_test.c -Iinclude
 if [ -n "${Q9_WOLFSSL:-}" ]; then
     # Keep the same pinned sources as the target build, including paths with spaces.
@@ -65,10 +67,24 @@ subprocess.run([os.getenv('CC','cc'), '-std=c11', '-O1', '-fsanitize=address,und
                 *wpa_sources(wolf), '-o', out+'/test'], check=True)
 PY
     "$out/test"
+    PYTHONPATH=tools python3 - "$Q9_WOLFSSL" "$out" <<'PY'
+import os, subprocess, sys
+from q9build.wolf import wpa_sources
+wolf, out = sys.argv[1:]
+wpa = 'manager/network/wpa2'
+brcm = 'driver/network/brcm'
+subprocess.run([os.getenv('CC','cc'), '-std=c11', '-O1', '-fsanitize=address,undefined',
+                '-fno-sanitize-recover=all', '-DQ9_HOST_WPA', '-DWOLFSSL_USER_SETTINGS',
+                '-Iinclude', '-I'+wpa, '-I'+wolf, 'driver/network/pi400/tests/reconnect_test.c',
+                brcm+'/firmware.c', brcm+'/scan.c', wpa+'/supplicant.c',
+                *wpa_sources(wolf), '-o', out+'/test'], check=True)
+PY
+    "$out/test"
 fi
 check manager/network/tests/native_test.c manager/network/native/path.c manager/network/common/module.c \
     manager/network/common/service.c manager/network/common/route.c manager/network/common/tcp.c \
     manager/network/common/dns.c -Iinclude -Ikernel/core -DQ9X_HOSTED
 check manager/network/tests/query_wait_test.c -Iinclude -Ilib/q9rt -Ikernel/native
 check manager/network/tests/profile_command_test.c -Iinclude -Ilib/q9rt -Ikernel/native
+check manager/network/tests/ping_scan_test.c -Iinclude -Ilib/q9rt -Ikernel/native
 check manager/pkman/tests/native_test.c -Iinclude

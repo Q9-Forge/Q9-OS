@@ -4,7 +4,7 @@
 #include Q9_BSD_STATE
 #define errno (q9_bsd_state()->error)
 #else
-extern int errno;
+extern int errno __attribute__((visibility("hidden"))); /* position independent, no GOT */
 #endif
 #define EAGAIN Q9_ERR_EAGAIN
 #define EWOULDBLOCK EAGAIN

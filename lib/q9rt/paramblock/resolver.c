@@ -1,7 +1,11 @@
 /* IPv4 conversions and the single-address BSD resolver over netd. */
 #include "SPF/BSD/netdb.h"
 #include "SPF/BSD/arpa/inet.h"
+#ifdef Q9_RESOLVER_TRANSPORT
+#include "q9rt.h"
+#else
 #include "q9query.h"
+#endif
 #ifdef Q9_BSD_STATE
 #include Q9_BSD_STATE
 #endif

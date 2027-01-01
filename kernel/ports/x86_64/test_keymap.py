@@ -96,7 +96,12 @@ with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as vm
                       ['alt_r', 'minus'], ['alt_r', 'bracket_right'], ['less'], ['shift', 'less'],
                       ['alt_r', 'less'], ['shift', '7'], ['slash'], ['shift', 'slash'],
                       ['backslash'], ['minus'], ['bracket_left'], ['shift', '0'])
-        check('German keys', reply, b'echo zy"@{[]}\\~<>|/-_#=\n')
+        check('German keys', reply, 'echo zy"@{[]}\\~<>|/-_#ßü=\n'.encode())
+        # a, e, o with their umlauts, Backspace over one and Left over another.
+        reply = typed(['e'], ['c'], ['h'], ['o'], ['spc'], ['apostrophe'], ['semicolon'], ['bracket_left'],
+                      ['shift', 'apostrophe'], ['minus'], ['alt_r', 'e'], ['shift', '3'],
+                      ['backspace'], ['left'], ['x'])
+        check('Umlauts and line editing', reply.replace(b'\r', b''), '\näöüÄßx€\n'.encode())
         check('current layout de', exchange(vm, 'setkey'), b'Keyboard layout: de')
         check('unknown layout', exchange(vm, 'setkey xx'), b"unknown layout 'xx'")
         check('setkey us', exchange(vm, 'setkey us'), b'Keyboard layout: us')

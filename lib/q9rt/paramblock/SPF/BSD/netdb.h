@@ -12,6 +12,12 @@ struct hostent {
 #define h_addr h_addr_list[0]
 struct hostent *gethostbyname(const char *);
 
+/* Fixed tables, on the 64-bit systems only (native/net/bsd_native.c). */
+struct servent { char *s_name,**s_aliases;int s_port;char *s_proto; }; /* port in network order */
+struct protoent { char *p_name,**p_aliases;int p_proto; };
+struct servent *getservbyname(const char *,const char *);
+struct protoent *getprotobyname(const char *);
+
 #define Q9_HAVE_NETSTATS 1
 struct netstats {
     uint32_t rx,tx,rx_rate,tx_rate,retransmits,drops,recoveries;

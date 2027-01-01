@@ -61,7 +61,9 @@ static void level2_test(void)
     assert(w->text[0][0].glyph == 'D' && gp_used == used);
     SEND(0, "\033\045\001\001\004\00212345678");
     check_size(4,2);
-    assert(w->text[1][1].glyph == '5' && w->text[2][1].glyph == ' ');
+    assert(w->text[1][1].glyph == '1' && w->text[2][1].glyph == '5');
+    SEND(0, "9"); /* A full area scrolls with the next character. */
+    assert(w->text[1][1].glyph == '5' && w->text[2][1].glyph == '9' && w->text[2][2].glyph == ' ');
     SEND(0, "\033\045\377\377\002\002\014");
     check_size(4,2);
     assert(w->text[0][0].glyph == 'D' && w->text[1][1].glyph == ' ');
@@ -77,7 +79,7 @@ static void level2_test(void)
     assert(w->need == 10 && w->used == 3);
     SEND(1, "\014independent");
     SEND(0, "\000\000\000\000\004\000\001");
-    assert(lookup(0x4601) && lookup(0x4601)->capacity == 12);
+    assert(lookup(0x4601) && lookup(0x4601)->capacity == 4 * sizeof(struct wm_cell));
     SEND(1, "\033\055\106\001\000\002\000\003");
     assert(!memcmp(&windows[1].text[3][2],w->text[0],4*sizeof(struct wm_cell)));
     SEND(0, "\033\054\106\001\000\000\000\000\000\005\000\001");

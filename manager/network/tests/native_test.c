@@ -4,17 +4,40 @@
 #include "q9errno.h"
 #include "q9wifi_profile.h"
 #include "q9wifi_files.h"
+#include "q9wifi_scan.h"
 #include "../common/socket.h"
 #define PEER_CHECK(x) assert(x)
 #include "peer.h"
 #include "../common/tcp.h"
 extern int64_t q9a_driver_dispatch(void *,uint64_t,uintptr_t,uintptr_t);
 static uint32_t tick;
-static unsigned connected=1;
+static unsigned connected=1,deaf;
+static unsigned reconnects,forced,steps;
+/* The radio comes back after a few steps of a scan and a join. */
+static int64_t reconnect(unsigned force)
+{
+    if(force) { forced++;connected=deaf=0; }
+    if(connected) return 0;
+    reconnects++;
+    if(!steps) return -1;
+    if(--steps) return -Q9_ERR_EAGAIN;
+    connected=1;
+    return 0;
+}
+static int survey_result;
+static unsigned survey_starts,survey_pages;
 static int64_t radio(void *ctx,uint64_t op,uintptr_t a,uintptr_t n)
 {
     if(op==Q9D_MILLIS) return ++tick;
     if(op==Q9D_CONNECTED) return connected;
+    if(op==Q9D_RECONNECT) return reconnect(a);
+    if(op==Q9D_CONTROL && n==sizeof(struct q9_wifi_scan)) { survey_starts++;return survey_result; }
+    if(op==Q9D_STATUS && n==sizeof(struct q9_wifi_scan)) {
+        survey_pages++;
+        ((struct q9_wifi_scan *)a)->count=1;
+        return 0;
+    }
+    if(op==Q9D_WRITE && deaf) return 0;
     if(op==Q9D_NET_MTU) return 480;
     if(op==Q9D_NET_RX_BURST) return 1;
     if(op==Q9D_STATUS && n==6) { memcpy((void *)a,(uint8_t[]){2,0,0,0,0,1},6);return 0; }
@@ -76,6 +99,31 @@ static void wifi_rights(void)
     assert(!io(3,Q9R_CLOSE,NULL));
     puts("PASS native Wi-Fi firmware and profile codes are superuser only");
 }
+static void survey_path(void)
+{
+    struct q9_wifi_scan page={0};
+    assert(!io(3,Q9R_OPEN,NULL) && !io(4,Q9R_OPEN,NULL));
+    assert(control(3,Q9R_SETSTAT,Q9_SS_WIFI_SCAN,&page,sizeof page-1)==-Q9_ERR_PARAM);
+    assert(control(3,Q9R_STATUS,Q9_SS_WIFI_SCAN,&page,sizeof page)==-Q9_ERR_NOTRDY && !survey_pages);
+    survey_result=-Q9_ERR_EAGAIN;
+    assert(control(3,Q9R_SETSTAT,Q9_SS_WIFI_SCAN,&page,sizeof page)==-Q9_ERR_EAGAIN);
+    /* One survey at a time, and no join in the middle of it. */
+    assert(control(4,Q9R_SETSTAT,Q9_SS_WIFI_SCAN,&page,sizeof page)==-Q9_ERR_EVBUSY && survey_starts==1);
+    uint8_t record[Q9_PROFILE_SIZE]={0};
+    assert(control(4,Q9R_SETSTAT,Q9_SS_WIFI_PROFILE,record,sizeof record)==-Q9_ERR_EVBUSY);
+    survey_result=0;
+    assert(!control(3,Q9R_SETSTAT,Q9_SS_WIFI_SCAN,&page,sizeof page));
+    assert(!control(3,Q9R_STATUS,Q9_SS_WIFI_SCAN,&page,sizeof page) && page.count==1 && survey_pages==1);
+    assert(!io(3,Q9R_CLOSE,NULL));
+    const int codes[][2]={{-Q9_ERR_EVBUSY,-Q9_ERR_EVBUSY},{-Q9_ERR_NOTRDY,-Q9_ERR_NOTRDY},{-1,-Q9_WIFI_SCAN_FAILED}};
+    for(unsigned i=0;i<sizeof codes/sizeof *codes;i++) {
+        survey_result=codes[i][0];
+        assert(control(4,Q9R_SETSTAT,Q9_SS_WIFI_SCAN,&page,sizeof page)==codes[i][1]);
+        assert(control(4,Q9R_STATUS,Q9_SS_WIFI_SCAN,&page,sizeof page)==-Q9_ERR_NOTRDY);
+    }
+    assert(!io(4,Q9R_CLOSE,NULL));
+    puts("PASS native Wi-Fi survey ownership, sizes and error codes");
+}
 static unsigned resolve(void *ctx,unsigned path)
 {
     (void)ctx;
@@ -123,6 +171,40 @@ static void sockets(void)
     assert(!io(1,Q9R_CLOSE,NULL));
     puts("PASS native socket connect, poll, binary echo, listener ownership, datagram size and path reuse");
 }
+static void run_for(uint32_t ms)
+{
+    for(uint32_t end=tick+ms;(int32_t)(end-tick)>0;tick+=20)
+        assert(!q9a_driver_dispatch(NULL,Q9D_POLL,0,0));
+}
+static int ask_gateway(void)
+{
+    struct q9_net_job j={.op=Q9_GATEWAY};
+    if(io(0,Q9R_WRITE,&j)!=sizeof j) return -1;
+    run_for(10000);
+    return io(0,Q9R_READ,&j)==sizeof j && j.owner==Q9_PING_DONE?0:-1;
+}
+static void link_care(void)
+{
+    assert(!io(0,Q9R_OPEN,NULL));
+    /* No radio: the attempts become rarer, but they never stop. */
+    run_for(300000);
+    assert(reconnects>=8 && reconnects<=20 && !forced);
+    steps=5;
+    run_for(40000);
+    assert(connected && !steps && !ask_gateway());
+    puts("PASS native netip returns after a lost link without a command");
+
+    /* The gateway checks stay invisible to a user and to a healthy link. */
+    reconnects=0;
+    for(unsigned i=0;i<40;i++) { run_for(3700);assert(!ask_gateway()); }
+    assert(!reconnects && !forced);
+
+    /* Associated, yet nothing gets through any more. */
+    deaf=1;steps=5;
+    run_for(200000);
+    assert(forced==1 && connected && !steps && !ask_gateway());
+    puts("PASS native netip replaces a link whose gateway fell silent");
+}
 int main(void)
 {
     struct q9_local_manager_config config={Q9_LOCAL_MANAGER_ABI,{NULL,radio},NULL,resolve};
@@ -146,7 +228,15 @@ int main(void)
     for(int k=0;k<10;k++) assert(!q9a_driver_dispatch(NULL,Q9D_POLL,0,0));
     sockets();
     wifi_rights();
+    survey_path();
+    assert(!io(0,Q9R_OPEN,NULL));
+    j=(struct q9_net_job){.op=Q9_ECHO_HOST,.address=server,.length=1};
+    assert(io(0,Q9R_WRITE,&j)==sizeof j);
+    for(int k=0;k<10;k++) assert(!q9a_driver_dispatch(NULL,Q9D_POLL,0,0));
+    assert(io(0,Q9R_READ,&j)==sizeof j && j.owner==Q9_PING_DONE && j.length==1 && j.bytes[0]==64);
+    assert(!io(0,Q9R_CLOSE,NULL));
     connected=0;
     assert(io(1,Q9R_WRITE,&j)==-Q9_ERR_NOTRDY);
     puts("PASS native netip DHCP, repeated ping, stats, isolation, abandoned query and link down");
+    link_care();
 }

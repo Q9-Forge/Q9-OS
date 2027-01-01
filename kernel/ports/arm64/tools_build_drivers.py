@@ -62,6 +62,8 @@ groups={
  'sndpi':[repo/'driver/sound/pi400/sndpi.c',common],
  'maintpi':[maintenance/'maintenance.c',maintenance/'update.c',native/'update_jump.S',repo/'kernel/core/fdt/memory.c',native/'firmware.c',common],
  'fatfm':[fat/'fatfm.c',fat/'string.c',fat/'vendor/ff.c',fat/'vendor/ffunicode.c',common],
+ # Native RBF manager: the shared disk code of manager/rbf behind the block-manager interface.
+ 'rbf':[repo/'manager/rbf/rbf_native/rbffm.c',repo/'manager/rbf/common/rbf_format.c',common],
  'sdpi':[repo/'driver/block/sd/pi400/device.c',repo/'driver/block/sd/common/sdhost.c',common],
  'winman':[video.parent/'winman/winman.c',common],
  'vidpi':[video/'display.c',video/'framebuffer.c',common],
@@ -90,6 +92,8 @@ for name,sources in groups.items():
     for i,source in enumerate([here/'drivers/entry.S',*sources,folder/'name.S']):
         obj=folder/(str(i)+'.o');objects.append(str(obj))
         extra=[]
+        if name=='rbf':
+            extra=['-I'+str(repo/'kernel/paramblock'),'-Wno-unused-function']
         if name=='wifipi' and wolf_sources:
             extra=['-DQ9_HOST_WPA','-DWOLFSSL_USER_SETTINGS','-I'+str(wpa),'-I'+str(wolf),'-I'+str(here/'boot')]
             if source in wolf_sources:
@@ -100,6 +104,6 @@ for name,sources in groups.items():
     rows=subprocess.check_output(['llvm-nm','-n',str(elf)],text=True).splitlines()
     symbols={r.split()[2]:int(r.split()[0],16) for r in rows if len(r.split())==3}
     packed=bytearray(build_shared(elf.read_bytes(),symbols['q9a_module_name'],stack_size=0))
-    struct.pack_into('<HH',packed,0x12,0xd01 if name in ('fatfm','sndfm','netip','rawfm') else 0xe01,0xa000)
+    struct.pack_into('<HH',packed,0x12,0xd01 if name in ('fatfm','rbf','sndfm','netip','rawfm') else 0xe01,0xa000)
     (out/'modules'/(name+'.mod')).write_bytes(seal(packed))
     print(f'Built {name}.mod: {len(packed)} bytes, {struct.unpack_from("<I",packed,0x2c)[0]} bytes private state')

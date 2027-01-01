@@ -135,6 +135,8 @@ static void check_focus(unsigned id, unsigned expected_raster)
 }
 #include "window_commands.h"
 #include "graphics_test.h"
+/* Two bits per pixel in cells of 8x16, 12x32, 24x32, 15x22 and 24x45, and 30x45 for 4K. */
+enum { FONT_BYTES = WM_GLYPHS * (32 + 96 + 192 + 88 + 270), UHD_BYTES = WM_GLYPHS * 360 };
 static void check_native_font(unsigned columns, unsigned width, unsigned height)
 {
     assert(grid(columns) > 0 && cell_width == width && cell_height == height);
@@ -147,8 +149,8 @@ static void check_native_font(unsigned columns, unsigned width, unsigned height)
     struct wm_font_view font = font_view(0xc800 + slot);
     assert(font.width == width && font.height == height && font.format == 0x85);
     struct wm_span span = {0, 0, 1, &cell, palette, font, palette, 0, {0}};
-    assert(font.glyphs == 256);
-    for (unsigned i = 0; i < 256; ++i) {
+    assert(font.glyphs == WM_GLYPHS);
+    for (unsigned i = 0; i < WM_GLYPHS; ++i) {
         cell.glyph = i;
         assert(!blit(&span));
         for (unsigned y = 0; y < height; ++y) {
@@ -728,6 +730,7 @@ static void check_expanded_grid(void)
     puts("PASS 24 windows across six contiguous columns and focus query");
 }
 
+#include "ansi_test.h"
 static void widescreen_test(void)
 {
     static uint32_t wide[1080][1928];
@@ -746,8 +749,10 @@ static void widescreen_test(void)
     assert(display_cell_pixels());
     assert(font_view(0).version == lookup(0xc805)->version);
     check_native_font(80, 24, 45);
+    extended_ink();
     assert(font_view(0).version == lookup(0xc805)->version);
     check_native_font(0, 15, 22);
+    extended_ink();
     assert(font_view(0).version == lookup(0xc804)->version);
     puts("PASS 1080p grid and native-resolution console glyphs");
 }
@@ -771,6 +776,7 @@ static void uhd_text_test(void)
     assert(display_cell_pixels());
     assert(font_view(0).version == lookup(0xc806)->version);
     check_native_font(0, 30, 45);
+    extended_ink();
     puts("PASS 4K smoothing and native 30 × 45 shell and title glyphs");
 }
 
@@ -805,7 +811,7 @@ int main(int argc, char **argv)
             assert(windows[id].font == (200 + i) << 8);
         }
     }
-    assert(gp_used == 4 * 173568 + 92160);
+    assert(gp_used == 4 * FONT_BYTES + UHD_BYTES);
     screen_mode(40);
     for (unsigned id = 0; id < 4; ++id)
         assert(font_view(windows[id].font).version == lookup(((200 + id) << 8) + 3)->version);
@@ -818,7 +824,7 @@ int main(int argc, char **argv)
             kill_buffer((200 + id) << 8);
         }
     }
-    assert(gp_used == 173568 + 92160);
+    assert(gp_used == FONT_BYTES + UHD_BYTES);
     screen_mode(80);
     for (unsigned id = 1; id < WM_COUNT; ++id)
         windows[id].hidden = 1; /* Restore the single-shell startup layout. */
@@ -854,7 +860,7 @@ int main(int argc, char **argv)
     send(1, legacy + 1023, 1);
     assert(!pixels[0][offset_x] && pixels[0][offset_x + 11] == 0xffffff);
     SEND(0, "\033\052\011\000");
-    assert(!lookup(0x901) && gp_used == 173568 + 92160);
+    assert(!lookup(0x901) && gp_used == FONT_BYTES + UHD_BYTES);
     SEND(0, "\033\072\000\000\014");
     SEND(1, "\033\072\000\000");
     SEND(1, "\033\053\011\001\005\000\010\000\010\000\003\033\015\000");
@@ -864,7 +870,11 @@ int main(int argc, char **argv)
     for (unsigned i=0;i<sizeof sample;i++)
         sample[i]='A'+i%26;
     compare_writes(sample, 79, 1);
+    compare_writes(sample, 80, 1); /* The cursor waits on the full line. */
+    SEND(0, "\005\045\000");
     compare_writes(sample, 80, 2);
+    SEND(0, "\005\045\001");
+    ansi_test();
     for (unsigned i=0;i<sizeof sample;i+=64) {
         sample[i+62]=13;
         sample[i+63]=10;
@@ -958,7 +968,7 @@ int main(int argc, char **argv)
     check_size(40, 24);
     assert(cell_width == 24 && offset_x == 32);
     SEND(2, "\014\002G7Z");
-    assert(shadow[22][39].glyph == 'Z');
+    assert(shadow[23][39].glyph == 'Z'); /* The last cell does not scroll. */
     hot(10);
     check_size(62, 22);
     SEND(1, "\033\040\002\000\000\120\030\007\000\001");

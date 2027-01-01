@@ -5,7 +5,7 @@
 //               three layers (plain, Shift, AltGr). setkey sends it to the primary console
 //               with Q$SetStt code Q9A_SS_KEYMAP; keyboard drivers translate with it.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.20
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-29| 0.10| Initial version                                                          | cla
+// 26-12-30| 0.20| Latin-1 letters and the euro sign, sent as UTF-8                         | cla
 //---------+-----+--------------------------------------------------------------------------+------
 #ifndef Q9_KEYMAP_H
 #define Q9_KEYMAP_H
@@ -39,6 +40,11 @@
 #define Q9_HID_MINUS        45U         // first punctuation key after Space
 #define Q9_HID_SLASH        56U         // last punctuation key before Caps Lock
 #define Q9_HID_ISO_BACKSLASH 100U       // extra key next to the left Shift on ISO keyboards
+
+// Character values: below 0x80 ASCII, from 0xA0 Latin-1 (ISO 8859-1). Keyboard drivers send every
+// character as UTF-8. The euro sign has no Latin-1 code and takes the one of Windows-1252.
+#define Q9_KEYMAP_LATIN     0xA0U       // first Latin-1 character
+#define Q9_KEYMAP_EURO      0x80U       // U+20AC
 
 //-------------------------------------------------------------------------------------------------
 // Layout record. The file in /dd/SYS/KEYMAPS and the Q$SetStt buffer use the same bytes, so
