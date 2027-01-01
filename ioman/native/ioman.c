@@ -21,6 +21,12 @@ void *memset(void *destination, int value, size_t count)
 struct path_name { uint32_t references,length;char text[]; };
 struct remote_device;
 struct state;
+struct native_device {
+    struct native_device *next;
+    struct q9a_module_view module;
+    struct q9a_native_allocation storage;
+    unsigned failed,type;
+};
 struct console_binding {
     struct q9a_module_view descriptor,manager,driver;
     struct q9a_file_ops ops;
@@ -51,6 +57,7 @@ struct process_paths {
 /* One attached remote drive (RFM or DHF descriptor). Its manager and transport keep their state
    in the kernel blocks of the same index; backend paths 0..31 are numbered per drive. */
 struct remote_device {
+    struct remote_device *next_local;
     struct state *owner;
     Q9IOMAN_BackendOps backend;
     struct q9a_rfm_ops ops;
@@ -90,13 +97,13 @@ struct state {
     struct console_device consoles[CONSOLES];
     unsigned int console_count,next_handle;
     Q9_AliasList *path_aliases;
+    struct remote_device *locals;
     unsigned int remote_count;
     struct remote_device remotes[Q9A_REMOTE_DEVICES];
     /* Further device names of an attached drive: a descriptor with the same manager, driver
        and port names the same hardware, so it shares the drive instead of a second attachment. */
     struct { char name[33]; struct remote_device *device; } aliases[Q9A_REMOTE_DEVICES];
-    struct {struct q9a_module_view module;struct q9a_native_allocation storage;unsigned failed,type;} native[12];
-    unsigned native_count;
+    struct native_device *native;
 };
 _Static_assert(sizeof(struct state) <= Q9A_IO_STATE_SIZE, "IOMan state capacity");
 static Q9IOMAN_Status status(struct state *s, int n)

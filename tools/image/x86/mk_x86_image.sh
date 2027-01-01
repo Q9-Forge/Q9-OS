@@ -119,7 +119,7 @@ if [ "${Q9X_USB_BOOT:-0}" = 1 ]; then
     CC="$cc" LD="$ld" Q9X_PIC_ENTRY="$here/winman.S" sh "$here/build_module.sh" \
         "$repo/driver/video/winman" winman "$outdir/winman" "$modfix"
     CC="$cc" LD="$ld" Q9X_PIC_ENTRY="$here/direct_driver.S" \
-        Q9X_EXTRA_SOURCES="driver/usb/xhci/xhci.c driver/usb/host/bus.c driver/usb/host/hid.c" \
+        Q9X_EXTRA_SOURCES="driver/usb/xhci/xhci.c driver/usb/host/bus.c driver/input/hid.c driver/usb/pc_x86/uhci.c driver/bluetooth/usb_hci.c driver/bluetooth/usb_host.c driver/bluetooth/usb_register.c kernel/core/q9k_string.c" \
         sh "$here/build_module.sh" "$repo/driver/usb/pc_x86" usbpc "$outdir/usbpc" "$modfix"
     CC="$cc" LD="$ld" sh "$repo/driver/scf/pc_x86/build.sh" "$outdir/scpc" "$modfix"
 else

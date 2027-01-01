@@ -9,6 +9,9 @@
 #include "dwc2_compat.h"
 #if CFG_TUH_ENABLED
 #include "host.h"
+#ifdef Q9_USB_BLUETOOTH
+#include "bluetooth.h"
+#endif
 static int host;
 int q9_pi_usb_host(void) { return host; }
 #endif
@@ -212,7 +215,16 @@ int64_t q9a_driver_dispatch(void *data,uint64_t operation,uintptr_t a,uintptr_t 
         case Q9D_READ: return q9_pi_host_key();
         case Q9D_MOUSE: return q9_pi_host_mouse();
         case Q9D_CONNECTED: return 0;
-        case Q9D_STOP: q9_pi_host_stop(); initialized = 0; return 0;
+#ifdef Q9_USB_BLUETOOTH
+        case Q9D_BT_USB_TRANSPORT: return q9_pi_bt_usb_control(a, b);
+#endif
+        case Q9D_STOP:
+            q9_pi_host_stop();
+#ifdef Q9_USB_BLUETOOTH
+            q9_pi_bt_usb_stopped();
+#endif
+            initialized = 0;
+            return 0;
         default: return -1;
         }
     }

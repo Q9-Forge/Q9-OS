@@ -81,24 +81,27 @@ static int attach_local(struct state *s,const char *name,
                          struct q9a_module_view *manager)
 {
     struct q9a_io_dependencies *deps=&s->deps;
-    struct remote_device *r=0;
-    for(unsigned d=0;d<s->remote_count;++d) {
-        struct remote_device *other=&s->remotes[d];
-        if(!other->attached) { if(!r) r=other; continue; }
-        if(other->partition!=config->partition || !same_text(other->driver,config->driver)) continue;
+    for(struct remote_device *other=s->locals;other;other=other->next_local) {
+        if(other->partition!=config->partition ||
+           !same_text(other->driver,config->driver)) continue;
         if(other->mode!=config->mode || !same_text(other->manager,config->manager)) return -1;
         return register_alias(s,other,name);
     }
-    if(!r || !deps->instantiate ||
+    if(!deps->instantiate ||
        deps->link_module(deps->module_context,config->manager,13,manager)) return -1;
+    /* Local disks do not occupy the transport slots reserved for remote drives. */
+    struct remote_device *r=deps->allocate(sizeof(*r));
+    if(!r) return -Q9_ERR_MEMFUL;
+    *r=(struct remote_device){.owner=s,
+        .backend={.open=remote_open,.operate=remote_operate,.close=remote_close}};
     struct q9_block_manager_config start={.abi=Q9_BLOCK_MANAGER_ABI,
         .partition=config->partition,.mode=config->mode};
     unsigned i=0;
     do { start.device[i]=name[i]; } while(name[i++]);
-    if(native_module(s,config->driver,14,0,1,&start.block)) return -1;
+    if(native_module(s,config->driver,14,0,1,&start.block)) goto fail;
     /* Reserve the name before START so success needs no fallible operations. */
     memcpy(r->name,start.device,sizeof(r->name));
-    if(q9ioman_register_backend(&s->manager,r->name,&r->backend,r)) return -1;
+    if(q9ioman_register_backend(&s->manager,r->name,&r->backend,r)) goto fail;
     struct q9a_native_allocation storage={0};
     struct q9_local_manager_config local={Q9_LOCAL_MANAGER_ABI,start.block,r,local_resolve};
     int volume=config->partition!=0;
@@ -107,7 +110,7 @@ static int attach_local(struct state *s,const char *name,
                        volume?sizeof(start):sizeof(local))) {
         q9ioman_unregister_backend(&s->manager,r->name);
         if(storage.allocation) deps->release(storage.allocation,storage.size);
-        return -1;
+        goto fail;
     }
     if(volume) r->block=start.block;
     r->fileman=storage;
@@ -119,7 +122,12 @@ static int attach_local(struct state *s,const char *name,
     r->partition=config->partition;
     r->mode=config->mode;
     r->attached=1;
+    r->next_local=s->locals;
+    s->locals=r;
     return 0;
+fail:
+    deps->release(r,sizeof(*r));
+    return -1;
 }
 static int attach_device(struct state *s, const char *pathname)
 {
