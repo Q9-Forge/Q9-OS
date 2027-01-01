@@ -82,8 +82,8 @@ static struct q9a_canvas_mouse canvas_mouse(unsigned id)
     unsigned y = mouse.y - b.y - (b.h - vh) / 2;
     if (x < vw && y < vh) {
         m.inside = 1;
-        m.x = x*WM_WIDTH/vw;
-        m.y = y*WM_HEIGHT/vh;
+        m.x = x*surface_width(&surfaces[id])/vw;
+        m.y = y*surface_height(&surfaces[id])/vh;
         m.buttons = mouse.buttons;
     }
     return m;

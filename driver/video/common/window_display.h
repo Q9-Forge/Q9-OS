@@ -390,14 +390,16 @@ static uint32_t label_pixel(uint32_t fg, uint32_t bg, unsigned alpha)
 static void raster_labels(const struct wm_raster *s, unsigned vx, unsigned vy, unsigned vw, unsigned vh,
                           struct wm_clip clip)
 {
+    unsigned source_width = s->source_width ? s->source_width : WM_WIDTH;
+    unsigned source_height = s->source_height ? s->source_height : WM_HEIGHT;
     struct wm_font_view font = s->label_font;
     unsigned fw = font.bytes ? font.width : 8, fh = font.bytes ? font.height : 8;
     for (unsigned i = 0; i < s->label_count; ++i) {
         struct wm_label label = s->labels[i];
-        unsigned x0 = vx + (label.x * vw + WM_WIDTH - 1) / WM_WIDTH;
-        unsigned x1 = vx + ((label.x + WM_LABEL_WIDTH) * vw + WM_WIDTH - 1) / WM_WIDTH;
-        unsigned y0 = vy + (label.y * vh + WM_HEIGHT - 1) / WM_HEIGHT;
-        unsigned y1 = vy + ((label.y + WM_LABEL_HEIGHT) * vh + WM_HEIGHT - 1) / WM_HEIGHT;
+        unsigned x0 = vx + (label.x * vw + source_width - 1) / source_width;
+        unsigned x1 = vx + ((label.x + WM_LABEL_WIDTH) * vw + source_width - 1) / source_width;
+        unsigned y0 = vy + (label.y * vh + source_height - 1) / source_height;
+        unsigned y1 = vy + ((label.y + WM_LABEL_HEIGHT) * vh + source_height - 1) / source_height;
         unsigned left = x0 > clip.x ? x0 : clip.x, right = x1 < clip.x + clip.w ? x1 : clip.x + clip.w;
         unsigned top = y0 > clip.y ? y0 : clip.y, bottom = y1 < clip.y + clip.h ? y1 : clip.y + clip.h;
         if (left >= right || top >= bottom) continue;
@@ -437,7 +439,7 @@ static void raster_labels(const struct wm_raster *s, unsigned vx, unsigned vy, u
     }
 }
 
-/* Scale 320x200 to the largest centered 4:3 viewport. Only draw the
+/* Scale the indexed canvas to the largest centered 4:3 viewport. Only draw the
  * unobscured part of one cell row, using the pitch supplied by firmware. */
 static int raster_cells_span(const struct wm_raster *s)
 {
@@ -445,6 +447,8 @@ static int raster_cells_span(const struct wm_raster *s)
         s->w > grid_cols - s->x || s->h > grid_rows - s->y || s->row >= s->h || s->left >= s->w ||
         s->count > s->w - s->left || s->trim_right >= cell_width || s->trim_bottom >= cell_height)
         return -1;
+    unsigned source_width = s->source_width ? s->source_width : WM_WIDTH;
+    unsigned source_height = s->source_height ? s->source_height : WM_HEIGHT;
     unsigned bw = s->w * cell_width - s->trim_right, bh = s->h * cell_height - s->trim_bottom;
     unsigned vw, vh;
     wm_fit_canvas(bw, bh, &vw, &vh);
@@ -467,11 +471,11 @@ static int raster_cells_span(const struct wm_raster *s)
         if (c.y + c.h < origin_y + bottom) bottom = c.y + c.h - origin_y;
     }
     /* Partial updates leave the letterbox untouched. */
-    if (s->x0 || s->y0 || s->x1 != WM_WIDTH || s->y1 != WM_HEIGHT) {
-        unsigned l = ox + (s->x0 * vw + WM_WIDTH - 1) / WM_WIDTH;
-        unsigned r = ox + (s->x1 * vw + WM_WIDTH - 1) / WM_WIDTH;
-        unsigned t = oy + (s->y0 * vh + WM_HEIGHT - 1) / WM_HEIGHT;
-        unsigned b = oy + (s->y1 * vh + WM_HEIGHT - 1) / WM_HEIGHT;
+    if (s->x0 || s->y0 || s->x1 != source_width || s->y1 != source_height) {
+        unsigned l = ox + (s->x0 * vw + source_width - 1) / source_width;
+        unsigned r = ox + (s->x1 * vw + source_width - 1) / source_width;
+        unsigned t = oy + (s->y0 * vh + source_height - 1) / source_height;
+        unsigned b = oy + (s->y1 * vh + source_height - 1) / source_height;
         if (first < l)
             first = l;
         if (end > r)
@@ -493,9 +497,9 @@ static int raster_cells_span(const struct wm_raster *s)
      * sample the same columns as a whole frame, even when shrinking. */
     unsigned left = first < ox ? ox : first;
     unsigned right = end > ox + vw ? ox + vw : end;
-    unsigned column = (left - ox) * WM_WIDTH;
+    unsigned column = (left - ox) * source_width;
     unsigned src0 = column / vw, phase0 = column % vw;
-    unsigned step = WM_WIDTH / vw, remainder = WM_WIDTH % vw;
+    unsigned step = source_width / vw, remainder = source_width % vw;
     for (unsigned y = top; y < bottom; ++y) {
         volatile uint32_t *dst = screen.pixels + (offset_y + origin_y + y) * screen.pitch +
                                  offset_x + origin_x;
@@ -504,7 +508,7 @@ static int raster_cells_span(const struct wm_raster *s)
                 dst[x] = 0;
             continue;
         }
-        const uint8_t *src = s->pixels + ((y - oy) * WM_HEIGHT / vh) * WM_WIDTH;
+        const uint8_t *src = s->pixels + ((y - oy) * source_height / vh) * source_width;
         for (unsigned x = first; x < left; ++x) dst[x] = 0;
         unsigned sx = src0, phase = phase0;
         for (unsigned x = left; x < right; ++x) {
