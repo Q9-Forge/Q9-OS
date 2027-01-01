@@ -57,6 +57,18 @@ struct wm_span {
     unsigned cursor; /* zero for underline, otherwise 1 + font character */
     struct wm_clip clip;
 };
+/* A desktop image is borrowed synchronously and clipped to exposed pixels. */
+struct wm_image_span {
+    struct wm_span text;
+    const uint8_t *rgb;
+    unsigned width, height;
+    struct wm_clip pane;
+};
+struct wm_backdrop {
+    const uint8_t *rgb;
+    unsigned width, height;
+    struct wm_clip clip;
+};
 enum { WM_UNDERLINE = 1, WM_CURSOR = 2, WM_BLINK = 4, WM_BOLD = 128 };
 /* The compositor resolves text blink before sending cells to the renderer.
  * On a rendered span, that bit identifies shaded frame cells. */
