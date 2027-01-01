@@ -58,7 +58,7 @@ The intended source split is:
 
 ```text
 driver/usb/
-  host/                 USB bus core and shared HID report processing
+  host/                 USB bus core and boot HID class bindings
   bcm/                  DWC2 CDC and OTG host transports
   xhci/                 standard xHCI controller implementation
   class/
@@ -75,9 +75,9 @@ Names can be adjusted to follow nearby project conventions, but the ownership bo
 
 The ARM32 Zero monitor selects DWC2 host or CDC at power-up using the USB ID pin.
 TinyUSB manages host transfers, hubs and enumeration. The adapter in `bcm/host.c`
-feeds boot reports to `host/hid.c`, shared with Pi 400 and PC xHCI input.
+feeds boot reports to `driver/input/hid.c`, shared with Pi 400 and PC xHCI input.
 
-The current Pi 400 build in `kernel/ports/arm64/tools_build_drivers.py` compiles `driver/usb/host/bus.c`, `host/hid.c`, `xhci/xhci.c`, and `pi400/keyboard.c` together into the `usbhost` driver module. The host bus currently enumerates USB2 devices/hubs and handles boot keyboards and boot mice with separate event queues; it does not expose a general interface-claim service or a mass-storage class driver.
+The current Pi 400 build in `kernel/ports/arm64/tools_build_drivers.py` compiles `driver/usb/host/bus.c`, the shared `driver/input/hid.c`, `xhci/xhci.c`, and `pi400/keyboard.c` together into the `usbhost` driver module. The host bus currently enumerates USB2 devices/hubs and handles boot keyboards and boot mice with separate event queues; an optional class client supplies Bluetooth HCI transport.
 
 The Pi 400's `/term` descriptor binds `usbhost` as console input, `vidpi` as output, `usbdev` as the maintenance transport, and `maintpi` as control. The separate `/t0` descriptor binds USB CDC for serial input and output; `/dd/startup` starts a second `q9sh` there, independently of the HDMI/keyboard shell. Its `/dd` descriptor binds `fatfm` to the SD-card driver `sdpi`. There is no USB disk descriptor or USB MSC driver yet.
 

@@ -28,7 +28,7 @@ void tuh_hid_mount_cb(uint8_t addr, uint8_t idx, const uint8_t *desc, uint16_t l
     d->handle = addr;
     d->port = idx;
     d->keyboards = protocol == HID_ITF_PROTOCOL_KEYBOARD;
-    if (!d->keyboards) q9_usb_mouse_attach(&bus);
+    if (!d->keyboards) q9_usb_mouse_attach(&bus, &d->mouse);
 }
 
 void tuh_hid_umount_cb(uint8_t addr, uint8_t idx)
@@ -51,7 +51,7 @@ void tuh_hid_report_received_cb(uint8_t addr, uint8_t idx, const uint8_t *report
 
 int q9_pi_host_start(void)
 {
-    bus.window_keys = 1;
+    bus.input.window_keys = 1;
 #ifndef Q9_USB_HOST_SPEED
 #define Q9_USB_HOST_SPEED TUSB_SPEED_HIGH
 #endif
@@ -70,7 +70,7 @@ void q9_pi_host_no_repeat(int enabled)
 {
     no_repeat=enabled;
     for(unsigned i=0;i<CFG_TUH_HID;i++)
-        if(bus.devices[i].keyboards) bus.devices[i].keyboard->repeat_key=0;
+        if(bus.devices[i].keyboards) bus.devices[i].keyboard->input.repeat_key=0;
 }
 
 void q9_pi_host_poll(void)

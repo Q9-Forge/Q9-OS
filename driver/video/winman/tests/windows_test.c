@@ -13,6 +13,7 @@ static void gp_free(void *ptr, size_t size) { gp_live -= size; free(ptr); }
 #include <stdio.h>
 #include <string.h>
 #include "../../../usb/host/usb.h"
+#include "../../../../manager/bluetooth/hog_input.h"
 #include "../../../video/bcm/framebuffer.h"
 #include "../../../video/winman/winman.c"
 static struct q9_framebuffer screen;
@@ -231,9 +232,9 @@ static void check_native_font(unsigned columns, unsigned width, unsigned height)
 }
 static void timed_move(int x, int y, unsigned buttons, uint64_t ms)
 {
-    keyboard.motion[keyboard.motion_in] = (UINT64_C(1) << 32) | buttons |
+    keyboard.input.motion[keyboard.input.motion_in] = (UINT64_C(1) << 32) | buttons |
         ((unsigned)(uint8_t)x << 8) | ((unsigned)(uint8_t)y << 16);
-    keyboard.motion_in = (keyboard.motion_in + 1) % 32;
+    keyboard.input.motion_in = (keyboard.input.motion_in + 1) % 32;
     poll_mouse(ms);
 }
 static void move_mouse(int x, int y, unsigned buttons)
@@ -552,8 +553,8 @@ static void pointer_test(void)
     assert(mouse.x == 959 && mouse.y == 767);
     SEND(1, "\033\052\314\001");
     assert(!overlay.width);
-    keyboard.motion[keyboard.motion_in]=0;
-    keyboard.motion_in=(keyboard.motion_in+1)%32;
+    keyboard.input.motion[keyboard.input.motion_in]=0;
+    keyboard.input.motion_in=(keyboard.input.motion_in+1)%32;
     poll_mouse(0);
     assert(!mouse.connected && !mouse.window);
     puts("PASS cursor selection, focus, title drag, clipping, text and graphics restoration");
@@ -602,6 +603,24 @@ static void check_defaults(void)
 static void tick(uint32_t ms)
 {
     assert(!q9a_driver_dispatch(0, Q9D_POLL, 0, ms));
+}
+static void bluetooth_input_test(void)
+{
+    struct q9_hog_peer peer = {0};
+    const uint8_t enter[8] = {0, 0, 40};
+    const uint8_t motion[] = {0, 5, 3};
+    assert(!q9_hog_open(&peer, &keyboard.input, 1, 20, 21));
+    tick(1);
+    unsigned x = mouse.x, y = mouse.y;
+    assert(q9_hog_notify(&peer, 1, 20, enter, sizeof(enter), 1) == 1);
+    assert(q9_hog_notify(&peer, 1, 21, motion, sizeof(motion), 1) == 1);
+    tick(0);
+    assert(q9a_driver_dispatch(0, Q9D_READ, 0, 0) == '\r');
+    assert(mouse.x > x && mouse.y > y);
+    q9_hog_close(&peer, 1);
+    tick(3);
+    assert(!mouse.connected);
+    puts("PASS simulated Bluetooth keyboard and mouse reach the WinMan console");
 }
 static void blink_test(void)
 {
@@ -780,9 +799,10 @@ int main(int argc, char **argv)
     memset(pixels, 0x5a, sizeof pixels);
     q9_fb_init(&screen, &pixels[0][0], 1024, 768, 1032, 768, 0, 0);
     struct q9a_console_devices dev = {.allocate = gp_alloc, .release = gp_free, .input = {0, input}, .output = {0, display}};
-    keyboard.window_keys = 1;
+    keyboard.input.window_keys = 1;
     assert(!q9a_driver_dispatch(0, Q9D_START, (uintptr_t)&dev, sizeof dev));
     check_size(80, 24);
+    bluetooth_input_test();
     check_scaled_spans();
     blink_test();
     assert(argc > 4);

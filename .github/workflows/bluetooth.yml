@@ -1,0 +1,68 @@
+name: Native Bluetooth
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pairing:
+    name: Bluetooth pairing and reconnect (QEMU)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: Q9-Forge/Q9-Tools
+          ref: 086e51423ba5b79d4aa19d9aaa62ee6a9bd24761
+          path: build/ci-deps/Q9-Tools
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: hathach/tinyusb
+          ref: befe85e0e07afc0c87ca78598821c461d4229bc5
+          path: build/ci-deps/tinyusb
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: apache/mynewt-nimble
+          ref: da7e3256da3ba80b232df880f40d8359311cc62e
+          path: build/ci-deps/nimble
+          persist-credentials: false
+      - name: Install build and emulator dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential clang lld llvm \
+            gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm qemu-system-x86
+      - name: Check shared Bluetooth and USB input
+        env:
+          Q9_NIMBLE_ROOT: ${{ github.workspace }}/build/ci-deps/nimble
+        run: |
+          python3 manager/bluetooth/tests/test_hog_input.py
+          python3 manager/bluetooth/tests/test_nimble_native.py "$Q9_NIMBLE_ROOT"
+          python3 driver/usb/tests/usb_host_test.py
+      - name: Test pairing and persistent reconnect on Pi Zero
+        env:
+          Q9_TOOLS_ROOT: ${{ github.workspace }}/build/ci-deps/Q9-Tools
+          Q9_TINYUSB_ROOT: ${{ github.workspace }}/build/ci-deps/tinyusb
+          Q9_NIMBLE_ROOT: ${{ github.workspace }}/build/ci-deps/nimble
+          Q9_ARM32_OUT: build/bt-ci-arm32
+          Q9_DD_SUBDIR: ZERO
+        run: |
+          sh kernel/ports/arm32/build.sh
+          python3 manager/bluetooth/tests/test_bond_disk.py kernel/ports/arm32/build/bt-ci-arm32
+      - name: Test startup and worker reopen on x86-64
+        env:
+          Q9_TOOLS_ROOT: ${{ github.workspace }}/build/ci-deps/Q9-Tools
+          Q9_X64_DISK: 1
+          Q9_X64_TEST_BT: classic
+        run: |
+          sh kernel/ports/x86_64/build.sh build/bt-ci-x64
+          python3 manager/bluetooth/tests/test_ioman_qemu.py build/bt-ci-x64 --usb-keyboard

@@ -4,15 +4,30 @@
 #include "q9driver.h"
 #include "../xhci/xhci.h"
 #include "../xhci/dma_pool.h"
+#include "../../bluetooth/usb_register.h"
+#include "../../bluetooth/usb_port.h"
+#include "../../bluetooth/usb_proxy.h"
+#include "uhci.h"
 
 static struct q9_xhci hc;
 static struct q9_usb_bus bus;
+static struct q9_bt_usb_registration bluetooth;
+static struct q9_bt_usb_port bluetooth_port;
+static struct q9_hid_keyboard bluetooth_keys;
+static struct q9_hid_mouse bluetooth_mouse;
+static unsigned bluetooth_mouse_attached;
 static uintptr_t mmio;
-static unsigned ready;
+static unsigned ready, using_uhci;
 static uint32_t cycles_ms;
 static uint64_t epoch;
 
 #include "pc_clock.h"
+
+static void release_mouse(void)
+{
+    if (bluetooth_mouse_attached) q9_hid_mouse_detach(&bus.input, &bluetooth_mouse);
+    bluetooth_mouse_attached = 0;
+}
 
 static uint32_t millis(void *ctx)
 {
@@ -82,12 +97,37 @@ static uint32_t find_controller(void)
     }
     return UINT32_MAX;
 }
+static int start_bus(const struct q9_usb_controller *controller)
+{
+    if (q9_usb_init(&bus, controller)) return -1;
+    /* Bind using the live addresses within the relocated private image. */
+    volatile struct q9_bt_usb_hci_sink binding;
+    binding.context = &bluetooth_port;
+    binding.event = q9_bt_usb_port_event;
+    binding.acl = q9_bt_usb_port_acl;
+    const struct q9_bt_usb_hci_sink sink = binding;
+    if (q9_bt_usb_register(&bluetooth, &bus, &sink)) return -1;
+    bus.input.window_keys = 1;
+    return 0;
+}
+
 static int start(void)
 {
     uint32_t saved = pci_port_read(0xcf8);
     unsigned a = find_controller();
     pci_select(saved);
-    if (a == UINT32_MAX || pc_calibrate(&epoch, &cycles_ms)) return -1;
+    if (pc_calibrate(&epoch, &cycles_ms)) return -1;
+    struct q9_usb_controller controller;
+    if (a == UINT32_MAX) {
+        if (q9_pc_uhci_start(&controller, millis, delay)) return -1;
+        using_uhci = 1;
+        if (start_bus(&controller)) {
+            if (!q9_pc_uhci_stop()) using_uhci = 0;
+            return -1;
+        }
+        ready = 1;
+        return 0;
+    }
     uint32_t cmd = pci_config(a+4);
     if ((cmd & 6) != 6) {
         pci_select(0x80000000U | (a+4));
@@ -105,10 +145,11 @@ static int start(void)
     ops.dma_sync = sync_dma;
     ops.millis = millis;
     ops.delay = delay;
-    struct q9_usb_controller controller;
     if (q9_xhci_init(&hc, &ops, &controller)) return -1;
-    if (q9_usb_init(&bus, &controller)) return -1;
-    bus.window_keys = 1;
+    if (start_bus(&controller)) {
+        (void)q9_xhci_shutdown(&hc);
+        return -1;
+    }
     /* Panther Point routes USB2 companions through EHCI at BIOS boot.
      * Only claim switchable ports after xHCI ownership has transferred. */
     if (pci_config(a) == 0x1e318086) {
@@ -127,12 +168,56 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
     (void)data;
     if (op == Q9D_START) return ready ? 0 : start();
     if (op == Q9D_STOP) {
+        release_mouse();
+        (void)q9_bt_usb_port_control(&bluetooth_port, NULL, Q9_BT_USB_UNBIND, 0);
+        if (ready) q9_usb_shutdown(&bus);
         ready = 0;
+        if (using_uhci) {
+            int result = q9_pc_uhci_stop();
+            if (!result) using_uhci = 0;
+            return result;
+        }
         return hc.started ? q9_xhci_shutdown(&hc) : 0;
     }
     if (!ready) return -1;
     switch (op) {
-    case Q9D_POLL: q9_usb_poll(&bus); return millis(0);
+    case Q9D_BT_USB_TRANSPORT:
+        if (a == Q9_BT_USB_MOUSE) {
+            if (!bluetooth_port.client.event || !b) return -1;
+            if (!bluetooth_mouse_attached) {
+                q9_hid_mouse_attach(&bus.input, &bluetooth_mouse);
+                bluetooth_mouse_attached = 1;
+            }
+            const uint8_t *report = (const void *)b;
+            q9_hid_mouse_report(&bus.input, &bluetooth_mouse, report[0], report[1], report[2], report[3]);
+            return 0;
+        }
+        if (a == Q9_BT_USB_RELEASE_MOUSE || a == Q9_BT_USB_UNBIND) release_mouse();
+        if (a == Q9_BT_USB_RELEASE_MOUSE) return 0;
+        if (a == Q9_BT_USB_KEYBOARD) {
+            if (!bluetooth_port.client.event || !b) return -1;
+            q9_hid_keyboard_report(&bus.input, &bluetooth_keys, (const uint8_t *)b, millis(0));
+            return 0;
+        }
+        if (a == Q9_BT_USB_RELEASE_KEYS || a == Q9_BT_USB_UNBIND)
+            bluetooth_keys = (struct q9_hid_keyboard){0};
+        if (a == Q9_BT_USB_RELEASE_KEYS) return 0;
+        if (a == Q9_BT_USB_ACTIVATE_PROXY) {
+            if (!bluetooth_port.client.event || bus.polling) return -1;
+            if (bluetooth.ready) return 0;
+            for (unsigned i = 0; i < Q9_USB_DEVICES; ++i) {
+                int result = q9_bt_usb_request_hci(&bus.hc, &bus.devices[i]);
+                if (result) return result;
+            }
+            return 0;
+        }
+        return q9_bt_usb_port_control(&bluetooth_port, bluetooth.ready ? &bluetooth.transport : NULL, a, b);
+    case Q9D_POLL: {
+        q9_usb_poll(&bus);
+        uint32_t now = millis(0);
+        q9_hid_keyboard_repeat(&bus.input, &bluetooth_keys, now);
+        return now;
+    }
     case Q9D_READ: return q9_usb_getchar(&bus);
     case Q9D_MOUSE: return q9_usb_mouse_event(&bus);
     case Q9D_KEYMAP_SET: return q9_usb_keymap_set(&bus, (const struct q9_keymap *)a, (size_t)b);

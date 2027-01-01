@@ -23,8 +23,12 @@ static void remove_device(struct q9_usb_bus *s,unsigned int index)
   d->mouse.endpoint=0;
   q9_usb_mouse_detach(s,&d->mouse);
  }
+ if(d->claimed && d->active==1) s->client.stop(s->client.context,d->handle);
  if(s->hc.close(s->hc.ctx,d->handle)) { d->active=2;s->errors++; }
- else zero(d,sizeof(*d));
+ else {
+  if(d->claimed) s->client.release(s->client.context,d->handle);
+  zero(d,sizeof(*d));
+ }
 }
 static int configure(struct q9_usb_bus *s,struct q9_usb_device *d,const uint8_t *c,unsigned int length,int hub)
 {
@@ -59,9 +63,7 @@ static int configure(struct q9_usb_bus *s,struct q9_usb_device *d,const uint8_t 
   }
   offset+=n;
  }
- /* Keep unclaimed devices addressed so scans see the same port occupant,
-  * but do not enable storage or other functions this host cannot service. */
- if(!hub && !d->keyboards && !mouse.endpoint) return 0;
+ if(!hub && !d->keyboards && !mouse.endpoint && !d->claimed) return 0;
  if(request(s,d->handle,0,9,c[5],0,0,0,0)<0) return -1;
  for(unsigned int i=0;i<d->keyboards;i++) {
   struct q9_usb_keyboard *k=&d->keyboard[i];
@@ -72,7 +74,7 @@ static int configure(struct q9_usb_bus *s,struct q9_usb_device *d,const uint8_t 
  /* Rejected mouse boot protocol must not disable a composite keyboard. */
  if(mouse.endpoint && request(s,d->handle,0x21,11,0,mouse.interface,0,0,0)>=0) {
   d->mouse=mouse;
-  q9_usb_mouse_attach(s);
+  q9_usb_mouse_attach(s, &d->mouse);
  }
  return (int)hub;
 }
@@ -97,7 +99,13 @@ static int enumerate(struct q9_usb_bus *s,unsigned int parent,unsigned int port,
  if(total<9 || total>sizeof(configuration)) goto bad;
  if(request(s,d->handle,0x80,6,0x200,0,configuration,(uint16_t)total,total)<0 ||
     configuration[0]!=9 || configuration[1]!=2 || le16(configuration+2)!=total || !configuration[5]) goto bad;
+ if(s->client.probe && desc[4]!=9) {
+  int claimed=s->client.probe(s->client.context,&s->hc,d->handle,desc,configuration,total);
+  if(claimed<0) goto bad;
+  d->claimed=claimed!=0;
+ }
  int hub=configure(s,d,configuration,total,desc[4]==9);if(hub<0) goto bad;
+ if(d->claimed && s->client.ready(s->client.context,d->handle)) goto bad;
  if(hub) {
   uint8_t info[7];
   /* USB3 hubs need a different descriptor/port protocol, implemented separately. */
@@ -119,7 +127,12 @@ static void scan_ports(struct q9_usb_bus *s,unsigned int parent,unsigned int dep
  if(count>255) { s->errors++;return; }
  for(unsigned int port=1;port<=count;port++) {
   int existing=child(s,parent,port);unsigned int speed=0;int connected;
-  if(!hub) connected=s->hc.port_status(s->hc.ctx,port,&speed);
+  if(!hub) {
+   connected=s->hc.port_status(s->hc.ctx,port,&speed);
+   if(connected>=0 && existing>=0 && s->hc.port_changed && s->hc.port_changed(s->hc.ctx,port)) {
+    remove_device(s,(unsigned int)existing);existing=child(s,parent,port);
+   }
+  }
   else {
    uint8_t status[4];
    if(request(s,hub->handle,0xa3,0,0,(uint16_t)port,status,4,4)<0) continue;
@@ -157,9 +170,18 @@ int q9_usb_init(struct q9_usb_bus *s,const struct q9_usb_controller *hc)
     !hc->control || !hc->hub || !hc->endpoint || !hc->submit || !hc->complete || !hc->close || !hc->millis || !hc->delay) return -1;
  zero(s,sizeof(*s));s->hc=*hc;return 0;
 }
+int q9_usb_register_class(struct q9_usb_bus *s,const struct q9_usb_class *client)
+{
+ if(!s || !client || !client->probe || !client->ready || !client->stop || !client->release ||
+    s->client.probe || s->polling) return -1;
+ for(unsigned i=0;i<Q9_USB_DEVICES;i++) if(s->devices[i].active) return -1;
+ s->client=*client;
+ return 0;
+}
 void q9_usb_poll(struct q9_usb_bus *s)
 {
- if(s->polling) return;s->polling=1;
+ if(s->polling) return;
+ s->polling=1;
  uint32_t now=s->hc.millis(s->hc.ctx);
  if((int32_t)(now-s->next_scan)>=0) { scan_ports(s,0,0);s->next_scan=s->hc.millis(s->hc.ctx)+100; }
  for(unsigned int i=0;i<Q9_USB_DEVICES;i++) if(s->devices[i].active==1) {
@@ -187,7 +209,7 @@ void q9_usb_poll(struct q9_usb_bus *s)
     unsigned int actual=0;int n=s->hc.complete(s->hc.ctx,d->handle,k->endpoint,&actual);
     if(n) {
      k->pending=0;
-     if(n>0) q9_usb_keyboard_report(s,k,k->report,actual,now);else { s->errors++;k->repeat_key=0; }
+     if(n>0) q9_usb_keyboard_report(s,k,k->report,actual,now);else { s->errors++;k->input.repeat_key=0; }
     }
    }
    if(!k->pending) {
@@ -202,5 +224,5 @@ void q9_usb_poll(struct q9_usb_bus *s)
 void q9_usb_shutdown(struct q9_usb_bus *s)
 {
  for(unsigned int i=0;i<Q9_USB_DEVICES;i++) if(s->devices[i].active==1 && !s->devices[i].parent) remove_device(s,i);
- s->head=s->tail=0;
+ s->input.head=s->input.tail=0;
 }

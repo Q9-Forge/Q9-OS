@@ -99,12 +99,12 @@ static void keymap_test(const char *path)
  typed(&bus,&key,0,29,"Y",1);typed(&bus,&key,2,29,"y",1);typed(&bus,&key,0,30,"1",1);
  report(&bus,&key,0,57,0);report(&bus,&key,0,0,0);
  typed(&bus,&key,0,40,"\r",1);typed(&bus,&key,0,80,"\033[D",3);   /* fixed keys stay built in */
- bus.window_keys=1;
+ bus.input.window_keys=1;
  typed(&bus,&key,0x40,37,"[",1);                                     /* AltGr is no shortcut */
  report(&bus,&key,4,37,0);assert(q9_usb_getchar(&bus)==WM_80);report(&bus,&key,0,0,0);
  assert(!q9_usb_keymap_set(&bus,0,0));
  assert(!q9_usb_keymap_name(&bus,name,sizeof name) && !strcmp(name,"us"));
- bus.window_keys=0;typed(&bus,&key,0,28,"y",1);
+ bus.input.window_keys=0;typed(&bus,&key,0,28,"y",1);
  report(&bus,&key,0x40,37,0);assert(q9_usb_getchar(&bus)==27 && q9_usb_getchar(&bus)=='8');report(&bus,&key,0,0,0);
 }
 int main(int argc,char **argv) {
@@ -129,20 +129,22 @@ int main(int argc,char **argv) {
  report(&bus,&key,1,6,1000);assert(q9_usb_getchar(&bus)==3);report(&bus,&key,0,0,1001);
  report(&bus,&key,0,57,1002);report(&bus,&key,0,0,1003);report(&bus,&key,0,4,1004);assert(q9_usb_getchar(&bus)=='A');
  report(&bus,&key,0,0,1005);report(&bus,&key,2,4,1006);assert(q9_usb_getchar(&bus)=='a');report(&bus,&key,0,0,1007);
- key.locks=0;report(&bus,&key,4,4,1008);assert(q9_usb_getchar(&bus)==27 && q9_usb_getchar(&bus)=='a');report(&bus,&key,0,0,1009);
+ key.input.locks=0;report(&bus,&key,4,4,1008);assert(q9_usb_getchar(&bus)==27 && q9_usb_getchar(&bus)=='a');report(&bus,&key,0,0,1009);
  report(&bus,&key,0,4,UINT32_MAX-100);assert(q9_usb_getchar(&bus)=='a');
  q9_usb_keyboard_repeat(&bus,&key,398);assert(q9_usb_getchar(&bus)==-1);
  q9_usb_keyboard_repeat(&bus,&key,399);assert(q9_usb_getchar(&bus)=='a');
- uint8_t rollover[8]={0,0,1,1,1,1,1,1};q9_usb_keyboard_report(&bus,&key,rollover,8,400);assert(key.repeat_key==4);
- report(&bus,&key,0,0,401);assert(!key.repeat_key);
+ uint8_t rollover[8]={0,0,1,1,1,1,1,1};q9_usb_keyboard_report(&bus,&key,rollover,8,400);assert(key.input.repeat_key==4);
+ report(&bus,&key,0,0,401);assert(!key.input.repeat_key);
  uint8_t duplicate[8]={0,0,4,4,4,0,0,0};q9_usb_keyboard_report(&bus,&key,duplicate,8,402);assert(q9_usb_getchar(&bus)=='a' && q9_usb_getchar(&bus)==-1);
  q9_usb_keyboard_report(&bus,&key,duplicate,7,403);assert(bus.errors==1);
  report(&bus,&key,0,0,404);
  for(unsigned int i=0;i<300;i++) { report(&bus,&key,0,4,i);report(&bus,&key,0,0,i); }
- assert(bus.dropped==45);while(q9_usb_getchar(&bus)>=0) { }
+ assert(bus.input.dropped==45);while(q9_usb_getchar(&bus)>=0) { }
  for(unsigned int malformed=0;malformed<=8;malformed++) {
   struct fake f={.connected=1,.malformed=malformed};
-  struct q9_usb_controller hc={&f,ports,status,reset,open_dev,packet,control,hub,endpoint,submit,complete,close_dev,millis,delay};
+  struct q9_usb_controller hc={.ctx=&f,.ports=ports,.port_status=status,.port_reset=reset,
+   .open=open_dev,.ep0_packet=packet,.control=control,.hub=hub,.endpoint=endpoint,
+   .submit=submit,.complete=complete,.close=close_dev,.millis=millis,.delay=delay};
   assert(!q9_usb_init(&bus,&hc));q9_usb_poll(&bus);
   if(malformed) { assert(bus.errors && !bus.devices[0].active && f.closes==1); }
   else {

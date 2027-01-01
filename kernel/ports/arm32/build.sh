@@ -26,6 +26,10 @@ program() {
     mod=$1; shift
     build_module "$mod" 0x101 -DQ9_STATE=16384 -Wl,--defsym=state_size=16384 -I"$rt" -I../../paramblock -I../../core -fno-builtin -DQ9X_MODULE_SYNC="$sync" program_entry.S "$rt/q9rt.c" "$@"
 }
+if [ "${1:-}" = bluetooth-worker ]; then
+    program btserve ../../../cmds/btserve/btserve.c
+    exit 0
+fi
 config() {
     name=$1; shift
     "${prefix}gcc" -c -mcpu=arm1176jzf-s -marm -I"$out" -DQ9X_MODULE_SYNC="$sync" "$@" -o "$out/$name.o"
@@ -188,7 +192,8 @@ build_system() {
             set -- "$@" test_us232.c -Wl,--wrap=tuh_descriptor_get_device_local
         fi
     fi
-    set -- "$@" -DQ9_USB_OTG "$usb/host.c" "$usb/../host/hid.c"
+    set -- "$@" -DQ9_USB_OTG "$usb/host.c" "$usb/../../input/hid.c"
+    set -- "$@" -DQ9_USB_BLUETOOTH "$usb/bluetooth.c" ../../../driver/bluetooth/usb_hci.c
     for source in $(cat "$usb/sources.txt") host/usbh.c host/hub.c class/hid/hid_host.c portable/synopsys/dwc2/hcd_dwc2.c; do
         set -- "$@" "$tiny/src/$source"
     done
