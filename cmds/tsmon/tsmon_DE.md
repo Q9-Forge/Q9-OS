@@ -22,6 +22,8 @@ tsmon [-1] [gerät]
 
 Auf den 64-Bit-Systemen startet das System `tsmon` auf der Konsole von selbst, sobald es Benutzerkonten gibt. SSH-Sitzungen brauchen kein `tsmon`, der SSH-Dienst startet `login` dort selbst.
 
+Auf dem Pi 400 läuft `tsmon /t0` ab dem Start für die serielle Schnittstelle am USB-C-Anschluss. Solange es auf den 64-Bit-Systemen keine Konten gibt, öffnet `tsmon` die erste Sitzung sofort, ohne auf die Eingabetaste zu warten.
+
 ## Beispiele
 
 ```text

@@ -1,7 +1,8 @@
 # Updating SD files from running Q9
 
 Leave the USB serial shell at its prompt and disconnect the Mac terminal
-application to release the port. The Mac sender starts `ddsync` on `/t0`
+application to release the port. If the system has user accounts, log in there
+as `super` first. The Mac sender starts `ddsync` on `/t0`
 and sends the handshake. Run this from the repository root.
 
 ```sh

@@ -78,6 +78,8 @@ with tempfile.TemporaryDirectory() as folder:
             c.send('login')
             c.send('echo nested')
             c.send('ex')
+            assert b'press Enter' not in c.send('tsmon -1')
+            c.send('logout')
             passed('a system without accounts starts the shell')
 
             c.send('passwd super', rb'New password: $')
@@ -96,6 +98,13 @@ with tempfile.TemporaryDirectory() as folder:
             assert len({a[1].split('$')[3] for a in accounts.values()}) == 3
             assert b'.new' not in c.send('dir /dd/SYS') and b'.old' not in c.send('dir /dd/SYS')
             passed('accounts hold salted hashes')
+
+            c.send('tsmon -1', rb'press Enter to login')
+            c.send('', rb'User name: $')
+            c.send('super', rb'Password: $')
+            c.secret(SUPER)
+            c.send('logout')
+            passed('tsmon asks for a login, without accounts it does not')
 
             c.send('login ada', rb'Password: $')
             assert b'password wrong' in c.secret(SUPER, rb'User name: $')

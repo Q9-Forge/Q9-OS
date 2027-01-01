@@ -87,8 +87,9 @@ def package_pi400(build, output, result):
             if name == 'q9boot':
                 dest.write_bytes(boot)
             elif name == 'startup':
-                from procedures import startup
-                dest.write_bytes(startup(before=startup_loads(result)))
+                from procedures import serial_command, startup
+                dest.write_bytes(startup(before=startup_loads(result), serial=serial_command(
+                    Path(f).name for f in result['files'] if f.startswith('CMDS/'))))
             elif name.startswith('MODULES/'):
                 dest.write_bytes((build/'modules'/(dest.name+'.mod')).read_bytes())
             else:

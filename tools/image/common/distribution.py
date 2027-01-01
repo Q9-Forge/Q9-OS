@@ -7,7 +7,7 @@ import shutil
 
 from cursors import cursor_files
 from keymaps import keymap_files
-from procedures import startup, window_package
+from procedures import serial_command, startup, window_package
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(Path(os.getenv('Q9_TOOLS_ROOT', ROOT.parent/'Q9-Tools')).resolve()/'ports/common'))
@@ -36,7 +36,7 @@ def desktop(names, *, after=b''):
         **{'SYS/FONTS/'+font.name: font for font in fonts},
         **{'SYS/CURSORS/'+name: data for name, data in cursor_files().items()},
         **{'SYS/KEYMAPS/'+name: data for name, data in keymap_files().items()},
-        'startup': startup(after=after),
+        'startup': startup(after=after, serial=serial_command(names)),
     }
 
 

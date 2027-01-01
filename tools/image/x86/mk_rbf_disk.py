@@ -26,7 +26,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'common'))
 from cursors import cursor_files
 from distribution import PC_FILES, PC_STARTUP
-from procedures import startup
+from procedures import SERIAL_SHELL, startup
 from rbf_image import RbfImage, SEC_SIZE
 
 
@@ -72,7 +72,7 @@ def main() -> int:
         rbf.root_fd,
         "startup",
         startup(font=bool(args.console_font), cursors=bool(args.console_font and args.usb_layout),
-                serial=args.serial_shell, before=b"* Q9-OS/x86 startup procedure\r",
+                serial=SERIAL_SHELL if args.serial_shell else '', before=b"* Q9-OS/x86 startup procedure\r",
                 after=PC_STARTUP),
     )
     rbf.add_file(
