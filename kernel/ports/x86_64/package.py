@@ -28,10 +28,29 @@ target = "x86-64-disk" if disk_profile else "x86-64"
 disk_modules = expand(target, "modules", extra=expand(target, "security") if ssh_enabled else []) if disk_profile else []
 files = {}
 disk_commands = expand(target, "optional_commands") if ssh_enabled else []
+bt_fixture = os.environ.get("Q9_X64_TEST_BT", "")
+classic_fixture = bt_fixture == "classic"
+bt_fixture = bt_fixture == "1" or classic_fixture
+classic_enabled = os.environ.get("Q9_X64_BT_CLASSIC") == "1"
+if bt_fixture:
+    if not disk_profile:
+        raise ValueError("The Bluetooth QEMU fixture requires the disk profile")
+    disk_modules.extend(("btfm", "btmock", "bt0"))
+    disk_commands.append("btserve")
+    if classic_fixture and ssh_enabled:
+        disk_commands.append("btkeytest")
+if classic_enabled:
+    if not disk_profile or not ssh_enabled or bt_fixture:
+        raise ValueError("Classic Bluetooth requires native SSH and an installed disk profile")
+    disk_modules.extend(("btfm", "bt0"))
+    disk_commands.append("btserve")
 
 
-def add(name, data):
+
+def add(name, data, install=True):
     (modules / (name + ".mod")).write_bytes(data)
+    if not install:
+        return
     if disk_profile and (name in disk_modules or name in disk_commands):
         directory = "MODULES" if name in disk_modules else "CMDS"
         files[directory+"/"+name] = bytes(data)
@@ -75,7 +94,7 @@ flags = ["clang", "--target=x86_64-none-elf", "-O2", "-ffreestanding", "-fno-bui
          "-I../../../include", "-I../../../lib/q9rt/native", "-I../../../lib/q9rt"]
 
 
-def build(name, kind, entry, sources, extra=(), scratch=0):
+def build(name, kind, entry, sources, extra=(), scratch=0, install=True):
     folder = out / "objects" / name
     folder.mkdir(parents=True, exist_ok=True)
     asm = folder / "name.S"
@@ -104,16 +123,16 @@ def build(name, kind, entry, sources, extra=(), scratch=0):
                        *[f for f in extra if f.startswith("-W")], "-c", src, "-o", obj])
         objects.append(obj)
     elf = folder / (name+".elf")
-    if disk_profile and not entry and name in disk_commands:
+    if not entry and ((disk_profile and name in disk_commands) or not install):
         from build_ssh import private_program
-        add(name, private_program(elf, objects, sync, scratch))
+        add(name, private_program(elf, objects, sync, scratch), install)
         return
     sp.check_call(["ld.lld", "-static", "--gc-sections", "--undefined=q9a_module_name", "--no-relax", "-T", "../../native/module.ld",
                    "-o", elf, *objects])
     raw, sym = extract(elf, ".image")
     if private:
         add(name, pack_program(bytearray(88)+raw, sym["q9a_module_name"], sync, 0,
-                               b"", sym["__bss_end"], [], [], kind=kind, attributes=0xa000))
+                               b"", sym["__bss_end"], [], [], kind=kind, attributes=0xa000), install)
     elif entry:
         add(name, native_system_module(raw, sym, sync, kind))
     else:
@@ -153,8 +172,9 @@ if disk_profile:
                                               partition=BLOCK_MANAGER_VOLUME, mode=3, port=port), sync))
 build("winman", 0xe01, dispatch, [drivers/"video/winman/winman.c"])
 build("pcvideo", 0xe01, dispatch, [drivers/"scf/pc_x86/video.c"])
-build("usbpc", 0xe01, dispatch, [drivers/"usb"/file for file in
-      ("pc_x86/usbpc.c", "xhci/xhci.c", "host/bus.c", "host/hid.c")])
+build("usbpc", 0xe01, dispatch, [drivers/file for file in
+      ("usb/pc_x86/usbpc.c", "usb/pc_x86/uhci.c", "usb/xhci/xhci.c", "usb/host/bus.c", "input/hid.c",
+       "bluetooth/usb_hci.c", "bluetooth/usb_host.c", "bluetooth/usb_register.c")])
 build("scpc", 0xe01, "q9a_picns_start", [drivers/"scf/scpicns/scpicns.c"])
 term.update(port=1, driver="scpc", baud=0, clock=0, irq=0,
             bindings=dict(output=dict(module="pcvideo"), mirror=dict(module="pcvideo"),
@@ -191,6 +211,37 @@ build("sysgo", None, None, [repo/"cmds/sysgo/sysgo.c", *common, *([] if disk_pro
       [*([] if disk_profile else ["-DQ9_DISKLESS_DISPLAY"])])
 build("q9sh", None, None, [repo/"cmds/q9sh/q9sh.c", *common, rt/"q9param.c", repo/"kernel/core/q9k_string.c"],
       ["-DQ9SH_STACK_STATE", "-DQ9SH_Q9_RUNTIME", "-DQ9SH_NO_NATIVE_MAIN", '-DQ9SH_PLATFORM_NAME="x86-64"'])
+if bt_fixture or classic_enabled or os.environ.get("Q9_X64_BT_MODULES") == "1":
+    bluetooth = repo/"manager/bluetooth"
+    if not classic_enabled:
+        build("btserve", None, None, [repo/"cmds/btserve/btserve.c", *common], install=bt_fixture)
+    build("btfm", 0xd01, dispatch,
+          [bluetooth/"ioman.c", bluetooth/"hci_path.c", drivers/"bluetooth/usb_hci.c"],
+          install=bt_fixture or classic_enabled)
+if classic_enabled:
+    from q9build.wolf import checkout
+    ssl = checkout(Path(os.environ["Q9_WOLFSSL_ROOT"]))
+    crypto = [ssl/"wolfcrypt/src"/(name+".c") for name in
+              ("aes", "random", "sha256", "sha512", "hmac", "hash", "memory", "wc_port", "wolfmath")]
+    build("btserve", None, None,
+          [repo/"cmds/btclassic/btclassic.c", *common, *crypto, common_tools/"native_runtime.c",
+           drivers/"input/hid.c", *(bluetooth/file for file in
+            ("classic.c", "classic_hci.c", "service.c", "hog_input.c", "bonds.c", "bond_files.c", "bond_wolf.c"))],
+          ["-DWOLFSSL_USER_SETTINGS", "-DQ9_NATIVE_SSH", "-D__Q9_NATIVE64__=1", "-DQ9_PLAIN_ARGUMENTS", "-Wno-error",
+           "-I"+str(repo/"manager/network/ssh"), "-I"+str(ssl), "-I"+str(common_tools/"include")])
+    add("bt0", build_local_descriptor("bt0", "btfm", "usbpc", sync))
+if bt_fixture:
+    if classic_fixture:
+        protocol_sources = [bluetooth/file for file in
+                            ("tests/classic_ioman_fixture.c", "classic_runtime.c", "classic_hci.c",
+                             "classic_device.c", "classic.c", "service.c", "hog_input.c")]
+        protocol_sources += [drivers/"input/hid.c", drivers/"bluetooth/usb_hci.c"]
+    else:
+        protocol_sources = [bluetooth/"tests/ioman_fixture.c", bluetooth/"nimble_device.c"]
+    build("btmock", 0xe01, dispatch, [bluetooth/"device.c", bluetooth/"bonds.c", *protocol_sources])
+    add("bt0", build_local_descriptor("bt0", "btfm", "btmock", sync))
+    if classic_fixture and ssh_enabled:
+        build("btkeytest", None, None, [bluetooth/"tests/key_consumer.c", *common])
 build("window", None, None, [tools/utilities["window"]])
 build("reboot", None, None, [tools/utilities["reboot"], *common],
       [f'-DQ9_POWER_OPERATION={power_operations()["reboot"]}'])

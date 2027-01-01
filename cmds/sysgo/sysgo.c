@@ -174,6 +174,18 @@ static int login_wanted(void)
 #endif
 }
 
+/* The installation includes btserve only when a controller, host stack
+ * and protected key provider are available. Keep recovery boots independent
+ * of Bluetooth, and let sysgo reap the optional worker with other children. */
+static void start_bluetooth(void)
+{
+    int fd = q9_open("/dd/CMDS/btserve", Q9_READ | Q9_EXEC);
+    if (fd < 0) return;
+    q9_close(fd);
+    if (q9_fork_load("btserve", "", 1U, 3U) < 0)
+        q9_putln(Q9_PATH_STDERR, "sysgo: Bluetooth service could not start");
+}
+
 static int32_t sysgo_run(int run_once)
 {
 #if Q9_BOOT_TIMING
@@ -265,6 +277,7 @@ static int32_t sysgo_run(int run_once)
     }
     if (report > 2) q9_close(report);
 #endif
+    if (!run_once) start_bluetooth();
     for (;;) {
         /* The checks run again for every session, so a new password file counts at once. */
         const char *program = !run_once && login_wanted() ? "tsmon" : "q9sh";

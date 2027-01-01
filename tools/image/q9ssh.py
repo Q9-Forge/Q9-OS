@@ -85,12 +85,15 @@ def discover(interface, timeout=8, identity=None):
 
 def command(address, identity, upload=None, remote=None, download=False):
     host = 'q9@' + str(ipaddress.IPv4Address(address))
+    known_hosts = str(identity) + '.known_hosts'
+    if any(c in known_hosts for c in '\r\n"'):
+        raise ValueError('Invalid character in the SSH host pin path')
     options = ['-F', '/dev/null', '-i', str(identity),
                '-o', 'IdentitiesOnly=yes', '-o', 'IdentityAgent=none',
                '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'Port=2222',
                '-o', 'StrictHostKeyChecking=yes', '-o', 'HostKeyAlias=' + (Path(identity).name if Path(identity).name in ('q9-pi400','q9-dell') else 'q9-zero'),
                '-o', 'GlobalKnownHostsFile=/dev/null',
-               '-o', 'UserKnownHostsFile=' + str(identity) + '.known_hosts',
+               '-o', 'UserKnownHostsFile="' + known_hosts + '"',
                '-o', 'KexAlgorithms=ecdh-sha2-nistp256',
                '-o', 'HostKeyAlgorithms=ecdsa-sha2-nistp256',
                '-o', 'Ciphers=aes128-gcm@openssh.com', '-q']

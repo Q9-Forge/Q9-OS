@@ -52,6 +52,44 @@ static void qmp(struct host *s,const char *json) {
 }
 static unsigned int devices(struct q9_usb_bus *s) { unsigned int n=0;for(unsigned int i=0;i<Q9_USB_DEVICES;i++)if(s->devices[i].active==1)n++;return n; }
 static void pump(struct host *s,struct q9_usb_bus *bus,unsigned int ms) { for(unsigned int i=0;i<ms;i++) { delay(s,1);q9_usb_poll(bus); } }
+/* Use read-only SCSI INQUIRY to exercise actual bulk OUT and IN TRBs. */
+static void storage_bulk(struct q9_usb_controller *ops, unsigned slot)
+{
+ unsigned actual;
+ uint8_t config[256]={0}, in=0, out=0;
+ const struct q9_usb_setup read_config={0x80,6,0x200,0,sizeof(config)};
+ assert(!ops->control(ops->ctx,slot,&read_config,config,&actual) && actual>=9);
+ for(unsigned offset=0;offset+2<=actual;) {
+  const uint8_t *d=config+offset;
+  assert(d[0]>=2 && d[0]<=actual-offset);
+  if(d[1]==5 && d[0]>=7 && (d[3]&3)==2) {
+   assert(!ops->bulk_endpoint(ops->ctx,slot,d[2],d[4]|((unsigned)d[5]<<8)));
+   if(d[2]&0x80) in=d[2]; else out=d[2];
+  }
+  offset+=d[0];
+ }
+ assert(in && out);
+ const struct q9_usb_setup set_config={0,9,config[5],0,0};
+ assert(!ops->control(ops->ctx,slot,&set_config,NULL,&actual));
+ /* 31-byte command block wrapper, one INQUIRY request of 36 bytes. */
+ uint8_t cbw[31]={0x55,0x53,0x42,0x43,0x41,0x42,0x43,0x44,36,0,0,0,0x80,0,6,0x12,0,0,0,36};
+ uint8_t data[64]={0}, status[13]={0};
+ uint8_t *buffers[]={cbw,data,status};
+ unsigned lengths[]={sizeof(cbw),sizeof(data),sizeof(status)}, results[]={sizeof(cbw),36,sizeof(status)};
+ uint8_t endpoints[]={out,in,in};
+ for(unsigned step=0;step<3;step++) {
+  assert(!ops->submit(ops->ctx,slot,endpoints[step],buffers[step],lengths[step]));
+  int done=0;
+  for(unsigned attempt=0;attempt<1000 && !done;attempt++) {
+   done=ops->complete(ops->ctx,slot,endpoints[step],&actual);
+   if(!done) ops->delay(ops->ctx,1);
+  }
+  assert(done==1 && actual==results[step]);
+ }
+ assert(!memcmp(status,"USBSABCD",8) && status[12]==0 && data[4]>=31);
+ puts("PASS xHCI bulk OUT/IN and short completion");
+}
+
 int main(int argc,char **argv) {
  assert(argc==5);struct host host={.cursor=0x100000};
  host.qtest=connect_unix(argv[1]);host.qmp=connect_unix(argv[2]);char greeting[4096];line(host.qmp,greeting,sizeof(greeting));qmp(&host,"{\"execute\":\"qmp_capabilities\"}");qmp(&host,"{\"execute\":\"cont\"}");
@@ -78,12 +116,13 @@ int main(int argc,char **argv) {
   unsigned actual=0;uint8_t value=255;
   assert(!ops.control(ops.ctx,disk->handle,&get_config,&value,&actual));
   assert(actual==1 && value==0);
+  storage_bulk(&ops,disk->handle);
  }
  qmp(&host,"{\"execute\":\"send-key\",\"arguments\":{\"keys\":[{\"type\":\"qcode\",\"data\":\"a\"}],\"hold-time\":20}}");
  pump(&host,bus,50);assert(q9_usb_getchar(bus)=='a');assert(q9_usb_getchar(bus)==-1);
  qmp(&host,"{\"execute\":\"send-key\",\"arguments\":{\"keys\":[{\"type\":\"qcode\",\"data\":\"shift\"},{\"type\":\"qcode\",\"data\":\"b\"}],\"hold-time\":20}}");
  pump(&host,bus,50);assert(q9_usb_getchar(bus)=='B');
- assert(bus->mice==1 && q9_usb_mouse_event(bus)>0);
+ assert(bus->input.mice && q9_usb_mouse_event(bus)>0);
  qmp(&host,"{\"execute\":\"input-send-event\",\"arguments\":{\"events\":[{\"type\":\"rel\",\"data\":{\"axis\":\"x\",\"value\":17}},{\"type\":\"rel\",\"data\":{\"axis\":\"y\",\"value\":-9}},{\"type\":\"btn\",\"data\":{\"button\":\"left\",\"down\":true}}]}}");
  pump(&host,bus,50);
  int dx=0,dy=0,buttons=0;int64_t ev;
@@ -92,10 +131,10 @@ int main(int argc,char **argv) {
  if(strstr(argv[4],"-storage")) {
   qmp(&host,"{\"execute\":\"device_del\",\"arguments\":{\"id\":\"storage\"}}");
   pump(&host,bus,300);
-  assert(!bus->devices[0].active && bus->mice==1 && !hc->broken);
+  assert(!bus->devices[0].active && bus->input.mice && !hc->broken);
  }
  qmp(&host,"{\"execute\":\"device_del\",\"arguments\":{\"id\":\"mouse\"}}");pump(&host,bus,300);
- assert(!bus->mice && q9_usb_mouse_event(bus)==0);
+ assert(!bus->input.mice && q9_usb_mouse_event(bus)==0);
  /* A routine hub status scan must not insert a millisecond sleep per port. */
  bus->next_scan=host.ms;
  unsigned before_scan=host.ms;

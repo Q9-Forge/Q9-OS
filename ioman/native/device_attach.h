@@ -246,9 +246,6 @@ static struct remote_device *remote_by_handle(struct state *s,uint64_t handle)
         for(unsigned i=0;i<s->remote_count;++i)
             if(s->remotes[i].attached && s->remotes[i].handle==handle) return &s->remotes[i];
     return 0;
-fail:
-    deps->release(r,sizeof(*r));
-    return -1;
 }
 
 #include "attachment_kinds.h"

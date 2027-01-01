@@ -68,7 +68,7 @@ groups={
  'sdpi':[repo/'driver/block/sd/pi400/device.c',repo/'driver/block/sd/common/sdhost.c',common],
  'winman':[video.parent/'winman/winman.c',common],
  'vidpi':[video/'display.c',video/'framebuffer.c',common],
- 'usbhost':[usb/'pi400/keyboard.c',usb/'pi400/pcie.c',usb/'host/bus.c',usb/'host/hid.c',usb/'xhci/xhci.c',common],
+ 'usbhost':[usb/'pi400/keyboard.c',usb/'pi400/pcie.c',usb/'host/bus.c',usb.parent/'input/hid.c',usb/'xhci/xhci.c',common],
  'usbdev':[bcm/'device.c',repo/'kernel/core/q9k_memmove.c',*[tiny/'src'/p for p in (bcm/'sources.txt').read_text().split()],common]
 }
 if os.environ.get('Q9A_WIFI_PROBE')=='1':

@@ -9,6 +9,7 @@
 #include "q9pty.h"
 #ifdef Q9_NATIVE_SSH
 #include "abi.h"
+#include "q9bluetooth.h"
 extern int q9_is_system_user(void);
 #endif
 #include "../paramblock/net_install.h"
@@ -277,6 +278,57 @@ static int transmit(WOLFSSH *ssh,void *p,word32 n,void *ctx)
     }
     return WS_CBIO_ERR_TIMEOUT;
 }
+#ifdef Q9_NATIVE_SSH
+static int bluetooth_message(WOLFSSH *ssh, const char *message)
+{
+    byte buffer[16];
+    unsigned size = q9_strlen(message);
+    if (size > sizeof(buffer)) return Q9_ERR_PARAM;
+    memcpy(buffer, message, size);
+    return wolfSSH_stream_send(ssh, buffer, size) == (int)size ? 0 : Q9_ERR_NOTRDY;
+}
+
+/* An authenticated exec channel carries the binary key directly to IOMan.
+ * No shell arguments, terminal echo, or transfer files carry key material. */
+static int bluetooth_unlock(WOLFSSH *ssh, const char *args)
+{
+    if (!q9_is_system_user()) return Q9_ERR_PERMIT;
+    int deliver = q9_streq(args, "deliver");
+    if (!deliver && !q9_streq(args, "status")) return Q9_ERR_PARAM;
+    int path = q9_open(Q9_BT_DEVICE, Q9_READ);
+    if (path < 0) return -path;
+    uint8_t state;
+    int count = q9_read(path, &state, sizeof(state));
+    int close_status = q9_close(path);
+    if (count != sizeof(state) || close_status < 0) return Q9_ERR_NOTRDY;
+    if (state == Q9_BT_VAULT_QUEUED) return bluetooth_message(ssh, "Q9BT1 queued\n");
+    if (state == Q9_BT_VAULT_LOADED) return bluetooth_message(ssh, "Q9BT1 loaded\n");
+    if (state != Q9_BT_VAULT_WAITING) return Q9_ERR_BMID;
+    if (!deliver) return bluetooth_message(ssh, "Q9BT1 waiting\n");
+    path = q9_open(Q9_BT_DEVICE, Q9_WRITE);
+    if (path < 0) return -path;
+    if (bluetooth_message(ssh, "Q9BT1 send\n")) {
+        q9_close(path);
+        return Q9_ERR_NOTRDY;
+    }
+    uint8_t key[Q9_BT_VAULT_KEY_SIZE];
+    unsigned used = 0;
+    for (unsigned tries = 0; tries < 250 && used < sizeof(key); ++tries) {
+        int size = wolfSSH_stream_read(ssh, key + used, sizeof(key) - used);
+        if (size > 0 && (unsigned)size <= sizeof(key) - used) used += (unsigned)size;
+        else if (wolfSSH_get_error(ssh) == WS_WANT_READ) q9_sleep(1);
+        else break;
+    }
+    int written = used == sizeof(key) ? q9_write(path, key, sizeof(key)) : -Q9_ERR_PARAM;
+    volatile uint8_t *wipe = key;
+    for (unsigned i = 0; i < sizeof(key); ++i) wipe[i] = 0;
+    close_status = q9_close(path);
+    if (written < 0) return -written;
+    if (written != sizeof(key) || close_status < 0) return Q9_ERR_NOTRDY;
+    return bluetooth_message(ssh, "Q9BT1 queued\n");
+}
+#endif
+
 enum { SHELL_WAITS=45000,SHELL_POLL=2,SHELL_SPAN=1024 }; /* 15 minutes at 100 ticks */
 /* The client is slow, or keys are being exchanged. Neither ends a session. */
 static int transient(WOLFSSH *ssh,int error)
@@ -325,6 +377,9 @@ static const char *session_program(void) { return "q9sh"; }
 #endif
 static int shell(WOLFSSH *ssh,const char *name,const char *args)
 {
+#ifdef Q9_NATIVE_SSH
+    if (name && q9_streq(name, "btunlock")) return bluetooth_unlock(ssh, args);
+#endif
     if(name && q9_streq(name,"q9sum")) return inventory(ssh,args);
     int pid=0,master=name?q9_pty_program(unit,&pid,name,args):q9_pty_program(unit,&pid,session_program(),"");
     if(name && master<0) return -master;

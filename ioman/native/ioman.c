@@ -24,6 +24,13 @@ struct state;
 struct attachment_modules {
     struct q9a_module_view descriptor,manager,driver;
 };
+struct native_device {
+    struct native_device *next;
+    struct q9a_module_view module;
+    struct q9a_native_allocation storage;
+    unsigned failed,type;
+    uint32_t port;
+};
 struct console_binding {
     struct q9a_module_view descriptor,manager,driver;
     struct q9a_file_ops ops;
@@ -106,8 +113,7 @@ struct state {
     /* Further device names of an attached drive: a descriptor with the same manager, driver
        and port names the same hardware, so it shares the drive instead of a second attachment. */
     struct { char name[33]; struct remote_device *device; } aliases[Q9A_REMOTE_DEVICES];
-    struct {struct q9a_module_view module;struct q9a_native_allocation storage;unsigned failed,type;uint32_t port;} native[12];
-    unsigned native_count;
+    struct native_device *native;
 };
 _Static_assert(sizeof(struct state) <= Q9A_IO_STATE_SIZE, "IOMan state capacity");
 static Q9IOMAN_Status status(struct state *s, int n)

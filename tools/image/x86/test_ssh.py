@@ -1,5 +1,6 @@
 """Test the x86 SSH server with disposable keys and loopback-only forwarding."""
 import base64
+import os
 import shutil
 import socket
 import subprocess
@@ -16,11 +17,22 @@ from common.extract_rbf_file import Rbf
 from test_usb import exchange
 
 
+def ec_der(key):
+    # Apple's LibreSSL can return success with empty output for this conversion.
+    brew = Path('/opt/homebrew/opt/openssl@3/bin/openssl')
+    openssl = os.environ.get('Q9_OPENSSL') or (str(brew) if brew.is_file() else 'openssl')
+    der = subprocess.check_output([openssl, 'ec', '-param_enc', 'named_curve',
+                                  '-in', key, '-outform', 'DER'])
+    if not der:
+        raise ValueError('OpenSSL did not produce a DER host key. Set Q9_OPENSSL to OpenSSL 3.')
+    return der
+
+
 def fixture_files(work):
     for name in ('host', 'q9-dell'):
         subprocess.run(['ssh-keygen', '-q', '-t', 'ecdsa', '-b', '256', '-m', 'PEM',
                         '-N', '', '-C', 'fixture', '-f', work/name], check=True)
-    host = subprocess.check_output(['openssl', 'ec', '-param_enc', 'named_curve', '-in', work/'host', '-outform', 'DER'])
+    host = ec_der(work/'host')
     (work/'q9-dell.known_hosts').write_bytes(b'q9-dell '+(work/'host.pub').read_bytes())
     files = {}
     files['SYS/sshhost.der'] = host

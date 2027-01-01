@@ -112,7 +112,7 @@ void q9_pi_keyboard_init(void)
     for(unsigned int port=0;port<controller.ports;port++)
         diagnostic(0,"USB root port status",hc_read(0,controller.operational+0x400+port*16));
     if(q9_usb_init(&bus,&hc)) { (void)q9_xhci_shutdown(&controller);return; }
-    bus.window_keys=1;
+    bus.input.window_keys=1;
     ready=1;
 }
 int q9_pi_keyboard_getchar(void)

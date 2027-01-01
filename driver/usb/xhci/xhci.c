@@ -1,4 +1,4 @@
-/* xHCI command/event rings, EP0 control and interrupt-IN endpoints. */
+/* xHCI command/event rings, EP0 control, interrupt-IN and bulk endpoints. */
 #include "xhci.h"
 struct trb { uint64_t parameter;uint32_t status,control; };
 _Static_assert(sizeof(struct trb)==16,"xHCI TRB layout");
@@ -123,6 +123,13 @@ static int port_status(void *ctx,unsigned int port,unsigned int *speed)
  struct q9_xhci *s=ctx;if(s->broken || !port || port>s->ports) return -1;
  uint32_t v=rd(s,s->operational+0x400+(port-1)*16);*speed=(v>>10)&15;return (v&1)!=0;
 }
+static int port_changed(void *ctx,unsigned int port)
+{
+ struct q9_xhci *s=ctx;
+ if(s->broken || !port || port>s->ports) return 0;
+ unsigned int off=s->operational+0x400+(port-1)*16;
+ return (rd(s,off)&(1U<<17))!=0;
+}
 static int port_reset(void *ctx,unsigned int port,unsigned int *speed)
 {
  struct q9_xhci *s=ctx;if(s->broken || !port || port>s->ports) return -1;
@@ -174,8 +181,10 @@ static int finish(struct q9_xhci *s,struct q9_xhci_endpoint *ep,unsigned int *ac
  if(!ep->done) return 0;
  ep->pending=0;*actual=ep->actual;
  if(ep->code!=1 && ep->code!=13) return -1;
- sync(s,ep->buffer.p,ep->actual,0);
- if(ep->destination && ep->actual) copy(ep->destination,ep->buffer.p,ep->actual);
+ if(ep->destination && ep->actual) {
+  sync(s,ep->buffer.p,ep->actual,0);
+  copy(ep->destination,ep->buffer.p,ep->actual);
+ }
  return 1;
 }
 static int control(void *ctx,unsigned int slot,const struct q9_usb_setup *setup,void *data,unsigned int *actual)
@@ -216,41 +225,65 @@ static int hub(void *ctx,unsigned int slot,unsigned int count,unsigned int think
  slot_ctx[0]|=(1U<<26)|(multi?1U<<25:0);slot_ctx[1]|=count<<24;slot_ctx[2]|=(think&3)<<16;
  sync(s,d->input.p,d->input.size,1);return command(s,12,slot,d->input.bus);
 }
-static int endpoint(void *ctx,unsigned int slot,uint8_t address,uint16_t packet,uint8_t interval)
+static unsigned int endpoint_id(uint8_t address)
 {
- struct q9_xhci *s=ctx;unsigned int dci=(address&15)*2+1;
- if(s->broken || !slot || slot>s->slots || !s->slot[slot].active || !(address&0x80) || dci<3 || !packet || packet>1024 || !interval) return -1;
- struct q9_xhci_slot *d=s->slot+slot;struct q9_xhci_endpoint *ep=d->ep+dci;
- if(ep->ring.mem.p || endpoint_allocate(s,ep)) return -1;
- input_slot(s,d);((uint32_t *)d->input.p)[1]|=1U<<dci;
- if(dci>d->contexts) d->contexts=dci;
- uint32_t *slot_ctx=(void *)((uint8_t *)d->input.p+s->context_size);slot_ctx[0]=(slot_ctx[0]&0x7ffffff)|(d->contexts<<27);
- uint32_t *context=(void *)((uint8_t *)d->input.p+(dci+1)*s->context_size);
- unsigned int exponent;
- if(d->speed>=3) { if(interval>16) return -1;exponent=interval-1; }
- else {
-  /* Low/full speed bInterval is in frames. Choose the longest supported
-   * interval no longer than requested (e.g. 10 frames -> 8, not 16). */
-  exponent=3;
-  while(exponent<10 && (1U<<(exponent-2))<=interval) exponent++;
- }
- context[0]=exponent<<16;context[1]=(3U<<1)|(7U<<3)|((uint32_t)packet<<16);
- context[2]=(uint32_t)ep->ring.mem.bus|1;context[3]=(uint32_t)(ep->ring.mem.bus>>32);context[4]=8|((uint32_t)packet<<16);
- sync(s,d->input.p,d->input.size,1);return command(s,12,slot,d->input.bus);
+ if((address&0x70) || !(address&15)) return 0;
+ return (address&15)*2+((address&0x80)!=0);
 }
+static int configure_endpoint(void *ctx,unsigned int slot,uint8_t address,uint16_t packet,
+                              uint8_t interval,int bulk)
+{
+ struct q9_xhci *s=ctx;unsigned int dci=endpoint_id(address);
+ if(s->broken || !slot || slot>s->slots || !s->slot[slot].active || !dci || !packet || packet>1024) return -1;
+ struct q9_xhci_slot *d=s->slot+slot;struct q9_xhci_endpoint *ep=d->ep+dci;
+ unsigned int exponent=0,type=(address&0x80)?6:2;
+ if(bulk) {
+  if(d->speed==Q9_USB_LOW) return -1;
+ } else {
+  if(!(address&0x80) || !interval || (d->speed>=3 && interval>16)) return -1;
+  type=7;
+  if(d->speed>=3) exponent=interval-1;
+  else {
+   /* Low/full speed bInterval is expressed in frames. */
+   exponent=3;
+   while(exponent<10 && (1U<<(exponent-2))<=interval) exponent++;
+  }
+ }
+ if(ep->ring.mem.p) return -1;
+ if(endpoint_allocate(s,ep)) { endpoint_release(s,ep);return -1; }
+ input_slot(s,d);((uint32_t *)d->input.p)[1]|=1U<<dci;
+ unsigned int contexts=dci>d->contexts?dci:d->contexts;
+ uint32_t *slot_ctx=(void *)((uint8_t *)d->input.p+s->context_size);slot_ctx[0]=(slot_ctx[0]&0x7ffffff)|(contexts<<27);
+ uint32_t *context=(void *)((uint8_t *)d->input.p+(dci+1)*s->context_size);
+ context[0]=exponent<<16;context[1]=(3U<<1)|(type<<3)|((uint32_t)packet<<16);
+ context[2]=(uint32_t)ep->ring.mem.bus|1;context[3]=(uint32_t)(ep->ring.mem.bus>>32);
+ context[4]=bulk?packet:8|((uint32_t)packet<<16);
+ sync(s,d->input.p,d->input.size,1);
+ if(command(s,12,slot,d->input.bus)) {
+  if(!s->broken) endpoint_release(s,ep);
+  return -1;
+ }
+ d->contexts=contexts;
+ return 0;
+}
+static int endpoint(void *ctx,unsigned int slot,uint8_t address,uint16_t packet,uint8_t interval)
+{ return configure_endpoint(ctx,slot,address,packet,interval,0); }
+static int bulk_endpoint(void *ctx,unsigned int slot,uint8_t address,uint16_t packet)
+{ return configure_endpoint(ctx,slot,address,packet,0,1); }
 static int submit(void *ctx,unsigned int slot,uint8_t address,void *buffer,unsigned int count)
 {
- struct q9_xhci *s=ctx;unsigned int dci=(address&15)*2+1;
- if(s->broken || !slot || slot>s->slots || !s->slot[slot].active || !(address&0x80) || count>4096 || !buffer || !count) return -1;
+ struct q9_xhci *s=ctx;unsigned int dci=endpoint_id(address),in=address&0x80;
+ if(s->broken || !slot || slot>s->slots || !s->slot[slot].active || !dci || count>4096 || !buffer || !count) return -1;
  struct q9_xhci_endpoint *ep=&s->slot[slot].ep[dci];if(!ep->ring.mem.p || ep->pending) return -1;
- ep->pending=1;ep->done=0;ep->requested=count;ep->destination=buffer;
- ep->first=ep->last=enqueue(s,&ep->ring,ep->buffer.bus,count,(1U<<10)|(1U<<5)|(1U<<2));
+ ep->pending=1;ep->done=0;ep->requested=count;ep->destination=in?buffer:0;
+ if(!in) { copy(ep->buffer.p,buffer,count);sync(s,ep->buffer.p,count,1); }
+ ep->first=ep->last=enqueue(s,&ep->ring,ep->buffer.bus,count,(1U<<10)|(1U<<5)|(in?1U<<2:0));
  wr(s,s->doorbells+slot*4,dci);return 0;
 }
 static int complete(void *ctx,unsigned int slot,uint8_t address,unsigned int *actual)
 {
- struct q9_xhci *s=ctx;unsigned int dci=(address&15)*2+1;
- if(s->broken || !slot || slot>s->slots || !s->slot[slot].active) return -1;
+ struct q9_xhci *s=ctx;unsigned int dci=endpoint_id(address);
+ if(s->broken || !slot || slot>s->slots || !s->slot[slot].active || !dci) return -1;
  q9_xhci_poll(s);struct q9_xhci_endpoint *ep=&s->slot[slot].ep[dci];
  if(!ep->pending) return -1;return finish(s,ep,actual);
 }
@@ -316,7 +349,10 @@ int q9_xhci_init(struct q9_xhci *s,const struct q9_xhci_platform *p,struct q9_us
  wr(s,s->runtime+0x20,0); /* polling initially; no unowned interrupt reaches Q9 */
  s->event_cycle=1;s->started=1;wr(s,s->operational,1);
  if(wait_mask(s,s->operational+4,1,0,1000)) goto bad;
- *hc=(struct q9_usb_controller){s,ports,port_status,port_reset,open_slot,ep0_packet,control,hub,endpoint,submit,complete,close_slot,millis,delay};return 0;
+ *hc=(struct q9_usb_controller){.ctx=s,.ports=ports,.port_status=port_status,
+  .port_reset=port_reset,.open=open_slot,.ep0_packet=ep0_packet,.control=control,
+  .hub=hub,.endpoint=endpoint,.submit=submit,.complete=complete,.close=close_slot,
+  .millis=millis,.delay=delay,.bulk_endpoint=bulk_endpoint,.port_changed=port_changed};return 0;
 bad:
  (void)q9_xhci_shutdown(s);return -1;
 }

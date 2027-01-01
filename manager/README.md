@@ -23,6 +23,9 @@ the manager's directory. Device access belongs in [driver/](../driver/README.md)
 The [68K build](q9makefile) lists the managers built by QCC. The other ports
 select modules in their platform builds.
 
+The [Bluetooth host design](bluetooth/README.md) describes how a controller
+would bind through IOMan and how BLE HID reports enter the shared input queue.
+
 Run `sh manager/tests/run_shared_io_tests.sh` from the repository root for
 shared host tests. The [68K integration test](tests/run_io_chain_test.sh)
 exercises RBF, SCF and the character drivers in an emulator.
