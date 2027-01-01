@@ -25,6 +25,7 @@ PI_STARTUP = b'format /r0 -t=os9000 -l=RAMDISK -r\r'
 PC_FILES = {'SYS/motd': b'Welcome to Q9-OS/x86 pure Q9 system!\r',
             'SYS/q9ready': b'Q9ROOT1\r'}
 PC_ONLY = ('login', 'tsmon', *programs('pc'))
+AUDIO_SAMPLES = Path(__file__).resolve().parent/'audio'
 
 
 def commands(catalog, *, extra=()):
@@ -38,6 +39,7 @@ def desktop(names, *, after=b''):
         **{'SYS/FONTS/'+font.name: font for font in fonts},
         **{'SYS/CURSORS/'+name: data for name, data in cursor_files().items()},
         **{'SYS/KEYMAPS/'+name: data for name, data in keymap_files().items()},
+        **{'AUDIO/'+name: AUDIO_SAMPLES/name for name in ('tone.wav', 'stereo.wav')},
         'startup': startup(after=after, serial=serial_command(names)),
     }
 

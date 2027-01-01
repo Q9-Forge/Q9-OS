@@ -105,7 +105,7 @@ def verify(target, entries, *, collection=False, options=(), selected=None):
 def compare(pc, pi):
     """Only generated menu, startup, boot and executable bytes may differ."""
     def portable(path):
-        return path.startswith(('GAMES/', 'SCRIPTS/', 'SYS/FONTS/', 'SYS/CURSORS/', 'SYS/KEYMAPS/'))
+        return path.startswith(('AUDIO/', 'GAMES/', 'SCRIPTS/', 'SYS/FONTS/', 'SYS/CURSORS/', 'SYS/KEYMAPS/'))
 
     left = {p for p in pc if portable(p)}
     right = {p for p in pi if portable(p)}
