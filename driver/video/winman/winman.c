@@ -1649,6 +1649,8 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
         poll_blink((uint32_t)b, input);
         return 0;
     }
+    if (op == Q9D_DISPLAY_INFO)
+        return q9a_driver_call(&devices.output, op, a, b);
     if (b >= WM_COUNT)
         return -1;
     struct window *w = &windows[b];

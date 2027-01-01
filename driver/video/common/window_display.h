@@ -1,5 +1,6 @@
 /* Span renderer for the native video module. Leave the bootstrap console alone. */
 #include "../winman/window.h"
+#include "q9io_abi.h"
 #include "../winman/unicode.h"
 enum { FONT_BOOT = 128, FONT_SLOTS = 256 };
 extern char font8x8_basic[128][8] __attribute__((visibility("hidden")));
@@ -629,6 +630,11 @@ static int window_backdrop(const struct wm_image_span *run)
 static inline int64_t wm_display_op(uint64_t op, uintptr_t a, uintptr_t b)
 {
     switch (op) {
+    case Q9D_DISPLAY_INFO:
+        if (!screen.pixels || !a || b != sizeof(struct q9a_display_info)) return -208;
+        *(struct q9a_display_info *)a =
+            (struct q9a_display_info){screen.width, screen.height, cell_width, cell_height};
+        return 0;
     case Q9D_GRID: return grid(a);
     case Q9D_VIEWPORT: return (cell_height << 16) | cell_width;
     case Q9D_BLIT: return a && b == sizeof(struct wm_span) ? blit((void *)a) : -1;

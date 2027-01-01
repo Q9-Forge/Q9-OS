@@ -41,6 +41,7 @@ int64_t q9a_driver_dispatch(void *data,uint64_t op,uintptr_t a,uintptr_t b)
         /* Serial-only Multiboot and machines without a usable framebuffer. */
         if(op==Q9D_GRID) return (24<<16)|(a==40?40:80);
         if(op==Q9D_VIEWPORT) return (16<<16)|8;
+        if(op==Q9D_DISPLAY_INFO) return -208;
         return 0;
     }
 }

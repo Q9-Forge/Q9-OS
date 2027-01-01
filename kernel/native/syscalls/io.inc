@@ -46,9 +46,10 @@
                 }
             }
         }
-        if (operation==Q9A_I_GETSTT && (b==Q9A_SS_GPLIST || b==Q9A_SS_GPGROUP ||
+        if (operation==Q9A_I_GETSTT && (b==Q9A_SS_DISPLAY_INFO || b==Q9A_SS_GPLIST || b==Q9A_SS_GPGROUP ||
                 b==Q9A_SS_CANVAS_MOUSE || b==Q9A_SS_CANVAS_SIZE || b==Q9A_SS_CANVAS_TEXT || b==Q9A_SS_MOUSE)) {
-            size_t size=b==Q9A_SS_GPLIST?sizeof(struct q9a_gp_list):
+            size_t size=b==Q9A_SS_DISPLAY_INFO?sizeof(struct q9a_display_info):
+                b==Q9A_SS_GPLIST?sizeof(struct q9a_gp_list):
                 (b==Q9A_SS_GPGROUP || b==Q9A_SS_CANVAS_SIZE || b==Q9A_SS_CANVAS_TEXT)?sizeof(uint32_t):
                 b==Q9A_SS_CANVAS_MOUSE?sizeof(struct q9a_canvas_mouse):sizeof(struct q9a_mouse_state);
             r.buffer=f->x[2];r.count=f->x[3];

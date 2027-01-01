@@ -120,6 +120,8 @@ static int get_status(void *ctx,uint32_t code,void *buffer,size_t size)
 {
     struct state *s=ctx;
     if(code==Q9A_SS_KEYMAP) return keymap_call(s,Q9D_KEYMAP_GET,(uintptr_t)buffer,size);
+    if(s->window && code==Q9A_SS_DISPLAY_INFO && buffer && size==sizeof(struct q9a_display_info))
+        return (int)q9a_driver_call(&s->winman,Q9D_DISPLAY_INFO,(uintptr_t)buffer,size);
     if(s->window && code==Q9A_SS_CANVAS_MOUSE && buffer && size==sizeof(struct q9a_canvas_mouse))
         return (int)q9a_driver_call(&s->winman,Q9D_CANVAS_MOUSE,(uintptr_t)buffer,s->window-1);
     if(s->window && code==Q9A_SS_CANVAS_SIZE && buffer && size==sizeof(uint32_t)) {

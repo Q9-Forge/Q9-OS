@@ -37,6 +37,8 @@ struct result q9_program_service(unsigned op, uint64_t path, uint64_t a, uint64_
     }
     if (op == Q9A_I_CLOSE) return (struct result){0, 0};
     if (op == Q9A_I_GETSTT) {
+        if (a == Q9A_SS_DISPLAY_INFO)
+            return (struct result){wm_query(Q9D_DISPLAY_INFO, b, c), 0};
         if (a == Q9A_SS_WSIZE) return (struct result){wm_query(Q9D_GRID, 0, id), 0};
         if (a == Q9A_SS_MOUSE || a == Q9A_SS_GPLIST)
             return (struct result){wm_query(a == Q9A_SS_MOUSE ? Q9D_MOUSE : Q9D_GP_LIST, b, c), 0};
