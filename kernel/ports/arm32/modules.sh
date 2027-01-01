@@ -4,7 +4,8 @@ scf=../../../manager/scf/scf_common
 io=../../../ioman/paramblock
 fat=../../../manager/fatfm
 python3 "$common/scf_options.py" "$out/scf_options.inc"
-config init "$common/init.S" -DQ9_INIT_CPU=0x41524d -DQ9_INIT_PROCS=32 '-DQ9_INIT_NAME="Q9-OS/Pi Zero"' '-DQ9_INIT_REV="0.1"'
+revision=$(PYTHONPATH=../../../tools python3 -c 'from q9build.init_module import DEFAULTS; print(DEFAULTS["revision"])')
+config init "$common/init.S" -DQ9_INIT_CPU=0x41524d -DQ9_INIT_PROCS=32 '-DQ9_INIT_NAME="Q9-OS/Pi Zero"' "-DQ9_INIT_REV=\"$revision\""
 config term "$common/desc_term.S" -DQ9_TERM_PORT=0 '-DQ9_TERM_DRIVER="sczero"'
 for n in $(PYTHONPATH=../../../tools python3 -c 'from q9build.device_descriptor import BOOT_WINDOW_UNITS; print(*BOOT_WINDOW_UNITS)'); do
     config "w$n" "$common/desc_term.S" "-DQ9_TERM_NAME=\"w$n\"" -DQ9_TERM_PORT=0 '-DQ9_TERM_DRIVER="sczero"' "-DQ9_TERM_UNIT=$((n-1))"

@@ -508,7 +508,8 @@ void zero_system_console(void)
 #endif
 #ifdef Q9_UART_UPDATE
     if(transport<0) {
-        Q9X_KPrintf("\nQ9 Pi Zero UART update window\n");
+        const char *marker = "\r\nQ9 Pi Zero UART update window\r\n";
+        while (*marker) zero_uart_write((unsigned char)*marker++);
         transport=UPDATE_UART;
     }
 #endif

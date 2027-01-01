@@ -35,6 +35,7 @@
     },
     "pizero": {
       "optional_commands": ["@ssh"],
+      "optional_ssh_modules": ["rng", "bcmrng"],
       "abi": "paramblock", "media": "SD", "startup": "startup",
       "core": ["init", "ioman", "scf", "sczero", "term", "sdbind", "fatfm", "dd", "sysgo"],
       "boot": ["@zero_loader", "@core"],

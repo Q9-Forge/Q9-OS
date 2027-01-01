@@ -116,6 +116,7 @@ set -- -mcpu=arm1176jzf-s -marm -mfloat-abi=soft -mno-unaligned-access \
     -I"$out" -I../../../lib/q9rt/paramblock -I../../native -I"$tools/SYSTEM" \
     -Wall -Wextra -Werror -Os -g -I. -I../../core -I../../paramblock -I../../../include \
     -DQ9X_FRAME_WORDS=32U -DQ9X_MODULE_SYNC=$sync
+if [ -n "${Q9_BOOT_DEBUG:-}" ]; then set -- "$@" "-DQ9_BOOT_DEBUG=$Q9_BOOT_DEBUG"; fi
 fat=../../../manager/fatfm
 build_loader() {
     loader=$1
@@ -224,5 +225,8 @@ if [ "${Q9_UART_UPDATE:-0}" = 1 ] || [ -n "${Q9_USB_SERIAL_ID:-}" ]; then
     build_loader ram "$@" -DQ9_RAM_SYSTEM
     "${prefix}objcopy" -O binary "$out/ram.elf" "$out/ram.img"
     python3 ../../../tools/image/update_tool.py pack --board 0 "$out/ram.img" "$out/system.q9u"
+fi
+if [ "${Q9_ZERO_SSH:-0}" = 1 ] && [ "${Q9_RAM_SSH:-0}" != 1 ]; then
+    sh build.sh ssh
 fi
 python3 build_tools.py "$out" "$tools"
