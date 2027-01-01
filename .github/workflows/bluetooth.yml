@@ -43,6 +43,7 @@ jobs:
             gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm qemu-system-x86
       - name: Check shared Bluetooth and USB input
         env:
+          Q9A_HOST_CC: clang
           Q9_NIMBLE_ROOT: ${{ github.workspace }}/build/ci-deps/nimble
         run: |
           python3 manager/bluetooth/tests/test_hog_input.py
