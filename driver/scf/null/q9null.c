@@ -25,6 +25,6 @@ int q9_null_start(void *ctx, size_t size, const struct q9a_device_config *config
     (void)config;
     (void)env;
     if (!ops) return -225;
-    *ops = (struct q9a_char_ops){Q9A_IO_ABI, ctx, read_byte, write_byte, control, 0, 0, 0};
+    *ops = (struct q9a_char_ops){Q9A_IO_ABI, ctx, read_byte, write_byte, control, 0, 0, 0, 0};
     return 0;
 }

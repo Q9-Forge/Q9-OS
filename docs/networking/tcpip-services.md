@@ -413,6 +413,25 @@ registers or radio operations are exposed in the C API.
   HTTP does not authenticate the source. Use SSH for system updates.
   Failed downloads attempt to remove the partial file.
 
+### Programs of the 64-bit systems
+
+`tools/q9build/net_tools.py` lists the TCP and UDP programs that ARM64 and
+x86-64 share: host, ifconfig, proto, service, sntp, tcprecv, tcpsend,
+telnet, tftp, wget and the AI console q9ai. They use the BSD socket library
+of `lib/q9rt/paramblock` on the native `/sock` and `/net` devices.
+`lib/q9rt/native/net` adds the parts that differ: the clock, name lookups
+and the fixed service and protocol tables.
+
+The x86-64 disk profile builds them into the image. For the Pi 400 run
+`kernel/ports/arm64/build_net_tools.py --out BUILD --tools Q9-Tools` after
+`build.sh` and copy the modules to `/dd/CMDS`. Check them in QEMU with
+`test_net_tools.py`, `test_q9ai.py` and `test_system_tools.py` in
+`kernel/ports/x86_64`, each with the build directory as its argument.
+
+Datagrams are limited to 452 bytes and there is no broadcast or multicast.
+For this reason beam, bootptest, bootpwait, msend and mrecv are not
+included. tftp asks for blocks of 448 bytes.
+
 ### Synchronize UTC with SNTP
 
 Run `sntp` as the system user for one IPv4 time sample from
@@ -755,7 +774,7 @@ build artifacts, version control and ordinary distribution sync.
 
 | Location | Contents |
 | --- | --- |
-| /dd/SYS/sshhost.der | Pi private ECDSA P-256 host key in DER with named curve |
+| /dd/ETC/sshhost.der | Pi private ECDSA P-256 host key in DER with named curve. Older cards keep it in /dd/SYS, which is read when this file is missing |
 | /dd/SYS/sshkeys | Authorized client keys, one `ssh-ed25519` or `ecdsa-sha2-nistp256` line each, as in OpenSSH authorized_keys |
 | /dd/SYS/sshuser.bin | Older single decoded public-key blob, used only when sshkeys is absent |
 | ~/.ssh/q9-zero | Mac private client key, mode 0600 |
@@ -1000,7 +1019,7 @@ intended for short development sessions.
 With a writable SD installation, use `wifijoin save` once in place of
 `wifijoin`. Use the same firmware sender and enter both fields on the Pi
 keyboard. After successful host WPA2 authentication, the command creates
-`/dd/SYS/PI400.PMK` exclusively, closes it and compares a fresh read with
+`/dd/ETC/wifi.pmk` exclusively, closes it and compares a fresh read with
 the original record. Existing files are never replaced. A failed write
 can leave an incomplete record. Remove it before retrying.
 
@@ -1008,7 +1027,8 @@ This uses the [77-byte PMK format](bench-profile.md) shared with the Zero.
 The file contains the SSID and a derived WPA2 key, with no passphrase.
 **Anyone who can read this FAT file can use the network.** The CRC detects
 corruption only. Exclude the file from shared images, backups and exports.
-Delete `/dd/SYS/PI400.PMK` to prevent reuse on future joins. Deletion does
+Older cards keep the record in `/dd/SYS/PI400.PMK`, which is read when
+`/dd/ETC/wifi.pmk` is missing. Delete both to prevent reuse on future joins. Deletion does
 not revoke copies or end an active connection.
 
 Later `wifijoin` calls use the file automatically. A missing file selects
@@ -1027,8 +1047,16 @@ current native path exposes one outstanding query per interface.
 The manager continues polling between commands and across path closes.
 It obtains a lease on the first request after association.
 
-- `ping` sends a gateway echo. `ping hostname` resolves a name, while
-  `ping 192.0.2.1` accepts a dotted IPv4 literal; both send a host echo.
+- `ping` sends four echo requests, one per second, and reports each reply
+  with its hop limit and time, then the loss and the round-trip times.
+  Without a host it asks the gateway. `ping hostname` resolves a name, while
+  `ping 192.0.2.1` accepts a dotted IPv4 literal. `-c count` changes the
+  number. A lost request is reported, not repeated.
+- `wifiscan` (Pi 400) lists the access points in range with signal, channel,
+  hardware address, protection and name, strongest first. It works beside a
+  running association and marks the current access point. If the radio is
+  off, the superuser starts it from the firmware files in `/dd/SYS/WIFI`.
+  Programs use `Q9_SS_WIFI_SCAN` from `q9wifi_scan.h` on a `/net` path.
 - `dnslookup hostname` checks name resolution without printing the address.
 - `netstat` and `netstat -s` show receive, transmit, drop and retransmission counters.
 - `tcpcheck example.com` resolves a host, connects to port 80, sends an HTTP
@@ -1072,7 +1100,7 @@ entries when updating the rest of the system.
 
 Place the verified 43456 SDIO binary, board settings and CLM files under
 `/dd/SYS/WIFI` using the three names defined in `include/q9wifi_files.h`.
-Keep `/dd/SYS/PI400.PMK` on the individual card. The optional
+Keep `/dd/ETC/wifi.pmk` on the individual card. The optional
 `Q9_ENROLL_PI400` build of the removable ddsync receiver accepts just those
 three additional firmware paths and the two SSH identity files. Use that
 receiver only in a trusted RAM session for initial provisioning. The normal
@@ -1084,7 +1112,7 @@ and a carriage return. SysGo can then start the interactive shell while
 the radio joins. Wait for a successful `ping` before using the network.
 Keep the join in the foreground when a subsequent command needs the link.
 
-With a unique ECDSA P-256 host key in `/dd/SYS/sshhost.der`, the authorized
+With a unique ECDSA P-256 host key in `/dd/ETC/sshhost.der`, the authorized
 client keys in `/dd/SYS/sshkeys` (or one blob in `/dd/SYS/sshuser.bin`), and the corresponding host
 public key pinned on the Mac, append these two CR-terminated lines to the
 root `/dd/startup` file
@@ -1097,8 +1125,19 @@ q9ssh daemon &
 Automatic mode reads all three firmware files from FATFM, sends ordered
 chunks to the device and uses the same probe, CRC checks, WPA2 handshake
 and DHCP service as the USB-assisted trial. A missing profile or file
-fails without prompting. This is a boot-time join. It does not implement
-background reassociation or WPA2 group rekey.
+fails without prompting. A radio that does not start is tried three times.
+
+After the join the network service keeps the link. Several access points may
+share the network name: the driver scans, joins the strongest one by its
+BSSID and tells the firmware not to roam, because the WPA2 keys belong to one
+access point. The driver answers group key renewals and a repeated third
+handshake message for as long as it is associated. When the link is lost,
+when no DHCP lease arrives, or when a gateway that has answered before stays
+silent for three checks (one every 20 seconds), it scans and joins again.
+Failed attempts are repeated after 2 seconds, then at growing intervals of up
+to 30 seconds. The first join gets the same treatment. The derived key stays
+in driver memory until the radio is switched off. TCP connections do not
+survive a new join. The SSH daemon reopens its listener.
 
 SSH uses TCP 2222 and UDP 2222 for discovery. The daemon shares the Zero's
 wolfSSH service, shell bridge, SFTP transfer code and verified installer.

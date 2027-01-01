@@ -15,6 +15,8 @@
     "pd_alf": 255,
     "pd_nulls": 0,
     "pd_page": 0,
+    "pd_tabch": 9,
+    "pd_tabsiz": 8,
     "mapping": {
       "1": "moveend",
       "2": "moveleft",

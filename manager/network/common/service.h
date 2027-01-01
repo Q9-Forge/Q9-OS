@@ -16,6 +16,11 @@ struct q9_dns_record {
 #define Q9_UDP_SLOTS 4
 #endif
 #define Q9_UDP_DEPTH 2
+#ifndef Q9_ARP_SLOTS
+#define Q9_ARP_SLOTS 16
+#endif
+/* Last known station address. A lookup still asks, but it asks directly. */
+struct q9_neighbor { uint32_t address,seen; uint8_t mac[6]; };
 struct q9_udp_packet { uint32_t from;uint16_t port,size;uint8_t bytes[Q9_NET_CAP]; };
 struct q9_udp_path {
     uint32_t owner;
@@ -49,8 +54,10 @@ struct q9_net_service {
     enum net_phase phase;
     uint32_t started,clock,age,renew,rebind,retry;
     unsigned attempts,sequence,renewing;
+    unsigned once,hops; /* no echo retry for this request, hop limit of the last answer */
     int result;
     enum net_phase after_arp;
+    struct q9_neighbor neighbors[Q9_ARP_SLOTS];
     struct q9_tcp tcp,streams[Q9_TCP_SLOTS],*opening;
     struct q9_tcp_linger linger[Q9_TCP_LINGER];
     struct q9_listener listeners[Q9_LISTENERS];

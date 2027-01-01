@@ -4,7 +4,7 @@
 # Description:  German keyboard layout (T1, without dead keys) for setkey. Built into
 #               /dd/SYS/KEYMAPS/de by tools/image/common/keymaps.py.
 # Owner:        cla / afoe
-# Version:      0.10
+# Version:      0.20
 #
 # This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 #
@@ -13,13 +13,13 @@
 # Date    | Ver.| Description                                                              | By
 #---------+-----+--------------------------------------------------------------------------+------
 # 26-12-29| 0.10| Initial version: ASCII characters only                                   | cla
+# 26-12-30| 0.20| Umlauts, sharp s, section, degree, superscripts, micro, acute, euro      | cla
 #---------+-----+--------------------------------------------------------------------------+------
 #
 # Lines: usage plain shift altgr [caps]. usage is the decimal HID keyboard usage. A character
-# field is one printable ASCII character, 0xNN for another byte, or -- for no character.
+# field is one printable ASCII or Latin-1 character, the euro sign, 0xNN for another byte,
+# or -- for no character. The keyboard driver sends characters outside ASCII as UTF-8.
 # caps marks keys where Caps Lock acts like Shift. Keys without a line produce nothing.
-# The console font has no glyphs for umlauts, sharp s, section, degree, euro and the
-# superscripts yet, so those keys produce nothing.
 name de
 altgr yes
 
@@ -29,7 +29,7 @@ altgr yes
 5  b B -- caps
 6  c C -- caps
 7  d D -- caps
-8  e E -- caps
+8  e E €  caps
 9  f F -- caps
 10 g G -- caps
 11 h H -- caps
@@ -37,7 +37,7 @@ altgr yes
 13 j J -- caps
 14 k K -- caps
 15 l L -- caps
-16 m M -- caps
+16 m M µ  caps
 17 n N -- caps
 18 o O -- caps
 19 p P -- caps
@@ -54,8 +54,8 @@ altgr yes
 
 # Digit row
 30 1 ! --
-31 2 " --
-32 3 -- --
+31 2 " ²
+32 3 § ³
 33 4 $ --
 34 5 % --
 35 6 & --
@@ -65,15 +65,15 @@ altgr yes
 39 0 = }
 
 # Punctuation
-45 -- ? \
-46 -- ` --
-47 -- -- --
+45 ß ? \
+46 ´ ` --
+47 ü Ü -- caps
 48 + * ~
 49 # ' --
 50 # ' --
-51 -- -- --
-52 -- -- --
-53 ^ -- --
+51 ö Ö -- caps
+52 ä Ä -- caps
+53 ^ ° --
 54 , ; --
 55 . : --
 56 - _ --

@@ -20,6 +20,8 @@ int64_t q9a_driver_dispatch(void *state,uint64_t op,uintptr_t unit,uintptr_t b)
     case Q9_TTY_READY:return p->input.used?(int)p->input.used:p->master?-Q9_ERR_NOTRDY:-Q9_ERR_EOF;
     case Q9_TTY_INPUT:return p->master?pty_take(&p->input):-Q9_ERR_EOF;
     case Q9_TTY_OUTPUT:return p->master && pty_put(&p->output,b)?0:-Q9_ERR_EAGAIN;
+    /* Nobody reads after a hangup. Let the program run to its end. */
+    case Q9_TTY_ACCEPTS:return !p->master || b<=Q9_PTY_CAP-p->output.used;
     case Q9D_READ:case Q9D_WRITE: {
         struct q9_raw_span *s=(void *)b;
         unsigned i=0;

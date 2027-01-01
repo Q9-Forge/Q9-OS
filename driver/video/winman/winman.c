@@ -29,6 +29,13 @@ struct window {
     int pen_x, pen_y;
     unsigned char title[12];
     unsigned char args[12], queue[256];
+    /* ANSI state. The cursor stays on a full line until the next character. */
+    unsigned ansi, pending, top, bottom, nowrap, charset, last;
+    unsigned ansi_pen, dim, base_fg, base_bg, base_style, base_reverse;
+    unsigned index, marker, invalid, utf_need, utf_used;
+    uint16_t params[16];
+    uint8_t utf[4];
+    struct { unsigned col, row, fg, bg, style, reverse, dim, pen, pending, valid; } mark;
     uint8_t head, tail, after_cr, wrapped;
 };
 static struct window windows[WM_COUNT];
@@ -65,15 +72,23 @@ static void reset_palette(struct window *w)
 static unsigned inset(void) { return layout == FULL ? 0 : 1; }
 static unsigned width(const struct window *w) { return w->area.w ? w->area.w : w->box.w - 2 * inset(); }
 static unsigned height(const struct window *w) { return w->area.h ? w->area.h : w->box.h - 2 * inset(); }
-static struct wm_cell cell(const struct window *w, unsigned char c)
+static unsigned min(unsigned a, unsigned b) { return a < b ? a : b; }
+static struct wm_cell cell(const struct window *w, unsigned glyph)
 {
-    unsigned attr = w->reverse ? w->bg + 16 * w->fg : w->fg + 16 * w->bg;
-    return (struct wm_cell){c, attr, w->style};
+    /* Dim text uses the dark half of the palette, and gray for white. */
+    unsigned fg = !w->dim ? w->fg : w->fg == 15 ? 7 : (w->fg & 7) == 7 ? 8 : w->fg & 7;
+    unsigned attr = w->reverse ? w->bg + 16 * fg : fg + 16 * w->bg;
+    return (struct wm_cell){glyph, attr, w->style};
+}
+/* ANSI erases to the background alone. Level 2 also keeps style and reverse. */
+static struct wm_cell blank_cell(const struct window *w)
+{
+    return w->ansi_pen ? (struct wm_cell){' ', w->fg + 16 * w->bg, 0} : cell(w, ' ');
 }
 static void erase(struct window *w, unsigned row, unsigned x)
 {
     for (; x < (w->area.w ? w->area.w : WM_COLS); x++)
-        w->text[row + w->area.y][x + w->area.x] = cell(w, ' ');
+        w->text[row + w->area.y][x + w->area.x] = blank_cell(w);
 }
 static void clear(struct window *w)
 {
@@ -731,6 +746,7 @@ static void raise_window(unsigned id)
     order[j] = id;
 }
 static void restore_window(unsigned id, int activate);
+static void ansi_reset(struct window *w);
 static void select_window(unsigned id)
 {
     if (windows[id].detached) return;
@@ -777,6 +793,8 @@ static void restore_window(unsigned id, int activate)
     w->scale = 1;
     w->ended = w->style = w->reverse = 0;
     w->terminal = 0;
+    ansi_reset(w);
+    w->ansi = 1;
     w->visible = 1;
     w->cursor = 0;
     w->cursor_ms = BLINK_MS;
@@ -886,12 +904,19 @@ static void action(unsigned key)
         select_window(id);
     }
 }
+static void scroll_rows(struct window *w, unsigned top, unsigned bottom, unsigned n, int down)
+{
+    unsigned count = bottom - top + 1, wide = width(w);
+    n = min(n, count);
+    for (unsigned i = 0; i < count; i++) {
+        unsigned r = w->area.y + (down ? bottom - i : top + i);
+        for (unsigned x = w->area.x; x < w->area.x + wide; x++)
+            w->text[r][x] = i + n < count ? w->text[down ? r - n : r + n][x] : blank_cell(w);
+    }
+}
 static void scroll(struct window *w)
 {
-    for (unsigned r = 1; r < height(w); r++)
-        for (unsigned x = w->area.x; x < w->area.x + width(w); x++)
-            w->text[w->area.y + r - 1][x] = w->text[w->area.y + r][x];
-    erase(w, height(w) - 1, 0);
+    scroll_rows(w, 0, height(w) - 1, 1, 0);
     w->row = height(w) - 1;
 }
 static void put_gc(unsigned id, unsigned x, unsigned y);
@@ -922,6 +947,7 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
         if (x < width(w) && y < height(w)) {
             w->col = x;
             w->row = y;
+            w->pending = 0;
         }
     } else if (prefix == 5) {
         if (code == 0x20 || code == 0x21)
@@ -942,6 +968,9 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
                 w->style=w->saved_style; w->reverse=w->saved_reverse;
                 w->visible=w->saved_visible;
             }
+        } else if (code == 0x25 && a[0] <= 1) { /* Q9 switch for ANSI and UTF-8 */
+            ansi_reset(w);
+            w->ansi = a[0];
         }
         if (code >= 0x21 && code <= 0x23)
             restart_cursor(id);
@@ -1188,7 +1217,7 @@ static void escape(unsigned id, unsigned prefix, unsigned code)
 static unsigned parameters(unsigned prefix, unsigned code)
 {
     if (prefix == 5)
-        return code >= 0x22 && code <= 0x24;
+        return code >= 0x22 && code <= 0x25;
     if (prefix != 0x1b)
         return 0;
     if (code >= 0x71)
@@ -1243,12 +1272,15 @@ static void flush_text(unsigned id, struct text_damage *d)
         d->rows &= d->rows - 1;
     }
 }
+#include "ansi.h"
 /* A command can span writes. Interpret parameters as raw bytes, including NUL. */
 static void write_byte(unsigned id, unsigned char c, struct text_damage *d)
 {
     struct window *w = &windows[id];
     if (w->ended)
         restore_window(id, 1);
+    if (ansi_on(id) && ansi_byte(id, d, c))
+        return;
     unsigned x = w->col, y = w->row, all = 0, control = w->prefix;
     if (w->prefix) {
         if (!w->need) {
@@ -1502,7 +1534,7 @@ int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
             w->pointer = 0xcc01;
             w->fg = 15;
             w->border = 11;
-            w->visible = 1;
+            w->visible = w->ansi = 1;
             w->cursor = 0;
             w->cursor_ms = BLINK_MS;
             clear(w);

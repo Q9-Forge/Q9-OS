@@ -142,7 +142,7 @@ int q9_sdio_fifo_write(struct q9_sd *s,unsigned fn,uint32_t a,const uint8_t *p,u
         assert(station<=sizeof cmds/sizeof *cmds);
         assert(p[12]+256U*p[13]==cmds[station-1]);
         if(station==1) response[28]=2;
-        if(station==3) assert(p[39]==1 && p[41]==1 && p[44]==64);
+        if(station==3) assert(p[39]==0x61 && p[40]==0x10 && p[41]==1 && p[44]==64);
         if(station==8) {
             if(fault==6) {
                 assert(p[28]==32 && !p[30] && !p[31]);
