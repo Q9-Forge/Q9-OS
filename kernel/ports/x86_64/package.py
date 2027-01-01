@@ -214,6 +214,9 @@ else:
     for name in expand(target, "utilities") + (["echo"] if ssh_enabled else []):
         utility(name)
 net = repo/"manager/network"
+if disk_profile:
+    build("sntp", None, None, [net/"native/sntp.c", *common, repo/"kernel/core/q9k_string.c"],
+          ["-DQ9_PLAIN_ARGUMENTS"])
 build("e1000", 0xe01, dispatch, [drivers/"network/e1000/e1000.c"], ["-DQ9_NATIVE_DRIVER"])
 build("netip", 0xd01, dispatch, [net/"native/path.c", *[net/"common"/file for file in
       ("module.c", "service.c", "tcp.c", "dns.c", "route.c")]], ["-I"+str(common_tools/"include")])

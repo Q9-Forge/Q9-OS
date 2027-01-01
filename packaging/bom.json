@@ -71,7 +71,7 @@
       "modules": ["$windows", "w", "@audio", "e1000", "netip", "net", "sock", "$extra"],
       "defaults": {"sound":"sndhda"},
       "security": ["rawfm", "pkdvr", "pcrng", "pty", "rng", "tty0", "tty1"],
-      "commands": ["$tools", "q9sh", "merge", "reboot", "$graphics", "ping", "netstat", "dnslookup", "tcpcheck"],
+      "commands": ["$tools", "q9sh", "merge", "reboot", "$graphics", "ping", "netstat", "dnslookup", "tcpcheck", "sntp"],
       "desktop": true
     },
     "x86-ide": {
