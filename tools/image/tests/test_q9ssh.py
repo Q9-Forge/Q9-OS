@@ -20,6 +20,17 @@ class UpdateTests(unittest.TestCase):
             self.assertEqual(output.read_bytes(), b'reboot\r')
         self.assertEqual(q9ssh.authenticated_prompt([sys.executable, '-c', 'print("denied")'], True), 1)
 
+    def test_address_reboot_without_terminal(self):
+        with patch.object(sys, 'argv', ['q9ssh', '--address', '192.0.2.2', '--reboot']), \
+             patch.object(Path, 'is_file', return_value=True), \
+             patch.object(sys.stdin, 'isatty', return_value=False), \
+             patch.object(q9ssh.getpass, 'getpass') as prompt, \
+             patch.object(q9ssh, 'authenticated_prompt', return_value=0) as reboot:
+            self.assertEqual(q9ssh.main(), 0)
+            prompt.assert_not_called()
+            self.assertEqual(reboot.call_args.args[0][-1], 'q9@192.0.2.2')
+            self.assertTrue(reboot.call_args.args[1])
+
     def test_discovery(self):
         local = q9ssh.ipaddress.IPv4Interface('192.0.2.1/24')
         nonce = bytes(16)
