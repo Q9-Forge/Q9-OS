@@ -28,6 +28,14 @@ target = "x86-64-disk" if disk_profile else "x86-64"
 disk_modules = expand(target, "modules", extra=expand(target, "security") if ssh_enabled else []) if disk_profile else []
 files = {}
 disk_commands = expand(target, "optional_commands") if ssh_enabled else []
+tpm_diag = os.environ.get("Q9_X64_TPM_DIAG") == "1"
+if tpm_diag:
+    if not disk_profile:
+        raise ValueError("The TPM diagnostic requires the native disk profile")
+    disk_modules.extend(("tpmx86", "tpm"))
+    if "rawfm" not in disk_modules:
+        disk_modules.append("rawfm")
+    disk_commands.append("tpminfo")
 
 
 def add(name, data):
@@ -186,6 +194,11 @@ build("sysgo", None, None, [repo/"cmds/sysgo/sysgo.c", *common, *([] if disk_pro
       [*([] if disk_profile else ["-DQ9_DISKLESS_DISPLAY"])])
 build("q9sh", None, None, [repo/"cmds/q9sh/q9sh.c", *common, rt/"q9param.c", repo/"kernel/core/q9k_string.c"],
       ["-DQ9SH_STACK_STATE", "-DQ9SH_Q9_RUNTIME", "-DQ9SH_NO_NATIVE_MAIN", '-DQ9SH_PLATFORM_NAME="x86-64"'])
+if tpm_diag:
+    tpm = drivers/"tpm"
+    build("tpminfo", None, None, [repo/"cmds/tpminfo/tpminfo.c", *common])
+    build("tpmx86", 0xe01, dispatch, [tpm/"pc.c", tpm/"tis.c"])
+    add("tpm", build_local_descriptor("tpm", "rawfm", "tpmx86", sync))
 build("window", None, None, [tools/utilities["window"]])
 build("reboot", None, None, [tools/utilities["reboot"], *common],
       [f'-DQ9_POWER_OPERATION={power_operations()["reboot"]}'])
@@ -223,8 +236,9 @@ for name in expand("x86-64", "clients"):
     build(name, None, None, [net/"native/command.c", *common, repo/"kernel/core/q9k_string.c"],
           ["-DQ9_PLAIN_ARGUMENTS", f"-DQ9A_COMMAND={NETWORK_COMMANDS[name]}"])
 assert resident[0] == "kernel"
-if ssh_enabled:
+if ssh_enabled or tpm_diag:
     build("rawfm", 0xd01, dispatch, [repo/"manager/raw/native.c"])
+if ssh_enabled:
     build("pkdvr", 0xe01, dispatch, [repo/"manager/pkman/native/device.c"])
     build("pcrng", 0xe01, dispatch, [drivers/"scf/pcrng/native.c"])
 if disk_profile or ssh_enabled:
