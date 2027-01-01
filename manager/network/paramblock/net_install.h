@@ -42,7 +42,7 @@ static const struct destination targets[]={
     TARGET("/dd/MODULES","rng",0xf00)
     TARGET("/dd/MODULES","wifipi",0xe01)
 #endif
-    TARGET("/dd","q9boot",0)
+    TARGET(Q9_BOOT_VOLUME,Q9_BOOT_PRIMARY,0)
 };
 #undef TARGET
 #define COUNT(a) (sizeof(a)/sizeof((a)[0]))

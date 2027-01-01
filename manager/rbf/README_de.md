@@ -29,7 +29,10 @@ gemeinsamen Blocktreiber, eine primäre MBR-Partition oder das ganze Gerät. Auf
 Beschreibung `/c0` (`kernel/ports/arm64/pi400/native/c0.json`) die SD-Partition 2;
 `packaging/release.py --rbf-size` legt sie unformatiert an, und Q9-Tools `format /c0` erzeugt das
 Dateisystem. `/c0@` öffnet die Partition roh für `format`; rohes Schreiben in eine FAT-Partition wird
-abgewiesen. Native Manager haben noch keine Uhr, neue OS-9000-Zeitstempel bleiben daher 0.
+abgewiesen. `/dd` ist am Pi 400 `/c0`, wenn dort ein vollständiges System liegt (`startup`,
+`CMDS/q9sh` und `SYS/q9ready` mit dem Text `Q9ROOT1`), sonst die FAT-Partition `/sd0`. `q9boot` und
+`q9pi400.img` bleiben immer auf `/sd0`, denn Firmware und Startlader lesen nur FAT; `ddsync` und
+`scp` aktualisieren sie dort. Native Manager haben noch keine Uhr, neue OS-9000-Zeitstempel bleiben daher 0.
 Host-Test: `python3 kernel/ports/arm64/tests/rbf/manager_test.py` (braucht das Q9-Tools-Werkzeug `rbf`).
 
 Test: `manager/tests/run_io_chain_test.sh` (Emulator, zusammen mit scf und den Treibern).

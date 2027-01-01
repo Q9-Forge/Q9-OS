@@ -155,9 +155,14 @@ for name, command in programs:
     if name in power_operations: extra += ['-I'+str(q9rt), '-DQ9_POWER_OPERATION='+str(power_operations[name])]
     if name in ('version','uptime'): extra.append('-DQ9_NATIVE_PROGRAM')
     if name == 'ddsync': extra += ['-I'+str(q9rt), '-DQ9_INSTALL_IMAGE="q9pi400.img"']
+    # The Pi 400 boots from FAT partition 1 (/sd0). Its system disk /dd is the RBF partition /c0
+    # when that holds a complete system, otherwise the boot volume.
+    if pi400 and name in ('ddsync', 'sysgo'): system_disk = ['-DQ9_BOOT_VOLUME="/sd0"', '-DQ9_SYSTEM_VOLUME="/c0"']
+    else: system_disk = []
+    extra += system_disk
     if name == 'merge': extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt)]
     if name == 'sysgo':
-        extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt)]
+        extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt), *system_disk]
         if os.environ.get('Q9_BOOT_TIMING') == '1':
             extra.append('-DQ9_BOOT_TIMING=1')
             if os.environ.get('Q9_BOOT_TIMING_PORT') == 't0':

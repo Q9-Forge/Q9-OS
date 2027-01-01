@@ -6,7 +6,7 @@
 //               invoked with parameter "once" (used by automated QEMU smoke tests), sysgo exits
 //               cleanly after q9sh ends; otherwise it restarts q9sh in a loop.
 // Owner:        gud / afoe
-// Version:      0.13
+// Version:      0.14
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -18,13 +18,16 @@
 // 26-12-07| 0.11| Set default data (/dd) and execution (/dd/CMDS) directories if present   | gud
 // 26-12-07| 0.12| Execute /dd/SYS/startup via q9sh before interactive shell (step 3)       | gud
 // 27-01-01| 0.13| 64-bit systems with accounts start tsmon on the console                  | cla
+// 27-01-01| 0.14| Pi 400: /dd is the RBF volume /c0 when it holds a complete system        | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "../../kernel/core/boot_output.h"
 #include "q9rt.h"
 #include "../../kernel/core/module_format.h"
-#if Q9_BOOT_TIMING
+#if Q9_BOOT_TIMING || defined(Q9_SYSTEM_VOLUME)
 #include <programs/user.h>
+#endif
+#if Q9_BOOT_TIMING
 static uint32_t boot_ticks(void) { return (uint32_t)call(Q9A_TICKS, 0, 0).value; }
 static uint32_t sign_on;
 #endif
@@ -54,7 +57,7 @@ static unsigned alias(const char *from,const char *to)
     return q9rt_syscall(block);
 }
 #endif
-#ifdef Q9_SATA_ROOT
+#if defined(Q9_SATA_ROOT) || defined(Q9_SYSTEM_VOLUME)
 #ifndef Q9_RECOVERY_ONLY
 static int available(const char *name, const char *expected)
 {
@@ -72,6 +75,19 @@ static int available(const char *name, const char *expected)
 }
 
 #endif
+#endif
+#ifdef Q9_SYSTEM_VOLUME
+/* IOMan starts with /dd on the boot volume. Move it to the system volume when
+ * that is marked ready and can start a shell. Deleting SYS/q9ready there
+ * returns to the boot volume at the next start. */
+static void choose_system(void)
+{
+    if (available(Q9_SYSTEM_VOLUME "/SYS/q9ready", "Q9ROOT1\r") &&
+        available(Q9_SYSTEM_VOLUME "/startup", 0) && available(Q9_SYSTEM_VOLUME "/CMDS/q9sh", 0))
+        (void)call(Q9A_ALIAS, (uintptr_t)"/dd", (uintptr_t)Q9_SYSTEM_VOLUME);
+}
+#endif
+#ifdef Q9_SATA_ROOT
 /* Use the recovery volume unless a complete installation can start a shell. */
 static unsigned choose_root(void)
 {
@@ -181,6 +197,8 @@ static int32_t sysgo_run(int run_once)
     if (choose_root()) return 1;
 #elif defined(Q9_DEFAULT_DISK)
     if (alias("/dd", Q9_DEFAULT_DISK)) return 1;
+#elif defined(Q9_SYSTEM_VOLUME)
+    choose_system();
 #endif
     /* I$ChgDir selects data or execution context from the access mode. The
        directory attribute belongs to I$Open, not this service. */

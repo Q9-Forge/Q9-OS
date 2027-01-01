@@ -27,6 +27,18 @@ static int64_t disk(void *state,uint64_t op,uintptr_t a,uintptr_t b)
 }
 static struct result result(int64_t n) { return (struct result){n,0}; }
 void put(const char *s) { fputs(s,stderr); }
+/* One FAT volume stands for both disks. Boot files must use the boot volume, all others /dd. */
+static uint64_t on_disk(uint64_t a)
+{
+    static char path[256];
+    const char *name=(void *)(uintptr_t)a;
+    int boot=!strncmp(name,Q9_BOOT_VOLUME,sizeof(Q9_BOOT_VOLUME)-1);
+    assert(boot || !strncmp(name,"/dd",3));
+    const char *rest=name+(boot?sizeof(Q9_BOOT_VOLUME)-1:3);
+    if(*rest) assert(boot==(!strncmp(rest,"/q9boot",7) || !strncmp(rest,"/q9pi400.img",12)));
+    snprintf(path,sizeof path,"/dd%s",rest);
+    return (uintptr_t)path;
+}
 struct result call4(unsigned op,uint64_t a,uint64_t b,uint64_t c,uint64_t d)
 {
     if(op==Q9A_SRQMEM) return (struct result){(int64_t)(uintptr_t)calloc(1,a),a};
@@ -48,6 +60,7 @@ struct result call4(unsigned op,uint64_t a,uint64_t b,uint64_t c,uint64_t d)
         while(n<c) {int ch=getchar();if(ch==EOF) return result(-211);out[n++]=(char)ch;if(ch==13) break;}
         return result(n);
     }
+    if(op==Q9A_I_OPEN || op==Q9A_I_CREATE || op==Q9A_I_MAKDIR || op==Q9A_I_DELETE) a=on_disk(a);
     struct q9a_rfm_job j={0};
     if(op==Q9A_I_OPEN || op==Q9A_I_CREATE) {
         unsigned id;for(id=0;id<32 && used[id];id++) {}assert(id<32);

@@ -28,7 +28,11 @@ interface of `fatfm`: one instance per volume, sector I/O through the shared blo
 primary partition or the whole device. On the Pi 400 the descriptor `/c0`
 (`kernel/ports/arm64/pi400/native/c0.json`) names SD partition 2; `packaging/release.py --rbf-size`
 adds it unformatted, and Q9-Tools `format /c0` creates the file system. `/c0@` opens the raw
-partition for `format`; raw writes into a FAT partition are refused. Native managers have no clock
+partition for `format`; raw writes into a FAT partition are refused.
+`/dd` of the Pi 400 is `/c0` when this volume holds a complete system (`startup`, `CMDS/q9sh` and
+`SYS/q9ready` with the text `Q9ROOT1`), otherwise the FAT partition `/sd0`. `q9boot` and `q9pi400.img`
+always stay on `/sd0`, because the firmware and the loader read only FAT; `ddsync` and `scp` update
+them there. Native managers have no clock
 yet, so new OS-9000 time stamps stay 0. Host test:
 `python3 kernel/ports/arm64/tests/rbf/manager_test.py` (needs the Q9-Tools `rbf` tool).
 

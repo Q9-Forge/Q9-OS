@@ -12,7 +12,7 @@
 //               Raw writes into a FAT partition are refused.
 //               IOMan serializes the calls of one instance; mutable state is per instance.
 // Owner:        afoe / ada
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -21,6 +21,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-29| 0.10| Initial version (Pi 400): classic and OS-9000 RBF, raw partition access  | ada
+// 27-01-01| 0.11| Cache of eight sectors for directory searches                            | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #define Q9RBF_NO_DISPATCH 1             // the native entry below replaces q9rbfx_dispatch
@@ -30,6 +31,7 @@
 #include "../../../include/q9block_manager.h"
 
 #define RBF_PATHS       32U             // native path numbers per volume (as fatfm)
+#define CACHE_SECTORS   8U              // recently used sectors, written through
 #define RBF_SS_DSIZE    0x26U           // GetStat: size of the device in sectors (OS-9 SS_DSize)
 
 // OS-9 error numbers that q9errno.h does not name (fatfm uses the same numbers).
@@ -47,6 +49,14 @@ static uint64_t partition_start;        // first sector of the volume on the dev
 static uint32_t partition_sectors;      // 0 until the partition has been located
 static unsigned partition_fat;          // the MBR entry names a FAT type: no raw writes
 
+// Directory searches read one entry at a time. The cache saves them a card access per entry.
+static struct {
+    uint64_t sector;
+    unsigned valid;
+    uint8_t data[512];
+} cache[CACHE_SECTORS];
+static unsigned cache_next;             // slot that the next new sector replaces
+
 static struct path {
     unsigned used, mode, raw;
     uint32_t position;                  // raw paths: byte position in the partition
@@ -63,7 +73,8 @@ uint32_t q9rbfx_kcall(void *block) { (void)block; return Q9_ERR_UNKSVC; }
 
 //-------------------------------------------------------------------------------------------------
 // Function:     block
-// Description:  Read or write one device sector through the block driver.
+// Description:  Read or write one device sector through the block driver. Writes always reach the
+//               driver before the cached copy changes.
 // Parameter:    uint64_t op                      Q9D_BLOCK_READ or Q9D_BLOCK_WRITE
 //               uint64_t sector                  absolute device sector
 //               void *buffer                     512-byte buffer
@@ -71,10 +82,27 @@ uint32_t q9rbfx_kcall(void *block) { (void)block; return Q9_ERR_UNKSVC; }
 //-------------------------------------------------------------------------------------------------
 static int block(uint64_t op, uint64_t sector, void *buffer)
 {
+    unsigned slot = 0;
+    while (slot < CACHE_SECTORS && (!cache[slot].valid || cache[slot].sector != sector)) ++slot;
+    if (slot < CACHE_SECTORS && op == Q9D_BLOCK_READ) {
+        memcpy(buffer, cache[slot].data, sizeof(cache[slot].data));
+        return 0;
+    }
+    if (slot == CACHE_SECTORS) {
+        slot = cache_next;
+        cache_next = (cache_next + 1U) % CACHE_SECTORS;
+    }
+    cache[slot].valid = 0;
     struct q9a_block_read r = {sector, buffer};
     int n = (int)q9a_driver_call(&config.block, op, (uintptr_t)&r, sizeof(r));
-    if (n) broken = 1;
-    return n;
+    if (n) {
+        broken = 1;
+        return n;
+    }
+    memcpy(cache[slot].data, buffer, sizeof(cache[slot].data));
+    cache[slot].sector = sector;
+    cache[slot].valid = 1;
+    return 0;
 }
 
 static uint32_t disk_read(void *globals, Q9_DevList *dev, uint32_t lsn, uint8_t *buf)
