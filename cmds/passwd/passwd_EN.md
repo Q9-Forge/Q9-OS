@@ -23,7 +23,9 @@ passwd -d name
 
 ## Description
 
-On a new system `passwd super` creates the password file `/dd/SYS/password` with the superuser. **From the next start on the console asks for a login.** Without this file the system starts with an open shell as before. If the password of the superuser is lost, the only way back is to delete the file from the card on another computer.
+On a new system `passwd super` creates the password file `/dd/SYS/password` with the superuser. **From the next start on the console asks for a login.** Without this file the system starts with an open shell as before. SSH sessions ask for it at once, in addition to the key. Single SSH commands and `scp` need the key only and run as the superuser.
+
+If the password of the superuser is lost, delete the file with the SSH command `del /dd/SYS/password`, or from the card on another computer.
 
 A password needs at least 8 characters and is asked for twice. Only a hash is stored (PBKDF2 with SHA-256, 100,000 rounds, a salt of its own for every account).
 

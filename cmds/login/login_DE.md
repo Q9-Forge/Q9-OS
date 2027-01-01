@@ -21,7 +21,7 @@ login [name]
 
 Danach gilt die Benutzernummer des Kontos. `login` wechselt in das Benutzerverzeichnis, setzt `HOME`, `USER`, `SHELL` und `PATH` und startet das Programm des Kontos. `ex` beendet die Sitzung.
 
-Solange es keine Kennwortdatei gibt, startet `login` die Shell ohne Rückfrage. Sobald die Datei existiert, verlangt das System auf der Konsole eine Anmeldung. Konten legt `passwd` an.
+Solange es keine Kennwortdatei gibt, startet `login` die Shell ohne Rückfrage. Sobald die Datei existiert, verlangt das System auf der Konsole und in SSH-Sitzungen eine Anmeldung. Konten legt `passwd` an.
 
 Auf den 64-Bit-Systemen gilt: Kennwörter stehen nur als Hash in der Datei. Ein Kennwort im Klartext wird nicht angenommen, das Konto ist dann gesperrt.
 

@@ -310,10 +310,23 @@ static int show(WOLFSSH *ssh,byte *p,unsigned n)
     }
     return n?-1:0;
 }
+/* The program of an interactive session. With accounts a network terminal asks
+ * for name and password like the console does. A password file that exists but
+ * cannot be read also counts, so an error never opens a shell without login.
+ * Remote commands and copies still need the key only, as a superuser. */
+#ifdef Q9_NATIVE_SSH
+#define Q9_SSH_ACCOUNTS "/dd/SYS/password"
+static const char *session_program(void)
+{
+    return absent(Q9_SSH_ACCOUNTS)?"q9sh":"login";
+}
+#else
+static const char *session_program(void) { return "q9sh"; }
+#endif
 static int shell(WOLFSSH *ssh,const char *name,const char *args)
 {
     if(name && q9_streq(name,"q9sum")) return inventory(ssh,args);
-    int pid=0,master=name?q9_pty_program(unit,&pid,name,args):q9_pty_shell(unit,&pid);
+    int pid=0,master=name?q9_pty_program(unit,&pid,name,args):q9_pty_program(unit,&pid,session_program(),"");
     if(name && master<0) return -master;
     if(master<0) { q9_putln(2,"SSH PTY unavailable");return -1; }
     interactive=1;

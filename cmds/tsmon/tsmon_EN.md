@@ -20,7 +20,7 @@ tsmon [-1] [device]
 
 `tsmon` waits for the Enter key and then starts `login`. When the session ends, it waits for the next one. Start one copy in the background for every further terminal.
 
-On the 64-bit systems `tsmon` starts on the console by itself as soon as there are user accounts.
+On the 64-bit systems `tsmon` starts on the console by itself as soon as there are user accounts. SSH sessions need no `tsmon`, the SSH service starts `login` itself.
 
 ## Examples
 

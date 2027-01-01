@@ -23,7 +23,9 @@ passwd -d name
 
 ## Beschreibung
 
-`passwd super` legt auf einem neuen System die Kennwortdatei `/dd/SYS/password` mit dem Superuser an. **Ab dem nächsten Start verlangt die Konsole eine Anmeldung.** Ohne diese Datei startet das System wie bisher mit einer offenen Shell. Ist das Kennwort des Superusers verloren, hilft nur, die Datei an einem anderen Rechner von der Karte zu löschen.
+`passwd super` legt auf einem neuen System die Kennwortdatei `/dd/SYS/password` mit dem Superuser an. **Ab dem nächsten Start verlangt die Konsole eine Anmeldung.** Ohne diese Datei startet das System wie bisher mit einer offenen Shell. SSH-Sitzungen verlangen sie sofort, zusätzlich zum Schlüssel. Einzelne SSH-Befehle und `scp` brauchen nur den Schlüssel und laufen als Superuser.
+
+Ist das Kennwort des Superusers verloren, lässt sich die Datei mit dem SSH-Befehl `del /dd/SYS/password` löschen oder an einem anderen Rechner von der Karte.
 
 Ein Kennwort braucht mindestens 8 Zeichen und wird zweimal abgefragt. Gespeichert wird nur ein Hash (PBKDF2 mit SHA-256, 100.000 Runden, eigener Zufallswert je Konto).
 
