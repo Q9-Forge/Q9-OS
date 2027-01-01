@@ -64,7 +64,7 @@ int main(int argc,char **argv)
         if(!strcmp(scenario,"hint-signature")) fs[0]=0;
         if(!strcmp(scenario,"hint-dirty")) image[(first+32)*512+7]&=~8U;
     }
-    struct q9_block_manager_config config={.abi=1,.partition=1,.mode=3,.device="/dd",.block={0,disk}};
+    struct q9_block_manager_config config={.abi=Q9_BLOCK_MANAGER_ABI,.partition=1,.mode=3,.device="/dd",.block={0,disk}};
     if(!strcmp(scenario,"readonly")) config.mode=1;
     assert(!q9a_driver_dispatch(0,Q9D_START,(uintptr_t)&config,sizeof(config)));
     int r=openfile(0,"/dd",0x81);

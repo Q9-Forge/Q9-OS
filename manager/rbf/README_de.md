@@ -32,7 +32,8 @@ Dateisystem. `/c0@` öffnet die Partition roh für `format`; rohes Schreiben in 
 abgewiesen. `/dd` ist am Pi 400 `/c0`, wenn dort ein vollständiges System liegt (`startup`,
 `CMDS/q9sh` und `SYS/q9ready` mit dem Text `Q9ROOT1`), sonst die FAT-Partition `/sd0`. `q9boot` und
 `q9pi400.img` bleiben immer auf `/sd0`, denn Firmware und Startlader lesen nur FAT; `ddsync` und
-`scp` aktualisieren sie dort. Native Manager haben noch keine Uhr, neue OS-9000-Zeitstempel bleiben daher 0.
+`scp` aktualisieren sie dort. Die OS-9000-Zeitstempel
+kommen von der Systemuhr und bleiben 0, solange sie nicht gestellt ist.
 Host-Test: `python3 kernel/ports/arm64/tests/rbf/manager_test.py` (braucht das Q9-Tools-Werkzeug `rbf`).
 
 Test: `manager/tests/run_io_chain_test.sh` (Emulator, zusammen mit scf und den Treibern).

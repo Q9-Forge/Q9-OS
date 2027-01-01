@@ -12,7 +12,7 @@
 //               Raw writes into a FAT partition are refused.
 //               IOMan serializes the calls of one instance; mutable state is per instance.
 // Owner:        afoe / ada
-// Version:      0.11
+// Version:      0.12
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -22,6 +22,7 @@
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-29| 0.10| Initial version (Pi 400): classic and OS-9000 RBF, raw partition access  | ada
 // 27-01-01| 0.11| Cache of eight sectors for directory searches                            | cla
+// 27-01-01| 0.12| Time stamps of new and changed files from the system clock               | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #define Q9RBF_NO_DISPATCH 1             // the native entry below replaces q9rbfx_dispatch
@@ -68,8 +69,21 @@ static Q9_DevList device;
 static Q9_RbfDrvDispatch driver;
 
 uint32_t q9rbfx_drv_initcall(void *entry, void *globals) { (void)entry; (void)globals; return 0; }
-// No kernel time service for native managers yet: new OS-9000 time stamps stay 0.
-uint32_t q9rbfx_kcall(void *block) { (void)block; return Q9_ERR_UNKSVC; }
+
+//-------------------------------------------------------------------------------------------------
+// Function:     q9rbfx_kcall
+// Description:  Kernel calls of the shared disk code. Only Q$Time is needed here; the clock comes
+//               with the start configuration. Time stamps stay 0 while the clock is not set.
+// Parameter:    void *block                      parameter block of the 32-bit service interface
+// Return:       uint32_t                         0 or an OS error
+//-------------------------------------------------------------------------------------------------
+uint32_t q9rbfx_kcall(void *block)
+{
+    uint8_t *b = block;
+    if (q9_getle16(b, Q9_PB_CODE) != Q9_SVC_TIME || !config.seconds) return Q9_ERR_UNKSVC;
+    q9_putle32(b, Q9X_TIME_SECONDS, config.seconds());
+    return Q9_ERR_OK;
+}
 
 //-------------------------------------------------------------------------------------------------
 // Function:     block

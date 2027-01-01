@@ -32,8 +32,8 @@ partition for `format`; raw writes into a FAT partition are refused.
 `/dd` of the Pi 400 is `/c0` when this volume holds a complete system (`startup`, `CMDS/q9sh` and
 `SYS/q9ready` with the text `Q9ROOT1`), otherwise the FAT partition `/sd0`. `q9boot` and `q9pi400.img`
 always stay on `/sd0`, because the firmware and the loader read only FAT; `ddsync` and `scp` update
-them there. Native managers have no clock
-yet, so new OS-9000 time stamps stay 0. Host test:
+them there. OS-9000 time stamps come
+from the system clock and stay 0 until the clock is set. Host test:
 `python3 kernel/ports/arm64/tests/rbf/manager_test.py` (needs the Q9-Tools `rbf` tool).
 
 Test: `manager/tests/run_io_chain_test.sh` (emulator, together with scf and the drivers).

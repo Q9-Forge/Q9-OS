@@ -88,7 +88,7 @@ int main(int argc,char **argv)
     assert(argc==3);scenario=argv[2];FILE *f=fopen(argv[1],"rb");assert(f);
     fseek(f,0,SEEK_END);image_size=ftell(f);rewind(f);image=malloc(image_size);
     assert(fread(image,1,image_size,f)==image_size);fclose(f);
-    struct q9_block_manager_config config={.abi=1,.partition=1,.mode=3,.device="/dd",.block={0,disk}};
+    struct q9_block_manager_config config={.abi=Q9_BLOCK_MANAGER_ABI,.partition=1,.mode=3,.device="/dd",.block={0,disk}};
     assert(!q9a_driver_dispatch(0,Q9D_START,(uintptr_t)&config,sizeof(config)));
     int code=q9a_program("");
     f=fopen(argv[1],"wb");assert(f && fwrite(image,1,image_size,f)==image_size);fclose(f);free(image);

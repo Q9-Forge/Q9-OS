@@ -92,7 +92,7 @@ static int attach_local(struct state *s,const char *name,
     if(!r || !deps->instantiate ||
        deps->link_module(deps->module_context,config->manager,13,manager)) return -1;
     struct q9_block_manager_config start={.abi=Q9_BLOCK_MANAGER_ABI,
-        .partition=config->partition,.mode=config->mode};
+        .partition=config->partition,.mode=config->mode,.seconds=deps->seconds};
     unsigned i=0;
     do { start.device[i]=name[i]; } while(name[i++]);
     if(native_module(s,config->driver,14,0,1,&start.block)) return -1;
