@@ -138,6 +138,28 @@ def run(out, with_accounts):
                 sessions.append(fourth)
                 assert b'Q9EXEC' in Terminal(fourth).closed()
                 passed('remote commands need the key only')
+
+                # Lost connections: one while logged in, two at the password prompt.
+                second.kill()
+                for _ in range(2):
+                    lost = client()
+                    sessions.append(lost)
+                    Terminal(lost).expect(rb'User name: $')
+                    Terminal(lost).send('ada', rb'Password: $')
+                    lost.kill()
+                both = [client(), client()]
+                sessions += both
+                for process in both:
+                    Terminal(process).expect(rb'User name: $')
+                    process.kill()
+                passed('terminals are free again after lost connections')
+
+                rescue = client('del', '/dd/SYS/password')
+                sessions.append(rescue)
+                Terminal(rescue).closed()
+                sessions.append(client())
+                Terminal(sessions[-1]).expect(SHELL)
+                passed('the key holder can remove a lost password')
             finally:
                 for process in sessions:
                     process.kill()
