@@ -166,8 +166,13 @@ def boot(out, disk, work, library, family):
                 if family is None:
                     assert b'PC TPM TIS interface not visible' in reply, reply
                 elif family == 0:
-                    assert b'TPM 1.2 firmware' in reply, reply
-                    assert b'TPM enabled' in reply or b'TPM disabled' in reply, reply
+                    assert b'TPM DID_VID' in reply, reply
+                    if b'TPM 1.2 firmware' in reply:
+                        assert b'TPM enabled' in reply or b'TPM disabled' in reply, reply
+                    else:
+                        # SeaBIOS can leave locality zero active with no valid idle status.
+                        # The read-only probe must leave that ownership alone.
+                        assert b'TPM transport stage 1 access 0x000000a1' in reply, reply
                 else:
                     assert b'TPM DID_VID' in reply and b'1.2 version query unavailable' in reply, reply
                 assert b'console-ok' in exchange(vm, 'echo console-ok')
