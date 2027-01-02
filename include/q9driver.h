@@ -26,6 +26,10 @@ struct q9a_session {
     uint32_t pid, volume, signal;
     uint64_t generation;
 };
+/* The slot after Q9D_KEYMAP_GET belongs to the indexed canvas. */
+enum q9a_backdrop_operation {
+    Q9D_BACKDROP = Q9D_KEYMAP_GET + 2, Q9D_WINDOW_BACKDROP
+};
 struct q9a_window_defaults {
     uint8_t type,x,y,width,height,fg,bg,border;
     uint16_t font,pointer;
