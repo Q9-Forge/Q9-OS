@@ -18,6 +18,10 @@ void q9a_start_runtime(Q9X_Arena *memory, uint64_t started, uint64_t frequency,
                        const struct q9a_boot_info *boot_info)
 {
     arena = memory; boot_counter = started; counter_frequency = frequency;
+    /* Directory growth updates these pointers. Keep them in zero-fill state,
+       outside the kernel module bytes read by ident and save. */
+    modules = initial_modules;
+    module_state = initial_module_state;
     Q9X_ModDirInit(&directory, modules, INITIAL_MODULE_SLOTS);
     Q9X_ModDirEntry *kernel;
     uint32_t kernel_size = q9a_read32(q9a_kernel_module + 4);

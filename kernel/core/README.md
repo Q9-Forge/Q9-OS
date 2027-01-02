@@ -118,3 +118,30 @@ the allocator itself no longer derives a map from the ROM registers. ROM/firmwar
 adapters can later be moved into independent loaders without changing the RAM record format.
 
 Host regression: compile and run `../tests/boot_memory_test.c` with a C89 compiler.
+
+## Resident image regression
+
+The QEMU suites use `tools/image/common/resident_integrity.py` to run
+`ident -q -m` on each resident module before and after exercising runtime
+state. They check both CRC and header parity and compare the stored CRCs of
+modules present at both checkpoints. When the directory command exits and
+unloads itself, the test validates its sealed disk copy.
+
+GitHub Actions runs the six QEMU checks and the 68k host check on every
+pull request in the [Resident module integrity workflow](../../.github/workflows/resident-integrity.yml).
+For a local run with the port's toolchain installed, use
+`bash kernel/tests/run_resident_integrity.sh <port>`.
+The underlying QEMU entry points are listed below.
+
+| Port | QEMU test |
+|---|---|
+| x86 | `kernel/ports/x86/tests/test_integrity.py` with a build from `tools/image/x86/mk_x86_image.sh` |
+| x86-64 | `kernel/ports/x86_64/test_uefi.py` with the native SATA build and OVMF firmware directory |
+| ARM32 | `kernel/ports/arm32/test_integrity.py` with a staged Pi Zero SD build |
+| ARM64 | `kernel/ports/arm64/tests/signal_test.py` |
+| RV64 | `kernel/ports/riscv64/test_integrity.py` with the DriveWire server and RV64 toolchain |
+| ESP32 | `kernel/ports/esp32/tests/system_test.py` with the ESP32 flash build and Espressif QEMU |
+
+The legacy 68k module-directory host test compares the sealed bytes of every
+fixture module and verifies their CRCs after directory operations. Its
+machine-level tests use the separate FLUX environment.
