@@ -27,6 +27,8 @@
 
 #include "../../include/q9errno.h"
 #include "q9ioman.h"
+#include "../core/paths.h"
+#include "../core/attachment.h"
 #include "q9iosvc_32.h"
 #include "q9selector.h"
 #include "q9k_svcnum.h"
@@ -50,30 +52,6 @@ void q9iox_lock_init(Q9_Lock *lock)
     lock->owner = 0;
     lock->queue_next = head;
     lock->queue_prev = head;
-}
-
-//-------------------------------------------------------------------------------------------------
-// Function:     name_equal
-// Description:  Compare a device name (not terminated) with a module name, ignoring case.
-// Parameter:    const char *a                    device name
-//               uint32_t len                     its length
-//               const char *b                    NUL-terminated module name
-// Return:       int                              1 when equal
-//-------------------------------------------------------------------------------------------------
-static int name_equal(const char *a, uint32_t len, const char *b)
-{
-    uint32_t i;
-
-    for (i = 0U; i < len; ++i) {
-        char x = a[i], y = b[i];
-        if (x >= 'A' && x <= 'Z')
-            x = (char)(x - 'A' + 'a');
-        if (y >= 'A' && y <= 'Z')
-            y = (char)(y - 'A' + 'a');
-        if (y == '\0' || x != y)
-            return 0;
-    }
-    return b[len] == '\0';
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -252,7 +230,7 @@ static uint32_t fm_attach(Q9_DevList *dev, uint16_t mode)
 static Q9_DevList *find_device(Q9IOX_State *st, const char *name, uint32_t len)
 {
     for (Q9_DevList *d = st->devices; d != 0; d = d->next)
-        if (name_equal(name, len, module_name(d->desc_module)))
+        if (q9_device_name_equal(name, len, module_name(d->desc_module)))
             return d;
     return 0;
 }
@@ -305,10 +283,10 @@ static uint32_t select_unit(Q9IOX_State *st, const Q9_ModuleHeader *source,
         const Q9_DevDesc *entry = (const void *)((const char *)selected + selected->exec);
         if (entry->unit == unit && entry->port == dd->port && !entry->reserved &&
             entry->type == dd->type &&
-            name_equal((const char *)source + dd->fm_name,
+            q9_device_name_equal((const char *)source + dd->fm_name,
                        q9iox_strlen((const char *)source + dd->fm_name),
                        (const char *)selected + entry->fm_name) &&
-            entry->drv_name && name_equal((const char *)source + dd->drv_name,
+            entry->drv_name && q9_device_name_equal((const char *)source + dd->drv_name,
                 q9iox_strlen((const char *)source + dd->drv_name),
                 (const char *)selected + entry->drv_name)) {
             *result = selected;
@@ -337,75 +315,37 @@ uint32_t q9iox_hold(Q9IOX_State *st, const char *name, uint32_t len, uint16_t mo
     return q9iox_attach(st, name, len, mode, me, dev);
 }
 
-//-------------------------------------------------------------------------------------------------
-// Function:     q9iox_attach
-// Description:  Find an attached device by its descriptor name or attach it: link the device
-//               descriptor, its file manager and driver (if the descriptor names one), allocate their static storage, fill the
-//               device table entry and call the attach entry of the file manager.
-// Parameter:    Q9IOX_State *st                  state
-//               const char *name                 device name (not terminated)
-//               uint32_t len                     its length
-//               uint16_t mode                    access mode of the request
-//               uint32_t me                      process ID of the caller: kept in
-//                                                Q9_DevList.cur_process from the attach entry on
-//                                                until the next detach (as the existing I/O
-//                                                manager does)
-//               Q9_DevList **dev                 receives the device table entry
-// Return:       uint32_t                         error number
-//-------------------------------------------------------------------------------------------------
-uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t mode,
-                      uint32_t me, Q9_DevList **dev)
+struct attachment {
+    Q9IOX_State *state;
+    Q9_ModuleHeader *descriptor;
+    const Q9_DevDesc *options;
+    Q9_DevList *device, **output;
+    uint32_t caller;
+    uint16_t mode;
+};
+
+static int attach_link(void *context, const char *name, unsigned type, void *result)
 {
-    char buf[NAME_MAX + 1U];
-    Q9_DevList *d;
-    Q9_ModuleHeader *desc;
-    const Q9_DevDesc *dd;
+    (void)context;
+    Q9_ModuleHeader **module = result;
+    *module = q9iox_link(name, (uint16_t)(type << 8));
+    return *module ? Q9_ERR_OK : Q9_ERR_MNF;
+}
+
+static int attach_prepare(void *context)
+{
+    struct attachment *start = context;
+    Q9IOX_State *st = start->state;
+    Q9_ModuleHeader *desc = start->descriptor;
+    const Q9_DevDesc *dd = start->options;
+    Q9_DevList *d = start->device = q9iox_alloc(sizeof(*d));
     void *block_start;
-    uint32_t error;
-
-    d = find_device(st, name, len);
-    if (d != 0) {
-        ++d->intended_users;
-        d->cur_process = me;
-        error = fm_attach(d, mode);
-        if (error != Q9_ERR_OK) {
-            --d->intended_users;
-            return error;
-        }
-        *dev = d;
-        return Q9_ERR_OK;
-    }
-    if (len == 0U || len > NAME_MAX)
-        return Q9_ERR_MNF;
-    memcpy(buf, name, len);
-    buf[len] = '\0';
-
-    desc = q9iox_link(buf, (uint16_t)(Q9_MT_DEVDESC << 8));
-    if (desc == 0)
-        return Q9_ERR_MNF;
-    dd = (const Q9_DevDesc *)(const void *)((const uint8_t *)desc + desc->exec);
-    if ((dd->reserved & 0xff00U) == Q9_SELECTOR_TAG) {
-        Q9_ModuleHeader *selected = 0;
-        error = select_unit(st, desc, dd, &selected);
-        q9iox_unlink(desc);
-        if (error) return error;
-        desc = selected;
-        dd = (const void *)((const char *)desc + desc->exec);
-    }
-    d = q9iox_alloc(sizeof(Q9_DevList));
-    if (d == 0) {
-        q9iox_unlink(desc);
-        return Q9_ERR_MEMFUL;
-    }
+    if (!d) return Q9_ERR_MEMFUL;
     d->desc_module = desc;
-    d->fm_module = q9iox_link((const char *)desc + dd->fm_name, (uint16_t)(Q9_MT_FILEMAN << 8));
-    // A descriptor without a driver name (pipes: pipeman needs no driver) has no driver.
-    d->drv_module = dd->drv_name != 0U
-        ? q9iox_link((const char *)desc + dd->drv_name, (uint16_t)(Q9_MT_DEVDRVR << 8)) : 0;
-    if (d->fm_module == 0 || (dd->drv_name != 0U && d->drv_module == 0)) {
-        release(st, d);
-        return Q9_ERR_MNF;
-    }
+    int error = q9_attachment_link_pair(attach_link, NULL,
+        (const char *)desc + dd->fm_name, &d->fm_module,
+        dd->drv_name ? (const char *)desc + dd->drv_name : NULL, &d->drv_module);
+    if (error) return error;
     // Static storage: the globals pointer is the start of the block, the static pointer the
     // start plus the share offset of the module (for the file manager its dispatch table). The
     // file manager has one static storage for all its devices, set up and initialized with the
@@ -441,11 +381,7 @@ uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t 
         error = alloc_static(desc, &block_start);
         d->unit_static = block_start != 0 ? (uint8_t *)block_start + desc->share : 0;
     }
-    if (error != Q9_ERR_OK) {
-        release(st, d);
-        return error;
-    }
-
+    if (error) return error;
     d->sync = 0U;                       // not used by file managers (see the contract)
     d->mode = dd->mode;
     d->pd_size = dd->pd_size < sizeof(Q9_PathCom) ? (uint16_t)sizeof(Q9_PathCom) : dd->pd_size;
@@ -454,25 +390,102 @@ uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t 
     // The device lock is a kernel lock of its own; file managers queue on it through
     // Q$AcqLk. The embedded record stays empty (observed with the existing I/O manager).
     d->lock_id = q9iox_crlk();
-    if (d->lock_id == 0) {
-        release(st, d);
-        return Q9_ERR_MEMFUL;
-    }
+    if (d->lock_id == 0) return Q9_ERR_MEMFUL;
     d->intended_users = 1U;
-    d->cur_process = me;
+    d->cur_process = start->caller;
 
-    // attach through the file manager with an attach block of our own
-    error = fm_attach(d, mode);
-    if (error != Q9_ERR_OK) {
-        release(st, d);
-        return error;
-    }
-    d->next = st->devices;
-    if (st->devices != 0)
-        st->devices->prev = d;
-    st->devices = d;
-    *dev = d;
     return Q9_ERR_OK;
+}
+
+static int attach_start(void *context)
+{
+    struct attachment *start = context;
+    return fm_attach(start->device, start->mode);
+}
+
+static void attach_publish(void *context)
+{
+    struct attachment *start = context;
+    Q9IOX_State *st = start->state;
+    Q9_DevList *d = start->device;
+    d->next = st->devices;
+    if (st->devices) st->devices->prev = d;
+    st->devices = d;
+    *start->output = d;
+}
+
+static void attach_discard(void *context)
+{
+    struct attachment *start = context;
+    if (start->device) release(start->state, start->device);
+    else q9iox_unlink(start->descriptor);
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     q9iox_attach
+// Description:  Find an attached device by its descriptor name or attach it: link the device
+//               descriptor, its file manager and driver (if the descriptor names one), allocate their static storage, fill the
+//               device table entry and call the attach entry of the file manager.
+// Parameter:    Q9IOX_State *st                  state
+//               const char *name                 device name (not terminated)
+//               uint32_t len                     its length
+//               uint16_t mode                    access mode of the request
+//               uint32_t me                      process ID of the caller: kept in
+//                                                Q9_DevList.cur_process from the attach entry on
+//                                                until the next detach (as the existing I/O
+//                                                manager does)
+//               Q9_DevList **dev                 receives the device table entry
+// Return:       uint32_t                         error number
+//-------------------------------------------------------------------------------------------------
+uint32_t q9iox_attach(Q9IOX_State *st, const char *name, uint32_t len, uint16_t mode,
+                      uint32_t me, Q9_DevList **dev)
+{
+    char buf[NAME_MAX + 1U];
+    Q9_DevList *d;
+    Q9_ModuleHeader *desc;
+    const Q9_DevDesc *dd;
+    uint32_t error;
+
+    *dev = NULL;
+    d = find_device(st, name, len);
+    if (d != 0) {
+        if (d->intended_users == UINT16_MAX) return Q9_ERR_DEVBSY;
+        uint32_t previous_caller = d->cur_process;
+        ++d->intended_users;
+        d->cur_process = me;
+        error = fm_attach(d, mode);
+        if (error != Q9_ERR_OK) {
+            --d->intended_users;
+            d->cur_process = previous_caller;
+            return error;
+        }
+        *dev = d;
+        return Q9_ERR_OK;
+    }
+    if (len == 0U || len > NAME_MAX)
+        return Q9_ERR_MNF;
+    memcpy(buf, name, len);
+    buf[len] = '\0';
+
+    desc = q9iox_link(buf, (uint16_t)(Q9_MT_DEVDESC << 8));
+    if (desc == 0)
+        return Q9_ERR_MNF;
+    dd = (const Q9_DevDesc *)(const void *)((const uint8_t *)desc + desc->exec);
+    if ((dd->reserved & 0xff00U) == Q9_SELECTOR_TAG) {
+        Q9_ModuleHeader *selected = 0;
+        error = select_unit(st, desc, dd, &selected);
+        q9iox_unlink(desc);
+        if (error) return error;
+        desc = selected;
+        dd = (const void *)((const char *)desc + desc->exec);
+    }
+    static const struct q9_attachment_ops ops = {
+        attach_prepare, attach_start, attach_publish, attach_discard
+    };
+    struct attachment start = {
+        .state=st, .descriptor=desc, .options=dd, .output=dev, .caller=me, .mode=mode
+    };
+    return q9_attachment_start(&ops, &start);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -26,6 +26,6 @@ int q9_esp_uart_start(void *ctx, size_t size, const struct q9a_device_config *co
     (void)env;
     if (!config || !ops || config->port != 0x3ff40000U) return -225;
     *ops = (struct q9a_char_ops){Q9A_IO_ABI, (void *)(uintptr_t)config->port,
-                                read_byte, write_byte, control, 0, 0, 0};
+                                read_byte, write_byte, control, 0, 0, 0, 0};
     return 0;
 }

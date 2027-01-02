@@ -1,0 +1,116 @@
+name: Resident module integrity
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  qemu:
+    name: QEMU CRC (${{ matrix.port }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - port: x86
+            packages: clang lld llvm qemu-system-x86
+          - port: x86-64
+            packages: clang lld llvm qemu-system-x86 ovmf
+          - port: arm32
+            packages: gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm
+          - port: arm64
+            packages: clang lld llvm qemu-system-arm ipxe-qemu
+          - port: rv64
+            packages: gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf libnewlib-dev qemu-system-misc
+          - port: esp32
+            packages: python3-venv libpixman-1-0 libgcrypt20 libsdl2-2.0-0 zlib1g libslirp0
+    steps:
+      - name: Check out Q9-OS
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Check out Q9-Tools
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: Q9-Forge/Q9-Tools
+          ref: 8b36318c18b356a8cf839636b6fb0cd70fd4852b
+          path: build/ci-deps/Q9-Tools
+          persist-credentials: false
+      - name: Install host tools
+        env:
+          PORT_PACKAGES: ${{ matrix.packages }}
+        run: |
+          read -ra packages <<< "$PORT_PACKAGES"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential "${packages[@]}"
+      - name: Check out DriveWire
+        if: matrix.port == 'rv64'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: boisy/DriveWire
+          ref: af8fa760c6050a12f52a5fc0fbcb0bc59bcc401b
+          path: build/ci-deps/DriveWire
+          persist-credentials: false
+      - name: Import Swift signing keys
+        if: matrix.port == 'rv64'
+        run: |
+          for key in release-key-swift-6.x automatic-signing-key-4; do
+            curl --fail --silent --show-error --location "https://www.swift.org/keys/$key.asc" | gpg --batch --import
+          done
+      - name: Install Swift
+        if: matrix.port == 'rv64'
+        uses: swift-actions/setup-swift@d8e84bc3a450686a95474d7d6fa4a3301498debc
+        with:
+          swift-version: '6.4.2'
+      - name: Build the DriveWire test server
+        if: matrix.port == 'rv64'
+        run: |
+          package="$GITHUB_WORKSPACE/build/ci-deps/DriveWire/swift"
+          swift build --package-path "$package" -c release --product drivewire-server
+          bin=$(swift build --package-path "$package" -c release --show-bin-path)
+          echo "Q9R_DRIVEWIRE_SERVER=$bin/drivewire-server" >> "$GITHUB_ENV"
+      - name: Install Espressif GCC and QEMU
+        if: matrix.port == 'esp32'
+        run: bash tools/ci/install-esp32.sh "$RUNNER_TEMP/q9-esp32"
+      - name: Build and check resident modules in QEMU
+        env:
+          Q9_TOOLS_ROOT: ${{ github.workspace }}/build/ci-deps/Q9-Tools
+          Q9_CRC_PORT: ${{ matrix.port }}
+        run: |
+          mkdir -p build/ci-logs
+          if [[ "$Q9_CRC_PORT" == rv64 ]]; then
+            export C_INCLUDE_PATH=/usr/include/newlib
+          fi
+          bash kernel/tests/run_resident_integrity.sh "$Q9_CRC_PORT" 2>&1 | tee "build/ci-logs/$Q9_CRC_PORT.log"
+      - name: Save diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: resident-crc-${{ matrix.port }}
+          if-no-files-found: ignore
+          path: |
+            build/ci-logs/
+            kernel/ports/arm64/build/signal-test/serial.log
+            kernel/ports/esp32/build/system-test.log
+            kernel/ports/esp32/build/qemu.log
+
+  host:
+    name: CRC checker and 68k module directory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Test CRC audit and legacy 68k sealed images
+        run: |
+          python3 kernel/tests/resident_integrity_test.py
+          bash kernel/kernel_68k/tests/run_hosttests.sh -v moddir

@@ -390,14 +390,16 @@ static uint32_t label_pixel(uint32_t fg, uint32_t bg, unsigned alpha)
 static void raster_labels(const struct wm_raster *s, unsigned vx, unsigned vy, unsigned vw, unsigned vh,
                           struct wm_clip clip)
 {
+    unsigned source_width = s->source_width ? s->source_width : WM_WIDTH;
+    unsigned source_height = s->source_height ? s->source_height : WM_HEIGHT;
     struct wm_font_view font = s->label_font;
     unsigned fw = font.bytes ? font.width : 8, fh = font.bytes ? font.height : 8;
     for (unsigned i = 0; i < s->label_count; ++i) {
         struct wm_label label = s->labels[i];
-        unsigned x0 = vx + (label.x * vw + WM_WIDTH - 1) / WM_WIDTH;
-        unsigned x1 = vx + ((label.x + WM_LABEL_WIDTH) * vw + WM_WIDTH - 1) / WM_WIDTH;
-        unsigned y0 = vy + (label.y * vh + WM_HEIGHT - 1) / WM_HEIGHT;
-        unsigned y1 = vy + ((label.y + WM_LABEL_HEIGHT) * vh + WM_HEIGHT - 1) / WM_HEIGHT;
+        unsigned x0 = vx + (label.x * vw + source_width - 1) / source_width;
+        unsigned x1 = vx + ((label.x + WM_LABEL_WIDTH) * vw + source_width - 1) / source_width;
+        unsigned y0 = vy + (label.y * vh + source_height - 1) / source_height;
+        unsigned y1 = vy + ((label.y + WM_LABEL_HEIGHT) * vh + source_height - 1) / source_height;
         unsigned left = x0 > clip.x ? x0 : clip.x, right = x1 < clip.x + clip.w ? x1 : clip.x + clip.w;
         unsigned top = y0 > clip.y ? y0 : clip.y, bottom = y1 < clip.y + clip.h ? y1 : clip.y + clip.h;
         if (left >= right || top >= bottom) continue;
@@ -437,7 +439,7 @@ static void raster_labels(const struct wm_raster *s, unsigned vx, unsigned vy, u
     }
 }
 
-/* Scale 320x200 to the largest centered 4:3 viewport. Only draw the
+/* Scale the indexed canvas to the largest centered 4:3 viewport. Only draw the
  * unobscured part of one cell row, using the pitch supplied by firmware. */
 static int raster_cells_span(const struct wm_raster *s)
 {
@@ -445,6 +447,8 @@ static int raster_cells_span(const struct wm_raster *s)
         s->w > grid_cols - s->x || s->h > grid_rows - s->y || s->row >= s->h || s->left >= s->w ||
         s->count > s->w - s->left || s->trim_right >= cell_width || s->trim_bottom >= cell_height)
         return -1;
+    unsigned source_width = s->source_width ? s->source_width : WM_WIDTH;
+    unsigned source_height = s->source_height ? s->source_height : WM_HEIGHT;
     unsigned bw = s->w * cell_width - s->trim_right, bh = s->h * cell_height - s->trim_bottom;
     unsigned vw, vh;
     wm_fit_canvas(bw, bh, &vw, &vh);
@@ -467,11 +471,11 @@ static int raster_cells_span(const struct wm_raster *s)
         if (c.y + c.h < origin_y + bottom) bottom = c.y + c.h - origin_y;
     }
     /* Partial updates leave the letterbox untouched. */
-    if (s->x0 || s->y0 || s->x1 != WM_WIDTH || s->y1 != WM_HEIGHT) {
-        unsigned l = ox + (s->x0 * vw + WM_WIDTH - 1) / WM_WIDTH;
-        unsigned r = ox + (s->x1 * vw + WM_WIDTH - 1) / WM_WIDTH;
-        unsigned t = oy + (s->y0 * vh + WM_HEIGHT - 1) / WM_HEIGHT;
-        unsigned b = oy + (s->y1 * vh + WM_HEIGHT - 1) / WM_HEIGHT;
+    if (s->x0 || s->y0 || s->x1 != source_width || s->y1 != source_height) {
+        unsigned l = ox + (s->x0 * vw + source_width - 1) / source_width;
+        unsigned r = ox + (s->x1 * vw + source_width - 1) / source_width;
+        unsigned t = oy + (s->y0 * vh + source_height - 1) / source_height;
+        unsigned b = oy + (s->y1 * vh + source_height - 1) / source_height;
         if (first < l)
             first = l;
         if (end > r)
@@ -493,9 +497,9 @@ static int raster_cells_span(const struct wm_raster *s)
      * sample the same columns as a whole frame, even when shrinking. */
     unsigned left = first < ox ? ox : first;
     unsigned right = end > ox + vw ? ox + vw : end;
-    unsigned column = (left - ox) * WM_WIDTH;
+    unsigned column = (left - ox) * source_width;
     unsigned src0 = column / vw, phase0 = column % vw;
-    unsigned step = WM_WIDTH / vw, remainder = WM_WIDTH % vw;
+    unsigned step = source_width / vw, remainder = source_width % vw;
     for (unsigned y = top; y < bottom; ++y) {
         volatile uint32_t *dst = screen.pixels + (offset_y + origin_y + y) * screen.pitch +
                                  offset_x + origin_x;
@@ -504,7 +508,7 @@ static int raster_cells_span(const struct wm_raster *s)
                 dst[x] = 0;
             continue;
         }
-        const uint8_t *src = s->pixels + ((y - oy) * WM_HEIGHT / vh) * WM_WIDTH;
+        const uint8_t *src = s->pixels + ((y - oy) * source_height / vh) * source_width;
         for (unsigned x = first; x < left; ++x) dst[x] = 0;
         unsigned sx = src0, phase = phase0;
         for (unsigned x = left; x < right; ++x) {
@@ -548,6 +552,79 @@ static int raster(const struct wm_raster *s)
     return result;
 }
 
+static int backdrop(const struct wm_backdrop *image)
+{
+    const struct wm_clip c = image->clip;
+    unsigned width = grid_cols * cell_width, height = grid_rows * cell_height;
+    if (!image->rgb || !image->width || !image->height || image->width > 2048 ||
+        image->height > 2048 || !c.w || !valid_clip(c)) return -1;
+    /* Uniform scaling with a centered crop. Start from absolute grid pixels
+     * so disjoint repaint clips sample exactly the same parts of the image. */
+    unsigned sw = image->width << 16, sh = image->height << 16;
+    unsigned step = sw / width < sh / height ? sw / width : sh / height;
+    unsigned start_x = (sw - width * step) / 2 + c.x * step + step / 2;
+    unsigned sy = (sh - height * step) / 2 + c.y * step + step / 2;
+    int hit = intersects_pointer(c.x, c.y, c.w, c.h);
+    if (hit) pointer_pixels(0);
+    invalidate_cells(c);
+    for (unsigned y = c.y; y < c.y + c.h; ++y, sy += step) {
+        const uint8_t *source = image->rgb + 3 * ((sy >> 16) * image->width);
+        volatile uint32_t *out = screen.pixels + (offset_y + y) * screen.pitch + offset_x + c.x;
+        unsigned sx = start_x;
+        for (unsigned x = 0; x < c.w; ++x, sx += step) {
+            const uint8_t *p = source + 3 * (sx >> 16);
+            out[x] = pixel_color((uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2]);
+        }
+    }
+    if (hit) pointer_pixels(1);
+    return 0;
+}
+
+static int window_backdrop(const struct wm_image_span *run)
+{
+    const struct wm_span *s = &run->text;
+    struct wm_clip c = s->clip, pane = run->pane;
+    if (!run->rgb || !run->width || !run->height || run->width > 2048 || run->height > 2048 ||
+        !c.w || !valid_clip(c) || !pane.w || !pane.h ||
+        c.x < pane.x || c.y < pane.y || c.x+c.w > pane.x+pane.w || c.y+c.h > pane.y+pane.h)
+        return -1;
+    unsigned top = s->y * cell_height + c.dy;
+    if (c.y < top || c.y+c.h > top+cell_height)
+        return -1;
+    unsigned sw = run->width << 16, sh = run->height << 16;
+    unsigned step = sw/pane.w < sh/pane.h ? sw/pane.w : sh/pane.h;
+    unsigned sx0 = (sw - pane.w*step)/2 + (c.x-pane.x)*step + step/2;
+    unsigned sy0 = (sh - pane.h*step)/2 + (c.y-pane.y)*step + step/2;
+    unsigned fw = s->font.bytes ? s->font.width : 8;
+    unsigned fh = s->font.bytes ? s->font.height : 8;
+    int hit = intersects_pointer(c.x, c.y, c.w, c.h);
+    if (hit) pointer_pixels(0);
+    invalidate_cells(c);
+    for (unsigned n = 0; n < s->count; ++n) {
+        unsigned origin = (s->x+n)*cell_width + c.dx;
+        unsigned left = origin > c.x ? origin : c.x;
+        unsigned right = origin+cell_width < c.x+c.w ? origin+cell_width : c.x+c.w;
+        if (left >= right) continue;
+        struct drawn cell = drawn_cell(s, s->cells[n]);
+        unsigned sy = sy0;
+        for (unsigned y = c.y; y < c.y+c.h; ++y, sy += step) {
+            const uint8_t *source = run->rgb + 3*(sy >> 16)*run->width;
+            volatile uint32_t *out = screen.pixels + (offset_y+y)*screen.pitch + offset_x;
+            unsigned sx = sx0 + (left-c.x)*step;
+            unsigned gy = ((y-top+1)*fh-1)/cell_height;
+            uint64_t bits = coverage(cell, gy, fw, fh, &s->font);
+            for (unsigned x = left; x < right; ++x, sx += step) {
+                const uint8_t *p = source + 3*(sx >> 16);
+                uint32_t bg = shade(pixel_color((uint32_t)p[0]<<16 | (uint32_t)p[1]<<8 | p[2]), cell.bg);
+                unsigned gx = ((x-origin+1)*fw-1)/cell_width;
+                out[x] = blend_glyph(cell.fg, bg, 16*((bits >> (2*gx)) & 3));
+            }
+        }
+    }
+    if (hit) pointer_pixels(1);
+    return 0;
+}
+
 /* Common framebuffer operations. Platform setup and input stay in the binding. */
 static inline int64_t wm_display_op(uint64_t op, uintptr_t a, uintptr_t b)
 {
@@ -556,6 +633,8 @@ static inline int64_t wm_display_op(uint64_t op, uintptr_t a, uintptr_t b)
     case Q9D_VIEWPORT: return (cell_height << 16) | cell_width;
     case Q9D_BLIT: return a && b == sizeof(struct wm_span) ? blit((void *)a) : -1;
     case Q9D_RASTER: return a && b == sizeof(struct wm_raster) ? raster((void *)a) : -1;
+    case Q9D_WINDOW_BACKDROP: return a && b == sizeof(struct wm_image_span) ? window_backdrop((void *)a) : -1;
+    case Q9D_BACKDROP: return a && b == sizeof(struct wm_backdrop) ? backdrop((void *)a) : -1;
     case Q9D_POINTER: return a && b == sizeof(struct wm_pointer) ? set_pointer((void *)a) : -1;
     default: return -1;
     }

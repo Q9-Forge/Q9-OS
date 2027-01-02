@@ -9,6 +9,7 @@ int q9k64_cpu_initialize(void);
 int q9k64_user_mode(uint64_t saved_status);
 int q9k64_is_syscall(uint64_t cause);
 uint32_t q9k64_fault_code(uint64_t cause);
+const char *q9k64_fault_reason(uint32_t code);
 uint64_t q9k64_initial_user_status(void);
 uint64_t q9k64_counter(void);
 uint64_t q9k64_counter_frequency(const void *firmware_tree);

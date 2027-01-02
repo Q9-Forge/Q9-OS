@@ -4,19 +4,21 @@
 #include "io.h"
 #include "descriptor_instance.h"
 #include "drivers/profile.h"
+#include "../../../../../manager/pipe/pipe_common/pipe.h"
 extern unsigned char descriptor_module[],descriptor_end[],scf_module[],scf_end[],mux_module[],mux_end[],control_module[],control_end[];
 extern int q9a_ioman_start(void *,size_t,const struct q9a_io_dependencies *,struct q9a_io_ops *);
 static unsigned char io_state[Q9A_IO_STATE_SIZE] __attribute__((aligned(16)));
 static unsigned char heap[6*1024*1024] __attribute__((aligned(4096)));
 static unsigned char control_data[4096] __attribute__((aligned(4096)));
-static size_t used, live;
+static size_t used, live, fail_size;
+static unsigned pipe_refs, manager_refs, scf_refs, char_refs;
 static unsigned starts[3],reads[3],writes[3],statuses,instances;
 static int injected;
 static uint64_t input_ceiling;
 static Q9X_ModuleInfo desc_info,scf_info,mux_info,control_info;
 #include "../../../../../driver/video/winman/window.h"
 #define MODULE(name) extern unsigned char name##_module[],name##_end[]
-MODULE(winman); MODULE(term); MODULE(t0); MODULE(w); MODULE(w2); MODULE(w3); MODULE(w4);
+MODULE(pipe); MODULE(pipeman); MODULE(winman); MODULE(term); MODULE(t0); MODULE(w); MODULE(w2); MODULE(w3); MODULE(w4);
 #define EXTRA_DEVICES(X) X(w5) X(w6) X(w7)
 #define DECLARE(n) MODULE(n);
 EXTRA_DEVICES(DECLARE)
@@ -27,7 +29,7 @@ static unsigned frames, raster_color;
 static int event=-1;
 static unsigned char fake_images[3][96];
 static void *allocate(size_t size)
-{ size=(size+15)&~(size_t)15;if(size>sizeof(heap)-used) return 0;void *p=heap+used;used+=size;live+=size;return p; }
+{ if(fail_size && size==fail_size) return 0;size=(size+15)&~(size_t)15;if(size>sizeof(heap)-used) return 0;void *p=heap+used;used+=size;live+=size;return p; }
 static void release(void *p,size_t size) {if(p) live-=(size+15)&~(size_t)15;}
 static int equal(const char *a,const char *b) {while(*a && *a==*b) {a++;b++;}return *a==*b;}
 static int64_t fake(void *ctx,uint64_t op,uintptr_t a,uintptr_t b)
@@ -98,10 +100,25 @@ static int link(void *ctx,const char *name,unsigned type,struct q9a_module_view 
             *out=view(start,end,&info);return 0;
         }
     }
+    if((type==15 && equal(name,"pipe")) || (type==13 && equal(name,"pipeman"))) {
+        int descriptor=type==15;
+        unsigned char *start=descriptor?pipe_module:pipeman_module;
+        unsigned char *end=descriptor?pipe_end:pipeman_end;
+        Q9X_ModuleInfo info;
+        if(Q9X_ValidateModule(start,end-start,&info)) return -205;
+        *out=view(start,end,&info);
+        if(descriptor) ++pipe_refs; else ++manager_refs;
+        return 0;
+    }
     if(type==14 && equal(name,"winman")) *out=view(winman_module,winman_end,&wm_info);
     else if(type==15 && equal(name,"ttyx")) *out=view(descriptor_module,descriptor_end,&desc_info);
-    else if(type==13 && equal(name,"scf")) *out=view(scf_module,scf_end,&scf_info);
-    else if(type==14 && equal(name,"scpicns")) *out=view(mux_module,mux_end,&mux_info);
+    else if(type==13 && equal(name,"scf")) {
+        ++scf_refs;
+        *out=view(scf_module,scf_end,&scf_info);
+    } else if(type==14 && equal(name,"scpicns")) {
+        ++char_refs;
+        *out=view(mux_module,mux_end,&mux_info);
+    }
     else if(type==14 && (equal(name,"servicex") || equal(name,"maintpi"))) *out=view(control_module,control_end,&control_info);
     else if(type==14 && (equal(name,"inputx") || equal(name,"usbhost"))) *out=(struct q9a_module_view){fake_images[0],96,88,92};
     else if(type==14 && (equal(name,"outputx") || equal(name,"vidpi"))) *out=(struct q9a_module_view){fake_images[1],96,88,92};
@@ -112,6 +129,10 @@ static int link(void *ctx,const char *name,unsigned type,struct q9a_module_view 
 static void unlink(void *ctx,const struct q9a_module_view *v)
 {
     (void)ctx;
+    if(v->image==pipe_module) --pipe_refs;
+    if(v->image==pipeman_module) --manager_refs;
+    if(v->image==scf_module) --scf_refs;
+    if(v->image==mux_module) --char_refs;
     for(unsigned n=8;n<=24;n++) if(v->image==instances_data[n]) --links[n];
 }
 static int instantiate(void *ctx,const struct q9a_module_view *v,uint64_t ceiling,struct q9a_native_allocation *out)
@@ -239,6 +260,25 @@ int test(void)
     if(!report_matches("/w4",0,0,0,0,0) || !report_matches("/w",0,1,0,0,0) ||
        !report_matches("/term",1,0,1,1,0) || dispatch(Q9A_DEVICE,0,0,0,0)!=-225) return 80;
     size_t baseline=live;
+    unsigned previous_scf=scf_refs, previous_char=char_refs;
+    fail_size=Q9A_SCF_STATE_SIZE;
+    if(dispatch(Q9A_I_ATTACH,0,"w4",0,0)>=0 || live!=baseline ||
+       scf_refs!=previous_scf || char_refs!=previous_char) return 110;
+    fail_size=Q9_PIPE_STATE_SIZE;
+    if(dispatch(Q9A_I_ATTACH,0,"pipe",0,0)>=0 || live!=baseline ||
+       pipe_refs || manager_refs) return 111;
+    fail_size=0;
+    int64_t prior_pipe=0;
+    for(unsigned cycle=0;cycle<2;++cycle) {
+        int64_t pipe=dispatch(Q9A_I_ATTACH,0,"pipe",0,0);
+        int64_t path=dispatch(Q9A_I_CREATE,0,"/pipe/check",0,3);
+        if(pipe<=0 || pipe==prior_pipe || path<0 || pipe_refs!=1 || manager_refs!=1 ||
+           dispatch(Q9A_I_DETACH,pipe,0,0,0)!=-250 ||
+           dispatch(Q9A_I_CLOSE,path,0,0,0) || dispatch(Q9A_I_DETACH,pipe,0,0,0) ||
+           dispatch(Q9A_I_ATTACH,0,"pipe",0,Q9A_ATTACH_LOOKUP)!=-221 ||
+           pipe_refs || manager_refs || live!=baseline) return 112;
+        prior_pipe=pipe;
+    }
     int64_t h=dispatch(Q9A_I_ATTACH,0,"w4",0,0);
     event='F';io.poll(io_state);
     if(dispatch(Q9A_I_READ,0,&c,1,0)!=1 || c!='F') return 60;
@@ -279,6 +319,14 @@ int test(void)
        dispatch(Q9A_I_GETSTT,0,&gp,sizeof gp-1,Q9A_SS_GPLIST)!=-225 ||
        dispatch(Q9A_I_GETSTT,1,&gp,sizeof gp,Q9A_SS_GPLIST)!=-208 ||
        dispatch(Q9A_I_GETSTT,0,&mouse,sizeof mouse,Q9A_SS_MOUSE) || mouse.connected) return 42;
+    uint32_t canvas=~0u;
+    unsigned char wide[]={27,0x71,3}, text[]={27,0x71,0};
+    if(dispatch(Q9A_I_GETSTT,0,&canvas,sizeof canvas,Q9A_SS_CANVAS_SIZE) || canvas ||
+       dispatch(Q9A_I_WRITE,0,wide,sizeof wide,0)!=sizeof wide ||
+       dispatch(Q9A_I_GETSTT,0,&canvas,sizeof canvas,Q9A_SS_CANVAS_SIZE) ||
+       canvas!=((WM_WIDE_HEIGHT<<16)|WM_WIDE_WIDTH) ||
+       dispatch(Q9A_I_GETSTT,0,&mouse,sizeof mouse,Q9A_SS_MOUSE) ||
+       dispatch(Q9A_I_WRITE,0,text,sizeof text,0)!=sizeof text) return 87;
     event=WM_GRID;io.poll(io_state);
     if(dispatch(Q9A_I_GETSTT,5,0,0,Q9A_SS_WSIZE)!=((22<<16)|62)) return 25;
     event=WM_FIRST+3;io.poll(io_state);

@@ -1,0 +1,39 @@
+name: Native framebuffer
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  qemu-native-panel:
+    name: QEMU 1680×1050 framebuffer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: Q9-Forge/Q9-Tools
+          ref: 8b36318c18b356a8cf839636b6fb0cd70fd4852b
+          path: build/ci-deps/Q9-Tools
+          persist-credentials: false
+      - name: Install QEMU and build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential clang lld llvm ovmf qemu-system-x86
+      - name: Boot from virtual SATA and verify WinMan pixels
+        env:
+          Q9_TOOLS_ROOT: ${{ github.workspace }}/build/ci-deps/Q9-Tools
+        run: |
+          out="$PWD/build/ci-native-panel"
+          Q9_X64_DISK=1 sh kernel/ports/x86_64/build.sh "$out"
+          Q9_EFI_PREFERRED_WIDTH=1680 Q9_EFI_PREFERRED_HEIGHT=1050 \
+            sh kernel/ports/x86_64/uefi/build.sh "$out"
+          mkdir -p "$out/firmware"
+          ln -s /usr/share/OVMF/OVMF_CODE_4M.fd "$out/firmware/edk2-x86_64-code.fd"
+          ln -s /usr/share/OVMF/OVMF_VARS_4M.fd "$out/firmware/edk2-i386-vars.fd"
+          PYTHONPATH="$PWD/tools/image/x86:$PWD/tools/image/common" \
+            python3 kernel/ports/x86_64/test_uefi.py "$out" "$out/firmware" --native-panel

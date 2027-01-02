@@ -1087,7 +1087,7 @@ static uint32_t svc_wait(uint8_t *block, void *context)
     if (from_user_state(context)) {
         (void)Q9X_TaskSignalMask(0U);
         Q9X_g.sched.current->wake_pending = 0U;     /* dropped here */
-        if (Q9X_g.sched.current->signal_count != 0U) {
+        if (Q9X_g.sched.current->signal_queue.count != 0U) {
             Q9X_PbPut32(block, Q9X_WAIT_CHILD, 0U);
             Q9X_PbPut32(block, Q9X_WAIT_STATUS, 0U);
             return Q9_ERR_OK;
@@ -1127,11 +1127,12 @@ static uint32_t svc_waitpid(uint8_t *block, void *context)
     if (from_user_state(context)) {
         (void)Q9X_TaskSignalMask(0U);
         current->wake_pending = 0U;
-        if (current->signal_count != 0U) {
+        if (current->signal_queue.count != 0U) {
             Q9X_PbPut32(block, Q9X_WAIT_CHILD, 0U);
             Q9X_PbPut32(block, Q9X_WAIT_STATUS, 0U);
             Q9X_PbPut32(block, Q9X_WAITPID_SIGNAL,
-                        current->signals[current->signal_count - 1U]);
+                        q9_signal_at(&current->signal_queue, current->signals, Q9X_SIG_QUEUE_MAX,
+                                     current->signal_queue.count - 1U));
             return Q9_ERR_WAITSIG;
         }
     }
@@ -1400,10 +1401,11 @@ static uint32_t svc_sleep(uint8_t *block, void *context)
          * the caller was not blocked, ends the sleep before it starts
          * (time left unchanged, the last queued signal reported). */
         (void)Q9X_TaskSignalMask(0U);
-        if (cur->signal_count != 0U || cur->wake_pending != 0U) {
+        if (cur->signal_queue.count != 0U || cur->wake_pending != 0U) {
             cur->wake_pending = 0U;
-            Q9X_PbPut32(block, Q9X_SLEEP_SIGNAL, cur->signal_count != 0U
-                        ? cur->signals[cur->signal_count - 1U] : 0U);
+            Q9X_PbPut32(block, Q9X_SLEEP_SIGNAL, cur->signal_queue.count != 0U
+                        ? q9_signal_at(&cur->signal_queue, cur->signals, Q9X_SIG_QUEUE_MAX,
+                                     cur->signal_queue.count - 1U) : 0U);
             return Q9_ERR_OK;
         }
     }

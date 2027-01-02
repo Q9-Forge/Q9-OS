@@ -564,7 +564,7 @@ static void debug_trap(Q9X_TrapFrame *frame)
         return;
     }
     Q9X_PbPut32(block, Q9X_DEXEC_TOTAL, Q9X_PbGet32(block, Q9X_DEXEC_TOTAL) + 1U);
-    if (cur->signal_count != 0U) {
+    if (cur->signal_queue.count != 0U) {
         stop(cur, Q9X_DBG_S_PARENTSIG, 0U, 0U);
         return;
     }

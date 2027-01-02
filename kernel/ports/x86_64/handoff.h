@@ -1,7 +1,7 @@
 /* Q9L1 kernel offset of the Multiboot shim, preceded by its byte count. */
 #define PC_SHIM 0x810
 
-/* Private Multiboot extension for the disk staging buffer owned by UEFI. */
+/* Private Multiboot extension for EFI video and the optional SATA buffer. */
 #define PC_EFI_SHIM_MAGIC 0x33453951
 #define PC_EFI_DISK_FLAG 0x80000000
 #define PC_EFI_DISK_SLOT 64

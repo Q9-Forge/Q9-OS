@@ -79,7 +79,7 @@ def test(out, work, source):
             reply = exchange(vm, 'play -o hdmi')
             assert b'cannot select output' in reply and b'Error #000:246' in reply, reply
             if source != 'recovery':
-                assert b'Gateway reply' in exchange(vm, 'ping')
+                assert b' bytes from ' in exchange(vm, 'ping')
             assert b'Q9' in exchange(vm, 'echo Q9')
         finally:
             vm.kill()

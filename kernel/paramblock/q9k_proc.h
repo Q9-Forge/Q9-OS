@@ -37,7 +37,6 @@
 #define Q9X_SIG_WAKE      1U   /* wake a sleeping process, no intercept */
 #define Q9X_SIG_ABORT     2U   /* keyboard abort */
 #define Q9X_SIG_INTERRUPT 3U   /* keyboard interrupt */
-#define Q9X_SIG_SYSTEM_LAST 0x1FU /* signals up to here are reserved for the system */
 #define Q9X_PID_MAX       0xFFFFU /* process and thread IDs are 16 bits */
 #define Q9X_OWNER_USER_MASK 0xFFFFU /* owner group.user: user number in the low half */
 #define Q9X_EXIT_TRAP_BASE 0x100U /* exit status of a process killed by trap n: base + n */
@@ -63,26 +62,27 @@
 #include "../core/q9k_services.h"
 typedef Q9_MemoryBlock Q9X_MemBlock;
 
-/* Circular doubly linked queue link; an unqueued link points to itself. */
-typedef struct Q9X_QLink {
-    struct Q9X_QLink *next;
-    struct Q9X_QLink *prev;
-} Q9X_QLink;
+#include "../core/scheduler.h"
+typedef struct q9_sched_link Q9X_QLink;
 
 /* Process descriptor. The queue link must stay the first member. */
 typedef struct Q9X_Process {
-    Q9X_QLink link;             /* active or sleep queue membership */
+    union {
+        struct q9_sched_node queue_node;
+        struct {
+            struct q9_sched_link link;
+            uint16_t priority, age;
+            uint64_t deadline;
+        };
+    };
     uint16_t id;                /* process ID (slot index + 1) */
     uint16_t parent_id;         /* creator, 0 = kernel or orphaned */
-    uint16_t priority;          /* fixed priority assigned at creation */
-    uint16_t age;               /* scheduling age inside the active queue */
     uint8_t state;              /* Q9X_PROC_* */
     uint8_t user_state;         /* non-zero: runs in ring 3 */
     uint8_t icpt_active;        /* non-zero: intercept routine is running */
-    uint16_t signal_count;      /* number of queued signals */
+    Q9_SignalQueue signal_queue; /* pending signals */
     uint16_t sig_slots;         /* queue size (Q$Sigrs), 0 = system default */
     uint16_t sig_mask;          /* Q$Sigmask level, signals wait while > 0 */
-    uint32_t sleep_delta;       /* ticks after the previous sleeper */
     uint32_t ticks;             /* CPU ticks consumed */
     uint32_t exit_status;       /* status passed to Q$Exit / fault code */
     void *saved_frame;          /* trap frame while not running */
@@ -180,13 +180,14 @@ typedef struct {
     uint16_t in_use;
 } Q9X_ProcTable;
 
-/* Scheduler state: active queue (by age), sleep queue (delta list). */
+/* Scheduler state: age-ordered ready queue and absolute sleep deadlines. */
 typedef struct {
     Q9X_QLink active;           /* sentinel, highest age first */
     Q9X_QLink sleeping;         /* sentinel, earliest wake-up first */
     Q9X_Process *current;       /* running process */
     Q9X_Process *idle;          /* system process, runs when queue empty */
-    uint32_t ticks;             /* ticks since scheduler start */
+    uint32_t ticks;             /* public tick counter, wraps at 32 bits */
+    uint64_t now;               /* monotonic tick count for queue deadlines */
     uint16_t slice_ticks;       /* ticks per time slice */
     uint16_t slice_left;        /* ticks left in the current slice */
     uint16_t max_age;           /* aging limit, 0 = unlimited */

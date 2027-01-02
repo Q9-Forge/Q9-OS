@@ -7,17 +7,23 @@ from pathlib import Path
 import sys
 from zipfile import ZipFile
 
-from distribution import NETWORK_COMMANDS, ROOT, PC_ONLY, PC_STARTUP, PC_FILES, commands, desktop, manifest
+from distribution import (
+    NETWORK_COMMANDS, ROOT, PC_ONLY, PC_STARTUP, PC_FILES, commands, desktop,
+    manifest, zero_catalog, zero_startup,
+)
 
 sys.path.insert(0, str(ROOT/'tools'))
 from q9_commands import commands as catalog, programs
-from q9build.module_format import FORMAT_REVISION, MODULE_SYNC, check_command as validate_command
+from q9build.bom import expand
+from q9build.module_format import (
+    ARM32_MODULE_SYNC, FORMAT_REVISION, MODULE_SYNC, check_command as validate_command,
+)
 from sync_protocol import check_path
 
 # Exceptions to the shared catalog. ABI-only commands come from Q9-Tools.
 PI_EXTRAS = ('fault','probe','spin', *programs('native','pi400'))
 PI_OPTIONS = {'cgfx','walk','solitaire'}
-SYNC = {'pi400': MODULE_SYNC, 'pc': 0x4afc}
+SYNC = {'pi400': MODULE_SYNC, 'pizero': ARM32_MODULE_SYNC, 'pc': 0x4afc}
 
 
 def read_stage(directory):
@@ -46,15 +52,30 @@ def check_names(label, actual, expected):
 def verify(target, entries, *, collection=False, options=(), selected=None):
     """Check actual output, including ABI-specific modules and generated records."""
     pi = target=='pi400'
+    zero = target=='pizero'
     files = manifest(entries, boot=[])
     for path in files:
         check_path(path)
-    names = set(commands(catalog(native=pi), extra=PI_EXTRAS if pi else PC_ONLY))
+    modules = set()
+    if zero:
+        names = set(expand('pizero', 'commands', tools=zero_catalog()))
+        modules.update(expand('pizero', 'modules'))
+        ssh_commands = expand('pizero', 'optional_commands')
+        entropy = expand('pizero', 'optional_ssh_modules')
+        if (any('CMDS/'+name in files for name in ssh_commands) or
+                any('MODULES/'+name in files for name in entropy)):
+            names.update(ssh_commands)
+            modules.update(entropy)
+    else:
+        names = set(commands(catalog(native=pi), extra=PI_EXTRAS if pi else PC_ONLY))
     if pi and any('CMDS/'+name in files for name in NETWORK_COMMANDS):
         names.update(NETWORK_COMMANDS)
     expected = desktop(names, after=b'' if pi else PC_STARTUP)
     boot = {'q9boot'}
-    if pi:
+    if zero:
+        expected['startup'] = zero_startup(names)
+        boot.add('q9zero.img')
+    elif pi:
         boot.add('q9pi400.img')
     else:
         expected.update(PC_FILES)
@@ -86,11 +107,11 @@ def verify(target, entries, *, collection=False, options=(), selected=None):
         expected['SCRIPTS/allgames'] = allgames(games)
         expected['SCRIPTS/games'] = menu(names, games)
         expected['SCRIPTS/gamestack'] = gamestack(len(games))
-    required = set(expected) | boot | {'CMDS/'+name for name in names}
+    required = set(expected) | boot | {'CMDS/'+name for name in names} | {'MODULES/'+name for name in modules}
     check_names(target, files, required)
     for name in sorted(names):
         check_command(target, name, files['CMDS/'+name])
-    for path in boot:
+    for path in boot | {'MODULES/'+name for name in modules}:
         if not files[path]:
             raise ValueError(f'{target} empty {path}')
     for path, source in expected.items():
@@ -101,17 +122,17 @@ def verify(target, entries, *, collection=False, options=(), selected=None):
     return files
 
 
-def compare(pc, pi):
+def compare(pc, pi, label='Pi compared with PC'):
     """Only generated menu, startup, boot and executable bytes may differ."""
     def portable(path):
-        return path.startswith(('GAMES/', 'SCRIPTS/', 'SYS/FONTS/', 'SYS/CURSORS/', 'SYS/KEYMAPS/'))
+        return path.startswith(('AUDIO/', 'GAMES/', 'SCRIPTS/', 'IMAGES/', 'SYS/FONTS/', 'SYS/CURSORS/', 'SYS/KEYMAPS/'))
 
     left = {p for p in pc if portable(p)}
     right = {p for p in pi if portable(p)}
-    check_names('Pi compared with PC', right, left)
+    check_names(label, right, left)
     for path in sorted(left-{'SCRIPTS/games'}):
         if pc[path]!=pi[path]:
-            raise ValueError('Pi and PC differ in '+path)
+            raise ValueError(label+': content differs in '+path)
     shared = {p for p in pc.keys() & pi.keys() if p.startswith('CMDS/')}
     print(f'PASS {len(shared)} shared commands, {len(left)-1} byte-identical resources and scripts')
 
@@ -121,7 +142,9 @@ def verify_collection(target, entries, selection, options=()):
     files = verify(target, entries, collection=True, options=options, selected=selected)
     peer = os.getenv('Q9_PEER_DISTRIBUTION')
     if peer:
-        if target=='pc':
+        if target=='pizero':
+            compare(verify_pi(Path(peer)), files, 'Pi Zero compared with Pi 400')
+        elif target=='pc':
             compare(files, verify_pi(Path(peer)))
         else:
             compare(verify('pc', read_stage(Path(peer)), collection=True), files)

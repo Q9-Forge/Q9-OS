@@ -1,4 +1,5 @@
 #include "../../include/q9errno.h"
+#include "../core/attachment.h"
 /* Descriptor/module validation and lazy backend attachment. Included by ioman.c. */
 /* Keep the repeated callback checks in one copy within this module. */
 static __attribute__((noinline)) int callable(const struct q9a_module_view *v, uintptr_t address)
@@ -13,10 +14,11 @@ static int same_text(const char *a, const char *b)
 }
 static int same_device(const char *device, const char *path)
 {
+    if (q9_device_suffix(device,path)) return 1;
+    /* "<device>@" names the raw device; its manager decides about it. */
     unsigned int i=0;
     while (device[i] && device[i]==path[i]) i++;
-    /* "<device>@" names the raw device (OS-9 convention); its manager decides about it. */
-    return i && !device[i] && (!path[i] || path[i]=='/' || (path[i]=='@' && !path[i+1]));
+    return i>1 && !device[i] && path[i]=='@' && !path[i+1];
 }
 static struct console_device *console_named(struct state *s,const char *path)
 {
@@ -74,53 +76,179 @@ static int register_alias(struct state *s,struct remote_device *r,const char *na
     return 0;
 }
 
-/* The descriptor selects the manager. Keep a single writable view of any
- * partition and reject aliases that would change access rights or format. */
+static int attachment_link(void *context,const char *name,unsigned type,void *result)
+{
+    const struct q9a_io_dependencies *deps=context;
+    return deps->link_module(deps->module_context,name,type,result);
+}
+
+struct local_attachment {
+    struct state *state;
+    const char *name;
+    const struct q9a_block_descriptor *config;
+    struct q9a_module_view *manager;
+    struct remote_device *device;
+    struct q9_block_manager_config start;
+    struct q9a_native_allocation storage;
+    int registered;
+};
+
+static int local_attach_prepare(void *context)
+{
+    struct local_attachment *attach=context;
+    struct state *s=attach->state;
+    const struct q9a_block_descriptor *config=attach->config;
+    struct q9a_io_dependencies *deps=&s->deps;
+    if(!deps->instantiate || attachment_link(deps,config->manager,Q9_ATTACH_MANAGER,attach->manager))
+        return -Q9_ERR_MNF;
+    struct remote_device *r=attach->device;
+    attach->start=(struct q9_block_manager_config){
+        .abi=Q9_BLOCK_MANAGER_ABI,.partition=config->partition,.mode=config->mode
+    };
+    unsigned i=0;
+    do { attach->start.device[i]=attach->name[i]; } while(attach->name[i++]);
+    int error=native_module(s,config->driver,Q9_ATTACH_DRIVER,0,1,config->port,&attach->start.block);
+    if(error) return error;
+    memcpy(r->name,attach->start.device,sizeof(r->name));
+    if(q9ioman_register_backend(&s->manager,r->name,&r->backend,r)) return -Q9_ERR_BMODE;
+    attach->registered=1;
+    return 0;
+}
+
+static int local_attach_start(void *context)
+{
+    struct local_attachment *attach=context;
+    const struct q9a_io_dependencies *deps=&attach->state->deps;
+    int error=deps->instantiate(deps->module_context,attach->manager,0,&attach->storage);
+    if(error) return error;
+    struct q9_local_manager_config local={
+        Q9_LOCAL_MANAGER_ABI,attach->start.block,attach->device,local_resolve
+    };
+    int volume=attach->config->partition!=0;
+    return q9a_driver_call(&attach->storage.instance,Q9D_START,
+                           volume?(uintptr_t)&attach->start:(uintptr_t)&local,
+                           volume?sizeof(attach->start):sizeof(local)) ? -Q9_ERR_BMODE : 0;
+}
+
+static void local_attach_publish(void *context)
+{
+    struct local_attachment *attach=context;
+    struct remote_device *r=attach->device;
+    const struct q9a_block_descriptor *config=attach->config;
+    if(config->partition) r->block=attach->start.block;
+    r->fileman=attach->storage;
+    r->manager_state=&r->fileman.instance;
+    r->ops=(struct q9a_rfm_ops){.abi=Q9A_RFM_ABI,.submit=local_submit,
+        .cancel=local_cancel,.poll=config->partition?local_poll:local_service_poll,.interrupt=local_interrupt};
+    memcpy(r->manager,config->manager,sizeof(r->manager));
+    memcpy(r->driver,config->driver,sizeof(r->driver));
+    r->partition=config->partition;
+    r->port=config->port;
+    r->mode=config->mode;
+    r->attached=1;
+    r->next_local=attach->state->locals;
+    attach->state->locals=r;
+}
+
+static void local_attach_discard(void *context)
+{
+    struct local_attachment *attach=context;
+    struct state *s=attach->state;
+    if(attach->registered) q9ioman_unregister_backend(&s->manager,attach->device->name);
+    if(attach->storage.allocation) s->deps.release(attach->storage.allocation,attach->storage.size);
+    s->deps.release(attach->device,sizeof(*attach->device));
+}
+
+/* Keep one writable view of any partition. Aliases preserve access rights and format. */
 static int attach_local(struct state *s,const char *name,
                          const struct q9a_block_descriptor *config,
                          struct q9a_module_view *manager)
 {
-    struct q9a_io_dependencies *deps=&s->deps;
-    struct remote_device *r=0;
-    for(unsigned d=0;d<s->remote_count;++d) {
-        struct remote_device *other=&s->remotes[d];
-        if(!other->attached) { if(!r) r=other; continue; }
-        if(other->partition!=config->partition || !same_text(other->driver,config->driver)) continue;
+    for(struct remote_device *other=s->locals;other;other=other->next_local) {
+        if(other->port!=config->port || other->partition!=config->partition ||
+           !same_text(other->driver,config->driver)) continue;
         if(other->mode!=config->mode || !same_text(other->manager,config->manager)) return -1;
         return register_alias(s,other,name);
     }
-    if(!r || !deps->instantiate ||
-       deps->link_module(deps->module_context,config->manager,13,manager)) return -1;
-    struct q9_block_manager_config start={.abi=Q9_BLOCK_MANAGER_ABI,
-        .partition=config->partition,.mode=config->mode};
-    unsigned i=0;
-    do { start.device[i]=name[i]; } while(name[i++]);
-    if(native_module(s,config->driver,14,0,1,&start.block)) return -1;
-    /* Reserve the name before START so success needs no fallible operations. */
-    memcpy(r->name,start.device,sizeof(r->name));
-    if(q9ioman_register_backend(&s->manager,r->name,&r->backend,r)) return -1;
-    struct q9a_native_allocation storage={0};
-    struct q9_local_manager_config local={Q9_LOCAL_MANAGER_ABI,start.block,r,local_resolve};
-    int volume=config->partition!=0;
-    if(deps->instantiate(deps->module_context,manager,0,&storage) ||
-       q9a_driver_call(&storage.instance,Q9D_START,volume?(uintptr_t)&start:(uintptr_t)&local,
-                       volume?sizeof(start):sizeof(local))) {
-        q9ioman_unregister_backend(&s->manager,r->name);
-        if(storage.allocation) deps->release(storage.allocation,storage.size);
-        return -1;
-    }
-    if(volume) r->block=start.block;
-    r->fileman=storage;
-    r->manager_state=&r->fileman.instance;
-    r->ops=(struct q9a_rfm_ops){.abi=Q9A_RFM_ABI,.submit=local_submit,
-        .cancel=local_cancel,.poll=volume?local_poll:local_service_poll,.interrupt=local_interrupt};
-    memcpy(r->manager,config->manager,sizeof(r->manager));
-    memcpy(r->driver,config->driver,sizeof(r->driver));
-    r->partition=config->partition;
-    r->mode=config->mode;
+    /* Local disks do not occupy the transport slots reserved for remote drives. */
+    struct remote_device *r=s->deps.allocate(sizeof(*r));
+    if(!r) return -Q9_ERR_MEMFUL;
+    *r=(struct remote_device){.owner=s,
+        .backend={.open=remote_open,.operate=remote_operate,.close=remote_close}};
+    static const struct q9_attachment_ops ops={
+        local_attach_prepare,local_attach_start,local_attach_publish,local_attach_discard
+    };
+    struct local_attachment attach={.state=s,.name=name,.config=config,.manager=manager,.device=r};
+    return q9_attachment_start(&ops,&attach);
+}
+struct remote_attachment {
+    struct state *state;
+    const char *name;
+    const struct q9a_remote_descriptor *config;
+    struct attachment_modules modules;
+    struct remote_device *device;
+    size_t manager_size,transport_size;
+};
+
+static int register_route(struct state *s,const char *name,struct remote_device *r)
+{
+    return q9ioman_register_backend(&s->manager,name,&r->backend,r) ? -Q9_ERR_BMODE : 0;
+}
+
+static int reserve_remote(struct remote_attachment *a)
+{
+    struct state *s=a->state;
+    const struct q9a_io_dependencies *deps=&s->deps;
+    unsigned slot;
+    for(slot=0;slot<s->remote_count && s->remotes[slot].attached;++slot) {}
+    if(slot==s->remote_count) return -Q9_ERR_BMODE;
+    struct remote_device *r=&s->remotes[slot];
+    a->device=r;
+    unsigned n=0;
+    do { r->name[n]=a->name[n]; } while(a->name[n++]);
+    a->manager_size=deps->remote_state?deps->remote_size:Q9A_RFM_STATE_SIZE;
+    a->transport_size=deps->transport_state?deps->transport_size:Q9A_DWIO_STATE_SIZE;
+    r->manager_state=deps->remote_state?(char *)deps->remote_state+slot*a->manager_size:
+        deps->allocate(a->manager_size);
+    r->transport_state=deps->transport_state?(char *)deps->transport_state+slot*a->transport_size:
+        deps->allocate(a->transport_size);
+    return r->manager_state && r->transport_state ? 0 : -Q9_ERR_BMODE;
+}
+
+static void publish_remote(struct state *s,struct remote_device *r)
+{
+    (void)s;
     r->attached=1;
+}
+
+static void release_remote(struct state *s,struct remote_device *r)
+{
+    const struct q9a_io_dependencies *deps=&s->deps;
+    if(r->abort_transport) r->abort_transport(r->transport_state);
+    if(r->transport_state && !deps->transport_state) deps->release(r->transport_state,Q9A_DWIO_STATE_SIZE);
+    if(r->manager_state && !deps->remote_state) deps->release(r->manager_state,Q9A_RFM_STATE_SIZE);
+    *r=(struct remote_device){.owner=s,.backend={.open=remote_open,.operate=remote_operate,.close=remote_close}};
+}
+
+static void remove_remote_aliases(struct state *s,struct remote_device *r)
+{
+    for(unsigned i=0;i<Q9A_REMOTE_DEVICES;++i) {
+        if(s->aliases[i].device!=r) continue;
+        q9ioman_unregister_backend(&s->manager,s->aliases[i].name);
+        s->aliases[i].device=0;
+    }
+}
+
+static struct remote_device *remote_by_handle(struct state *s,uint64_t handle)
+{
+    if(handle)
+        for(unsigned i=0;i<s->remote_count;++i)
+            if(s->remotes[i].attached && s->remotes[i].handle==handle) return &s->remotes[i];
     return 0;
 }
+
+#include "attachment_kinds.h"
+
 static int attach_device(struct state *s, const char *pathname)
 {
     int rc=attach_for_open(s,pathname,0,0);
@@ -130,26 +258,21 @@ static int attach_device(struct state *s, const char *pathname)
     }
     return rc;
 }
-static int attach_for_open(struct state *s,const char *pathname,char *resolved,int scf_only)
+static int attach_for_open(struct state *s,const char *pathname,char *resolved,int explicit_attach)
 {
     struct q9a_io_dependencies *deps = &s->deps;
     if (!pathname || pathname[0] != '/' || !deps->link_module || !deps->unlink_module) return -225;
     if (s->sound.entry && same_device(s->sound_name,pathname)) return 0;
     if ((s->pipe_attached && same_device(s->pipe_name,pathname)) || console_named(s,pathname) || remote_named(s,pathname)) return 0;
-    char name[33]; name[0]='/'; unsigned int i;
-    for (i=1;i<sizeof(name)-1 && pathname[i] && pathname[i]!='/' && pathname[i]!='@';i++) {
-        char c=pathname[i]; if(c>='A'&&c<='Z') c+='a'-'A';
-        if ((c<'a'||c>'z') && (i==1||c<'0'||c>'9')) return -215;
-        name[i]=c;
-    }
-    if(i==1 || (pathname[i] && pathname[i]!='/' && !(pathname[i]=='@' && !pathname[i+1]))) return -215;
-    name[i]=0;
-    struct console_device *building=0;
+    char name[33];
+    unsigned i = q9_device_component(pathname, name, sizeof name);
+    if (!i) return -Q9_ERR_BPNAM;
+    int error=-Q9_ERR_BMODE;
     struct q9a_module_view descriptor={0},manager={0},driver={0};
     if(deps->link_module(deps->module_context,name+1,15,&descriptor)) return -221;
     if(!q9a_desc_range(descriptor.entry,72,descriptor.name)) goto invalid;
     unsigned int kind=q9a_read16(descriptor.image+descriptor.entry+12);
-    if(scf_only && kind!=0) {
+    if(explicit_attach && kind!=0 && kind!=2 && kind!=0x8000) {
         deps->unlink_module(deps->module_context,&descriptor);
         return -208;
     }
@@ -211,82 +334,18 @@ static int attach_for_open(struct state *s,const char *pathname,char *resolved,i
                 }
                 deps->unlink_module(deps->module_context,&driver);
                 deps->unlink_module(deps->module_context,&descriptor);
-                return rc ? rc : attach_for_open(s,resolved,0,scf_only);
+                return rc ? rc : attach_for_open(s,resolved,0,explicit_attach);
             }
         }
-        unsigned int slot;
-        for(slot=0;slot<CONSOLES && s->consoles[slot].attached;slot++) { }
-        if(slot==CONSOLES) goto invalid;
-        struct console_device *console=&s->consoles[slot];
-        building=console;
-        struct console_binding *binding=deps->allocate(sizeof(*binding));
-        if(!binding) goto invalid;
-        memset(binding,0,sizeof(*binding));
-        console->binding=binding;
-        if(deps->link_module(deps->module_context,config.manager,13,&manager) ||
-            deps->link_module(deps->module_context,config.driver,14,&driver)) goto invalid;
-        if(!callable(&manager,(uintptr_t)manager.image+manager.entry) || !callable(&driver,(uintptr_t)driver.image+driver.entry)) goto invalid;
-        console->driver_size=Q9A_CHAR_STATE_SIZE;
-        console->driver_state=deps->allocate(console->driver_size);
-        console->manager_state=deps->allocate(Q9A_SCF_STATE_SIZE);
-        if(!console->driver_state || !console->manager_state) goto invalid;
-        q9a_char_init init_driver=(q9a_char_init)(uintptr_t)(driver.image+driver.entry);
-        struct q9a_device_environment environment={&descriptor,s,native_acquire,native_quiesce,
-            deps->services,deps->boot_context,console->alias,0,0,0,&console->session,&binding->terminate,
-            deps->allocate,deps->release};
-        struct q9a_char_ops chars={0};
-        if(init_driver(console->driver_state,console->driver_size,&config.device,&chars,&environment) || chars.abi!=Q9A_IO_ABI ||
-            chars.state!=console->driver_state || !callable(&driver,(uintptr_t)chars.read) || !callable(&driver,(uintptr_t)chars.write) ||
-            (binding->terminate && !callable(&driver,(uintptr_t)binding->terminate)) ||
-            (console->session && !callable(&driver,(uintptr_t)console->session)) ||
-            (chars.control && !callable(&driver,(uintptr_t)chars.control)) ||
-            (chars.get_status && !callable(&driver,(uintptr_t)chars.get_status)) ||
-            (chars.set_status && !callable(&driver,(uintptr_t)chars.set_status)) ||
-            (chars.accepts && !callable(&driver,(uintptr_t)chars.accepts)) ||
-            (chars.write_span && !callable(&driver,(uintptr_t)chars.write_span))) goto invalid;
-        q9a_scf_init init_manager=(q9a_scf_init)(uintptr_t)(manager.image+manager.entry);
-        if(init_manager(console->manager_state,Q9A_SCF_STATE_SIZE,&chars,&config.path,&config.unit,&binding->ops) ||
-            binding->ops.abi!=Q9A_IO_ABI || !callable(&manager,(uintptr_t)binding->ops.open) ||
-            !callable(&manager,(uintptr_t)binding->ops.read) || !callable(&manager,(uintptr_t)binding->ops.write) ||
-            !callable(&manager,(uintptr_t)binding->ops.close) || !callable(&manager,(uintptr_t)binding->ops.getstat) ||
-            !callable(&manager,(uintptr_t)binding->ops.cancel) || !callable(&manager,(uintptr_t)binding->ops.setstat)) goto invalid;
-        for(i=0;name[i];i++) console->name[i]=name[i]; console->name[i]=0;
-        console->chars=chars;console->gain=100;
-        console->mode=config.device.mode;
-        if(q9ioman_register_backend(&s->manager,console->name,&console->backend,console)) goto invalid;
-        binding->descriptor=descriptor;
-        binding->manager=manager;
-        binding->driver=driver;
-        if(!++s->next_handle) ++s->next_handle;
-        binding->handle=s->next_handle;
-        console->attached=1;
-        if(slot>=s->console_count) s->console_count=slot+1;
+        error=attach_console(s,name,&descriptor,&config);
     } else if(kind==2) {
         struct q9a_pipe_descriptor config;
         if(s->pipe_attached || !q9a_pipe_descriptor_parse(&descriptor,&config)) goto invalid;
-        if(deps->link_module(deps->module_context,config.manager,13,&manager) ||
-           !callable(&manager,(uintptr_t)manager.image+manager.entry)) goto invalid;
-        void *state=deps->allocate(Q9_PIPE_STATE_SIZE);if(!state) goto invalid;
-        struct q9_pipe_services services={deps->allocate,deps->release};
-        struct q9_pipe_ops ops={0};q9_pipe_init_fn init=(q9_pipe_init_fn)(uintptr_t)(manager.image+manager.entry);
-        if(init(state,Q9_PIPE_STATE_SIZE,config.capacity,&services,&ops) || ops.abi!=Q9_PIPE_ABI ||
-           !callable(&manager,(uintptr_t)ops.open) || !callable(&manager,(uintptr_t)ops.reference) ||
-           !callable(&manager,(uintptr_t)ops.close) || !callable(&manager,(uintptr_t)ops.remove) ||
-           !callable(&manager,(uintptr_t)ops.submit) || !callable(&manager,(uintptr_t)ops.cancel) ||
-           !callable(&manager,(uintptr_t)ops.poll) || !callable(&manager,(uintptr_t)ops.status) ||
-           !callable(&manager,(uintptr_t)ops.notification) || !callable(&manager,(uintptr_t)ops.exit) ||
-           !callable(&manager,(uintptr_t)ops.info)) {
-            deps->release(state,Q9_PIPE_STATE_SIZE);goto invalid;
-        }
-        memcpy(s->pipe_name,name,i+1);
-        if(q9ioman_register_backend(&s->manager,s->pipe_name,&s->pipe_backend,s)) {
-            deps->release(state,Q9_PIPE_STATE_SIZE);goto invalid;
-        }
-        s->pipe_state=state;s->pipe=ops;s->pipe_attached=1;
+        error=attach_pipe(s,name,&descriptor,&config);
     } else if(kind==1 || kind==0x8001) {
         struct q9a_block_descriptor config={0};
         if(!q9a_local_descriptor_parse(&descriptor,&config,kind)) goto invalid;
-        if(attach_local(s,name,&config,&manager)) goto invalid;
+        error=attach_local(s,name,&config,&manager);
     } else if(kind==0x8000) {
         if(!deps->switch_fiber || !deps->counter) goto invalid;
         struct q9a_remote_descriptor config;
@@ -297,54 +356,78 @@ static int attach_for_open(struct state *s,const char *pathname,char *resolved,i
             if(!r->attached || r->partition || r->port!=config.device.port || !same_text(r->manager,config.manager) ||
                !same_text(r->driver,config.driver)) continue;
             if(register_alias(s,r,name)) goto invalid;
+            deps->unlink_module(deps->module_context,&descriptor);
             return 0;
         }
-        unsigned int slot;
-        for(slot=0;slot<s->remote_count && s->remotes[slot].attached;slot++) { }
-        if(slot==s->remote_count) goto invalid;
-        struct remote_device *r=&s->remotes[slot];
-        if(deps->link_module(deps->module_context,config.manager,13,&manager) ||
-            deps->link_module(deps->module_context,config.driver,14,&driver)) goto invalid;
-        if(!callable(&manager,(uintptr_t)manager.image+manager.entry) || !callable(&driver,(uintptr_t)driver.image+driver.entry)) goto invalid;
-        if(!deps->remote_state) { deps->remote_size=Q9A_RFM_STATE_SIZE;deps->remote_state=deps->allocate(s->remote_count*deps->remote_size); }
-        if(!deps->transport_state) { deps->transport_size=Q9A_DWIO_STATE_SIZE;deps->transport_state=deps->allocate(s->remote_count*deps->transport_size); }
-        if(!deps->remote_state || !deps->transport_state) goto invalid;
-        void *transport_state=(unsigned char *)deps->transport_state+slot*deps->transport_size;
-        r->manager_state=(unsigned char *)deps->remote_state+slot*deps->remote_size;
-        q9a_dwio_init init_driver=(q9a_dwio_init)(uintptr_t)(driver.image+driver.entry);
-        struct q9a_dwio_ops transport;
-        if(init_driver(transport_state,deps->transport_size,&config.device,&transport) || transport.abi!=Q9A_DWIO_ABI ||
-            transport.state!=transport_state || !callable(&driver,(uintptr_t)transport.begin) ||
-            !callable(&driver,(uintptr_t)transport.read) || !callable(&driver,(uintptr_t)transport.write) ||
-            !callable(&driver,(uintptr_t)transport.abort) || !callable(&driver,(uintptr_t)transport.writev)) goto invalid;
-        struct q9a_rfm_config rfm_config={0};
-        rfm_config.switch_fiber=deps->switch_fiber;rfm_config.counter=deps->counter;
-        for(i=0;name[i];i++) rfm_config.device[i]=name[i];
-        for(i=0;config.root[i];i++) rfm_config.root[i]=config.root[i];
-        q9a_rfm_init init_manager=(q9a_rfm_init)(uintptr_t)(manager.image+manager.entry);
-        if(init_manager(r->manager_state,deps->remote_size,&transport,&rfm_config,&r->ops) || r->ops.abi!=Q9A_RFM_ABI ||
-            !callable(&manager,(uintptr_t)r->ops.descriptor) || !callable(&manager,(uintptr_t)r->ops.mkdir) || !callable(&manager,(uintptr_t)r->ops.setstat) ||
-            !callable(&manager,(uintptr_t)r->ops.open) || !callable(&manager,(uintptr_t)r->ops.read) ||
-            !callable(&manager,(uintptr_t)r->ops.remove) || !callable(&manager,(uintptr_t)r->ops.write) || !callable(&manager,(uintptr_t)r->ops.readln) || !callable(&manager,(uintptr_t)r->ops.seek) ||
-            !callable(&manager,(uintptr_t)r->ops.status) || !callable(&manager,(uintptr_t)r->ops.info) || !callable(&manager,(uintptr_t)r->ops.close) || !callable(&manager,(uintptr_t)r->ops.submit) ||
-            !callable(&manager,(uintptr_t)r->ops.cancel) || !callable(&manager,(uintptr_t)r->ops.poll) ||
-            !callable(&manager,(uintptr_t)r->ops.interrupt)) goto invalid;
-        for(i=0;name[i];i++) r->name[i]=name[i]; r->name[i]=0;
-        for(i=0;config.manager[i] && i<sizeof(r->manager)-1;i++) r->manager[i]=config.manager[i]; r->manager[i]=0;
-        for(i=0;config.driver[i] && i<sizeof(r->driver)-1;i++) r->driver[i]=config.driver[i]; r->driver[i]=0;
-        r->port=config.device.port;
-        if(q9ioman_register_backend(&s->manager,r->name,&r->backend,r)) goto invalid;
-        r->mode=config.device.mode; r->attached=1;
+        error=attach_remote(s,name,&descriptor,&config);
     } else goto invalid;
-    return 0;
+    if(!error) return 0;
 invalid:
-    if(building) release_console(s,building);
     if(driver.image) deps->unlink_module(deps->module_context,&driver);
     if(manager.image) deps->unlink_module(deps->module_context,&manager);
-    deps->unlink_module(deps->module_context,&descriptor); return -205;
+    if(descriptor.image) deps->unlink_module(deps->module_context,&descriptor);
+    return error;
 }
 
-/* Persistent SCF attachments are separate from local path references.
+/* Registration prefixes may move independently of a backend's path table. */
+static int backend_busy(const struct state *s,const Q9IOMAN_BackendOps *backend)
+{
+    for(unsigned i=0;i<s->manager.capacity;++i)
+        if(s->paths[i].route_prefix && s->paths[i].backend==backend) return 1;
+    return 0;
+}
+
+static int detach_pipe(struct state *s)
+{
+    if(!s->pipe_holds) return -Q9_ERR_MNF;
+    if(s->pipe_holds>1) { --s->pipe_holds; return 0; }
+    if(!s->pipe.discard_unused) return -Q9_ERR_UNKSVC;
+    if(q9ioman_unregister_backend(&s->manager,s->pipe_name)) return -Q9_ERR_DEVBSY;
+    s->pipe.discard_unused(s->pipe_state);
+    s->deps.release(s->pipe_state,Q9_PIPE_STATE_SIZE);
+    unlink_attachment(&s->deps,&s->pipe_modules);
+    s->pipe_modules=(struct attachment_modules){0};
+    s->pipe=(struct q9_pipe_ops){0};
+    s->pipe_state=0;
+    s->pipe_attached=s->pipe_handle=s->pipe_holds=0;
+    return 0;
+}
+
+static int detach_remote(struct state *s,struct remote_device *r)
+{
+    if(!r->holds) return -Q9_ERR_MNF;
+    if(r->holds>1) { --r->holds; return 0; }
+    if(backend_busy(s,&r->backend) || r->deferred_closes || (r->close_busy && !r->close_job.done))
+        return -Q9_ERR_DEVBSY;
+    for(unsigned i=0;i<s->process_capacity;++i)
+        if(s->processes[i] && s->processes[i]->pending_device==r) return -Q9_ERR_DEVBSY;
+    if(!r->stop_transport) return -Q9_ERR_UNKSVC;
+    int error=r->stop_transport(r->transport_state);
+    if(error) return error;
+    if(q9ioman_unregister_backend(&s->manager,r->name)) return -Q9_ERR_DEVBSY;
+    remove_remote_aliases(s,r);
+    struct attachment_modules modules=r->modules;
+    release_remote(s,r);
+    unlink_attachment(&s->deps,&modules);
+    return 0;
+}
+
+struct device_hold { unsigned handle,*holds; };
+
+static struct device_hold find_device_hold(struct state *s,const char *name)
+{
+    struct console_device *c=console_named(s,name);
+    for(unsigned i=0;!c && i<s->console_count;i++)
+        if(s->consoles[i].attached && same_text(s->consoles[i].alias,name)) c=&s->consoles[i];
+    if(c) return (struct device_hold){c->binding->handle,&c->binding->holds};
+    if(s->pipe_attached && same_text(s->pipe_name,name))
+        return (struct device_hold){s->pipe_handle,&s->pipe_holds};
+    struct remote_device *r=remote_named(s,name);
+    if(r && r->handle) return (struct device_hold){r->handle,&r->holds};
+    return (struct device_hold){0};
+}
+
+/* Explicit attachment holds are separate from local path references.
  * Handles are opaque integers, never a pointer to the EL1 device table. */
 static int64_t device_reference(struct state *s,const struct q9a_io_request *r)
 {
@@ -357,7 +440,9 @@ static int64_t device_reference(struct state *s,const struct q9a_io_request *r)
             detach_idle(s,c);
             return 0;
         }
-        return -221;
+        if(s->pipe_attached && s->pipe_handle==r->path) return detach_pipe(s);
+        struct remote_device *remote=remote_by_handle(s,r->path);
+        return remote ? detach_remote(s,remote) : -Q9_ERR_MNF;
     }
     const char *p=(const char *)r->buffer;
     if(!p || (r->argument>3 && r->argument!=Q9A_ATTACH_ENSURE && r->argument!=Q9A_ATTACH_LOOKUP))
@@ -381,18 +466,16 @@ static int64_t device_reference(struct state *s,const struct q9a_io_request *r)
         if(expanded[i] || i>=sizeof(name)) return -215;
         memcpy(name,expanded,i+1);
     }
-    struct console_device *c=console_named(s,name);
-    for(unsigned i=0;!c && i<s->console_count;i++)
-        if(s->consoles[i].attached && same_text(s->consoles[i].alias,name)) c=&s->consoles[i];
+    struct device_hold device=find_device_hold(s,name);
     if(r->argument==Q9A_ATTACH_LOOKUP)
-        return c && c->binding->holds ? (int64_t)c->binding->handle : -221;
-    if(!c) {
+        return device.holds && *device.holds ? (int64_t)device.handle : -Q9_ERR_MNF;
+    if(!device.holds) {
         int error=attach_for_open(s,name,name,1);
         if(error) return error;
-        c=console_named(s,name);
-        if(!c) return -208;
+        device=find_device_hold(s,name);
+        if(!device.holds) return -Q9_ERR_UNKSVC;
     }
-    if(c->binding->holds==UINT32_MAX) return -250;
-    if(!c->binding->holds || r->argument!=Q9A_ATTACH_ENSURE) ++c->binding->holds;
-    return c->binding->handle;
+    if(*device.holds==UINT32_MAX) return -Q9_ERR_DEVBSY;
+    if(!*device.holds || r->argument!=Q9A_ATTACH_ENSURE) ++*device.holds;
+    return device.handle;
 }

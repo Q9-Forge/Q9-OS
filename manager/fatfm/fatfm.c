@@ -1,3 +1,4 @@
+#include "../../ioman/core/paths.h"
 /* Q9 FAT32 file manager. FatFs owns disk layout; this adapter owns Q9 path,
  * mode, directory-record and error semantics. Mutable state is per instance.
  * IOMan serializes calls to each instance. The block driver is always called through its own context gate. */
@@ -169,9 +170,9 @@ static int space_step(void)
 
 static int pathname(const char *input,char out[256])
 {
-    if(!input) return -215;
-    unsigned i=0;while(config.device[i]) { if(input[i]!=config.device[i]) return -215;i++; }
-    if(input[i] && input[i]!='/') return -215;
+    const char *suffix = q9_device_suffix(config.device,input);
+    if (!suffix) return -215;
+    unsigned i = (unsigned)(suffix - input);
     /* Optional logical root for builds sharing a FAT boot partition. */
 #ifdef Q9_FAT_ROOT
     static const char root[]=Q9_FAT_ROOT;

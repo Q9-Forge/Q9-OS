@@ -1,0 +1,5 @@
+window /w1 4 4 58 31
+q9sh <>>>/w2 &
+window /w2 66 4 58 31
+wallpaper /dd/IMAGES/bayou-night.jpg
+window /w1 select

@@ -104,7 +104,8 @@ def plan(build):
         assets = ['SYS/FONTS/'+name for name in json.loads((image/'fonts.json').read_text())]
         assets += ['SYS/CURSORS/'+name for name in cursor_files()] + ['startup']
     for path in assets:
-        if path!='startup' and not re.fullmatch(r'SYS/(FONTS/[a-z0-9]{1,23}\.fnt|CURSORS/[a-z0-9]{1,24}\.cur|KEYMAPS/[a-z0-9_-]{1,8})',path):
+        if path!='startup' and not re.fullmatch(r'SYS/(FONTS/[a-z0-9]{1,23}\.fnt|CURSORS/[a-z0-9]{1,24}\.cur|KEYMAPS/[a-z0-9_-]{1,8})'
+                                                r'|AUDIO/[a-z0-9_-]{1,24}\.wav|IMAGES/[a-z0-9_-]{1,24}\.jpg',path):
             raise ValueError('Invalid asset path '+path)
         files.append((path,(image/'DD'/path).read_bytes()))
     boot = [(name,(build/name).read_bytes()) for name in ('q9boot','q9pi400.img')]

@@ -1,4 +1,4 @@
-/* Native block binding. Only export the GPT-validated Q9 volume on port 0. */
+/* Native block binding. Only export the GPT-validated Q9 volume on the selected port. */
 #include "q9driver.h"
 #include "ahci_host.h"
 
@@ -9,9 +9,10 @@ int64_t q9a_driver_dispatch(void *data,uint64_t op,uintptr_t a,uintptr_t b)
 {
     (void)data;
     if(op==Q9D_START) {
-        if(disk.ready && disk.slice.count) return 0;
+        if(b>=32) return -246;
+        if(disk.ready && disk.slice.count) return disk.unit==b ? 0 : -246;
         uintptr_t dma=((uintptr_t)workspace+1023)&~(uintptr_t)1023;
-        if(bind_ahci_host(&disk,0,(void *)dma) || ahci_start(&disk)) return -246;
+        if(bind_ahci_host(&disk,(unsigned)b,(void *)dma) || ahci_start(&disk)) return -246;
         if(ahci_select_q9(&disk)) {
             ahci_stop(&disk);
             return -249;

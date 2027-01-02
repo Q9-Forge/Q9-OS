@@ -429,7 +429,10 @@ display 1b 78 00 a0 64 32 0e 1b 7c 00 a0 64 01 1b 7a <>/w2
 
 Use `window /w2 text` to reveal its text buffer. Any window can switch
 modes independently. Entering G1 or G2 starts a fresh 320×200 canvas with
-16 or 256 palette entries. The Pi scales it into a centered 4:3 viewport
+16 or 256 palette entries. Mode 03 uses a 640×240 canvas with 256 entries.
+WINMAN allocates the larger buffers on entry and releases them on exit.
+Query `Q9A_SS_CANVAS_SIZE` for the active width in the low 16 bits and
+height in the high 16 bits. The renderer scales the canvas into a centered 4:3 viewport
 using nearest-neighbor sampling. Moving, covering and maximizing a window
 preserve its pixels. Text output continues to update the underlying text
 buffer. `window size` always reports text cells.
@@ -444,7 +447,7 @@ text palette. Higher entries use RGB332.
 |---|---|
 | 1B 66 | Clear pending console-font labels |
 | 1B 67 x y character color | Add a console-font ASCII glyph with an 8×12 canvas footprint |
-| 1B 71 mode | 00 text, 01 G1, 02 G2 |
+| 1B 71 mode | 00 text, 01 G1, 02 G2, 03 640×240 indexed |
 | 1B 72 index red green blue | Set one graphics palette entry with 8-bit channels |
 | 1B 73 color | Clear canvas |
 | 1B 74 x y color | Point |
@@ -469,7 +472,7 @@ back buffer, including changes made since the last Present. Overlapping
 regions behave as if the source were saved first. The copy clips at both
 source and destination edges. A sprite leaves the background intact where
 its pixels match the key. G1 compares the low four bits of both values.
-G2 compares all eight. A fully transparent sprite causes no redraw.
+G2 and mode 03 compare all eight. A fully transparent sprite causes no redraw.
 
 For example, in graphics mode this draws a 3×2 sprite with transparent
 index 0 at (10,10), copies it to (20,10) and presents both changes.
@@ -480,13 +483,12 @@ display 1b 7d 00 0a 0a 00 03 02 00 14 0a 1b 7a <>/w1
 ```
 
 Line and rectangle endpoints must be inside the canvas and are inclusive.
-Blocks accept widths 1–320 and heights 1–200. The receiver consumes the
+Block width and height range from one pixel to the active canvas dimensions. The receiver consumes the
 entire valid block even when its right or bottom edge is clipped. Payload
 bytes are literal, including CR, NUL and Escape. Use a single writer per
 pane during a transfer. Alt-T resets the parser if a writer stops midway.
 
-Each pane reserves two 64,000-byte buffers with one byte per pixel in both
-modes. Present copies the changed bounding rectangle to the displayed buffer.
+G1 and G2 use two 64,000-byte buffers with one byte per pixel. Present copies the changed bounding rectangle to the displayed buffer.
 The compositor clips to visible spans, so even a focus change cannot expose
 unfinished drawing. Presentation is synchronous without vertical sync.
 The focused window receives keyboard input. Raw arrow sequences are ESC [

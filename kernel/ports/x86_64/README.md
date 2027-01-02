@@ -127,6 +127,9 @@ lines are provisioned by the build.
 Use a fresh output directory. This profile uses the shared FATFM logical
 root option to map /dd to Q9X64 on the GPT Q9 volume. The volume root
 can retain an independent 32-bit installation.
+The same `rbahci` driver serves ports 1 through 3 as `/h1` through `/h3`.
+Each descriptor selects its port and mounts a GPT-validated Q9 volume on
+first access.
 
 ```sh
 Q9_X64_DISK=1 sh kernel/ports/x86_64/build.sh /tmp/q9-native-disk
@@ -230,3 +233,5 @@ firmware, such as the EDK II images bundled with QEMU.
 ```sh
 python3 kernel/ports/x86_64/test_uefi.py /tmp/q9-native-uefi /path/to/qemu/firmware
 ```
+
+For the standalone IA32 EFI image and physical boot checklist, see [First boot on the 2006 Mac Pro](MACPRO11.md).
