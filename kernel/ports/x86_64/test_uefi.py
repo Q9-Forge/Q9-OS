@@ -87,7 +87,7 @@ def test(build, firmware, work, expected, *, integrity_only=False):
                 verify_kernel_after_directory_growth(vm)
             if integrity_only:
                 return
-            assert b"Gateway reply" in exchange(vm, "ping", timeout=35)
+            assert b" bytes from " in exchange(vm, "ping", timeout=35)
             if expected == NATIVE_PANEL:
                 # Select WinMan background palette entry 4, then clear /w1.
                 reply = exchange(vm, "display 1b 33 04 0c")
