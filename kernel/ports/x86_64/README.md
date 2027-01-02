@@ -233,3 +233,5 @@ firmware, such as the EDK II images bundled with QEMU.
 ```sh
 python3 kernel/ports/x86_64/test_uefi.py /tmp/q9-native-uefi /path/to/qemu/firmware
 ```
+
+For the standalone IA32 EFI image and physical boot checklist, see [First boot on the 2006 Mac Pro](MACPRO11.md).
