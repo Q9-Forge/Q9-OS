@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: Q9-Forge/Q9-Tools
-          ref: 086e51423ba5b79d4aa19d9aaa62ee6a9bd24761
+          ref: cd1ef738a31a8ba1b276f144010f53dfbb547fa2
           path: build/ci-deps/Q9-Tools
           persist-credentials: false
       - name: Install verification tools

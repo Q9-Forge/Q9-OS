@@ -48,6 +48,11 @@ def check(build, firmware, variables, work):
         args += ['-drive', f'if=none,format=raw,file={disk},id=d{port}',
                  '-device', f'ide-hd,drive=d{port},bus=ide.{port}']
 
+    events = work / 'trace-events'
+    events.write_text('ide_bus_exec_cmd\nide_dma_cb\nahci_cmd_done\nahci_port_read\nahci_port_write\n')
+    trace = work / 'ahci.trace'
+    args += ['-trace', f'events={events},file={trace}']
+
     for write in (True, False):
         with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as vm:
             try:
@@ -84,4 +89,11 @@ if __name__ == '__main__':
     parser.add_argument('variables', type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='q9-sata-ports-') as work:
-        check(args.build.resolve(), args.firmware.resolve(), args.variables.resolve(), Path(work))
+        work = Path(work)
+        try:
+            check(args.build.resolve(), args.firmware.resolve(), args.variables.resolve(), work)
+        except (AssertionError, RuntimeError, TimeoutError):
+            trace = work / 'ahci.trace'
+            if trace.exists():
+                print('Last AHCI events:', *trace.read_text().splitlines()[-60:], sep='\n', flush=True)
+            raise
