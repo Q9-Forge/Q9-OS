@@ -12,7 +12,7 @@ permissions:
 jobs:
   four-port:
     name: Four SATA ports (QEMU)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     env:
       Q9_TOOLS_ROOT: ${{ github.workspace }}/build/ci-deps/Q9-Tools
@@ -37,6 +37,7 @@ jobs:
           sh kernel/ports/x86_64/build.sh build/ci-ahci
           sh kernel/ports/x86_64/uefi/build.sh build/ci-ahci
       - name: Test four SATA disks
-        run: >-
-          python3 kernel/ports/x86_64/test_sata_ports.py build/ci-ahci
-          /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_VARS_4M.fd
+        run: |
+          qemu-system-x86_64 --version
+          python3 kernel/ports/x86_64/test_sata_ports.py build/ci-ahci \
+            /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_VARS_4M.fd
