@@ -14,6 +14,49 @@ static uint64_t epoch;
 
 #include "pc_clock.h"
 
+#if defined(__x86_64__)
+#include "../../input/pc_ps2.h"
+static struct q9_ps2_keyboard ps2;
+static unsigned ps2_ready;
+
+static int ps2_wait(uint8_t mask, uint8_t expected)
+{
+    uint64_t start = pc_cycles();
+    do {
+        uint8_t status = inb(0x64);
+        if (status == 0xff) return 0;
+        if ((status & mask) == expected) return 1;
+        __asm__ volatile("pause");
+    } while (pc_cycles() - start < 20ULL * cycles_ms);
+    return 0;
+}
+
+static int ps2_start(void)
+{
+    uint8_t status = inb(0x64);
+    if (status == 0xff) return 0;
+    /* Discard pending firmware input before reading the controller byte. */
+    for (unsigned i = 0; (status & 1) && i < 16; ++i) {
+        (void)inb(0x60);
+        status = inb(0x64);
+    }
+    if ((status & 1) || !ps2_wait(2, 0)) return 0;
+    outb(0x64, 0x20);
+    if (!ps2_wait(1, 1)) return 0;
+    status = inb(0x64);
+    uint8_t config = inb(0x60);
+    if (status & 0xe0) return 0;
+    /* Enable polled first-port input and translate set 2 to set 1. */
+    uint8_t wanted = (config | 0x40u) & ~0x11u;
+    if (wanted == config) return 1;
+    if (!ps2_wait(2, 0)) return 0;
+    outb(0x64, 0x60);
+    if (!ps2_wait(2, 0)) return 0;
+    outb(0x60, wanted);
+    return 1;
+}
+#endif
+
 static uint32_t millis(void *ctx)
 {
     (void)ctx;
@@ -87,7 +130,7 @@ static int start(void)
     uint32_t saved = pci_port_read(0xcf8);
     unsigned a = find_controller();
     pci_select(saved);
-    if (a == UINT32_MAX || pc_calibrate(&epoch, &cycles_ms)) return -1;
+    if (a == UINT32_MAX) return -1;
     uint32_t cmd = pci_config(a+4);
     if ((cmd & 6) != 6) {
         pci_select(0x80000000U | (a+4));
@@ -125,11 +168,34 @@ static int start(void)
 int64_t q9a_driver_dispatch(void *data, uint64_t op, uintptr_t a, uintptr_t b)
 {
     (void)data;
-    if (op == Q9D_START) return ready ? 0 : start();
+    if (op == Q9D_START) {
+        if (ready) return 0;
+#if defined(__x86_64__)
+        if (ps2_ready) return 0;
+#endif
+        if (pc_calibrate(&epoch, &cycles_ms)) return -1;
+        int error = start();
+#if defined(__x86_64__)
+        ps2_ready = ps2_start();
+        if (ps2_ready) return 0;
+#endif
+        return error;
+    }
     if (op == Q9D_STOP) {
         ready = 0;
+#if defined(__x86_64__)
+        ps2_ready = 0;
+        ps2 = (struct q9_ps2_keyboard){0};
+#endif
         return hc.started ? q9_xhci_shutdown(&hc) : 0;
     }
+#if defined(__x86_64__)
+    if (ps2_ready && op == Q9D_READ) {
+        int key = q9_ps2_read(&ps2, 1);
+        if (key >= 0) return key;
+    }
+    if (ps2_ready && !ready && op == Q9D_POLL) return millis(0);
+#endif
     if (!ready) return -1;
     switch (op) {
     case Q9D_POLL: q9_usb_poll(&bus); return millis(0);

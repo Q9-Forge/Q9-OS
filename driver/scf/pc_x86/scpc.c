@@ -1,6 +1,6 @@
 // WINMAN with VGA mode 3 fallback and translated set-1 keyboard, including firmware USB legacy input.
 #include "q9scfdrv.h"
-#include "../../../include/q9keys.h"
+#include "../../input/pc_ps2.h"
 #include "q9io_abi.h"
 #include "q9x86_svcnum.h"
 #include "q9k_osglob.h"
@@ -18,10 +18,11 @@ static struct {
 
 enum { COLS = 80, ROWS = 25, CELLS = COLS * ROWS };
 typedef struct {
-    unsigned pos, gp_header, gp_bytes, key_tail;
-    uint8_t shift, ctrl, alt, caps, caps_down, num, num_down, extended, pause, pending, wrap, after_cr;
+    unsigned pos, gp_header, gp_bytes;
+    uint8_t pending, wrap, after_cr;
 } Console;
 static Console keyboard;
+static struct q9_ps2_keyboard ps2;
 static struct q9a_driver_instance usb;
 
 #include "port_io.h"
@@ -44,8 +45,8 @@ static void clear_from(unsigned offset)
 static uint32_t vga_init(Console *s)
 {
     s->gp_header = s->gp_bytes = 0;
-    s->pos = s->after_cr = s->wrap = s->pending = s->extended = s->pause = 0;
-    s->shift = s->ctrl = s->caps = s->caps_down = 0;
+    s->pos = s->after_cr = s->wrap = s->pending = 0;
+    ps2.extended = ps2.pause = ps2.shift = ps2.ctrl = ps2.caps = ps2.caps_down = 0;
     clear_from(0);
     cursor(0);
     return 0;
@@ -120,113 +121,13 @@ static uint32_t vga_write(Console *s, uint8_t ch)
     return 0;
 }
 
-static unsigned decode(Console *s, uint8_t byte)
-{
-    static const char plain[] =
-        "\0\0331234567890-=\b\tqwertyuiop[]\r\0asdfghjkl;'\x60\0\\zxcvbnm,./\0*\0 ";
-    static const char shifted[] =
-        "\0\033!@#$%^&*()_+\b\tQWERTYUIOP{}\r\0ASDFGHJKL:\"\x7e\0|ZXCVBNM<>?\0*\0 ";
-    _Static_assert(sizeof(plain) == 59 && sizeof(shifted) == 59, "set-1 tables");
-    if (s->pause) {
-        --s->pause;
-        return 0;
-    }
-    if (byte == 0xe1) {
-        s->pause = 5;
-        return 0;
-    }
-    if (byte == 0xe0) {
-        s->extended = 1;
-        return 0;
-    }
-    unsigned extended = s->extended;
-    s->extended = 0;
-    unsigned key = byte & 0x7f, up = byte & 0x80;
-    if (key == 0x1d) {
-        unsigned bit = 1U << extended;
-        s->ctrl = up ? s->ctrl & ~bit : s->ctrl | bit;
-    } else if (key == 0x38) {
-        unsigned bit = 1U << extended;
-        s->alt = up ? s->alt & ~bit : s->alt | bit;
-    } else if (!up && screen.pixels && s->alt) {
-        if (key >= 0x3b && key <= 0x3e) return WM_FIRST + key - 0x3b;
-        switch (key) {
-        case 0x48: return WM_UP;
-        case 0x50: return WM_DOWN;
-        case 0x4d: return WM_RIGHT;
-        case 0x4b: return WM_LEFT;
-        case 0x0f: return s->shift ? WM_PREVIOUS : WM_NEXT;
-        case 0x1c: return WM_MAX;
-        case 0x1f: return WM_CASCADE;
-        case 0x22: return WM_GRID;
-        case 0x32: return WM_MOSAIC;
-        case 0x23: return WM_HORIZONTAL;
-        case 0x2f: return WM_VERTICAL;
-        case 0x14: return WM_TEXT;
-        case 0x05: return WM_40;
-        case 0x09: return WM_80;
-        case 0x02: return WM_NATIVE;
-        }
-    } else if (extended) {
-        if (!up && screen.pixels && s->ctrl && key == 0x4d) return WM_NEXT;
-        if (!up && screen.pixels && s->ctrl && key == 0x4b) return WM_PREVIOUS;
-        if (!up && key == 0x1c) return '\r';
-        if (!up && key == 0x35) return '/';
-    } else if (key == 0x45) {
-        if (!up && !s->num_down) s->num ^= 1;
-        s->num_down = !up;
-    } else if (!up && screen.pixels && key >= 0x3b && key <= 0x44) {
-        return WM_F1 + key - 0x3b;
-    } else if (key == 0x2a || key == 0x36) {
-        unsigned bit = key == 0x2a ? 1 : 2;
-        s->shift = up ? s->shift & ~bit : s->shift | bit;
-    } else if (key == 0x3a) {
-        if (!up && !s->caps_down) s->caps ^= 1;
-        s->caps_down = !up;
-    } else if (!up && key < sizeof(plain) - 1) {
-        uint8_t c = plain[key];
-        unsigned upper = s->shift != 0;
-        if (c >= 'a' && c <= 'z') {
-            if (s->ctrl) return c & 31;
-            upper ^= s->caps;
-        }
-        return upper ? shifted[key] : c;
-    }
-    if (!up && key >= 0x47 && key <= 0x53) {
-        static const unsigned char keypad[] = {95,96,97,86,92,93,94,87,89,90,91,98,99};
-        unsigned bytes = q9_keyboard_bytes(keypad[key-0x47], !extended && (s->num ^ !!s->shift));
-        s->key_tail = bytes >> 8;
-        return bytes & 255;
-    }
-    return 0;
-}
-
-static int get_key(void)
-{
-    if (keyboard.key_tail) {
-        int ch = keyboard.key_tail & 255;
-        keyboard.key_tail >>= 8;
-        return ch;
-    }
-    for (unsigned n = 0; n < 16; ++n) {
-        uint8_t status = inb(0x64);
-        if ((status & 0x21) != 1) break;
-        uint8_t byte = inb(0x60);
-        if (!(status & 0xc0)) {
-            unsigned key = decode(&keyboard, byte);
-            if (key) return key;
-        }
-    }
-    return -1;
-}
-
 static int64_t physical(void *ctx, uint64_t op, uintptr_t a, uintptr_t b)
 {
     (void)ctx;
     switch (op) {
     case Q9D_MOUSE: return q9a_driver_call(&usb, Q9D_MOUSE, 0, 0);
     case Q9D_READ: {
-        int key = get_key();
+        int key = q9_ps2_read(&ps2, screen.pixels != 0);
         return key < 0 ? q9a_driver_call(&usb, Q9D_READ, 0, 0) : key;
     }
     default: return wm_display_op(op, a, b);
