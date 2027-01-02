@@ -5,7 +5,7 @@
 //               redirection, pipes, background jobs, command lists, environment variables and
 //               procedure files.
 // Owner:        cla / afoe
-// Version:      0.18
+// Version:      0.19
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -23,6 +23,7 @@
 // 26-12-13| 0.16| Interactive history, Tab completion, PROMPT expansion, PATH handling     | isa
 // 26-12-30| 0.17| Interactive lines may hold UTF-8, one column per character              | cla
 // 27-01-02| 0.18| Wildcards and Tab completion read OS-9000 directories too               | cla
+// 27-01-02| 0.19| A pipeline waits for its programs in any order                          | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Syntax (one line):
@@ -923,24 +924,37 @@ static long start(Q9SH_State *st, char *name, char *args)
 
 //-------------------------------------------------------------------------------------------------
 // Function:     wait_for
-// Description:  Waits until a given child has ended and keeps its status in st->status.
-// Parameter:    long pid                         process ID of the child
+// Description:  Waits until all given children have ended, in any order. The status of the last
+//               one goes to st->status. Other children that end meanwhile are ignored.
+// Parameter:    long *pids                       process IDs, entries <= 0 are skipped; cleared
+//               long n                           number of entries
 // Return:       -
 //-------------------------------------------------------------------------------------------------
-static void wait_for(Q9SH_State *st, long pid)
+static void wait_for(Q9SH_State *st, long *pids, long n)
 {
     long got;
+    long i;
+    long left;
     q9sh_status_t child_status;
 
-    for (;;) {
+    left = 0;
+    for (i = 0; i < n; i = i + 1) {
+        if (pids[i] > 0) left = left + 1;
+    }
+    while (left > 0) {
         child_status = 0;
         got = q9_wait(&child_status);
         if (got < 0) {
             return;
         }
-        if (got == pid) {
-            st->status = child_status & 0xffff;
-            return;
+        for (i = 0; i < n; i = i + 1) {
+            if (got > 0 && got == pids[i]) {
+                pids[i] = 0;
+                left = left - 1;
+                if (i == n - 1) {
+                    st->status = child_status & 0xffff;
+                }
+            }
         }
     }
 }
@@ -1605,7 +1619,7 @@ static long stage(Q9SH_State *st, char *text, long in, long out)
     }
     if (ex != 0) {
         if (pid > 0) {
-            wait_for(st, pid);
+            wait_for(st, &pid, 1);
         }
         q9_exit(st->status);
     }
@@ -1675,13 +1689,13 @@ static void pipeline(Q9SH_State *st, char *text, int background)
                 put(PATH_STDERR, "+");
                 put_num(PATH_STDERR, pids[i]);
                 put_cr(PATH_STDERR);
-            } else {
-                wait_for(st, pids[i]);
             }
         }
     }
     if (background != 0) {
         st->status = 0;
+    } else {
+        wait_for(st, pids, n);
     }
 }
 
