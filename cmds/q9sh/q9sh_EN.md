@@ -79,12 +79,12 @@ Interactive sessions keep a ring buffer of recent commands (excluding empty line
 | `Left` / `Ctrl-B` | Move cursor one character left |
 | `Right` / `Ctrl-F` | Move cursor one character right |
 | `Home` / `Ctrl-A` | Move cursor to start of line |
-| `End` / `Ctrl-E` | Move cursor to end of line |
+| `End` | Move cursor to end of line |
 | `Backspace` | Delete character before cursor |
 | `Del` / `Ctrl-D` | Delete character under cursor (or exit on empty line) |
 | `Ctrl-K` | Delete from cursor to end of line |
 | `Ctrl-U` | Clear the entire input line |
-| `Ctrl-C` | Cancel the current input line and print a new prompt |
+| `Ctrl-C` / `Ctrl-E` | Stop the running program (interrupt / quit, set with `tmode intr=` and `quit=`); at the prompt discard the input |
 
 ## Tab Completion
 
