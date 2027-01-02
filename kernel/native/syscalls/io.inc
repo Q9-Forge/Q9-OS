@@ -47,9 +47,9 @@
             }
         }
         if (operation==Q9A_I_GETSTT && (b==Q9A_SS_GPLIST || b==Q9A_SS_GPGROUP ||
-                b==Q9A_SS_CANVAS_MOUSE || b==Q9A_SS_CANVAS_TEXT || b==Q9A_SS_MOUSE)) {
+                b==Q9A_SS_CANVAS_MOUSE || b==Q9A_SS_CANVAS_SIZE || b==Q9A_SS_CANVAS_TEXT || b==Q9A_SS_MOUSE)) {
             size_t size=b==Q9A_SS_GPLIST?sizeof(struct q9a_gp_list):
-                (b==Q9A_SS_GPGROUP || b==Q9A_SS_CANVAS_TEXT)?sizeof(uint32_t):
+                (b==Q9A_SS_GPGROUP || b==Q9A_SS_CANVAS_SIZE || b==Q9A_SS_CANVAS_TEXT)?sizeof(uint32_t):
                 b==Q9A_SS_CANVAS_MOUSE?sizeof(struct q9a_canvas_mouse):sizeof(struct q9a_mouse_state);
             r.buffer=f->x[2];r.count=f->x[3];
             if(r.count!=size || (r.buffer&(b==Q9A_SS_GPLIST?7:3)) || !user_range((void *)(uintptr_t)r.buffer,size,1)) {

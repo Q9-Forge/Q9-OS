@@ -9,28 +9,38 @@ struct surface {
     unsigned remaining, pos, stride;
     uint16_t start, key; /* 256 selects an opaque upload. */
     uint32_t colors[256], palette[256];
-    uint8_t back[WM_HEIGHT * WM_WIDTH], front[WM_HEIGHT * WM_WIDTH];
+    uint8_t *back, *front, *wide_pixels;
+    uint8_t standard[2 * WM_WIDTH * WM_HEIGHT];
     unsigned pending_labels, label_count;
     struct wm_label label_back[WM_LABEL_CAPACITY], labels[WM_LABEL_CAPACITY];
 };
 static struct surface surfaces[WM_COUNT];
 
+static unsigned surface_width(const struct surface *s)
+{
+    return s->mode == 3 ? WM_WIDE_WIDTH : WM_WIDTH;
+}
+static unsigned surface_height(const struct surface *s)
+{
+    return s->mode == 3 ? WM_WIDE_HEIGHT : WM_HEIGHT;
+}
+
 /* Drawing coordinates are local to the active working area.
  * Dirty bounds and both frame buffers always use surface coordinates. */
 static struct rect viewport(const struct surface *s)
 {
-    return s->clip.w ? s->clip : (struct rect){0, 0, WM_WIDTH, WM_HEIGHT};
+    return s->clip.w ? s->clip : (struct rect){0, 0, surface_width(s), surface_height(s)};
 }
 static void dirty_all(struct surface *s)
 {
     s->x0 = s->y0 = 0;
-    s->x1 = WM_WIDTH;
-    s->y1 = WM_HEIGHT;
+    s->x1 = surface_width(s);
+    s->y1 = surface_height(s);
 }
 static void canvas_label(struct surface *s, const uint8_t *args)
 {
     unsigned x = 256u * args[0] + args[1], y = args[2];
-    if (s->clip.w || x + WM_LABEL_WIDTH > WM_WIDTH || y + WM_LABEL_HEIGHT > WM_HEIGHT ||
+    if (s->clip.w || x + WM_LABEL_WIDTH > surface_width(s) || y + WM_LABEL_HEIGHT > surface_height(s) ||
         args[3] < 32 || args[3] >= 127 || s->pending_labels == WM_LABEL_CAPACITY)
         return;
     unsigned color = s->mode == 1 ? args[4] & 15 : args[4];
@@ -50,7 +60,7 @@ static void copy_rect(struct surface *s, unsigned x, unsigned y, unsigned w, uns
                       unsigned dx, unsigned dy)
 {
     struct rect r = viewport(s);
-    if (!w || !h || w > WM_WIDTH || h > WM_HEIGHT || x >= r.w || dx >= r.w ||
+    if (!w || !h || w > surface_width(s) || h > surface_height(s) || x >= r.w || dx >= r.w ||
         y >= r.h || dy >= r.h || (x == dx && y == dy))
         return;
     unsigned maxw = r.w - (x > dx ? x : dx);
@@ -63,8 +73,8 @@ static void copy_rect(struct surface *s, unsigned x, unsigned y, unsigned w, uns
     if (h > maxh) h = maxh;
     for (unsigned i = 0; i < h; ++i) {
         unsigned row = dy > y ? h - 1 - i : i;
-        const uint8_t *src = s->back + (y + row) * WM_WIDTH + x;
-        uint8_t *dst = s->back + (dy + row) * WM_WIDTH + dx;
+        const uint8_t *src = s->back + (y + row) * surface_width(s) + x;
+        uint8_t *dst = s->back + (dy + row) * surface_width(s) + dx;
         if (y == dy && dx > x) {
             for (unsigned j = w; j; --j) dst[j - 1] = src[j - 1];
         } else {
@@ -80,7 +90,7 @@ static void plot(struct surface *s, unsigned x, unsigned y, unsigned color)
         return;
     x += r.x;
     y += r.y;
-    s->back[y * WM_WIDTH + x] = color;
+    s->back[y * surface_width(s) + x] = color;
     dirty_rect(s, x, y, 1, 1);
 }
 static void segment(struct surface *s, int x, int y, int u, int v, unsigned color)
@@ -122,27 +132,26 @@ static void circle(struct surface *s, int x, int y, int r, unsigned color)
 }
 /* A pixel is recolored when queued, so each can enter the queue only once.
  * Driver dispatch is serialized. No recursive fill on the kernel stack. */
-static void flood(struct surface *s, unsigned x, unsigned y, unsigned color)
+static void flood_pixels(struct surface *s, unsigned x, unsigned y, unsigned color, uint32_t *queue)
 {
-    static uint16_t queue[WM_WIDTH * WM_HEIGHT];
     struct rect r = viewport(s);
     if (x >= r.w || y >= r.h)
         return;
     x += r.x;
     y += r.y;
-    unsigned first = 0, last = 0, seed = y * WM_WIDTH + x, old = s->back[seed];
+    unsigned first = 0, last = 0, seed = y * surface_width(s) + x, old = s->back[seed];
     if (color == old)
         return;
     queue[last++] = seed;
     s->back[seed] = color;
     while (first < last) {
-        unsigned n = queue[first++], col = n % WM_WIDTH;
-        unsigned row = n / WM_WIDTH;
+        unsigned n = queue[first++], col = n % surface_width(s);
+        unsigned row = n / surface_width(s);
         unsigned next[] = {col > r.x ? n - 1 : n, col + 1 < r.x + r.w ? n + 1 : n,
-                           row > r.y ? n - WM_WIDTH : n, row + 1 < r.y + r.h ? n + WM_WIDTH : n};
+                           row > r.y ? n - surface_width(s) : n, row + 1 < r.y + r.h ? n + surface_width(s) : n};
         for (unsigned i = 0; i < 4; ++i) {
             unsigned k = next[i];
-            if (k < WM_WIDTH * WM_HEIGHT && s->back[k] == old) {
+            if (k < surface_width(s) * surface_height(s) && s->back[k] == old) {
                 s->back[k] = color;
                 queue[last++] = k;
             }
@@ -150,12 +159,27 @@ static void flood(struct surface *s, unsigned x, unsigned y, unsigned color)
     }
     dirty_rect(s, r.x, r.y, r.w, r.h);
 }
+static void flood(struct surface *s, unsigned x, unsigned y, unsigned color,
+                  const struct q9a_console_devices *devices)
+{
+    static uint32_t standard_queue[WM_WIDTH * WM_HEIGHT];
+    if (s->mode != 3) {
+        flood_pixels(s, x, y, color, standard_queue);
+    } else {
+        size_t size = WM_WIDE_WIDTH * WM_WIDE_HEIGHT * sizeof(uint32_t);
+        uint32_t *queue = devices->allocate(size);
+        if (queue) {
+            flood_pixels(s, x, y, color, queue);
+            devices->release(queue, size);
+        }
+    }
+}
 static void fill_view(struct surface *s, unsigned color)
 {
     struct rect r = viewport(s);
     for (unsigned j = 0; j < r.h; ++j)
         for (unsigned i = 0; i < r.w; ++i)
-            s->back[(r.y+j)*WM_WIDTH+r.x+i] = color;
+            s->back[(r.y+j)*surface_width(s)+r.x+i] = color;
     dirty_rect(s, r.x, r.y, r.w, r.h);
 }
 static unsigned gfx_length(unsigned code)
@@ -200,7 +224,7 @@ static unsigned block_span(struct surface *s, const uint8_t *bytes, unsigned cou
         unsigned end = r.x + (x + n < r.w ? x + n : r.w);
         x += r.x;
         y += r.y;
-        uint8_t *dst = s->back + y * WM_WIDTH + x;
+        uint8_t *dst = s->back + y * surface_width(s) + x;
         unsigned mask = s->mode == 1 ? 15 : 255;
         if (s->key == 256) {
             for (unsigned i = 0; i < end - x; i++) dst[i] = bytes[i] & mask;
@@ -221,7 +245,8 @@ static unsigned block_span(struct surface *s, const uint8_t *bytes, unsigned cou
     s->remaining -= n;
     return n;
 }
-static void draw(struct surface *s, unsigned code, const uint8_t *p)
+static void draw(struct surface *s, unsigned code, const uint8_t *p,
+                 const struct q9a_console_devices *devices)
 {
     unsigned x = 256 * p[0] + p[1], y = p[2], u = 256 * p[3] + p[4], v = p[5];
     unsigned c = index_color(s, p[gfx_length(code) - 1]);
@@ -241,7 +266,7 @@ static void draw(struct surface *s, unsigned code, const uint8_t *p)
     case 0x75:
     case 0x76:
     case 0x77:
-        if (x >= WM_WIDTH || u >= WM_WIDTH || y >= WM_HEIGHT || v >= WM_HEIGHT)
+        if (x >= surface_width(s) || u >= surface_width(s) || y >= surface_height(s) || v >= surface_height(s))
             break;
         if (code == 0x75)
             segment(s, x, y, u, v, c);
@@ -265,7 +290,7 @@ static void draw(struct surface *s, unsigned code, const uint8_t *p)
         break;
     case 0x79:
     case 0x7e:
-        if (u && u <= WM_WIDTH && v && v <= WM_HEIGHT) {
+        if (u && u <= surface_width(s) && v && v <= surface_height(s)) {
             s->key = code == 0x7e ? c : 256;
             s->start = x;
             s->stride = u;
@@ -281,7 +306,7 @@ static void draw(struct surface *s, unsigned code, const uint8_t *p)
                         plot(s, x + i, y + j, c);
         break;
     case 0x7c:
-        flood(s, x, y, c);
+        flood(s, x, y, c, devices);
         break;
     }
 }
