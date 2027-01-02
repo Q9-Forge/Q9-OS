@@ -96,7 +96,7 @@ static int video_mode(struct efi_gop *gop, uint32_t mode,
 }
 
 struct mode_choices {
-    uint32_t uhd, hd, fallback;
+    uint32_t preferred, hd, fallback;
 };
 
 static struct mode_choices modes(struct efi_boot *boot, struct efi_gop *gop)
@@ -110,7 +110,9 @@ static struct mode_choices modes(struct efi_boot *boot, struct efi_gop *gop)
         if (info && bytes >= sizeof(*info)) {
             number(info->width); serial("x"); number(info->height);
             serial("/"); number(info->format); serial(" ");
-            if (supported(info, 3840, 2160) && choices.uhd == UINT32_MAX) choices.uhd = mode;
+            if (choices.preferred == UINT32_MAX &&
+                supported(info, Q9_EFI_PREFERRED_WIDTH, Q9_EFI_PREFERRED_HEIGHT))
+                choices.preferred = mode;
             if (supported(info, 1920, 1080) && choices.hd == UINT32_MAX) choices.hd = mode;
             if (supported(info, 1024, 768) && choices.fallback == UINT32_MAX)
                 choices.fallback = mode;
@@ -129,7 +131,9 @@ static int graphics_setup(struct efi_system *system, struct pc_video *video)
         boot->locate_protocol(&graphics, NULL, (void **)&console)) return 0;
     serial("Q9 UEFI console GOP modes (width x height / pixel format):\r\n");
     struct mode_choices main = modes(boot, console);
-    if (main.uhd != UINT32_MAX && video_mode(console, main.uhd, 3840, 2160, video)) return 1;
+    if (main.preferred != UINT32_MAX &&
+        video_mode(console, main.preferred, Q9_EFI_PREFERRED_WIDTH, Q9_EFI_PREFERRED_HEIGHT, video))
+        return 1;
     if (main.hd != UINT32_MAX && video_mode(console, main.hd, 1920, 1080, video)) return 1;
 
     size_t count = 0;
@@ -145,8 +149,9 @@ static int graphics_setup(struct efi_system *system, struct pc_video *video)
             struct display_edid *edid = NULL;
             if (boot->handle_protocol(handles[i], &active_edid, (void **)&edid) ||
                 !edid || edid->size < 128 || !edid->data) continue;
-            if (alternate.uhd != UINT32_MAX)
-                selected = video_mode(output, alternate.uhd, 3840, 2160, video);
+            if (alternate.preferred != UINT32_MAX)
+                selected = video_mode(output, alternate.preferred, Q9_EFI_PREFERRED_WIDTH,
+                                      Q9_EFI_PREFERRED_HEIGHT, video);
             if (!selected && alternate.hd != UINT32_MAX)
                 selected = video_mode(output, alternate.hd, 1920, 1080, video);
         }
