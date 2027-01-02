@@ -90,7 +90,7 @@ struct q9a_gp_list {
 struct q9a_mouse_state {
     uint32_t connected, x, y, buttons, wheel, window;
 };
-#define Q9A_SS_DISPLAY_INFO 0x7326U
+#define Q9A_SS_DISPLAY_INFO 0x7327U
 struct q9a_display_info { uint32_t width, height, cell_width, cell_height; };
 #define Q9A_SS_WSIZE 0x5749U /* columns in low half, rows in high half */
 /* GetStt on an open directory, output char[256] including terminator. */
