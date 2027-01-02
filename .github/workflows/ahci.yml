@@ -12,7 +12,7 @@ permissions:
 jobs:
   four-port:
     name: Four SATA ports (QEMU)
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       Q9_TOOLS_ROOT: ${{ github.workspace }}/build/ci-deps/Q9-Tools
