@@ -61,6 +61,23 @@ int q9k64_cpu_initialize(void)
 int q9k64_user_mode(uint64_t status) { return (status & (UINT64_C(3)<<11)) == 0; }
 int q9k64_is_syscall(uint64_t cause) { return cause == 8U; }
 uint32_t q9k64_fault_code(uint64_t cause) { return (uint32_t)cause; }
+const char *q9k64_fault_reason(uint32_t code)
+{
+    switch (code) {
+    case 0x00: return "instruction address misaligned";
+    case 0x01: return "instruction access fault";
+    case 0x02: return "illegal instruction";
+    case 0x03: return "breakpoint";
+    case 0x04: return "load address misaligned";
+    case 0x05: return "load access fault";
+    case 0x06: return "store address misaligned";
+    case 0x07: return "store access fault";
+    case 0x0c: return "instruction page fault";
+    case 0x0d: return "load page fault";
+    case 0x0f: return "store page fault";
+    default: return "unknown exception";
+    }
+}
 uint64_t q9k64_initial_user_status(void) { return UINT64_C(1)<<7; }
 
 uint64_t q9k64_counter(void)

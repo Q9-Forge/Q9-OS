@@ -41,6 +41,28 @@ void q9k64_set_exception_vector(uintptr_t vectors)
 int q9k64_user_mode(uint64_t status) { return !(status>>63); }
 int q9k64_is_syscall(uint64_t cause) { return cause==128; }
 uint32_t q9k64_fault_code(uint64_t cause) { return (uint32_t)cause; }
+const char *q9k64_fault_reason(uint32_t code)
+{
+    switch (code) {
+    case 0x00: return "divide error";
+    case 0x01: return "debug exception";
+    case 0x03: return "breakpoint";
+    case 0x04: return "overflow";
+    case 0x05: return "bounds check";
+    case 0x06: return "invalid opcode";
+    case 0x07: return "device not available";
+    case 0x0a: return "invalid task state";
+    case 0x0b: return "segment not present";
+    case 0x0c: return "stack segment fault";
+    case 0x0d: return "general protection fault";
+    case 0x0e: return "page fault";
+    case 0x10: return "x87 floating-point exception";
+    case 0x11: return "alignment check";
+    case 0x13: return "SIMD floating-point exception";
+    case 0x15: return "control protection fault";
+    default: return "unknown exception";
+    }
+}
 uint64_t q9k64_initial_user_status(void) { return 0x202; }
 void q9k64_publish_code(const void *p,size_t n)
 {
