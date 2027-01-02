@@ -27,9 +27,11 @@ jobs:
           path: build/ci-deps/Q9-Tools
           persist-credentials: false
       - name: Install build and QEMU dependencies
+        timeout-minutes: 4
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential clang lld llvm qemu-system-x86 ovmf
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y \
+            --no-install-recommends build-essential clang lld llvm qemu-system-x86 ovmf
       - name: Build the native SATA image
         env:
           Q9_X64_DISK: 1
