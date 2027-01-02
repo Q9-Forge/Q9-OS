@@ -24,6 +24,7 @@ jobs:
             packages: clang lld llvm qemu-system-x86
           - port: x86-64
             packages: clang lld llvm qemu-system-x86 ovmf
+            tools_ref: cd1ef738a31a8ba1b276f144010f53dfbb547fa2
           - port: arm32
             packages: gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm
           - port: arm64
@@ -41,7 +42,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: Q9-Forge/Q9-Tools
-          ref: cd1ef738a31a8ba1b276f144010f53dfbb547fa2
+          ref: ${{ matrix.tools_ref || '8b36318c18b356a8cf839636b6fb0cd70fd4852b' }}
           path: build/ci-deps/Q9-Tools
           persist-credentials: false
       - name: Install host tools
