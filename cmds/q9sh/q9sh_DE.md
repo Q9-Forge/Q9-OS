@@ -79,12 +79,12 @@ In interaktiven Sitzungen speichert `q9sh` die zuletzt eingegebenen Kommandos in
 | `Pfeil links` / `Ctrl-B` | Cursor ein Zeichen nach links |
 | `Pfeil rechts` / `Ctrl-F` | Cursor ein Zeichen nach rechts |
 | `Pos1` / `Ctrl-A` | Cursor an den Zeilenanfang |
-| `Ende` / `Ctrl-E` | Cursor an das Zeilenende |
+| `Ende` | Cursor an das Zeilenende |
 | `Backspace` | Zeichen vor dem Cursor löschen |
 | `Entf` / `Ctrl-D` | Zeichen unter dem Cursor löschen (bei leerer Zeile: Shell beenden) |
 | `Ctrl-K` | Bis zum Zeilenende löschen |
 | `Ctrl-U` | Gesamte Eingabezeile leeren |
-| `Ctrl-C` | Aktuelle Eingabe abbrechen und neuen Prompt anzeigen |
+| `Ctrl-C` / `Ctrl-E` | Laufendes Programm abbrechen (Interrupt / Quit, einstellbar mit `tmode intr=` und `quit=`); am Prompt die Eingabe verwerfen |
 
 ## Tab-Vervollständigung
 
