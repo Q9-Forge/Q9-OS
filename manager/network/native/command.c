@@ -1,6 +1,5 @@
 #include "q9help.h"
-#include "q9query_wait.h"
-#include "../common/socket.h"
+#include "query.h"
 #include "q9socket.h"
 #include "q9io_abi.h"
 #include "q9wifi_profile.h"
@@ -278,22 +277,6 @@ static int check_http(int fd,uint32_t address,const char *host,unsigned n)
     }
     return Q9_ERR_NOTRDY;
 }
-static int query(int fd,struct q9_net_job *j)
-{
-    /* One query at a time: let another program finish its own. */
-    enum { BUSY_POLLS=500 };
-    int n;
-    for(unsigned i=0;(n=q9_write(fd,j,sizeof *j))==-Q9_ERR_EVBUSY && i<BUSY_POLLS;i++)
-        if(q9_sleep(2)<0) break;
-    if(n!=sizeof *j) return n<0?-n:Q9_ERR_NOTRDY;
-    for(unsigned i=0;;i++) {
-        n=q9_read(fd,j,sizeof *j);
-        if(n!=sizeof *j) return n<0?-n:Q9_ERR_NOTRDY;
-        if(j->owner==Q9_PING_DONE) return 0;
-        if(!q9_query_wait(j->owner,i)) break;
-    }
-    return Q9_ERR_NOTRDY;
-}
 static void put_address(const char *label,const uint8_t *address)
 {
     q9_puts(1,label);
@@ -374,7 +357,7 @@ static int ping(int fd,const char *args,unsigned n)
     uint32_t least=UINT32_MAX,most=0,sum=0;
     if(!ping_arguments(&args,&n,&count) || n>253) { usage(2);return Q9_ERR_PARAM; }
     j.op=NET_IFINFO;
-    int rc=query(fd,&j);
+    int rc=native_net_query(fd,&j);
     if(rc) { q9_putln(2,"Network unavailable");return rc; }
     const struct q9_socket_info *info=(void *)j.bytes;
     uint32_t own=q9_be_get(info->address,4),address=q9_be_get(info->gateway,4);
@@ -382,7 +365,7 @@ static int ping(int fd,const char *args,unsigned n)
     if(n) {
         j=(struct q9_net_job){.op=Q9_RESOLVE,.length=n};
         for(unsigned i=0;i<n;i++) j.bytes[i]=(uint8_t)args[i];
-        rc=query(fd,&j);
+        rc=native_net_query(fd,&j);
         if(rc) { q9_putln(2,"Host lookup failed");return rc; }
         address=j.address;
         /* A long name must not push the address out of the line. */
@@ -397,7 +380,7 @@ static int ping(int fd,const char *args,unsigned n)
         if(i>1 && q9_sleep(TICKS_PER_SECOND)<0) { count=i-1;break; }
         /* A nonzero length asks for one request without a hidden retry. */
         j=(struct q9_net_job){.owner=Q9_PING_OFFLINE,.op=Q9_ECHO_HOST,.address=address,.length=1};
-        rc=query(fd,&j);
+        rc=native_net_query(fd,&j);
         if(rc) {
             adds(&t,j.owner==Q9_PING_TIMEOUT?"Request timeout for icmp_seq=":"Network unavailable for icmp_seq=");
             number(&t,i,0);print(&t);
@@ -437,7 +420,7 @@ static int run(int fd,const char *args,unsigned n)
     if(Q9A_COMMAND==-34) {
         if(n==2 && args[0]=='-' && args[1]=='i') {
             j.op=NET_IFINFO;
-            int rc=query(fd,&j);
+            int rc=native_net_query(fd,&j);
             if(rc) { q9_putln(2,"Not connected");return rc; }
             const struct q9_socket_info *s=(void *)j.bytes;
             put_address("IPv4 ",s->address);
@@ -447,7 +430,7 @@ static int run(int fd,const char *args,unsigned n)
         }
         if(n && (n!=2 || args[0]!='-' || args[1]!='s')) return Q9_ERR_PARAM;
         j.op=NET_STATS;
-        int rc=query(fd,&j);
+        int rc=native_net_query(fd,&j);
         if(rc) return rc;
         const struct q9_socket_stats *s=(void *)j.bytes;
         q9_puts(1,"Frames RX ");q9_putu32(1,q9_be_get(s->rx,4));
@@ -460,7 +443,7 @@ static int run(int fd,const char *args,unsigned n)
         if(n>253) return Q9_ERR_PARAM;
         j.op=Q9_RESOLVE;j.length=n;
         for(unsigned i=0;i<n;i++) j.bytes[i]=args[i];
-        int rc=query(fd,&j);
+        int rc=native_net_query(fd,&j);
         if(rc) { q9_putln(2,"Host lookup failed");return rc; }
         if(Q9A_COMMAND==-35) { q9_putln(1,"DNS lookup succeeded");return 0; }
         if(Q9A_COMMAND==-39) {
@@ -473,7 +456,7 @@ static int run(int fd,const char *args,unsigned n)
         }
     } else if(Q9A_COMMAND==-35 || Q9A_COMMAND==-39) return Q9_ERR_PARAM;
     j.op=Q9_GATEWAY;
-    int rc=query(fd,&j);
+    int rc=native_net_query(fd,&j);
     if(rc) { q9_putln(2,"Network unavailable or echo timed out");return rc; }
     if(automatic) return 0;
     if(Q9A_COMMAND==-32) q9_putln(1,"DHCP ACK, netip ready");
