@@ -4,6 +4,7 @@
 #include "terminal.h"
 #include "line.h"
 #include "../../../include/q9io_abi.h"
+enum { TYPE_AHEAD = 256 };
 struct path { unsigned int open, length, mode, cursor; unsigned char line[256]; struct q9a_scf_path_options options; };
 struct state {
     struct q9a_char_ops driver;
@@ -16,6 +17,9 @@ struct state {
     unsigned int reader;
     struct q9_scf_preset preset;
     uint8_t escape;
+    /* Input taken from the driver while no process was reading. */
+    unsigned ahead_head, ahead_count;
+    unsigned char ahead[TYPE_AHEAD];
 };
 _Static_assert(sizeof(struct path) == 832, "descriptor path allocation size");
 _Static_assert(sizeof(struct state) <= Q9A_SCF_STATE_SIZE, "SCF state capacity");
@@ -53,11 +57,32 @@ static int deliver(struct path *p, unsigned char *out, unsigned int count)
 }
 struct scf_source { struct state *state; struct path *path; };
 
+static int next_byte(struct state *s)
+{
+    if (!s->ahead_count) return s->driver.read(s->driver.state);
+    int c = s->ahead[s->ahead_head];
+    s->ahead_head = (s->ahead_head+1)%TYPE_AHEAD;
+    --s->ahead_count;
+    return c;
+}
+/* A full buffer leaves further input in the driver, so nothing is lost. */
+static int waiting_signal(struct state *s, const struct path *p)
+{
+    if (!p->options.pd_intr && !p->options.pd_quit) return 0;
+    while (s->ahead_count < TYPE_AHEAD) {
+        int c = s->driver.read(s->driver.state);
+        if (c < 0) break;
+        s->ahead[(s->ahead_head+s->ahead_count++)%TYPE_AHEAD] = (unsigned char)c;
+        unsigned signal = scf_signal(scf_character(&p->options,c,0));
+        if (signal) return (int)signal;
+    }
+    return 0;
+}
 static int input_byte(void *ctx, enum scf_action *action)
 {
     struct scf_source *source = ctx;
     struct state *s = source->state;
-    int c = s->driver.read(s->driver.state);
+    int c = next_byte(s);
     if (c == Q9A_IO_EOF) return c;
     if (c < 0) return Q9A_IO_AGAIN;
     c = scf_character(&source->path->options, c, action);
@@ -187,6 +212,9 @@ static int get_status(void *ctx, unsigned int path, unsigned int code, void *buf
 {
     struct state *s = ctx;
     if (path >= 64 || !s->paths[path].open) return -201;
+    if (code == Q9A_SCF_SIGNAL) return waiting_signal(s,&s->paths[path]);
+    if (code == Q9A_SCF_AHEAD) return (int)s->ahead_count;
+    if (code == Q9A_SCF_FLUSH) { s->ahead_head = s->ahead_count = 0; return 0; }
     if (code != Q9A_SS_PATHOPT)
         return s->driver.get_status ? s->driver.get_status(s->driver.state, code, buffer, size) : -208;
     if (!buffer || size != sizeof(struct q9a_scf_path_options)) return -225;
