@@ -9,6 +9,10 @@ enum { AUDIO_OPEN = 100, AUDIO_CLOSE, AUDIO_GET, AUDIO_SET, AUDIO_MIX, AUDIO_GAI
 struct audio_links {
     struct q9a_driver_instance mixer, sink;
 };
+struct audio_open {
+    const char *name;
+    unsigned group, gain;
+};
 struct audio_param {
     unsigned code, value;
 };
