@@ -3,6 +3,8 @@
 #include <stdint.h>
 #include <stddef.h>
 #define Q9A_DWIO_ABI 4U
+/* Descriptor mode flag supplied by callers with room for the stop callback. */
+#define Q9A_DWIO_WANT_STOP (1U<<31)
 #define Q9A_DWIO_STATE_SIZE 16384U
 struct q9a_device_config;
 struct q9a_dwio_ops {
@@ -19,6 +21,8 @@ struct q9a_dwio_ops {
     int (*dhf_command)(void *, unsigned char [40]);
     /* One synchronous submission; driver-owned copies remain safe on timeout. */
     int (*writev)(void *, const void *, unsigned int, const void *, unsigned int);
+    /* Optional for older drivers. Quiesce all queue accesses before freeing state. */
+    int (*stop)(void *);
 };
 typedef int (*q9a_dwio_init)(void *, size_t, const struct q9a_device_config *, struct q9a_dwio_ops *);
 #endif

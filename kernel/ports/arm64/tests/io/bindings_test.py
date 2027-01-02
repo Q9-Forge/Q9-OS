@@ -7,7 +7,7 @@ here=Path(__file__).resolve().parents[2]
 build=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else here/'build/io-separated'
 cc=os.environ.get('Q9A_CC') or subprocess.check_output(['xcrun','--find','clang'],text=True).strip()
 flags=['--target=aarch64-none-elf','-mcpu=cortex-a72','-O2','-ffreestanding','-fno-builtin','-fno-stack-protector',
-       '-DQ9X_MODULE_SYNC=0xff79U','-mgeneral-regs-only','-mstrict-align','-ffixed-x28','-I'+str(here),'-I'+str(here.parents[1]/'native'),'-I'+str(here.parents[1]/'core')]
+       '-DQ9X_MODULE_SYNC=0xff79U','-mgeneral-regs-only','-mstrict-align','-ffixed-x28','-I'+str(here),'-I'+str(here.parents[1]/'native'),'-I'+str(here.parents[1]/'core'),'-I'+str(here.parents[2]/'include')]
 with tempfile.TemporaryDirectory(prefix='q9-console-native-') as tmp:
     out=Path(tmp)
     sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'tools'))
@@ -50,7 +50,8 @@ _start:
 .section .data,"aw"
 '''+''.join('.balign 4096\n.global '+name+','+end+'\n'+name+':\n.incbin "'+str(file)+'"\n'+end+':\n' for name,end,file in [
         ('descriptor_module','descriptor_end',out/'descriptor.mod'),
-        ('scf_module','scf_end',build/'modules/scf.mod'),('mux_module','mux_end',build/'modules/scpicns.mod'),
+        ('scf_module','scf_end',build/'modules/scf.mod'),
+        ('pipe_module','pipe_end',build/'modules/pipe.mod'),('pipeman_module','pipeman_end',build/'modules/pipeman.mod'),('mux_module','mux_end',build/'modules/scpicns.mod'),
         ('control_module','control_end',build/'modules/maintpi.mod'),
         *[(n+'_module',n+'_end',build/'modules'/(n+'.mod')) for n in ('winman','term','t0','w',*(f'w{i}' for i in range(2,8)))]]))
     objs=[compile(start,'start'),compile(here/'tests/io/bindings_test.c','test'),
@@ -61,4 +62,5 @@ _start:
     subprocess.run(['ld.lld','-m','aarch64elf','-T',str(ld),'-o',str(out/'test.elf'),*objs],check=True)
     subprocess.run(['qemu-system-aarch64','-M','virt','-cpu','cortex-a72','-m','128M','-display','none','-serial','null','-monitor','none',
         '-semihosting-config','enable=on,target=native','-kernel',str(out/'test.elf')],check=True,timeout=30)
+print('PASS native console and pipe attachment rollback, busy detach, and reattach')
 print('Packaged winman, wildcard allocation, device reports, inheritance, SCF options, DWEnd, focus, serial and x28 checks passed')
