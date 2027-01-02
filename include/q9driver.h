@@ -6,6 +6,7 @@
 #include <stddef.h>
 #define Q9A_DRIVER_ABI 1U
 #define Q9A_DRIVER_MAGIC UINT64_C(0x3156524439413951)
+/* IOMan starts local drivers with a=services and b=descriptor port. */
 enum q9a_driver_operation {
     Q9D_START, Q9D_READ, Q9D_WRITE, Q9D_POLL, Q9D_STOP,
     Q9D_CONNECTED, Q9D_RX_COUNT, Q9D_RX_READ, Q9D_TX_SPACE, Q9D_TX_WRITE,
