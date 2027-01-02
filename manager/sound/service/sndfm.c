@@ -46,6 +46,9 @@ static unsigned attach(Q9_DevList *dev)
     for (unsigned i=0; i<m->size-4; ++i) image[i] = ((const uint8_t *)m)[i];
     devices.sink.data = image;
     devices.sink.entry = (q9a_driver_entry)(image+m->exec);
+    fault = 0;
+    saved_output = 0;
+    named_paths = 0;
     int error = -q9a_driver_call(&devices.sink, Q9D_START, dev->unit, 0);
     if (!error) error = timer(1);
     if (error) {
@@ -121,7 +124,8 @@ static int request(unsigned op, uint8_t *pb, struct sound_path *path)
     case Q9_FM_OPEN:
     case Q9_FM_CREATE: {
         if (!(path->com.mode & 2)) return -Q9_ERR_BMODE;
-        int rc = q9a_driver_dispatch(0,AUDIO_OPEN,0,100);
+        const struct audio_open open = {(const char *)path->com.name, 0, 100};
+        int rc = q9a_driver_dispatch(0,AUDIO_OPEN,(uintptr_t)&open,sizeof open);
         if (rc < 0) return rc;
         path->stream = rc;
         if (q9a_driver_call(&devices.mixer,AUDIO_USERS,0,0)==1) {

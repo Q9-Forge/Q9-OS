@@ -28,12 +28,31 @@ output. It cannot confirm that a physical speaker is installed. Run `play -o hdm
 `play -o lineout /dd/music/song.wav` to route a WAV file. Other options are
 `phones`, `speaker` and `auto`. The Pi driver supports HDMI only.
 
-Each open of `/snd` has a private stream. All streams feed one physical
-route. Changing the output while a second stream is open or samples
-are queued returns error 250. A missing output returns error 246.
-On the PC the route lasts until the last detach. Use `iniz -k snd`
-before selecting a route to retain it for games and `deiniz snd` to
-release that reference.
+Applications can open a named playback endpoint directly through the one
+`snd` descriptor.
+
+| Path | Output |
+| --- | --- |
+| `/snd` | Default playback, including the existing GetStat and SetStat interface |
+| `/snd/out/hdmi` | HDMI |
+| `/snd/out/headphones` | Headphone jack |
+| `/snd/out/internal_speaker` | Built-in speaker |
+| `/snd/out/line_out` | Line output |
+
+IOMan passes the pathname to the shared `sndfm` file manager, which
+resolves the endpoint on open. A named endpoint that is unavailable
+returns error 246 without falling back to the default. The current
+drivers provide playback. Opens under `/snd/in` return error 246.
+
+Each open has a private stream. Concurrent opens of the same endpoint
+mix through one physical route. A request for a different route returns
+error 250 while another route has open streams or queued audio. Once a
+borrowed route drains, the next default open restores the previous
+output. An open named stream keeps its route for its lifetime.
+
+On the PC a route selected through the legacy SetStat interface lasts
+until the last detach. Use `iniz -k snd` before selecting a route to
+retain it for games and `deiniz snd` to release that reference.
 
 ## Path contract
 
@@ -55,7 +74,7 @@ Pass the code in x1 and the set value in x2. I$GetStt returns the value in x0.
 | --- | --- | --- |
 | Q9A_SS_SND_OUTPUTS | Get | Mask of output types discovered by the driver |
 | Q9A_SS_SND_CONNECTED | Get | Mask of outputs with a detected connection |
-| Q9A_SS_SND_OUTPUT | Get, Set | Active output bit. Set zero for automatic selection |
+| Q9A_SS_SND_OUTPUT | Get, Set | Active output bit. Set zero for automatic selection on a default stream |
 | Q9A_SS_SND_FORMAT | Get, Set | Q9A_SND_FORMAT(hz, channels), 8000–48000 Hz, 1 or 2 channels. Set only with an empty queue. |
 | Q9A_SS_SND_MASTER | Get, Set | Master gain, 0–100 percent, shared by all streams |
 | Q9A_SS_SND_VOLUME | Get, Set | Stream gain, 0–100 percent |

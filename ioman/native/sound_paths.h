@@ -2,12 +2,11 @@
 static Q9IOMAN_Status sound_open(void *ctx, const char *name, Q9IOMAN_u16 mode, Q9IOMAN_u16 *path)
 {
     struct state *s = ctx;
-    if (!same_text(s->sound_name, name))
-        return status(s, -215);
     if (s->creating || mode != 2 || s->opening_mode != 2)
         return Q9IOMAN_E_WRONG_MODE;
     unsigned group=s->caller?s->caller->terminal:0;
-    int n = q9a_driver_call(&s->sound, AUDIO_OPEN, group, group?s->consoles[group-1].gain:100);
+    struct audio_open request = {name, group, group ? s->consoles[group-1].gain : 100};
+    int n = q9a_driver_call(&s->sound, AUDIO_OPEN, (uintptr_t)&request, sizeof request);
     if (n >= 0)
         *path = n;
     return status(s, n);
