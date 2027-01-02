@@ -5,7 +5,7 @@
 //               redirection, pipes, background jobs, command lists, environment variables and
 //               procedure files.
 // Owner:        cla / afoe
-// Version:      0.17
+// Version:      0.18
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -22,6 +22,7 @@
 // 26-12-13| 0.15| Inherited environment: zero bytes separate the strings too (start code)  | cla
 // 26-12-13| 0.16| Interactive history, Tab completion, PROMPT expansion, PATH handling     | isa
 // 26-12-30| 0.17| Interactive lines may hold UTF-8, one column per character              | cla
+// 27-01-02| 0.18| Wildcards and Tab completion read OS-9000 directories too               | cla
 //---------+-----+--------------------------------------------------------------------------+------
 //
 // Syntax (one line):
@@ -74,9 +75,18 @@ typedef long q9sh_status_t;
 #define PROMPT_MAX      40          // size of the default prompt buffer
 #define PROMPT_OUT_MAX  128         // size of the expanded prompt buffer
 #define HIST_MAX        16          // command history entries
-#define TAB_NAME_MAX    32          // longest directory entry name for Tab completion
+#define DIR_RECORD_CLASSIC 32       // OS-9 directory record: the last name character has bit 7 set
+#define DIR_RECORD_OS9K 64          // OS-9000 directory record: a zero byte ends the name
+#define DIR_NAME_CLASSIC 29         // name field of an OS-9 record
+#define DIR_NAME_OS9K   43          // longest name in an OS-9000 record
+#define TAB_NAME_MAX    (DIR_NAME_OS9K + 1) // buffer for one directory entry name
+#ifdef __LP64__
 #define TAB_MAX_MATCHES 48          // maximum Tab completion candidates listed
 #define GLOB_MAX_MATCHES 120        // maximum wildcard matches expanded in one word
+#else                               // the 32-bit ports have a small stack
+#define TAB_MAX_MATCHES 34
+#define GLOB_MAX_MATCHES 87
+#endif
 #define OPT_BUF         128         // size of the path options buffer
 #define NUM_BUF         12          // buffer of put_num
 #define NUM_LAST        11          // index of the terminating zero in NUM_BUF
@@ -1331,6 +1341,58 @@ static void expand_vars_word(Q9SH_State *st, char *w, char *out, long max)
     out[o] = 0;
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:     read_dir_name
+// Description:  Reads the next name of an open directory, in the OS-9 or the OS-9000 format. Free
+//               records are skipped. The first record (always "." or "..") tells the format: only
+//               an OS-9 name ends with bit 7.
+// Parameter:    long fd                          directory opened for reading
+//               long *record                     record size, 0 before the first call
+//               char *name                       receives the name (TAB_NAME_MAX bytes)
+// Return:       int                              1, or 0 at the end or on an error
+//-------------------------------------------------------------------------------------------------
+static int read_dir_name(long fd, long *record, char *name)
+{
+    unsigned char raw[DIR_RECORD_OS9K];
+    long n;
+    long i;
+
+    for (;;) {
+        if (*record == 0) {
+            if (q9_read(fd, (char *)raw, DIR_RECORD_CLASSIC) != DIR_RECORD_CLASSIC) return 0;
+            *record = DIR_RECORD_CLASSIC;
+            for (i = 0; i < DIR_NAME_CLASSIC && raw[i] != 0 && (raw[i] & 0x80U) == 0U; i = i + 1) {
+            }
+            if (i > 0 && i < DIR_NAME_CLASSIC && raw[i] == 0) {
+                *record = DIR_RECORD_OS9K;
+                n = DIR_RECORD_OS9K - DIR_RECORD_CLASSIC;
+                if (q9_read(fd, (char *)raw + DIR_RECORD_CLASSIC, n) != n) return 0;
+            }
+        } else if (q9_read(fd, (char *)raw, *record) != *record) {
+            return 0;
+        }
+        n = 0;
+        if (*record == DIR_RECORD_OS9K) {
+            while (n < DIR_NAME_OS9K && raw[n] != 0) {
+                name[n] = (char)raw[n];
+                n = n + 1;
+            }
+        } else if (raw[0] != 0) {
+            while (n < DIR_NAME_CLASSIC && raw[n] != 0) {
+                name[n] = (char)(raw[n] & 0x7FU);
+                n = n + 1;
+                if ((raw[n - 1] & 0x80U) != 0U) break;
+            }
+        }
+        name[n] = 0;
+        for (i = 0; i < n; i = i + 1) {
+            unsigned char c = (unsigned char)name[i];
+            if (c < 32U || c == '/' || c == 127U) break;
+        }
+        if (n > 0 && i == n) return 1;
+    }
+}
+
 static long expand_glob_word(Q9SH_State *st, char *w, char *out, long *pos, long max)
 {
     char dir_part[LINE_MAX];
@@ -1339,7 +1401,7 @@ static long expand_glob_word(Q9SH_State *st, char *w, char *out, long *pos, long
     long slash = -1;
     long nmatch = 0;
     long fd;
-    unsigned char raw[32];
+    long record = 0;
     char name[TAB_NAME_MAX];
     long i;
     long k;
@@ -1367,22 +1429,7 @@ static long expand_glob_word(Q9SH_State *st, char *w, char *out, long *pos, long
     if (fd < 0) {
         return 0;
     }
-    while (q9_read(fd, (char *)raw, 32) == 32) {
-        if (raw[0] == 0) continue;
-        for (i = 0; i < 29; i = i + 1) {
-            unsigned char c = (unsigned char)(raw[i] & 0x7FU);
-            if (c < 32U || c == '/' || c == 127U) {
-                i = 29;
-                break;
-            }
-            name[i] = (char)c;
-            if ((raw[i] & 0x80U) != 0U) {
-                i = i + 1;
-                break;
-            }
-        }
-        if (i == 0 || i > 29) continue;
-        name[i] = 0;
+    while (read_dir_name(fd, &record, name) != 0) {
         if (name[0] == '.' && pat[0] != '.') continue;
         if (same(name, ".") || same(name, "..")) continue;
         if (glob_match(pat, name) && nmatch < GLOB_MAX_MATCHES) {
@@ -2010,34 +2057,14 @@ static void tab_scan_dir(char *dir_path, char *prefix, long plen,
                          char matches[TAB_MAX_MATCHES][TAB_NAME_MAX], long *nmatch)
 {
     long fd;
-    unsigned char raw[32];
+    long record = 0;
     char name[TAB_NAME_MAX];
-    long i;
 
     fd = q9_open(dir_path, Q9_DIR | Q9_READ);
     if (fd < 0) {
         return;
     }
-    while (q9_read(fd, (char *)raw, 32) == 32) {
-        if (raw[0] == 0) {
-            continue;
-        }
-        for (i = 0; i < 29; i = i + 1) {
-            unsigned char c = (unsigned char)(raw[i] & 0x7FU);
-            if (c < 32U || c == '/' || c == 127U) {
-                i = 29;
-                break;
-            }
-            name[i] = (char)c;
-            if ((raw[i] & 0x80U) != 0U) {
-                i = i + 1;
-                break;
-            }
-        }
-        if (i == 0 || i > 29) {
-            continue;
-        }
-        name[i] = 0;
+    while (read_dir_name(fd, &record, name) != 0) {
         if (name[0] == '.' && plen == 0) {
             continue;
         }
