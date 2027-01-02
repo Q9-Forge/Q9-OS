@@ -49,7 +49,7 @@ def check(build, firmware, variables, work):
                  '-device', f'ide-hd,drive=d{port},bus=ide.{port}']
 
     events = work / 'trace-events'
-    events.write_text('ide_exec_cmd\nide_dma_cb\nahci_cmd_done\n')
+    events.write_text('ide_bus_exec_cmd\nide_dma_cb\nahci_cmd_done\nahci_port_read\nahci_port_write\n')
     trace = work / 'ahci.trace'
     args += ['-trace', f'events={events},file={trace}']
 

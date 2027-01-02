@@ -116,8 +116,12 @@ static int transfer(struct ahci *d, enum command op, uint64_t lba)
     for (unsigned i = 0; i < 200000; ++i) {
         if (get(d,p+IS) & 0x7d000000U) return AHCI_FAILED;
         if (!(get(d,p+CI) & 1)) {
-            d->host.sync(d->host.context, mem, 0);
-            return (get(d,p+TFD) & 0x89) || le32(mem+4) != n ? AHCI_FAILED : 0;
+            /* The command slot and task-file status can update separately. */
+            uint32_t status = get(d,p+TFD);
+            if (!(status & 0x88)) {
+                d->host.sync(d->host.context, mem, 0);
+                return (status & 1) || le32(mem+4) != n ? AHCI_FAILED : 0;
+            }
         }
         d->host.delay_us(d->host.context, 10);
     }
