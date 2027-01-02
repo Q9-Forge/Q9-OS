@@ -4,13 +4,23 @@
 #define SNTP_EPOCH 2208988800U
 #define SNTP_FLOOR 1704067200U /* 2024 UTC */
 #define SNTP_LIMIT 4102444800U /* 2100 UTC */
+#define SNTP_HOST "time.google.com"
+#define SNTP_PACKET_SIZE 48
+
+static inline void sntp_request(uint8_t *p,uint32_t seconds,uint32_t fraction,uint32_t units)
+{
+    for (unsigned i=0;i<SNTP_PACKET_SIZE;i++) p[i]=0;
+    p[0]=0x23;
+    q9_be_put(p+40,4,seconds+SNTP_EPOCH);
+    q9_be_put(p+44,4,(uint32_t)(((uint64_t)fraction<<32)/units));
+}
 
 /* A single unicast sample for a seconds-only clock. Unsigned subtraction
  * unfolds the 2036 NTP era change into the Q9 Unix epoch. */
 static int sntp_decode(const uint8_t *p,unsigned len,const uint8_t *sent,
                        uint32_t now,unsigned elapsed_ms,uint32_t *utc)
 {
-    if(len!=48 || elapsed_ms>3000 || (p[0]>>6)==3 ||
+    if(len!=SNTP_PACKET_SIZE || elapsed_ms>3000 || (p[0]>>6)==3 ||
        ((p[0]&63)!=0x24 && (p[0]&63)!=0x1c) || !p[1] || p[1]>15) return -1;
     for(unsigned i=0;i<8;i++) if(p[24+i]!=sent[i]) return -1;
     uint32_t rx=q9_be_get(p+32,4)-SNTP_EPOCH,tx=q9_be_get(p+40,4)-SNTP_EPOCH;

@@ -308,7 +308,8 @@ int q9a_dhfmgr_start(void *context, size_t size,
         p[i] = 0;
     p = (unsigned char *)&s->driver;
     const unsigned char *source = (const unsigned char *)driver;
-    for (size_t i = 0; i < sizeof(*driver); i++)
+    /* stop belongs to IOMan and is outside the original transport prefix. */
+    for (size_t i = 0; i < offsetof(struct q9a_dwio_ops,stop); i++)
         p[i] = source[i];
     ops->abi = Q9A_RFM_ABI;
     ops->open = manager_open;

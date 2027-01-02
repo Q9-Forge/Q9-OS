@@ -6,6 +6,7 @@
 #include <stddef.h>
 #define Q9A_DRIVER_ABI 1U
 #define Q9A_DRIVER_MAGIC UINT64_C(0x3156524439413951)
+/* IOMan starts local drivers with a=services and b=descriptor port. */
 enum q9a_driver_operation {
     Q9D_START, Q9D_READ, Q9D_WRITE, Q9D_POLL, Q9D_STOP,
     Q9D_CONNECTED, Q9D_RX_COUNT, Q9D_RX_READ, Q9D_TX_SPACE, Q9D_TX_WRITE,
@@ -18,12 +19,17 @@ enum q9a_driver_operation {
     Q9D_NET_RX_BURST, Q9D_MILLIS, Q9D_BLOCK_REPORT,
     /* Keyboard layout: SET a=struct q9_keymap (0 restores US), b=size;
      * GET a=name buffer, b=Q9_KEYMAP_NAME. */
-    Q9D_KEYMAP_SET, Q9D_KEYMAP_GET
+    Q9D_KEYMAP_SET, Q9D_KEYMAP_GET,
+    Q9D_CANVAS_SIZE
 };
 struct q9a_session {
     const char *program;
     uint32_t pid, volume, signal;
     uint64_t generation;
+};
+/* The slot after Q9D_KEYMAP_GET belongs to the indexed canvas. */
+enum q9a_backdrop_operation {
+    Q9D_BACKDROP = Q9D_KEYMAP_GET + 2, Q9D_WINDOW_BACKDROP
 };
 struct q9a_window_defaults {
     uint8_t type,x,y,width,height,fg,bg,border;

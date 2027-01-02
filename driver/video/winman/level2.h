@@ -14,8 +14,8 @@ static int transfer_rect(struct window *w, struct surface *g, unsigned key, stru
         r.w = b->width;
         r.h = b->height;
     }
-    if (!r.w || !r.h || r.x + r.w > (g ? WM_WIDTH : WM_COLS) ||
-        r.y + r.h > (g ? WM_HEIGHT : WM_ROWS))
+    if (!r.w || !r.h || r.x + r.w > (g ? surface_width(g) : WM_COLS) ||
+        r.y + r.h > (g ? surface_height(g) : WM_ROWS))
         return 0;
     if (get) {
         unsigned size = r.w * r.h * (g ? 1 : sizeof(struct wm_cell));
@@ -32,7 +32,7 @@ static int transfer_rect(struct window *w, struct surface *g, unsigned key, stru
     for (unsigned y = r.y; y < r.y + r.h; ++y)
         for (unsigned x = r.x; x < r.x + r.w; ++x) {
             if (g) {
-                uint8_t *pixel = &g->back[y * WM_WIDTH + x];
+                uint8_t *pixel = &g->back[y * surface_width(g) + x];
                 if (get)
                     *p++ = *pixel;
                 else if (b->format == 8) {
@@ -173,7 +173,7 @@ static void area_command(unsigned id, unsigned code, const uint8_t *a)
     r.x += parent.x;
     r.y += parent.y;
     struct rect region = g ? pixel_area(w, r) : r;
-    if (g && (region.x + region.w > WM_WIDTH || region.y + region.h > WM_HEIGHT))
+    if (g && (region.x + region.w > surface_width(g) || region.y + region.h > surface_height(g)))
         return;
     if (overlay) {
         if (w->depth >= 8 || *a > 1 || p[4] > 15 || p[5] > 15)
@@ -219,7 +219,7 @@ static void ink(struct window *w, struct surface *g, unsigned x, unsigned y)
     struct buffer *tile = w->pattern ? lookup(w->pattern) : 0;
     if (tile && tile->format == 0x88)
         color = tile->bytes[y % tile->height * tile->width + x % tile->width];
-    plot(g, x, y, logic_color(w->logic, g->back[(r.y+y)*WM_WIDTH+r.x+x], color));
+    plot(g, x, y, logic_color(w->logic, g->back[(r.y+y)*surface_width(g)+r.x+x], color));
 }
 static int in_arc(const uint8_t *a, int x, int y)
 {
@@ -236,7 +236,7 @@ static void oval(struct window *w, struct surface *g, int x, int y, unsigned cod
     /* Visit each pixel once so XOR also works on the axes and at corners. */
     int64_t xx = rx*rx, yy = ry*ry, limit = xx*yy;
     for (int j = -ry; j <= ry; ++j) {
-        if ((unsigned)(y+j) >= WM_HEIGHT)
+        if ((unsigned)(y+j) >= surface_height(g))
             continue;
         int v = j < 0 ? -j : j;
         for (int i = -rx; i <= rx; ++i) {
@@ -261,7 +261,7 @@ static void level2_draw(unsigned id, unsigned code, const uint8_t *a)
     else if (code == 0x4f) {
         struct rect r = viewport(g);
         if ((unsigned)x < r.w && (unsigned)y < r.h)
-            flood(g, x, y, logic_color(w->logic, g->back[(r.y+y)*WM_WIDTH+r.x+x], w->fg));
+            flood(g, x, y, logic_color(w->logic, g->back[(r.y+y)*surface_width(g)+r.x+x], w->fg), &devices);
     } else {
         int u = (int16_t)word(a), v = (int16_t)word(a+2);
         if (code & 1) {
@@ -287,8 +287,8 @@ static void level2_draw(unsigned id, unsigned code, const uint8_t *a)
             }
         } else if (code == 0x48 || code == 0x4a) {
             int l = x<u ? x : u, r = x<u ? u : x, t = y<v ? y : v, b = y<v ? v : y;
-            for (int j = t<0 ? 0 : t; j<=b && j<WM_HEIGHT; j++)
-                for (int i = l<0 ? 0 : l; i<=r && i<WM_WIDTH; i++)
+            for (int j = t<0 ? 0 : t; j<=b && j<(int)surface_height(g); j++)
+                for (int i = l<0 ? 0 : l; i<=r && i<(int)surface_width(g); i++)
                     if (code == 0x4a || i==l || i==r || j==t || j==b)
                         ink(w, g, i, j);
         }
@@ -356,9 +356,9 @@ static void graphics_character(struct window *w, struct surface *g, unsigned c, 
     } else {
         if (c == 3 || c == 4 || c == 11 || c == 12) {
             unsigned first = c == 12 ? 0 : y;
-            unsigned last = c == 3 || c == 4 ? y+8 : WM_HEIGHT;
+            unsigned last = c == 3 || c == 4 ? y+8 : surface_height(g);
             for (unsigned j = first; j < last; j++)
-                for (unsigned i = (c == 4 || c == 11) && j < y+8 ? x : 0; i < WM_WIDTH; i++)
+                for (unsigned i = (c == 4 || c == 11) && j < y+8 ? x : 0; i < surface_width(g); i++)
                     plot(g, i, j, bg);
         }
         if (col != w->col || c == 1 || c == 3 || c == 12 || c == 13)

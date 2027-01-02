@@ -62,6 +62,29 @@ class DistributionChecks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'GAMES/test.agi'):
             verify.compare(pc,pi)
 
+    def test_zero_uses_shared_catalog_and_requires_complete_ssh(self):
+        target = 'pizero'
+        common = verify.expand(target, 'commands', tools=verify.zero_catalog())
+        ssh = verify.expand(target, 'optional_commands')
+        modules = verify.expand(target, 'modules')
+        entropy = verify.expand(target, 'optional_ssh_modules')
+        files = {'CMDS/'+name: program(target, name) for name in common}
+        files.update({path: source.read_bytes() if isinstance(source, Path) else source
+                      for path, source in verify.desktop(common).items()})
+        files.update({'MODULES/'+name: b'module' for name in modules})
+        files.update({'startup': verify.zero_startup(common), 'q9boot': b'kernel', 'q9zero.img': b'loader'})
+        with redirect_stdout(StringIO()):
+            verify.verify(target, files.items())
+            files.update({'CMDS/'+name: program(target, name) for name in ssh})
+            files.update({'MODULES/'+name: b'module' for name in entropy})
+            verify.verify(target, files.items())
+        del files['CMDS/scp']
+        with self.assertRaisesRegex(ValueError, 'CMDS/scp'):
+            verify.verify(target, files.items())
+        files['CMDS/scp'] = program('pi400', 'scp')
+        with self.assertRaisesRegex(ValueError, 'CMDS/scp'):
+            verify.verify(target, files.items())
+
     def test_peer_failure_reaches_builder(self):
         with patch.dict(verify.os.environ, {'Q9_PEER_DISTRIBUTION':'other.zip'}), \
              patch.object(verify,'verify',return_value={'GAMES/title.agi':b'one'}), \

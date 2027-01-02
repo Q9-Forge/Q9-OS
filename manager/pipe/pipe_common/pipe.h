@@ -4,6 +4,8 @@
 #include <stdint.h>
 #include <stddef.h>
 #define Q9_PIPE_ABI 1U
+/* Init capacity flag indicating that the output includes discard_unused. */
+#define Q9_PIPE_WANT_DISCARD (1U<<31)
 #define Q9_PIPE_STATE_SIZE (sizeof(void *) == 4 ? 2400U : 8192U)
 #define Q9_PIPE_PATHS 64U
 #define Q9_PIPE_NAME 28U
@@ -30,6 +32,8 @@ struct q9_pipe_ops {
     int (*notification)(void *,uint32_t *,uint32_t *);
     void (*exit)(void *,uint32_t);
     int (*info)(void *,uint32_t,uint32_t,unsigned char [256]);
+    /* Optional for older resident managers. Called only after the last path closes. */
+    void (*discard_unused)(void *);
 };
 typedef int (*q9_pipe_init_fn)(void *,size_t,uint32_t,const struct q9_pipe_services *,struct q9_pipe_ops *);
 int q9_pipe_init(void *,size_t,uint32_t,const struct q9_pipe_services *,struct q9_pipe_ops *);

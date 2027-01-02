@@ -7,11 +7,12 @@ import shutil
 
 from cursors import cursor_files
 from keymaps import keymap_files
-from procedures import serial_command, startup, window_package
+from procedures import module_loads, procedure, serial_command, startup, window_package
 
 ROOT = Path(__file__).resolve().parents[3]
+DESKTOP_ASSETS = Path(__file__).with_name('assets')
 sys.path.insert(0, str(Path(os.getenv('Q9_TOOLS_ROOT', ROOT.parent/'Q9-Tools')).resolve()/'ports/common'))
-from q9_commands import programs
+from q9_commands import commands as catalog, programs
 sys.path.insert(0, str(ROOT/'tools'))
 from q9build.bom import NETWORK_COMMANDS, expand
 
@@ -25,6 +26,7 @@ PI_STARTUP = b'format /r0 -t=os9000 -l=RAMDISK -r\r'
 PC_FILES = {'SYS/motd': b'Welcome to Q9-OS/x86 pure Q9 system!\r',
             'SYS/q9ready': b'Q9ROOT1\r'}
 PC_ONLY = ('login', 'tsmon', *programs('pc'))
+AUDIO_SAMPLES = Path(__file__).resolve().parent/'audio'
 
 
 def commands(catalog, *, extra=()):
@@ -33,13 +35,33 @@ def commands(catalog, *, extra=()):
 
 def desktop(names, *, after=b''):
     fonts, scripts = window_package(ROOT/'driver/video/winman/fonts', names)
+    scripts['wdesktop'] = procedure(DESKTOP_ASSETS/'wdesktop')
     return {
         **{'SCRIPTS/'+name: data for name, data in scripts.items()},
         **{'SYS/FONTS/'+font.name: font for font in fonts},
         **{'SYS/CURSORS/'+name: data for name, data in cursor_files().items()},
         **{'SYS/KEYMAPS/'+name: data for name, data in keymap_files().items()},
-        'startup': startup(after=after, serial=serial_command(names)),
+        **{'AUDIO/'+name: AUDIO_SAMPLES/name for name in ('tone.wav', 'stereo.wav')},
+        'IMAGES/bayou-night.jpg': DESKTOP_ASSETS/'bayou-night.jpg',
+        'startup': desktop_startup(names, after=after),
     }
+
+
+def desktop_startup(names, *, after=b'', **options):
+    if 'wallpaper' in names:
+        after = b'wdesktop\r' + after
+    options.setdefault('serial', serial_command(names))
+    return startup(after=after, **options)
+
+
+def zero_catalog():
+    return {name: item for name, item in catalog(native=True).items()
+            if not item.get('native_only') or 'arm32' in item.get('paramblock_targets', ())}
+
+
+def zero_startup(names):
+    return desktop_startup(names, font=False, serial=False,
+                           before=module_loads('MODULES/'+name for name in expand('pizero', 'deferred')))
 
 
 def manifest(*groups, boot, boot_name="q9boot"):

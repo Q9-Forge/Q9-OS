@@ -2,12 +2,11 @@
 static Q9IOMAN_Status sound_open(void *ctx, const char *name, Q9IOMAN_u16 mode, Q9IOMAN_u16 *path)
 {
     struct state *s = ctx;
-    if (!same_text(s->sound_name, name))
-        return status(s, -215);
     if (s->creating || mode != 2 || s->opening_mode != 2)
         return Q9IOMAN_E_WRONG_MODE;
     unsigned group=s->caller?s->caller->terminal:0;
-    int n = q9a_driver_call(&s->sound, AUDIO_OPEN, group, group?s->consoles[group-1].gain:100);
+    struct audio_open request = {name, group, group ? s->consoles[group-1].gain : 100};
+    int n = q9a_driver_call(&s->sound, AUDIO_OPEN, (uintptr_t)&request, sizeof request);
     if (n >= 0)
         *path = n;
     return status(s, n);
@@ -49,11 +48,11 @@ static int sound_attach(struct state *s, const char *name, const struct q9a_modu
         return -205;
     struct q9a_driver_instance fm;
     struct audio_links links;
-    int n = native_module(s, manager, 13, 0, 0, &fm);
+    int n = native_module(s, manager, 13, 0, 0, 0, &fm);
     if (!n)
-        n = native_module(s, mixer, 14, 0, 1, &links.mixer);
+        n = native_module(s, mixer, 14, 0, 1, 0, &links.mixer);
     if (!n)
-        n = native_module(s, sink, 14, 0, 1, &links.sink);
+        n = native_module(s, sink, 14, 0, 1, 0, &links.sink);
     if (n)
         return n;
     if (q9a_driver_call(&fm, Q9D_START, (uintptr_t)&links, sizeof links))

@@ -16,6 +16,24 @@ int q9k64_cpu_initialize(void)
 int q9k64_user_mode(uint64_t status) { return (status & 15U) == 0; }
 int q9k64_is_syscall(uint64_t cause) { return (cause >> 26) == 0x15; }
 uint32_t q9k64_fault_code(uint64_t cause) { return (uint32_t)(cause >> 26); }
+const char *q9k64_fault_reason(uint32_t code)
+{
+    switch (code) {
+    case 0x00: return "unknown or undefined instruction";
+    case 0x07: return "floating-point or SIMD access trap";
+    case 0x0e: return "illegal execution state";
+    case 0x20: return "instruction abort";
+    case 0x22: return "instruction address alignment fault";
+    case 0x24: return "data abort";
+    case 0x26: return "stack alignment fault";
+    case 0x2c: return "floating-point exception";
+    case 0x30: return "breakpoint";
+    case 0x32: return "single-step exception";
+    case 0x34: return "watchpoint";
+    case 0x3c: return "breakpoint instruction";
+    default: return "unknown exception";
+    }
+}
 uint64_t q9k64_initial_user_status(void) { return UINT64_C(0x340); }
 
 uint64_t q9k64_counter(void)

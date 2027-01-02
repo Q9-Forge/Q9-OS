@@ -1,4 +1,39 @@
 /* EL0 exception handling and native service dispatch. Included by runtime.c. */
+static void fault_number(uint64_t value, unsigned base, unsigned width)
+{
+    static const char digits[] = "0123456789ABCDEF";
+    char number[21], *start=number+sizeof(number)-1;
+    *start=0;
+    do {
+        *--start=digits[value%base];
+        value/=base;
+        if (width) --width;
+    } while (value || width);
+    q9a_puts(start);
+}
+
+static void report_process_fault(const struct process *process, uint64_t pc, uint32_t code)
+{
+    char name[sizeof(process->module_name)];
+    unsigned i=0;
+    for (;i+1<sizeof(name) && process->module_name[i];++i) {
+        unsigned char c=(unsigned char)process->module_name[i];
+        name[i]=c>=32 && c<127 ? (char)c : '?';
+    }
+    name[i]=0;
+    q9a_puts("Q9 " Q9A_RUNTIME_ARCH ": process fault at 0x");
+    fault_number(pc,16,16);
+    q9a_puts(": ");
+    q9a_puts(i ? name : "<unnamed>");
+    q9a_puts(" (PID ");
+    fault_number(process->pid,10,1);
+    q9a_puts("), ");
+    q9a_puts(q9k64_fault_reason(code));
+    q9a_puts(" (code 0x");
+    fault_number(code,16,2);
+    q9a_puts(")\r\n");
+}
+
 struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
 {
     uint64_t entered_at = counter();
@@ -29,11 +64,9 @@ struct frame *q9a_exception(struct frame *frame, uint64_t syndrome)
         return schedule();
     }
     if (!q9k64_is_syscall(syndrome)) {
-        q9a_puts("Q9 "); q9a_puts(Q9A_RUNTIME_ARCH); q9a_puts(": process fault at ");
-        static const char digits[]="0123456789ABCDEF";
-        for (int shift=60;shift>=0;shift-=4) q9a_early_putchar(digits[(f->pc>>(unsigned)shift)&15]);
-        q9a_puts("\r\n");
-        end_process(current, 128 + q9k64_fault_code(syndrome));
+        uint32_t code=q9k64_fault_code(syndrome);
+        report_process_fault(current,f->pc,code);
+        end_process(current,128+code);
         return schedule();
     }
     switch (operation) {

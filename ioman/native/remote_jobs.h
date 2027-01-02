@@ -77,6 +77,8 @@ static void cancel_remote(struct state *s,struct process_paths *p)
 /* The attached drive that owns a backend, or 0 for the console backend. */
 static struct remote_device *remote_of(struct state *s,const Q9IOMAN_BackendOps *backend)
 {
+    for(struct remote_device *r=s->locals;r;r=r->next_local)
+        if(backend==&r->backend) return r;
     for(unsigned int i=0;i<s->remote_count;i++)
         if(s->remotes[i].attached && backend==&s->remotes[i].backend) return &s->remotes[i];
     return 0;
@@ -85,6 +87,8 @@ static struct remote_device *remote_of(struct state *s,const Q9IOMAN_BackendOps 
 static int same_device(const char *, const char *);
 static struct remote_device *remote_named(struct state *s,const char *name)
 {
+    for(struct remote_device *r=s->locals;r;r=r->next_local)
+        if(same_device(r->name,name)) return r;
     for(unsigned int i=0;i<s->remote_count;i++)
         if(s->remotes[i].attached && same_device(s->remotes[i].name,name)) return &s->remotes[i];
     for(unsigned int i=0;i<Q9A_REMOTE_DEVICES;i++)
@@ -202,6 +206,10 @@ static void remote_poll(void *ctx)
         while(s->pipe.notification(s->pipe_state,&pid,&signal))
             if(s->deps.send_signal) (void)s->deps.send_signal(pid,signal);
     }
+    for(struct remote_device *r=s->locals;r;r=r->next_local) {
+        flush_closes(r);
+        r->ops.poll(r->manager_state);
+    }
     for(unsigned int i=0;i<s->remote_count;i++) {
         struct remote_device *r=&s->remotes[i];
         if(r->attached) { flush_closes(r);r->ops.poll(r->manager_state); }
@@ -211,6 +219,8 @@ static void remote_poll(void *ctx)
 static int remote_interrupt(void *ctx,uint32_t id)
 {
     struct state *s=ctx;int handled=0;
+    for(struct remote_device *r=s->locals;r;r=r->next_local)
+        if(r->ops.interrupt(r->manager_state,id)) handled=1;
     for(unsigned int i=0;i<s->remote_count;i++) {
         struct remote_device *r=&s->remotes[i];
         if(r->attached && r->ops.interrupt(r->manager_state,id)) handled=1;

@@ -39,13 +39,12 @@ static Q9X_Arena *arena;
 static Q9X_ModDir directory;
 #define INITIAL_MODULE_SLOTS 64U
 struct module_state { uint16_t explicit_links; uint8_t debit, pinned, resident; };
-static Q9X_ModDirEntry initial_modules[INITIAL_MODULE_SLOTS], *modules=initial_modules;
-static struct module_state initial_module_state[INITIAL_MODULE_SLOTS], *module_state=initial_module_state;
+static Q9X_ModDirEntry initial_modules[INITIAL_MODULE_SLOTS], *modules;
+static struct module_state initial_module_state[INITIAL_MODULE_SLOTS], *module_state;
 static void *module_storage;
 static struct process **processes, *current, *retired_current;
 static unsigned int process_capacity;
-struct process_queue { struct process *head, *tail; };
-static struct process_queue process_queues[Q9A_SUSPENDED+1];
+static struct q9_sched_link process_queues[Q9A_SUSPENDED+1];
 static uint64_t boot_counter, counter_frequency, resumed_at;
 static struct q9a_ticker_ops ticker;
 static struct q9a_rtc_ops rtc;

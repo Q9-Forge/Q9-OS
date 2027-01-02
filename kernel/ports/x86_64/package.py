@@ -24,10 +24,23 @@ stream = bytearray()
 resident = []
 ssh_enabled = os.environ.get("Q9_X64_SSH") == "1"
 disk_profile = os.environ.get("Q9_X64_DISK") == "1"
+macpro = os.environ.get("Q9_X64_MACPRO11") == "1"
+if macpro and (disk_profile or ssh_enabled):
+    sys.exit("The Mac Pro first-boot profile must be built without disk or SSH options.")
+ia32_bootstrap = out / "ia32_bootstrap.bin"
+ia32_bootstrap.unlink(missing_ok=True)
 target = "x86-64-disk" if disk_profile else "x86-64"
 disk_modules = expand(target, "modules", extra=expand(target, "security") if ssh_enabled else []) if disk_profile else []
 files = {}
 disk_commands = expand(target, "optional_commands") if ssh_enabled else []
+tpm_diag = os.environ.get("Q9_X64_TPM_DIAG") == "1"
+if tpm_diag:
+    if not disk_profile:
+        raise ValueError("The TPM diagnostic requires the native disk profile")
+    disk_modules.extend(("tpmx86", "tpm"))
+    if "rawfm" not in disk_modules:
+        disk_modules.append("rawfm")
+    disk_commands.append("tpminfo")
 
 
 def add(name, data):
@@ -146,6 +159,11 @@ build("fatfm", 0xd01, dispatch,
 volume = "dd" if disk_profile or ssh_enabled else "h0"
 add(volume, build_block_descriptor(dict(name=volume, driver="rbahci", manager="fatfm",
                                       partition=BLOCK_MANAGER_VOLUME, mode=3), sync))
+if disk_profile:
+    for port in range(1, 4):
+        name = f"h{port}"
+        add(name, build_block_descriptor(dict(name=name, driver="rbahci", manager="fatfm",
+                                              partition=BLOCK_MANAGER_VOLUME, mode=3, port=port), sync))
 build("winman", 0xe01, dispatch, [drivers/"video/winman/winman.c"])
 build("pcvideo", 0xe01, dispatch, [drivers/"scf/pc_x86/video.c"])
 build("usbpc", 0xe01, dispatch, [drivers/"usb"/file for file in
@@ -160,7 +178,8 @@ add("w", build_descriptor(selector, sync))
 for unit in BOOT_WINDOW_UNITS:
     name = f"w{unit}"
     add(name, build_descriptor(dict(term, name=name, port=unit, bindings=selector["bindings"]), sync))
-add("init", build_init(dict(install_name="Q9-OS/x86-64", initial_program="sysgo", parameters="", system_device="/dd",
+install_name = "Q9 kernel initialized on Mac Pro 1,1" if macpro else "Q9-OS/x86-64"
+add("init", build_init(dict(install_name=install_name, initial_program="sysgo", parameters="", system_device="/dd",
     console="/term", processes=8, paths=64, tick_rate=100, time_slice=1, max_signals=32,
     system_priority=128, min_priority=0, max_age=0, compat=0, ticker="tkpc",
     rtc="rtcpc", ioman="ioman"), module_sync=sync))
@@ -186,6 +205,11 @@ build("sysgo", None, None, [repo/"cmds/sysgo/sysgo.c", *common, *([] if disk_pro
       [*([] if disk_profile else ["-DQ9_DISKLESS_DISPLAY"])])
 build("q9sh", None, None, [repo/"cmds/q9sh/q9sh.c", *common, rt/"q9param.c", repo/"kernel/core/q9k_string.c"],
       ["-DQ9SH_STACK_STATE", "-DQ9SH_Q9_RUNTIME", "-DQ9SH_NO_NATIVE_MAIN", '-DQ9SH_PLATFORM_NAME="x86-64"'])
+if tpm_diag:
+    tpm = drivers/"tpm"
+    build("tpminfo", None, None, [repo/"cmds/tpminfo/tpminfo.c", *common])
+    build("tpmx86", 0xe01, dispatch, [tpm/"pc.c", tpm/"tis.c"])
+    add("tpm", build_local_descriptor("tpm", "rawfm", "tpmx86", sync))
 build("window", None, None, [tools/utilities["window"]])
 build("reboot", None, None, [tools/utilities["reboot"], *common],
       [f'-DQ9_POWER_OPERATION={power_operations()["reboot"]}'])
@@ -235,8 +259,9 @@ if disk_profile:
               ["-DQ9_PLAIN_ARGUMENTS", f'-DQ9A_TOOL_NAME="{name}"', *net_tools.options(tools),
                *net_tools.OPTIONS.get(name, [])])
 assert resident[0] == "kernel"
-if ssh_enabled:
+if ssh_enabled or tpm_diag:
     build("rawfm", 0xd01, dispatch, [repo/"manager/raw/native.c"])
+if ssh_enabled:
     build("pkdvr", 0xe01, dispatch, [repo/"manager/pkman/native/device.c"])
     build("pcrng", 0xe01, dispatch, [drivers/"scf/pcrng/native.c"])
 if disk_profile or ssh_enabled:
@@ -261,13 +286,13 @@ if ssh_enabled:
             opts.append("-DQ9_COPY")
         build(name, None, None, [net/"ssh/frontend.c", *common, repo/"kernel/core/q9k_string.c"], opts)
 if disk_profile:
-    from distribution import desktop, stage
-    from procedures import startup, module_loads
+    from distribution import desktop, desktop_startup, stage
+    from procedures import module_loads
     check_boot(target, resident[1:])
     wanted = {"CMDS/"+n for n in disk_commands} | {"MODULES/"+n for n in disk_modules}
     assert set(files) == wanted, sorted(set(files) ^ wanted)
     files.update(desktop(disk_commands))
-    files["startup"] = startup(serial=False, before=module_loads("MODULES/"+n for n in disk_modules))
+    files["startup"] = desktop_startup(disk_commands, serial=False, before=module_loads("MODULES/"+n for n in disk_modules))
     files["SYS/q9ready"] = b"Q9ROOT1\r"
     files["q9boot"] = bytes(stream)
     stage(out/"rootfs/Q9X64",files)
@@ -309,3 +334,5 @@ stage = (out/"usb_entry.bin").read_bytes()
 assert len(stage) <= 65536
 payload = bytearray(stage.ljust(65536, b"\0") + (b"" if disk_profile else loader).ljust(0x200000, b"\0") + stream)
 pack_banks(out, 0x200000, payload, video=True, high_ram=True)
+if macpro:
+    ia32_bootstrap.write_bytes(loader)

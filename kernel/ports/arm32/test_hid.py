@@ -14,6 +14,7 @@ sys.path.insert(0, str(here.parents[2] / 'tools/image/common'))
 sys.path.insert(0, str(here.parents[1] / "tests"))
 from fat_fixture import disk_image, first, fragmented_image
 from q9_qmp import qmp, mouse_controls
+from resident_integrity import resident_snapshot, assert_resident_unchanged
 
 
 def exercise(vm, execute, expect, image):
@@ -119,7 +120,7 @@ def boot(work, exercise, *, snapshot=True, adapter=None, loader='kernel.elf'):
 
 def check_shell(vm, execute, expect):
     startup = expect(vm, b'q9$ ')
-    assert b'Q9-OS/Pi Zero 0.1' in startup
+    assert b'Q9-OS/Pi Zero 0.2' in startup
     assert b'ARM32 /q9boot:' in startup and b'Raspberry Pi Disk' in startup
     # QEMU models the plain Zero. No radio must be a normal boot path.
     assert b'SDHOST: /dd mounted' in startup
@@ -132,6 +133,10 @@ def check_shell(vm, execute, expect):
         data = expect(vm, b'q9$ ')
         assert marker in data and b' - Error #' not in data, data
         return data
+
+    def run(line):
+        return command(line.encode())
+    module_before = resident_snapshot(run, transient_mdir=True)
 
     for _ in range(60):
         if b'Mouse ' in command(b'window /w1 mouse'):
@@ -180,6 +185,10 @@ def check_shell(vm, execute, expect):
     time.sleep(.3)
     command(b'window /w3 size',b'78 x 30')
     print('PASS ARM32 SD startup, Q9 shell, USB keyboard, tools and windows')
+
+    module_after = resident_snapshot(run, transient_mdir=True)
+    assert_resident_unchanged(module_before, module_after)
+    print(f'PASS all {len(module_after)} checked resident module CRCs after ARM32 desktop exercises')
 
 
 def check_hid(expect, image, root, uart_boot=None, hub_boot=None):

@@ -4,12 +4,16 @@ from pathlib import Path
 import os
 import selectors
 import shutil
+import sys
 import subprocess
 import time
 
 root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root.parents[2] / 'tools/image/common'))
+from resident_integrity import resident_snapshot, assert_resident_unchanged
+
 out = root / 'build/signal-test'
-env = {**os.environ, 'Q9A_VARIANT': 'console', 'Q9A_RESIDENT_COMMANDS': 'q9sh,probe,halt,sleep,spin,echo'}
+env = {**os.environ, 'Q9A_VARIANT': 'console', 'Q9A_RESIDENT_COMMANDS': 'q9sh,probe,halt,sleep,spin,echo,mdir,ident'}
 env.pop('Q9A_INIT_CONFIG', None)
 subprocess.run(['sh', str(root / 'build.sh'), str(out)], env=env, check=True)
 qemu = shutil.which('qemu-system-aarch64') or '/opt/homebrew/bin/qemu-system-aarch64'
@@ -48,6 +52,7 @@ def command(line):
 
 try:
     expect(b'q9$ ')
+    before = resident_snapshot(command)
     start = send(b'probe scheduler\r')
     expect(b'q9$ ',start)
     assert b'scheduler services PASS\r\n' in log[start:],bytes(log[start:])
@@ -88,6 +93,9 @@ try:
     expect(b'typed ahead\r\n', log.index(b'q9$ ', start) if b'q9$ ' in log[start:] else start)
     expect(b'q9$ ', log.rindex(b'typed ahead'))
     print('PASS interrupt character without a reader: sleeping, running and piped programs')
+    after = resident_snapshot(command)
+    assert_resident_unchanged(before, after)
+    print(f'PASS all {len(after)} resident module CRCs after signal and memory exercises')
     start = send(b'halt\r')
     expect(b'Shutting down.', start)
     assert p.wait(timeout=10) == 0

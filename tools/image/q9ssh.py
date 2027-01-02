@@ -259,8 +259,11 @@ def synchronize(address, identity, pairs, restart=False, interface=None, dry_run
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--identity', type=Path, default=Path.home()/'.ssh/q9-zero')
-    parser.add_argument('--discover', metavar='INTERFACE',
-                        help='Find a waiting Q9 SSH daemon on this Mac LAN interface')
+    targets = parser.add_mutually_exclusive_group()
+    targets.add_argument('--discover', metavar='INTERFACE',
+                         help='Find a waiting Q9 SSH daemon on this Mac LAN interface')
+    targets.add_argument('--address', type=ipaddress.IPv4Address,
+                         help='Connect to this Q9 IPv4 address without prompting')
     parser.add_argument('--send', type=Path, action='append', default=[],
                         help='Send a module or q9boot. Repeat for a daemon.')
     parser.add_argument('--sync', nargs=2, action='append', metavar=('LOCAL', 'REMOTE'),
@@ -290,11 +293,14 @@ def main():
         parser.error('Both an identity and its .known_hosts pin are required')
     if any(not path.is_file() for path in args.send):
         parser.error('Missing input file')
-    if not sys.stdin.isatty() and not (args.discover and (args.send or args.reboot or args.check or args.put or args.get or args.execute or args.sync)):
+    unattended = args.send or args.reboot or args.check or args.put or args.get or args.execute or args.sync
+    if not sys.stdin.isatty() and not ((args.discover or args.address) and unattended):
         parser.error('Use a local terminal')
     try:
         if args.discover:
             address = discover(args.discover, identity=args.identity)
+        elif args.address:
+            address = args.address
         else:
             address = ipaddress.IPv4Address(getpass.getpass('Q9 IPv4 address (hidden): '))
     except (ValueError, OSError, subprocess.CalledProcessError):

@@ -19,7 +19,10 @@ SECTIONS {
         LONG(0x314c3951); LONG(SIZEOF(.loader));
         __pc_loader_image = .;
         . += SIZEOF(.loader);
-        *(.text*) *(.rodata*) *(.data*)
+        *(.text*) *(.rodata*) *(.data.rel.ro .data.rel.ro.*)
+        __kernel_writable_data = .;
+        *(.data .data.* .sdata .sdata.*)
+        ASSERT(. == __kernel_writable_data, "mutable initialized data in sealed kernel")
         . = ALIGN(16); LONG(0);
     }
     ASSERT(start == 0x100010 && __pc_loader_image == 0x400810, "Q9L1 layout changed")
