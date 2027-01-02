@@ -14,6 +14,8 @@ jobs:
     name: Four SATA ports (QEMU)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      Q9_TOOLS_ROOT: ${{ github.workspace }}/build/ci-deps/Q9-Tools
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -31,7 +33,6 @@ jobs:
       - name: Build the native SATA image
         env:
           Q9_X64_DISK: 1
-          Q9_TOOLS_ROOT: ${{ github.workspace }}/build/ci-deps/Q9-Tools
         run: |
           sh kernel/ports/x86_64/build.sh build/ci-ahci
           sh kernel/ports/x86_64/uefi/build.sh build/ci-ahci

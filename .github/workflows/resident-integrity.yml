@@ -59,20 +59,10 @@ jobs:
           ref: af8fa760c6050a12f52a5fc0fbcb0bc59bcc401b
           path: build/ci-deps/DriveWire
           persist-credentials: false
-      - name: Import Swift signing keys
-        if: matrix.port == 'rv64'
-        run: |
-          for key in release-key-swift-6.x automatic-signing-key-4; do
-            curl --fail --silent --show-error --location "https://www.swift.org/keys/$key.asc" | gpg --batch --import
-          done
-      - name: Install Swift
-        if: matrix.port == 'rv64'
-        uses: swift-actions/setup-swift@d8e84bc3a450686a95474d7d6fa4a3301498debc
-        with:
-          swift-version: '6.4.2'
       - name: Build the DriveWire test server
         if: matrix.port == 'rv64'
         run: |
+          swift --version
           package="$GITHUB_WORKSPACE/build/ci-deps/DriveWire/swift"
           swift build --package-path "$package" -c release --product drivewire-server
           bin=$(swift build --package-path "$package" -c release --show-bin-path)
