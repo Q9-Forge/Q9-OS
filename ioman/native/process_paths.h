@@ -105,6 +105,7 @@ static int fork_process(void *ctx, uint32_t pid, uint32_t parent, const char *in
         p->directories[1]=p->directories[0];p->directories[0]->references++;
     }
     p->born=++s->births;
+    if(source) { p->parent=source->born;source->forked=1; }
     p->pid = pid; s->processes[pid-1]=p;
     if (source)
         q9_inherit_paths(process_table(p),process_table(source),inherit_count,s,retain_path);

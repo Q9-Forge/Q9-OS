@@ -8,20 +8,21 @@ import sys
 from zipfile import ZipFile
 
 from distribution import (
-    NETWORK_COMMANDS, ROOT, PC_ONLY, PC_STARTUP, PC_FILES, commands, desktop,
+    NETWORK_COMMANDS, ROOT, PC_ONLY, PC_STARTUP, PI_STARTUP, PC_FILES, commands, desktop,
     manifest, zero_catalog, zero_startup,
 )
 
 sys.path.insert(0, str(ROOT/'tools'))
 from q9_commands import commands as catalog, programs
 from q9build.bom import expand
+from q9build.session_programs import PROGRAMS as SESSIONS
 from q9build.module_format import (
     ARM32_MODULE_SYNC, FORMAT_REVISION, MODULE_SYNC, check_command as validate_command,
 )
 from sync_protocol import check_path
 
 # Exceptions to the shared catalog. ABI-only commands come from Q9-Tools.
-PI_EXTRAS = ('fault','probe','spin', *programs('native','pi400'))
+PI_EXTRAS = ('fault','probe','spin', *SESSIONS, *programs('native','pi400'))
 PI_OPTIONS = {'cgfx','walk','solitaire'}
 SYNC = {'pi400': MODULE_SYNC, 'pizero': ARM32_MODULE_SYNC, 'pc': 0x4afc}
 
@@ -70,7 +71,7 @@ def verify(target, entries, *, collection=False, options=(), selected=None):
         names = set(commands(catalog(native=pi), extra=PI_EXTRAS if pi else PC_ONLY))
     if pi and any('CMDS/'+name in files for name in NETWORK_COMMANDS):
         names.update(NETWORK_COMMANDS)
-    expected = desktop(names, after=b'' if pi else PC_STARTUP)
+    expected = desktop(names, after=PI_STARTUP if pi else PC_STARTUP)
     boot = {'q9boot'}
     if zero:
         expected['startup'] = zero_startup(names)

@@ -22,7 +22,8 @@ def build(build_dir, tools, ssl, ssh):
              '-ffreestanding', '-fno-builtin', '-fno-stack-protector', '-fpie',
              '-fvisibility=hidden', '-fno-jump-tables', '-mgeneral-regs-only',
              '-mstrict-align', '-ffixed-x28', '-ffunction-sections', '-fdata-sections',
-             '-DWOLFSSL_USER_SETTINGS', '-DQ9_NATIVE_SSH', '-DQ9_WOLFSSH_CLIENT']
+             '-DWOLFSSL_USER_SETTINGS', '-DQ9_NATIVE_SSH', '-DQ9_WOLFSSH_CLIENT',
+             '-DQ9_BOOT_VOLUME="/sd0"']
     flags += ['-I'+str(p) for p in (src, ssl, ssh, root/'include', root/'lib/q9rt',
                                     root/'kernel/native', root/'kernel/core',
                                     port/'include', here, root/'lib/q9rt/native')]

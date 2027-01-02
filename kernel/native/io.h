@@ -40,6 +40,8 @@ struct q9a_io_dependencies {
     /* Register a resident descriptor with one link owned by the attachment. */
     int (*create_descriptor)(void *,const struct q9a_module_view *,
                              const struct q9a_instance_request *,struct q9a_module_view *);
+    /* System time in seconds since 1970 for file time stamps, 0 while the clock is not set. */
+    uint32_t (*seconds)(void);
 };
 struct q9a_io_request {
     uint32_t service, pid;

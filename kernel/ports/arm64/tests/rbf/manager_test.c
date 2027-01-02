@@ -12,6 +12,8 @@ extern int64_t q9a_driver_dispatch(void *, uint64_t, uintptr_t, uintptr_t);
 static unsigned char *image;
 static size_t length;
 static uint32_t first, total;           /* RBF partition from the MBR */
+static uint32_t now;                    /* system clock, 0 = not set */
+static uint32_t seconds(void) { return now; }
 
 static int64_t disk(void *state, uint64_t op, uintptr_t a, uintptr_t b)
 {
@@ -46,6 +48,18 @@ static unsigned stat_value(unsigned id, unsigned code)
     unsigned v = 0;
     assert(job(Q9R_STATUS, id, 0, 0, code, 0, 0, 0, &v) == 0);
     return v;
+}
+
+/* The four OS-9000 time stamps of a file (creation, access, modification, change). */
+static void stamps(const char *name, unsigned mode, uint32_t out[4])
+{
+    unsigned char fd[256];
+    assert(OPEN(7, name, mode) == 0);
+    assert(job(Q9R_DESCRIPTOR, 7, 0, 0, 0, 0, fd, sizeof(fd), 0) == 0 && CLOSE(7) == 0);
+    for (unsigned i = 0; i < 4; ++i) {
+        const unsigned char *p = fd + 24 + 4 * i;
+        out[i] = p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+    }
 }
 
 /* Names in a directory: classic 32-byte or OS-9000 64-byte records. */
@@ -83,7 +97,7 @@ int main(int argc, char **argv)
     total = p2[12] | p2[13] << 8 | p2[14] << 16 | (uint32_t)p2[15] << 24;
 
     struct q9_block_manager_config c = {.abi = Q9_BLOCK_MANAGER_ABI, .partition = 2, .mode = 3,
-        .device = "/r0", .block = {0, disk}};
+        .device = "/r0", .block = {0, disk}, .seconds = seconds};
     if (!strcmp(argv[2], "fatguard")) {      /* partition 1 is FAT: no RBF, no raw writes */
         c.partition = 1;
         assert(!q9a_driver_dispatch(0, Q9D_START, (uintptr_t)&c, sizeof(c)));
@@ -173,6 +187,29 @@ int main(int argc, char **argv)
     assert(job(Q9R_SETSTAT, 3, 0, 0, Q9A_SS_RENAME, 0, &r, sizeof(r), 0) == 0);
     assert(CLOSE(3) == 0);
     assert(dir_has("/r0", "keep.dat", os9000) && !dir_has("/r0", "new.dat", os9000));
+
+    /* OS-9000 time stamps follow the clock: 0 while it is not set, creation time stays */
+    if (os9000) {
+        const uint32_t start = 1798830000U;     /* 2027-01-01 19:00:00 */
+        uint32_t t[4], epoch;
+        assert(OPEN(4, "/r0/stamp.txt", 0x100 | 3) == 0 && WRITE(4, "a", 1) == 1 && CLOSE(4) == 0);
+        stamps("/r0/stamp.txt", 1, t);
+        assert(!t[0] && !t[1] && !t[2] && !t[3]);
+        assert(job(Q9R_REMOVE, 0, "/r0/stamp.txt", 0, 0, 0, 0, 0, 0) == 0);
+        now = start;
+        assert(OPEN(4, "/r0/stamp.txt", 0x100 | 3) == 0 && CLOSE(4) == 0);
+        stamps("/r0/stamp.txt", 1, t);
+        epoch = now - t[0];
+        assert((epoch == 0 || epoch == 315532800U) && t[1] == t[0] && t[2] == t[0] && t[3] == t[0]);
+        now = start + 90;
+        assert(OPEN(4, "/r0/stamp.txt", 3) == 0 && WRITE(4, "ab", 2) == 2 && CLOSE(4) == 0);
+        stamps("/r0/stamp.txt", 1, t);
+        assert(t[0] == start - epoch && t[2] == now - epoch && t[3] == now - epoch);
+        now = start + 200;
+        assert(job(Q9R_REMOVE, 0, "/r0/stamp.txt", 0, 0, 0, 0, 0, 0) == 0);
+        stamps("/r0", Q9A_MODE_DIR | 1, t);
+        assert(t[2] == now - epoch);
+    }
 
     /* a second, independent file: will be checked by the host reader */
     assert(OPEN(4, "/r0/small.txt", 0x100 | 3) == 0 && WRITE(4, "abcdefghij", 10) == 10 && CLOSE(4) == 0);

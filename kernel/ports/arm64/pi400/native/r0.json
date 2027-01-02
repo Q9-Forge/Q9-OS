@@ -1,7 +1,7 @@
 {
   "name": "r0",
   "manager": "rbf",
-  "driver": "sdpi",
-  "partition": 2,
+  "driver": "rbram",
+  "partition": 4294967295,
   "mode": 3
 }

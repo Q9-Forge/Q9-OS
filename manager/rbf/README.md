@@ -25,11 +25,15 @@ path options that programs read with `SS_Opt`. The driver interface and the disk
 `rbf_native/rbffm.c` builds the module `rbf` for the 64-bit ports. It includes the shared disk code
 of `rbf_common/q9rbf.c` (classic and OS-9000 RBF) and implements the native block-manager
 interface of `fatfm`: one instance per volume, sector I/O through the shared block driver, one MBR
-primary partition or the whole device. On the Pi 400 the descriptor `/r0`
-(`kernel/ports/arm64/pi400/native/r0.json`) names SD partition 2; `packaging/release.py --rbf-size`
-adds it unformatted, and Q9-Tools `format /r0` creates the file system. `/r0@` opens the raw
-partition for `format`; raw writes into a FAT partition are refused. Native managers have no clock
-yet, so new OS-9000 time stamps stay 0. Host test:
+primary partition or the whole device. On the Pi 400 the descriptor `/c0`
+(`kernel/ports/arm64/pi400/native/c0.json`) names SD partition 2; `packaging/release.py --rbf-size`
+adds it unformatted, and Q9-Tools `format /c0` creates the file system. `/c0@` opens the raw
+partition for `format`; raw writes into a FAT partition are refused.
+`/dd` of the Pi 400 is `/c0` when this volume holds a complete system (`startup`, `CMDS/q9sh` and
+`SYS/q9ready` with the text `Q9ROOT1`), otherwise the FAT partition `/sd0`. `q9boot` and `q9pi400.img`
+always stay on `/sd0`, because the firmware and the loader read only FAT; `ddsync` and `scp` update
+them there. OS-9000 time stamps come
+from the system clock and stay 0 until the clock is set. Host test:
 `python3 kernel/ports/arm64/tests/rbf/manager_test.py` (needs the Q9-Tools `rbf` tool).
 
 Test: `manager/tests/run_io_chain_test.sh` (emulator, together with scf and the drivers).

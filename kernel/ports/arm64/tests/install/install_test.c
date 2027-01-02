@@ -27,6 +27,18 @@ static int64_t disk(void *state,uint64_t op,uintptr_t a,uintptr_t b)
 }
 static struct result result(int64_t n) { return (struct result){n,0}; }
 void put(const char *s) { fputs(s,stderr); }
+/* One FAT volume stands for both disks. Boot files must use the boot volume, all others /dd. */
+static uint64_t on_disk(uint64_t a)
+{
+    static char path[256];
+    const char *name=(void *)(uintptr_t)a;
+    int boot=!strncmp(name,Q9_BOOT_VOLUME,sizeof(Q9_BOOT_VOLUME)-1);
+    assert(boot || !strncmp(name,"/dd",3));
+    const char *rest=name+(boot?sizeof(Q9_BOOT_VOLUME)-1:3);
+    if(*rest) assert(boot==(!strncmp(rest,"/q9boot",7) || !strncmp(rest,"/q9pi400.img",12)));
+    snprintf(path,sizeof path,"/dd%s",rest);
+    return (uintptr_t)path;
+}
 struct result call4(unsigned op,uint64_t a,uint64_t b,uint64_t c,uint64_t d)
 {
     if(op==Q9A_SRQMEM) return (struct result){(int64_t)(uintptr_t)calloc(1,a),a};
@@ -48,6 +60,7 @@ struct result call4(unsigned op,uint64_t a,uint64_t b,uint64_t c,uint64_t d)
         while(n<c) {int ch=getchar();if(ch==EOF) return result(-211);out[n++]=(char)ch;if(ch==13) break;}
         return result(n);
     }
+    if(op==Q9A_I_OPEN || op==Q9A_I_CREATE || op==Q9A_I_MAKDIR || op==Q9A_I_DELETE) a=on_disk(a);
     struct q9a_rfm_job j={0};
     if(op==Q9A_I_OPEN || op==Q9A_I_CREATE) {
         unsigned id;for(id=0;id<32 && used[id];id++) {}assert(id<32);
@@ -75,7 +88,7 @@ int main(int argc,char **argv)
     assert(argc==3);scenario=argv[2];FILE *f=fopen(argv[1],"rb");assert(f);
     fseek(f,0,SEEK_END);image_size=ftell(f);rewind(f);image=malloc(image_size);
     assert(fread(image,1,image_size,f)==image_size);fclose(f);
-    struct q9_block_manager_config config={.abi=1,.partition=1,.mode=3,.device="/dd",.block={0,disk}};
+    struct q9_block_manager_config config={.abi=Q9_BLOCK_MANAGER_ABI,.partition=1,.mode=3,.device="/dd",.block={0,disk}};
     assert(!q9a_driver_dispatch(0,Q9D_START,(uintptr_t)&config,sizeof(config)));
     int code=q9a_program("");
     f=fopen(argv[1],"wb");assert(f && fwrite(image,1,image_size,f)==image_size);fclose(f);free(image);

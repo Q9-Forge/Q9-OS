@@ -26,10 +26,14 @@ und Datenträgeraufbau stehen in [docs/abi_de.md](docs/abi_de.md).
 Plattencode aus `rbf_common/q9rbf.c` ein (klassisches und OS-9000-RBF) und setzt die native
 Blockmanager-Schnittstelle von `fatfm` um: eine Instanz je Laufwerk, Sektorzugriffe über den
 gemeinsamen Blocktreiber, eine primäre MBR-Partition oder das ganze Gerät. Auf dem Pi 400 nennt die
-Beschreibung `/r0` (`kernel/ports/arm64/pi400/native/r0.json`) die SD-Partition 2;
-`packaging/release.py --rbf-size` legt sie unformatiert an, und Q9-Tools `format /r0` erzeugt das
-Dateisystem. `/r0@` öffnet die Partition roh für `format`; rohes Schreiben in eine FAT-Partition wird
-abgewiesen. Native Manager haben noch keine Uhr, neue OS-9000-Zeitstempel bleiben daher 0.
+Beschreibung `/c0` (`kernel/ports/arm64/pi400/native/c0.json`) die SD-Partition 2;
+`packaging/release.py --rbf-size` legt sie unformatiert an, und Q9-Tools `format /c0` erzeugt das
+Dateisystem. `/c0@` öffnet die Partition roh für `format`; rohes Schreiben in eine FAT-Partition wird
+abgewiesen. `/dd` ist am Pi 400 `/c0`, wenn dort ein vollständiges System liegt (`startup`,
+`CMDS/q9sh` und `SYS/q9ready` mit dem Text `Q9ROOT1`), sonst die FAT-Partition `/sd0`. `q9boot` und
+`q9pi400.img` bleiben immer auf `/sd0`, denn Firmware und Startlader lesen nur FAT; `ddsync` und
+`scp` aktualisieren sie dort. Die OS-9000-Zeitstempel
+kommen von der Systemuhr und bleiben 0, solange sie nicht gestellt ist.
 Host-Test: `python3 kernel/ports/arm64/tests/rbf/manager_test.py` (braucht das Q9-Tools-Werkzeug `rbf`).
 
 Test: `manager/tests/run_io_chain_test.sh` (Emulator, zusammen mit scf und den Treibern).

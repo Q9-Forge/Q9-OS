@@ -72,13 +72,15 @@ int main(int argc, char **argv)
     FATFS fs;
     BYTE work[8192];
     MKFS_PARM fmt={.fmt=FM_FAT32,.n_fat=2,.au_size=CLUSTER};
+    /* Arguments: image, volume label, files. Without files the volume stays empty. */
     if (argc<3 || !(image=fopen(argv[1],"w+bx"))) return 1;
     if (fseek(image,SECTORS*512L-1,SEEK_SET) || fputc(0,image)==EOF) return 1;
     CHECK(f_mkfs("",&fmt,work,sizeof work));
     for (int pass=0; pass<2; ++pass) {
         CHECK(f_mount(&fs,"",1));
         if (fs.fs_type!=FS_FAT32 || !fs.volbase) return 1;
-        for (int i=2;i<argc;i++) transfer(argv[i],pass);
+        if (!pass) CHECK(f_setlabel(argv[2]));
+        for (int i=3;i<argc;i++) transfer(argv[i],pass);
         CHECK(f_mount(NULL,"",0));
         if (fclose(image)) return 1;
         if (!pass && !(image=fopen(argv[1],"rb"))) return 1;

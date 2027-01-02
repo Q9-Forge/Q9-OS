@@ -47,6 +47,11 @@ struct process_paths {
     struct q9_pipe_job *pipe_pending;
     unsigned terminal;
     uint64_t born;
+    /* Keyboard signals: parent's birth number, number of the last finished console read, its
+     * system path, and whether the process ever forked. */
+    uint64_t parent, read_at;
+    uint16_t read_path;
+    uint8_t forked;
     uint32_t pid;uint32_t paths[32];struct path_name *directories[2];
     struct q9a_rfm_job *pending;struct remote_device *pending_device;
     uint16_t chdir_system;struct path_name *chdir_name;uint64_t chdir_token;

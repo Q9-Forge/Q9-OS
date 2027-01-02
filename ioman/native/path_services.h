@@ -249,6 +249,10 @@ static int64_t dispatch(void *ctx, const struct q9a_io_request *r)
     Q9IOMAN_Status code = q9ioman_operate(&s->manager, p->paths[r->path], op, (uint32_t)arg, (uint32_t)r->count, 0, &result);
     if (s->retain_read) s->reader[system] = p->pid;
     else if ((reading || (op == Q9IOMAN_OP_SET_STATUS && !code)) && !is_pipe(s,system)) s->reader[system] = s->error == Q9A_IO_AGAIN ? p->pid : 0;
+    if (reading && s->error != Q9A_IO_AGAIN && console_for_backend(s,s->paths[system-1].backend)) {
+        p->read_at = ++s->births;
+        p->read_path = system;
+    }
     if (code) return s->error ? s->error : -(int)q9ioman_status_to_error(code);
     if (reading && r->count && !result.transferred) return -211;
     return op == Q9IOMAN_OP_GET_STATUS ? result.value : result.transferred;

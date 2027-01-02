@@ -85,7 +85,7 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
     if sys.platform=='darwin':env['SDKROOT']=subprocess.check_output(['xcrun','--show-sdk-path'],text=True).strip()
     subprocess.run([shutil.which('clang') or 'cc','-std=c11','-O1','-g','-Wall','-Wextra','-Werror',
         '-fsanitize=address,undefined','-DQ9_INSTALL_TEST','-I'+str(here),'-I'+str(here.parents[1]/'native'),'-I'+str(here.parents[1]/'core'),'-I'+str(root/'include'),'-I'+str(here/'tests/install'),
-        str(here/'tests/install/install_test.c'),'-DQ9_INSTALL_IMAGE="q9pi400.img"',str(tools/'SYSTEM/ddsync/ddsync.c'),
+        str(here/'tests/install/install_test.c'),'-DQ9_INSTALL_IMAGE="q9pi400.img"','-DQ9_BOOT_VOLUME="/sd0"',str(tools/'SYSTEM/ddsync/ddsync.c'),
         '-I'+str(root/'lib/q9rt'),str(root/'lib/q9rt/q9rt_native.c'),
         str(root/'manager/fatfm/fatfm.c'),str(root/'manager/fatfm/vendor/ff.c'),
         str(root/'manager/fatfm/vendor/ffunicode.c'),'-o',str(exe)],check=True,env=env)
@@ -185,7 +185,7 @@ with tempfile.TemporaryDirectory(prefix='q9-install-') as tmp:
                 assert resize[:11]==struct.pack('>5B3H',27,0x2b,204,2,0x86,16,16,64) and len(resize)==75
                 assert len(actual['sys/cursors/edges.cur'])==225
                 assert 'sys/startup' not in actual
-                assert actual['startup']==b'merge /dd/SYS/FONTS/console.fnt >/term\rmerge /dd/SYS/CURSORS/arrow.cur >/term\rmerge /dd/SYS/CURSORS/resize.cur >/term\rmerge /dd/SYS/CURSORS/edges.cur >/term\rq9sh <>>>/t0 &\r'
+                assert actual['startup']==b'merge /dd/SYS/FONTS/console.fnt >/term\rmerge /dd/SYS/CURSORS/arrow.cur >/term\rmerge /dd/SYS/CURSORS/resize.cur >/term\rmerge /dd/SYS/CURSORS/edges.cur >/term\rwdesktop\rformat /r0 -t=os9000 -l=RAMDISK -r\rtsmon /t0 &\r'
                 for script in (here.parents[2]/'tools/image/common/windows').glob('w*'):
                     data=actual['scripts/'+script.name]
                     assert data==script.read_bytes().replace(b'\n',b'\r') and data.endswith(b'\r')

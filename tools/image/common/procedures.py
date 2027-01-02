@@ -66,8 +66,18 @@ def window_package(font_dir, commands):
     return fonts, scripts
 
 
-def startup(*, font=True, cursors=True, serial=True, before=b'', after=b''):
-    """Compose root startup with CR records, leaving board messages to the caller."""
+SERIAL_SHELL = 'q9sh <>>>/t0'
+
+
+def serial_command(commands):
+    """Shell of the serial line. Systems with user accounts ask for a login there."""
+    return 'tsmon /t0' if {'tsmon', 'passwd'} <= set(commands) else SERIAL_SHELL
+
+
+def startup(*, font=True, cursors=True, serial=SERIAL_SHELL, before=b'', after=b''):
+    """Compose root startup with CR records, leaving board messages to the caller.
+
+    serial is the background command for the serial line, empty for none."""
     from cursors import cursor_startup
     records = [before]
     if font:
@@ -76,7 +86,7 @@ def startup(*, font=True, cursors=True, serial=True, before=b'', after=b''):
         records.append(cursor_startup())
     records.append(after)
     if serial:
-        records.append(b'q9sh <>>>/t0 &\r')
+        records.append(serial.encode('ascii') + b' &\r')
     if any(b'\n' in data or (data and not data.endswith(b'\r')) for data in records):
         raise ValueError('Startup requires CR-terminated records')
     return b''.join(records)

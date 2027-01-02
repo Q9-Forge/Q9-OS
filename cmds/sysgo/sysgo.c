@@ -6,7 +6,7 @@
 //               invoked with parameter "once" (used by automated QEMU smoke tests), sysgo exits
 //               cleanly after q9sh ends; otherwise it restarts q9sh in a loop.
 // Owner:        gud / afoe
-// Version:      0.12
+// Version:      0.15
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -17,13 +17,18 @@
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image                                    | gud
 // 26-12-07| 0.11| Set default data (/dd) and execution (/dd/CMDS) directories if present   | gud
 // 26-12-07| 0.12| Execute /dd/SYS/startup via q9sh before interactive shell (step 3)       | gud
+// 27-01-01| 0.13| 64-bit systems with accounts start tsmon on the console                  | cla
+// 27-01-01| 0.14| Pi 400: /dd is the RBF volume /c0 when it holds a complete system        | cla
+// 27-01-01| 0.15| Pi 400: /boot names the boot volume                                      | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "../../kernel/core/boot_output.h"
 #include "q9rt.h"
 #include "../../kernel/core/module_format.h"
-#if Q9_BOOT_TIMING
+#if Q9_BOOT_TIMING || defined(Q9_SYSTEM_VOLUME)
 #include <programs/user.h>
+#endif
+#if Q9_BOOT_TIMING
 static uint32_t boot_ticks(void) { return (uint32_t)call(Q9A_TICKS, 0, 0).value; }
 static uint32_t sign_on;
 #endif
@@ -53,7 +58,7 @@ static unsigned alias(const char *from,const char *to)
     return q9rt_syscall(block);
 }
 #endif
-#ifdef Q9_SATA_ROOT
+#if defined(Q9_SATA_ROOT) || defined(Q9_SYSTEM_VOLUME)
 #ifndef Q9_RECOVERY_ONLY
 static int available(const char *name, const char *expected)
 {
@@ -71,6 +76,21 @@ static int available(const char *name, const char *expected)
 }
 
 #endif
+#endif
+#ifdef Q9_SYSTEM_VOLUME
+/* IOMan starts with /dd on the boot volume. Move it to the system volume when
+ * that is marked ready and can start a shell. Deleting SYS/q9ready there
+ * returns to the boot volume at the next start. The boot files stay visible
+ * as /boot in both cases. */
+static void choose_system(void)
+{
+    (void)call(Q9A_ALIAS, (uintptr_t)"/boot", (uintptr_t)Q9_BOOT_VOLUME);
+    if (available(Q9_SYSTEM_VOLUME "/SYS/q9ready", "Q9ROOT1\r") &&
+        available(Q9_SYSTEM_VOLUME "/startup", 0) && available(Q9_SYSTEM_VOLUME "/CMDS/q9sh", 0))
+        (void)call(Q9A_ALIAS, (uintptr_t)"/dd", (uintptr_t)Q9_SYSTEM_VOLUME);
+}
+#endif
+#ifdef Q9_SATA_ROOT
 /* Use the recovery volume unless a complete installation can start a shell. */
 static unsigned choose_root(void)
 {
@@ -140,6 +160,20 @@ static int console_paths(void)
     return 0;
 }
 
+/* The 64-bit systems ask for a login once /dd/SYS/password exists. The other
+ * systems keep their shell, their accounts are used by tsmon from startup. */
+static int login_wanted(void)
+{
+#if UINTPTR_MAX > 0xFFFFFFFFu
+    int32_t path = q9_open("/dd/SYS/password", Q9_READ);
+    if (path < 0) return 0;
+    (void)q9_close((uint32_t)path);
+    return 1;
+#else
+    return 0;
+#endif
+}
+
 static int32_t sysgo_run(int run_once)
 {
 #if Q9_BOOT_TIMING
@@ -166,6 +200,8 @@ static int32_t sysgo_run(int run_once)
     if (choose_root()) return 1;
 #elif defined(Q9_DEFAULT_DISK)
     if (alias("/dd", Q9_DEFAULT_DISK)) return 1;
+#elif defined(Q9_SYSTEM_VOLUME)
+    choose_system();
 #endif
     /* I$ChgDir selects data or execution context from the access mode. The
        directory attribute belongs to I$Open, not this service. */
@@ -230,9 +266,13 @@ static int32_t sysgo_run(int run_once)
     if (report > 2) q9_close(report);
 #endif
     for (;;) {
-        int32_t pid = q9_fork_load("q9sh", "", 1U, 3U);
+        /* The checks run again for every session, so a new password file counts at once. */
+        const char *program = !run_once && login_wanted() ? "tsmon" : "q9sh";
+        int32_t pid = q9_fork_load(program, "", 1U, 3U);
         if (pid < 0) {
-            q9_puts(Q9_PATH_STDERR, "sysgo: cannot start q9sh - ");
+            q9_puts(Q9_PATH_STDERR, "sysgo: cannot start ");
+            q9_puts(Q9_PATH_STDERR, program);
+            q9_puts(Q9_PATH_STDERR, " - ");
             q9_perr(Q9_PATH_STDERR, (uint32_t)(-pid));
             if (run_once)
                 return 1;

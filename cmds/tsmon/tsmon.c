@@ -5,7 +5,7 @@
 //               configured terminal (default current stdin/stdout, or device argument such as
 //               /term) and forks "login". Supports "-1" for a single login session.
 // Owner:        gud / afoe
-// Version:      0.10
+// Version:      0.11
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -14,6 +14,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-07| 0.10| Initial version for pure Q9 x86 image (step 3)                           | gud
+// 27-01-01| 0.11| 64-bit systems without accounts open the first session at once           | cla
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9help.h"
@@ -28,6 +29,19 @@
 static int is_space(char c)
 {
     return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
+/* Without accounts there is nobody to log in yet. The 64-bit systems then open
+ * the first session at once, so a serial line has a shell like the console. */
+static int open_session(void)
+{
+#if UINTPTR_MAX > 0xFFFFFFFFu
+    int32_t path = q9_open("/dd/SYS/password", Q9_READ);
+    if (path >= 0) (void)q9_close((uint32_t)path);
+    return path == -(int32_t)Q9_ERR_PNNF;
+#else
+    return 0;
+#endif
 }
 
 int32_t q9_main(void *state, const Q9X_ForkParam *fp)
@@ -78,11 +92,13 @@ int32_t q9_main(void *state, const Q9X_ForkParam *fp)
         (void)q9_close((uint32_t)p);
     }
 
-    for (;;) {
+    for (int first = 1;; first = 0) {
         int32_t pid;
-        q9_putln(Q9_PATH_STDOUT, "Q9-OS/" Q9_PLATFORM_NAME " tsmon: press Enter to login");
-        if (q9_readln(Q9_PATH_STDIN, buf, sizeof(buf) - 1U) < 0)
-            return 0;
+        if (!first || !open_session()) {
+            q9_putln(Q9_PATH_STDOUT, "Q9-OS/" Q9_PLATFORM_NAME " tsmon: press Enter to login");
+            if (q9_readln(Q9_PATH_STDIN, buf, sizeof(buf) - 1U) < 0)
+                return 0;
+        }
 
         pid = q9_fork_load("login", "", 1U, 3U);
         if (pid < 0) {

@@ -77,38 +77,66 @@ def sd(target, build, firmware, work, minimal):
 
 FAT_MIB=128
 RBF_MIB=0
+DATA_MIB=0
 
 
-def rbf_partition(path, mib):
-    """Append MBR partition 2 (type 0xda, unformatted) after the FAT32 volume, 1 MiB aligned.
-    Q9 mounts it as /r0 (manager rbf); format /r0 creates the file system on the target."""
+def add_partition(path, number, kind, mib, volume=None):
+    """Append an MBR partition behind the previous one, 1 MiB aligned.
+
+    volume is an image made by fat_volume(); its first partition becomes the contents."""
     with path.open('r+b') as image:
         mbr=bytearray(image.read(512))
-        start1,count1=struct.unpack_from('<II',mbr,446+8)
-        if mbr[462+4] or not count1:
-            raise ValueError('partition 2 is already in use')
-        start=(start1+count1+2047)//2048*2048
+        entries=[struct.unpack_from('<B3xII',mbr,446+16*i+4) for i in range(4)]
+        if entries[number-1][0] or not entries[0][2]:
+            raise ValueError(f'partition {number} is already in use')
+        end=max(start+count for _,start,count in entries)
+        start=(end+2047)//2048*2048
         count=mib*2048
-        struct.pack_into('<B3sB3sII',mbr,462,0,b'\xfe\xff\xff',0xda,b'\xfe\xff\xff',start,count)
+        if volume:
+            with volume.open('rb') as src:
+                first,count=struct.unpack_from('<II',src.read(512),446+8)
+                image.truncate((start+count)*512)
+                src.seek(first*512)
+                image.seek(start*512)
+                while block:=src.read(1<<20):
+                    if block.strip(b'\0'): image.write(block)
+                    else: image.seek(len(block),1)
+            # The boot sector and its copy name the start of the partition.
+            image.seek(start*512)
+            backup=struct.unpack_from('<H',image.read(512),50)[0]
+            for sector in (0,backup):
+                image.seek((start+sector)*512+28)
+                image.write(struct.pack('<I',start))
+        struct.pack_into('<B3sB3sII',mbr,446+16*(number-1),0,b'\xfe\xff\xff',kind,b'\xfe\xff\xff',start,count)
         image.seek(0);image.write(mbr)
         image.truncate((start+count)*512)
 
 
-def fat(files, work):
+def fat_volume(path, mib, label, work, names=()):
+    """Create a disk image with one FAT32 partition. names are files below work/card."""
     vendor=root/'manager/fatfm/vendor'
-    tool=work/'fat'
-    subprocess.run([os.getenv('HOSTCC','cc'),'-O2','-DFF_USE_MKFS=1',f'-DQ9_FAT_MIB={FAT_MIB}u','-I',vendor,
+    tool=work/('fat-'+path.stem)
+    subprocess.run([os.getenv('HOSTCC','cc'),'-O2','-DFF_USE_MKFS=1','-DFF_USE_LABEL=1',f'-DQ9_FAT_MIB={mib}u','-I',vendor,
                     here/'fat_image.c',vendor/'ff.c',vendor/'ffunicode.c','-o',tool],check=True)
-    tree=work/'card'
-    write_files(tree,files)
-    path=work/'card.img'
-    subprocess.run([tool,path,*sorted(files)],cwd=tree,check=True)
+    subprocess.run([tool,path,label,*names],cwd=work/'card',check=True)
     with path.open('rb') as src:
         mbr=src.read(512)
     if mbr[510:]!=b'\x55\xaa' or mbr[450] not in (11,12):
         raise ValueError('expected FAT32 first partition')
+    return path
+
+
+def fat(files, work):
+    """SD image: FAT32 boot volume, then optionally the RBF volume /c0 and the FAT32 volume /data."""
+    write_files(work/'card',files)
+    path=fat_volume(work/'card.img',FAT_MIB,'Q9BOOT',work,sorted(files))
     if RBF_MIB:
-        rbf_partition(path,RBF_MIB)
+        # Unformatted. format /c0 creates the file system on the target.
+        add_partition(path,2,0xda,RBF_MIB)
+    if DATA_MIB:
+        volume=fat_volume(work/'data.img',DATA_MIB,'Q9DATA',work)
+        add_partition(path,3,0x0c,DATA_MIB,volume)
+        volume.unlink()
     return path
 
 
@@ -362,7 +390,9 @@ def main():
     parser.add_argument('--fat-size',type=int,default=128,metavar='MIB',
                         help='size of the FAT32 volume of SD images in MiB (64-16384, default 128)')
     parser.add_argument('--rbf-size',type=int,default=0,metavar='MIB',
-                        help='add an unformatted RBF partition 2 of this size to SD images (format /r0 on Q9)')
+                        help='add an unformatted RBF partition 2 of this size to SD images (format /c0 on Q9)')
+    parser.add_argument('--data-size',type=int,default=0,metavar='MIB',
+                        help='add an empty FAT32 partition 3 of this size to SD images (/data on the Pi 400)')
     parser.add_argument('--pi400-wifi-firmware', type=Path,
                         help='verified BCM43456 files for a complete Pi 400 image')
     args=parser.parse_args()
@@ -370,9 +400,12 @@ def main():
         parser.error('--fat-size must be between 64 and 16384 MiB')
     if args.rbf_size<0 or args.rbf_size>65536:
         parser.error('--rbf-size must be between 0 and 65536 MiB')
-    global FAT_MIB, RBF_MIB
+    if args.data_size and not 64<=args.data_size<=16384:
+        parser.error('--data-size must be 0 or between 64 and 16384 MiB')
+    global FAT_MIB, RBF_MIB, DATA_MIB
     FAT_MIB=args.fat_size
     RBF_MIB=args.rbf_size
+    DATA_MIB=args.data_size
     if not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9._-]{0,48}',args.version):
         parser.error('invalid version')
     targets=args.target or [t for t in spec['targets'] if t!='x86-64' or args.profile=='standard']

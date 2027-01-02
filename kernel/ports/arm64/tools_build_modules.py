@@ -12,6 +12,7 @@ from q9build.bom import expand
 from q9build.module_format import seal, FORMAT_REVISION, MODULE_SYNC
 from q9build.device_descriptor import (BOOT_WINDOW_UNITS, REMOTE_TABS, window_selector, build_descriptor,
                                        build_remote_descriptor, build_block_descriptor)
+from q9build import session_programs
 from system_image import BASE_PROGRAMS, PI_PROGRAMS, DISK_COMMANDS, PI_DISK_COMMANDS, stage
 import subprocess
 
@@ -89,9 +90,35 @@ if pi400 and os.environ.get('Q9A_WIFI_PROBE')=='1':
     for name,number in network_commands.items():
         programs.append((name,number))
         native_sources[name]=here.parents[2]/'manager/network/native/command.c'
+
+
+def build_session(name):
+    """Compile and link one of the login programs, which keep private data."""
+    from shared_module import build_shared
+    label = folder/(name+'_name.S')
+    label.write_text('.section .rodata.module_name,"a"\n.global q9a_module_name\n'
+                     'q9a_module_name: .asciz "'+name+'"\n')
+    objects = []
+    for source in (*session_programs.sources(name), label):
+        objects.append(folder/(name+'_'+source.stem+'.o'))
+        subprocess.run([cc, *flags, *session_programs.options(name, 'ARM64'),
+                        '-c', str(source), '-o', str(objects[-1])], check=True)
+    elf = folder/(name+'.elf')
+    subprocess.run([ld, '-m', 'aarch64elf', '-static', '--gc-sections', '--undefined=q9a_module_name',
+                    '--emit-relocs', '--no-relax', '-T', str(here/'programs/shared_program.ld'),
+                    '-o', str(elf), str(folder/'start.o'), *map(str, objects)], check=True)
+    rows = subprocess.check_output(['llvm-nm', str(elf)], text=True).splitlines()
+    offset = next(int(row.split()[0], 16) for row in rows if row.endswith(' q9a_module_name'))
+    (folder/(name+'.mod')).write_bytes(build_shared(elf.read_bytes(), offset, SESSION_STACK))
+
+
+SESSION_STACK = 32768           # the password file and the parameter block live on the stack
 diagnostics = here.parents[2]/'kernel/tests/programs/diagnostics.c'
 for name, command in programs:
     if not re.fullmatch('[a-z][a-z0-9]*', name): raise SystemExit('module names must be lowercase')
+    if name in session_programs.PROGRAMS:
+        build_session(name)
+        continue
     source = native_sources.get(name)
     if name in ('probe','fault'): source = diagnostics
     if name in canonical: source = tools_root/tool_manifest[name]['source']
@@ -128,9 +155,14 @@ for name, command in programs:
     if name in power_operations: extra += ['-I'+str(q9rt), '-DQ9_POWER_OPERATION='+str(power_operations[name])]
     if name in ('version','uptime'): extra.append('-DQ9_NATIVE_PROGRAM')
     if name == 'ddsync': extra += ['-I'+str(q9rt), '-DQ9_INSTALL_IMAGE="q9pi400.img"']
+    # The Pi 400 boots from FAT partition 1 (/sd0). Its system disk /dd is the RBF partition /c0
+    # when that holds a complete system, otherwise the boot volume.
+    if pi400 and name in ('ddsync', 'sysgo'): system_disk = ['-DQ9_BOOT_VOLUME="/sd0"', '-DQ9_SYSTEM_VOLUME="/c0"']
+    else: system_disk = []
+    extra += system_disk
     if name == 'merge': extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt)]
     if name == 'sysgo':
-        extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt)]
+        extra = ['-I'+str(here.parents[2]/'include'), '-I'+str(q9rt), *system_disk]
         if os.environ.get('Q9_BOOT_TIMING') == '1':
             extra.append('-DQ9_BOOT_TIMING=1')
             if os.environ.get('Q9_BOOT_TIMING_PORT') == 't0':
@@ -240,7 +272,7 @@ if pi400:
     sink=os.environ.get('Q9A_SOUND_DRIVER','sndpi')
     (folder/'snd.mod').write_bytes(build_sound_descriptor(sink))
     programs += [('sndfm',-27),('sndmix',-28),(sink,-29),('snd',-30)]
-    programs += [('vidpi',-11),('usbhost',-12),('usbdev',-13),('sdpi',-14),('fatfm',-15),('maintpi',-16),('winman',-26),('rbf',-49)]
+    programs += [('vidpi',-11),('usbhost',-12),('usbdev',-13),('sdpi',-14),('fatfm',-15),('maintpi',-16),('winman',-26),('rbf',-49),('rbram',-50)]
 # A descriptor is constant data, not a callable program or system initializer.
 descriptor_path = Path(os.environ.get('Q9A_TERM_CONFIG', here.parents[2]/'driver/scf/scpl011/desc/term.json'))
 descriptor = json.loads(descriptor_path.read_text())
@@ -285,9 +317,10 @@ programs.append((name,-9))
 # attaches up to Q9A_REMOTE_DEVICES drives; a descriptor with the manager, driver and port of
 # an attached drive is another name for that drive (for example /h1 for the /dd hardware).
 extra_names = []
-# A Pi 400 always has the RBF volume /r0 on SD partition 2 (manager rbf, listed in the BOM);
-# see pi400/native/r0.json. Q9A_EXTRA_DEVICES adds further descriptors.
-extra_paths = [str(here/'pi400/native/r0.json')] if pi400 else []
+# A Pi 400 always has these volumes (listed in the BOM, see pi400/native/*.json): /c0 is the RBF
+# volume on SD partition 2, /data the free FAT32 volume on SD partition 3, /r0 the RAM disk.
+# Q9A_EXTRA_DEVICES adds further descriptors.
+extra_paths = [str(here/'pi400/native'/(n+'.json')) for n in ('c0', 'data', 'r0')] if pi400 else []
 extra_paths += [p for p in os.environ.get('Q9A_EXTRA_DEVICES', '').split(os.pathsep) if p]
 for extra_path in extra_paths:
     extra = json.loads(Path(extra_path).read_text())
@@ -331,7 +364,7 @@ if unknown: raise SystemExit('Unknown resident commands: '+', '.join(sorted(unkn
 resident_shell=os.environ.get('Q9A_RESIDENT_SHELL')=='1'
 programs=[item for item in programs if (not pi400 or item[0] not in ('rfm','dwio','rtvirt')) and item not in disk_programs and
           (resident_profile=='all' or item[0] in resident_names or item[0] not in disk_commands or (resident_shell and item[0]=='q9sh'))]
-assets = distribution.desktop(built_names) if pi400 else {}
+assets = distribution.desktop(built_names, after=distribution.PI_STARTUP) if pi400 else {}
 procedures = {Path(path).name:data for path,data in assets.items() if path.startswith('SCRIPTS/')}
 stage(out, disk_commands, procedures)
 if pi400:

@@ -33,7 +33,7 @@ class DistributionChecks(unittest.TestCase):
         names = verify.commands(verify.catalog(native=True),extra=verify.PI_EXTRAS)
         files = {'CMDS/'+name:program('pi400',name) for name in names}
         files.update({k:v.read_bytes() if isinstance(v,Path) else v
-                      for k,v in verify.desktop(names).items()})
+                      for k,v in verify.desktop(names,after=verify.PI_STARTUP).items()})
         files.update({'q9boot':b'kernel','q9pi400.img':b'bootstrap'})
         with redirect_stdout(StringIO()):
             verify.verify('pi400',files.items())

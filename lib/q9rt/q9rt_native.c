@@ -167,6 +167,8 @@ int32_t q9_wait(uint32_t *status)
     if (status) *status=(uint32_t)result.extra;
     return (int32_t)result.value;
 }
+int32_t q9_suser(uint32_t owner)
+{ return (int32_t)call(Q9A_SUSER,owner,0).value; }
 int32_t q9_sleep(uint32_t ticks)
 { return (int32_t)call(Q9A_SLEEP,ticks,0).value; }
 int32_t q9_send(uint32_t pid, uint32_t signal)

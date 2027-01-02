@@ -64,6 +64,7 @@ groups={
  'fatfm':[fat/'fatfm.c',fat/'string.c',fat/'vendor/ff.c',fat/'vendor/ffunicode.c',common],
  # Native RBF manager: the shared disk code of manager/rbf behind the block-manager interface.
  'rbf':[repo/'manager/rbf/rbf_native/rbffm.c',repo/'manager/rbf/common/rbf_format.c',common],
+ 'rbram':[repo/'driver/block/ram/rbram.c',common],
  'sdpi':[repo/'driver/block/sd/pi400/device.c',repo/'driver/block/sd/common/sdhost.c',common],
  'winman':[video.parent/'winman/winman.c',common],
  'vidpi':[video/'display.c',video/'framebuffer.c',common],

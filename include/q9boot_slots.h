@@ -3,6 +3,11 @@
 #define Q9_BOOT_SLOTS_H
 #include "../kernel/core/module_format.h"
 
+/* The boot volume holds the files the firmware and the loader read. It is the
+ * system disk /dd unless a port keeps the two apart (Pi 400: FAT and RBF). */
+#ifndef Q9_BOOT_VOLUME
+#define Q9_BOOT_VOLUME "/dd"
+#endif
 #define Q9_BOOT_PRIMARY "q9boot"
 #define Q9_BOOT_BACKUP  "q9boot.old"
 #define Q9_BOOT_STAGE   "q9boot.new"

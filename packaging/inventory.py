@@ -16,7 +16,7 @@ from q9build.bom import TARGETS, NETWORK_COMMANDS, expand
 from q9_commands import commands, programs, esp32_programs
 from system_image import DISK_COMMANDS, PI_DISK_COMMANDS
 from procedures import module_loads
-from distribution import SHARED, APPLICATIONS, desktop
+from distribution import SHARED, APPLICATIONS, PI_STARTUP, desktop
 
 
 def resolve(target, wifi=False, full=False, ssh=False):
@@ -87,8 +87,9 @@ def package_pi400(build, output, result):
             if name == 'q9boot':
                 dest.write_bytes(boot)
             elif name == 'startup':
-                from procedures import startup
-                dest.write_bytes(startup(before=startup_loads(result)))
+                from procedures import serial_command, startup
+                dest.write_bytes(startup(before=startup_loads(result), after=PI_STARTUP, serial=serial_command(
+                    Path(f).name for f in result['files'] if f.startswith('CMDS/'))))
             elif name.startswith('MODULES/'):
                 dest.write_bytes((build/'modules'/(dest.name+'.mod')).read_bytes())
             else:

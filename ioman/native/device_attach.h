@@ -103,7 +103,8 @@ static int local_attach_prepare(void *context)
         return -Q9_ERR_MNF;
     struct remote_device *r=attach->device;
     attach->start=(struct q9_block_manager_config){
-        .abi=Q9_BLOCK_MANAGER_ABI,.partition=config->partition,.mode=config->mode
+        .abi=Q9_BLOCK_MANAGER_ABI,.partition=config->partition,.mode=config->mode,
+        .seconds=attach->state->deps.seconds
     };
     unsigned i=0;
     do { attach->start.device[i]=attach->name[i]; } while(attach->name[i++]);
