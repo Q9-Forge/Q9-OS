@@ -6,6 +6,10 @@
 #define Q9A_CHAR_STATE_SIZE 4096U
 #define Q9A_IO_STATE_SIZE 32768U
 #define Q9A_SCF_STATE_SIZE 65536U
+/* GetStat codes between IOMan and SCF, above the 16-bit codes of programs.
+ * SIGNAL moves waiting input to the type-ahead buffer and returns the signal of an
+ * interrupt or quit character, else 0. AHEAD counts that buffer, FLUSH empties it. */
+enum q9a_scf_internal { Q9A_SCF_SIGNAL = 0x10001, Q9A_SCF_AHEAD, Q9A_SCF_FLUSH };
 struct q9a_file_ops {
     uint32_t abi;
     int (*open)(void *, unsigned int, unsigned int);

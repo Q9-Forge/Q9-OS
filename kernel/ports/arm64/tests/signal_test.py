@@ -40,6 +40,12 @@ def send(command):
     return start
 
 
+def command(line):
+    start = send(line.encode() + b'\r')
+    expect(b'q9$ ', start)
+    return bytes(log[start:])
+
+
 try:
     expect(b'q9$ ')
     start = send(b'probe scheduler\r')
@@ -66,6 +72,22 @@ try:
     send(b'fresh\r')
     expect(b'q9$ ',log.index(b'heap read canceled;',start))
     assert b'heap console PASS\r\n' in log[start:],bytes(log[start:])
+    # An interrupt character ends the foreground program although nobody reads the terminal.
+    # Background programs and the shell stay alive, other input waits for the next prompt.
+    command('sleep 3600 &')
+    for program in (b'sleep 3600', b'spin', b'sleep 3600 | sleep 3600'):
+        start = send(program + b'\r')
+        time.sleep(1)
+        assert b'q9$ ' not in log[start:], bytes(log[start:])
+        interrupted = send(b'\x03')
+        expect(b'q9$ ', interrupted)
+        assert b'alive' in command('echo alive')
+    start = send(b'sleep 1\r')
+    time.sleep(.3)
+    send(b'echo typed ahead\r')
+    expect(b'typed ahead\r\n', log.index(b'q9$ ', start) if b'q9$ ' in log[start:] else start)
+    expect(b'q9$ ', log.rindex(b'typed ahead'))
+    print('PASS interrupt character without a reader: sleeping, running and piped programs')
     start = send(b'halt\r')
     expect(b'Shutting down.', start)
     assert p.wait(timeout=10) == 0

@@ -134,6 +134,59 @@ static void poll_sessions(struct state *s)
             (void)s->deps.send_signal(pid,info.signal);
     }
 }
+/* Follows a chain such as script, command, command's own child. */
+static struct process_paths *youngest_child(struct state *s,const struct process_paths *parent)
+{
+    struct process_paths *child=0;
+    for(unsigned i=0;i<s->process_capacity;i++) {
+        struct process_paths *p=s->processes[i];
+        if(p && p->parent==parent->born && (!child || child->born<p->born)) child=p;
+    }
+    return child;
+}
+/* Interrupt and quit characters must work while nobody reads the terminal. The last reader owns
+ * the terminal: the commands it started since that read run in the foreground, older children in
+ * the background. A reader without children is itself the foreground program. A shell between
+ * two commands is left alone, the character waits for its next read. */
+static void signal_foreground(struct state *s,struct process_paths *owner,uint32_t signal)
+{
+    struct console_device *c=console_for_backend(s,s->paths[owner->read_path-1].backend);
+    uint32_t targets[32];unsigned count=0;
+    for(unsigned i=0;i<s->process_capacity && count<sizeof(targets)/sizeof(*targets);i++) {
+        struct process_paths *p=s->processes[i],*next;
+        if(!p || p->parent!=owner->born || p->born<owner->read_at) continue;
+        while((next=youngest_child(s,p))) p=next;
+        targets[count++]=p->pid;
+    }
+    if(!owner->forked) targets[count++]=owner->pid;
+    if(!count) return;
+    (void)c->binding->ops.getstat(c->manager_state,s->paths[owner->read_path-1].backend_path,Q9A_SCF_FLUSH,0,0);
+    while(count) (void)s->deps.send_signal(targets[--count],signal);
+}
+static void poll_keyboard_signals(struct state *s)
+{
+    struct process_paths *owner[CONSOLES]={0};
+    if(!s->deps.send_signal) return;
+    for(unsigned i=0;i<s->process_capacity;i++) {
+        struct process_paths *p=s->processes[i];
+        if(!p || !p->read_at || !s->references[p->read_path]) continue;
+        struct console_device *c=console_for_backend(s,s->paths[p->read_path-1].backend);
+        if(!c) continue;
+        unsigned slot=(unsigned)(c-s->consoles);
+        if(!owner[slot] || owner[slot]->read_at<p->read_at) owner[slot]=p;
+    }
+    /* A waiting reader sees the character itself. */
+    for(unsigned i=1;i<=PATHS;i++) if(s->reader[i]) {
+        struct console_device *c=console_for_backend(s,s->paths[i-1].backend);
+        if(c) owner[c-s->consoles]=0;
+    }
+    for(unsigned i=0;i<CONSOLES;i++) if(owner[i]) {
+        struct console_device *c=&s->consoles[i];
+        int signal=c->binding->ops.getstat(c->manager_state,
+            s->paths[owner[i]->read_path-1].backend_path,Q9A_SCF_SIGNAL,0,0);
+        if(signal>0) signal_foreground(s,owner[i],(uint32_t)signal);
+    }
+}
 static void remote_poll(void *ctx)
 {
     struct state *s=ctx;
@@ -142,6 +195,7 @@ static void remote_poll(void *ctx)
     if(s->console_count && s->consoles[0].chars.control)
         s->consoles[0].chars.control(s->consoles[0].chars.state,Q9A_CONSOLE_POLL);
     if(s->console_count && s->consoles[0].session) poll_sessions(s);
+    poll_keyboard_signals(s);
     if(s->pipe_attached) {
         s->pipe.poll(s->pipe_state);
         uint32_t pid,signal;
