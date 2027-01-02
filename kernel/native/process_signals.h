@@ -7,14 +7,12 @@ static int signal_code_address(const struct process *p, uintptr_t address)
 }
 static uint32_t pending_deadly(const struct process *p)
 {
-    for (uint32_t i=0;i<p->signal_count;i++)
-        if (p->signals[(p->signal_head+i)%MAX_SIGNALS] < 32) return p->signals[(p->signal_head+i)%MAX_SIGNALS];
-    return 0;
+    return q9_signal_first_system(&p->signal_queue, p->signals, MAX_SIGNALS);
 }
 static void deliver_signal(struct process *p)
 {
-    if (p->debug_stopped || p->signal_mask || !p->signal_count || p->signal_depth == MAX_INTERCEPT_DEPTH) return;
-    uint32_t code=p->signals[p->signal_head];
+    if (p->debug_stopped || p->signal_mask || !p->signal_queue.count || p->signal_depth == MAX_INTERCEPT_DEPTH) return;
+    uint32_t code=q9_signal_at(&p->signal_queue, p->signals, MAX_SIGNALS, 0);
 #ifdef Q9_NATIVE_STACK_RETURN
     const uintptr_t alignment_mask=7;
 #else
@@ -26,8 +24,9 @@ static void deliver_signal(struct process *p)
     struct intercept_context *saved=&p->intercepts[p->signal_depth++];
     *saved=(struct intercept_context){.frame=p->frame,.request=p->io_request,.state=p->state,
         .pending=p->io_pending,.legacy=p->io_legacy,.events=p->read_events};
-    p->signal_head=(p->signal_head+1)%MAX_SIGNALS; p->signal_count--; p->signal_mask++;
-    p->frame.pc=p->intercept; p->frame.x[0]=code; p->frame.x[1]=p->signal_count;
+    (void)q9_signal_pop(&p->signal_queue, p->signals, MAX_SIGNALS);
+    p->signal_mask++;
+    p->frame.pc=p->intercept; p->frame.x[0]=code; p->frame.x[1]=p->signal_queue.count;
     p->frame.x[28]=p->intercept_data; p->frame.x[30]=p->intercept_return;
 #ifdef Q9_NATIVE_STACK_RETURN
     p->frame.sp=(p->frame.sp & ~UINT64_C(15))-8;
@@ -81,9 +80,9 @@ static int queue_signal(struct process *p, uint32_t code)
         } else if (p->state==Q9A_SUSPENDED) make_ready(p);
         return 0;
     }
-    uint32_t capacity=init_config.max_signals;
-    if (p->signal_count>=capacity || (code>=32 && p->signal_count==capacity-1 && !pending_deadly(p))) return -233;
-    p->signals[(p->signal_head+p->signal_count++)%MAX_SIGNALS]=code;
+    uint32_t error=q9_signal_push(&p->signal_queue, p->signals, MAX_SIGNALS,
+                                  init_config.max_signals, code, Q9_SIGNAL_RESERVE_IF_NEEDED);
+    if (error) return -(int)error;
     if (code<32) interrupt_reads(p,code);
     if(p->debug_stopped) {
         if(code<32 && (p->debug_saved_state==Q9A_SLEEPING || p->debug_saved_state==Q9A_WAITING)) {

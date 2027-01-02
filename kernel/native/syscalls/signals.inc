@@ -62,9 +62,9 @@
             if (processes[i] && processes[i]->parent==current->pid && (!a || processes[i]->pid==a)) children++;
         f->x[0]=(uint64_t)(int64_t)-226;
         if (!children) break;
-        if (current->signal_count) {
+        if (current->signal_queue.count) {
             f->x[0]=(uint64_t)(int64_t)(current->wait_id ? -233 : 0);
-            if (current->wait_id) f->x[1]=current->signals[current->signal_head];
+            if (current->wait_id) f->x[1]=q9_signal_at(&current->signal_queue, current->signals, MAX_SIGNALS, 0);
             f->x[2]=wait_remaining(current); break;
         }
         if (!collect(current,(uint32_t)a)) {
@@ -79,7 +79,7 @@
             current->signal_mask=0;
             uint64_t delay=q9a_sleep_delay((uint32_t)a,100);
             f->x[0]=f->x[1]=0;
-            if (current->signal_count) f->x[1]=current->signals[current->signal_head];
+            if (current->signal_queue.count) f->x[1]=q9_signal_at(&current->signal_queue, current->signals, MAX_SIGNALS, 0);
             else if (!delay) reschedule=1;
             else { current->wake=delay==UINT64_MAX ? UINT64_MAX : ticks()+delay; set_state(current,Q9A_SLEEPING); }
         }

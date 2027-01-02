@@ -4,15 +4,15 @@ static void update_waiters(void)
     if (io.poll) io.poll(io_state);
     uint64_t now=ticks();
     struct process *p;
-    while((p=process_queues[Q9A_SLEEPING].head) && now>=p->wake) {
+    while((p=(void *)q9_sched_due(&process_queues[Q9A_SLEEPING],now))) {
         p->frame.x[0]=0; make_ready(p);
     }
-    while((p=process_queues[Q9A_WAITING].head) && now>=p->wait_deadline) {
+    while((p=(void *)q9_sched_due(&process_queues[Q9A_WAITING],now))) {
         p->frame.x[0]=(uint64_t)(int64_t)-0x70001; p->frame.x[1]=p->frame.x[2]=0;
         make_ready(p);
     }
-    for(p=process_queues[Q9A_READING].head;p;) {
-        struct process *next=p->queue_next;
+    for(p=first_in_queue(Q9A_READING);p;) {
+        struct process *next=next_in_queue(p);
         if(p->io_pending==2) {
             if(io.ready(io_state,p->pid,p->io_request.token)>0) make_ready(p);
             p=next;continue;
@@ -46,8 +46,7 @@ static struct frame *schedule(void)
             retired_current=0; current=0;
         }
         update_waiters();
-        struct process *chosen=process_queues[Q9A_READY].head;
-        while(chosen && !may_run(chosen)) chosen=chosen->queue_next;
+        struct process *chosen=pick_ready(-1);
         if(chosen) {
             uint32_t pid=chosen->pid;
             if(chosen->debugger && chosen->debug_step && chosen->debug_syscall && chosen->io_pending!=2) {
@@ -82,8 +81,9 @@ struct frame *q9a_interrupt(struct frame *frame)
     if (!q9k64_user_mode(frame->pstate)) return frame; /* resume kernel idle/context */
     current->user_cycles += entered_at - resumed_at;
     update_waiters();
-    if (elapsed < current->slice_remaining && may_run(current) && !higher_priority_ready(current)) {
-        current->slice_remaining -= (uint32_t)elapsed;
+    uint32_t remaining=q9_sched_charge(current->slice_remaining,elapsed);
+    if (remaining && may_run(current) && !higher_priority_ready(current)) {
+        current->slice_remaining = remaining;
         current->system_cycles += counter() - entered_at;
         resumed_at = counter();
         return frame;
